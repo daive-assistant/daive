@@ -1,0 +1,242 @@
+import type {
+  AssistantText,
+  AssistantThinking,
+  Effort,
+  PastSession,
+  PermissionDecision,
+  PermissionMode,
+  PermissionRequest,
+  QuotaWindow,
+  SessionEvent,
+  SessionResultSpec,
+  SessionSlashCommand,
+  ToolResult,
+  ToolUse,
+  TurnFinished,
+} from "@daive/sdk/contracts"
+import { Context, type Effect, Schema, type Scope, type Stream } from "effect"
+
+/**
+ * The port to Claude Code: the real adapter is `adapters/ClaudeCodeSdk.ts`, the
+ * only importer of the Claude Agent SDK; tests and the sandbox give a scripted one. Everything
+ * else, the plugins too, reaches Claude through `Sessions`.
+ */
+
+/** Claude Code could not do what it was asked. `message` comes from outside: scrub it before showing it. */
+export class ClaudeCodeError extends Schema.TaggedError<ClaudeCodeError>()("ClaudeCodeError", {
+  message: Schema.String,
+}) {}
+
+/** A tool as a conversation gets it: bound to its session. */
+export interface BoundTool {
+  /** The model sees it as `mcp__daive__<name>`. */
+  readonly name: string
+  readonly description: string
+  readonly parameters: Schema.Struct<Schema.Struct.Fields>
+  /**
+   * Gets the arguments as the model gave them; gives what the model reads back. `toolUseId`, the
+   * id of Claude Code's `tool_use` when the adapter knows it: what the call took and logged goes
+   * with its result. Interrupting it stops the handler: Claude Code cancels a call when its turn
+   * is stopped or its process closed.
+   */
+  readonly call: (
+    args: unknown,
+    at?: { readonly toolUseId?: string | undefined },
+  ) => Effect.Effect<unknown, { readonly message: string }>
+}
+
+/**
+ * Nobody answered in time: Claude Code is told no and its turn stops at that call (the SDK's
+ * `deny` with `interrupt`). The request stays, parked: answering it later resumes the session.
+ */
+export interface Parked {
+  readonly _tag: "Parked"
+}
+
+export const PARKED: Parked = { _tag: "Parked" }
+
+/** What a request gets back: the person's decision, or nothing yet (parked). */
+export type AskOutcome = PermissionDecision | Parked
+
+/** Asks the person what Claude Code leaves to one; ends when the turn does. */
+export type Ask = (request: PermissionRequest) => Effect.Effect<AskOutcome>
+
+/** What a process of Claude Code is opened for. */
+export interface ConversationRequest {
+  readonly cwd: string
+  readonly sessionId: string
+  /** Whether Claude Code already has the session: resumed if so, created with this id if not. */
+  readonly resume: boolean
+  readonly title?: string | undefined
+  readonly model?: string | undefined
+  readonly effort?: Effort | undefined
+  /** Turns of one answer before Claude Code stops. */
+  readonly maxTurns?: number | undefined
+  /** Its answers end with a declared result of this shape (`StructuredOutput`). */
+  readonly result?: SessionResultSpec | undefined
+  readonly permissionMode: PermissionMode
+  readonly instructions?: string | undefined
+  /**
+   * The action of the run that opened it, `<kind>:<name>` (`agent:fix-ci`): a scripted Claude Code
+   * plays the conversation made for it. The real one ignores it.
+   */
+  readonly action?: string | undefined
+  /**
+   * Who opened it, when a plugin did (`SessionSpec.origin`): a scripted Claude Code plays the
+   * conversation made for it. The real one ignores it.
+   */
+  readonly origin?: { readonly plugin: string; readonly kind: string } | undefined
+  readonly tools: ReadonlyArray<BoundTool>
+  /** Claude Code's own tools it must not use (`SessionSpec.disallowedTools`). */
+  readonly disallowedTools?: ReadonlyArray<string> | undefined
+  /** Claude Code plugin folders: those the active plugins ship. */
+  readonly plugins: ReadonlyArray<string>
+  /**
+   * None of my Claude Code settings, nor claude.ai's connectors (`SessionSpec.isolated`): only the
+   * tools and plugin folders of this request. Otherwise the process reads the Claude Code
+   * configuration of the folder it runs in (user, project and local settings), as the CLI does.
+   */
+  readonly isolated?: boolean | undefined
+  readonly ask: Ask
+}
+
+/** What can change while a process is open: from its next turn on. */
+export interface ConversationOptions {
+  /** `null`: Claude Code's default. */
+  readonly model?: string | null | undefined
+  readonly effort?: Effort | null | undefined
+  readonly permissionMode?: PermissionMode | undefined
+}
+
+/** The process said it started, with the model it runs. */
+export interface ConversationStarted {
+  readonly _tag: "ConversationStarted"
+  readonly model: string
+}
+
+/**
+ * The block Claude is writing, whole so far (not a delta): resent as it grows, as often as the
+ * process tells. `Sessions` keeps the latest and lets at most 10 a second through.
+ */
+export interface ConversationDraft {
+  readonly _tag: "ConversationDraft"
+  readonly block: "text" | "thinking"
+  readonly text: string
+}
+
+/** What Claude declared at the end of an answer, for a session opened with `result`; undecoded. */
+export interface StructuredOutput {
+  readonly _tag: "StructuredOutput"
+  readonly value: unknown
+}
+
+/** What a call of the model of the main conversation was sent and wrote back, in tokens. */
+export interface ContextMeasured {
+  readonly _tag: "ContextMeasured"
+  readonly model: string
+  readonly inputTokens: number
+  readonly cacheCreationTokens: number
+  readonly cacheReadTokens: number
+  readonly outputTokens: number
+}
+
+/** A model a turn called and the size of its context window. */
+export interface ModelWindow {
+  /** The model as Claude Code names it (`claude-opus-5-5[1m]`). */
+  readonly model: string
+  /** Its canonical id (`claude-opus-5-5`), when Claude Code tells it. */
+  readonly canonical: string | null
+  readonly tokens: number
+}
+
+/** The context windows of the models a turn called, at its end. */
+export interface ContextWindows {
+  readonly _tag: "ContextWindows"
+  readonly windows: ReadonlyArray<ModelWindow>
+}
+
+/** The whole list of slash commands of the process, when it opens and on every change. */
+export interface SlashCommandsChanged {
+  readonly _tag: "SlashCommandsChanged"
+  readonly slashCommands: ReadonlyArray<SessionSlashCommand>
+}
+
+/**
+ * How many tasks the process runs in the background now (commands, subagents, monitors), told on
+ * every change, the turn over or not. None when it opens. Once one ends, Claude Code may answer by
+ * itself, without a message: a turn of its own.
+ */
+export interface BackgroundTasksChanged {
+  readonly _tag: "BackgroundTasksChanged"
+  readonly count: number
+}
+
+/** What a process tells of its conversation. */
+export type ConversationEvent =
+  | ConversationStarted
+  | SlashCommandsChanged
+  | BackgroundTasksChanged
+  | ConversationDraft
+  | ContextMeasured
+  | ContextWindows
+  | AssistantText
+  | AssistantThinking
+  | ToolUse
+  | ToolResult
+  | StructuredOutput
+  | TurnFinished
+
+/**
+ * A conversation with a process of Claude Code, open until its scope closes, which closes the
+ * process at once.
+ */
+export interface Conversation {
+  /**
+   * What the process does, until it exits: each turn ends with `TurnFinished`, a turn Claude Code
+   * starts by itself too. Read once.
+   */
+  readonly events: Stream.Stream<ConversationEvent, ClaudeCodeError>
+  /** Sends a message, which the process answers once it answered those before it. */
+  readonly send: (text: string) => Effect.Effect<void>
+  /** Ends the turn under way; the process stays. */
+  readonly interrupt: Effect.Effect<void, ClaudeCodeError>
+  /** Changes model, effort or mode, from the next turn on. */
+  readonly configure: (options: ConversationOptions) => Effect.Effect<void, ClaudeCodeError>
+}
+
+/** Gateway to the local Claude Code installation. */
+export class ClaudeCode extends Context.Service<
+  ClaudeCode,
+  {
+    /** Starts a process of Claude Code for a conversation, closed with the scope. */
+    readonly open: (
+      request: ConversationRequest,
+    ) => Effect.Effect<Conversation, ClaudeCodeError, Scope.Scope>
+    /** The most recently modified sessions Claude Code keeps, across every project. */
+    readonly pastSessions: (
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<PastSession>, ClaudeCodeError>
+    /** The session `id` as Claude Code keeps it, `null` when it has none. */
+    readonly pastSession: (id: string) => Effect.Effect<PastSession | null, ClaudeCodeError>
+    /**
+     * The windows of my Claude plan's limits, as `/usage` measures them: the session's, the week's,
+     * then each model's week. None when they do not apply, e.g. with an API key.
+     */
+    readonly quota: Effect.Effect<ReadonlyArray<QuotaWindow>, ClaudeCodeError>
+    /** The conversation Claude Code keeps of the session `id` that worked in `cwd`. */
+    readonly transcript: (
+      id: string,
+      cwd: string,
+    ) => Effect.Effect<ReadonlyArray<SessionEvent>, ClaudeCodeError>
+    /**
+     * Moves what Claude Code keeps of the session `id` that worked in `from` (its transcript) to
+     * where it keeps the sessions of `to`, so that a process opened in `to` resumes it. Nothing
+     * kept is no error.
+     */
+    readonly relocate: (
+      id: string,
+      from: string,
+      to: string,
+    ) => Effect.Effect<void, ClaudeCodeError>
+  }
+>()("@daive/core/server/sessions/ClaudeCode") {}

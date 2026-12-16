@@ -100,6 +100,11 @@ const ANY_PLUGIN = /^@daive\/plugin-[a-z0-9-]+(?:\/.+)?$/
 const PLUGIN_SHARED = /^@daive\/plugin-[a-z0-9-]+\/(?:shared|messages)$/
 const PLUGIN_SERVER = /^@daive\/plugin-[a-z0-9-]+\/(?:server|shared|messages)$/
 const PLUGIN_WEB = /^@daive\/plugin-[a-z0-9-]+\/(?:web|shared|messages)$/
+/** What reaches the real Claude Code: one adapter of the server (`EXCLUSIVES`). */
+const AGENT_SDK = module("@anthropic-ai/claude-agent-sdk", true)
+/** What the Agent SDK takes a tool's parameters as: one file of the server (`EXCLUSIVES`). */
+const ZOD = module("zod", true)
+
 /** The test runner: a test file may always import it. */
 const TOOLING = [module("vitest", true), module("@effect/vitest")]
 
@@ -214,11 +219,20 @@ export const RULES: ReadonlyArray<Rule> = [
 
   // The core, folder by folder: one package, whose parts meet only where they are meant to.
   {
+    // The scripted Claude Code plays the conversations a sandbox entry is written with: it alone
+    // of the server reads the SDK's sandbox part. Otherwise a file of the server, as below.
+    name: "core/server, the scripted Claude Code",
+    files: "packages/core/src/server/sessions/adapters/scripted/**",
+    allow: [EFFECT, PLATFORM_NODE, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SERVER, SDK_SANDBOX],
+    relative: ["src/server/**", "src/project/index.ts"],
+  },
+  {
     // Started as a process (`main.ts`) or reached by `@daive/core/composition`: it imports none
     // of the web shell, nor the command, nor the build.
     name: "core/server",
     files: "packages/core/src/server/**",
-    allow: [EFFECT, PLATFORM_NODE, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SERVER],
+    // The Agent SDK and zod are each the import of one file (`EXCLUSIVES`).
+    allow: [EFFECT, PLATFORM_NODE, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SERVER, AGENT_SDK, ZOD],
     relative: ["src/server/**", "src/project/index.ts"],
   },
   {
@@ -422,6 +436,24 @@ export const RULES: ReadonlyArray<Rule> = [
 
 /** Modules only some files may import, whatever their rule says. */
 export const EXCLUSIVES: ReadonlyArray<Exclusive> = [
+  {
+    // The Agent SDK ships its own `claude`: whoever imports it can start the real Claude Code. One
+    // adapter does, which dies outside production and which one file composes, for the real entry
+    // alone (real-entry.rules.ts). A test reads that adapter's pure functions, and imports none of
+    // the SDK itself: no test rule allows it.
+    name: "the Agent SDK reaches Claude Code in one adapter",
+    specifier: AGENT_SDK,
+    only: ["packages/core/src/server/sessions/adapters/ClaudeCodeSdk.ts"],
+    scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
+  },
+  {
+    // What the Agent SDK takes a tool's parameters as. In a file of its own, so that reading it
+    // never loads the adapter of the real Claude Code.
+    name: "zod shapes the parameters of a tool for the Agent SDK, in one file",
+    specifier: ZOD,
+    only: ["packages/core/src/server/sessions/adapters/zodShape.ts"],
+    scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
+  },
   {
     // The composition of the core is what a sandbox is built with: no plugin, no project and no
     // other package composes the core.

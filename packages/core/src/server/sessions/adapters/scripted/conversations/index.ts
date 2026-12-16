@@ -1,0 +1,28 @@
+import type { AnyConversation } from "../engine.ts"
+import { asks } from "./asks.ts"
+import { asksPermission } from "./asksPermission.ts"
+import { demo } from "./demo.ts"
+import { echo } from "./echo.ts"
+import { editAndTest } from "./editAndTest.ts"
+import { longTurn } from "./longTurn.ts"
+
+export { asks } from "./asks.ts"
+export { asksPermission } from "./asksPermission.ts"
+export { demo } from "./demo.ts"
+export { echo, HANG_CUE } from "./echo.ts"
+export { editAndTest } from "./editAndTest.ts"
+export { longTurn } from "./longTurn.ts"
+
+/**
+ * The core's conversations. `echo` plays for a session that asked for none; `edit-and-test` works
+ * on a file, `asks` asks every kind of question, `long-turn` holds halfway on a cue; `demo` is a
+ * whole session as the session page shows it; `asks-permission` asks one permission and waits.
+ */
+export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
+  echo,
+  editAndTest,
+  asks,
+  asksPermission,
+  longTurn,
+  demo,
+]

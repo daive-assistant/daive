@@ -1,0 +1,81 @@
+import {
+  isUnderWay,
+  type PermissionRequest,
+  type SessionStatus,
+  worksInBackground,
+} from "@daive/sdk/contracts"
+
+/**
+ * The rules of a session's status at rest and of the pool of processes. What a session shows (its
+ * one derived state) is the web's (`features/sessions/model`).
+ */
+
+/**
+ * The status of a session whose turn ended (or that comes back after a restart): it still waits
+ * for me while a request is parked, else `ended`.
+ */
+export const restingStatus = (
+  pending: ReadonlyArray<PermissionRequest>,
+  ended: "idle" | "failed" | "interrupted",
+): SessionStatus => (ended === "idle" && pending.length > 0 ? "waiting" : ended)
+
+/**
+ * The status of a session as the last Daive saved it, for this one: a turn it was in was cut by the
+ * restart; it still waits for the person when it kept requests parked.
+ */
+export const statusAfterRestart = (
+  status: SessionStatus,
+  parked: ReadonlyArray<PermissionRequest>,
+): SessionStatus => {
+  if (!isUnderWay(status)) return status
+  return parked.length > 0 ? "waiting" : "interrupted"
+}
+
+/**
+ * Why a session cannot be closed now, if it cannot: it works, in a turn or on tasks of its
+ * background (closing its process would end them), or waits in a live turn.
+ */
+export const closeRefusal = (session: {
+  readonly status: SessionStatus
+  readonly pending: ReadonlyArray<PermissionRequest>
+  readonly background?: number
+}): "working" | null =>
+  session.status === "running" ||
+  worksInBackground(session) ||
+  (session.status === "waiting" &&
+    session.pending.some((request) => request.parkedAt === undefined))
+    ? "working"
+    : null
+
+/** The processes of Claude Code open at once: each takes about 250 MB. */
+export const MAX_PROCESSES = 6
+
+/** How long a process that works on nothing stays open, for the next message. */
+export const IDLE_MS = 10 * 60_000
+
+/** Whether a process idle since `idleSince` is closed at `now`. */
+export const idleTooLong = (idleSince: number, now: number): boolean => now - idleSince > IDLE_MS
+
+/**
+ * Whether a process works: on a turn (the person's or one Claude Code started by itself), or on
+ * tasks it runs in the background, which closing it would end. One that works is never closed.
+ */
+export const processWorks = (process: {
+  readonly turn: boolean
+  readonly background: number
+}): boolean => process.turn || process.background > 0
+
+/** Whether the process of a session is closed at `now`: it works on nothing, for too long. */
+export const reapable = (
+  process: { readonly turn: boolean; readonly background: number; readonly idleSince: number },
+  now: number,
+): boolean => !processWorks(process) && idleTooLong(process.idleSince, now)
+
+/**
+ * Which open process to close for a new one when `MAX_PROCESSES` are open: the one idle the
+ * longest; never one that works (`null`: all work, the new one is refused).
+ */
+export const idlest = <A extends { readonly working: boolean; readonly idleSince: number }>(
+  open: ReadonlyArray<A>,
+): A | null =>
+  open.filter((one) => !one.working).toSorted((a, b) => a.idleSince - b.idleSince)[0] ?? null
