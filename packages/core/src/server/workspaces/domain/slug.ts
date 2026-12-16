@@ -4,7 +4,7 @@ export const WORKSPACE_ID_AT_MOST = 40
 /** The id of a workspace whose name gives nothing to keep. */
 const FALLBACK_ID = "workspace"
 
-/** `Mon API (v2)` → `mon-api-v2`: accents stripped, lower case, `[a-z0-9-]`, at most 40 characters. */
+/** `My API (v2)` → `my-api-v2`: accents stripped, lower case, `[a-z0-9-]`, at most 40 characters. */
 export const slugOf = (name: string): string => {
   const slug = name
     .normalize("NFD")

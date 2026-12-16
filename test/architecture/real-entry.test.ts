@@ -6,6 +6,7 @@ import {
   entriesMainOf,
   entryJudged,
   entryViolations,
+  GUARD_TEST,
   REAL_ADAPTERS,
   REAL_CLAUDE,
   REAL_ENTRY,
@@ -96,13 +97,39 @@ describe("the real entry's rules reject", () => {
     assert.deepStrictEqual(at(`${SERVER_SRC}/app/index.ts`, `export * from "./RealAdapters.ts"`), [
       `${SERVER_SRC}/app/index.ts:1`,
     ])
-    // A test reads the adapter's pure functions: not judged.
+    // A test reads what the adapter translates in its own file; only the guard test loads it.
     assert.deepStrictEqual(
       at(
         "packages/core/test/server/sessions/a.test.ts",
         `import { x } from "../../../src/server/sessions/adapters/ClaudeCodeSdk.ts"`,
       ),
+      ["packages/core/test/server/sessions/a.test.ts:1"],
+    )
+    assert.deepStrictEqual(
+      at(
+        "packages/core/test/server/sessions/a.test.ts",
+        `import { x } from "../../../src/server/sessions/adapters/sdkTranslation.ts"`,
+      ),
       [],
+    )
+    assert.deepStrictEqual(
+      at(
+        GUARD_TEST,
+        `import { ClaudeCodeSdk } from "../../../src/server/sessions/adapters/ClaudeCodeSdk.ts"`,
+      ),
+      [],
+    )
+    assert.deepStrictEqual(
+      at(GUARD_TEST, `import { RealAdapters } from "../../../src/server/app/RealAdapters.ts"`),
+      [`${GUARD_TEST}:1`],
+    )
+    // Nor does a test import the entry, though it may name it as data.
+    assert.deepStrictEqual(
+      at(
+        "packages/core/test/a.test.ts",
+        `import "../src/server/main.ts"\nconst m = "../src/server/main.ts"`,
+      ),
+      ["packages/core/test/a.test.ts:1"],
     )
   })
 

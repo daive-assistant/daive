@@ -54,7 +54,7 @@ describe("branchSlugOf", () => {
       "quick-fix-of-the-cafe-s-rounding-vat",
     )
     assert.strictEqual(branchSlugOf("  Café 2026  "), "cafe-2026")
-    assert.strictEqual(branchSlugOf("ENG-12"), "eng-12")
+    assert.strictEqual(branchSlugOf("XYZ-7"), "xyz-7")
     assert.strictEqual(branchSlugOf("a".repeat(80)), "a".repeat(64))
   })
 
@@ -66,15 +66,12 @@ describe("branchSlugOf", () => {
 
 describe("branchFor", () => {
   it("fills the template with the slug of the name", () => {
-    assert.strictEqual(branchFor(DEFAULT_WORKTREE_POLICY, "ENG-12"), "eng-12")
+    assert.strictEqual(branchFor(DEFAULT_WORKTREE_POLICY, "XYZ-7"), "xyz-7")
     assert.strictEqual(
       branchFor(DEFAULT_WORKTREE_POLICY, "Quick fix of the café's rounding / VAT !"),
       "quick-fix-of-the-cafe-s-rounding-vat",
     )
-    assert.strictEqual(
-      branchFor({ root: "", branch: "feat/{name|lower}" }, "ENG-12"),
-      "feat/eng-12",
-    )
+    assert.strictEqual(branchFor({ root: "", branch: "feat/{name|lower}" }, "XYZ-7"), "feat/xyz-7")
     assert.strictEqual(
       branchFor({ root: "", branch: "fix/{name|slug}" }, "Fix the café 2026"),
       "fix/fix-the-cafe-2026",
@@ -91,8 +88,8 @@ describe("branchFor", () => {
 describe("worktreePathFor", () => {
   it("puts the worktree under the root, relative to the workspace", () => {
     assert.strictEqual(
-      worktreePathFor(workspace(".claude/worktrees"), "feat/eng-1"),
-      "/home/me/code/api/.claude/worktrees/feat-eng-1",
+      worktreePathFor(workspace(".claude/worktrees"), "feat/xyz-1"),
+      "/home/me/code/api/.claude/worktrees/feat-xyz-1",
     )
     assert.strictEqual(worktreePathFor(workspace("./trees/"), "x"), "/home/me/code/api/trees/x")
   })

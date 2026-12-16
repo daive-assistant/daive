@@ -19,7 +19,11 @@
  *   composes the app (`makeApp`), so that a sandbox's home, or a state git would commit, is refused
  *   before any real Claude Code can start.
  *
- * Tests are not judged: one may name the entry or the mode as data.
+ * Tests are judged on what they import: none imports the entry, the real adapters or the real
+ * Claude Code, but the one test that proves the real Claude Code dies outside production
+ * (`GUARD_TEST`), which nothing else may load. What the real Claude Code translates is read from a
+ * file of its own (`sdkTranslation.ts`), which loads no SDK. A test may still name the entry or
+ * the mode as data.
  */
 
 import { filesJudged, type Judged } from "./idle.ts"
@@ -52,6 +56,9 @@ export const CHILD_ENV_NAMERS: ReadonlyArray<string> = [
 export const REAL_MODE = "production"
 
 const TEST_FILE = /(?:\.test\.tsx?$|(?:^|\/)test\/)/
+
+/** The one test that loads the real Claude Code: to prove it dies outside production. */
+export const GUARD_TEST = "packages/core/test/server/sessions/ClaudeCodeSdk.guard.test.ts"
 
 export interface EntryViolation {
   readonly path: string
@@ -90,9 +97,9 @@ const targetOf = (path: string, specifier: string): string | null => {
  */
 export const entryViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<EntryViolation> =>
   sources.flatMap(({ path, text }) => {
-    if (TEST_FILE.test(path)) return []
     const found: EntryViolation[] = []
     const fail = (line: number, message: string) => found.push({ path, line, message })
+    const test = TEST_FILE.test(path)
 
     const imported = new Set<number>()
     for (const ref of importsOf(text)) {
@@ -104,6 +111,21 @@ export const entryViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<E
         fail(ref.line, `${REAL_ENTRY} is started as a process, never imported (${ref.specifier})`)
       }
     }
+    for (const ref of importsOf(text)) {
+      const target = targetOf(path, ref.specifier)
+      for (const [imported, by] of IMPORTED_ONLY_BY) {
+        if (
+          target === imported &&
+          path !== by &&
+          !(path === GUARD_TEST && imported === REAL_CLAUDE)
+        ) {
+          fail(ref.line, `${imported} is imported by ${by} alone (${ref.specifier})`)
+        }
+      }
+    }
+    // What follows judges the code alone: a test may name the entry or the mode as data.
+    if (test) return found
+
     for (const literal of lex(text).literals) {
       if (path === COMMANDS || imported.has(literal.line) || !namesEntry(path, literal.value))
         continue
@@ -111,15 +133,6 @@ export const entryViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<E
         literal.line,
         `"${literal.value}" names the real entry: only ${COMMANDS} does (ENTRIES.main)`,
       )
-    }
-
-    for (const ref of importsOf(text)) {
-      const target = targetOf(path, ref.specifier)
-      for (const [imported, by] of IMPORTED_ONLY_BY) {
-        if (target === imported && path !== by) {
-          fail(ref.line, `${imported} is imported by ${by} alone (${ref.specifier})`)
-        }
-      }
     }
 
     const { code, literals } = lex(text)
@@ -175,7 +188,7 @@ export const entryJudged = (sources: ReadonlyArray<Source>): ReadonlyArray<Judge
   return [
     ...filesJudged(
       "the real entry is started, never imported",
-      [...new Set([REAL_ENTRY, COMMANDS, REAL_CLAUDE, ...CHILD_ENV_NAMERS])],
+      [...new Set([REAL_ENTRY, COMMANDS, REAL_CLAUDE, GUARD_TEST, ...CHILD_ENV_NAMERS])],
       sources,
     ),
     ...IMPORTED_ONLY_BY.map(([imported, by]) => ({

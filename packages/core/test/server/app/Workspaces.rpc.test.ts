@@ -139,11 +139,11 @@ describe("workspaces over WebSocket", () => {
         yield* client.AddWorkspace({ path: "~/api" })
         const placed = yield* (yield* Workspaces).place("api", {
           _tag: "Isolated",
-          name: "amp-7",
-          branch: "amp-7",
+          name: "abc-7",
+          branch: "abc-7",
           base: null,
         })
-        assert.strictEqual(placed.path, `${userHome}/api/.claude/worktrees/amp-7`)
+        assert.strictEqual(placed.path, `${userHome}/api/.claude/worktrees/abc-7`)
 
         const state = yield* first(
           client.WatchWorkspaceGit({ id: "api" }),
@@ -151,22 +151,22 @@ describe("workspaces over WebSocket", () => {
         )
         assert.strictEqual(state.status?.branch, "main")
         assert.isNull(state.failure)
-        assert.deepInclude(state.worktrees[0], { branch: "amp-7", owned: true, dirty: 0 })
+        assert.deepInclude(state.worktrees[0], { branch: "abc-7", owned: true, dirty: 0 })
 
         // Unpushed work: refused, with the count; once on origin, removed with its branch.
         const ports = WorkspacePortsAt(`${userHome}/..`)
         yield* commit(placed.path, { "work.ts": "1\n" }).pipe(Effect.provide(ports))
         const unpushed = yield* Effect.flip(
-          client.RemoveWorktree({ workspace: "api", branch: "amp-7", path: placed.path }),
+          client.RemoveWorktree({ workspace: "api", branch: "abc-7", path: placed.path }),
         )
         assert.strictEqual(keyOf(unpushed), "core.workspaces.removal.unpushed")
         const otherBranch = yield* Effect.flip(
-          client.RemoveWorktree({ workspace: "api", branch: "amp-8", path: placed.path }),
+          client.RemoveWorktree({ workspace: "api", branch: "abc-8", path: placed.path }),
         )
         assert.strictEqual(keyOf(otherBranch), "core.workspaces.removal.notFound")
 
-        yield* git(placed.path, ["push", "--quiet", "origin", "amp-7"]).pipe(Effect.provide(ports))
-        yield* client.RemoveWorktree({ workspace: "api", branch: "amp-7", path: placed.path })
+        yield* git(placed.path, ["push", "--quiet", "origin", "abc-7"]).pipe(Effect.provide(ports))
+        yield* client.RemoveWorktree({ workspace: "api", branch: "abc-7", path: placed.path })
         yield* first(
           client.WatchWorkspaceGit({ id: "api" }),
           (state) => state.worktrees.length === 0,
@@ -185,21 +185,21 @@ describe("workspaces over WebSocket", () => {
         const workspaces = yield* Workspaces
         const placed = yield* workspaces.place("api", {
           _tag: "Isolated",
-          name: "amp-9",
-          branch: "amp-9",
+          name: "abc-9",
+          branch: "abc-9",
           base: null,
         })
         const gone = yield* workspaces.place("api", {
           _tag: "Isolated",
-          name: "amp-10",
-          branch: "amp-10",
+          name: "abc-10",
+          branch: "abc-10",
           base: null,
         })
         const ports = WorkspacePortsAt(`${userHome}/..`)
         yield* commit(placed.path, { "work.ts": "1\n" }).pipe(Effect.provide(ports))
         yield* client.RemoveWorktree({
           workspace: "api",
-          branch: "amp-9",
+          branch: "abc-9",
           path: placed.path,
           force: true,
         })

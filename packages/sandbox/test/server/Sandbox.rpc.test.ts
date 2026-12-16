@@ -8,7 +8,7 @@ import {
   Secrets,
   Workspaces,
 } from "@daive/core/composition"
-import { SANDBOX_RPC_PATH } from "@daive/sdk/contracts"
+import { isTextKey, SANDBOX_RPC_PATH, type Text } from "@daive/sdk/contracts"
 import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -34,6 +34,7 @@ import {
   SandboxWorld,
 } from "../../src/server/index.ts"
 import {
+  coreClient,
   SandboxScripted,
   SandboxTestApp,
   type SandboxTestAppOptions,
@@ -54,6 +55,20 @@ const readSeeded = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(join(home, SANDBOX_FILE))
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SandboxFile))(text)
+  })
+
+/**
+ * A folder of the sandbox's user home for a session: a sandbox opens none outside its home
+ * (`Confinement`).
+ */
+const folderInHome = (client: {
+  readonly ListSandboxInfo: () => Effect.Effect<{ readonly home: string }, unknown>
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const folder = join((yield* client.ListSandboxInfo()).home, "user-home", "folder")
+    yield* fs.makeDirectory(folder, { recursive: true })
+    return folder
   })
 
 /** The visitors the cue `greeter/visitor` let in, in the sandbox's user home. */
@@ -250,10 +265,9 @@ describe("the sandbox", () => {
 
   it.live("releases a scripted session that waits for a cue, a plugin's or its own", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
       yield* Effect.gen(function* () {
         const client = yield* sandboxClient
+        const folder = yield* folderInHome(client)
         const sessions = yield* Sessions
         const hub = yield* SandboxScripted
         const finished = (id: string) =>
@@ -282,6 +296,45 @@ describe("the sandbox", () => {
         yield* client.Happen({ cue: "greeter/visitor", args: { name: "Lin" } })
         assert.strictEqual((yield* finished(after.id)).length, 1)
       }).pipe(Effect.provide(sandbox()), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("never lists, adds nor places a folder outside its home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" }),
+      )
+      const elsewhere = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "daive-elsewhere-" }),
+      )
+      yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        const keyOf = (error: { readonly _tag: string; readonly message: unknown }) =>
+          error._tag === "Refused" && isTextKey(error.message as Text)
+            ? (error.message as { readonly key: string }).key
+            : null
+        const start = yield* client.ListFolders({ path: null })
+        assert.strictEqual(start.path, isolatedUserHome(home))
+        assert.strictEqual(start.parent, home)
+        assert.isNull((yield* client.ListFolders({ path: home })).parent)
+        for (const path of ["/", elsewhere, `${home}/..`]) {
+          const error = yield* Effect.flip(client.ListFolders({ path }))
+          assert.strictEqual(keyOf(error), "core.platform.outsideSandbox", path)
+        }
+        const added = yield* Effect.flip(client.AddWorkspace({ path: elsewhere }))
+        assert.strictEqual(keyOf(added), "core.platform.outsideSandbox")
+
+        yield* fs.makeDirectory(`${isolatedUserHome(home)}/notes`)
+        const notes = yield* client.AddWorkspace({ path: `${isolatedUserHome(home)}/notes` })
+        const root = yield* Effect.flip(
+          client.UpdateWorkspace({
+            id: notes.id,
+            worktrees: { root: "../../../..", branch: "{name}" },
+          }),
+        )
+        assert.strictEqual(keyOf(root), "core.platform.outsideSandbox")
+      }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -369,10 +422,9 @@ describe("the sandbox", () => {
     "has every turn fail or hit the quota while the fault holds, and follows the faults",
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
         yield* Effect.gen(function* () {
           const client = yield* sandboxClient
+          const folder = yield* folderInHome(client)
           const sessions = yield* Sessions
           const session = yield* sessions.create({ cwd: folder, title: "Faults" })
           const errors = sessions.watch(session.id).pipe(
@@ -437,10 +489,9 @@ describe("the sandbox", () => {
     "has the next session play the conversation asked, once, for any session or one action",
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
         yield* Effect.gen(function* () {
           const client = yield* sandboxClient
+          const folder = yield* folderInHome(client)
           const refused = yield* Effect.flip(client.PlayConversation({ conversation: "nothing" }))
           assert.deepStrictEqual(refused.message as unknown, {
             key: "core.sandbox.unknownConversation",

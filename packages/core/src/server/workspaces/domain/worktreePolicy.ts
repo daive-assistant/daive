@@ -28,7 +28,7 @@ export const isBranchName = (branch: string): boolean =>
   !branch.split("/").some((part) => part.startsWith("."))
 
 /** A name the template is tried with, to tell a template that makes no valid branch. */
-const SAMPLE_NAME = "AMP-12"
+const SAMPLE_NAME = "ABC-12"
 
 /** The template names the worktree: one of its placeholders. */
 const NAME_PLACEHOLDER = /\{name(\|lower|\|slug)?\}/

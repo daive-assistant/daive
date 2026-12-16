@@ -1,6 +1,7 @@
 import { PATH_COMPLETIONS_AT_MOST, type PathCompletion, type Refused } from "@daive/sdk/contracts"
 import { ChildEnv, Sessions } from "@daive/sdk/server"
 import { Clock, Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Confinement } from "../../platform/index.ts"
 import { GitRunner } from "../../workspaces/index.ts"
 import {
   listingOf,
@@ -19,7 +20,7 @@ const NAMES_AT_MOST = 400
  * What `@` completes in a session's composer (`ListSessionPaths`): names of files and folders,
  * never a file's content. A query with a `/` lists that folder; one without searches the files
  * git knows in the session's folder (tracked, and untracked but not ignored), or its own names
- * when it is not a repository.
+ * when it is not a repository. Never a folder `Confinement` does not allow (a sandbox's home).
  */
 export class PathCompletions extends Context.Service<
   PathCompletions,
@@ -37,6 +38,7 @@ export class PathCompletions extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const git = yield* GitRunner
+      const confinement = yield* Confinement
       const home = (yield* ChildEnv).base.HOME ?? "/"
       const projects = new Map<
         string,
@@ -100,6 +102,7 @@ export class PathCompletions extends Context.Service<
               : folder.startsWith("~/")
                 ? path.join(home, folder.slice(2))
                 : path.resolve(cwd, folder)
+          yield* confinement.check(at)
           const entries = yield* namesOf(at, name)
           return listingOf(folder, name, entries, PATH_COMPLETIONS_AT_MOST)
         }),

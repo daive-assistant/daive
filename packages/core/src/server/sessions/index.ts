@@ -44,7 +44,6 @@ export {
   type RegisteredTool,
   ToolRegistry,
 } from "./application/ToolRegistry.ts"
-export { claudeFolderOf } from "./domain/claudeFolder.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export {
   SavedSession,

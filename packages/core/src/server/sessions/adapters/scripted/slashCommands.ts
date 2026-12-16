@@ -1,6 +1,6 @@
 import type { SessionSlashCommand } from "@daive/sdk/contracts"
 import { Effect, type FileSystem, type Path } from "effect"
-import { claudeFolderOf } from "../../domain/claudeFolder.ts"
+import { claudeFolderOf } from "../../../platform/index.ts"
 
 /**
  * The slash commands the scripted Claude Code reports: the folders of

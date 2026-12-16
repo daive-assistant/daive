@@ -6,6 +6,8 @@ export const OwnedWorktree = Schema.Struct({
   /** Its folder, as created (resolved). */
   path: Schema.String,
   branch: Schema.String,
+  /** Daive made `branch` for it (absent: it did not, the branch existed before). */
+  createdBranch: Schema.optionalKey(Schema.Boolean),
   /** Epoch milliseconds. */
   at: Schema.Number,
 })

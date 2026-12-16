@@ -111,7 +111,7 @@ const useSample = () => {
   return { nodes, edges, palette }
 }
 
-/** The flow canvas (W12): editable with its palette, and read-only with a run's statuses. */
+/** The flow canvas: editable with its palette, and read-only with a run's statuses. */
 export const FlowSection = () => {
   const t = useT(MoreGalleryMessages)
   const sample = useSample()
@@ -119,7 +119,7 @@ export const FlowSection = () => {
   const [edges, setEdges] = useState(sample.edges)
   const [selected, setSelected] = useState<ReadonlyArray<string>>([])
   const [template, setTemplate] = useState(
-    "Relire {{ start.mr }} avec {{ nodes.ask.scope }} {{ nope }}",
+    "Review {{ start.change }} with {{ nodes.ask.scope }} {{ nope }}",
   )
   const [json, setJson] = useState(
     '{\n  "version": 1,\n  "name": "run-tests",\n  "exclusive": true\n}',
@@ -174,7 +174,7 @@ export const FlowSection = () => {
               label: t("flowStart"),
               icon: Play,
               tint: "violet",
-              items: [{ path: "start.mr", type: "Merge request" }],
+              items: [{ path: "start.change", type: "Change" }],
             },
             {
               id: "nodes.ask",

@@ -394,6 +394,17 @@ describe("refusalOfState", () => {
       yield* fs.writeFileString(join(real, "sandbox.json"), "{}")
       assert.isNull(yield* refusalOfState(real))
       assert.isNull(yield* refusalOfState(join(root, "elsewhere")))
+      // A stopped Daive whose plugins keep no data still has its own files.
+      for (const name of ["sessions.json", "workspaces.json", "settings.json", "secrets.json"]) {
+        const stopped = join(root, `stopped-${name}`)
+        yield* fs.makeDirectory(stopped, { recursive: true })
+        yield* fs.writeFileString(join(stopped, name), "{}")
+        assert.strictEqual(
+          yield* refusalOfState(stopped),
+          "it holds the state of a Daive that is not a sandbox.",
+          name,
+        )
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

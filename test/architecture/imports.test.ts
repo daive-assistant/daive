@@ -327,6 +327,17 @@ describe("the import rules reject", () => {
     const zod = `import { z } from "zod"`
     assert.deepStrictEqual(run(empty, folder(`${ADAPTERS}/ClaudeCodeSdk.ts`, sdk)), [])
     assert.deepStrictEqual(run(empty, folder(`${ADAPTERS}/zodShape.ts`, zod)), [])
+    // Its translation reads the SDK's types alone, which Node erases: never the SDK itself.
+    const types = `import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk"`
+    assert.deepStrictEqual(run(empty, folder(`${ADAPTERS}/sdkTranslation.ts`, types)), [])
+    assert.match(
+      run(empty, folder(`${ADAPTERS}/sdkTranslation.ts`, sdk))[0] ?? "",
+      /reaches Claude Code in one adapter/,
+    )
+    assert.match(
+      run(empty, folder(`${ADAPTERS}/scripted/engine.ts`, types))[0] ?? "",
+      /reaches Claude Code in one adapter/,
+    )
     for (const path of [
       `${ADAPTERS}/scripted/engine.ts`,
       `${ADAPTERS}/zodShape.ts`,
@@ -458,9 +469,10 @@ describe("the import rules reject", () => {
   // A tree where every rule and every exclusive has a file to judge, but the rules said absent.
   const everywhere = [
     ...RULES.flatMap((rule) => (rule.absent === undefined ? [rule.files] : [])),
-    ...EXCLUSIVES.flatMap((exclusive) =>
-      exclusive.only.flatMap((only) => (typeof only === "string" ? [only] : [])),
-    ),
+    ...EXCLUSIVES.flatMap((exclusive) => [
+      ...exclusive.only.flatMap((only) => (typeof only === "string" ? [only] : [])),
+      ...(exclusive.typesOnly ?? []),
+    ]),
   ].map((glob) => folder(sample(glob), ""))
   const idle = (world: World, sources: ReadonlyArray<Source>) =>
     idleRules(importsJudged(sources, world))

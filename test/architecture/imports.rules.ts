@@ -59,6 +59,11 @@ export interface Exclusive {
   readonly specifier: RegExp
   /** The files that may import it. */
   readonly only: ReadonlyArray<string | { readonly glob: string; readonly until: string }>
+  /**
+   * The files that may import its types alone (`import type`), which Node erases: they never load
+   * it.
+   */
+  readonly typesOnly?: ReadonlyArray<string>
   /** The files the restriction is about (the others import it as their own rule says). */
   readonly scope: ReadonlyArray<string>
 }
@@ -478,11 +483,13 @@ export const EXCLUSIVES: ReadonlyArray<Exclusive> = [
   {
     // The Agent SDK ships its own `claude`: whoever imports it can start the real Claude Code. One
     // adapter does, which dies outside production and which one file composes, for the real entry
-    // alone (real-entry.rules.ts). A test reads that adapter's pure functions, and imports none of
+    // alone (real-entry.rules.ts). What it says to the SDK and reads of it is translated in a file
+    // of its own, which takes the SDK's types alone; a test reads that file, and imports none of
     // the SDK itself: no test rule allows it.
     name: "the Agent SDK reaches Claude Code in one adapter",
     specifier: AGENT_SDK,
     only: ["packages/core/src/server/sessions/adapters/ClaudeCodeSdk.ts"],
+    typesOnly: ["packages/core/src/server/sessions/adapters/sdkTranslation.ts"],
     scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
   },
   {
@@ -608,11 +615,14 @@ export const importViolations = (
           item.scope.some((glob) => matchesGlob(path, glob)),
       )
       if (exclusive !== undefined) {
-        const permitted = exclusive.only.some((only) =>
-          typeof only === "string"
-            ? matchesGlob(path, only)
-            : matchesGlob(path, only.glob) && active(world, only),
-        )
+        const permitted =
+          exclusive.only.some((only) =>
+            typeof only === "string"
+              ? matchesGlob(path, only)
+              : matchesGlob(path, only.glob) && active(world, only),
+          ) ||
+          (ref.kind === "type" &&
+            (exclusive.typesOnly ?? []).some((glob) => matchesGlob(path, glob)))
         if (!permitted) fail(ref.line, `${specifier}: ${exclusive.name}`)
         continue
       }
@@ -688,6 +698,10 @@ export const importsJudged = (
             ]
           : [],
       ),
+      ...(exclusive.typesOnly ?? []).map((glob) => ({
+        rule: `the exclusive import "${exclusive.name}", its types kept for ${glob}`,
+        count: matching(sources, glob),
+      })),
     ]),
   ]
 }

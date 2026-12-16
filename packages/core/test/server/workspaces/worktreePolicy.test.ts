@@ -8,7 +8,7 @@ import {
 
 describe("branch names", () => {
   it("take what git takes", () => {
-    for (const name of ["main", "amp-12", "feat/amp-12", "Fix_1.2", "a/b/c"]) {
+    for (const name of ["main", "abc-12", "feat/abc-12", "Fix_1.2", "a/b/c"]) {
       assert.isTrue(isBranchName(name), name)
     }
   })

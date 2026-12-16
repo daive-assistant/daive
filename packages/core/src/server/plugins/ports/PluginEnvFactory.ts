@@ -41,5 +41,13 @@ export class PluginEnvFactory extends Context.Service<
       scope: Scope.Scope,
       declarations: PluginDeclarations,
     ) => Effect.Effect<Context.Context<Exclude<PluginEnv, Plugins>>, Refused>
+    /**
+     * A plugin without a server side: what its project fixes of it is judged against no field
+     * (any is unknown, a secret is refused), until `scope` closes. A refusal fails its load.
+     */
+    readonly declareWithoutServer: (
+      plugin: PluginIdentity,
+      scope: Scope.Scope,
+    ) => Effect.Effect<void, Refused>
   }
 >()("@daive/core/server/plugins/PluginEnvFactory") {}

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync } from "node:fs"
+import { existsSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs"
 import { delimiter, join } from "node:path"
 import { ChildEnv } from "@daive/sdk/server"
 import { Layer } from "effect"
@@ -39,6 +39,20 @@ export const ChildEnvFromProcess: Layer.Layer<ChildEnv> = Layer.sync(ChildEnv, (
 /** The `HOME` of every child of the sandbox and the tests, under their own `home`. */
 export const isolatedUserHome = (home: string): string => join(home, "user-home")
 
+/**
+ * Makes `<home>/user-home` the home of this process itself (`HOME`, and `USERPROFILE` where the
+ * system reads that): for the sandbox's server, so that a plugin that reads `~` (`os.homedir()`)
+ * reads the sandbox's, never the person's. Called once the sandbox's home is checked against the
+ * person's real one, before any plugin is loaded. Gives the new home.
+ */
+export const useIsolatedUserHome = (home: string): string => {
+  const userHome = isolatedUserHome(home)
+  mkdirSync(userHome, { recursive: true })
+  process.env.HOME = userHome
+  process.env.USERPROFILE = userHome
+  return userHome
+}
+
 /** Where `name` is on the server's own `PATH`, if anywhere. */
 const found = (name: string): string | undefined =>
   (process.env.PATH ?? "")
@@ -47,9 +61,19 @@ const found = (name: string): string | undefined =>
     .map((folder) => join(folder, name))
     .find((file) => existsSync(file))
 
+/** Where the link `link` leads, `null` when there is none. */
+const linkOf = (link: string): string | null => {
+  try {
+    return readlinkSync(link)
+  } catch {
+    return null
+  }
+}
+
 /**
  * `<home>/bin`: a link to the running node and to the person's git, and nothing else of theirs.
- * Made once per home.
+ * Made again at every start: a kept home whose node was upgraded away (a dangling link), or that
+ * links another node than the server's, gets this one.
  */
 const isolatedBin = (home: string): string => {
   const bin = join(home, "bin")
@@ -57,7 +81,16 @@ const isolatedBin = (home: string): string => {
   for (const name of ISOLATED_PROGRAMS) {
     const link = join(bin, name)
     const target = name === "node" ? process.execPath : found(name)
-    if (target !== undefined && !existsSync(link)) symlinkSync(target, link)
+    if (target === undefined || linkOf(link) === target) continue
+    rmSync(link, { force: true })
+    try {
+      symlinkSync(target, link)
+    } catch (error) {
+      // Another start on the same home made it meanwhile: fine when it is the same.
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || linkOf(link) !== target) {
+        throw error
+      }
+    }
   }
   return bin
 }

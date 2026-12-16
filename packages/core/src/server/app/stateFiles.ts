@@ -1,0 +1,17 @@
+import { PID_FILE, PLUGINS_DATA_FOLDER } from "../platform/index.ts"
+import { SESSIONS_FILE_NAME } from "../sessions/index.ts"
+import { SECRETS_FILE_NAME, SETTINGS_FILE_NAME } from "../settings/index.ts"
+import { WORKSPACES_FILE } from "../workspaces/index.ts"
+
+/**
+ * The names of what a Daive keeps at the root of its home: one of them tells a home that holds
+ * a Daive's state (a sandbox's own home holds them too, beside its mark).
+ */
+export const CORE_STATE_NAMES: ReadonlyArray<string> = [
+  PID_FILE,
+  PLUGINS_DATA_FOLDER,
+  SESSIONS_FILE_NAME,
+  WORKSPACES_FILE,
+  SETTINGS_FILE_NAME,
+  SECRETS_FILE_NAME,
+]

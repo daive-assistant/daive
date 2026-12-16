@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import {
   type ClaudeSettingsChange,
   type ClaudeSettingsDocument,
@@ -19,6 +19,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
+import { claudeFolderOf } from "../../platform/index.ts"
 import {
   CLAUDE_SETTINGS_FILE_NAME,
   formatClaudeSettings,
@@ -35,20 +36,6 @@ const POLL_EVERY = "3 seconds"
 
 /** How soon a folder that could not be watched is tried again. */
 const WATCH_AGAIN_EVERY = "1 second"
-
-/**
- * The folder of Claude Code's configuration, as the Claude Code Daive starts finds it: its
- * `CLAUDE_CONFIG_DIR`, else `.claude` in its `HOME`. `null` when its environment names neither:
- * never the server's own home, which in the sandbox and the tests is the person's.
- */
-export const claudeConfigDirOf = (
-  forClaudeCode: Readonly<Record<string, string>>,
-): string | null => {
-  const configured = forClaudeCode.CLAUDE_CONFIG_DIR
-  if (configured !== undefined && configured !== "") return configured
-  const home = forClaudeCode.HOME
-  return home === undefined || home === "" ? null : join(home, ".claude")
-}
 
 /** What a save must name: a digest of the text it was made on. `null` when there is no file. */
 export const revisionOf = (text: string | null): string | null =>
@@ -116,7 +103,8 @@ export class ClaudeSettings extends Context.Service<
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const env = yield* ChildEnv
-      const folder = claudeConfigDirOf(env.forClaudeCode)
+      // As the Claude Code Daive starts finds it, never the server's own home (`claudeFolderOf`).
+      const folder = claudeFolderOf(env.forClaudeCode)
 
       if (folder === null) {
         // No folder Claude Code would read: nothing to show, nothing ever written.
@@ -191,20 +179,52 @@ export class ClaudeSettings extends Context.Service<
         Effect.forkScoped,
       )
 
-      /** Writes `text` through a temporary file of the same folder and a rename, keeping the mode. */
-      const writeAtomic = (text: string) =>
+      /**
+       * The file a write lands in: `path`, or where it links to (a dotfiles repository's copy),
+       * so that the link stays and its target changes. A link whose target is not there yet leads
+       * to that target all the same.
+       */
+      const targetOf = fs.realPath(path).pipe(
+        Effect.catch(() =>
+          fs.readLink(path).pipe(
+            Effect.map((link) => resolve(dirname(path), link)),
+            Effect.orElseSucceed(() => path),
+          ),
+        ),
+      )
+
+      /**
+       * Writes `text` through a temporary file beside the target and a rename onto it, keeping its
+       * mode; a new file is the person's alone when it holds a secret. The temporary file is named
+       * `<name>.daive-<time>.tmp`, so that one left by a crash is found and removed at the start.
+       */
+      const writeAtomic = (text: string, holdsSecret: boolean) =>
         Effect.gen(function* () {
-          yield* fs.makeDirectory(dirname(path), { recursive: true })
-          const mode = yield* fs.stat(path).pipe(
+          const target = yield* targetOf
+          yield* fs.makeDirectory(dirname(target), { recursive: true })
+          const mode = yield* fs.stat(target).pipe(
             Effect.map((info) => info.mode & 0o777),
-            Effect.catch(() => Effect.succeed(0o644)),
+            Effect.catch(() => Effect.succeed(holdsSecret ? 0o600 : 0o644)),
           )
-          const temporary = `${path}.daive-${Date.now().toString(36)}.tmp`
+          const temporary = `${target}.daive-${Date.now().toString(36)}.tmp`
           yield* fs.writeFileString(temporary, text, { mode })
           yield* fs
-            .rename(temporary, path)
+            .rename(temporary, target)
             .pipe(Effect.tapError(() => Effect.ignore(fs.remove(temporary))))
         })
+
+      /** Removes the temporary files a write cut short left beside the target (they may hold secrets). */
+      const removeLeftovers = Effect.gen(function* () {
+        const target = yield* targetOf
+        const prefix = `${basename(target)}.daive-`
+        const names = yield* fs.readDirectory(dirname(target)).pipe(Effect.orElseSucceed(() => []))
+        for (const one of names) {
+          if (one.startsWith(prefix) && /^[a-z0-9]+\.tmp$/.test(one.slice(prefix.length))) {
+            yield* Effect.ignore(fs.remove(join(dirname(target), one)))
+          }
+        }
+      })
+      yield* removeLeftovers
 
       const set = Effect.fn("settings.ClaudeSettings.set")(function* ({
         revision,
@@ -235,9 +255,10 @@ export class ClaudeSettings extends Context.Service<
                 value === null ? null : Redacted.value(value),
               ]),
             )
-            const text = formatClaudeSettings(unmaskClaudeSettings(next, previous, plain))
+            const document = unmaskClaudeSettings(next, previous, plain)
+            const text = formatClaudeSettings(document)
             // The reason may name the path, never the text: it is not kept.
-            yield* writeAtomic(text).pipe(
+            yield* writeAtomic(text, secretsOf(document).size > 0).pipe(
               Effect.mapError(() => refused("claudeSettingsWriteFailed")),
             )
             return (yield* refresh).view

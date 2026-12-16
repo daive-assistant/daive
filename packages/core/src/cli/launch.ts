@@ -32,12 +32,12 @@ import {
 import { offsetOf, PORTS, portOf } from "./ports.ts"
 import {
   afterExit,
-  alreadyRunning,
+  claimRunFile,
   firstStart,
   happenArgs,
   isAlive,
+  launcherOwnedRefusal,
   restartOf,
-  runningSandbox,
   type SandboxStart,
   sandboxRunOf,
   startArgs,
@@ -134,25 +134,12 @@ const readText = (file: string): string | null => {
 
 /**
  * Writes the run file of the sandbox this process starts, refused while another sandbox of the
- * project runs: they would share it. Created, never written over, so that two started at once do
- * not both pass; one whose writer is gone is replaced. Removed when this process ends, if still
+ * project runs: they would share it (`claimRunFile`). Removed when this process ends, if still
  * its own.
  */
 const claimSandboxFile = (file: string, content: string) => {
-  const running = runningSandbox(readText(file), isAlive)
-  if (running !== null) throw new LaunchRefused(alreadyRunning(running, file))
-  rmSync(file, { force: true })
-  try {
-    writeFileSync(file, content, { flag: "wx" })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-    const other = sandboxRunOf(readText(file))
-    throw new LaunchRefused(
-      other === null
-        ? `Another sandbox of this project is starting: stop it first. If it is gone, remove ${file}.`
-        : alreadyRunning(other, file),
-    )
-  }
+  const refusal = claimRunFile(file, content, process.pid, isAlive)
+  if (refusal !== null) throw new LaunchRefused(refusal)
   process.on("exit", () => {
     if (sandboxRunOf(readText(file))?.pid === process.pid) rmSync(file, { force: true })
   })
@@ -297,6 +284,8 @@ const watchedOf = (project: ProjectDescriptor): ReadonlyArray<string> => {
  * ports.
  */
 const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string>) => {
+  const owned = launcherOwnedRefusal(given)
+  if (owned !== null) throw new LaunchRefused(owned)
   const project = await loadProject(root)
   // Before anything is started or made: a project without the sandbox's package stops here.
   const entry = sandboxModule(root, ENTRIES.sandbox)

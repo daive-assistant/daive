@@ -1,9 +1,8 @@
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import {
+  CORE_STATE_NAMES,
   isWithin,
-  PID_FILE,
-  PLUGINS_DATA_FOLDER,
   PROJECT_CONFIG_FILE,
   realPathOf,
   SANDBOX_MARKER_FILE,
@@ -138,8 +137,9 @@ export const checkHome = (
 
 /**
  * Why the folder `directory` may not be a sandbox's home for what it holds, `null` when it may:
- * the state of a Daive that is no sandbox's (its pid file or its plugins' data, without the mark
- * a sandbox leaves). A sandbox would run on that data, and leave its mark there for good.
+ * the state of a Daive that is no sandbox's (its pid file, its plugins' data, its sessions,
+ * workspaces, settings or secrets, without the mark a sandbox leaves). A sandbox would run on that
+ * data, and leave its mark there for good.
  */
 export const refusalOfState = (
   directory: string,
@@ -149,8 +149,8 @@ export const refusalOfState = (
     const has = (name: string) =>
       Effect.orElseSucceed(fs.exists(join(directory, name)), () => false)
     if (yield* has(SANDBOX_MARKER_FILE)) return null
-    if ((yield* has(PID_FILE)) || (yield* has(PLUGINS_DATA_FOLDER))) {
-      return "it holds the state of a Daive that is not a sandbox."
+    for (const name of CORE_STATE_NAMES) {
+      if (yield* has(name)) return "it holds the state of a Daive that is not a sandbox."
     }
     return null
   })

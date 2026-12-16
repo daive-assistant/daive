@@ -8,7 +8,7 @@ import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
-import { first, GREETER, keyOf } from "../../helpers.ts"
+import { FIXTURE_PLUGINS, first, GREETER, keyOf } from "../../helpers.ts"
 
 const SECRET = "greeter-api-key-0123456789"
 
@@ -118,6 +118,22 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
           // From now on, the Redactor scrubs it from what Daive writes or sends.
           const redactor = yield* Redactor
           assert.notInclude(yield* redactor.scrub(`token=${SECRET}`), SECRET)
+        }),
+      )
+
+      it.effect("refuses values and secrets for a plugin that is not loaded", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const values = yield* Effect.flip(
+            client.SetPluginSettings({ plugin: "nowhere", values: { made: "up" } }),
+          )
+          assert.strictEqual(keyOf(values), "core.settings.unknownPlugin")
+          for (const plugin of ["nowhere", "core"]) {
+            const secret = yield* Effect.flip(
+              client.SetPluginSecret({ plugin, name: "apiKey", value: Redacted.make(SECRET) }),
+            )
+            assert.strictEqual(keyOf(secret), "core.settings.unknownPlugin")
+          }
         }),
       )
 
@@ -232,6 +248,23 @@ describe("a value the project fixes", () => {
         assert.isUndefined(tabOf(tabs))
       }).pipe(
         Effect.provide(TestApp({ plugins: [{ ...source, options: { greeting: "  " } }] })),
+        Effect.scoped,
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("is judged for a plugin without a server side too: none is a field of it", () =>
+    Effect.gen(function* () {
+      const source = yield* Effect.orDie(sourceAt(`${FIXTURE_PLUGINS}/quiet`, "local"))
+      yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        const quiet = (yield* first(client.WatchPlugins())).find(
+          (one) => one.manifest.id === "quiet",
+        )
+        assert.strictEqual(quiet?.state, "failed")
+        assert.strictEqual(keyOf(quiet?.error), "core.settings.fixedUnknownField")
+      }).pipe(
+        Effect.provide(TestApp({ plugins: [{ ...source, options: { token: "sk-in-clear" } }] })),
         Effect.scoped,
       )
     }).pipe(Effect.provide(NodeServices.layer)),

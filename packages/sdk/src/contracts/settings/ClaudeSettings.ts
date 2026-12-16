@@ -49,9 +49,49 @@ export const ClaudeSettingsChange = Schema.Union([
 ])
 export type ClaudeSettingsChange = typeof ClaudeSettingsChange.Type
 
+/** Words of a variable's name that say its value is a secret, whole and singular. */
+const SECRET_WORDS: ReadonlySet<string> = new Set([
+  "KEY",
+  "APIKEY",
+  "TOKEN",
+  "SECRET",
+  "PASSWORD",
+  "PASSWD",
+  "CREDENTIAL",
+  "CREDENTIALS",
+  "AUTH",
+  "COOKIE",
+  "PRIVATE",
+])
+
+/** Last words of a variable's name that say its value is a count, a time or a switch. */
+const SETTING_ENDS: ReadonlySet<string> = new Set([
+  "MS",
+  "SECONDS",
+  "MINUTES",
+  "TTL",
+  "TIMEOUT",
+  "COUNT",
+  "LIMIT",
+  "SIZE",
+  "ENABLED",
+  "DISABLED",
+])
+
 /**
- * The name of an `env` variable whose value is a secret: never sent to the browser. The same rule
- * on both sides, so that the web knows which of the variables it adds it will not see again.
+ * The name of an `env` variable whose value is a secret: never sent to the browser. One of its
+ * words (between `_`, or at a change of case) is a secret's (`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`,
+ * `apiKey`), unless the name ends in a unit or a switch (`CLAUDE_CODE_API_KEY_HELPER_TTL_MS`). A
+ * plural is no secret's (`MAX_THINKING_TOKENS`). The same rule on both sides, so that the web knows
+ * which of the variables it adds it will not see again.
  */
-export const isSecretEnvName = (name: string): boolean =>
-  /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|PRIVATE/i.test(name)
+export const isSecretEnvName = (name: string): boolean => {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toUpperCase()
+    .split(/[_\-.]+/)
+    .filter((word) => word !== "")
+  const last = words.at(-1)
+  if (last === undefined || SETTING_ENDS.has(last)) return false
+  return words.some((word) => SECRET_WORDS.has(word))
+}

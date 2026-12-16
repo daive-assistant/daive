@@ -5,8 +5,14 @@
  * runs on its state root before it makes anything.
  */
 export { AppInfo } from "./AppInfo.ts"
-export { ChildEnvFromProcess, ChildEnvIsolated, isolatedUserHome } from "./ChildEnv.ts"
+export {
+  ChildEnvFromProcess,
+  ChildEnvIsolated,
+  isolatedUserHome,
+  useIsolatedUserHome,
+} from "./ChildEnv.ts"
 export { CORE_PACKAGE, DaiveConfig, ProjectFolder } from "./Config.ts"
+export { Confinement } from "./Confinement.ts"
 export {
   BASE_ALLOW,
   CLAUDE_CODE_ALLOW,
@@ -15,6 +21,7 @@ export {
   gitEnvOf,
   pick,
 } from "./childEnvAllowList.ts"
+export { claudeFolderOf } from "./claudeFolder.ts"
 export {
   type FileSpec,
   Home,

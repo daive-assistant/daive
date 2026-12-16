@@ -1,9 +1,10 @@
-import { isTextKey, type Refused } from "@daive/sdk/contracts"
+import { isTextKey, literal, type Refused } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Layer, type Path } from "effect"
 import { Home } from "../../../src/server/platform/index.ts"
 import {
+  GitFailed,
   type GitRunner,
   Workspaces,
   WorkspacesLive,
@@ -19,6 +20,10 @@ const keyOf = (error: Refused) => (isTextKey(error.message) ? error.message.key 
 
 /** The folders a session works in, for the `BusyCheckouts` of the test. */
 const busyFolders = new Set<string>()
+/** The sessions held in each folder, whatever they do, for the `BusyCheckouts` of the test. */
+const heldIn = new Map<string, string>()
+/** Whether git fails to compare two branches (`rev-list --left-right`), as on a busy machine. */
+let distanceFails = false
 
 type Needs = Workspaces | Worktrees | GitRunner | FileSystem.FileSystem | Path.Path
 
@@ -28,8 +33,19 @@ const withWorkspaces = <A, E>(test: (root: string) => Effect.Effect<A, E, Needs>
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-trees-" }))
     busyFolders.clear()
+    heldIn.clear()
+    distanceFails = false
     const context = WorkspacesLive.pipe(
-      Layer.provideMerge(WorkspacePortsAt(root, (path) => busyFolders.has(path))),
+      Layer.provideMerge(
+        WorkspacePortsAt(root, {
+          busy: (path) => busyFolders.has(path),
+          held: (path, except) => heldIn.has(path) && heldIn.get(path) !== except,
+          around: (run) => (cwd, args, options) =>
+            distanceFails && args.includes("--left-right")
+              ? Effect.fail(new GitFailed({ message: literal("timed out"), exitCode: null }))
+              : run(cwd, args, options),
+        }),
+      ),
       Layer.provideMerge(Home.layerAt(`${root}/home`)),
     )
     return yield* test(root).pipe(Effect.provide(context))
@@ -46,7 +62,7 @@ const apiWorkspace = (root: string) =>
 const isolated = (name: string, branch = name.toLowerCase(), base: string | null = null) =>
   ({ _tag: "Isolated", name, branch, base }) as const
 
-describe("placing a run (Workspaces.place)", () => {
+describe("placing a session (Workspaces.place)", () => {
   it.live("in the workspace's own folder", () =>
     withWorkspaces((root) =>
       Effect.gen(function* () {
@@ -62,22 +78,22 @@ describe("placing a run (Workspaces.place)", () => {
       Effect.gen(function* () {
         const { repo } = yield* apiWorkspace(root)
         const workspaces = yield* Workspaces
-        const placed = yield* workspaces.place("api", isolated("AMP-12"))
-        assert.strictEqual(placed.path, `${repo}/.claude/worktrees/AMP-12`)
+        const placed = yield* workspaces.place("api", isolated("ABC-12"))
+        assert.strictEqual(placed.path, `${repo}/.claude/worktrees/ABC-12`)
         assert.strictEqual(
           (yield* git(placed.path, ["symbolic-ref", "--short", "HEAD"])).trim(),
-          "amp-12",
+          "abc-12",
         )
 
         // Reused: one worktree per branch.
-        const again = yield* workspaces.place("api", isolated("AMP-12"))
+        const again = yield* workspaces.place("api", isolated("ABC-12"))
         assert.strictEqual(again.path, placed.path)
 
         const [row] = yield* (yield* Worktrees).list("api")
         assert.deepStrictEqual(row, {
           workspace: "api",
           path: placed.path,
-          branch: "amp-12",
+          branch: "abc-12",
           owned: true,
           locked: null,
           prunable: false,
@@ -175,35 +191,37 @@ describe("placing a run (Workspaces.place)", () => {
     ),
   )
 
-  it.live("on five remote branches of one repository at once, as a batch launches them", () =>
-    withWorkspaces((root) =>
-      Effect.gen(function* () {
-        const { origin } = yield* apiWorkspace(root)
-        const colleague = yield* cloneOf(root, origin, "colleague")
-        const branches = ["mr-1", "mr-2", "mr-3", "mr-4", "mr-5"]
-        for (const branch of branches) {
-          yield* git(colleague, ["switch", "--quiet", "--create", branch, "main"])
-          yield* commit(colleague, { [`${branch}.ts`]: "1\n" })
-          yield* git(colleague, ["push", "--quiet", "origin", branch])
-        }
-        // Each fetches its branch and writes its upstream to .git/config, under git's lock file:
-        // side by side, they would refuse each other.
-        const workspaces = yield* Workspaces
-        const placed = yield* Effect.forEach(
-          branches,
-          (branch) => workspaces.place("api", { _tag: "Branch", branch }),
-          { concurrency: "unbounded" },
-        )
-        assert.deepStrictEqual(
-          placed.map((one) => one.path.split("/").at(-1)),
-          branches,
-        )
-        for (const one of placed) {
-          const upstream = yield* git(one.path, ["rev-parse", "--abbrev-ref", "@{upstream}"])
-          assert.match(upstream, /^origin\/mr-\d/)
-        }
-      }),
-    ),
+  it.live(
+    "on five remote branches of one repository at once, as sessions opened together place them",
+    () =>
+      withWorkspaces((root) =>
+        Effect.gen(function* () {
+          const { origin } = yield* apiWorkspace(root)
+          const colleague = yield* cloneOf(root, origin, "colleague")
+          const branches = ["review-1", "review-2", "review-3", "review-4", "review-5"]
+          for (const branch of branches) {
+            yield* git(colleague, ["switch", "--quiet", "--create", branch, "main"])
+            yield* commit(colleague, { [`${branch}.ts`]: "1\n" })
+            yield* git(colleague, ["push", "--quiet", "origin", branch])
+          }
+          // Each fetches its branch and writes its upstream to .git/config, under git's lock file:
+          // side by side, they would refuse each other.
+          const workspaces = yield* Workspaces
+          const placed = yield* Effect.forEach(
+            branches,
+            (branch) => workspaces.place("api", { _tag: "Branch", branch }),
+            { concurrency: "unbounded" },
+          )
+          assert.deepStrictEqual(
+            placed.map((one) => one.path.split("/").at(-1)),
+            branches,
+          )
+          for (const one of placed) {
+            const upstream = yield* git(one.path, ["rev-parse", "--abbrev-ref", "@{upstream}"])
+            assert.match(upstream, /^origin\/review-\d/)
+          }
+        }),
+      ),
   )
 
   it.live("refuses a remote branch that diverged from the local one", () =>
@@ -232,6 +250,31 @@ describe("placing a run (Workspaces.place)", () => {
     ),
   )
 
+  it.live("keeps a local branch git could not compare with origin's, never resets it", () =>
+    withWorkspaces((root) =>
+      Effect.gen(function* () {
+        const { repo, origin } = yield* apiWorkspace(root)
+        const colleague = yield* cloneOf(root, origin, "colleague")
+        yield* git(colleague, ["switch", "--quiet", "--create", "feat/z"])
+        yield* commit(colleague, { "z.ts": "theirs\n" })
+        yield* git(colleague, ["push", "--quiet", "origin", "feat/z"])
+        yield* git(repo, ["fetch", "--quiet", "origin", "feat/z"])
+        yield* git(repo, ["branch", "feat/z", "FETCH_HEAD"])
+        yield* git(repo, ["switch", "--quiet", "feat/z"])
+        yield* commit(repo, { "mine.ts": "unpushed\n" })
+        yield* git(repo, ["switch", "--quiet", "main"])
+        const mine = (yield* git(repo, ["rev-parse", "refs/heads/feat/z"])).trim()
+
+        distanceFails = true
+        const placed = yield* (yield* Workspaces).place("api", {
+          _tag: "Branch",
+          branch: "feat/z",
+        })
+        assert.strictEqual((yield* git(placed.path, ["rev-parse", "HEAD"])).trim(), mine)
+      }),
+    ),
+  )
+
   it.live("refuses a workspace whose folder is gone, or that is no repository", () =>
     withWorkspaces((root) =>
       Effect.gen(function* () {
@@ -255,12 +298,12 @@ describe("removing a worktree (Worktrees.remove), nothing lost", () => {
     withWorkspaces((root) =>
       Effect.gen(function* () {
         const { repo } = yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-1"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-1"))
         const worktrees = yield* Worktrees
-        yield* worktrees.remove("api", { path: placed.path, branch: "amp-1" })
+        yield* worktrees.remove("api", { path: placed.path, branch: "abc-1" })
         const fs = yield* FileSystem.FileSystem
         assert.isFalse(yield* fs.exists(placed.path))
-        assert.strictEqual(yield* git(repo, ["branch", "--list", "amp-1"]), "")
+        assert.strictEqual(yield* git(repo, ["branch", "--list", "abc-1"]), "")
         assert.deepStrictEqual(yield* worktrees.list("api"), [])
       }),
     ),
@@ -270,10 +313,10 @@ describe("removing a worktree (Worktrees.remove), nothing lost", () => {
     withWorkspaces((root) =>
       Effect.gen(function* () {
         yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-2"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-2"))
         yield* write(placed.path, { "notes.md": "draft\n" })
         const error = yield* Effect.flip(
-          (yield* Worktrees).remove("api", { path: placed.path, branch: "amp-2" }),
+          (yield* Worktrees).remove("api", { path: placed.path, branch: "abc-2" }),
         )
         assert.strictEqual(keyOf(error), "core.workspaces.removal.changed")
         const fs = yield* FileSystem.FileSystem
@@ -286,16 +329,83 @@ describe("removing a worktree (Worktrees.remove), nothing lost", () => {
     withWorkspaces((root) =>
       Effect.gen(function* () {
         yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-3"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-3"))
         yield* commit(placed.path, { "work.ts": "1\n" })
         const worktrees = yield* Worktrees
         const error = yield* Effect.flip(
-          worktrees.remove("api", { path: placed.path, branch: "amp-3" }),
+          worktrees.remove("api", { path: placed.path, branch: "abc-3" }),
         )
         assert.strictEqual(keyOf(error), "core.workspaces.removal.unpushed")
         // Once pushed, it may go.
-        yield* git(placed.path, ["push", "--quiet", "origin", "amp-3"])
-        yield* worktrees.remove("api", { path: placed.path, branch: "amp-3" })
+        yield* git(placed.path, ["push", "--quiet", "origin", "abc-3"])
+        yield* worktrees.remove("api", { path: placed.path, branch: "abc-3" })
+      }),
+    ),
+  )
+
+  it.live("refuses a detached one whose commits no branch, remote or tag holds", () =>
+    withWorkspaces((root) =>
+      Effect.gen(function* () {
+        const { repo } = yield* apiWorkspace(root)
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-9"))
+        yield* git(placed.path, ["switch", "--quiet", "--detach"])
+        yield* commit(placed.path, { "work.ts": "1\n" })
+        const worktrees = yield* Worktrees
+        const error = yield* Effect.flip(
+          worktrees.remove("api", { path: placed.path, branch: null }),
+        )
+        assert.strictEqual(keyOf(error), "core.workspaces.removal.unpushed")
+        const fs = yield* FileSystem.FileSystem
+        assert.isTrue(yield* fs.exists(`${placed.path}/work.ts`))
+        // Once a branch holds them, it may go.
+        yield* git(placed.path, ["branch", "kept"])
+        yield* worktrees.remove("api", { path: placed.path, branch: null })
+        assert.isFalse(yield* fs.exists(placed.path))
+        assert.include(yield* git(repo, ["branch", "--list", "kept"]), "kept")
+      }),
+    ),
+  )
+
+  it.live("keeps a branch Daive did not make: one that existed, or one switched to", () =>
+    withWorkspaces((root) =>
+      Effect.gen(function* () {
+        const { repo } = yield* apiWorkspace(root)
+        yield* git(repo, ["branch", "feat/old", "main"])
+        const workspaces = yield* Workspaces
+        const worktrees = yield* Worktrees
+        const reused = yield* workspaces.place("api", isolated("old", "feat/old"))
+        yield* worktrees.remove("api", { path: reused.path, branch: "feat/old" })
+        assert.include(yield* git(repo, ["branch", "--list", "feat/old"]), "feat/old")
+
+        const made = yield* workspaces.place("api", isolated("abc-10"))
+        yield* git(made.path, ["switch", "--quiet", "--create", "feat/mine"])
+        yield* worktrees.remove("api", { path: made.path, branch: "feat/mine" })
+        assert.include(yield* git(repo, ["branch", "--list", "feat/mine"]), "feat/mine")
+      }),
+    ),
+  )
+
+  it.live("refuses while another session is held in it, idle; not for the one closing", () =>
+    withWorkspaces((root) =>
+      Effect.gen(function* () {
+        yield* apiWorkspace(root)
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-11"))
+        heldIn.set(placed.path, "other")
+        const worktrees = yield* Worktrees
+        const error = yield* Effect.flip(
+          worktrees.remove(
+            "api",
+            { path: placed.path, branch: "abc-11" },
+            { closing: "closing", force: true },
+          ),
+        )
+        assert.strictEqual(keyOf(error), "core.workspaces.removal.busy")
+        heldIn.set(placed.path, "closing")
+        yield* worktrees.remove(
+          "api",
+          { path: placed.path, branch: "abc-11" },
+          { closing: "closing" },
+        )
       }),
     ),
   )
@@ -304,10 +414,10 @@ describe("removing a worktree (Worktrees.remove), nothing lost", () => {
     withWorkspaces((root) =>
       Effect.gen(function* () {
         yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-4"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-4"))
         busyFolders.add(placed.path)
         const error = yield* Effect.flip(
-          (yield* Worktrees).remove("api", { path: placed.path, branch: "amp-4" }),
+          (yield* Worktrees).remove("api", { path: placed.path, branch: "abc-4" }),
         )
         assert.strictEqual(keyOf(error), "core.workspaces.removal.busy")
       }),
@@ -345,17 +455,17 @@ describe("forcing a removal, and pruning (Worktrees.remove force, Worktrees.prun
     withWorkspaces((root) =>
       Effect.gen(function* () {
         const { repo } = yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-5"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-5"))
         yield* commit(placed.path, { "work.ts": "1\n" })
         yield* write(placed.path, { "notes.md": "draft\n" })
         yield* (yield* Worktrees).remove(
           "api",
-          { path: placed.path, branch: "amp-5" },
+          { path: placed.path, branch: "abc-5" },
           { force: true },
         )
         const fs = yield* FileSystem.FileSystem
         assert.isFalse(yield* fs.exists(placed.path))
-        assert.include(yield* git(repo, ["branch", "--list", "amp-5"]), "amp-5")
+        assert.include(yield* git(repo, ["branch", "--list", "abc-5"]), "abc-5")
       }),
     ),
   )
@@ -377,10 +487,10 @@ describe("forcing a removal, and pruning (Worktrees.remove force, Worktrees.prun
     withWorkspaces((root) =>
       Effect.gen(function* () {
         yield* apiWorkspace(root)
-        const placed = yield* (yield* Workspaces).place("api", isolated("amp-6"))
+        const placed = yield* (yield* Workspaces).place("api", isolated("abc-6"))
         busyFolders.add(placed.path)
         const error = yield* Effect.flip(
-          (yield* Worktrees).remove("api", { path: placed.path, branch: "amp-6" }, { force: true }),
+          (yield* Worktrees).remove("api", { path: placed.path, branch: "abc-6" }, { force: true }),
         )
         assert.strictEqual(keyOf(error), "core.workspaces.removal.busy")
         const fs = yield* FileSystem.FileSystem
@@ -407,8 +517,8 @@ describe("forcing a removal, and pruning (Worktrees.remove force, Worktrees.prun
       Effect.gen(function* () {
         yield* apiWorkspace(root)
         const workspaces = yield* Workspaces
-        const gone = yield* workspaces.place("api", isolated("amp-7"))
-        const kept = yield* workspaces.place("api", isolated("amp-8"))
+        const gone = yield* workspaces.place("api", isolated("abc-7"))
+        const kept = yield* workspaces.place("api", isolated("abc-8"))
         const fs = yield* FileSystem.FileSystem
         yield* fs.remove(gone.path, { recursive: true })
         const worktrees = yield* Worktrees

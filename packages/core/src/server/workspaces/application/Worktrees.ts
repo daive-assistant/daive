@@ -17,6 +17,7 @@ import {
   Semaphore,
   Stream,
 } from "effect"
+import { Confinement } from "../../platform/index.ts"
 import type { ListedWorktree } from "../domain/porcelain.ts"
 import { removalIssues, removalRefusals, removesBranch } from "../domain/removal.ts"
 import type { WorkspaceRecord } from "../domain/workspacesFile.ts"
@@ -48,10 +49,19 @@ export interface RemovalTarget {
   readonly branch: string | null
 }
 
+/** How a worktree is removed. */
+export interface RemovalOptions {
+  /** The person asked for it, knowing what is lost. */
+  readonly force?: boolean
+  /** The session being closed with it: the one session that may still be held there. */
+  readonly closing?: string
+}
+
 /**
  * The worktrees of a workspace. `create` and `checkoutBranch` are internal:
  * only `Workspaces.place` calls them (one way to create a worktree). `remove` refuses while a
- * session works in the folder (`BusyCheckouts`) or, unless forced, when work would be lost.
+ * session works or is held in the folder (`BusyCheckouts`) or, unless forced, when work would be
+ * lost.
  * `prune` forgets the worktrees whose folder is gone (`git worktree prune`).
  */
 export class Worktrees extends Context.Service<
@@ -67,7 +77,7 @@ export class Worktrees extends Context.Service<
     readonly remove: (
       workspace: string,
       target: RemovalTarget,
-      options?: { readonly force?: boolean },
+      options?: RemovalOptions,
     ) => Effect.Effect<void, Refused>
     /** How many worktrees git forgot. */
     readonly prune: (workspace: string) => Effect.Effect<number, Refused>
@@ -80,13 +90,14 @@ export class Worktrees extends Context.Service<
       const reads = yield* GitReads
       const git = yield* GitRunner
       const busy = yield* BusyCheckouts
+      const confinement = yield* Confinement
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
 
       /**
        * One change of a workspace's worktrees at a time: git writes its `.git/config` and its
-       * worktree list under a lock file, and a second `git worktree add` meanwhile fails (a batch
-       * launching on several merge requests of one repository). It also keeps `create`'s look at
+       * worktree list under a lock file, and a second `git worktree add` meanwhile fails (several
+       * sessions placed on branches of one repository at once). It also keeps `create`'s look at
        * the worktrees true until it adds one.
        */
       const locks = new Map<string, Semaphore.Semaphore>()
@@ -244,8 +255,11 @@ export class Worktrees extends Context.Service<
             .pipe(Effect.ignore)
         })
 
-      /** Keeps that Daive created the worktree at `folder`, so that it may offer to remove it. */
-      const own = (id: string, folder: string, branch: string) =>
+      /**
+       * Keeps that Daive created the worktree at `folder`, so that it may offer to remove it, and
+       * whether it made `branch` too, so that only such a branch goes with the worktree.
+       */
+      const own = (id: string, folder: string, branch: string, createdBranch: boolean) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           yield* records.change((current) =>
@@ -257,7 +271,7 @@ export class Worktrees extends Context.Service<
                       ...record,
                       owned: [
                         ...record.owned.filter((owned) => owned.path !== folder),
-                        { path: folder, branch, at },
+                        { path: folder, branch, createdBranch, at },
                       ],
                     }
                   : record,
@@ -282,16 +296,17 @@ export class Worktrees extends Context.Service<
         id: string,
         record: WorkspaceRecord,
         folder: string,
-        branch: string,
+        branch: { readonly name: string; readonly created: boolean },
         args: ReadonlyArray<string>,
       ) =>
         Effect.gen(function* () {
+          yield* confinement.check(folder)
           yield* prepareRoot(record, folder)
           yield* git
             .run(record.path, ["worktree", "add", "--quiet", ...args], { timeout: LONG })
             .pipe(Effect.mapError(gitFailed))
           const real = yield* resolved(folder)
-          yield* own(id, real, branch)
+          yield* own(id, real, branch.name, branch.created)
           return yield* rowAt(id, real)
         })
 
@@ -315,14 +330,18 @@ export class Worktrees extends Context.Service<
           yield* pruneIfGone(record, listed, branch)
           const folder = yield* freeFolder(record, input.name)
           if (yield* reads.exists(record.path, `refs/heads/${branch}`)) {
-            return yield* add(id, record, folder, branch, ["--end-of-options", folder, branch])
+            return yield* add(id, record, folder, { name: branch, created: false }, [
+              "--end-of-options",
+              folder,
+              branch,
+            ])
           }
           const start = input.base ?? defaultBranch
           if (start === null) return yield* refused(WorkspacesMessages.text("noDefaultBranch"))
           if (!(yield* reads.exists(record.path, start))) {
             return yield* refused(WorkspacesMessages.text("baseMissing", { base: start }))
           }
-          return yield* add(id, record, folder, branch, [
+          return yield* add(id, record, folder, { name: branch, created: true }, [
             "--no-track",
             "-b",
             branch,
@@ -395,13 +414,15 @@ export class Worktrees extends Context.Service<
             }
             yield* pruneIfGone(record, listed, branch)
             const folder = yield* freeFolder(record, branch)
-            // Unpushed local commits are kept; otherwise the branch is set to origin's.
+            // A local branch with unpushed commits, or one git could not compare with origin's, is
+            // kept as it is; otherwise the branch is set to origin's.
+            const keepsLocal = hasLocal && (distance === null || distance.ahead > 0)
             return yield* add(
               id,
               record,
               folder,
-              branch,
-              distance !== null && distance.ahead > 0
+              { name: branch, created: !hasLocal },
+              keepsLocal
                 ? ["--end-of-options", folder, branch]
                 : [
                     "--track",
@@ -430,7 +451,7 @@ export class Worktrees extends Context.Service<
         })
 
       const remove = Effect.fn("workspaces.Worktrees.remove")(
-        (id: string, target: RemovalTarget, options: { readonly force?: boolean } = {}) =>
+        (id: string, target: RemovalTarget, options: RemovalOptions = {}) =>
           Effect.gen(function* () {
             const force = options.force === true
             const { record } = yield* repository(id)
@@ -443,18 +464,34 @@ export class Worktrees extends Context.Service<
             const ownPath = yield* resolved(record.path)
             const main = entry === listed[0] || entry.path === ownPath
             const readable = !(main || entry.prunable)
+            const owned = record.owned.find((it) => it.path === entry.path)
             const facts = {
               main,
-              owned: isOwned(record, entry),
+              owned: owned !== undefined,
+              createdBranch:
+                owned?.createdBranch === true &&
+                entry.branch !== null &&
+                owned.branch === entry.branch,
               underRoot: isBelow(yield* rootOf(record), entry.path),
               locked: entry.locked,
               prunable: entry.prunable,
-              busy: (yield* busy.busy(entry.path)) || (yield* busy.busy(target.path)),
+              busy: yield* Effect.map(
+                Effect.forEach([entry.path, target.path], (folder) =>
+                  Effect.zipWith(
+                    busy.busy(folder),
+                    busy.held(folder, options.closing ?? null),
+                    (working, held) => working || held,
+                  ),
+                ),
+                (found) => found.some(Boolean),
+              ),
               changed: readable ? yield* reads.changedCount(entry.path) : 0,
-              unique:
-                readable && entry.branch !== null
+              // Detached: the commits only its HEAD names, which go with the worktree's own HEAD log.
+              unique: !readable
+                ? 0
+                : entry.branch !== null
                   ? yield* reads.uniqueCommits(record.path, entry.branch)
-                  : 0,
+                  : yield* reads.uniqueCommits(entry.path, null),
             }
             const reasons = removalRefusals(facts, { force })
             const [first] = reasons
@@ -481,7 +518,7 @@ export class Worktrees extends Context.Service<
                   refused(WorkspacesMessages.text("removal.failed", { reason: error.message })),
                 ),
               )
-            // Its commits all live elsewhere: the branch name goes too. Else it stays, with them.
+            // Daive made the branch and its commits all live elsewhere: it goes too. Else it stays.
             if (entry.branch !== null && removesBranch(facts)) {
               const branch = entry.branch
               yield* git

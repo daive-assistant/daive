@@ -9,6 +9,7 @@ import {
 const clean: RemovalFacts = {
   main: false,
   owned: true,
+  createdBranch: true,
   underRoot: true,
   locked: null,
   prunable: false,
@@ -82,5 +83,6 @@ describe("removing a worktree", () => {
     assert.isFalse(removesBranch({ ...clean, unique: 2 }))
     assert.isFalse(removesBranch({ ...clean, unique: null }))
     assert.isFalse(removesBranch({ ...clean, owned: false }))
+    assert.isFalse(removesBranch({ ...clean, createdBranch: false }))
   })
 })
