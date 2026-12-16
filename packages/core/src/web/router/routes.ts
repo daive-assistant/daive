@@ -1,7 +1,9 @@
 import type { CoreRoute } from "@daive/sdk/web"
 import { lazy } from "react"
+import { routes as notificationsRoutes } from "../features/notifications/routes.ts"
 import { routes as sessionsRoutes } from "../features/sessions/routes.ts"
 import { routes as settingsRoutes } from "../features/settings/routes.ts"
+import { routes as syncRoutes } from "../features/sync/routes.ts"
 import { routes as workspacesRoutes } from "../features/workspaces/routes.ts"
 import { ShellMessages } from "../messages.ts"
 
@@ -24,4 +26,6 @@ export const coreRoutes: ReadonlyArray<CoreRoute> = [
   ...sessionsRoutes,
   ...settingsRoutes,
   ...workspacesRoutes,
+  ...notificationsRoutes,
+  ...syncRoutes,
 ]
