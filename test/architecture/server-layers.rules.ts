@@ -27,6 +27,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   plugins: ["platform"],
   workspaces: ["platform"],
   settings: ["platform"],
+  sessions: ["platform", "settings", "workspaces"],
 }
 
 /** The folder that wires every context together. */

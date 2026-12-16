@@ -1,0 +1,440 @@
+import { Allow, Answer, Deny } from "@daive/sdk/contracts"
+import { ChildEnv } from "@daive/sdk/server"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it } from "@effect/vitest"
+import { Cause, Effect, Exit, FileSystem, Layer, Schema } from "effect"
+import { AppInfo } from "../../../src/server/platform/index.ts"
+import {
+  ClaudeCodeSdk,
+  contextOf,
+  eventsOf,
+  optionsOf,
+  permissionResultOf,
+  quotaOf,
+  userEvents,
+} from "../../../src/server/sessions/adapters/ClaudeCodeSdk.ts"
+import { zodShapeOf } from "../../../src/server/sessions/adapters/zodShape.ts"
+import type { ConversationRequest } from "../../../src/server/sessions/index.ts"
+
+/*
+ * The adapter of the real Claude Code, for its pure functions only. Its layer is built here once,
+ * to prove that it dies outside production before any process could start; nothing here opens a
+ * conversation. The Agent SDK's own types are not imported: the adapter is their one importer.
+ */
+
+/** A message of a process, as the Agent SDK types it. */
+type SDKMessage = Parameters<typeof eventsOf>[0]
+/** An answer of `/usage`, as the Agent SDK types it. */
+type SDKControlGetUsageResponse = Parameters<typeof quotaOf>[0]
+
+/** A message of a process, as far as `eventsOf` reads one. */
+const sent = (message: object) => message as SDKMessage
+
+describe("eventsOf", () => {
+  it("reads what Claude thought, wrote and called, in order", () => {
+    const events = eventsOf(
+      sent({
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            { type: "thinking", thinking: "…" },
+            { type: "text", text: "Reading it." },
+            { type: "tool_use", id: "t1", name: "Read", input: { file_path: "a.ts" } },
+          ],
+        },
+      }),
+    )
+    assert.deepStrictEqual(
+      events.map((event) => event._tag),
+      ["AssistantThinking", "AssistantText", "ToolUse"],
+    )
+  })
+
+  it("counts the tasks that run in the background, Claude Code's own watchers left out", () => {
+    const task = (id: string, ambient?: boolean) => ({
+      task_id: id,
+      task_type: "local_bash",
+      description: id,
+      ...(ambient === undefined ? {} : { ambient }),
+    })
+    assert.deepStrictEqual(
+      eventsOf(
+        sent({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [task("watch"), task("agent", false), task("watcher", true)],
+        }),
+      ),
+      [{ _tag: "BackgroundTasksChanged", count: 2 }],
+    )
+    assert.deepStrictEqual(
+      eventsOf(sent({ type: "system", subtype: "background_tasks_changed", tasks: [] })),
+      [{ _tag: "BackgroundTasksChanged", count: 0 }],
+    )
+  })
+
+  it("reads what a tool returned, cut to what a conversation keeps", () => {
+    const [result] = eventsOf(
+      sent({
+        type: "user",
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "t1",
+              is_error: true,
+              content: [{ type: "text", text: "x".repeat(10_000) }],
+            },
+          ],
+        },
+      }),
+    )
+    assert.strictEqual(result?._tag, "ToolResult")
+    if (result?._tag !== "ToolResult") return
+    assert.isTrue(result.isError)
+    assert.strictEqual(result.text.length, 4000)
+  })
+
+  it("leaves out what a subagent does", () => {
+    assert.deepStrictEqual(
+      eventsOf(
+        sent({
+          type: "assistant",
+          parent_tool_use_id: "t9",
+          message: { content: [{ type: "text", text: "inside" }] },
+        }),
+      ),
+      [],
+    )
+  })
+
+  it("ends a turn with what it cost, and why it failed if it did", () => {
+    const [, done] = eventsOf(
+      sent({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "ok",
+        total_cost_usd: 0.5,
+        duration_ms: 1200,
+        modelUsage: {
+          "claude-opus": {
+            inputTokens: 10,
+            outputTokens: 20,
+            cacheReadInputTokens: 300,
+            cacheCreationInputTokens: 40,
+            webSearchRequests: 1,
+            costUSD: 0.5,
+            contextWindow: 200_000,
+            maxOutputTokens: 32_000,
+          },
+        },
+      }),
+    )
+    assert.deepStrictEqual(
+      { ...done },
+      {
+        _tag: "TurnFinished",
+        error: null,
+        costUsd: 0.5,
+        reportedUsd: 0.5,
+        usage: {
+          models: {
+            "claude-opus": {
+              input: 10,
+              output: 20,
+              cacheRead: 300,
+              cacheWrite: 40,
+              webSearches: 1,
+              costUsd: 0.5,
+            },
+          },
+        },
+        durationMs: 1200,
+      },
+    )
+    const [, failed] = eventsOf(
+      sent({
+        type: "result",
+        subtype: "error_max_turns",
+        is_error: true,
+        errors: [],
+        total_cost_usd: 0,
+        duration_ms: 1,
+      }),
+    )
+    assert.strictEqual(failed?._tag === "TurnFinished" ? failed.error : null, "error_max_turns")
+    assert.strictEqual(failed?._tag === "TurnFinished" ? failed.limit : null, "turns")
+    // A crash's zero is no total: the session keeps its own.
+    assert.strictEqual(failed?._tag === "TurnFinished" ? failed.reportedUsd : undefined, null)
+  })
+
+  it("measures the context of a call of the main conversation, before what it holds", () => {
+    const events = eventsOf(
+      sent({
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: {
+          model: "claude-opus-5-5",
+          usage: {
+            input_tokens: 6,
+            cache_creation_input_tokens: 1200,
+            cache_read_input_tokens: 40_000,
+            output_tokens: 300,
+          },
+          content: [{ type: "text", text: "Done." }],
+        },
+      }),
+    )
+    assert.deepStrictEqual(events[0], {
+      _tag: "ContextMeasured",
+      model: "claude-opus-5-5",
+      inputTokens: 6,
+      cacheCreationTokens: 1200,
+      cacheReadTokens: 40_000,
+      outputTokens: 300,
+    })
+    assert.strictEqual(events[1]?._tag, "AssistantText")
+    assert.isNull(contextOf({ content: [] }))
+  })
+
+  it("tells the windows of the models a turn called, before it ends", () => {
+    const [windows, done] = eventsOf(
+      sent({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "ok",
+        total_cost_usd: 0.5,
+        duration_ms: 1200,
+        modelUsage: {
+          "claude-opus-5-5[1m]": { contextWindow: 1_000_000, canonicalModel: "claude-opus-5-5" },
+          "claude-haiku-5-5": { contextWindow: 200_000 },
+          broken: { contextWindow: 0 },
+        },
+      }),
+    )
+    assert.deepStrictEqual(windows, {
+      _tag: "ContextWindows",
+      windows: [
+        { model: "claude-opus-5-5[1m]", canonical: "claude-opus-5-5", tokens: 1_000_000 },
+        { model: "claude-haiku-5-5", canonical: null, tokens: 200_000 },
+      ],
+    })
+    assert.strictEqual(done?._tag, "TurnFinished")
+  })
+
+  it("replaces the slash commands when Claude Code pushes a new list", () => {
+    const events = eventsOf(
+      sent({
+        type: "system",
+        subtype: "commands_changed",
+        commands: [
+          { name: "compact", description: "Compacts.", argumentHint: "", builtin: true },
+          { name: "review-pr", description: "Reviews a PR.", argumentHint: "[pr]" },
+          { name: "docs:search (MCP)", description: "", argumentHint: "  " },
+        ],
+      }),
+    )
+    assert.deepStrictEqual(events, [
+      {
+        _tag: "SlashCommandsChanged",
+        slashCommands: [
+          { name: "compact", description: "Compacts.", argumentHint: null, builtin: true },
+          { name: "review-pr", description: "Reviews a PR.", argumentHint: "[pr]", builtin: false },
+          { name: "docs:search (MCP)", description: "", argumentHint: null, builtin: false },
+        ],
+      },
+    ])
+    assert.deepStrictEqual(eventsOf(sent({ type: "system", subtype: "status" })), [])
+  })
+})
+
+describe("userEvents", () => {
+  it("reads what the person wrote from a transcript", () => {
+    assert.deepStrictEqual(
+      userEvents({ content: "hello" }).map((event) => ({ ...event })),
+      [{ _tag: "UserMessage", text: "hello" }],
+    )
+  })
+})
+
+describe("permissionResultOf", () => {
+  const input = { command: "ls" }
+
+  it("tells Claude Code what the person decided", () => {
+    assert.deepStrictEqual(permissionResultOf(new Allow(), input), {
+      behavior: "allow",
+      updatedInput: input,
+    })
+    assert.deepStrictEqual(permissionResultOf(new Deny({ reason: "no" }), input), {
+      behavior: "deny",
+      message: "no",
+    })
+  })
+
+  it("gives the answers to its questions in the call's input", () => {
+    assert.deepStrictEqual(
+      permissionResultOf(new Answer({ answers: { "Which one?": "The first" } }), { questions: [] }),
+      {
+        behavior: "allow",
+        updatedInput: { questions: [], answers: { "Which one?": "The first" } },
+      },
+    )
+  })
+})
+
+describe("zodShapeOf", () => {
+  it("gives the model each parameter with its description", () => {
+    const shape = zodShapeOf(
+      Schema.Struct({
+        name: Schema.String.annotate({ description: "Who to greet." }),
+        times: Schema.optionalKey(Schema.Number),
+      }),
+    )
+    assert.deepStrictEqual(Object.keys(shape), ["name", "times"])
+    assert.strictEqual(shape.name?.description, "Who to greet.")
+    assert.isTrue(shape.times?.safeParse(undefined).success)
+  })
+
+  it("gives no parameter for a tool that takes none", () => {
+    assert.deepStrictEqual(zodShapeOf(Schema.Struct({})), {})
+  })
+})
+
+describe("quotaOf", () => {
+  /** An answer of `/usage` with these windows. */
+  const usage = (rateLimits: SDKControlGetUsageResponse["rate_limits"]) =>
+    ({
+      rate_limits_available: rateLimits !== null,
+      rate_limits: rateLimits,
+    }) as SDKControlGetUsageResponse
+
+  it("reads the session's window, the week's, then each model's week", () => {
+    const windows = quotaOf(
+      usage({
+        five_hour: { utilization: 42, resets_at: "2026-12-12T15:00:00Z" },
+        seven_day: { utilization: 64, resets_at: null },
+        seven_day_opus: { utilization: 10, resets_at: null },
+        model_scoped: [{ display_name: "Fable", utilization: 91, resets_at: null }],
+      }),
+    )
+    assert.deepStrictEqual(
+      windows.map(({ kind, model, utilization, resetsAt }) => [kind, model, utilization, resetsAt]),
+      [
+        ["session", null, 42, Date.parse("2026-12-12T15:00:00Z")],
+        ["week", null, 64, null],
+        ["model", "Fable", 91, null],
+        ["model", "Opus", 10, null],
+      ],
+    )
+  })
+
+  it("leaves out a window it did not measure, and a model listed twice", () => {
+    const windows = quotaOf(
+      usage({
+        five_hour: { utilization: null, resets_at: null },
+        seven_day_opus: { utilization: 10, resets_at: "not a date" },
+        model_scoped: [{ display_name: "Opus", utilization: 12, resets_at: null }],
+      }),
+    )
+    assert.deepStrictEqual(
+      windows.map(({ model, utilization }) => [model, utilization]),
+      [["Opus", 12]],
+    )
+  })
+
+  it("gives none when the plan's limits do not apply", () => {
+    assert.deepStrictEqual(quotaOf(usage(null)), [])
+  })
+})
+
+describe("optionsOf", () => {
+  const request = (isolated?: boolean): ConversationRequest => ({
+    cwd: "/tmp/somewhere",
+    sessionId: "s1",
+    resume: false,
+    permissionMode: "default",
+    tools: [],
+    plugins: [],
+    ...(isolated === undefined ? {} : { isolated }),
+    ask: () => Effect.die("no ask"),
+  })
+  const closing = new AbortController().signal
+
+  it("reads every setting, as the CLI does, unless the session is isolated", () => {
+    const usual = optionsOf(request(), { HOME: "/home" }, closing)
+    assert.isUndefined(usual.settingSources)
+    assert.deepStrictEqual(usual.env, { HOME: "/home" })
+    const isolated = optionsOf(request(true), { HOME: "/home" }, closing)
+    assert.deepStrictEqual(isolated.settingSources, [])
+    assert.deepStrictEqual(isolated.env, { HOME: "/home", ENABLE_CLAUDEAI_MCP_SERVERS: "false" })
+  })
+
+  it("gives no MCP server but Daive's own, and only when the session has tools", () => {
+    const bare = optionsOf(request(), { HOME: "/home" }, closing)
+    assert.isUndefined(bare.mcpServers)
+    assert.isUndefined(bare.allowedTools)
+    assert.isUndefined(bare.disallowedTools)
+    const tooled = optionsOf(
+      {
+        ...request(),
+        tools: [
+          {
+            name: "hello_greet",
+            description: "Greets.",
+            parameters: Schema.Struct({ name: Schema.String }),
+            call: () => Effect.succeed(null),
+          },
+        ],
+        disallowedTools: ["WebFetch"],
+        plugins: ["/plugins/notes/claude"],
+      },
+      { HOME: "/home" },
+      closing,
+    )
+    assert.deepStrictEqual(Object.keys(tooled.mcpServers ?? {}), ["daive"])
+    assert.deepStrictEqual(tooled.allowedTools, ["mcp__daive__hello_greet"])
+    assert.deepStrictEqual(tooled.disallowedTools, ["WebFetch"])
+    assert.deepStrictEqual(tooled.plugins, [{ type: "local", path: "/plugins/notes/claude" }])
+  })
+})
+
+describe("the real adapter", () => {
+  it.effect("stops when it is built outside production, before any process could start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped()
+      // An environment that reaches nothing: should the guard ever go, still no person's home.
+      const env = { HOME: home }
+      const childEnv = Layer.succeed(
+        ChildEnv,
+        ChildEnv.of({ base: env, forClaudeCode: env, forGit: env, forScript: () => env }),
+      )
+      for (const mode of ["test", "sandbox"] as const) {
+        const info = Layer.succeed(
+          AppInfo,
+          AppInfo.of({
+            mode,
+            version: "0",
+            project: { name: "probe", root: home },
+            home,
+            port: null,
+            startedAt: 0,
+          }),
+        )
+        const exit = yield* Effect.void.pipe(
+          Effect.provide(ClaudeCodeSdk.layer.pipe(Layer.provide([info, childEnv]))),
+          Effect.exit,
+        )
+        assert.isTrue(Exit.isFailure(exit), mode)
+        assert.include(
+          Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "",
+          `this one runs in ${mode} mode`,
+        )
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
