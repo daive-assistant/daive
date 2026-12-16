@@ -34,6 +34,15 @@ export default defineSandboxPlugin({
 })
 ```
 
+## A fake remote
+
+A plugin that reads an outside service gives its sandbox entry a `remote`: a fake of that service, a
+real HTTP server on `127.0.0.1` on a port of its own, which speaks the subset of the API the plugin
+uses. The seed `ready` points the plugin at it (`seed.remoteUrl`) with a made-up token; the world it
+answers from is kept by `FakeStore` in the sandbox's home, and a cue changes it, then asks the plugin
+to read again (`SandboxControl.refreshSources`). The Devtools can slow it down or make it fail.
+`pnpm sandbox:gitlab` runs the GitLab plugin this way.
+
 ## Seeds
 
 A **seed** is the world a new sandbox starts from. `empty` and `ready` (a repository, a workspace
