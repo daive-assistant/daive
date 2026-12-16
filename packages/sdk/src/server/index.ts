@@ -5,13 +5,19 @@
  */
 import { Context, type FileSystem, type Layer, type Path } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
-import type { AppMode, PluginManifest } from "../contracts/index.ts"
+import type { AppMode, PluginManifest, SettingsField } from "../contracts/index.ts"
 import type { PluginFiles } from "./Files.ts"
 import type { Plugins } from "./Plugins.ts"
 
 export * from "./ChildEnv.ts"
 export * from "./Files.ts"
+export * from "./OperationFailed.ts"
+export * from "./PluginSettings.ts"
 export * from "./Plugins.ts"
+export * from "./Redactor.ts"
+export * from "./Sessions.ts"
+export * from "./SessionTools.ts"
+export * from "./Workspaces.ts"
 
 /** What a plugin knows of itself once loaded. */
 export class PluginContext extends Context.Service<
@@ -38,6 +44,8 @@ export interface ServerPlugin {
   readonly rpcs?: RpcGroup.RpcGroup<any> | undefined
   // biome-ignore lint/suspicious/noExplicitAny: checked by `defineServerPlugin`
   readonly layer: Layer.Layer<any, any, any>
+  /** Its tab under Settings › Plugins: data, not code, the tab is generated from it. */
+  readonly settings?: ReadonlyArray<SettingsField> | undefined
 }
 
 /**
@@ -49,6 +57,9 @@ export interface ServerPlugin {
  *   It must give the handlers of `rpcs` (`rpcs.toLayer(...)`); what else it gives, the plugins
  *   that depend on this one find in their own layer. It may need `PluginEnv` and what the plugins
  *   it depends on give (`Deps`).
+ * - `settings`: its tab under Settings › Plugins, static data; a project may fix some of the
+ *   values in its `daive.config.ts`. "Test connection" is code: the layer calls
+ *   `PluginSettings.registerCheck(check)`.
  */
 export const defineServerPlugin = <
   Rpcs extends Rpc.Any = never,
@@ -58,4 +69,5 @@ export const defineServerPlugin = <
 >(plugin: {
   readonly rpcs?: RpcGroup.RpcGroup<Rpcs>
   readonly layer: Layer.Layer<Rpc.ToHandler<Rpcs> | Provides, E, PluginEnv | Deps>
+  readonly settings?: ReadonlyArray<SettingsField>
 }): ServerPlugin => plugin

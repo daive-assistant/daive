@@ -1,0 +1,47 @@
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
+
+/**
+ * What the sessions context says to the person, namespace `core.sessions`: refusals, notices in a
+ * conversation, the words of a session's state.
+ */
+export const SessionsMessages = defineMessages("core.sessions", {
+  en: {
+    unknown: (p: { id: string }) => `Daive does not hold the session ${p.id}.`,
+    folderMissing: (p: { cwd: string }) => `The folder ${p.cwd} does not exist.`,
+    emptyMessage: "The message is empty.",
+    tooManyProcesses: (p: { max: number }) =>
+      `${p.max} sessions are already working at the same time: wait for one of them to finish.`,
+    notAsked: "This request no longer waits for an answer.",
+    pastUnknown: (p: { id: string }) => `Claude Code does not know the session ${p.id}.`,
+    pastHasNoFolder: "Claude Code no longer knows which folder this session worked in.",
+    /** `reason`: what Claude Code said, scrubbed, as a literal. */
+    transcriptUnreadable: (p: { reason: string }) =>
+      `The conversation Claude Code keeps could not be read: ${p.reason}`,
+    processExited: "The Claude Code process stopped before the end of its answer.",
+    processClosed: "Claude Code did not stop in time: its process was closed.",
+    queueDropped: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} queued message was not sent.`,
+        other: `${p.count} queued messages were not sent.`,
+      }),
+    interruptedByRestart: "Daive restarted while this session was working.",
+    parked:
+      "Nobody answered in time: Claude stopped there. Answering the request resumes the session.",
+    resultUnreadable: "Claude declared a result Daive cannot read.",
+    notQueued: "This message no longer waits: it was already sent or taken out.",
+    closeWhileWorking: "It is working: stop it first.",
+    relocateWhileWorking: "It is working: wait for its turn to end to move it.",
+    /** `reason`: what failed, scrubbed, as a literal. */
+    relocateFailed: (p: { reason: string }) =>
+      `The conversation could not follow the folder: ${p.reason}`,
+    emptyCommand: "The command is empty.",
+    commandRunning: "A command is already running in this session: stop it first.",
+    commandNotRunning: "This command is no longer running.",
+    notACommand: "This request is not about a command to run.",
+    waiting: "waits for my answer",
+    waitingApproval: (p: { tool: string }) => `waits for my approval (${p.tool})`,
+    waitingPlan: "waits for my review of the plan",
+    finished: "finished",
+    failed: "failed",
+  },
+})

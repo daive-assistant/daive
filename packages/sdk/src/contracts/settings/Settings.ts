@@ -1,0 +1,243 @@
+import { Schema } from "effect"
+import { PermissionMode } from "../sessions/PermissionMode.ts"
+import { Effort } from "../sessions/Session.ts"
+import { Issue, issueOf } from "../values/Issue.ts"
+import { Text } from "../values/Text.ts"
+import { Value } from "../values/Value.ts"
+import { DEFAULT_WORKTREE_POLICY, WorktreePolicy } from "../workspaces/Workspace.ts"
+import { SettingsMessages } from "./messages.ts"
+
+const FieldBase = {
+  /** Lower camel case, unique in the plugin: the key in settings.json / the vault. */
+  name: Schema.String.check(Schema.isPattern(/^[a-z][A-Za-z0-9]{0,39}$/)),
+  label: Text,
+  /** One help line under the field. */
+  help: Schema.optionalKey(Text),
+  /** Fields with the same section are grouped under it, in order. */
+  section: Schema.optionalKey(Text),
+}
+
+/** A field of a plugin's settings tab, declared statically (`defineServerPlugin({ settings })`). */
+export const SettingsField = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("text"),
+    ...FieldBase,
+    placeholder: Schema.optionalKey(Schema.String),
+    default: Schema.optionalKey(Schema.String),
+    required: Schema.optionalKey(Schema.Boolean),
+    /** `url`: http(s) only. */
+    format: Schema.optionalKey(Schema.Literal("url")),
+    /** A regular expression the value must match (`core.settings.pattern` otherwise). */
+    pattern: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("secret"),
+    ...FieldBase,
+    required: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("select"),
+    ...FieldBase,
+    options: Schema.Array(Schema.Struct({ value: Schema.String, label: Text })),
+    default: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("toggle"), ...FieldBase, default: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("number"),
+    ...FieldBase,
+    default: Schema.optionalKey(Schema.Number),
+    min: Schema.optionalKey(Schema.Number),
+    max: Schema.optionalKey(Schema.Number),
+    step: Schema.optionalKey(Schema.Number),
+    unit: Schema.optionalKey(Text),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("path"),
+    ...FieldBase,
+    directory: Schema.Boolean,
+    default: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("list"),
+    ...FieldBase,
+    placeholder: Schema.optionalKey(Schema.String),
+    default: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+]).pipe(Schema.toTaggedUnion("type"))
+export type SettingsField = typeof SettingsField.Type
+
+/** Write-only from the web: whether it is set, and its last 4 characters ("set · ends with 4f2a"). */
+export const SecretStatus = Schema.Struct({
+  set: Schema.Boolean,
+  hint: Schema.NullOr(Schema.String),
+  updatedAt: Schema.NullOr(Schema.Number),
+})
+export type SecretStatus = typeof SecretStatus.Type
+
+/** What "Test connection" found: a summary and facts (user, version, scopes, expiry). */
+export const CheckResult = Schema.Struct({
+  ok: Schema.Boolean,
+  summary: Text,
+  facts: Schema.Array(
+    Schema.Struct({
+      label: Text,
+      value: Schema.String,
+      /** A date (ms since the epoch), shown in the reader's language instead of `value`. */
+      at: Schema.optionalKey(Schema.Number),
+      tone: Schema.Literals(["ok", "warn", "danger", "neutral"]),
+    }),
+  ),
+  checkedAt: Schema.Number,
+})
+export type CheckResult = typeof CheckResult.Type
+
+/** A plugin's tab under Settings › Plugins, generated from its fields. */
+export const PluginSettingsState = Schema.Struct({
+  plugin: Schema.String,
+  fields: Schema.Array(SettingsField),
+  /**
+   * Non-secret values; a field never saved has its `default`, a field the project fixes (in its
+   * `daive.config.ts`) has the project's value, whatever was saved.
+   */
+  values: Schema.Record(Schema.String, Value),
+  /** The names of the fields the project fixes: shown read only, a change of one is refused. */
+  fixed: Schema.Array(Schema.String),
+  secrets: Schema.Record(Schema.String, SecretStatus),
+  hasCheck: Schema.Boolean,
+  issues: Schema.Array(Issue),
+})
+export type PluginSettingsState = typeof PluginSettingsState.Type
+
+/** The park delay of a session, in minutes: its bounds and its default. */
+export const PARK_AFTER_MINUTES = { min: 1, max: 24 * 60, default: 10 } as const
+
+/**
+ * What the person chose for this Daive. A key that comes later decodes with a default, so that an
+ * older `settings.json` still reads.
+ */
+export const Preferences = Schema.Struct({
+  theme: Schema.Literals(["system", "light", "dark"]),
+  /** The policy given to a new workspace. */
+  worktrees: WorktreePolicy,
+  /**
+   * Defaults of a new session (Settings › Sessions): its mode, model and effort (`null`: Claude
+   * Code's own), and how long a request waits for me before it parks.
+   */
+  sessions: Schema.Struct({
+    permissionMode: PermissionMode,
+    model: Schema.NullOr(Schema.String),
+    effort: Schema.NullOr(Effort),
+    parkAfterMinutes: Schema.Int.check(
+      Schema.isBetween({ minimum: PARK_AFTER_MINUTES.min, maximum: PARK_AFTER_MINUTES.max }),
+    ),
+  }),
+})
+export type Preferences = typeof Preferences.Type
+
+/** Every key of `Preferences` has a default: what a Daive without a `settings.json` uses. */
+export const DEFAULT_PREFERENCES: Preferences = {
+  theme: "system",
+  worktrees: DEFAULT_WORKTREE_POLICY,
+  sessions: {
+    permissionMode: "default",
+    model: null,
+    effort: null,
+    parkAfterMinutes: PARK_AFTER_MINUTES.default,
+  },
+}
+
+const isHttpUrl = (text: string): boolean => {
+  try {
+    const url = new URL(text)
+    return url.protocol === "http:" || url.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+const matches = (pattern: string, value: string): boolean => {
+  try {
+    return new RegExp(pattern, "u").test(value)
+  } catch {
+    // A pattern that does not compile is the plugin's bug: the value is not held against it.
+    return true
+  }
+}
+
+const isEmpty = (value: Value | undefined): boolean =>
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0)
+
+const fieldIssue = (field: SettingsField, value: Value | undefined): Issue | null => {
+  const at = field.name
+  const required = (field.type === "text" || field.type === "secret") && field.required === true
+  if (isEmpty(value)) {
+    return required ? issueOf(SettingsMessages.text("required"), at) : null
+  }
+  const invalid = issueOf(SettingsMessages.text("invalid"), at)
+  switch (field.type) {
+    case "text":
+    case "path": {
+      if (typeof value !== "string") return invalid
+      if (field.type === "text" && field.format === "url" && !isHttpUrl(value)) {
+        return issueOf(SettingsMessages.text("url"), at)
+      }
+      if (field.type === "text" && field.pattern !== undefined && !matches(field.pattern, value)) {
+        return issueOf(SettingsMessages.text("pattern"), at)
+      }
+      return null
+    }
+    case "secret":
+      return null
+    case "select":
+      if (typeof value !== "string") return invalid
+      return field.options.some((option) => option.value === value)
+        ? null
+        : issueOf(SettingsMessages.text("option"), at)
+    case "toggle":
+      return typeof value === "boolean" ? null : invalid
+    case "number": {
+      if (typeof value !== "number" || !Number.isFinite(value)) return invalid
+      const below = field.min !== undefined && value < field.min
+      const above = field.max !== undefined && value > field.max
+      if (!below && !above) return null
+      if (field.min !== undefined && field.max !== undefined) {
+        return issueOf(SettingsMessages.text("range", { min: field.min, max: field.max }), at)
+      }
+      return field.min !== undefined
+        ? issueOf(SettingsMessages.text("min", { min: field.min }), at)
+        : issueOf(SettingsMessages.text("max", { max: field.max ?? 0 }), at)
+    }
+    case "list":
+      return Array.isArray(value) && value.every((item) => typeof item === "string")
+        ? null
+        : invalid
+  }
+}
+
+/**
+ * Issues of `values` against `fields`: `core.settings.required`, `core.settings.pattern`,
+ * `core.settings.url`, `core.settings.range {min, max}` (`min {min}` or `max {max}` when the
+ * field has one bound only), `core.settings.option`, each with `at` =
+ * the field's name, and `core.settings.invalid` for a value of the wrong JSON type. Secrets are
+ * checked only for `required` (set or not, from `secrets`). A value absent from `values` is
+ * checked as its `default` would be: absent.
+ */
+export const settingsIssues = (
+  fields: ReadonlyArray<SettingsField>,
+  values: Readonly<Record<string, Value>>,
+  secrets: Readonly<Record<string, SecretStatus>>,
+): ReadonlyArray<Issue> =>
+  fields.flatMap((field) => {
+    if (field.type === "secret") {
+      const set = secrets[field.name]?.set === true
+      return field.required === true && !set
+        ? [issueOf(SettingsMessages.text("required"), field.name)]
+        : []
+    }
+    const value = Object.hasOwn(values, field.name) ? values[field.name] : undefined
+    const issue = fieldIssue(field, value)
+    return issue === null ? [] : [issue]
+  })

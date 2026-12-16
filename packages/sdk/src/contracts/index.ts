@@ -7,18 +7,65 @@ import { PlatformMessages } from "./platform/messages.ts"
 import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
+import { SandboxMessages } from "./sandbox/messages.ts"
+import { SessionsMessages } from "./sessions/messages.ts"
+import { SettingsMessages } from "./settings/messages.ts"
+import { ValueMessages } from "./values/messages.ts"
+import { WorkspacesMessages } from "./workspaces/messages.ts"
 
+export * from "./actions/DrawnOutput.ts"
+export * from "./actions/OperationPreview.ts"
+export * from "./actions/OutputForm.ts"
+export * from "./actions/Specs.ts"
+export * from "./pageContext/PageContext.ts"
+export * from "./pageContext/Sensitivity.ts"
 export * from "./platform/messages.ts"
 export * from "./platform/PlatformRpcs.ts"
+export * from "./platform/Spans.ts"
 export * from "./plugins/Manifest.ts"
 export * from "./plugins/messages.ts"
 export * from "./plugins/Plugin.ts"
+export * from "./runs/RunResult.ts"
+export * from "./sandbox/cueArgs.ts"
+export type { DevtoolsHost } from "./sandbox/DevtoolsHost.ts"
+export * from "./sandbox/Faults.ts"
+export * from "./sandbox/messages.ts"
+export * from "./sandbox/SandboxRpcs.ts"
+export * from "./sessions/Command.ts"
+export * from "./sessions/messages.ts"
+export * from "./sessions/PermissionMode.ts"
+export * from "./sessions/Quota.ts"
+export * from "./sessions/Session.ts"
+export * from "./sessions/SessionRpcs.ts"
+export * from "./settings/ClaudeSettings.ts"
+export * from "./settings/messages.ts"
+export * from "./settings/Settings.ts"
+export * from "./settings/SettingsRpcs.ts"
+export * from "./values/FieldType.ts"
 export * from "./values/Issue.ts"
+export * from "./values/messages.ts"
 export * from "./values/Refused.ts"
 export * from "./values/Text.ts"
+export * from "./values/Trust.ts"
+export * from "./values/Value.ts"
+export * from "./workspaces/messages.ts"
+export * from "./workspaces/Placement.ts"
+export * from "./workspaces/Workspace.ts"
+export * from "./workspaces/WorkspaceRpcs.ts"
 
-/** Every RPC of the core, served on one WebSocket at `CORE_RPC_PATH`. */
+/**
+ * Every RPC of the core, served on one WebSocket at `CORE_RPC_PATH`. `SandboxRpcs` is not in it:
+ * only the sandbox serves it, at `SANDBOX_RPC_PATH`.
+ */
 export const CoreRpcs = PlatformRpcs.merge(PluginRpcs)
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
-export const coreCatalogs: ReadonlyArray<AnyCatalog> = [PluginsMessages, PlatformMessages]
+export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
+  ValueMessages,
+  WorkspacesMessages,
+  SettingsMessages,
+  SessionsMessages,
+  PluginsMessages,
+  PlatformMessages,
+  SandboxMessages,
+]
