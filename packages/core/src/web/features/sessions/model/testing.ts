@@ -1,0 +1,70 @@
+/** Conversations and sessions for the tests of the model. */
+import {
+  type ContextUsage,
+  PermissionRequest,
+  Session,
+  SessionEntry,
+  type SessionEvent,
+  type SessionStatus,
+} from "@daive/sdk/contracts"
+
+/** The entries of a conversation, numbered from 1. */
+export const entries = (...events: ReadonlyArray<SessionEvent>) =>
+  events.map((event, index) => new SessionEntry({ seq: index + 1, at: 0, event }))
+
+export const request = (
+  id: string,
+  tool = "Bash",
+  input: unknown = { command: "npm test" },
+  more: Partial<{ grants: ReadonlyArray<string>; parkedAt: number; parksAt: number }> = {},
+) =>
+  new PermissionRequest({
+    id,
+    tool,
+    input,
+    title: null,
+    reason: null,
+    preview: null,
+    ...more,
+  })
+
+export const session = (
+  id: string,
+  title: string,
+  status: SessionStatus,
+  more: Partial<{
+    live: boolean
+    pending: ReadonlyArray<PermissionRequest>
+    workspace: string
+    updatedAt: number
+    started: boolean
+    stoppedAt: number
+    context: ContextUsage
+  }> = {},
+) =>
+  new Session({
+    id,
+    title,
+    cwd: "/work/api",
+    status,
+    model: null,
+    effort: null,
+    permissionMode: "default",
+    origin: null,
+    run: null,
+    workspace: more.workspace ?? null,
+    worktree: null,
+    result: null,
+    readOutside: false,
+    createdAt: 0,
+    updatedAt: more.updatedAt ?? 0,
+    started: more.started ?? true,
+    live: more.live ?? false,
+    pending: more.pending ?? [],
+    queued: [],
+    costUsd: 0,
+    lastWords: null,
+    lastTool: null,
+    context: more.context ?? null,
+    ...(more.stoppedAt === undefined ? {} : { stoppedAt: more.stoppedAt }),
+  })

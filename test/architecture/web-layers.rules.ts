@@ -11,9 +11,10 @@
  *   else; no file is loaded by a pattern (`import.meta.glob`), which would name a folder of the
  *   repository.
  *
- * The shell and `plugins/` hold a file to judge (`idle.ts`): moved, they fail. Milestone 0 has no
- * feature: the rows of `features/` say so (`FEATURES_ABSENT`), and fail the day one comes, so that
- * its layers are judged from its first file.
+ * The shell and `plugins/` hold a file to judge (`idle.ts`): moved, they fail. For now there is no
+ * page of the core's own while the sessions feature has its model, data and components only: the
+ * `pages/` row says so (`PAGES_ABSENT`), and fails the day a page comes, so that the layer is
+ * judged from its first file.
  */
 
 import type { Judged } from "./idle.ts"
@@ -22,23 +23,25 @@ import { importsOf, resolveRelative, type Source } from "./scan.ts"
 export const SRC = "packages/core/src/web"
 export const FEATURES = `${SRC}/features`
 
-/** Why the layers of the features judge nothing yet: the mark goes with the first feature. */
-export const FEATURES_ABSENT =
-  "milestone 0 has no feature of the core: the shell alone, every page a plugin's"
+/** Why the pages of the features judge nothing yet: the mark goes with the first page. */
+export const PAGES_ABSENT = "the sessions feature has no page yet: its pages come after its leaves"
+
+/** The rows of `features/` said absent: a layer's name, or `files` for a feature's own files. */
+export type Absent = Readonly<Partial<Record<Layer | "files", string>>>
 
 /** Where plugin code is loaded, and nowhere else. */
 export const PLUGIN_LOADER = `${SRC}/plugins`
 /** The module plugin code is loaded from: written by the web build for the project's plugins. */
 const PLUGINS_MODULE = "virtual:daive/plugins"
 
-type Layer = "model" | "data" | "components" | "pages"
+export type Layer = "model" | "data" | "components" | "pages"
 
 type Place =
   | { readonly kind: "feature"; readonly feature: string; readonly layer: Layer }
   | { readonly kind: "feature-file"; readonly feature: string; readonly file: string }
   | { readonly kind: "shell" }
 
-const LAYERS: ReadonlyArray<string> = ["model", "data", "components", "pages"]
+const LAYERS: ReadonlyArray<Layer> = ["model", "data", "components", "pages"]
 
 /** What each layer may import of its own feature. */
 const BELOW: Readonly<Record<Layer, ReadonlyArray<Layer>>> = {
@@ -58,7 +61,7 @@ const IMPURE =
 export const placeOf = (path: string): Place => {
   if (path.startsWith(`${FEATURES}/`)) {
     const [feature = "", second = "", ...rest] = path.slice(FEATURES.length + 1).split("/")
-    if (LAYERS.includes(second) && rest.length > 0) {
+    if ((LAYERS as ReadonlyArray<string>).includes(second) && rest.length > 0) {
       return { kind: "feature", feature, layer: second as Layer }
     }
     return { kind: "feature-file", feature, file: [second, ...rest].join("/") }
@@ -167,21 +170,21 @@ export const layerViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<L
  */
 export const webLayersJudged = (
   sources: ReadonlyArray<Source>,
-  featuresAbsent: string | null = FEATURES_ABSENT,
+  absent: Absent = { pages: PAGES_ABSENT },
 ): ReadonlyArray<Judged> => {
   const places = sources.map((source) => ({ path: source.path, place: placeOf(source.path) }))
   const rule = (what: string) => `the layers of the web, ${what}`
-  const absent = featuresAbsent === null ? {} : { absent: featuresAbsent }
+  const mark = (key: Layer | "files") => (absent[key] === undefined ? {} : { absent: absent[key] })
   return [
     ...LAYERS.map((layer) => ({
       rule: rule(`${layer}/ of a feature (${FEATURES}/*/${layer})`),
       count: places.filter(({ place }) => place.kind === "feature" && place.layer === layer).length,
-      ...absent,
+      ...mark(layer),
     })),
     {
       rule: rule(`a feature's own files (${FEATURES}/*/index.ts and its registries)`),
       count: places.filter(({ place }) => place.kind === "feature-file").length,
-      ...absent,
+      ...mark("files"),
     },
     {
       rule: rule(`the shell (${SRC})`),
