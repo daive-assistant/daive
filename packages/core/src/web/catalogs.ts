@@ -3,6 +3,7 @@ import { type AnyCatalog, CatalogRegistry } from "@daive/sdk/i18n"
 import { componentsCatalogs } from "@daive/sdk/ui"
 import { sdkWebCatalogs } from "@daive/sdk/web"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
+import { ClaudeWebMessages } from "./features/settings/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
 import { WorkspacesWebMessages } from "./features/workspaces/index.ts"
 import { ShellMessages } from "./messages.ts"
@@ -15,6 +16,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   ShellMessages,
   SessionsWebMessages,
   SettingsWebMessages,
+  ClaudeWebMessages,
   WorkspacesWebMessages,
 ]
 

@@ -13,6 +13,8 @@ import {
   type ToolRegistry,
 } from "../sessions/index.ts"
 import {
+  type ClaudeSettings,
+  ClaudeSettingsRedaction,
   type PluginSettingsStore,
   type PluginSettingsTabs,
   type Preferences,
@@ -51,6 +53,7 @@ export type CoreServices =
   | PluginSettingsTabs
   | Secrets
   | SettingsChecks
+  | ClaudeSettings
   | Workspaces
   | GitReads
   | Worktrees
@@ -106,7 +109,7 @@ export const makeApp = <E1, E2>(
     ),
     Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),
     // The redactor knows every secret before anything is served.
-    Layer.provideMerge(SecretsRedaction),
+    Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),
     Layer.provideMerge(Redactor.layer),
     Layer.provideMerge(options.adapters),
