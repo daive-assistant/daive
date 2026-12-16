@@ -106,6 +106,40 @@ describe("the import rules reject", () => {
     assert.match(server("@daive/sdk/ui")[0] ?? "", /may not import @daive\/sdk\/ui/)
   })
 
+  it("the sandbox's Devtools taking the server's code, and the sandbox's server React", () => {
+    const devtools = (specifier: string) =>
+      run(
+        empty,
+        folder("packages/sandbox/src/web/components/a.tsx", `import { x } from "${specifier}"`),
+      )
+    for (const allowed of [
+      "react",
+      "@daive/sdk/ui",
+      "@daive/sdk/web",
+      "lucide-react",
+      "../model/panel.ts",
+    ]) {
+      assert.deepStrictEqual(devtools(allowed), [], allowed)
+    }
+    assert.match(devtools("@daive/core/composition")[0] ?? "", /is for @daive\/sandbox alone/)
+    assert.match(
+      devtools("@daive/core")[0] ?? "",
+      /sandbox, its Devtools may not import @daive\/core/,
+    )
+    assert.match(devtools("node:fs")[0] ?? "", /sandbox, its Devtools may not import node:fs/)
+    assert.match(
+      devtools("../../server/SandboxApp.ts")[0] ?? "",
+      /sandbox, its Devtools may not import src\/server\/SandboxApp\.ts/,
+    )
+    assert.match(
+      run(
+        empty,
+        folder("packages/sandbox/src/server/a.ts", `import { useState } from "react"`),
+      )[0] ?? "",
+      /sandbox may not import react/,
+    )
+  })
+
   it("a plugin's tests taking anything but the sandbox's harness", () => {
     const test = (specifier: string) =>
       run(empty, folder(`${PLUGIN}/test/a.test.ts`, `import { x } from "${specifier}"`))
@@ -439,7 +473,7 @@ describe("the import rules reject", () => {
     )
     assert.isTrue(
       withoutSandbox.some((message) =>
-        /^the exclusive import "@daive\/core\/composition .*", kept for packages\/sandbox\/\*\*: judged nothing/.test(
+        /^the exclusive import "@daive\/core\/composition .*", kept for packages\/sandbox\/src\/server\/\*\*: judged nothing/.test(
           message,
         ),
       ),

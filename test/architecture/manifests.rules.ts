@@ -106,6 +106,31 @@ export const manifestViolations = (
   return found
 }
 
+/**
+ * The entries a published package must export, by its folder: what other packages and the
+ * `daive` command reach it by. The command starts the sandbox's entry (`./main`) and builds a
+ * sandbox's interface with its Devtools (`./web`); a plugin's tests take its harness
+ * (`./testing`); a plugin's sandbox entry is written with the SDK's sandbox part (`./sandbox`).
+ */
+export const REQUIRED_EXPORTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "packages/sandbox": ["./main", "./testing", "./web"],
+  "packages/sdk": ["./contracts", "./i18n", "./server", "./web", "./sandbox"],
+}
+
+/** The required entries (`REQUIRED_EXPORTS`) a manifest does not export, one line each. */
+export const missingExports = (
+  manifests: ReadonlyArray<Manifest>,
+  required: Readonly<Record<string, ReadonlyArray<string>>> = REQUIRED_EXPORTS,
+): ReadonlyArray<string> =>
+  Object.entries(required).flatMap(([folder, entries]) => {
+    const manifest = manifests.find((one) => one.folder === folder)
+    if (manifest === undefined) return [`${folder}: is not a package of the workspace`]
+    const exported = new Set(targetsOf(manifest.json.exports).map(([key]) => key))
+    return entries
+      .filter((entry) => !exported.has(entry))
+      .map((entry) => `${folder}: does not export ${entry}`)
+  })
+
 /** What the rule judged (`idle.ts`): each folder named as published is a package of the workspace. */
 export const manifestsJudged = (
   manifests: ReadonlyArray<Manifest>,

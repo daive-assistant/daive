@@ -1,0 +1,54 @@
+import { SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
+import { DaiveClient, retryReads, watchAtom } from "@daive/sdk/web"
+import { Effect, Layer } from "effect"
+import { Atom, AtomRpc } from "effect/reactivity"
+import { RpcClient, RpcSerialization } from "effect/rpc"
+import { Socket } from "effect/socket"
+
+/**
+ * The sandbox's own RPCs (`SandboxRpcs`), on their WebSocket at `SANDBOX_RPC_PATH` of the page's
+ * own origin, in JSON (in development, Vite forwards `/rpc` to the server). Beside them, the
+ * Devtools only save the theme, as the person's preferences.
+ */
+export class SandboxClient extends AtomRpc.Service<SandboxClient>()("@daive/sandbox/web/Client", {
+  group: SandboxRpcs,
+  protocol: RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.sync(() =>
+          Socket.layerWebSocket(
+            `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${SANDBOX_RPC_PATH}`,
+          ),
+        ),
+      ),
+    ),
+    Layer.provide([Socket.layerWebSocketConstructorGlobal, RpcSerialization.layerJson]),
+  ),
+  makeEffect: RpcClient.make(SandboxRpcs, { flatten: true }).pipe(Effect.map(retryReads)),
+}) {}
+
+/** What the sandbox's info is read again after: a pace. */
+export const INFO_KEYS = ["devtools.info"]
+
+/** The sandbox: its home, base, pace, the seeds it can start again on. */
+export const sandboxInfoAtom = SandboxClient.query("ListSandboxInfo", undefined, {
+  reactivityKeys: INFO_KEYS,
+})
+
+export const cuesAtom = SandboxClient.query("ListCues", undefined)
+
+/** The faults that hold, followed live: the button's badge reads it on every page. */
+export const faultsAtom = watchAtom(SandboxClient, "WatchFaults", undefined).pipe(Atom.keepAlive)
+
+export const happenAtom = SandboxClient.mutation("Happen")
+export const setFaultAtom = SandboxClient.mutation("SetFault")
+export const clearFaultAtom = SandboxClient.mutation("ClearFault")
+export const setPaceAtom = SandboxClient.mutation("SetPace")
+export const restartAtom = SandboxClient.mutation("RestartSandbox")
+export const playConversationAtom = SandboxClient.mutation("PlayConversation")
+
+/**
+ * Saves the theme in the person's preferences: the shell follows them (`WatchPreferences`) and
+ * repaints. Kept alive: a save whose last reader leaves is not cut.
+ */
+export const saveThemeAtom = DaiveClient.mutation("SetPreferences").pipe(Atom.keepAlive)
