@@ -1,3 +1,4 @@
+import { PermissionMode, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
@@ -15,4 +16,10 @@ export class GreeterRpcs extends RpcGroup.make(
   /** Greets `name`, and counts the greetings in a file of its own. */
   Rpc.make("Greet", { payload: { name: Schema.String }, success: Schema.String }),
   Rpc.make("About", { success: About }),
+  /** Opens a session of its own in `cwd`, in the mode given if any; its id. */
+  Rpc.make("OpenSession", {
+    payload: { cwd: Schema.String, permissionMode: Schema.optionalKey(PermissionMode) },
+    success: Schema.String,
+    error: Refused,
+  }),
 ) {}

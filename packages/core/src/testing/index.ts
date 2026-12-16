@@ -1,12 +1,14 @@
 /**
  * The harness of the core: the real app, wired by `makeApp` (`isolatedApp`), in this process, on
- * an ephemeral port, with a temporary home and an isolated child environment. The core's tests and
- * the plugins' tests use it; it never touches the person's Daive or the network.
+ * an ephemeral port, with a temporary home, a scripted Claude Code, a vault in memory and an
+ * isolated child environment. The core's tests and the plugins' tests use it; it never touches the
+ * person's Daive, their Claude Code or the network.
  */
 import { resolve } from "node:path"
 import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "@daive/sdk/contracts"
+import type { ScriptedConversation } from "@daive/sdk/sandbox"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
-import { Effect, FileSystem, Layer, type Scope } from "effect"
+import { Context, Effect, FileSystem, Layer, type Scope } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import {
   type Rpc,
@@ -22,6 +24,23 @@ import {
   sourceAt,
 } from "../project/index.ts"
 import { type CoreServices, isolatedApp } from "../server/app/index.ts"
+import { type ConversationRequest, ScriptedHub } from "../server/sessions/index.ts"
+
+export { HANG_CUE, SCRIPTED_MODEL, ScriptedHub } from "../server/sessions/index.ts"
+
+/** What the scripted Claude Code of a test was asked: each conversation it opened, the latest last. */
+export class ClaudeCodeCalls extends Context.Service<
+  ClaudeCodeCalls,
+  { readonly opened: ReadonlyArray<ConversationRequest> }
+>()("@daive/core/testing/ClaudeCodeCalls") {}
+
+/**
+ * The scripted Claude Code of a test: the cues its sessions wait for (`step.waitCue`, `hang`),
+ * released with `happen`, and what the next session plays.
+ */
+export class Scripted extends Context.Service<Scripted, ScriptedHub>()(
+  "@daive/core/testing/Scripted",
+) {}
 
 export interface TestAppOptions {
   /** The folder of a project (its `daive.config.ts`), whose plugins the app runs. */
@@ -35,6 +54,13 @@ export interface TestAppOptions {
   readonly home?: string
   /** The port of an interface served apart from the app, whose pages may call it (`WebPort`). */
   readonly webPort?: number
+  /** Scripted Claude Code conversations beside the core's (`/conversation <id>` picks one). */
+  readonly conversations?: ReadonlyArray<ScriptedConversation>
+  /**
+   * The hub of its scripted Claude Code, to share one across the apps of a test (a restart); a
+   * hub of its own otherwise.
+   */
+  readonly hub?: ScriptedHub
 }
 
 /** Dies with `message` and the reason: whoever wrote the test gave something that is not there. */
@@ -80,19 +106,38 @@ const homeOf = (directory: string | undefined) =>
 
 /**
  * The real app in this process, on an ephemeral port (`NodeHttpServer.layerTest`), in mode `test`,
- * as `TestAppOptions` says. Reach it with `coreClient` and `pluginClient`.
+ * as `TestAppOptions` says: Claude Code scripted at pace 0, secrets in memory. Reach it with
+ * `coreClient` and `pluginClient`; `Scripted` and `ClaudeCodeCalls` drive and read its Claude Code.
  */
 export const TestApp = (
   options: TestAppOptions = {},
-): Layer.Layer<CoreServices | HttpServer.HttpServer> => {
+): Layer.Layer<CoreServices | ClaudeCodeCalls | Scripted | HttpServer.HttpServer> => {
+  const hub = options.hub ?? new ScriptedHub()
   const app = Layer.unwrap(
     Effect.gen(function* () {
       const home = yield* homeOf(options.home)
       const project = yield* projectOf(options, home)
-      return isolatedApp({ home, mode: "test", project, webPort: options.webPort ?? null })
+      return isolatedApp({
+        home,
+        mode: "test",
+        project,
+        webPort: options.webPort ?? null,
+        scripted: {
+          hub,
+          pace: 0,
+          ...(options.conversations === undefined ? {} : { conversations: options.conversations }),
+        },
+        vault: "memory",
+      })
     }),
   )
   return HttpRouter.serve(app, { disableLogger: true, disableListenLog: true }).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(ClaudeCodeCalls, { opened: hub.opened }),
+        Layer.succeed(Scripted, hub),
+      ),
+    ),
     Layer.provideMerge(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer)),
     Layer.orDie,
   )

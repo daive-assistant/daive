@@ -1,0 +1,38 @@
+import { isUnderWay, type Session } from "@daive/sdk/contracts"
+import { Sessions } from "@daive/sdk/server"
+import { Effect, Layer, Option, Ref } from "effect"
+import { BusyCheckouts } from "../workspaces/index.ts"
+
+/** Whether `session` works in `path` now: its folder or its worktree, under way or open. */
+export const worksIn = (session: Session, path: string): boolean =>
+  (session.cwd === path || session.worktree?.path === path) &&
+  (isUnderWay(session.status) || session.live)
+
+/**
+ * The adapter of `BusyCheckouts`, which reads the sessions. Workspaces sit below sessions in the
+ * composition, so `BusyCheckoutsLive` gives the port with an empty holder and `FillBusyCheckouts`,
+ * above the sessions, fills it once they exist: before then no folder is busy, as no session runs.
+ */
+export class BusyCheckoutsHolder {
+  readonly sessions = Ref.makeUnsafe<Option.Option<Sessions["Service"]>>(Option.none())
+}
+
+export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
+  Layer.succeed(
+    BusyCheckouts,
+    BusyCheckouts.of({
+      busy: Effect.fn("app.BusyCheckouts.busy")(function* (path: string) {
+        const found = yield* Ref.get(holder.sessions)
+        if (Option.isNone(found)) return false
+        const all = yield* found.value.list
+        return all.some((session) => worksIn(session, path))
+      }),
+    }),
+  )
+
+export const FillBusyCheckouts = (holder: BusyCheckoutsHolder) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* Ref.set(holder.sessions, Option.some(yield* Sessions))
+    }),
+  )

@@ -1,0 +1,1373 @@
+import { basename } from "node:path"
+import {
+  Allow,
+  type DeclaredResult,
+  Deny,
+  literal,
+  PermissionAnswered,
+  PermissionAsked,
+  type PermissionDecision,
+  PermissionRequest,
+  Refused,
+  ResultDeclared,
+  RunResult,
+  SESSION_DEFAULTS,
+  Session,
+  SessionEntry,
+  type SessionEvent,
+  SessionNotice,
+  type SessionOptions,
+  SessionOrigin,
+  type SessionSlashCommand,
+  SessionSpec,
+  SessionsMessages,
+  SPAN_ATTRIBUTES,
+  SPAN_NAMES,
+  type Text,
+  type ToolCallDetails,
+  ToolResult,
+  TurnFinished,
+  UserMessage,
+  worksInBackground,
+} from "@daive/sdk/contracts"
+import { type SessionCall, Sessions, type SessionTool } from "@daive/sdk/server"
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  PubSub,
+  Schedule,
+  Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect"
+import { Home, MODEL_TEXTS, Redactor } from "../../platform/index.ts"
+import { Preferences } from "../../settings/index.ts"
+import { Workspaces, Worktrees } from "../../workspaces/index.ts"
+import {
+  closeRefusal,
+  idlest,
+  MAX_PROCESSES,
+  processWorks,
+  reapable,
+  restingStatus,
+  statusAfterRestart,
+} from "../domain/activity.ts"
+import { contextAfter, withWindow } from "../domain/context.ts"
+import { totalAfter } from "../domain/costs.ts"
+import { foldLastOfTurn } from "../domain/lastWords.ts"
+import { SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
+import {
+  asked,
+  decisionFor,
+  keptOf,
+  parkedAt,
+  RESUME_MESSAGE,
+  sameCall,
+  shownOf,
+  step,
+  type Wait,
+} from "../domain/parking.ts"
+import * as Queue from "../domain/queue.ts"
+import {
+  SESSIONS_FILE_NAME,
+  SESSIONS_FILE_SPEC,
+  SESSIONS_FILE_VERSION,
+} from "../domain/sessionsFile.ts"
+import { resumedTitleOf } from "../domain/titles.ts"
+import {
+  type AskOutcome,
+  type BoundTool,
+  ClaudeCode,
+  type ClaudeCodeError,
+  type Conversation,
+  type ConversationEvent,
+  type ConversationRequest,
+  PARKED,
+} from "../ports/ClaudeCode.ts"
+import {
+  type SessionNoticeKind,
+  type SessionNoticeLevel,
+  SessionNotices,
+} from "../ports/SessionNotices.ts"
+import { type DraftCell, makeDraftCell } from "./Drafts.ts"
+import { guarded } from "./Permissions.ts"
+import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
+
+export { MAX_PROCESSES } from "../domain/activity.ts"
+
+/** How long an interrupted turn has to end before its process is closed. */
+const INTERRUPT_SECONDS = 5
+
+/** A process of Claude Code open for a session. */
+interface Process {
+  readonly conversation: Conversation
+  /** What it was opened with. */
+  readonly request: ConversationRequest
+  readonly scope: Scope.Closeable
+  /** What the session had cost when it opened, and whether Claude Code carries on from it. */
+  readonly costBefore: number
+  continues: boolean | null
+  /**
+   * The `ToolRegistry`'s revision when it opened: once it changed (a plugin enabled, its tools or
+   * Claude Code folder with it), the next turn opens a new process on the same conversation.
+   */
+  readonly revision: number
+}
+
+/** A request that waits for the person (`domain/parking.ts`), and where its answer goes. */
+interface Waiting {
+  wait: Wait
+  /** The turn that asks it, while it asks it live. */
+  answer: Deferred.Deferred<AskOutcome> | null
+  /** Answered after it parked: held for the turn started for it, dropped when that turn ends. */
+  armed: boolean
+}
+
+/** A session Daive holds, and what it keeps of it in memory. */
+interface Held {
+  session: Session
+  /** What it was opened with; `SetSessionOptions` changes model, effort and mode. */
+  spec: SessionSpec
+  /** Its conversation, as far as this Daive saw or read it. */
+  readonly entries: Array<SessionEntry>
+  readonly feed: PubSub.PubSub<SessionEntry>
+  /** The block Claude is writing, kept apart from the entries. */
+  readonly draft: DraftCell
+  /**
+   * The slash commands its last process reported; `null` until one did. In memory only: a
+   * process that opens again tells them again.
+   */
+  readonly slashCommands: SubscriptionRef.SubscriptionRef<ReadonlyArray<SessionSlashCommand> | null>
+  /** Reads what Claude Code keeps of a conversation that started before this Daive did, once. */
+  load: Effect.Effect<void>
+  process: Process | null
+  /** Whether Claude works on a turn: on a message, or one it started by itself. */
+  turn: boolean
+  /** Completed when the turn under way ends. */
+  turnEnded: Deferred.Deferred<void> | null
+  /** The messages that wait for the turn under way to end (`Session.queued`). */
+  queue: Queue.Queue
+  /** The requests that wait for the person, asked live or parked, by id. */
+  readonly waits: Map<string, Waiting>
+  /** Since when it works on nothing, epoch milliseconds. */
+  idleSince: number
+  /** The person asked to stop the turn under way: its end says so. */
+  stopping: boolean
+  /**
+   * The duration and log of each call of a tool of Daive that ended, by its `tool_use` id, until
+   * its result comes from Claude Code and carries them. In memory only.
+   */
+  readonly calls: Map<string, ToolCallDetails>
+}
+
+/**
+ * What a process tells only within a turn: told while none is under way, Claude Code started one
+ * by itself (a task of its background ended, and it answers that).
+ */
+const IN_TURN: ReadonlySet<ConversationEvent["_tag"]> = new Set<ConversationEvent["_tag"]>([
+  "ConversationDraft",
+  "ContextMeasured",
+  "AssistantText",
+  "AssistantThinking",
+  "ToolUse",
+  "ToolResult",
+  "StructuredOutput",
+])
+
+/** How much of a call's log is kept: its end. */
+const CALL_LOG_LIMIT = 65_536
+
+// biome-ignore lint/suspicious/noExplicitAny: a tool of any parameters
+type AnyTool = SessionTool<any>
+
+const refused = (message: Text) => new Refused({ message })
+
+/** `decision` as it goes on: "always" only for a request that says what it would allow. */
+const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
+  decision._tag === "Allow" && decision.always === true && (request.grants ?? []).length === 0
+    ? new Allow()
+    : decision
+
+/**
+ * The sessions of Claude Code this Daive holds, the one way to Claude for the core and the
+ * plugins alike. It knows no feature: a session is what its `SessionSpec` says.
+ *
+ * - Daive draws the id of a session before its first message, which starts it.
+ * - One process stays open per session between turns, closed once idle for `IDLE_MS`, and
+ *   `MAX_PROCESSES` at most: the one idle the longest is closed for a new one, never a working
+ *   one. The next message opens it again.
+ * - A message sent during a turn waits for it to end, in `Session.queued`, where it can be written
+ *   again or taken out; it enters the conversation when Claude gets it.
+ * - A request nobody answers in time parks (`domain/parking.ts`): kept across restarts, answering
+ *   it resumes the session with "continue", and Claude's same call gets the answer.
+ * - The block Claude writes comes as drafts, at most 10 a second, apart from the conversation.
+ * - Daive keeps no conversation: Claude Code's transcript is read again after a restart.
+ * - After a restart, a session that was working comes back `interrupted` (or `waiting`, on what
+ *   it parked), and nothing starts again by itself.
+ */
+export const SessionsService = Layer.effect(
+  Sessions,
+  Effect.gen(function* () {
+    const claude = yield* ClaudeCode
+    const registry = yield* ToolRegistry
+    const notices = yield* SessionNotices
+    const preferences = yield* Preferences
+    const redactor = yield* Redactor
+    const worktrees = yield* Worktrees
+    const fs = yield* FileSystem.FileSystem
+    const home = yield* Home
+    const scope = yield* Effect.scope
+    const file = yield* home.file(SESSIONS_FILE_NAME, SESSIONS_FILE_SPEC)
+
+    /** A sentence from outside (Claude Code, a decoder), scrubbed of every known secret. */
+    const outside = (message: string) => Effect.map(redactor.scrub(message), literal)
+    /** A refusal whose sentence came from outside, scrubbed. */
+    const refusedAs = (message: string) => Effect.map(outside(message), refused)
+    /**
+     * The mode of a session opened without one (Settings › Sessions): every way of opening one
+     * comes here, a plugin's, a run's, a past session resumed, so that none falls back to `default`
+     * on its own. A mode the opener gives is kept.
+     */
+    const defaultMode = Effect.map(preferences.get, (now) => now.sessions.permissionMode)
+
+    const held = new Map<string, Held>()
+    const list = yield* SubscriptionRef.make<ReadonlyArray<Session>>([])
+    const events = yield* PubSub.unbounded<{
+      readonly sessionId: string
+      readonly entry: SessionEntry
+    }>()
+    /** Daive stops: what waits is kept as it stands, parked, for the next one. */
+    let stopping = false
+
+    /** Shows and saves the sessions as they now are, the latest first. */
+    const publish = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const all = [...held.values()].toSorted((a, b) => b.session.createdAt - a.session.createdAt)
+      yield* SubscriptionRef.set(
+        list,
+        all.map(({ session }) => session),
+      )
+      yield* file.write({
+        version: SESSIONS_FILE_VERSION,
+        sessions: all.map(({ session, spec, waits }) => ({
+          // References and states only: no queued text, no words of Claude,
+          // no tool input but what is parked; a restart drops them anyway.
+          session: new Session({
+            ...session,
+            queued: [],
+            pending: [],
+            lastWords: null,
+            lastTool: null,
+          }),
+          spec,
+          parked: [
+            ...keptOf(
+              [...waits.values()].map(({ wait }) => wait),
+              now,
+            ),
+          ],
+        })),
+      })
+    })
+
+    const update = (one: Held, patch: Partial<Session>) =>
+      Effect.suspend(() => {
+        one.session = new Session({ ...one.session, ...patch })
+        return publish
+      })
+
+    /** What `one` shows as waiting for the person, from its waits. */
+    const pendingOf = (one: Held) =>
+      [...one.waits.values()].flatMap(({ wait }) => {
+        const shown = shownOf(wait)
+        return shown === null ? [] : [shown]
+      })
+
+    /** Its requests as they now stand; while a turn runs, `waiting` as long as one waits. */
+    const syncPending = (one: Held) =>
+      Effect.suspend(() => {
+        const pending = pendingOf(one)
+        return update(one, {
+          pending,
+          ...(one.turn
+            ? { status: pending.length > 0 ? "waiting" : "running" }
+            : one.session.status === "waiting" || one.session.status === "idle"
+              ? { status: restingStatus(pending, "idle") }
+              : {}),
+        })
+      })
+
+    const append = (one: Held, event: SessionEvent, rebuilt = false) =>
+      Effect.gen(function* () {
+        const entry = new SessionEntry({
+          seq: one.entries.length + 1,
+          at: yield* Clock.currentTimeMillis,
+          event,
+          ...(rebuilt ? { rebuilt: true as const } : {}),
+        })
+        one.entries.push(entry)
+        const before = { lastWords: one.session.lastWords, lastTool: one.session.lastTool }
+        const last = foldLastOfTurn(before, event)
+        // Shown with the session's next publish: a turn's text and tool calls never write the file alone.
+        if (last !== before) one.session = new Session({ ...one.session, ...last })
+        yield* PubSub.publish(one.feed, entry)
+        yield* PubSub.publish(events, { sessionId: one.session.id, entry })
+      })
+
+    const find = (id: string) =>
+      Effect.suspend(() => {
+        const one = held.get(id)
+        return one === undefined
+          ? Effect.fail(refused(SessionsMessages.text("unknown", { id })))
+          : Effect.succeed(one)
+      })
+
+    /**
+     * Tells the person about the session `one` (`SessionNotices`): one notice per session, its
+     * latest state; one about a request points at its card. A `silent` session (of a child run)
+     * says nothing: its run's parent speaks for it. Notifications arrive in milestone 2: until
+     * then the adapter tells nobody.
+     */
+    const notify = (
+      one: Held,
+      kind: SessionNoticeKind,
+      level: SessionNoticeLevel,
+      request?: PermissionRequest,
+    ) =>
+      one.spec.silent === true ? Effect.void : notices.notify(one.session, kind, level, request)
+
+    const hold = (
+      session: Session,
+      spec: SessionSpec,
+      known: boolean,
+      parked: ReadonlyArray<PermissionRequest> = [],
+    ) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const one: Held = {
+          session,
+          spec,
+          entries: [],
+          feed: yield* PubSub.unbounded<SessionEntry>(),
+          draft: yield* makeDraftCell(scope),
+          slashCommands: yield* SubscriptionRef.make<ReadonlyArray<SessionSlashCommand> | null>(
+            null,
+          ),
+          load: Effect.void,
+          process: null,
+          turn: false,
+          turnEnded: null,
+          queue: [],
+          waits: new Map(
+            parked.map((request) => [
+              request.id,
+              { wait: parkedAt(request, request.parkedAt ?? now), answer: null, armed: false },
+            ]),
+          ),
+          idleSince: now,
+          stopping: false,
+          calls: new Map(),
+        }
+        // What Claude Code keeps of it, for a session that started before this Daive did.
+        if (!known) {
+          one.load = yield* Effect.cached(
+            claude.transcript(session.id, session.cwd).pipe(
+              Effect.flatMap((past) =>
+                Effect.forEach(past, (event) => append(one, event, true), { discard: true }),
+              ),
+              Effect.catch((error) =>
+                Effect.flatMap(outside(error.message), (reason) =>
+                  append(
+                    one,
+                    new SessionNotice({
+                      level: "error",
+                      text: SessionsMessages.text("transcriptUnreadable", { reason }),
+                    }),
+                  ),
+                ),
+              ),
+              // What waits for the person shows again where the conversation stops.
+              Effect.andThen(
+                Effect.suspend(() =>
+                  Effect.forEach(
+                    pendingOf(one),
+                    (request) => append(one, new PermissionAsked({ request })),
+                    { discard: true },
+                  ),
+                ),
+              ),
+              Effect.andThen(
+                Effect.suspend(() =>
+                  session.status === "interrupted"
+                    ? append(
+                        one,
+                        new SessionNotice({
+                          level: "info",
+                          text: SessionsMessages.text("interruptedByRestart"),
+                        }),
+                      )
+                    : Effect.void,
+                ),
+              ),
+            ),
+          )
+        }
+        held.set(session.id, one)
+        return one
+      })
+
+    /** Denies what `one` still asks live: its process is closing. */
+    const denyAsks = (one: Held) =>
+      Effect.forEach(
+        [...one.waits.values()],
+        ({ answer }) =>
+          answer === null
+            ? Effect.void
+            : Deferred.succeed(answer, new Deny({ reason: MODEL_TEXTS.closed })),
+        { discard: true },
+      )
+
+    /** Closes the process of `one`, if it has one. Its turn, if any, is the caller's to end. */
+    const closeProcess = (one: Held) =>
+      Effect.gen(function* () {
+        const process = one.process
+        if (process === null) return
+        one.process = null
+        yield* denyAsks(one)
+        yield* Scope.close(process.scope, Exit.void)
+        // What ran in its background ended with it.
+        yield* update(one, { live: false, background: 0 })
+      })
+
+    /** Gives the answered waits of `one` to the turn that starts: it ends them. */
+    const arm = (one: Held) => {
+      for (const waiting of one.waits.values()) {
+        if (waiting.wait._tag === "Answered") waiting.armed = true
+      }
+    }
+
+    /** Drops what the turn that ended held without Claude asking it again. */
+    const disarm = (one: Held) => {
+      for (const [id, waiting] of one.waits) {
+        if (waiting.armed && waiting.wait._tag === "Answered") one.waits.delete(id)
+      }
+    }
+
+    /** Ends the turn of `one`: nothing is under way, and whoever waited for that is told. */
+    const endTurn = (one: Held, ended: "idle" | "failed", stopped = false) =>
+      Effect.gen(function* () {
+        one.turn = false
+        one.stopping = false
+        one.queue = []
+        disarm(one)
+        one.idleSince = yield* Clock.currentTimeMillis
+        yield* one.draft.offer(null)
+        if (one.turnEnded !== null) yield* Deferred.succeed(one.turnEnded, undefined)
+        one.turnEnded = null
+        const pending = pendingOf(one)
+        yield* update(one, {
+          status: restingStatus(pending, ended),
+          pending,
+          queued: [],
+          updatedAt: one.idleSince,
+          stoppedAt: stopped ? one.idleSince : null,
+        })
+      })
+
+    /**
+     * Ends the turn of `one` on a failure of Daive's own (`why`): said in the conversation as a
+     * notice, then the turn ends failed.
+     */
+    const failTurn = (one: Held, why: Text) =>
+      Effect.gen(function* () {
+        yield* append(one, new SessionNotice({ level: "error", text: why }))
+        yield* append(one, new TurnFinished({ error: null, costUsd: null, durationMs: null }))
+        yield* endTurn(one, "failed")
+      })
+
+    /** Asks the person what the process of `one` leaves to one, until they answer or it parks. */
+    const ask =
+      (one: Held) =>
+      (given: PermissionRequest): Effect.Effect<AskOutcome> =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          // Answered once it parked: Claude asks it again, and gets the answer at once.
+          for (const [id, waiting] of one.waits) {
+            const decision = decisionFor(waiting.wait, given)
+            if (decision === undefined) continue
+            one.waits.delete(id)
+            yield* syncPending(one)
+            return decision
+          }
+          // Parked, and asked again before anyone answered: the same card, live again.
+          let id = given.id
+          for (const [parkedId, waiting] of one.waits) {
+            if (waiting.wait._tag === "Parked" && sameCall(waiting.wait.request, given)) {
+              id = parkedId
+              one.waits.delete(parkedId)
+            }
+          }
+          const answer = yield* Deferred.make<AskOutcome>()
+          const { parkAfterMinutes } = (yield* preferences.get).sessions
+          const wait = asked(
+            new PermissionRequest({ ...given, id }),
+            now,
+            parkAfterMinutes * 60_000,
+          )
+          const waiting: Waiting = { wait, answer, armed: false }
+          one.waits.set(id, waiting)
+          const revived = id !== given.id
+          if (!revived) yield* append(one, new PermissionAsked({ request: wait.request }))
+          yield* syncPending(one)
+          if (!revived) yield* notify(one, "waiting", "attention", wait.request)
+          return yield* Deferred.await(answer).pipe(
+            // However it ends but parked, answered or cut by the end of the turn, it no longer
+            // waits; as Daive stops, it stays as it is, kept parked.
+            Effect.onExit((exit) =>
+              Effect.gen(function* () {
+                if (stopping) return
+                if (Exit.isSuccess(exit) && exit.value._tag === "Parked") return
+                if (one.waits.get(id) !== waiting) return
+                one.waits.delete(id)
+                const decision = Exit.isSuccess(exit) ? exit.value : undefined
+                yield* append(
+                  one,
+                  new PermissionAnswered({
+                    requestId: id,
+                    allowed: decision !== undefined && decision._tag !== "Deny",
+                    ...(decision === undefined || decision._tag === "Parked" ? {} : { decision }),
+                  }),
+                )
+                yield* syncPending(one)
+              }),
+            ),
+          )
+        })
+
+    /** Parks what `one` asks past its delay (Settings › Sessions): its turn is told no, the card stays. */
+    const parkDue = (one: Held, now: number) =>
+      Effect.gen(function* () {
+        let parked = false
+        for (const waiting of one.waits.values()) {
+          if (waiting.wait._tag !== "Asked" || waiting.wait.parksAt > now) continue
+          const next = step(waiting.wait, { _tag: "Tick", now })
+          if (next === null) continue
+          waiting.wait = next
+          const answer = waiting.answer
+          waiting.answer = null
+          parked = true
+          if (answer !== null) yield* Deferred.succeed(answer, PARKED)
+        }
+        if (!parked) return
+        yield* append(
+          one,
+          new SessionNotice({ level: "info", text: SessionsMessages.text("parked") }),
+        )
+        yield* syncPending(one)
+      })
+
+    /** The result `value` the session `one` declared, as the session keeps it. */
+    const declare = (one: Held, value: unknown) =>
+      Effect.gen(function* () {
+        const record = Schema.decodeUnknownOption(Schema.JsonObject)(value)
+        if (Option.isNone(record)) {
+          return yield* append(
+            one,
+            new SessionNotice({ level: "error", text: SessionsMessages.text("resultUnreadable") }),
+          )
+        }
+        const verdict = Option.getOrNull(Schema.decodeUnknownOption(RunResult)(record.value))
+        const data = Option.getOrElse(
+          Schema.decodeUnknownOption(Schema.JsonObject)(record.value.data),
+          () => ({}),
+        )
+        const result: DeclaredResult = { verdict, data, at: yield* Clock.currentTimeMillis }
+        yield* append(one, new ResultDeclared({ verdict, data }))
+        yield* update(one, { result })
+      })
+
+    /**
+     * A call of `tool` (its full name `name`) in `one`, with the rules of `Permissions.ts`: timed,
+     * its log kept, and able to call another tool of the session through the same rules
+     * (`SessionCall.callTool`), which is `nested`. An outer call that Claude Code made gives
+     * its `toolUseId`: its duration and log wait there for its result.
+     */
+    const callOf = (
+      one: Held,
+      name: string,
+      tool: AnyTool,
+      args: unknown,
+      at: { readonly toolUseId?: string | undefined; readonly nested: boolean },
+    ): Effect.Effect<unknown, { readonly message: string }> =>
+      Effect.gen(function* () {
+        const started = yield* Clock.currentTimeMillis
+        let log = ""
+        const call: SessionCall = {
+          caller: "Session",
+          session: one.session,
+          ...(at.nested ? { nested: true } : {}),
+          callTool: (inner, innerArgs) =>
+            Effect.gen(function* () {
+              const given = yield* registry.toolsFor(one.spec.tools ?? [], one.spec.daiveTools)
+              const found = given.find((registered) => registered.name === inner)
+              if (found === undefined) {
+                return yield* Effect.fail({ message: SESSION_TOOL_TEXTS.notGiven(inner) })
+              }
+              return yield* callOf(one, inner, found.tool, innerArgs, { nested: true })
+            }),
+          log: (text) =>
+            Effect.sync(() => {
+              const next = log + text
+              log = next.length > CALL_LOG_LIMIT ? next.slice(next.length - CALL_LOG_LIMIT) : next
+            }),
+        }
+        const keep = Effect.gen(function* () {
+          const id = at.toolUseId
+          if (id === undefined) return
+          const durationMs = (yield* Clock.currentTimeMillis) - started
+          one.calls.set(id, { durationMs, log: log === "" ? null : log })
+        })
+        return yield* (
+          Schema.decodeUnknownEffect(tool.parameters)(args) as Effect.Effect<
+            Schema.Struct.Type<Schema.Struct.Fields>,
+            Schema.SchemaError
+          >
+        ).pipe(
+          // A tool's parameters are plain data: decoding them needs no service.
+          Effect.mapError((error) => ({ message: error.message })),
+          Effect.flatMap((decoded) =>
+            guarded({
+              tool,
+              name: `mcp__daive__${name}`,
+              args: decoded,
+              call,
+              requestId: crypto.randomUUID(),
+              ask: ask(one),
+              markOutside: Effect.suspend(() =>
+                one.session.readOutside ? Effect.void : update(one, { readOutside: true }),
+              ),
+            }),
+          ),
+          Effect.onExit(() => keep),
+          // A call of a Daive tool is a span: its session and its tool, by name only.
+          Effect.withSpan(SPAN_NAMES.toolCall, {
+            attributes: {
+              [SPAN_ATTRIBUTES.session]: one.session.id,
+              [SPAN_ATTRIBUTES.tool]: name,
+              "tool.nested": at.nested,
+            },
+          }),
+        )
+      })
+
+    /** The tool `registered` as the process of `one` gets it: confirmed and marked as it must. */
+    const bound =
+      (one: Held) =>
+      ({ name, tool }: RegisteredTool): BoundTool => ({
+        name,
+        description: tool.description,
+        parameters: tool.parameters,
+        call: (args, at) =>
+          callOf(one, name, tool, args, { toolUseId: at?.toolUseId, nested: false }),
+      })
+
+    /** Starts the next queued message of `one`, if one waits; whether it did. */
+    const nextQueued = (one: Held, process: Process) =>
+      Effect.gen(function* () {
+        const next = Queue.next(one.queue)
+        if (next === null) return false
+        one.queue = next.rest
+        arm(one)
+        yield* append(one, new UserMessage({ text: next.message.text }))
+        yield* process.conversation.send(next.message.text)
+        yield* update(one, { status: "running", queued: [...one.queue] })
+        return true
+      })
+
+    /**
+     * A turn Claude Code started by itself, without a message (a task of its background ended):
+     * it works until that turn ends, as on a message, and what I send meanwhile waits for it.
+     */
+    const selfStarted = (one: Held) =>
+      Effect.gen(function* () {
+        one.turn = true
+        one.turnEnded = yield* Deferred.make<void>()
+        yield* update(one, {
+          status: pendingOf(one).length > 0 ? "waiting" : "running",
+          stoppedAt: null,
+          updatedAt: yield* Clock.currentTimeMillis,
+        })
+      })
+
+    /**
+     * The process of `one` runs `count` tasks in the background now. While one runs, it works:
+     * never closed, and a turn that ended meanwhile tells me it finished once they all ended.
+     */
+    const backgroundChanged = (one: Held, count: number) =>
+      Effect.gen(function* () {
+        if (count === (one.session.background ?? 0)) return
+        // It works on nothing from the end of its last task on.
+        if (count === 0) one.idleSince = yield* Clock.currentTimeMillis
+        yield* update(one, { background: count })
+        if (count > 0 || one.turn || one.session.status !== "idle") return
+        // I stopped it myself, or a quiet session: nothing to tell me.
+        if ((one.session.stoppedAt ?? null) !== null || one.spec.quiet === true) return
+        yield* notify(one, "finished", "success")
+      })
+
+    /** What the process of `one` tells, as it comes. */
+    const handle = (one: Held, process: Process, event: ConversationEvent) =>
+      Effect.gen(function* () {
+        if (!one.turn && one.process === process && IN_TURN.has(event._tag)) {
+          yield* selfStarted(one)
+        }
+        switch (event._tag) {
+          case "ConversationStarted":
+            if (event.model !== one.session.model) yield* update(one, { model: event.model })
+            return
+          case "ConversationDraft":
+            return yield* one.draft.offer({
+              block: event.block,
+              text: event.text,
+              at: yield* Clock.currentTimeMillis,
+            })
+          case "StructuredOutput":
+            return yield* declare(one, event.value)
+          case "ContextMeasured": {
+            const context = contextAfter(one.session.context, event)
+            return context === null ? undefined : yield* update(one, { context })
+          }
+          case "ContextWindows": {
+            const context = withWindow(one.session.context, event.windows)
+            return context === null ? undefined : yield* update(one, { context })
+          }
+          case "SlashCommandsChanged":
+            return yield* SubscriptionRef.set(one.slashCommands, event.slashCommands)
+          case "BackgroundTasksChanged":
+            return yield* backgroundChanged(one, event.count)
+          case "TurnFinished":
+            break
+          case "ToolResult": {
+            yield* one.draft.offer(null)
+            // A call of a tool of Daive: what it took and logged goes with its result.
+            const details = one.calls.get(event.id)
+            if (details === undefined) return yield* append(one, event)
+            one.calls.delete(event.id)
+            return yield* append(one, new ToolResult({ ...event, details }))
+          }
+          default:
+            yield* one.draft.offer(null)
+            return yield* append(one, event)
+        }
+        // The SDK's own total: the session's grows from it, counted once after a resume.
+        // From an adapter, `costUsd` is the process's total: `reportedUsd` only tells a crash's zero.
+        const reportedUsd =
+          event.reportedUsd !== undefined
+            ? event.reportedUsd
+            : event.costUsd !== null && event.costUsd > 0
+              ? event.costUsd
+              : null
+        const counted = totalAfter(process, one.session.costUsd, reportedUsd)
+        process.continues = counted.continues
+        const costUsd = counted.total
+        // Stopped by the person: no failure of its own, whatever Claude Code says of the cut.
+        const stopped = one.stopping
+        // Claude Code's own words: scrubbed before they become a literal (conversation, run).
+        const error = event.error === null || stopped ? null : yield* redactor.scrub(event.error)
+        yield* one.draft.offer(null)
+        yield* append(
+          one,
+          new TurnFinished({
+            ...event,
+            error,
+            costUsd,
+            reportedUsd,
+            ...(stopped ? { stopped: true } : {}),
+          }),
+        )
+        one.session = new Session({ ...one.session, costUsd })
+        disarm(one)
+        // What waited for this turn starts the next one.
+        if (yield* nextQueued(one, process)) return
+        yield* endTurn(one, error === null ? "idle" : "failed", stopped)
+        // I stopped it myself: nothing to tell me.
+        if (one.session.status === "waiting" || stopped) return
+        if (error !== null) return yield* notify(one, "failed", "error")
+        // A quiet session (one sent the same message again and again) tells only what waits for
+        // me or fails. One whose tasks still run in the background tells once they ended.
+        if (one.spec.quiet !== true && !worksInBackground(one.session)) {
+          yield* notify(one, "finished", "success")
+        }
+      })
+
+    /** Reads what `process` tells until it exits; if it exits by itself, says so. */
+    const follow = (one: Held, process: Process) =>
+      process.conversation.events.pipe(
+        Stream.runForEach((event) => handle(one, process, event)),
+        Effect.exit,
+        Effect.flatMap((exit) =>
+          Effect.gen(function* () {
+            // Closed by Daive, which already said what there was to say.
+            if (one.process !== process) return
+            yield* closeProcess(one)
+            if (!one.turn) return
+            const reason = Exit.isFailure(exit)
+              ? Option.getOrUndefined(Exit.findErrorOption(exit))?.message
+              : undefined
+            if (reason === undefined) {
+              yield* failTurn(one, SessionsMessages.text("processExited"))
+            } else {
+              // Claude Code's own words, as for an error it reports at the end of a turn.
+              yield* append(
+                one,
+                new TurnFinished({
+                  error: yield* redactor.scrub(reason),
+                  costUsd: null,
+                  durationMs: null,
+                }),
+              )
+              yield* endTurn(one, "failed")
+            }
+            yield* notify(one, "failed", "error")
+          }),
+        ),
+      )
+
+    /** Closes the process idle the longest when `MAX_PROCESSES` are open; fails if all work. */
+    const makeRoom = Effect.gen(function* () {
+      const open = [...held.values()].filter((one) => one.process !== null)
+      if (open.length < MAX_PROCESSES) return
+      const chosen = idlest(
+        open.map((one) => ({
+          one,
+          working: processWorks({ turn: one.turn, background: one.session.background ?? 0 }),
+          idleSince: one.idleSince,
+        })),
+      )
+      if (chosen === null) {
+        return yield* refused(SessionsMessages.text("tooManyProcesses", { max: MAX_PROCESSES }))
+      }
+      yield* closeProcess(chosen.one)
+    })
+
+    /**
+     * What a process of `one` is opened with. Unless the session is `isolated`, Claude Code reads
+     * the configuration of the folder it runs in, as the CLI does: the person's user settings, the
+     * project's and the local ones (no `settingSources` is passed). Daive adds its tools, the
+     * Claude Code plugin folders of the active plugins and the plugins' rules.
+     */
+    const requestOf = (one: Held): Effect.Effect<ConversationRequest> =>
+      Effect.gen(function* () {
+        const { session, spec } = one
+        const action = spec.action
+        // What the session's spec keeps it from, then what plugins keep every session from.
+        const disallowed = [...(spec.disallowedTools ?? []), ...(yield* registry.rules)]
+        return {
+          cwd: session.cwd,
+          sessionId: session.id,
+          resume: session.started,
+          title: session.title,
+          model: spec.model,
+          effort: session.effort ?? undefined,
+          maxTurns: spec.maxTurns,
+          result: spec.result,
+          permissionMode: session.permissionMode,
+          instructions: spec.instructions,
+          ...(action === undefined ? {} : { action }),
+          ...(spec.origin === undefined
+            ? {}
+            : { origin: { plugin: spec.origin.plugin, kind: spec.origin.kind } }),
+          tools: (yield* registry.toolsFor(spec.tools ?? [], spec.daiveTools)).map(bound(one)),
+          ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
+          // The Claude Code plugin folders the active plugins ship, unless isolated.
+          plugins: spec.isolated === true ? [] : yield* registry.claudePlugins,
+          ...(spec.isolated === true ? { isolated: true } : {}),
+          ask: ask(one),
+        } satisfies ConversationRequest
+      })
+
+    const openProcess = (one: Held) =>
+      Effect.gen(function* () {
+        yield* makeRoom
+        const processScope = yield* Scope.make()
+        // Read before the request: a change in between makes the next turn open it again.
+        const revision = yield* registry.revision
+        const request = yield* requestOf(one)
+        const conversation = yield* claude.open(request).pipe(
+          Scope.provide(processScope),
+          Effect.onError(() => Scope.close(processScope, Exit.void)),
+          Effect.catch((error: ClaudeCodeError) => Effect.flip(refusedAs(error.message))),
+        )
+        const process: Process = {
+          conversation,
+          request,
+          scope: processScope,
+          costBefore: one.session.costUsd,
+          continues: null,
+          revision,
+        }
+        one.process = process
+        // In the scope of the service, not the process's: it closes the process once it exited.
+        yield* Effect.forkIn(
+          follow(one, process).pipe(
+            Effect.annotateLogs({ owner: "core.sessions", session: one.session.id }),
+          ),
+          scope,
+        )
+        return process
+      })
+
+    /**
+     * The process of `one`, idle, if it is still up to date: one opened before a tool or a Claude
+     * Code plugin folder came or went is closed, so that the next one opens with them, resuming
+     * the same conversation.
+     */
+    const freshProcess = (one: Held) =>
+      Effect.gen(function* () {
+        const process = one.process
+        if (process === null) return null
+        if (process.revision === (yield* registry.revision)) return process
+        // Tasks still run in its background, which closing it would end: kept as it is.
+        if (worksInBackground(one.session)) return process
+        yield* closeProcess(one)
+        return null
+      })
+
+    /** Starts a turn of `one` on `text`, which enters the conversation. */
+    const startTurn = (one: Held, text: string) =>
+      Effect.gen(function* () {
+        yield* append(one, new UserMessage({ text }))
+        one.turn = true
+        one.turnEnded = yield* Deferred.make<void>()
+        arm(one)
+        const process = (yield* freshProcess(one)) ?? (yield* openProcess(one))
+        yield* process.conversation.send(text)
+        const pending = pendingOf(one)
+        yield* update(one, {
+          status: pending.length > 0 ? "waiting" : "running",
+          started: true,
+          live: true,
+          stoppedAt: null,
+          updatedAt: yield* Clock.currentTimeMillis,
+        })
+      }).pipe(Effect.tapError((error) => failTurn(one, error.message)))
+
+    /** Sends `text` to `one`: it starts a turn, or waits for the one under way. */
+    const sendTo = (one: Held, text: string) =>
+      Effect.gen(function* () {
+        yield* one.load
+        if (one.turn) {
+          const at = yield* Clock.currentTimeMillis
+          one.queue = Queue.enqueue(one.queue, { id: crypto.randomUUID(), text, at })
+          return yield* update(one, { queued: [...one.queue] })
+        }
+        yield* startTurn(one, text)
+      })
+
+    /** Ends the turn under way of `one`, its queue dropped; closes its process if it hangs. */
+    const interruptTurn = (one: Held) =>
+      Effect.gen(function* () {
+        const { process, turnEnded } = one
+        if (!one.turn || process === null || turnEnded === null) return
+        one.stopping = true
+        const dropped = one.queue.length
+        one.queue = []
+        if (dropped > 0) {
+          yield* update(one, { queued: [] })
+          yield* append(
+            one,
+            new SessionNotice({
+              level: "info",
+              text: SessionsMessages.text("queueDropped", { count: dropped }),
+            }),
+          )
+        }
+        yield* Effect.ignore(process.conversation.interrupt)
+        // Claude Code ends the turn itself, most of the time. When it does not, its process
+        // is closed: the next message opens another one on the same conversation.
+        const ended = yield* Effect.timeoutOption(
+          Deferred.await(turnEnded),
+          `${INTERRUPT_SECONDS} seconds`,
+        )
+        if (Option.isSome(ended) || !one.turn) return
+        yield* closeProcess(one)
+        yield* append(
+          one,
+          new SessionNotice({ level: "info", text: SessionsMessages.text("processClosed") }),
+        )
+        yield* append(
+          one,
+          new TurnFinished({ error: null, costUsd: null, durationMs: null, stopped: true }),
+        )
+        yield* endTurn(one, "idle", true)
+      })
+
+    /** Stops holding `one`. */
+    const release = (one: Held) =>
+      Effect.gen(function* () {
+        yield* closeProcess(one)
+        held.delete(one.session.id)
+        yield* PubSub.shutdown(one.feed)
+        yield* publish
+      })
+
+    // What the last Daive held. A session that was working was cut by the restart, unless it
+    // waited on requests, which it kept parked.
+    for (const { session, spec, parked } of (yield* file.read).sessions) {
+      // A restart empties the queues.
+      yield* hold(
+        new Session({
+          ...session,
+          status: statusAfterRestart(session.status, parked),
+          queued: [],
+          live: false,
+          background: 0,
+          pending: [],
+        }),
+        spec,
+        !session.started,
+        parked,
+      )
+    }
+    for (const one of held.values())
+      one.session = new Session({ ...one.session, pending: pendingOf(one) })
+    yield* publish
+
+    // Processes that work on nothing are closed after a while: the next message opens one again.
+    // Requests nobody answered in time park.
+    yield* Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      for (const one of held.values()) {
+        const { process, turn, idleSince } = one
+        const background = one.session.background ?? 0
+        if (process !== null && reapable({ turn, background, idleSince }, now)) {
+          yield* closeProcess(one)
+        }
+        yield* parkDue(one, now)
+      }
+    }).pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped)
+
+    // As Daive stops, so do the processes it started; what waits is kept, parked.
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        stopping = true
+        yield* Effect.ignore(publish)
+        yield* Effect.forEach(
+          [...held.values()],
+          (one) => {
+            const process = one.process
+            one.process = null
+            return process === null ? Effect.void : Scope.close(process.scope, Exit.void)
+          },
+          { discard: true },
+        )
+      }),
+    )
+
+    const sessions = Sessions.of({
+      list: SubscriptionRef.get(list),
+      changes: SubscriptionRef.changes(list),
+      get: Effect.fn("sessions.Sessions.get")((id) => Effect.map(find(id), (one) => one.session)),
+
+      create: Effect.fn("sessions.Sessions.create")(function* (given) {
+        // A plugin may give a plain object: kept as the spec it describes, or refused.
+        const spec = yield* Schema.decodeUnknownEffect(SessionSpec)(given).pipe(
+          Effect.catch((error) => Effect.flip(refusedAs(error.message))),
+        )
+        const isFolder = yield* fs.stat(spec.cwd).pipe(
+          Effect.map((info) => info.type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        )
+        if (!isFolder) {
+          return yield* refused(SessionsMessages.text("folderMissing", { cwd: spec.cwd }))
+        }
+        const now = yield* Clock.currentTimeMillis
+        const one = yield* hold(
+          new Session({
+            id: crypto.randomUUID(),
+            title: spec.title ?? basename(spec.cwd),
+            cwd: spec.cwd,
+            status: "idle",
+            model: spec.model ?? null,
+            permissionMode: spec.permissionMode ?? (yield* defaultMode),
+            origin: spec.origin ?? null,
+            ...SESSION_DEFAULTS,
+            effort: spec.effort ?? null,
+            run: spec.run ?? null,
+            workspace: spec.workspace ?? null,
+            worktree: spec.worktree ?? null,
+            readOutside: spec.readOutside ?? false,
+            ...(spec.unattended === true ? { unattended: true } : {}),
+            ...(spec.result?.form === undefined
+              ? {}
+              : {
+                  outputForm: { form: spec.result.form, specs: spec.result.outputs, version: null },
+                }),
+            createdAt: now,
+            updatedAt: now,
+            started: false,
+            live: false,
+            pending: [],
+            costUsd: 0,
+          }),
+          spec,
+          true,
+        )
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, one.session.id)
+        yield* publish
+        return one.session
+      }),
+
+      send: Effect.fn("sessions.Sessions.send")(function* (id, text) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
+        yield* sendTo(one, text)
+      }),
+
+      watch: (id) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const one = yield* find(id)
+            yield* one.load
+            // Subscribed before the entries are read: none is missed, and one read twice is
+            // dropped by its place.
+            const subscription = yield* PubSub.subscribe(one.feed)
+            const replayed = [...one.entries]
+            const last = replayed.at(-1)?.seq ?? 0
+            return Stream.concat(
+              Stream.fromIterable(replayed),
+              Stream.filter(Stream.fromSubscription(subscription), (entry) => entry.seq > last),
+            )
+          }),
+        ),
+
+      events: Stream.fromPubSub(events),
+
+      answer: Effect.fn("sessions.Sessions.answer")(function* (id, requestId, given) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        // What Claude Code kept comes first, then what this answer does.
+        yield* one.load
+        const waiting = one.waits.get(requestId)
+        if (waiting === undefined || waiting.wait._tag === "Answered") {
+          return yield* refused(SessionsMessages.text("notAsked"))
+        }
+        const decision = normalized(waiting.wait.request, given)
+        if (waiting.answer !== null) return yield* Deferred.succeed(waiting.answer, decision)
+        // Parked: the answer is held for Claude's same call, and the session resumes.
+        const next = step(waiting.wait, { _tag: "Answer", decision })
+        if (next === null) return
+        waiting.wait = next
+        yield* append(
+          one,
+          new PermissionAnswered({
+            requestId,
+            allowed: decision._tag !== "Deny",
+            decision,
+          }),
+        )
+        yield* syncPending(one)
+        yield* sendTo(one, RESUME_MESSAGE)
+      }),
+
+      interrupt: Effect.fn("sessions.Sessions.interrupt")((id) =>
+        Effect.flatMap(find(id), interruptTurn),
+      ),
+
+      remove: Effect.fn("sessions.Sessions.remove")((id) => Effect.flatMap(find(id), release)),
+
+      past: Effect.fn("sessions.Sessions.past")((limit) =>
+        claude
+          .pastSessions(limit)
+          .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message)))),
+      ),
+
+      resume: Effect.fn("sessions.Sessions.resume")(function* (id) {
+        const already = held.get(id)
+        if (already !== undefined) return already.session
+        const past = yield* claude
+          .pastSession(id)
+          .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
+        if (past === null) return yield* refused(SessionsMessages.text("pastUnknown", { id }))
+        if (past.cwd === null) return yield* refused(SessionsMessages.text("pastHasNoFolder"))
+        const now = yield* Clock.currentTimeMillis
+        const title = resumedTitleOf(past.name, past.cwd, id)
+        const one = yield* hold(
+          new Session({
+            id,
+            title,
+            cwd: past.cwd,
+            status: "idle",
+            model: null,
+            permissionMode: yield* defaultMode,
+            origin: null,
+            ...SESSION_DEFAULTS,
+            createdAt: now,
+            updatedAt: now,
+            started: true,
+            live: false,
+            pending: [],
+            costUsd: 0,
+          }),
+          new SessionSpec({ cwd: past.cwd, title }),
+          false,
+        )
+        yield* publish
+        return one.session
+      }),
+
+      drafts: (id) => Stream.unwrap(Effect.map(find(id), (one) => one.draft.changes)),
+
+      slashCommands: (id) =>
+        Stream.unwrap(Effect.map(find(id), (one) => SubscriptionRef.changes(one.slashCommands))),
+
+      setOptions: Effect.fn("sessions.Sessions.setOptions")(function* (
+        id,
+        options: SessionOptions,
+      ) {
+        const one = yield* find(id)
+        if (one.process !== null) {
+          yield* one.process.conversation
+            .configure(options)
+            .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
+        }
+        const { model: _model, effort: _effort, ...kept } = one.spec
+        const model = options.model === undefined ? one.spec.model : options.model
+        const effort = options.effort === undefined ? one.spec.effort : options.effort
+        one.spec = new SessionSpec({
+          ...kept,
+          ...(model === null || model === undefined ? {} : { model }),
+          ...(effort === null || effort === undefined ? {} : { effort }),
+          ...(options.permissionMode === undefined
+            ? {}
+            : { permissionMode: options.permissionMode }),
+        })
+        yield* update(one, {
+          ...(options.model === undefined ? {} : { model: options.model }),
+          ...(options.effort === undefined ? {} : { effort: options.effort }),
+          ...(options.permissionMode === undefined
+            ? {}
+            : { permissionMode: options.permissionMode }),
+        })
+        return one.session
+      }),
+
+      editQueued: Effect.fn("sessions.Sessions.editQueued")(function* (id, message, text) {
+        const one = yield* find(id)
+        if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
+        const edited = Queue.edit(one.queue, message, text, yield* Clock.currentTimeMillis)
+        if (edited === null) return yield* refused(SessionsMessages.text("notQueued"))
+        one.queue = edited
+        yield* update(one, { queued: [...edited] })
+      }),
+
+      removeQueued: Effect.fn("sessions.Sessions.removeQueued")(function* (id, message) {
+        const one = yield* find(id)
+        const left = Queue.remove(one.queue, message)
+        if (left === null) return yield* refused(SessionsMessages.text("notQueued"))
+        one.queue = left
+        yield* update(one, { queued: [...left] })
+      }),
+
+      close: Effect.fn("sessions.Sessions.close")(function* (id, worktree) {
+        const one = yield* find(id)
+        if (one.turn || closeRefusal(one.session) !== null) {
+          return yield* refused(SessionsMessages.text("closeWhileWorking"))
+        }
+        yield* closeProcess(one)
+        const link = one.session.worktree
+        const workspace = one.session.workspace
+        // Removed before the session goes: refused, the session stays, and says why.
+        if (worktree === "remove" && link !== null && link.owned && workspace !== null) {
+          yield* worktrees.remove(workspace, { path: link.path, branch: link.branch })
+        }
+        yield* release(one)
+      }),
+
+      result: Effect.fn("sessions.Sessions.result")((id) =>
+        Effect.map(find(id), (one) => Option.fromNullOr(one.session.result)),
+      ),
+
+      relocate: Effect.fn("sessions.Sessions.relocate")(function* (id, cwd, origin) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        if (one.turn || worksInBackground(one.session)) {
+          return yield* refused(SessionsMessages.text("relocateWhileWorking"))
+        }
+        const isFolder = yield* fs.stat(cwd).pipe(
+          Effect.map((info) => info.type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        )
+        if (!isFolder) return yield* refused(SessionsMessages.text("folderMissing", { cwd }))
+        const from = one.session.cwd
+        if (from !== cwd) {
+          // Its process works in the old folder: the next message opens one in the new.
+          yield* closeProcess(one)
+          if (one.session.started) {
+            yield* claude
+              .relocate(id, from, cwd)
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.flatMap(outside(error.message), (reason) =>
+                    Effect.fail(refused(SessionsMessages.text("relocateFailed", { reason }))),
+                  ),
+                ),
+              )
+          }
+        }
+        const moved =
+          origin === undefined || one.session.origin === null
+            ? one.session.origin
+            : new SessionOrigin({
+                ...one.session.origin,
+                ...(origin.label === undefined ? {} : { label: origin.label }),
+                ...(origin.href === undefined ? {} : { href: origin.href }),
+              })
+        const title = origin?.title?.trim() || undefined
+        one.spec = new SessionSpec({
+          ...one.spec,
+          cwd,
+          ...(moved === null ? {} : { origin: moved }),
+          ...(title === undefined ? {} : { title }),
+        })
+        yield* update(one, {
+          cwd,
+          origin: moved,
+          ...(title === undefined ? {} : { title }),
+          updatedAt: yield* Clock.currentTimeMillis,
+        })
+        return one.session
+      }),
+    })
+
+    return sessions
+  }),
+)
+
+/**
+ * `CreateSession { workspace, title? }`: a session in the workspace's own folder, no worktree.
+ * A workspace whose folder is gone is refused like a missing folder.
+ */
+export const createInWorkspace = (workspace: string, title: string | undefined) =>
+  Effect.gen(function* () {
+    const found = yield* (yield* Workspaces).get(workspace)
+    if (!found.available) {
+      return yield* new Refused({
+        message: SessionsMessages.text("folderMissing", { cwd: found.path }),
+      })
+    }
+    return yield* (yield* Sessions).create(
+      new SessionSpec({
+        cwd: found.path,
+        workspace: found.id,
+        ...(title === undefined ? {} : { title }),
+      }),
+    )
+  })

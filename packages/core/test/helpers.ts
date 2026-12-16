@@ -1,9 +1,54 @@
-import { isTextKey, type Text } from "@daive/sdk/contracts"
+import { fileURLToPath } from "node:url"
+import { isTextKey, type SessionEntry, type Text } from "@daive/sdk/contracts"
 import { Effect, Option, Stream } from "effect"
 
-/** The key of a `Text`, `null` for a literal: tests never assert on a sentence. */
-export const keyOf = (text: Text | null | undefined): string | null =>
-  text !== null && text !== undefined && isTextKey(text) ? text.key : null
+/**
+ * The test plugins of the core, one folder each (`greeter` touches what a plugin brings on the
+ * server). A folder that exists and that git knows, for sessions to work in.
+ */
+export const FIXTURE_PLUGINS = fileURLToPath(new URL("./fixtures/plugins", import.meta.url))
+
+/** The folder of Greeter, the core's test plugin. */
+export const GREETER = `${FIXTURE_PLUGINS}/greeter`
+
+/** An error as a client reads it: a tag, and a message that is a `Text` when it is a `Refused`. */
+interface Tagged {
+  readonly _tag: string
+  readonly message: unknown
+}
+
+/**
+ * The key of a `Text`, `null` for a literal: tests never assert on a sentence. Given an error, the
+ * key of its message when it is a `Refused` (TypeScript also sees the `string` of `Error.message`
+ * in it), `null` otherwise.
+ */
+export const keyOf = (given: Text | Tagged | null | undefined): string | null => {
+  if (given === null || given === undefined) return null
+  if ("_tag" in given) {
+    return given._tag === "Refused" ? keyOf(given.message as Text) : null
+  }
+  return isTextKey(given) ? given.key : null
+}
+
+/** A conversation's text: Claude's as is, Daive's by its key (tests never assert on a sentence). */
+export const textOf = (text: string | Text): string =>
+  typeof text === "string" ? text : isTextKey(text) ? text.key : text.literal
+
+/** The entries of a conversation, up to the end of its `turns`-th turn, one line each. */
+export const conversation = <E, R>(
+  watch: Stream.Stream<SessionEntry, E, R>,
+  turns = 1,
+): Effect.Effect<ReadonlyArray<string>, E, R> => {
+  let finished = 0
+  return watch.pipe(
+    Stream.takeUntil(({ event }) => event._tag === "TurnFinished" && ++finished === turns),
+    Stream.map(({ event }) =>
+      "text" in event ? `${event._tag}: ${textOf(event.text)}` : event._tag,
+    ),
+    Stream.runCollect,
+    Effect.map((entries) => [...entries]),
+  )
+}
 
 /** The first value of `stream` that `when` accepts. */
 export const first = <A, E, R>(

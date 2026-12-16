@@ -1,0 +1,741 @@
+import {
+  Allow,
+  DEFAULT_PREFERENCES,
+  type Session,
+  type SessionDraft,
+  sessionActivityOf,
+  sessionStatusLookOf,
+} from "@daive/sdk/contracts"
+import { conversation, step } from "@daive/sdk/sandbox"
+import { Sessions } from "@daive/sdk/server"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it, layer } from "@effect/vitest"
+import { Effect, Fiber, FileSystem, Option, Redacted, Stream } from "effect"
+import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
+import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
+import {
+  ClaudeCodeCalls,
+  coreClient,
+  HANG_CUE,
+  pluginClient,
+  SCRIPTED_MODEL,
+  Scripted,
+  TestApp,
+} from "../../../src/testing/index.ts"
+import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
+import {
+  conversation as conversationOf,
+  FIXTURE_PLUGINS,
+  first,
+  GREETER,
+  keyOf,
+} from "../../helpers.ts"
+
+/** A folder that exists and that git knows, for sessions to work in. */
+const FOLDER = FIXTURE_PLUGINS
+
+/** Thirty blocks of forty words: 150 drafts in a burst. */
+const CHATTY = conversation("chatty", {
+  turns: [
+    Array.from({ length: 30 }, (_, index) =>
+      step.say(Array.from({ length: 40 }, (_, word) => `w${index}-${word}`).join(" ")),
+    ),
+  ],
+})
+
+/** A secret of the vault, which Claude Code quotes in the error that ends its turn. */
+const LEAKED = "leaked-secret-5c2e9a71b4d3"
+const LEAKY = conversation("leaky", {
+  turns: [[step.fail(`Request failed with header Authorization: Bearer ${LEAKED}`)]],
+})
+
+/** The session `id` once it waits on a request; that request. */
+const waitingOn = (id: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const all = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+      all.some((one) => one.id === id && one.pending.length > 0),
+    )
+    const [request] = all.find((one) => one.id === id)?.pending ?? []
+    if (request === undefined) return yield* Effect.die("The session asks nothing.")
+    return request
+  })
+
+/** The session `id` once `when` holds of it. */
+const sessionWhen = (id: string, when: (session: Session) => boolean) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const all = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+      all.some((one) => one.id === id && when(one)),
+    )
+    const found = all.find((one) => one.id === id)
+    if (found === undefined) return yield* Effect.die("No such session.")
+    return found
+  })
+
+/** Says something, runs a command, then says its last words. */
+const TALKS = conversation("talks", {
+  turns: [
+    [
+      step.say("I look at the tests."),
+      step.tool({ tool: "Bash", input: { command: "npm test\nnpm run lint" }, result: "ok" }),
+      step.say("All   green,\nnothing to fix."),
+    ],
+  ],
+})
+
+/** The cue that ends the watch `WATCHES` runs in the background. */
+const WATCH_ENDS = "watch-ends"
+/** The cue Claude holds on, once it answers by itself the end of that watch. */
+const WOKEN = "woken"
+
+/** Watches the checks in the background and ends its turn; once they end, Claude answers by itself. */
+const WATCHES = conversation("watches", {
+  turns: [
+    [
+      step.background({
+        command: "gh pr checks --watch",
+        cue: WATCH_ENDS,
+        // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
+        then: [
+          step.tool({ tool: "Bash", input: { command: "gh pr checks" }, result: "all green" }),
+          step.waitCue(WOKEN),
+          step.say("The checks passed."),
+        ],
+      }),
+      step.say("I watch the checks in the background."),
+    ],
+  ],
+})
+
+// Real sockets and timers: run on the live clock instead of TestClock.
+layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTestServices: true })(
+  "sessions over WebSocket",
+  (it) => {
+    describe("a conversation", () => {
+      it.effect("starts with its first message and streams its conversation", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const session = yield* (yield* Sessions).create({ cwd: FOLDER, title: "Echo" })
+          assert.strictEqual(session.status, "idle")
+          assert.isFalse(session.started)
+
+          yield* client.SendToSession({ id: session.id, text: "hi" })
+          assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id: session.id })), [
+            "UserMessage: hi",
+            "AssistantText: echo: hi",
+            "TurnFinished",
+          ])
+
+          // Claude Code is given the id Daive drew, as a new session.
+          const { opened } = yield* ClaudeCodeCalls
+          assert.isFalse(opened.find((one) => one.sessionId === session.id)?.resume)
+
+          const held = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === session.id && one.status === "idle" && one.started),
+          )
+          const after = held.find((one) => one.id === session.id)
+          assert.strictEqual(after?.model, SCRIPTED_MODEL)
+          assert.strictEqual(after?.costUsd, 0.01)
+        }),
+      )
+
+      it.effect("shows Claude's last words and last tool, and never keeps them in the file", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          assert.isNull((yield* sessionWhen(id, () => true)).lastWords)
+          yield* client.SendToSession({ id, text: "/conversation talks" })
+          const done = yield* sessionWhen(id, (one) => one.started && one.status === "idle")
+          assert.strictEqual(done.lastWords, "All green, nothing to fix.")
+          assert.deepStrictEqual(done.lastTool, { tool: "Bash", target: "npm test" })
+
+          const home = yield* Home
+          const kept = yield* (yield* FileSystem.FileSystem).readFileString(
+            `${home.directory}/sessions.json`,
+          )
+          assert.notInclude(kept, "All green")
+          assert.notInclude(kept, "npm test")
+        }).pipe(Effect.provide(NodeServices.layer)),
+      )
+
+      it.effect("scrubs the error Claude Code ends a turn with before it is kept", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* (yield* Secrets).set("core", "leaky", Redacted.make(LEAKED))
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          yield* client.SendToSession({ id, text: "/conversation leaky" })
+          const ended = yield* client.WatchSession({ id }).pipe(
+            Stream.filter(({ event }) => event._tag === "TurnFinished"),
+            Stream.runHead,
+          )
+          const event = ended._tag === "Some" ? ended.value.event : null
+          const error = event?._tag === "TurnFinished" ? event.error : null
+          assert.include(error ?? "", "Authorization: Bearer")
+          assert.notInclude(error ?? "", LEAKED)
+        }),
+      )
+
+      it.effect("queues a message sent during a turn in Session.queued, for when it ends", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          yield* client.SendToSession({ id, text: "hang" })
+          yield* client.SendToSession({ id, text: "later" })
+          const queued = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === id && one.queued.length === 1),
+          )
+          const [waiting] = queued.find((one) => one.id === id)?.queued ?? []
+          assert.strictEqual(waiting?.text, "later")
+          // What the person queued is shown, never kept in sessions.json.
+          const home = yield* Home
+          const kept = yield* (yield* FileSystem.FileSystem).readFileString(
+            `${home.directory}/sessions.json`,
+          )
+          assert.include(kept, id)
+          assert.notInclude(kept, "later")
+
+          // Interrupting ends the turn, and drops what waited for it: Claude never got it.
+          yield* client.InterruptSession({ id })
+          // Stopped by me: the session says so until my next message, and its end too.
+          const stopped = yield* (yield* Sessions).get(id)
+          assert.strictEqual(stopped.status, "idle")
+          assert.isNumber(stopped.stoppedAt)
+          const end = yield* client.WatchSession({ id }).pipe(
+            Stream.filter(({ event }) => event._tag === "TurnFinished"),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          )
+          assert.isTrue(end.event._tag === "TurnFinished" && end.event.stopped === true)
+          yield* client.SendToSession({ id, text: "again" })
+          assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id }), 2), [
+            "UserMessage: hang",
+            "SessionNotice: core.sessions.queueDropped",
+            "TurnFinished",
+            "UserMessage: again",
+            "AssistantText: echo: again",
+            "TurnFinished",
+          ])
+          const after = yield* (yield* Sessions).get(id)
+          assert.deepStrictEqual(after.queued, [])
+          assert.isNull(after.stoppedAt ?? null)
+        }).pipe(Effect.provide(NodeServices.layer)),
+      )
+
+      it.effect("asks the person what Claude Code leaves to one, and passes their answer", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          yield* client.SendToSession({ id, text: "ask rm -rf build" })
+          const waiting = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === id && one.status === "waiting"),
+          )
+          const [request] = waiting.find((one) => one.id === id)?.pending ?? []
+          if (request === undefined) return assert.fail("The session asks nothing.")
+          assert.strictEqual(request.tool, "Bash")
+          assert.deepStrictEqual(request.input, { command: "rm -rf build" })
+
+          yield* client.AnswerPermission({ id, requestId: request.id, decision: new Allow() })
+          assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id })), [
+            "UserMessage: ask rm -rf build",
+            "ToolUse",
+            "PermissionAsked",
+            "PermissionAnswered",
+            "ToolResult: ",
+            "AssistantText: Allow",
+            "TurnFinished",
+          ])
+          // Answered: it no longer waits.
+          const error = yield* Effect.flip(
+            client.AnswerPermission({ id, requestId: request.id, decision: new Allow() }),
+          )
+          assert.strictEqual(keyOf(error), "core.sessions.notAsked")
+        }),
+      )
+    })
+
+    describe("the slash commands Claude Code reports", () => {
+      it.effect("are null until a process told, then its whole list", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const fs = yield* FileSystem.FileSystem
+          const home = yield* Home
+          const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "daive-repo-" })
+          yield* fs.makeDirectory(`${cwd}/.claude/skills/review-pr`, { recursive: true })
+          yield* fs.writeFileString(
+            `${cwd}/.claude/skills/review-pr/SKILL.md`,
+            "---\ndescription: Reviews a PR.\nargument-hint: [pr]\n---\n",
+          )
+          const mine = `${isolatedUserHome(home.directory)}/.claude/skills/standup`
+          yield* fs.makeDirectory(mine, { recursive: true })
+          yield* fs.writeFileString(`${mine}/SKILL.md`, "---\ndescription: Mine.\n---\n")
+
+          const { id } = yield* (yield* Sessions).create({ cwd })
+          const before = yield* first(client.WatchSessionSlashCommands({ id }), () => true)
+          assert.isNull(before)
+
+          yield* client.SendToSession({ id, text: "Hello" })
+          const told = yield* first(
+            client.WatchSessionSlashCommands({ id }),
+            (list) => list !== null,
+          )
+          assert.deepStrictEqual(told, [
+            {
+              name: "compact",
+              description: "Compacts the conversation.",
+              argumentHint: null,
+              builtin: true,
+            },
+            {
+              name: "review-pr",
+              description: "Reviews a PR.",
+              argumentHint: "[pr]",
+              builtin: false,
+            },
+            { name: "standup", description: "Mine.", argumentHint: null, builtin: false },
+          ])
+          const error = yield* Effect.flip(
+            first(client.WatchSessionSlashCommands({ id: "nobody" }), () => true),
+          )
+          assert.strictEqual(keyOf(error), "core.sessions.unknown")
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      )
+    })
+
+    describe("what Claude is writing", () => {
+      it.effect("comes apart from the conversation, at most 10 drafts a second", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          const seen: Array<{ readonly at: number; readonly draft: SessionDraft | null }> = []
+          const watching = yield* Effect.forkChild(
+            Stream.runForEach(client.WatchSessionDraft({ id }), (draft) =>
+              Effect.sync(() => void seen.push({ at: Date.now(), draft })),
+            ),
+          )
+          // Nothing is being written yet.
+          while (seen.length === 0) yield* Effect.sleep("5 millis")
+          assert.isNull(seen[0]?.draft)
+
+          const started = Date.now()
+          yield* client.SendToSession({ id, text: "/conversation chatty" })
+          const entries = yield* conversationOf(client.WatchSession({ id }))
+          const elapsed = Date.now() - started
+          yield* Effect.sleep("150 millis")
+          yield* Fiber.interrupt(watching)
+
+          // The conversation holds whole blocks only.
+          assert.strictEqual(entries.filter((one) => one.startsWith("AssistantText")).length, 30)
+          const shown = seen.filter(({ draft }) => draft !== null)
+          assert.isAtLeast(shown.length, 1)
+          assert.isAtMost(shown.length, 1 + Math.ceil((elapsed / 1000) * 10))
+          for (const [index, one] of shown.entries()) {
+            const before = shown[index - 1]
+            if (before !== undefined) assert.isAtLeast(one.at - before.at, 90)
+          }
+          // A draft is the beginning of a block, and none stays once the turn ended.
+          assert.match(shown[0]?.draft?.text ?? "", /^w0-0 /)
+          assert.isNull(seen.at(-1)?.draft)
+        }),
+      )
+    })
+
+    describe("its options", () => {
+      it.effect("keep the tools of Claude Code it must not use", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({
+            cwd: FOLDER,
+            disallowedTools: ["Bash", "Write", "Edit"],
+          })
+          yield* client.SendToSession({ id, text: "hi" })
+          yield* conversationOf(client.WatchSession({ id }))
+          const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+          assert.deepStrictEqual(opened?.disallowedTools, ["Bash", "Write", "Edit"])
+          // A session opened without any keeps every tool.
+          const other = yield* (yield* Sessions).create({ cwd: FOLDER })
+          yield* client.SendToSession({ id: other.id, text: "hi" })
+          yield* conversationOf(client.WatchSession({ id: other.id }))
+          const plain = (yield* ClaudeCodeCalls).opened.findLast(
+            (one) => one.sessionId === other.id,
+          )
+          assert.isUndefined(plain?.disallowedTools)
+        }),
+      )
+
+      it.effect("change model, effort and mode for the next turn", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          const changed = yield* client.SetSessionOptions({
+            id,
+            options: { model: "opus", effort: "high", permissionMode: "plan" },
+          })
+          assert.strictEqual(changed.model, "opus")
+          assert.strictEqual(changed.effort, "high")
+          assert.strictEqual(changed.permissionMode, "plan")
+
+          yield* client.SendToSession({ id, text: "hi" })
+          yield* conversationOf(client.WatchSession({ id }))
+          const opened = (yield* ClaudeCodeCalls).opened.at(-1)
+          assert.strictEqual(opened?.model, "opus")
+          assert.strictEqual(opened?.effort, "high")
+          assert.strictEqual(opened?.permissionMode, "plan")
+
+          // Back to Claude Code's defaults.
+          const reset = yield* client.SetSessionOptions({
+            id,
+            options: { model: null, effort: null },
+          })
+          assert.isNull(reset.model)
+          assert.isNull(reset.effort)
+          assert.strictEqual(reset.permissionMode, "plan")
+        }),
+      )
+    })
+
+    describe("its queue", () => {
+      it.effect("lets me write a queued message again, or take it out, until Claude gets it", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const hub = yield* Scripted
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+          yield* client.SendToSession({ id, text: "hang" })
+          yield* client.SendToSession({ id, text: "first" })
+          yield* client.SendToSession({ id, text: "second" })
+          const queued = yield* sessionWhen(id, (one) => one.queued.length === 2)
+          const [firstOne, secondOne] = queued.queued
+          if (firstOne === undefined || secondOne === undefined) return assert.fail("No queue.")
+
+          // Written again, it goes to the end.
+          yield* client.EditQueuedMessage({ id, message: firstOne.id, text: "first, again" })
+          const edited = yield* sessionWhen(id, (one) => one.queued.at(-1)?.text === "first, again")
+          assert.deepStrictEqual(
+            edited.queued.map((one) => one.text),
+            ["second", "first, again"],
+          )
+          yield* client.RemoveQueuedMessage({ id, message: secondOne.id })
+          yield* sessionWhen(id, (one) => one.queued.length === 1)
+          const gone = yield* Effect.flip(client.RemoveQueuedMessage({ id, message: secondOne.id }))
+          assert.strictEqual(keyOf(gone), "core.sessions.notQueued")
+
+          // It enters the conversation when Claude gets it.
+          while (!hub.waitedFor.includes(HANG_CUE)) yield* Effect.sleep("5 millis")
+          yield* hub.happen(HANG_CUE)
+          assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id }), 2), [
+            "UserMessage: hang",
+            "TurnFinished",
+            "UserMessage: first, again",
+            "AssistantText: echo: first, again",
+            "TurnFinished",
+          ])
+        }),
+      )
+    })
+
+    describe("closing one", () => {
+      it.effect("stops holding it, refused while it works", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const sessions = yield* Sessions
+          const { id } = yield* sessions.create({ cwd: FOLDER })
+          yield* client.SendToSession({ id, text: "hang" })
+          const working = yield* Effect.flip(client.CloseSession({ id, worktree: "keep" }))
+          assert.strictEqual(keyOf(working), "core.sessions.closeWhileWorking")
+          yield* client.InterruptSession({ id })
+
+          yield* client.CloseSession({ id, worktree: "remove" })
+          const gone = yield* Effect.flip(sessions.get(id))
+          assert.strictEqual(keyOf(gone), "core.sessions.unknown")
+        }),
+      )
+
+      it.effect("removes the worktree Daive owns for it, or stays when that is refused", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const sessions = yield* Sessions
+          const { id } = yield* sessions.create({
+            cwd: FOLDER,
+            workspace: "api",
+            worktree: { path: FOLDER, branch: "amp-12", owned: true },
+          })
+          // This home knows no workspace "api": the removal is refused, the session stays, and says why.
+          const refused = yield* Effect.flip(client.CloseSession({ id, worktree: "remove" }))
+          assert.strictEqual(keyOf(refused), "core.workspaces.unknown")
+          assert.strictEqual((yield* sessions.get(id)).id, id)
+          // Kept: nothing to remove.
+          yield* client.CloseSession({ id, worktree: "keep" })
+          assert.strictEqual(keyOf(yield* Effect.flip(sessions.get(id))), "core.sessions.unknown")
+        }),
+      )
+    })
+
+    describe("what Claude Code runs in the background", () => {
+      it.effect("works while a task runs after its turn, then answers its end by itself", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const hub = yield* Scripted
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER, title: "Watches" })
+          yield* client.SendToSession({ id, text: "/conversation watches" })
+          const turn = yield* conversationOf(client.WatchSession({ id }))
+          assert.deepStrictEqual(
+            turn.map((line) => line.replace(/scripted-\d+/, "<id>")),
+            [
+              "UserMessage: /conversation watches",
+              "ToolUse",
+              "ToolResult: Command running in background with ID: <id>.",
+              "AssistantText: I watch the checks in the background.",
+              "TurnFinished",
+            ],
+          )
+
+          // Its turn ended, the watch still runs: it works, it is not ready.
+          const watching = yield* sessionWhen(id, (one) => one.status !== "running")
+          assert.strictEqual(watching.status, "idle")
+          assert.strictEqual(sessionActivityOf(watching), "working")
+          assert.strictEqual(sessionStatusLookOf(watching), "running")
+          assert.strictEqual(watching.background, 1)
+          // Closing it would end the watch.
+          const closing = yield* Effect.flip(client.CloseSession({ id, worktree: "keep" }))
+          assert.strictEqual(keyOf(closing), "core.sessions.closeWhileWorking")
+
+          // The watch ends: Claude answers by itself, a turn of its own, which works.
+          yield* hub.happen(WATCH_ENDS)
+          const woken = yield* sessionWhen(id, (one) => one.status === "running")
+          assert.strictEqual(woken.background, 0)
+          while (!hub.waitedFor.includes(WOKEN)) yield* Effect.sleep("5 millis")
+          yield* hub.happen(WOKEN)
+          assert.deepStrictEqual((yield* conversationOf(client.WatchSession({ id }), 2)).slice(5), [
+            "ToolUse",
+            "ToolResult: all green",
+            "AssistantText: The checks passed.",
+            "TurnFinished",
+          ])
+
+          // Now it is done.
+          const done = yield* sessionWhen(id, (one) => one.status === "idle")
+          assert.strictEqual(sessionActivityOf(done), "ready")
+        }),
+      )
+    })
+
+    describe("what @ completes", () => {
+      it.effect("lists its folder, searches its project, and follows ../", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+
+          // `@` alone: the session's folder, folders first.
+          const top = yield* client.ListSessionPaths({ id, query: "" })
+          assert.deepInclude(top, { path: "greeter", kind: "folder" })
+          assert.deepInclude(top, { path: "quiet", kind: "folder" })
+          assert.isFalse(top.some((one) => one.path.startsWith(".")))
+
+          // A name: the files git knows here, by name, the best first.
+          const found = yield* client.ListSessionPaths({ id, query: "daive-plugin" })
+          assert.deepInclude(found, { path: "greeter/daive-plugin.json", kind: "file" })
+          assert.isTrue(found.every((one) => one.path.includes("daive-plugin")))
+
+          // A folder typed: listed by the start of a name, relative to the session's folder.
+          assert.deepStrictEqual(yield* client.ListSessionPaths({ id, query: "../plugins/gree" }), [
+            { path: "../plugins/greeter", kind: "folder" },
+          ])
+          assert.deepInclude(yield* client.ListSessionPaths({ id, query: "greeter/" }), {
+            path: "greeter/daive-plugin.json",
+            kind: "file",
+          })
+          // A folder that cannot be read gives none.
+          assert.deepStrictEqual(
+            yield* client.ListSessionPaths({ id, query: "nowhere/at/all/" }),
+            [],
+          )
+        }),
+      )
+
+      it.effect("refuses a session Daive does not hold", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const error = yield* Effect.flip(client.ListSessionPaths({ id: "nope", query: "" }))
+          assert.strictEqual(keyOf(error), "core.sessions.unknown")
+        }),
+      )
+    })
+
+    describe("creating one", () => {
+      it.effect("refuses a session in a folder that does not exist", () =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip((yield* Sessions).create({ cwd: "/nowhere/at/all" }))
+          assert.strictEqual(keyOf(error), "core.sessions.folderMissing")
+        }),
+      )
+
+      it.effect("CreateSession takes a workspace, which the Workspaces track resolves", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          // The workspaces stub knows none yet: the RPC refuses, it does not open anything.
+          const error = yield* Effect.flip(client.CreateSession({ workspace: "api", title: "x" }))
+          assert.strictEqual(keyOf(error), "core.workspaces.unknown")
+        }),
+      )
+    })
+  },
+)
+
+describe("a request nobody answered", () => {
+  it.live("parks after the delay of the sessions' settings", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-park-delay-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      yield* Effect.gen(function* () {
+        yield* (yield* Preferences).set({
+          sessions: { ...DEFAULT_PREFERENCES.sessions, parkAfterMinutes: 3 },
+        })
+        const client = yield* coreClient
+        const { id } = yield* (yield* Sessions).create({ cwd: folder, title: "Soon" })
+        const before = Date.now()
+        yield* client.SendToSession({ id, text: "ask npm test" })
+        const request = yield* waitingOn(id)
+        const after = Date.now()
+        assert.isAtLeast(request.parksAt ?? 0, before + 3 * 60_000)
+        assert.isAtMost(request.parksAt ?? 0, after + 3 * 60_000)
+      }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("survives a restart, parked, and answering it resumes the session", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-parked-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      /** A Daive on `home`: built again, a Daive that restarted. */
+      const daive = TestApp({ home })
+
+      const [id, asked] = yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* Sessions).create({ cwd: folder, title: "Parked" })
+        yield* client.SendToSession({ id, text: "ask npm test" })
+        const request = yield* waitingOn(id)
+        assert.isDefined(request.parksAt)
+        return [id, request.id] as const
+      }).pipe(Effect.provide(daive), Effect.scoped)
+
+      yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        const sessions = yield* Sessions
+        const back = yield* sessions.get(id)
+        // It waits for me, on the same request, parked: nothing runs.
+        assert.strictEqual(back.status, "waiting")
+        assert.isFalse(back.live)
+        const [request] = back.pending
+        assert.strictEqual(request?.id, asked)
+        assert.isDefined(request?.parkedAt)
+
+        yield* client.AnswerPermission({ id, requestId: asked, decision: new Allow() })
+        assert.deepStrictEqual(yield* conversationOf(client.WatchSession({ id })), [
+          "UserMessage: ask npm test",
+          "ToolUse",
+          // Shown again where the conversation stops, then answered.
+          "PermissionAsked",
+          "PermissionAnswered",
+          "UserMessage: continue",
+          // Claude asks the same call again, and gets my answer without asking me.
+          "ToolUse",
+          "ToolResult: ",
+          "AssistantText: Allow",
+          "TurnFinished",
+        ])
+        assert.isTrue((yield* ClaudeCodeCalls).opened.at(-1)?.resume)
+        const after = yield* sessions.get(id)
+        assert.deepStrictEqual(after.pending, [])
+        assert.strictEqual(after.status, "idle")
+      }).pipe(Effect.provide(daive), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** Calls Greeter's tool, then says what it answered. */
+const GREETS = conversation("greets", {
+  turns: [[step.callDaive("greeter_greet", { name: "Ada" }), step.say("Done.")]],
+})
+
+/** The sessions' settings with `permissionMode`, the rest as Daive ships it. */
+const defaultModeIs = (permissionMode: Session["permissionMode"]) =>
+  Effect.flatMap(coreClient, (client) =>
+    client.SetPreferences({
+      patch: { sessions: { ...DEFAULT_PREFERENCES.sessions, permissionMode } },
+    }),
+  )
+
+// Greeter, the core's test plugin, opens sessions of its own.
+layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestServices: true })(
+  "a session and the plugins",
+  (it) => {
+    it.effect("gets a plugin's tool and its rules, and its call reaches the plugin", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+        yield* client.SendToSession({ id, text: "/conversation greets" })
+        const said = yield* conversationOf(client.WatchSession({ id }))
+        assert.deepStrictEqual(said, [
+          "UserMessage: /conversation greets",
+          "ToolUse",
+          'ToolResult: "Hello, Ada (#1)"',
+          "AssistantText: Done.",
+          "TurnFinished",
+        ])
+        const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+        assert.deepStrictEqual(
+          opened?.tools.map((tool) => tool.name),
+          ["greeter_greet"],
+        )
+        // Read again as each process opens: the folder of the current greeting.
+        assert.isTrue(
+          (opened?.disallowedTools ?? []).some(
+            (rule) => rule.startsWith("Edit(/") && rule.endsWith("/Hello/**)"),
+          ),
+        )
+      }),
+    )
+
+    it.effect("starts in my default mode when a plugin gives none, and in the one it gives", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const greeter = yield* pluginClient("greeter", GreeterRpcs)
+        const sessions = yield* Sessions
+        yield* defaultModeIs("auto")
+
+        const id = yield* greeter.OpenSession({ cwd: FOLDER })
+        const opened = yield* sessions.get(id)
+        assert.strictEqual(opened.origin?.plugin, "greeter")
+        assert.strictEqual(opened.permissionMode, "auto")
+        // Claude Code starts in it.
+        yield* client.SendToSession({ id, text: "hi" })
+        yield* conversationOf(client.WatchSession({ id }))
+        const started = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+        assert.strictEqual(started?.permissionMode, "auto")
+
+        // A mode the plugin asks for is kept.
+        const kept = yield* greeter.OpenSession({ cwd: FOLDER, permissionMode: "default" })
+        assert.strictEqual((yield* sessions.get(kept)).permissionMode, "default")
+      }),
+    )
+
+    it.effect("resumes a past session in my default mode as it is now", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const sessions = yield* Sessions
+        yield* defaultModeIs("auto")
+        const { id } = yield* sessions.create({ cwd: FOLDER })
+        assert.strictEqual((yield* sessions.get(id)).permissionMode, "auto")
+        yield* client.SendToSession({ id, text: "hi" })
+        yield* conversationOf(client.WatchSession({ id }))
+        yield* client.RemoveSession({ id })
+
+        yield* defaultModeIs("acceptEdits")
+        const resumed = yield* client.ResumeSession({ id })
+        assert.strictEqual(resumed.permissionMode, "acceptEdits")
+      }),
+    )
+  },
+)
