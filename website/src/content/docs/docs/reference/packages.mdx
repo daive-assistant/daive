@@ -1,0 +1,34 @@
+---
+title: Packages
+description: The packages that daive publishes and their entry points.
+sidebar:
+  order: 2
+---
+
+daive publishes three packages, plus one package per plugin.
+
+| Package | For | Contains |
+| --- | --- | --- |
+| `@daive/core` | A project | `defineConfig`, the `daive` command, the server and the web interface. |
+| `@daive/sdk` | A plugin author | Everything a plugin imports, through its entry points. |
+| `@daive/sandbox` | Development | The sandbox launcher, the Devtools panel, the test harness. |
+
+## `@daive/sdk` entry points
+
+| Entry | What it is |
+| --- | --- |
+| `@daive/sdk/contracts` | Shared schemas and call groups. |
+| `@daive/sdk/i18n` | Message catalogs, formatters, `useT`. |
+| `@daive/sdk/ui` | Components and theme tokens. |
+| `@daive/sdk/server` | `defineServerPlugin` and the services a plugin receives. |
+| `@daive/sdk/web` | `defineWebPlugin`, slots, the client. |
+| `@daive/sdk/sandbox` | A plugin's fake world: fake services, events, scripted conversations. |
+| `@daive/sdk/theme.css` | The theme. |
+
+## Plugins
+
+| Package | What it does |
+| --- | --- |
+| `@daive/plugin-agents` | Agents as a kind of action. |
+| `@daive/plugin-gitlab` | Reads and writes GitLab, watches it in the background and can act on what it sees. |
+| `@daive/plugin-scripts` | Scripts as a kind of action. |

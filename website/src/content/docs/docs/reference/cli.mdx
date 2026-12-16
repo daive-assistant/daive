@@ -1,0 +1,19 @@
+---
+title: The daive command
+description: Commands and options of the daive CLI.
+sidebar:
+  order: 1
+---
+
+| Command | What it does |
+| --- | --- |
+| `daive dev` | Runs the project and restarts its server when sources change. Uses the real Claude Code. |
+| `daive start` | Builds the interface once and serves it. Uses the real Claude Code. |
+| `daive build` | Builds the project's web interface. |
+| `daive sandbox` | Runs the project against a fake world and a scripted Claude Code. Needs `@daive/sandbox`. |
+| `daive happen <cue>` | Makes something happen in the running sandbox, such as a failing pipeline. |
+
+## Options
+
+- `--project <dir>`: the project to run. By default, the nearest `daive.config.ts` walking up.
+- `--home <dir>`: the state folder. By default, `<project>/.daive`.

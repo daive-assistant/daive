@@ -1,0 +1,59 @@
+---
+title: Claude Code, as a framework
+description: daive is a local web app around Claude Code. A project installs a core and the plugins it needs.
+template: splash
+hero:
+  tagline: daive is a local web app around Claude Code. Like a site installs Docusaurus, a project installs daive, then adds the plugins it needs.
+  actions:
+    - text: Read the docs
+      link: /daive/docs/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/daive-assistant/daive
+      icon: external
+      variant: minimal
+---
+
+import { Aside, Card, CardGrid } from "@astrojs/starlight/components"
+
+<Aside type="caution" title="Early days">
+  daive is being built in the open and has no release yet. Everything here describes where it is
+  heading.
+</Aside>
+
+## Why daive
+
+<CardGrid stagger>
+  <Card title="One project, one team" icon="seti:git">
+    A project is a folder with a `package.json` and a `daive.config.ts`. What your team writes
+    (agents, scripts) lives in git. State and secrets stay on each machine.
+  </Card>
+  <Card title="Plugins do the talking" icon="puzzle">
+    The core runs sessions, actions and automations. Anything that talks to an outside service or
+    brings a new kind of action is a plugin. Listed means active.
+  </Card>
+  <Card title="Typed end to end" icon="seti:typescript">
+    Built with TypeScript, Effect and React. A plugin's calls are typed on the server and in the
+    browser from one definition.
+  </Card>
+  <Card title="Local first" icon="laptop">
+    The app runs on `127.0.0.1` for one user, and talks to the real Claude Code on your machine.
+  </Card>
+</CardGrid>
+
+## A project in one file
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "acme",
+  plugins: [
+    "@daive/plugin-agents",
+    ["@daive/plugin-gitlab", { host: "https://gitlab.acme.dev" }],
+    "./plugins/hello",
+  ],
+})
+```
+
+Then run `daive dev` to start the server and the web interface of that project.
