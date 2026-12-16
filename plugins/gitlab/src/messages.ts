@@ -486,6 +486,23 @@ export const GitLabMessages = defineMessages("gitlab", {
     "filters.refused.name": "A filter needs a name.",
     "filters.refused.missing": "This filter no longer exists.",
     "filters.refused.tooMany": (p: { max: number }) => `${p.max} filters at most.`,
+
+    // ——— The list of merge requests (web) ———
+    "nav.mergeRequest": "Merge request",
+    "views.add": "New view",
+    "views.edit": (p: { view: string }) => `Edit the view ${p.view}`,
+
+    // ——— The page of a merge request (web) ———
+    "page.refresh": "Read it from GitLab now",
+    "page.readAt": "Read",
+    "page.refreshFailed": "GitLab could not be read now; the page shows the last read.",
+    "jobs.onGitLab": "Daive restarts no job: retry them on GitLab.",
+    "threads.shield":
+      "What my colleagues wrote, as GitLab gave it. They are answered and resolved on GitLab: Daive writes nothing there.",
+    "threads.copy": "Copy the threads",
+    "threads.copied": "Copied, quoted as text to examine.",
+    "threads.copyFailed": "The browser did not let me copy.",
+    "threads.answerOnGitLab": "Answer on GitLab",
   },
 })
 
