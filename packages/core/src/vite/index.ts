@@ -14,7 +14,7 @@ import {
   searchForWorkspaceRoot,
   type ViteDevServer,
 } from "vite"
-import { type ProjectDescriptor, SHARED_MODULES } from "../project/index.ts"
+import { PROJECT_STATE_FOLDER, type ProjectDescriptor, SHARED_MODULES } from "../project/index.ts"
 import {
   chunkNameOf,
   chunkNames,
@@ -222,6 +222,17 @@ export const daiveVite = (project: ProjectDescriptor, options: WebOptions = {}):
           searchForWorkspaceRoot(shell),
           project.root,
           ...project.plugins.map(({ directory }) => realpathSync(directory)),
+        ],
+        // Vite's own list, and the project's state: a page of another local server must never
+        // read it through `/@fs/`.
+        deny: [
+          ".env",
+          ".env.*",
+          "*.{crt,pem,key,p12,pfx,cer,der}",
+          ".npmrc",
+          ".yarnrc.yml",
+          "**/.git/**",
+          `**/${PROJECT_STATE_FOLDER}/**`,
         ],
       },
     },
