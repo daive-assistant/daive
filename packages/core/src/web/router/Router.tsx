@@ -25,13 +25,14 @@ const PluginNotLoaded = () => {
 
 /**
  * A page of a plugin, `/p/<id>/<rest>`, inside the plugin's scope (`usePluginScope`): once its
- * web side has loaded; a skeleton while it loads; an error if it could not be. `rest` is the
+ * web side has loaded; a skeleton while it loads; an error if it could not be, on the server
+ * (listed as failed) or here. `rest` is the
  * route under the plugin as written, decoded once by `matchPath`.
  */
 const PluginRoute = ({ plugin, rest }: { readonly plugin: string; readonly rest: string }) => {
-  const { loaded, pending, broken, read } = usePlugins()
+  const { loaded, pending, broken, read, failed } = usePlugins()
   const scope = useMemo(() => pluginScopeOf(plugin), [plugin])
-  if (broken.has(plugin)) {
+  if (broken.has(plugin) || failed.has(plugin)) {
     return (
       <PageFrame key={`${plugin}:broken`} title={ShellMessages.text("pluginNotLoaded")}>
         <PluginNotLoaded />
