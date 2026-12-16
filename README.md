@@ -2,7 +2,7 @@
 
 A local web app around Claude Code, built from plugins. A project lists its plugins in `daive.config.ts`; the `daive` command serves the app on `127.0.0.1` only.
 
-This repository is at its first milestone: the skeleton. It holds the three packages, the plugin mechanism, the web shell and one example project. Sessions with Claude Code come next.
+This repository holds the three packages, the plugin mechanism, the web shell, sessions with Claude Code, a store for what a plugin reads from an outside service, events, notifications, and two example projects with their plugins: `hello` and `gitlab`.
 
 ## Requirements
 
@@ -21,6 +21,12 @@ pnpm sandbox
 
 The sandbox runs `examples/hello` on a temporary home and on ports of its own, and prints its address. It shows the shell, the `Hello` page and the answer of its call to the server.
 
+```bash
+pnpm sandbox:gitlab
+```
+
+This one runs `examples/gitlab` against a fake GitLab: a list of merge requests, their pages, and cues (`daive happen pipeline-fails` from `examples/gitlab`) that make something happen and tell you.
+
 ## Packages
 
 | Package | What it is |
@@ -28,6 +34,12 @@ The sandbox runs `examples/hello` on a temporary home and on ports of its own, a
 | `@daive/sdk` | What a plugin is written with: contracts, i18n, UI components, server and web helpers |
 | `@daive/core` | `defineConfig`, the server, the web shell and its build, the `daive` command |
 | `@daive/sandbox` | The sandbox entry and `TestApp`, for a plugin's tests |
+
+## Plugins
+
+| Plugin | What it does |
+|---|---|
+| `@daive/plugin-gitlab` | My open merge requests and those I review, read from GitLab, with notifications. See [its docs](plugins/gitlab/docs/en/index.md). |
 
 ## Checks
 

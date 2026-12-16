@@ -1,0 +1,53 @@
+---
+title: Events
+description: What happened, named and kept for 30 days, which plugins record and any plugin can follow.
+sidebar:
+  order: 7
+---
+
+An **event** says that something happened: a name, some data, and what it happened to. Events are kept
+for 30 days, and every plugin can read and follow every event.
+
+## Declaring kinds
+
+A plugin declares the kinds it records, with local names; the full name is `<plugin>.<name>`:
+
+```ts title="src/server/index.ts"
+export default defineServerPlugin({
+  rpcs: ForgeRpcs,
+  layer: Live,
+  events: [
+    {
+      name: "merge_request.pipelineFailed",
+      label: ForgeMessages.text("event.pipelineFailed"),
+      description: "The head pipeline of one of my merge requests failed.",
+      fields: { pipeline: { choice: ["failed", "canceled"] } },
+      required: ["pipeline"],
+      entity: "merge_request",
+    },
+  ],
+})
+```
+
+The declaration is checked when the plugin loads. The data of an event follows its kind's fields,
+is at most 8 KiB, and its strings are scrubbed of every secret.
+
+## Recording
+
+- `Events.dispatch({ name, data, key })` records an event, or gives the one dispatched before with the
+  same name and `key`: an occurrence is recorded once.
+- `Journal.append({ name, entity, data, key })` is shorter when the event is about a row of the plugin's
+  [store](/daive/docs/concepts/store/): it names the row (`entityRefOf`), and `Journal.of(entity)` gives
+  what happened to it, newest first.
+
+An event carries states and references, never text someone else wrote: the journal may show where a
+screen is shared.
+
+## Following
+
+`Events.view(filter)` gives the events kept, newest first; `Events.follow(cursor)` streams every event
+after a cursor and then each new one. A plugin never needs the one that dispatched an event to be
+loaded.
+
+The core records events of its own, about sessions, and the same machinery carries a person's
+**custom events** (`custom.<name>`), which a plugin may also record.
