@@ -176,7 +176,7 @@ export const PluginEnvLive = Layer.effect(
     const journalOf = (id: string): Sdk.Journal["Service"] => ({
       append: Effect.fn("app.Journal.append")(function* (entry: Sdk.JournalEntry) {
         const name = `${id}.${entry.name}`
-        yield* events
+        return yield* events
           .dispatch({
             name,
             data: entry.data ?? {},
@@ -186,10 +186,12 @@ export const PluginEnvLive = Layer.effect(
             entity: entry.entity,
           })
           .pipe(
+            Effect.map((dispatched) => !dispatched.duplicate),
             // A bug of the plugin: told in the log, by the refusal's sentence, never by the data.
             Effect.catchTag("Refused", (refused) =>
               Effect.logError("A journal entry was refused: nothing is recorded").pipe(
                 Effect.annotateLogs({ event: name, refusal: JSON.stringify(refused.message) }),
+                Effect.as(false),
               ),
             ),
           )

@@ -342,6 +342,19 @@ const Description = ({ detail }: { readonly detail: MergeRequestDetail }) => {
           />
         )}
       </div>
+      {detail.descriptionCut ? (
+        <p className="text-small text-secondary">
+          {t("page.descriptionCut")}{" "}
+          <a
+            href={detail.mergeRequest.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-accent underline"
+          >
+            {t("page.openOnGitLab")}
+          </a>
+        </p>
+      ) : null}
     </section>
   )
 }

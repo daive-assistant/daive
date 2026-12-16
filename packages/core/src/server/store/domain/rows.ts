@@ -170,6 +170,9 @@ class BatchProblem {
  *
  * - A row read again is compared, scrubbed, with what the store holds: new or different, it is
  *   written; the same, only touched. A `kept` row is touched, with all it owns.
+ * - A row another instance holds and this one does not yet is never rewritten by it: it joins the
+ *   row as the store holds it (touched, with all it owns), so that the holder's next read finds
+ *   and tells what changed. This instance's own next read compares with it as any member does.
  * - Each row of the batch is held by the instance from now on. In a full read, the rows of the
  *   source's kinds it held and that are not in the batch leave it; a partial read names the rows
  *   that left (`gone`). A row no instance holds any more is deleted, with what it owns.
@@ -327,6 +330,26 @@ export const planWrite = (input: {
           steps.push({ _tag: "Touch", row }, { _tag: "TouchOwned", owner: row })
           continue
         }
+        for (const below of Object.keys(incoming.children ?? {})) {
+          if (!kind.owns.includes(below)) {
+            refuse(StoreMessages.text("batch.child", { owner: plugin, kind: below, parent: name }))
+          }
+        }
+        if (!wasMember && before !== undefined && holding.heldElsewhere(name, id)) {
+          // Another instance holds it: this one joins it as it is. Rewriting it would leave its
+          // holder's next read nothing to tell of what changed.
+          steps.push({ _tag: "Touch", row })
+          if (kind.owns.length > 0) steps.push({ _tag: "TouchOwned", owner: row })
+          steps.push({ _tag: "Join", row })
+          told.added.push(rowOf(kind, { ...before, fetchedAt: now }))
+          for (const ownedName of kind.owns) {
+            const owned = kindOf(ownedName)
+            changesOf(ownedName).added.push(
+              ...holding.owned(row, ownedName).map((r) => rowOf(owned, { ...r, fetchedAt: now })),
+            )
+          }
+          continue
+        }
         const json = jsonOf(incoming.data)
         const after = freshRow(kind, id, json)
         const same = before !== undefined && before.json === json
@@ -334,11 +357,6 @@ export const planWrite = (input: {
         if (!wasMember) steps.push({ _tag: "Join", row })
         if (!wasMember || before === undefined) told.added.push(after)
         else if (!same) told.changed.push({ before: rowOf(kind, before), after })
-        for (const below of Object.keys(incoming.children ?? {})) {
-          if (!kind.owns.includes(below)) {
-            refuse(StoreMessages.text("batch.child", { owner: plugin, kind: below, parent: name }))
-          }
-        }
         for (const ownedName of kind.owns) {
           const owned = kindOf(ownedName)
           const had = before === undefined ? [] : holding.owned(row, ownedName)

@@ -37,8 +37,10 @@ is at most 8 KiB, and its strings are scrubbed of every secret.
 - `Events.dispatch({ name, data, key })` records an event, or gives the one dispatched before with the
   same name and `key`: an occurrence is recorded once.
 - `Journal.append({ name, entity, data, key })` is shorter when the event is about a row of the plugin's
-  [store](/daive/docs/concepts/store/): it names the row (`entityRefOf`), and `Journal.of(entity)` gives
-  what happened to it, newest first.
+  [store](/daive/docs/concepts/store/): it names the row (`entityRefOf`), says whether it recorded the
+  entry (`false` for an occurrence already recorded), and `Journal.of(entity)` gives what happened to
+  it, newest first. A key names one occurrence (`<id>:closed:<when>`): one that names the event alone
+  drops its later occurrences for as long as events are kept.
 
 An event carries states and references, never text someone else wrote: the journal may show where a
 screen is shared.

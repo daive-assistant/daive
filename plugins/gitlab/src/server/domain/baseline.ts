@@ -17,7 +17,8 @@ export interface BaselineItem {
   readonly pipelineUrl: string | null
   readonly hasConflicts: boolean
   readonly approved: boolean
-  readonly resolvable: number
+  /** Resolvable threads someone else started, neither me nor a service account. */
+  readonly threads: number
 }
 
 /** The states of a merge request, its stages read with the settings of now. */
@@ -29,7 +30,7 @@ export const baselineItemOf = (mr: MergeRequest, settings: StageSettings): Basel
   pipelineUrl: mr.pipelineUrl,
   hasConflicts: mr.hasConflicts,
   approved: mr.approved,
-  resolvable: mr.resolvableThreads,
+  threads: mr.othersThreads,
 })
 
 /** The states of several merge requests, by id. */
@@ -85,8 +86,8 @@ export const changesBetween = (
     }
     if (now.stages.includes("ready") && !was.stages.includes("ready")) add(id, now, "ready")
     if (now.hasConflicts && !was.hasConflicts) add(id, now, "conflicts")
-    if (now.resolvable > was.resolvable) {
-      add(id, now, "newThreads", { count: now.resolvable - was.resolvable })
+    if (now.threads > was.threads) {
+      add(id, now, "newThreads", { count: now.threads - was.threads })
     }
     if (now.approved && !was.approved) add(id, now, "approved")
   }

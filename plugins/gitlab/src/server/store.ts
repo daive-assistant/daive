@@ -11,7 +11,7 @@ import { GitLabMessages } from "../messages.ts"
  * - `mine`, one instance (`MINE_KEY`): my open merge requests and those I review.
  * - `view`, one instance per view I made, by its id: the open merge requests its filter keeps.
  * - `opened`, one instance per merge request opened by its reference and in no list, by its
- *   reference: closed once its page has not been read for a day.
+ *   reference: closed once a list holds it, or once its page has not been read for a day.
  */
 export const GITLAB_STORE = defineStore({
   version: 1,
@@ -39,8 +39,12 @@ export const GITLAB_STORE = defineStore({
       id: "string",
       fields: { mergeRequest: ref("merge_request", { owner: true }), resolved: "boolean" },
     },
+    /**
+     * A merge request's head pipeline. Its id is `<merge request id>:<pipeline id>`: a pipeline two
+     * merge requests share is a row of each.
+     */
     pipeline: {
-      id: "number",
+      id: "string",
       fields: { mergeRequest: ref("merge_request", { owner: true }), status: "string" },
       lazy: ["jobs"],
     },

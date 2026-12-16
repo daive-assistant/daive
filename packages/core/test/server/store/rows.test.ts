@@ -206,14 +206,63 @@ describe("the plan of a write", () => {
       ],
       { full: false, rows: { merge_request: [{ id: "a", data: { title: "A" } }] } },
     )
-    assert.deepStrictEqual(made.steps.map(said), ["Touch merge_request:a", "Join merge_request:a"])
+    assert.deepStrictEqual(made.steps.map(said), [
+      "Touch merge_request:a",
+      "TouchOwned merge_request:a",
+      "Join merge_request:a",
+    ])
     assert.deepStrictEqual(
       made.changes.merge_request?.added.map((row) => row.id),
       ["a"],
     )
     assert.deepStrictEqual(made.changes.pipeline?.added, [
-      { id: 1, data: { mergeRequest: "a", status: "failed" }, fetchedAt: 1 },
+      { id: 1, data: { mergeRequest: "a", status: "failed" }, fetchedAt: 100 },
     ])
+  })
+
+  it("never rewrites a row another instance holds when it is new to this one: it joins it as it is", () => {
+    const owner = { kind: "merge_request", id: "a" }
+    const held: ReadonlyArray<Held> = [
+      { kind: "merge_request", id: "a", data: { pipeline: "running" }, heldBy: ["other"] },
+      { kind: "pipeline", id: "1", data: { mergeRequest: "a", status: "running" }, owner },
+    ]
+    const made = planned(held, {
+      full: true,
+      rows: {
+        merge_request: [
+          {
+            id: "a",
+            data: { pipeline: "failed" },
+            children: { pipeline: [{ id: 1, data: { status: "failed" } }] },
+          },
+        ],
+      },
+    })
+    // Nothing is put: the holder's next read finds the failure and tells it.
+    assert.deepStrictEqual(made.steps.map(said), [
+      "Touch merge_request:a",
+      "TouchOwned merge_request:a",
+      "Join merge_request:a",
+    ])
+    assert.deepStrictEqual(
+      made.changes.merge_request?.added.map((row) => row.data),
+      [{ pipeline: "running" }],
+    )
+    assert.deepStrictEqual(made.changes.merge_request?.changed, [])
+    assert.deepStrictEqual(
+      made.changes.pipeline?.added.map((row) => row.data),
+      [{ mergeRequest: "a", status: "running" }],
+    )
+
+    // Once it holds the row, its reads write it as any member's do.
+    const member = planned(
+      held.map(
+        (row): Held => (row.kind === "merge_request" ? { ...row, heldBy: ["mine", "other"] } : row),
+      ),
+      { full: true, rows: { merge_request: [{ id: "a", data: { pipeline: "failed" } }] } },
+    )
+    assert.deepStrictEqual(member.steps.map(said), ["Put merge_request:a"])
+    assert.strictEqual(member.changes.merge_request?.changed.length, 1)
   })
 
   it("replaces the rows of a kind given under their owner, and writes their owner field", () => {
