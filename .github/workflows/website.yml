@@ -3,9 +3,9 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/website.yml"]
+    paths: ["website/**", "pnpm-lock.yaml", ".github/workflows/website.yml"]
   pull_request:
-    paths: ["website/**", ".github/workflows/website.yml"]
+    paths: ["website/**", "pnpm-lock.yaml", ".github/workflows/website.yml"]
   workflow_dispatch:
 
 permissions:
@@ -32,15 +32,15 @@ jobs:
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
           git fetch --quiet --depth=1 origin "${{ github.sha }}"
           git checkout --quiet FETCH_HEAD
+      # The version is the root package.json's `packageManager`.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+          cache-dependency-path: pnpm-lock.yaml
+      # The website is a package of the workspace: the root lockfile holds its dependencies.
+      - run: pnpm install --frozen-lockfile --filter @daive/website
       - run: pnpm build
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3

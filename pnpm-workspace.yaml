@@ -1,0 +1,33 @@
+packages:
+  - packages/*
+  - plugins/*
+  - examples/*
+  - examples/*/plugins/*
+  - website
+
+# One version of what the core and the plugins share: a plugin's `effect` or `react` must be the
+# very module the core loaded, or a service of one is unknown to the other.
+catalog:
+  "@effect/atom-react": 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/vitest": 4.2.0
+  "@types/node": ^22.19.0
+  "@types/react": ^19.3.3
+  "@types/react-dom": ^19.3.0
+  effect: 4.2.0
+  lucide-react: ^1.87.0
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  typescript: 7.0.2
+  "@tailwindcss/vite": ^4.3.5
+  "@vitejs/plugin-react": ^6.3.1
+  tailwindcss: ^4.3.5
+  vite: ^8.4.2
+  vitest: ^5.1.2
+
+allowBuilds:
+  # esbuild's postinstall only verifies its platform binary, which pnpm already installs as an optional dependency.
+  esbuild: false
+
+minimumReleaseAgeExclude:
+  - astro@7.5.2
