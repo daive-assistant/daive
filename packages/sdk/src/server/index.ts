@@ -1,0 +1,61 @@
+/**
+ * What a plugin's server side is written against: the services the core gives it, and the shape
+ * of what it gives back. The core implements every service here; a plugin only reads them. Each
+ * service is bound to the plugin's id by the core, so that a plugin never passes its own id.
+ */
+import { Context, type FileSystem, type Layer, type Path } from "effect"
+import type { Rpc, RpcGroup } from "effect/rpc"
+import type { AppMode, PluginManifest } from "../contracts/index.ts"
+import type { PluginFiles } from "./Files.ts"
+import type { Plugins } from "./Plugins.ts"
+
+export * from "./ChildEnv.ts"
+export * from "./Files.ts"
+export * from "./Plugins.ts"
+
+/** What a plugin knows of itself once loaded. */
+export class PluginContext extends Context.Service<
+  PluginContext,
+  {
+    readonly manifest: PluginManifest
+    /** The folder its files are in. */
+    readonly directory: string
+    /**
+     * A folder of its own in the project's state, kept across versions, for what it stores as
+     * files: its versioned JSON files through `PluginFiles`, anything else with `writeAtomically`.
+     */
+    readonly dataDirectory: string
+    readonly mode: AppMode
+  }
+>()("@daive/sdk/server/PluginContext") {}
+
+/** What the core gives every plugin's layer, each bound to the plugin's id. */
+export type PluginEnv = PluginContext | PluginFiles | Plugins | FileSystem.FileSystem | Path.Path
+
+/** What a server side exports by default, as the core reads it. */
+export interface ServerPlugin {
+  // biome-ignore lint/suspicious/noExplicitAny: the core serves groups of any RPCs
+  readonly rpcs?: RpcGroup.RpcGroup<any> | undefined
+  // biome-ignore lint/suspicious/noExplicitAny: checked by `defineServerPlugin`
+  readonly layer: Layer.Layer<any, any, any>
+}
+
+/**
+ * The server side of a plugin, the default export of its server entry.
+ *
+ * - `rpcs`: the RPCs its web side calls, served on a WebSocket of its own (`pluginRpcPath`).
+ *   Declare the group in a module both sides import (`src/shared/`).
+ * - `layer`: built once when the plugin is loaded, in a scope that closes when the server stops.
+ *   It must give the handlers of `rpcs` (`rpcs.toLayer(...)`); what else it gives, the plugins
+ *   that depend on this one find in their own layer. It may need `PluginEnv` and what the plugins
+ *   it depends on give (`Deps`).
+ */
+export const defineServerPlugin = <
+  Rpcs extends Rpc.Any = never,
+  Provides = never,
+  E = never,
+  Deps = never,
+>(plugin: {
+  readonly rpcs?: RpcGroup.RpcGroup<Rpcs>
+  readonly layer: Layer.Layer<Rpc.ToHandler<Rpcs> | Provides, E, PluginEnv | Deps>
+}): ServerPlugin => plugin
