@@ -44,6 +44,9 @@
  * two namespaces on purpose.
  */
 @import "tailwindcss";
+/* The flow canvas: xyflow's stylesheet, then the canvas's own, which wins over it. */
+@import "@xyflow/react/dist/style.css";
+@import "./flow/flow.css";
 
 /* Dark follows the theme the page chose (`data-theme`), not the system's directly. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
