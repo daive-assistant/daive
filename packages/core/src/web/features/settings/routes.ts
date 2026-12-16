@@ -1,11 +1,13 @@
 import type { CoreRoute } from "@daive/sdk/web"
-import { MessagesSquare, Palette } from "lucide-react"
+import { MessagesSquare, Palette, Sparkles } from "lucide-react"
 import { lazy } from "react"
+import { ClaudeWebMessages } from "./components/claude/messages.ts"
 import { SettingsWebMessages } from "./messages.ts"
 
 const SettingsRedirect = lazy(() => import("./pages/SettingsRedirect.tsx"))
 const InterfaceTab = lazy(() => import("./pages/InterfaceTab.tsx"))
 const SessionsTab = lazy(() => import("./pages/SessionsTab.tsx"))
+const ClaudeTab = lazy(() => import("./pages/ClaudeTab.tsx"))
 const PluginSettingsTab = lazy(() => import("./pages/PluginSettingsTab.tsx"))
 
 const title = SettingsWebMessages.text("title")
@@ -32,6 +34,12 @@ export const routes: ReadonlyArray<CoreRoute> = [
       order: 30,
       icon: MessagesSquare,
     },
+  },
+  {
+    pattern: "/settings/claude",
+    page: ClaudeTab,
+    title: ClaudeWebMessages.text("title"),
+    settingsTab: { label: ClaudeWebMessages.text("title"), order: 35, icon: Sparkles },
   },
   {
     pattern: "/settings/plugins/:id",

@@ -1,5 +1,6 @@
 import { SettingsRpcs } from "@daive/sdk/contracts"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
+import { ClaudeSettings } from "../application/ClaudeSettings.ts"
 import { PluginSettingsTabs } from "../application/PluginSettingsTabs.ts"
 import { Preferences } from "../application/Preferences.ts"
 import { SettingsChecks } from "../application/SettingsChecks.ts"
@@ -25,4 +26,22 @@ export const SettingsHandlers = SettingsRpcs.omit(...CLAUDE_SETTINGS_RPCS).toLay
       CheckPluginSettings: ({ plugin }) => checks.run(plugin),
     }
   }),
+)
+
+/** The RPCs of Claude Code's settings file (`CLAUDE_SETTINGS_RPCS`), handed over to its service. */
+export const ClaudeSettingsHandlers = Layer.mergeAll(
+  SettingsRpcs.toLayerHandler(
+    "WatchClaudeSettings",
+    Effect.gen(function* () {
+      const claude = yield* ClaudeSettings
+      return () => claude.changes
+    }),
+  ),
+  SettingsRpcs.toLayerHandler(
+    "SetClaudeSettings",
+    Effect.gen(function* () {
+      const claude = yield* ClaudeSettings
+      return (input) => claude.set(input)
+    }),
+  ),
 )
