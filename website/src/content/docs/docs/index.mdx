@@ -1,0 +1,36 @@
+---
+title: Introduction
+description: What daive is and how its pieces fit together.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+<Aside type="caution">
+  daive has no release yet. These pages describe the design being implemented, and will change
+  with the code.
+</Aside>
+
+daive is a local web app around [Claude Code](https://docs.claude.com/en/docs/claude-code/overview).
+It works like a documentation framework does: instead of installing an app, **a project installs
+daive**, then the plugins it needs.
+
+## The pieces
+
+- **[`@daive/core`](/daive/docs/reference/packages/)** is what a project installs: `defineConfig`,
+  the `daive` command, and inside it the server and the web interface.
+- **[`@daive/sdk`](/daive/docs/reference/packages/)** is all a plugin author needs.
+- **[`@daive/sandbox`](/daive/docs/reference/packages/)** runs a project against a fake world and
+  a scripted Claude Code, for development and tests.
+- **Plugins** bring everything else. The first ones are `agents`, `gitlab` and `scripts`.
+
+## What the core does
+
+The core holds sessions, workspaces, settings, plugins, targets, actions and their runs, events,
+notifications and automations. Anything that talks to an outside service (GitLab) or brings a new
+kind of action (an agent, a script) is a plugin.
+
+## Where to go next
+
+- [Getting started](/daive/docs/getting-started/) explains how to run daive today.
+- [Projects](/daive/docs/concepts/projects/) and [Plugins](/daive/docs/concepts/plugins/) cover
+  the two things you write.

@@ -1,0 +1,76 @@
+---
+title: Plugins
+description: How a plugin is laid out and what it can bring to a project.
+sidebar:
+  order: 2
+---
+
+A plugin is written with `@daive/sdk` only. It can live inside a project or be published on npm.
+
+```
+plugins/hello/
+  daive-plugin.json          who it is: its id and name
+  src/shared/rpcs.ts         its calls, typed on both sides
+  src/server/index.ts        its server side
+  src/web/index.tsx          its web side
+```
+
+```json title="daive-plugin.json"
+{
+  "id": "hello",
+  "name": "Hello",
+  "description": "The smallest plugin.",
+  "category": "work"
+}
+```
+
+## Calls shared by server and browser
+
+```ts title="src/shared/rpcs.ts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+
+export class HelloRpcs extends RpcGroup.make(
+  Rpc.make("Greet", { payload: { name: Schema.String }, success: Schema.String }),
+) {}
+```
+
+```ts title="src/server/index.ts"
+import { defineServerPlugin } from "@daive/sdk/server"
+import { Effect } from "effect"
+import { HelloRpcs } from "../shared/rpcs.ts"
+
+const Handlers = HelloRpcs.toLayer(
+  Effect.succeed(HelloRpcs.of({ Greet: ({ name }) => Effect.succeed(`Hello, ${name}`) })),
+)
+
+export default defineServerPlugin({ rpcs: HelloRpcs, layer: Handlers })
+```
+
+```tsx title="src/web/index.tsx"
+import { defineWebPlugin } from "@daive/sdk/web"
+import { Hand } from "lucide-react"
+import { HelloPage } from "./HelloPage.tsx"
+
+export default defineWebPlugin({
+  pages: [{ path: "/", component: HelloPage, title: { literal: "Hello" } }],
+  navigation: [{ label: { literal: "Hello" }, icon: Hand }],
+})
+```
+
+## What a plugin can bring
+
+- A page, a navigation entry and its server calls.
+- Its own files.
+- Settings and secrets, with a generated settings tab.
+- Tools for a Claude Code session.
+- A kind of action, such as an agent or a script.
+- A kind of target, with its views and operations.
+- Notifications, events, scheduled reads of a remote service and automations.
+- A fake world for the sandbox.
+
+## Rules a plugin follows
+
+- It imports only `@daive/sdk/*`, `effect`, and on the web side `react`, `@effect/atom-react` and
+  `lucide-react`.
+- It sends message keys, never sentences. Its sentences live in its `messages.ts`, in English.

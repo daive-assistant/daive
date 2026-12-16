@@ -1,0 +1,30 @@
+---
+title: Getting started
+description: How to try daive while it is in development.
+---
+
+import { Steps } from "@astrojs/starlight/components"
+
+daive is not published on npm yet. Until the first release, you run it from the
+[main repository](https://github.com/daive-assistant/daive), which also holds example projects.
+
+<Steps>
+
+1. Clone the repository and install its dependencies. You need Node 22.18 or later and pnpm.
+
+   ```sh
+   git clone https://github.com/daive-assistant/daive.git
+   cd daive
+   pnpm install
+   ```
+
+2. Start the smallest example project in the sandbox, which uses a scripted Claude Code instead
+   of the real one.
+
+   ```sh
+   pnpm sandbox
+   ```
+
+</Steps>
+
+Once daive is released, a project will only need `@daive/core` and its plugins as dependencies.

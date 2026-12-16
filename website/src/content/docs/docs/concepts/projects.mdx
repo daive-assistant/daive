@@ -1,0 +1,45 @@
+---
+title: Projects
+description: A daive project is a folder that a team shares in git.
+sidebar:
+  order: 1
+---
+
+A project is a folder with a `package.json` and a `daive.config.ts`. It depends on `@daive/core`
+and on the plugins it wants.
+
+```
+my-project/
+  package.json         depends on @daive/core and its plugins
+  daive.config.ts
+  plugins/hello/       (optional) a plugin written inside the project
+  agents/              what the team writes, one folder per plugin, in git
+  .daive/              this machine's state and secrets, ignored by git
+```
+
+## The configuration
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "acme",
+  plugins: [
+    "@daive/plugin-agents",
+    ["@daive/plugin-gitlab", { host: "https://gitlab.acme.dev" }],
+    "./plugins/hello",
+  ],
+})
+```
+
+- A plugin is named by its **package name** or by a **path** to a folder of the project.
+- **Listed means active.** There is no separate activation step.
+- `[name, options]` fixes some of a plugin's settings for the whole team. A secret never goes
+  there.
+- An unknown key in the configuration is refused, with what to fix.
+
+## Shared work, local state
+
+What the team writes (agents, scripts) is committed. What belongs to one machine (sessions, runs,
+personal settings, the secrets vault) lives in `.daive/`. The server refuses to start if git
+would track that folder.
