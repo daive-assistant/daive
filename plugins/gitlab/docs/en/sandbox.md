@@ -1,0 +1,39 @@
+# The sandbox
+
+`pnpm sandbox:gitlab` (in this repository) or `daive sandbox --seed ready` (in a project that lists the plugin) runs the plugin against a **fake GitLab**: a server on `127.0.0.1` that speaks the part of GitLab's REST API the plugin reads, on a made-up world. Nothing leaves the machine, and no real GitLab or token is involved.
+
+## Seeds
+
+- `ready`: the plugin is connected to the fake, with a made-up token in the vault. The world holds Camille (me), Alice, Bob and a review bot, two projects (`team/api`, `team/web`) and merge requests spread over every stage: six of mine, three to review.
+- `empty`: the fake is served all the same, but the plugin is left to be connected.
+
+The fake's world is kept in the sandbox's home, so it survives a restart on the same home.
+
+## Cues
+
+A cue moves the fake's world and has the plugin read again at once. Run one from the Devtools or with `daive happen <cue>` from the project, with arguments when it takes some. Without a reference, a cue moves `team/api!42`.
+
+| Cue | What happens | Arguments |
+|---|---|---|
+| `pipeline-fails` | A new head pipeline fails on one job. I am told. | `reference`, `job` (`unit`) |
+| `pipeline-passes` | A new head pipeline passes. I am told if it failed before. | `reference` |
+| `pipeline-runs` | A new head pipeline runs. It is shown, not told. | `reference` |
+| `approved` | Someone approves a merge request. | `reference`, `by` (a username of the world) |
+| `merged` | The merge request is merged. It leaves my list. | `reference` |
+| `review-requested` | `team/api!57` is opened by a colleague and I am asked to review it. With arguments, a new merge request is opened as they say. | `title`, `project`, `author`, `iid`, `branch`, `description` |
+| `threads-added` | A colleague opens threads on a merge request (two of Bob's by default). | `reference`, `author`, `threads` |
+| `gitlab-down` | The whole instance stops answering. The data source fails and the list keeps what was read. | none |
+| `gitlab-up` | The instance answers again. | none |
+
+For example, from `examples/gitlab`:
+
+```bash
+daive happen pipeline-fails
+daive happen pipeline-passes
+```
+
+The first brings a failed pipeline on `team/api!42` and a notice that opens its page; the second turns it green. The Devtools can also slow the fake down or make it fail, to see the data source go failing and recover.
+
+## In tests
+
+`SandboxTestApp({ project, seed: "ready" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home. `plugins/gitlab/test/sandbox.test.ts` does it on `examples/gitlab`.

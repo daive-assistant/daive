@@ -11,27 +11,13 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Option, Stream } from "effect"
+import { Effect, Option, Stream } from "effect"
 import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.ts"
 
-/** The plugin's folder. */
-const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+/** The project of the example, whose sandbox these tests run (on a home of their own). */
+const PROJECT = fileURLToPath(new URL("../../../examples/gitlab", import.meta.url))
 
 const MINE = dataSourceId("gitlab", "mine", "me")
-
-/**
- * A project of the plugin alone, written in a temporary folder for the scope: the sandbox under
- * test runs it, on a home of its own.
- */
-const project = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-gitlab-project-" })
-  yield* fs.writeFileString(
-    join(folder, "daive.config.ts"),
-    `export default ${JSON.stringify({ name: "gitlab-sandbox-test", plugins: [PLUGIN] })}\n`,
-  )
-  return folder
-}).pipe(Effect.orDie)
 
 const keyOf = (text: Text | null | undefined) =>
   text !== null && text !== undefined && isTextKey(text) ? text.key : null
@@ -76,7 +62,6 @@ describe("the sandbox of the GitLab plugin", () => {
     "connects `ready` to its fake GitLab, and each cue moves the fake's world, which the store follows",
     () =>
       Effect.gen(function* () {
-        const folder = yield* project
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxClient
           const core = yield* coreClient
@@ -190,14 +175,13 @@ describe("the sandbox of the GitLab plugin", () => {
           const all = yield* until(core.WatchNotifications(), () => true)
           assert.notInclude(JSON.stringify(all), "Fix login redirect")
           assert.notInclude(JSON.stringify(all), "Export the audit log")
-        }).pipe(Effect.provide(SandboxTestApp({ project: folder, seed: "ready" })), Effect.scoped)
+        }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
 
   it.live("leaves `empty` to be connected, its fake served all the same", () =>
     Effect.gen(function* () {
-      const folder = yield* project
       yield* Effect.gen(function* () {
         const info = yield* (yield* sandboxClient).ListSandboxInfo()
         assert.strictEqual(info.profile, "empty")
@@ -214,7 +198,7 @@ describe("the sandbox of the GitLab plugin", () => {
           ),
           [],
         )
-      }).pipe(Effect.provide(SandboxTestApp({ project: folder, seed: "empty" })), Effect.scoped)
+      }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "empty" })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

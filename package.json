@@ -12,9 +12,10 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "build": "pnpm --filter ./examples/hello exec daive build",
+    "build": "pnpm --filter ./examples/hello exec daive build && pnpm --filter ./examples/gitlab exec daive build",
     "build:packages": "node scripts/build-packages.mjs",
     "sandbox": "pnpm --filter ./examples/hello exec daive sandbox",
+    "sandbox:gitlab": "pnpm --filter ./examples/gitlab exec daive sandbox --seed ready",
     "pack-check": "node scripts/pack-check.mjs"
   },
   "devDependencies": {

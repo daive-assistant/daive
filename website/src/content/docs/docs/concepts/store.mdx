@@ -1,0 +1,74 @@
+---
+title: The store
+description: How a plugin keeps what it reads from an outside service, so a page opens at once and a change is told once.
+sidebar:
+  order: 6
+---
+
+A plugin that reads an outside service (GitLab, say) does not keep what it reads in a database of
+its own. It **declares a store** and the core keeps it: one SQLite file in Daive's home, shared by
+every plugin, each seeing only its own rows.
+
+The store is a **cache, never the truth**. Nothing in it is migrated: when a declaration changes,
+the store is emptied and every source reads again in full, telling nobody. That is why it is the one
+thing Daive keeps outside "one JSON file per thing": what you write stays in files.
+
+## Declaring it
+
+A plugin declares its **kinds** of rows and its **data sources** as data:
+
+```ts title="src/server/store.ts"
+import { defineStore, ref } from "@daive/sdk/server"
+
+export const FORGE_STORE = defineStore({
+  kinds: {
+    project: { id: "number", fields: { path: "string" }, indexes: ["path"] },
+    merge_request: {
+      id: "string",
+      fields: { project: ref("project"), state: "string", labels: "string[]" },
+      indexes: ["project"],
+      lazy: ["commits"],
+    },
+  },
+  sources: {
+    mine: { label: ForgeMessages.text("source.mine"), kinds: ["merge_request", "project"] },
+  },
+})
+```
+
+```ts title="src/server/index.ts"
+export default defineServerPlugin({ rpcs: ForgeRpcs, layer: Live, store: FORGE_STORE })
+```
+
+A row is a JSON object that the plugin decodes with its own schemas; the declaration names only the
+properties the store itself reads (to match, to index, to link rows). A kind can **own** others (a
+merge request owns its threads), which are deleted with it. A `lazy` value is read on demand for one
+row and kept until the row changes.
+
+## Reading
+
+The plugin's layer gives each source its reader and opens its instances with their parameters:
+
+```ts
+const store = yield* Store
+const mine = yield* store.source("mine", {
+  read: (params, context) => readFromService(params, context),
+  applied: (applied) => tellWhatChanged(applied),
+})
+yield* mine.open("me", { origin })
+```
+
+Rows are written by the reads of a source only, on the store's cadence: often while a page of Daive is
+shown, less often otherwise, later after a failure. The plugin reads with `Store.rows`, `get`,
+`count` and `watch`. A read that fails keeps what the store held, and the source shows as failing in
+Settings › Data sources, where a source can also be refreshed and the whole store rebuilt.
+
+## What a read tells
+
+`applied` receives what a read changed (rows added, changed, gone) for the instance that read it, once
+the batch is written. That is where a plugin records an [event](/daive/docs/concepts/events/) and
+sends a [notification](/daive/docs/concepts/notifications/). The first read of an instance (`first`)
+tells nobody: it finds where things stand, which is not news.
+
+Every text of a row goes through the redactor before it is kept, and a plugin reads its token from
+the vault, never from the store.
