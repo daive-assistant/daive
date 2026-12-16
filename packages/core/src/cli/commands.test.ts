@@ -6,6 +6,7 @@ import {
   entryOf,
   isServerSource,
   parse,
+  sandboxServerEnv,
   serverEnv,
   take,
 } from "./commands.ts"
@@ -97,6 +98,33 @@ describe("serverEnv", () => {
       DAIVE_SANDBOX_PACE_MS: "0",
       DAIVE_PROJECT: "/site",
       DAIVE_SERVER_PORT: "7111",
+    })
+  })
+})
+
+describe("sandboxServerEnv", () => {
+  it("keeps no account and no credential of the person", () => {
+    const env = sandboxServerEnv(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/someone",
+        LANG: "en_US.UTF-8",
+        ANTHROPIC_API_KEY: "sk-ant",
+        CLAUDE_CODE_OAUTH_TOKEN: "oauth",
+        AWS_SECRET_ACCESS_KEY: "aws",
+        GITLAB_TOKEN: "glpat",
+        NODE_OPTIONS: "--require /somewhere/hook.js",
+        DAIVE_HOME: "/ambient",
+        DAIVE_SANDBOX_PACE_MS: "0",
+      },
+      { DAIVE_PROJECT: "/site" },
+    )
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/someone",
+      LANG: "en_US.UTF-8",
+      DAIVE_SANDBOX_PACE_MS: "0",
+      DAIVE_PROJECT: "/site",
     })
   })
 })

@@ -9,7 +9,8 @@
  * which is given the environment the person started the command in (their `PATH`, what their
  * Claude Code reads): the server is where that environment stops, each of its own children
  * getting what `ChildEnv` builds. The command holds no secret, and says what the server runs
- * through `serverEnv`, which every one of its starts must pass.
+ * through `serverEnv`, which every one of its starts must pass, or `sandboxServerEnv` for a
+ * sandbox, which keeps even less of the person's environment.
  */
 
 import { filesJudged, foldersJudged, type Judged, topsJudged } from "./idle.ts"
@@ -60,8 +61,14 @@ export const spawnViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<S
 
     if (path === LAUNCHER) {
       for (const call of callsOf(text, /(?<![.\w])spawn\b/)) {
-        if (!/\benv\s*:/.test(call.args ?? "") || !/\bserverEnv\s*\(/.test(call.args ?? "")) {
-          fail(call.line, "the command starts a server with an `env` built by serverEnv")
+        if (
+          !/\benv\s*:/.test(call.args ?? "") ||
+          !/\b(?:serverEnv|sandboxServerEnv)\s*\(/.test(call.args ?? "")
+        ) {
+          fail(
+            call.line,
+            "the command starts a server with an `env` built by serverEnv or sandboxServerEnv",
+          )
         }
       }
       return found

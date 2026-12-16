@@ -20,7 +20,14 @@ import {
   ProjectRefused,
 } from "../project/index.ts"
 import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
-import { type Asked, ENTRIES, isServerSource, serverEnv, take } from "./commands.ts"
+import {
+  type Asked,
+  ENTRIES,
+  isServerSource,
+  sandboxServerEnv,
+  serverEnv,
+  take,
+} from "./commands.ts"
 import { offsetOf, PORTS, portOf } from "./ports.ts"
 
 /**
@@ -273,7 +280,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         ...(webDist === null ? ["--web-port", String(webPort)] : ["--web-dist", webDist]),
         ...args,
       ],
-      { stdio: "inherit", env: serverEnv(env, { DAIVE_PROJECT: project.root }) },
+      { stdio: "inherit", env: sandboxServerEnv(env, { DAIVE_PROJECT: project.root }) },
     )
     const restarted = new Promise<Server | null>((next) =>
       child.on("exit", () => next(reloading ? serve(args) : null)),
