@@ -35,7 +35,10 @@ export const DataSourceStatus = Schema.Struct({
   message: Schema.NullOr(Text),
   /** When it reads next, `null` while it reads. */
   nextAt: Schema.NullOr(Schema.Number),
-  /** How many rows it holds. */
+  /**
+   * How many rows of its source's first kind it holds: what it is about (merge requests), not the
+   * rows of its other kinds they name (projects, people), nor those they own.
+   */
   rows: Schema.Number,
 })
 export type DataSourceStatus = typeof DataSourceStatus.Type

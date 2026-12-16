@@ -1,3 +1,5 @@
+import { existsSync, statSync } from "node:fs"
+import { join } from "node:path"
 import { isTextKey, literal, Refused, type Text } from "@daive/sdk/contracts"
 import { type Batch, defineStore, type Row, ref, type StoreSpec } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
@@ -19,6 +21,8 @@ import {
 import { Home, REDACTED_MARK, Redactor } from "../../../src/server/platform/index.ts"
 import {
   NodeSqlite,
+  STORE_FILE,
+  STORE_FOLDER,
   StoreDatabase,
   Stores,
   WATCH_SETTLE_MS,
@@ -264,7 +268,7 @@ describe("Stores, writing", () => {
             project: [{ id: 7, data: { path: "group/app" } }],
           },
         })
-        assert.deepStrictEqual([first.first, first.rows], [true, 3])
+        assert.deepStrictEqual([first.first, first.rows], [true, 2])
         assert.deepStrictEqual(ids(first.kinds.merge_request?.added ?? []), ["a", "b"])
         assert.deepStrictEqual(ids(first.kinds.project?.added ?? []), [7])
 
@@ -275,7 +279,7 @@ describe("Stores, writing", () => {
             project: [{ id: 7, kept: true }],
           },
         })
-        assert.deepStrictEqual([second.first, second.rows], [false, 3])
+        assert.deepStrictEqual([second.first, second.rows], [false, 2])
         const changes = second.kinds.merge_request
         assert.deepStrictEqual(ids(changes?.added ?? []), ["c"])
         assert.deepStrictEqual(
@@ -293,7 +297,8 @@ describe("Stores, writing", () => {
         ])
         assert.isTrue(Option.isNone(yield* stores.get("forge", "merge_request", "b")))
         const state = yield* stores.instance("forge", "mine", "me")
-        assert.deepStrictEqual([state?.first, state?.rows], [false, 3])
+        // Its merge requests: the project they name is not counted.
+        assert.deepStrictEqual([state?.first, state?.rows], [false, 2])
       }),
     ),
   )
@@ -670,6 +675,30 @@ describe("Stores, instances", () => {
         assert.isFalse((yield* stores.instance("notes", "all", "all"))?.first)
       }),
     ),
+  )
+})
+
+describe("Stores, emptying the file", () => {
+  it.live("leaves no write-ahead log behind once the file gave back its room", () =>
+    Effect.gen(function* () {
+      const directory = yield* temporary
+      yield* runAt(
+        directory,
+        Effect.gen(function* () {
+          const stores = yield* Stores
+          yield* stores.declare("forge", FORGE)
+          yield* stores.open("forge", "mine", "me", null)
+          yield* write(stores, {
+            full: true,
+            rows: { merge_request: Array.from({ length: 50 }, (_, index) => mr(`m${index}`)) },
+          })
+          yield* stores.empty("forge")
+          // VACUUM writes through the log: emptied after it, the log holds nothing.
+          const log = join(directory, STORE_FOLDER, `${STORE_FILE}-wal`)
+          assert.strictEqual(existsSync(log) ? statSync(log).size : 0, 0)
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
 

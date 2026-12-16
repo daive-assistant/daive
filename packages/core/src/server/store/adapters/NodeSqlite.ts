@@ -45,6 +45,36 @@ const loadSqlite: Effect.Effect<Sqlite> = Effect.promise(async () => {
   }
 })
 
+/**
+ * Nested transactions over `exec`: the outermost is a transaction, each inner one a savepoint.
+ * Each level is decided by the depth at its entry, and given back whatever happens, so that a
+ * `COMMIT` or a `RELEASE` that throws still rolls back that level and never the one above. The
+ * error the body or its end threw is the one that is thrown; a rollback that fails too is not.
+ */
+export const transactionOver = (exec: (sql: string) => void) => {
+  let depth = 0
+  return <A>(body: () => A): A => {
+    const level = depth
+    const savepoint = `s${level}`
+    exec(level === 0 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
+    depth = level + 1
+    try {
+      const result = body()
+      exec(level === 0 ? "COMMIT" : `RELEASE ${savepoint}`)
+      return result
+    } catch (error) {
+      try {
+        exec(level === 0 ? "ROLLBACK" : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`)
+      } catch {
+        // What failed first is what is said.
+      }
+      throw error
+    } finally {
+      depth = level
+    }
+  }
+}
+
 /** The `Database` over one open connection, its statements prepared once. */
 const databaseOf = (db: DatabaseSync): Database => {
   const prepared = new Map<string, StatementSync>()
@@ -55,23 +85,7 @@ const databaseOf = (db: DatabaseSync): Database => {
     prepared.set(sql, made)
     return made
   }
-  let depth = 0
-
-  const transaction = <A>(body: () => A): A => {
-    const savepoint = `s${depth}`
-    db.exec(depth === 0 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
-    depth += 1
-    try {
-      const result = body()
-      depth -= 1
-      db.exec(depth === 0 ? "COMMIT" : `RELEASE ${savepoint}`)
-      return result
-    } catch (error) {
-      depth -= 1
-      db.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`)
-      throw error
-    }
-  }
+  const transaction = transactionOver((sql) => db.exec(sql))
 
   return {
     all: <R extends SqlRow>(sql: string, params: ReadonlyArray<SqlValue> = []) =>

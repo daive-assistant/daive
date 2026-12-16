@@ -146,11 +146,12 @@ const Handlers = TallyRpcs.toLayer(
             ),
           ),
       History: ({ id, kind }) => journal.of(entityRefOf(ID, kind ?? "tick", id)),
-      Record: ({ name, id, kind, data }) =>
+      Record: ({ name, id, kind, data, key }) =>
         journal.append({
           name,
           entity: entityRefOf(ID, kind ?? "tick", id),
           ...(data === undefined ? {} : { data }),
+          ...(key === undefined ? {} : { key }),
         }),
       Dispatch: ({ name, data, key }) =>
         events.dispatch({ name, data: data ?? {}, ...(key === undefined ? {} : { key }) }),

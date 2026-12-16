@@ -61,7 +61,8 @@ yield* mine.open("me", { origin })
 Rows are written by the reads of a source only, on the store's cadence: often while a page of Daive is
 shown, less often otherwise, later after a failure. The plugin reads with `Store.rows`, `get`,
 `count` and `watch`. A read that fails keeps what the store held, and the source shows as failing in
-Settings › Data sources, where a source can also be refreshed and the whole store rebuilt.
+Settings › Data sources, where a source can also be refreshed and the whole store rebuilt. The rows
+an instance holds are counted there by the first kind its source lists, what it is about.
 
 ## What a read tells
 
@@ -69,6 +70,11 @@ Settings › Data sources, where a source can also be refreshed and the whole st
 the batch is written. That is where a plugin records an [event](/daive/docs/concepts/events/) and
 sends a [notification](/daive/docs/concepts/notifications/). The first read of an instance (`first`)
 tells nobody: it finds where things stand, which is not news.
+
+A row another instance holds is never rewritten by an instance it is new to: that instance joins the
+row as it is, and the holder's next read writes and tells what changed. Two instances may still see
+the same happening (one tells a change, the other finds the row new to it): give the event a key
+that names the occurrence, and notify only when `Journal.append` says it recorded it.
 
 Every text of a row goes through the redactor before it is kept, and a plugin reads its token from
 the vault, never from the store.

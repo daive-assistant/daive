@@ -203,6 +203,11 @@ export const MergeRequest = Schema.Struct({
   unresolvedThreads: Schema.Number,
   /** A resolvable thread was started by someone who is not a service account. */
   humanThread: Schema.Boolean,
+  /**
+   * Resolvable threads started by someone who is neither me nor a service account: what a new
+   * thread to tell is counted from.
+   */
+  othersThreads: Schema.Number,
   /** A thread I started is still unresolved. */
   myOpenThread: Schema.Boolean,
   role: Role,
@@ -321,6 +326,8 @@ export const MergeRequestDetail = Schema.Struct({
   stage: StageId,
   blocks: Schema.Array(StageId),
   description: Schema.String,
+  /** The description is longer than Daive keeps: `description` is its start. */
+  descriptionCut: Schema.Boolean,
   facts: MergeRequestFacts,
   discussions: Schema.Array(Discussion),
   /** GitLab has more discussions than Daive read. */

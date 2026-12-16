@@ -93,6 +93,7 @@ const mergeRequest = (iid: number, more: Partial<MergeRequest> = {}): MergeReque
   resolvableThreads: 0,
   unresolvedThreads: 0,
   humanThread: false,
+  othersThreads: 0,
   myOpenThread: false,
   role: "mine",
   createdAt: "2026-11-20T10:00:00Z",

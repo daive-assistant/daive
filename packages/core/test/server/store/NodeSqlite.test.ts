@@ -4,6 +4,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer } from "effect"
 import { Home } from "../../../src/server/platform/index.ts"
+import { transactionOver } from "../../../src/server/store/adapters/NodeSqlite.ts"
 import {
   LAYOUT_VERSION,
   NodeSqlite,
@@ -130,6 +131,57 @@ describe("NodeSqlite", () => {
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it("rolls back the level whose end failed, says that failure, and starts the next one afresh", () => {
+    const said: Array<string> = []
+    let failing: string | null = "COMMIT"
+    const transaction = transactionOver((sql) => {
+      said.push(sql)
+      if (sql !== failing) return
+      failing = null
+      throw new Error(`${sql} failed`)
+    })
+
+    assert.throws(() => transaction(() => 1), "COMMIT failed")
+    assert.strictEqual(
+      transaction(() => 2),
+      2,
+    )
+    assert.deepStrictEqual(said.splice(0), ["BEGIN", "COMMIT", "ROLLBACK", "BEGIN", "COMMIT"])
+
+    // A savepoint whose release failed is rolled back alone: the transaction above goes on.
+    const outer = transaction(() => {
+      transaction(() => 3)
+      failing = "RELEASE s1"
+      assert.throws(() => transaction(() => 4), "RELEASE s1 failed")
+      return transaction(() => 5)
+    })
+    assert.strictEqual(outer, 5)
+    assert.deepStrictEqual(said, [
+      "BEGIN",
+      "SAVEPOINT s1",
+      "RELEASE s1",
+      "SAVEPOINT s1",
+      "RELEASE s1",
+      "ROLLBACK TO s1; RELEASE s1",
+      "SAVEPOINT s1",
+      "RELEASE s1",
+      "COMMIT",
+    ])
+  })
+
+  it("says what the body threw, even when the rollback fails too", () => {
+    const transaction = transactionOver((sql) => {
+      if (sql === "ROLLBACK") throw new Error("rollback failed")
+    })
+    assert.throws(
+      () =>
+        transaction(() => {
+          throw new Error("the body failed")
+        }),
+      "the body failed",
+    )
+  })
 
   it.live("reads a row's JSON, and serves a field through its expression index", () =>
     Effect.gen(function* () {

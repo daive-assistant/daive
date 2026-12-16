@@ -30,14 +30,20 @@ export const MergeRequestRow = Schema.Struct({
   summary: Schema.String,
   mergeRequest: MergeRequest,
   description: Schema.String,
+  descriptionCut: Schema.Boolean,
   facts: MergeRequestFacts,
   discussionsCut: Schema.Boolean,
   pipelineId: Schema.NullOr(Schema.Number),
 })
 export type MergeRequestRow = typeof MergeRequestRow.Type
 
-/** A head pipeline's row: what reads its jobs needs. */
+/**
+ * A head pipeline's row: what reads its jobs needs. Its id is `<merge request id>:<pipeline id>`
+ * (`pipelineRowIdOf`): two merge requests of the same commit share a head pipeline, and each owns
+ * a row of its own.
+ */
 export const PipelineRow = Schema.Struct({
+  pipelineId: Schema.Number,
   status: Schema.String,
   projectId: Schema.Number,
   url: Schema.NullOr(Schema.String),
@@ -47,6 +53,10 @@ export type PipelineRow = typeof PipelineRow.Type
 const decodeMergeRequestRow = Schema.decodeUnknownOption(MergeRequestRow)
 const decodeDiscussion = Schema.decodeUnknownOption(Discussion)
 const decodePipeline = Schema.decodeUnknownOption(PipelineRow)
+
+/** The id of the row of the head pipeline `pipelineId` of the merge request `mergeRequestId`. */
+export const pipelineRowIdOf = (mergeRequestId: string, pipelineId: number): string =>
+  `${mergeRequestId}:${pipelineId}`
 
 /** A merge request's row as the plugin wrote it; `null` when it no longer decodes. */
 export const mergeRequestRowOf = (row: Row): MergeRequestRow | null =>
@@ -64,6 +74,7 @@ export const pipelineRowOf = (row: Row): PipelineRow | null =>
 export interface ReadEntry {
   readonly mergeRequest: MergeRequest
   readonly description: string
+  readonly descriptionCut: boolean
   readonly discussions: ReadonlyArray<Discussion>
   readonly discussionsCut: boolean
   readonly facts: MergeRequestFacts
@@ -87,6 +98,7 @@ export const rowOfRead = (read: ReadEntry, me: string): BatchRow => {
     summary: read.summary,
     mergeRequest: mr,
     description: read.description,
+    descriptionCut: read.descriptionCut,
     facts: read.facts,
     discussionsCut: read.discussionsCut,
     pipelineId: read.pipelineId,
@@ -104,8 +116,9 @@ export const rowOfRead = (read: ReadEntry, me: string): BatchRow => {
           ? []
           : [
               {
-                id: read.pipelineId,
+                id: pipelineRowIdOf(mr.id, read.pipelineId),
                 data: {
+                  pipelineId: read.pipelineId,
                   status: mr.pipeline,
                   projectId: mr.projectId,
                   url: mr.pipelineUrl,

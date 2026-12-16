@@ -246,6 +246,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "page.noThreads": "Nothing with this filter.",
     "page.noDiscussions": "No one has written here yet.",
     "page.discussionsCut": "There are more that Daive did not read.",
+    "page.descriptionCut": "The description goes on past what Daive keeps.",
     "page.tasks": (p: { done: number; count: number }, f: Formatters) =>
       f.plural(p.count, {
         one: `${p.done} of ${p.count} task`,

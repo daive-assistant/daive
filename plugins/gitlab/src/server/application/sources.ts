@@ -13,7 +13,16 @@ import {
   Store,
 } from "@daive/sdk/server"
 import type { Scope } from "effect"
-import { Clock, Duration, Effect, Schedule, Semaphore, Stream, SubscriptionRef } from "effect"
+import {
+  Clock,
+  Duration,
+  Effect,
+  Option,
+  Schedule,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { GitLabMessages } from "../../messages.ts"
 import { type EventName, eventNameOf } from "../../shared/events.ts"
 import { listScopeOf, parseFilter } from "../../shared/filter.ts"
@@ -43,7 +52,8 @@ import type { Views } from "./views.ts"
  * - `mine` (`MINE_KEY`): my open merge requests and those I review.
  * - `view`, by view id: the open merge requests GitLab gives for the filter of a view I made.
  * - `opened`, by reference: a merge request whose page I read and that no list holds; closed once
- *   its page has not been read for a day.
+ *   a list holds it, or once its page has not been read for a day. `OPENED_MAX` at most: the one
+ *   read the longest ago is closed for a new one.
  *
  * Every instance reads in full what moved since its last read (`freshness.ts`), keeps the rest.
  */
@@ -74,7 +84,8 @@ export interface Sources {
   readonly totals: SubscriptionRef.SubscriptionRef<Totals>
   /**
    * Keeps the merge request `reference` read while its page is: opens its instance of `opened`
-   * unless a list holds it.
+   * unless a list holds it. Called once it was read, never for a reference to nothing; past
+   * `OPENED_MAX`, the one whose page was read the longest ago is closed.
    */
   readonly follow: (reference: string, project: string, iid: number) => Effect.Effect<void>
   /** Reads every open instance again now, as asked. */
@@ -83,6 +94,9 @@ export interface Sources {
 
 /** How long a merge request opened by its reference stays read once its page is no longer read. */
 const OPENED_FOR = Duration.days(1)
+
+/** How many merge requests opened by their reference are read at most. */
+export const OPENED_MAX = 50
 
 const instanceOf = (source: string, key: string) => `${source}:${key}`
 
@@ -97,6 +111,7 @@ export const makeSources = (input: {
     const journal = yield* Journal
     const notifications = yield* Notifications
     const services = yield* Effect.context<PluginSettings>()
+    const scope = yield* Effect.scope
 
     // Who I am, as the rows say until a read says it again.
     const held = yield* store.rows({ kind: "merge_request" })
@@ -202,7 +217,8 @@ export const makeSources = (input: {
             Effect.map(({ items }) => items),
           ),
         ),
-      applied: (applied) => told(applied, { added: true, gone: true }),
+      applied: (applied) =>
+        told(applied, { added: true, gone: true }).pipe(Effect.andThen(closeListed)),
     })
 
     const view = yield* store.source<ViewParams>("view", {
@@ -221,7 +237,8 @@ export const makeSources = (input: {
             Effect.map((page) => page.items),
           )
         }),
-      applied: (applied) => told(applied, { added: false, gone: false }),
+      applied: (applied) =>
+        told(applied, { added: false, gone: false }).pipe(Effect.andThen(closeListed)),
     })
 
     const openedSource = yield* store.source<OpenedParams>("opened", {
@@ -249,8 +266,16 @@ export const makeSources = (input: {
                 () => Effect.succeed(null),
               ),
             )
+          // The lists' summary, as the row holds it: this read does not know it, and the row's
+          // next list read must not find it moved.
+          const stored =
+            read === null ? null : yield* store.get("merge_request", read.mergeRequest.id)
+          const summary =
+            stored === null || Option.isNone(stored)
+              ? ""
+              : (mergeRequestRowOf(stored.value)?.summary ?? "")
           return batchOf({
-            reads: read === null ? [] : [{ ...read, summary: "" }],
+            reads: read === null ? [] : [{ ...read, summary }],
             kept: [],
             known: rows,
             me: username,
@@ -274,17 +299,20 @@ export const makeSources = (input: {
       }
     }
 
-    const tell = (change: Change) =>
+    /**
+     * Records the change, and tells it unless it was recorded already: two instances that see the
+     * same occurrence give it the same key (`occurrenceOf`), and the person is told once.
+     */
+    const tell = (change: Change, occurrence: string) =>
       Effect.gen(function* () {
         const entity = entityRefOf(PLUGIN_ID, "merge_request", change.id)
-        const departure = change.name === "merged" || change.name === "closed"
-        yield* journal.append({
+        const recorded = yield* journal.append({
           name: eventNameOf(change.name),
           entity,
           data: change.state,
-          // A departure is told by whichever instance saw it first, once.
-          ...(departure ? { key: `${change.id}:${change.name}` } : {}),
+          key: `${change.id}:${change.name}:${occurrence}`,
         })
+        if (!recorded) return
         yield* notifications
           .notify(
             new NewNotification({
@@ -333,6 +361,8 @@ export const makeSources = (input: {
         const before: Record<string, BaselineItem> = {}
         const after: Record<string, BaselineItem> = {}
         const departures: Record<string, Departure> = {}
+        /** By id: the row a change is told from (after, or the last open one for a departure). */
+        const found: Record<string, Row> = {}
         const rowOf = (row: Row) => mergeRequestRowOf(row)
         for (const pair of changes.changed) {
           const was = rowOf(pair.before)
@@ -342,8 +372,10 @@ export const makeSources = (input: {
           before[id] = itemOfRow(was, settings)
           if (now.mergeRequest.state === "opened") {
             after[id] = itemOfRow(now, settings)
+            found[id] = pair.after
           } else if (was.mergeRequest.state === "opened") {
             departures[id] = now.mergeRequest.state
+            found[id] = pair.before
           }
         }
         if (options.added) {
@@ -351,20 +383,36 @@ export const makeSources = (input: {
             const now = rowOf(row)
             if (now !== null && now.mergeRequest.state === "opened") {
               after[String(row.id)] = itemOfRow(now, settings)
+              found[String(row.id)] = row
             }
           }
         }
         if (options.gone) {
           for (const { row } of changes.gone) {
             const was = rowOf(row)
-            if (was === null || was.mergeRequest.role === "other") continue
+            // A row another instance wrote as merged or closed: that instance told it.
+            if (
+              was === null ||
+              was.mergeRequest.role === "other" ||
+              was.mergeRequest.state !== "opened"
+            ) {
+              continue
+            }
             const id = String(row.id)
             before[id] = itemOfRow(was, settings)
             departures[id] = yield* departureOf(was)
+            found[id] = row
           }
         }
-        const found = changesBetween(before as Baseline, after as Baseline, departures)
-        yield* Effect.forEach(found, tell, { discard: true })
+        const news = changesBetween(before as Baseline, after as Baseline, departures)
+        yield* Effect.forEach(
+          news,
+          (change) => {
+            const row = found[change.id]
+            return row === undefined ? Effect.void : tell(change, occurrenceOf(change, row))
+          },
+          { discard: true },
+        )
       }).pipe(Effect.provideContext(services))
 
     // ——— The instances ———
@@ -432,6 +480,22 @@ export const makeSources = (input: {
       }
     }).pipe(Effect.repeat(Schedule.spaced(Duration.hours(1))), Effect.forkScoped)
 
+    /**
+     * Closes the merge requests opened by their reference that a list now holds: the list reads
+     * them from now on. Each is read once more first, apart from the list's telling: a list that
+     * just found the row joined it as it was, and this last read writes and tells what changed.
+     */
+    const closeListed: Effect.Effect<void> = Effect.gen(function* () {
+      for (const key of [...opened.keys()]) {
+        if (!(yield* isListed(key))) continue
+        opened.delete(key)
+        yield* Effect.forkIn(
+          openedSource.refresh(key).pipe(Effect.andThen(openedSource.close(key))),
+          scope,
+        )
+      }
+    })
+
     const isListed = (reference: string) =>
       Effect.gen(function* () {
         const sources = [
@@ -461,6 +525,12 @@ export const makeSources = (input: {
         const gitlab = yield* connection.optional
         if (gitlab === null) return
         const settings = yield* readSettings.pipe(Effect.provideContext(services))
+        // Room for one more: the one whose page was read the longest ago goes.
+        while (opened.size >= OPENED_MAX) {
+          const oldest = [...opened].reduce((a, b) => (b[1].at < a[1].at ? b : a))[0]
+          opened.delete(oldest)
+          yield* openedSource.close(oldest)
+        }
         opened.set(reference, { project, iid, at: now })
         yield* openedSource.open(
           reference,
@@ -473,6 +543,29 @@ export const makeSources = (input: {
   })
 
 const isKept = (read: FullRead | Kept): read is Kept => "kept" in read
+
+/**
+ * What names one occurrence of a change, so that two instances that see it give it the same key
+ * and another occurrence of the same change gets another one. `row` is the row it was told from.
+ *
+ * - To review: the merge request's `updatedAt`, which a review request moves. An instance that
+ *   finds the row new to it tells it from the row as the store holds it, so it says what the
+ *   instance that wrote the row said.
+ * - Merged or closed: the `updatedAt` of the row while it was still open, which a reopening moves.
+ * - The rest is told by the one read that wrote the change (the others find the row as it is):
+ *   that write, by when it was made, besides `updatedAt`.
+ */
+export const occurrenceOf = (change: Change, row: Row): string => {
+  const updatedAt = typeof row.data.updatedAt === "string" ? row.data.updatedAt : ""
+  switch (change.name) {
+    case "toReview":
+    case "merged":
+    case "closed":
+      return updatedAt
+    default:
+      return `${updatedAt}:${row.fetchedAt}`
+  }
+}
 
 const entryOf = (read: FullRead, summaries: ReadonlyMap<string, string>): ReadEntry => ({
   ...read,

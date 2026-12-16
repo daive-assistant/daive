@@ -555,6 +555,8 @@ export const isServiceAccount = (username: string, prefixes: ReadonlyArray<strin
 /** What the threads of a merge request say for its stage. */
 export interface ThreadFacts {
   readonly resolvable: number
+  /** Those started by someone who is neither me nor a service account. */
+  readonly fromOthers: number
   readonly unresolved: number
   readonly human: boolean
   readonly mineOpen: boolean
@@ -575,6 +577,7 @@ export const threadFactsOf = (
   serviceAccounts: ReadonlyArray<string>,
 ): ThreadFacts => {
   let resolvable = 0
+  let fromOthers = 0
   let unresolved = 0
   let human = false
   let mineOpen = false
@@ -582,13 +585,16 @@ export const threadFactsOf = (
     if (!isResolvable(discussion)) continue
     resolvable += 1
     const author = firstNote(discussion)?.author.username ?? ""
-    if (!isServiceAccount(author, serviceAccounts)) human = true
+    if (!isServiceAccount(author, serviceAccounts)) {
+      human = true
+      if (author !== me) fromOthers += 1
+    }
     if (!isResolved(discussion)) {
       unresolved += 1
       if (author === me) mineOpen = true
     }
   }
-  return { resolvable, unresolved, human, mineOpen }
+  return { resolvable, fromOthers, unresolved, human, mineOpen }
 }
 
 const stateOf = (state: string): MergeRequest["state"] =>
@@ -653,6 +659,7 @@ export const mergeRequestOf = (input: {
     resolvableThreads: threads.resolvable,
     unresolvedThreads: threads.unresolved,
     humanThread: threads.human,
+    othersThreads: threads.fromOthers,
     myOpenThread: threads.mineOpen,
     role: roleOf(raw, me),
     createdAt: raw.created_at,

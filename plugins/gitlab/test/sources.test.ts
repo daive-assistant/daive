@@ -11,7 +11,9 @@ import {
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Logger, Option, Redacted, Stream } from "effect"
 import { down, merged, pipelineFails } from "../src/sandbox/cues.ts"
+import type { FakeMergeRequest, FakeWorld } from "../src/sandbox/state.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
+import { OPENED_MAX } from "../src/server/application/sources.ts"
 import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
 
@@ -84,6 +86,33 @@ const connect = (url: string) =>
     yield* statusWhen(MINE, (one) => one.state === "ok" && one.rows > 0)
     yield* core.RefreshDataSource({ id: MINE })
   })
+
+/** The merge request `team/api!<iid>` of `world` changed by `change`, stamped `at`. */
+const moved =
+  (iid: number, at: number, change: (mr: FakeMergeRequest, world: FakeWorld) => FakeMergeRequest) =>
+  (world: FakeWorld): FakeWorld => ({
+    ...world,
+    mergeRequests: world.mergeRequests.map((mr) =>
+      mr.projectId === 1 && mr.iid === iid
+        ? { ...change(mr, world), updatedAt: new Date(at).toISOString() }
+        : mr,
+    ),
+  })
+
+/** I am asked to review `team/api!<iid>`. */
+const reviewerAdded = (iid: number, at: number) =>
+  moved(iid, at, (mr, world) => ({ ...mr, reviewers: [...mr.reviewers, world.me] }))
+
+/** `team/api!<iid>` closed, or opened again. */
+const stateSet = (iid: number, at: number, state: "opened" | "closed") =>
+  moved(iid, at, (mr) => ({ ...mr, state }))
+
+/** The ids of the open instances of the source `opened`. */
+const openedIds = Effect.gen(function* () {
+  const core = yield* coreClient
+  const all = yield* until(core.WatchDataSources(), () => true)
+  return all.filter((one) => one.source === "opened").map((one) => one.id)
+})
 
 describe("the GitLab plugin's data sources, on the store", () => {
   it.live(
@@ -187,8 +216,8 @@ describe("the GitLab plugin's data sources, on the store", () => {
         })
         const instance = dataSourceId("gitlab", "view", view.id)
         const status = yield* statusWhen(instance, (one) => one.state === "ok")
-        // Its merge request, its project and its author.
-        assert.strictEqual(status.rows, 3)
+        // Its one merge request: the project and the author it names are not counted.
+        assert.strictEqual(status.rows, 1)
         assert.strictEqual(keyOf(status.label), "gitlab.source.view")
         const state = yield* until(
           gitlab.WatchMergeRequestViews(),
@@ -253,5 +282,122 @@ describe("the GitLab plugin's data sources, on the store", () => {
         assert.notInclude(said, FAKE_TOKEN)
       }).pipe(Effect.provide(app), Effect.scoped),
     60_000,
+  )
+
+  it.live(
+    "tell a review request once when a view of mine reads it before my lists do",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        yield* connect(fake.url)
+        const view = yield* gitlab.SaveMergeRequestView({
+          id: null,
+          name: "The API",
+          filter: "project:team/api",
+        })
+        const instance = dataSourceId("gitlab", "view", view.id)
+        yield* statusWhen(instance, (one) => one.state === "ok")
+
+        // Bob's merge request, which the view alone holds: I am asked to review it.
+        yield* fake.change(reviewerAdded(50, Date.now()))
+        yield* core.RefreshDataSource({ id: instance })
+        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: MINE })
+        const after = yield* told
+        assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.toReview"])
+        assert.deepStrictEqual(noticeKinds(after.notices), ["toReview"])
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "tell a merge request closed again once it was opened again, each time",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        yield* connect(fake.url)
+        const start = Date.now()
+        yield* fake.change(stateSet(42, start + 1_000, "closed"))
+        yield* core.RefreshDataSource({ id: MINE })
+        yield* fake.change(stateSet(42, start + 2_000, "opened"))
+        yield* core.RefreshDataSource({ id: MINE })
+        yield* fake.change(stateSet(42, start + 3_000, "closed"))
+        yield* core.RefreshDataSource({ id: MINE })
+        const after = yield* told
+        assert.deepStrictEqual(eventNames(after.events), [
+          "gitlab.merge_request.closed",
+          "gitlab.merge_request.closed",
+        ])
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "follow a merge request opened by its reference once it was read, until a list holds it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        yield* connect(fake.url)
+
+        // A reference to nothing opens nothing.
+        yield* Effect.flip(gitlab.ListMergeRequest({ project: "team/api", iid: 999 }))
+        assert.deepStrictEqual(yield* openedIds, [])
+
+        // Bob's, which no list holds: followed while its page is read.
+        const opened = dataSourceId("gitlab", "opened", "team/api!50")
+        yield* gitlab.ListMergeRequest({ project: "team/api", iid: 50 })
+        yield* statusWhen(opened, (one) => one.state === "ok")
+
+        // My lists hold it now: they read it, and it is no longer followed apart.
+        yield* fake.change(reviewerAdded(50, Date.now()))
+        yield* core.RefreshDataSource({ id: MINE })
+        yield* until(core.WatchDataSources(), (all) => !all.some((one) => one.id === opened))
+        const gitlabState = yield* until(gitlab.WatchMergeRequestViews(), (state) =>
+          itemsOf(state, "toReview").some(
+            (item) => referenceOf(item.mergeRequest) === "team/api!50",
+          ),
+        )
+        assert.strictEqual(gitlabState._tag, "Ready")
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "follow so many merge requests opened by their reference at most, the least read first out",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        yield* connect(fake.url)
+        const iids = Array.from({ length: OPENED_MAX + 1 }, (_, index) => 100 + index)
+        // Someone else's merge requests, which no list of mine holds.
+        yield* fake.change((world) => {
+          const model = world.mergeRequests.find((mr) => mr.projectId === 1 && mr.iid === 50)
+          if (model === undefined) return world
+          return {
+            ...world,
+            mergeRequests: [
+              ...world.mergeRequests,
+              ...iids.map((iid) => ({
+                ...model,
+                id: 2000 + iid,
+                iid,
+                sourceBranch: `branch-${iid}`,
+              })),
+            ],
+          }
+        })
+        for (const iid of iids) yield* gitlab.ListMergeRequest({ project: "team/api", iid })
+        const ids = yield* openedIds
+        assert.strictEqual(ids.length, OPENED_MAX)
+        assert.notInclude(ids, dataSourceId("gitlab", "opened", "team/api!100"))
+        assert.include(ids, dataSourceId("gitlab", "opened", `team/api!${100 + OPENED_MAX}`))
+      }).pipe(Effect.provide(app), Effect.scoped),
+    120_000,
   )
 })

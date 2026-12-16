@@ -21,14 +21,19 @@ export class TallyRpcs extends RpcGroup.make(
     payload: { id: Schema.Number, kind: Schema.optionalKey(Schema.String) },
     success: Schema.Array(DaiveEvent),
   }),
-  /** Records `name`, as it is given, about the row `id` of `kind` (a tick without it). */
+  /**
+   * Records `name`, as it is given, about the row `id` of `kind` (a tick without it); whether it
+   * was recorded.
+   */
   Rpc.make("Record", {
     payload: {
       name: Schema.String,
       id: Schema.Number,
       kind: Schema.optionalKey(Schema.String),
       data: Schema.optionalKey(EventData),
+      key: Schema.optionalKey(Schema.String),
     },
+    success: Schema.Boolean,
   }),
   /** Dispatches an event through its `Events` facet, as it is given. */
   Rpc.make("Dispatch", {

@@ -56,17 +56,19 @@ export interface Kept {
 export interface FullRead {
   readonly mergeRequest: MergeRequest
   readonly description: string
+  /** The description was longer than a value may be: what is here is its start. */
+  readonly descriptionCut: boolean
   readonly discussions: ReadonlyArray<Discussion>
   readonly discussionsCut: boolean
   readonly facts: MergeRequestFacts
   readonly pipelineId: number | null
 }
 
-/** A description longer than a value may be is cut, and says so. */
-const truncated = (text: string): string =>
+/** A description, cut when it is longer than a value may be: the page says so, in its words. */
+export const descriptionOf = (text: string): { readonly text: string; readonly cut: boolean } =>
   text.length <= VALUE_LIMITS.text - 100
-    ? text
-    : `${text.slice(0, VALUE_LIMITS.text - 100)}\n\n(Truncated by Daive: the rest is on GitLab.)`
+    ? { text, cut: false }
+    : { text: text.slice(0, VALUE_LIMITS.text - 100), cut: true }
 
 /** The links of a merge request kept only when they are the instance's own. */
 const hardened = (mr: MergeRequest, connection: Connection): MergeRequest => {
@@ -287,9 +289,11 @@ export const makeReader = (rest: GitLabRest) => {
       })
       if (mergeRequest === null) return null
       const safe = hardened(mergeRequest, connection)
+      const description = descriptionOf(raw.description ?? "")
       return {
         mergeRequest: safe,
-        description: truncated(raw.description ?? ""),
+        description: description.text,
+        descriptionCut: description.cut,
         discussions: discussionsOf(side.discussions, safe.url),
         discussionsCut: side.discussionsCut,
         facts: hardenedFacts(factsOf(raw, side.approvals, side.approvalState), connection),

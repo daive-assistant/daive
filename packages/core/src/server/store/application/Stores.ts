@@ -63,7 +63,10 @@ export interface InstanceState {
   readonly failingSince: number | null
   /** Why its last read failed, when it did. */
   readonly message: Text | null
-  /** How many rows it holds, those their owners bring not counted. */
+  /**
+   * How many rows of its source's first kind it holds (what the source is about: merge requests,
+   * not the projects and people they name); those their owners bring are not counted.
+   */
   readonly rows: number
 }
 
@@ -73,7 +76,7 @@ export interface Written {
   readonly first: boolean
   /** By kind: every kind of the source and those they own. */
   readonly kinds: Readonly<Record<string, KindChanges>>
-  /** How many rows the instance holds now. */
+  /** How many rows of its source's first kind the instance holds now (`InstanceState.rows`). */
   readonly rows: number
 }
 
@@ -284,16 +287,24 @@ export class Stores extends Context.Service<
         return left.changes > 0
       }
 
+      /** How many rows of the first kind of its source the instance holds: what it is about. */
+      const countOf = (owner: string, source: string, key: string): number => {
+        const kind = schemaOf(owner).sources.get(source)?.kinds[0]
+        if (kind === undefined) return 0
+        return (
+          database.get<{ total: number }>(SQL.memberCount, [owner, source, key, kind])?.total ?? 0
+        )
+      }
+
       const stateOf = (owner: string, source: string, key: string): InstanceState | null => {
         const held = database.get<InstanceColumns>(SQL.instance, [owner, source, key])
         if (held === undefined) return null
-        const count = database.get<{ total: number }>(SQL.memberCount, [owner, source, key])
         return {
           first: held.read_at === null,
           readAt: held.read_at,
           failingSince: held.failing_since,
           message: textOf(held.message),
-          rows: count?.total ?? 0,
+          rows: countOf(owner, source, key),
         }
       }
 
@@ -611,13 +622,12 @@ export class Stores extends Context.Service<
             if (plan._tag === "Refused") return plan
             for (const step of plan.steps) write(owner, name, key, step, now)
             database.run(SQL.instanceRead, [now, batch.full ? now : null, owner, name, key])
-            const count = database.get<{ total: number }>(SQL.memberCount, [owner, name, key])
             return {
               _tag: "Written",
               written: {
                 first: held.read_at === null,
                 kinds: plan.changes,
-                rows: count?.total ?? 0,
+                rows: countOf(owner, name, key),
               } satisfies Written,
             } as const
           })
@@ -658,9 +668,9 @@ export class Stores extends Context.Service<
             database.run(SQL.deleteLazy, [owner])
             database.run(SQL.restartInstances, [owner])
           })
-          // The file gives back the room of what went.
-          database.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+          // The file gives back the room of what went; the log VACUUM wrote is then emptied too.
           database.exec("VACUUM")
+          database.exec("PRAGMA wal_checkpoint(TRUNCATE)")
         })
         yield* tell(owner, null)
       })

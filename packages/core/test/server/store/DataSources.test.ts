@@ -677,6 +677,87 @@ describe("DataSources", () => {
     ),
   )
 
+  it.live("tells a write that lands in a store emptied while it read as a first read", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const stores = yield* Stores
+        const store = yield* sources.facetOf("forge")
+        const latch = yield* Deferred.make<void>()
+        const { reader, recorded } = yield* recording((read) =>
+          read === 2
+            ? Effect.as(Deferred.await(latch), rowsOf(["a", "merged"]))
+            : Effect.succeed(rowsOf(["a", "opened"])),
+        )
+        const handle = yield* store.source("mine", reader)
+        yield* handle.open("me", ME, EVERY)
+        yield* until("forge.mine:me", (status) => status.state === "ok")
+
+        // The store is emptied once the read began, and its epoch did not move: it is written.
+        const asking = yield* Effect.forkChild(handle.refresh("me"))
+        yield* until("forge.mine:me", (status) => status.state === "reading")
+        yield* stores.empty("forge")
+        yield* Deferred.succeed(latch, undefined)
+        yield* Fiber.join(asking)
+
+        const { reads, applied } = yield* recorded
+        assert.deepStrictEqual(
+          reads.map((read) => read.first),
+          [true, false],
+        )
+        // What it found is where things stand, not news.
+        assert.deepStrictEqual(applied.map(changedOf), [
+          { first: true, added: ["a"], changed: [], gone: [] },
+          { first: true, added: ["a"], changed: [], gone: [] },
+        ])
+      }),
+    ),
+  )
+
+  it.live("says a read that died outside its reader failing, and leaves nobody waiting", () =>
+    Effect.gen(function* () {
+      const directory = yield* temporary
+      let breaks = false
+      const Breaking = Layer.effect(
+        Stores,
+        Effect.gen(function* () {
+          const real = yield* Stores
+          return Stores.of({
+            ...real,
+            instance: (owner, source, key) =>
+              breaks ? Effect.die(new Error("the store broke")) : real.instance(owner, source, key),
+          })
+        }),
+      ).pipe(Layer.provide(Stores.layer))
+      const layer = DataSources.layerWith().pipe(
+        Layer.provideMerge(Breaking),
+        Layer.provideMerge(NodeSqlite),
+        Layer.provideMerge(Redactor.layer),
+        Layer.provideMerge(Home.layerAt(directory)),
+      )
+      yield* Effect.gen(function* () {
+        yield* (yield* Stores).declare("forge", FORGE)
+        const sources = yield* DataSources
+        const store = yield* sources.facetOf("forge")
+        const { reader } = yield* recording(() => Effect.succeed(rowsOf(["a", "opened"])))
+        const handle = yield* store.source("mine", reader)
+        yield* handle.open("me", ME, EVERY)
+        yield* until("forge.mine:me", (status) => status.state === "ok")
+
+        breaks = true
+        yield* handle.refresh("me").pipe(Effect.timeout(5_000))
+        const failing = yield* until("forge.mine:me", (status) => status.state === "failing")
+        assert.strictEqual(keyOf(failing.message), "core.platform.unexpected")
+        // Its loop goes on: asked again, it answers.
+        yield* handle.refresh("me").pipe(Effect.timeout(5_000))
+
+        breaks = false
+        yield* handle.refresh("me").pipe(Effect.timeout(5_000))
+        yield* until("forge.mine:me", (status) => status.state === "ok")
+      }).pipe(Effect.provide(layer), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live(
     "dies with a sentence for a source the plugin did not declare, or gave a reader already",
     () =>
