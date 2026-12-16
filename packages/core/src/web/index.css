@@ -1,0 +1,37 @@
+/* The tokens and components of `@daive/sdk/ui`; it imports Tailwind itself. */
+@import "@daive/sdk/theme.css";
+
+/* What the app shows is written here, in the SDK's web pieces and in the plugins: the build
+   (`@daive/core/vite`) writes one `@source` per folder in place of the line below, and fails
+   without it. */
+/* daive:sources */
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* Every page owns its scroll (the page frame, or a fill page's panes): the document never
+     scrolls. */
+  html,
+  body {
+    overflow: hidden;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--text-color-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+}

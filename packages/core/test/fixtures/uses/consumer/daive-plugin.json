@@ -1,0 +1,7 @@
+{
+  "id": "consumer",
+  "name": "Consumer",
+  "description": "Takes the word when it is there.",
+  "category": "work",
+  "uses": ["provider"]
+}

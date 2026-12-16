@@ -1,0 +1,115 @@
+/**
+ * What a child process may see of the server's environment. Pure: the layers of `ChildEnv.ts`
+ * read the environment once and give it here.
+ */
+
+/** An environment as the process has it: a variable may be absent. */
+export type Environment = Readonly<Record<string, string | undefined>>
+
+/** What every child gets: where things are, who and where it runs, how to reach the network. */
+export const BASE_ALLOW: ReadonlyArray<string | RegExp> = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+  "TZ",
+  "LANG",
+  /^LC_/,
+  /^XDG_/,
+  "SSH_AUTH_SOCK",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  /^(http|https|no)_proxy$/,
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+]
+
+/** Claude Code also reads its account, its provider's credentials and its own settings. */
+export const CLAUDE_CODE_ALLOW: ReadonlyArray<string | RegExp> = [
+  ...BASE_ALLOW,
+  /^ANTHROPIC_/,
+  /^CLAUDE_/,
+  /^AWS_/,
+  /^GOOGLE_/,
+  /^VERTEX_/,
+  "CLOUD_ML_REGION",
+]
+
+const allowed = (name: string, allow: ReadonlyArray<string | RegExp>) =>
+  allow.some((rule) => (typeof rule === "string" ? rule === name : rule.test(name)))
+
+/** The variables of `env` that `allow` names, and only those. */
+export const pick = (
+  env: Environment,
+  allow: ReadonlyArray<string | RegExp>,
+): Record<string, string> => {
+  const picked: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined && allowed(name, allow)) picked[name] = value
+  }
+  return picked
+}
+
+/**
+ * Claude Code's environment: the SDK's entrypoint is always its own, which a server started from a
+ * Claude Code session would otherwise inherit as `cli`.
+ */
+export const claudeCodeEnvOf = (env: Environment): Record<string, string> => ({
+  ...pick(env, CLAUDE_CODE_ALLOW),
+  CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+})
+
+/**
+ * Config git is forced to take, whatever the repository or the person's config says: no hook runs,
+ * no fsmonitor starts (`GIT_CONFIG_COUNT`, read after every config file).
+ */
+export const FORCED_GIT_CONFIG: ReadonlyArray<readonly [string, string]> = [
+  ["core.hooksPath", "/dev/null"],
+  ["core.fsmonitor", "false"],
+  ["core.untrackedCache", "false"],
+]
+
+/** Git's environment from `base`: no `GIT_*` of the server, no prompt, C messages, forced config. */
+export const gitEnvOf = (
+  base: Readonly<Record<string, string>>,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const [name, value] of Object.entries(base)) {
+    if (!name.startsWith("GIT_")) env[name] = value
+  }
+  Object.assign(env, extra, {
+    LC_ALL: "C",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_COUNT: String(FORCED_GIT_CONFIG.length),
+  })
+  FORCED_GIT_CONFIG.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = key
+    env[`GIT_CONFIG_VALUE_${index}`] = value
+  })
+  return env
+}
+
+/** The `PATH` of an isolated child (sandbox, tests): the running node, then the usual folders. */
+export const isolatedPath = (nodeFolder: string): string =>
+  [
+    nodeFolder,
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ].join(":")
+
+/** Who commits in an isolated home: never the person. */
+export const ISOLATED_GIT_IDENTITY: Readonly<Record<string, string>> = {
+  GIT_AUTHOR_NAME: "Daive Sandbox",
+  GIT_AUTHOR_EMAIL: "sandbox@daive.invalid",
+  GIT_COMMITTER_NAME: "Daive Sandbox",
+  GIT_COMMITTER_EMAIL: "sandbox@daive.invalid",
+}

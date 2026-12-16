@@ -1,0 +1,38 @@
+/**
+ * What a composition root outside this package is written with: the sandbox's (`@daive/sandbox`),
+ * which serves the real app on a home of its own, as `main.ts` serves it on the person's. Nothing
+ * here hands on what only the real entry composes (`main.ts`, the one root that reads the
+ * person's environment for its children), and this entry is for that package alone.
+ */
+
+export {
+  loadProject,
+  type PluginSource,
+  PROJECT_CONFIG_FILE,
+  type ProjectDescriptor,
+  ProjectRefused,
+} from "../project/index.ts"
+export {
+  type CorePorts,
+  type CoreServices,
+  type IsolatedAppOptions,
+  isolatedApp,
+  type MakeAppOptions,
+  makeApp,
+  type PlatformServices,
+  WebDist,
+  webFrom,
+} from "./app/index.ts"
+export {
+  AppInfo,
+  ChildEnvIsolated,
+  checkNotSandboxHome,
+  Home,
+  type HomeFileTooNew,
+  isolatedUserHome,
+  isWithin,
+  ProjectFolder,
+  realPathOf,
+  SANDBOX_MARKER_FILE,
+} from "./platform/index.ts"
+export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"

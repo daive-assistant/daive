@@ -1,0 +1,81 @@
+import { request } from "node:http"
+import { CORE_RPC_PATH } from "@daive/sdk/contracts"
+import { assert, describe, layer } from "@effect/vitest"
+import { Effect, Stream } from "effect"
+import { HttpServer } from "effect/http"
+import { coreClient, TestApp } from "../../../src/testing/index.ts"
+
+/** The status the test server answers a request of `path` with, given `headers`. */
+const statusOf = (path: string, headers: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const address = yield* HttpServer.addressFormattedWith((url) => Effect.succeed(url))
+    return yield* Effect.callback<number, Error>((resume) => {
+      const asked = request(`${address}${path}`, { headers }, (response) => {
+        response.resume()
+        resume(Effect.succeed(response.statusCode ?? 0))
+      })
+      // A WebSocket the server lets through answers with an upgrade, not a response.
+      asked.on("upgrade", (_, socket) => {
+        socket.destroy()
+        resume(Effect.succeed(101))
+      })
+      asked.on("error", (error) => resume(Effect.fail(error)))
+      asked.end()
+    })
+  })
+
+/** The headers of a WebSocket opened by a page of `origin`. */
+const websocketFrom = (origin: string) => ({
+  connection: "Upgrade",
+  upgrade: "websocket",
+  "sec-websocket-version": "13",
+  "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+  origin,
+})
+
+layer(TestApp(), { excludeTestServices: true })("platform over WebSocket", (it) => {
+  describe("PlatformRpcs", () => {
+    it.effect("tells how the app runs, for which project, and where its home is", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const info = yield* client.ListAppInfo()
+        assert.strictEqual(info.mode, "test")
+        assert.match(info.version, /^\d+\.\d+\.\d+/)
+        assert.strictEqual(info.project.name, "test")
+        assert.isTrue(info.home.length > 0)
+        // A test's port is chosen once it listens.
+        assert.isNull(info.port)
+        assert.isAbove(info.startedAt, 0)
+        assert.isAtMost(info.startedAt, Date.now())
+      }),
+    )
+
+    it.effect("beats at once on subscribe, then on its cadence", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const [beat] = yield* client.WatchHeartbeat().pipe(Stream.take(1), Stream.runCollect)
+        assert.isAbove(beat?.at ?? 0, 0)
+      }),
+    )
+  })
+
+  describe("LocalOnly", () => {
+    it.effect("refuses a WebSocket a page of another site opens, and lets the local one in", () =>
+      Effect.gen(function* () {
+        assert.strictEqual(
+          yield* statusOf(CORE_RPC_PATH, websocketFrom("https://evil.example")),
+          403,
+        )
+        assert.strictEqual(yield* statusOf(CORE_RPC_PATH, websocketFrom("null")), 403)
+        assert.strictEqual(yield* statusOf(CORE_RPC_PATH, websocketFrom("http://localhost")), 101)
+      }),
+    )
+
+    it.effect("refuses a request of another site, and one for another host", () =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* statusOf("/anything", { origin: "https://evil.example" }), 403)
+        assert.strictEqual(yield* statusOf("/anything", { host: "evil.example" }), 403)
+      }),
+    )
+  })
+})
