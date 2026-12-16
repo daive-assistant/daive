@@ -11,7 +11,7 @@ Daive is a local web app around Claude Code. The core holds the platform and the
   - `/server`: `defineServerPlugin` and the facets a plugin's layer receives (`PluginContext`, `PluginFiles`, `Plugins`).
   - `/web`: `defineWebPlugin` (pages, navigation), `pluginClient`, the router helpers.
 - `packages/core` (`@daive/core`): what a project is written with (`defineConfig`, `loadProject`), the server (`src/server/{platform,plugins,app}`, `main.ts`), the web shell (`src/web`), its build (`/vite`: `daiveVite`, `buildWeb`, `serveWeb`, `watchWeb`) and the `daive` command (`src/cli`: `dev`, `start`, `build`, `sandbox`), which starts the server as a process of its own. The shell has no Vite configuration of its own: its plugins come from the project, through `virtual:daive/plugins`.
-- `packages/sandbox` (`@daive/sandbox`): `/main`, the sandbox entry (a temporary home, ports of its own, a state file, a clean stop), and `/testing` (`TestApp`, the real app on a temporary home).
+- `packages/sandbox` (`@daive/sandbox`): `/main`, the sandbox entry (a temporary home, refused when it is the person's own folders, a project or a real Daive's state, marked so that the real entry refuses it; a clean stop), and `/testing` (`TestApp`, the real app on a temporary home). `daive sandbox` gives it its ports and writes where it listens in `<project>/.daive-sandbox.json`.
 - `examples/hello`: the smallest project, with `plugins/hello` (one page, one call, a counter kept in a file of the plugin). It is the reference plugin.
 - `test/architecture/` enforces the layering, the imports and the manifests.
 
