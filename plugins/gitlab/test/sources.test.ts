@@ -1,0 +1,257 @@
+import { fileURLToPath } from "node:url"
+import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import {
+  type DaiveEvent,
+  type DataSourceStatus,
+  dataSourceId,
+  isTextKey,
+  type Notification,
+  type Text,
+} from "@daive/sdk/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Layer, Logger, Option, Redacted, Stream } from "effect"
+import { down, merged, pipelineFails } from "../src/sandbox/cues.ts"
+import { FAKE_TOKEN } from "../src/sandbox/world.ts"
+import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.ts"
+import { fakeGitLab } from "./fakeGitLab.ts"
+
+/** The plugin's folder, as a project lists it. */
+const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+
+const MINE = dataSourceId("gitlab", "mine", "me")
+
+const keyOf = (text: Text | null | undefined) =>
+  text !== null && text !== undefined && isTextKey(text) ? text.key : null
+
+/** The first element of `stream` that `test` accepts, within 10 s. */
+const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
+  stream.pipe(
+    Stream.filter(test),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.timeout("10 seconds"),
+  )
+
+/** Every line the app logs, as it would be written. */
+const logged: Array<string> = []
+const Collected = Logger.layer([
+  Logger.make(({ message }) => {
+    logged.push(JSON.stringify(message))
+  }),
+])
+
+/** The app with the plugin alone, every line it logs collected. */
+const app = TestApp({ plugins: [PLUGIN] }).pipe(Layer.provide(Collected))
+
+const itemsOf = (state: GitLabState, view: string) =>
+  state._tag === "Ready" ? (state.views.find((one) => one.view.id === view)?.items ?? []) : []
+
+/** What the plugin told the person, and what it recorded, now. */
+const told = Effect.gen(function* () {
+  const core = yield* coreClient
+  const notices = yield* until(core.WatchNotifications(), () => true)
+  const events = yield* until(core.WatchEvents({ filter: { owner: "gitlab" } }), () => true)
+  return {
+    notices: notices.filter((one) => one.source === "gitlab"),
+    events: events.events,
+  }
+})
+
+const noticeKinds = (notices: ReadonlyArray<Notification>) => notices.map((one) => one.kind)
+const eventNames = (events: ReadonlyArray<DaiveEvent>) => events.map((one) => one.name)
+
+/** The status of `id` once `when` accepts it. */
+const statusWhen = (id: string, when: (status: DataSourceStatus) => boolean) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const all = yield* until(core.WatchDataSources(), (all) =>
+      all.some((one) => one.id === id && when(one)),
+    )
+    return all.find((one) => one.id === id) as DataSourceStatus
+  })
+
+/** Connects the plugin to the fake, and waits until `mine` was read. */
+const connect = (url: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    yield* core.SetPluginSettings({ plugin: "gitlab", values: { url } })
+    yield* core.SetPluginSecret({
+      plugin: "gitlab",
+      name: "token",
+      value: Redacted.make(FAKE_TOKEN),
+    })
+    // The settings and the token each had it read again: once they all ended, it settled.
+    yield* statusWhen(MINE, (one) => one.state === "ok" && one.rows > 0)
+    yield* core.RefreshDataSource({ id: MINE })
+  })
+
+describe("the GitLab plugin's data sources, on the store", () => {
+  it.live(
+    "tell nobody of a first read, then tell a failed pipeline once, by reference only",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        yield* connect(fake.url)
+
+        // Where things stand is no news.
+        const first = yield* told
+        assert.deepStrictEqual(first.notices, [])
+        assert.deepStrictEqual(first.events, [])
+
+        // A pipeline fails at GitLab: one notice, one event, about that merge request.
+        yield* fake.change(pipelineFails)
+        yield* core.RefreshDataSource({ id: MINE })
+        const after = yield* told
+        assert.deepStrictEqual(noticeKinds(after.notices), ["pipelineFailed"])
+        assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.pipelineFailed"])
+        const [notice] = after.notices
+        const entity = { kind: "gitlab.merge_request", id: "1042" }
+        assert.deepStrictEqual(notice?.title, {
+          key: "gitlab.notice.pipelineFailed.title",
+          params: { reference: "team/api!42" },
+        })
+        assert.strictEqual(notice?.href, "/p/gitlab/mr/team/api!42")
+        assert.strictEqual(notice?.level, "error")
+        assert.deepStrictEqual(notice?.entity, entity)
+        const [event] = after.events
+        assert.deepStrictEqual(event?.entity, entity)
+        assert.deepStrictEqual(event?.data, { pipeline: "failed" })
+        // Never the title, which a colleague wrote.
+        assert.notInclude(JSON.stringify(after), "Fix login redirect")
+
+        // The same failure read again, and read in full: nothing more.
+        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({})
+        const again = yield* told
+        assert.strictEqual(again.notices.length, 1)
+        assert.strictEqual(again.events.length, 1)
+
+        // Merged: it leaves my list, and that is told once.
+        yield* fake.change(merged)
+        yield* core.RefreshDataSource({ id: MINE })
+        const gone = yield* told
+        assert.deepStrictEqual(noticeKinds(gone.notices).sort(), ["merged", "pipelineFailed"])
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
+        assert.notInclude(
+          itemsOf(state, "mine").map((item) => referenceOf(item.mergeRequest)),
+          "team/api!42",
+        )
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "read again in full after the cache is rebuilt, telling nobody of what changed meanwhile",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        yield* connect(fake.url)
+        const before = yield* statusWhen(MINE, (one) => one.state === "ok")
+
+        // A failure the cache never saw: what the rebuilt cache reads is where things stand.
+        yield* fake.change((world, now) => pipelineFails(world, now, { reference: "team/api!38" }))
+        yield* core.RebuildStore({ owner: "gitlab" })
+        yield* statusWhen(
+          MINE,
+          (one) => one.state === "ok" && one.rows > 0 && (one.readAt ?? 0) > (before.readAt ?? 0),
+        )
+        yield* core.RefreshDataSource({ id: MINE })
+        const after = yield* told
+        assert.deepStrictEqual(after.notices, [])
+        assert.deepStrictEqual(after.events, [])
+        const info = yield* core.ListStoreInfo()
+        const kinds = info.find((one) => one.owner === "gitlab")?.kinds ?? []
+        assert.isAbove(kinds.find((one) => one.kind === "merge_request")?.rows ?? 0, 0)
+        assert.isAbove(kinds.find((one) => one.kind === "discussion")?.rows ?? 0, 0)
+        assert.isAbove(kinds.find((one) => one.kind === "pipeline")?.rows ?? 0, 0)
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "open an instance for a view I make, list what its filter keeps, and close it with the view",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        yield* connect(fake.url)
+
+        const view = yield* gitlab.SaveMergeRequestView({
+          id: null,
+          name: "Drafts of the API",
+          filter: "project:team/api AND draft",
+        })
+        const instance = dataSourceId("gitlab", "view", view.id)
+        const status = yield* statusWhen(instance, (one) => one.state === "ok")
+        // Its merge request, its project and its author.
+        assert.strictEqual(status.rows, 3)
+        assert.strictEqual(keyOf(status.label), "gitlab.source.view")
+        const state = yield* until(
+          gitlab.WatchMergeRequestViews(),
+          (now) => itemsOf(now, view.id).length > 0,
+        )
+        assert.deepStrictEqual(
+          itemsOf(state, view.id).map((item) => referenceOf(item.mergeRequest)),
+          ["team/api!51"],
+        )
+        // Someone else's draft, read by the view alone: no news, ever.
+        assert.deepStrictEqual((yield* told).notices, [])
+
+        yield* gitlab.DeleteMergeRequestView({ id: view.id })
+        yield* until(core.WatchDataSources(), (all) => !all.some((one) => one.id === instance))
+        // Its rows left the store with it: no list holds them.
+        const matches = yield* gitlab.ListMergeRequestMatches({ query: "team/api!51" })
+        assert.deepStrictEqual(matches, [])
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "mark a source failing while GitLab is down, keep its rows, and never say a wrong token",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        yield* connect(fake.url)
+        const held = (yield* statusWhen(MINE, (one) => one.state === "ok")).rows
+        const listedOf = (state: GitLabState) =>
+          itemsOf(state, "mine").length + itemsOf(state, "toReview").length
+        const listed = listedOf(yield* until(gitlab.WatchMergeRequestViews(), () => true))
+        assert.strictEqual(listed, 9)
+
+        yield* fake.change(down)
+        yield* core.RefreshDataSource({ id: MINE })
+        const failing = yield* statusWhen(MINE, (one) => one.state === "failing")
+        assert.strictEqual(keyOf(failing.message), "core.connections.read.unreachable")
+        assert.strictEqual(failing.rows, held)
+        const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
+        assert.strictEqual(listedOf(state), listed)
+
+        // GitLab back, a token it refuses: said as refused, never written anywhere.
+        const wrong = "made-up-wrong-token-7f3a"
+        yield* fake.change((world) => ({ ...world, down: false }))
+        yield* core.SetPluginSecret({
+          plugin: "gitlab",
+          name: "token",
+          value: Redacted.make(wrong),
+        })
+        yield* core.RefreshDataSource({ id: MINE })
+        const refused = yield* statusWhen(
+          MINE,
+          (one) => keyOf(one.message) === "core.connections.read.refused",
+        )
+        assert.strictEqual(refused.rows, held)
+        const check = yield* core.CheckPluginSettings({ plugin: "gitlab" })
+        const all = yield* until(core.WatchDataSources(), () => true)
+        const said = JSON.stringify({ all, check, told: yield* told, logged })
+        assert.notInclude(said, wrong)
+        assert.notInclude(said, FAKE_TOKEN)
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+})

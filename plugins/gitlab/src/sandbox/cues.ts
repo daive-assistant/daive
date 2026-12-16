@@ -1,0 +1,343 @@
+import { parseReference } from "../shared/reference.ts"
+import type { FakeJob, FakeJobSpec, FakeMergeRequest, FakeWorld } from "./state.ts"
+import { MR_57_BRANCH } from "./world.ts"
+
+/**
+ * What the cues do to the fake GitLab's world (pure): they move a merge request, `team/api!42`
+ * unless they name another by its reference (`team/web!12`), or take the whole instance down and
+ * up. Without arguments, each does what it always does.
+ */
+
+/** The merge request the cues move when they name none. */
+export const CUE_REFERENCE = "team/api!42"
+
+/** The project of `world` at `path`, as GitLab matches it (case aside). */
+const projectAt = (world: FakeWorld, path: string) =>
+  world.projects.find((one) => one.path.toLowerCase() === path.toLowerCase())
+
+/** The merge request `reference` names in `world`. */
+const mergeRequestOf = (world: FakeWorld, reference: string) => {
+  const target = parseReference(reference)
+  if (target === null) return undefined
+  const project = projectAt(world, target.project)
+  if (project === undefined) return undefined
+  return world.mergeRequests.find((mr) => mr.projectId === project.id && mr.iid === target.iid)
+}
+
+/** `mr` changed by `change` (given the world's next id), stamped `now`; the world as is without it. */
+const touch = (
+  world: FakeWorld,
+  now: number,
+  reference: string,
+  change: (mr: FakeMergeRequest, id: number) => FakeMergeRequest,
+): FakeWorld => {
+  const target = mergeRequestOf(world, reference)
+  if (target === undefined) return world
+  return {
+    ...world,
+    nextId: world.nextId + 10,
+    mergeRequests: world.mergeRequests.map((mr) =>
+      mr === target ? { ...change(mr, world.nextId), updatedAt: new Date(now).toISOString() } : mr,
+    ),
+  }
+}
+
+/** The jobs of a pipeline when nothing says others. */
+const DEFAULT_JOBS: ReadonlyArray<FakeJobSpec> = [
+  { name: "lint", stage: "test" },
+  { name: "unit", stage: "test" },
+]
+
+/** The jobs a new pipeline of `mr` runs: its own, else its project's, else `lint` and `unit`. */
+const jobsOf = (world: FakeWorld, mr: FakeMergeRequest): ReadonlyArray<FakeJobSpec> =>
+  mr.jobs.length > 0
+    ? mr.jobs.map(({ name, stage }) => ({ name, stage }))
+    : (world.projects.find((one) => one.id === mr.projectId)?.jobs ?? DEFAULT_JOBS)
+
+/** The stages of `jobs`, in the order they first come. */
+const stagesOf = (jobs: ReadonlyArray<FakeJobSpec>) => [...new Set(jobs.map((one) => one.stage))]
+
+/** A new job of a pipeline, numbered after the pipeline's own id. */
+const jobAt = (id: number, index: number, spec: FakeJobSpec, status: string): FakeJob => ({
+  id: id + 1 + index,
+  name: spec.name,
+  stage: spec.stage,
+  status,
+  allowFailure: false,
+})
+
+/** What `pipeline-fails` may say. */
+export interface PipelineFailure {
+  /** `team/api!42` by default. */
+  readonly reference?: string | undefined
+  /** The job that fails: `unit` by default. */
+  readonly job?: string | undefined
+}
+
+/**
+ * A new head pipeline that fails on one job (`unit` by default): its stages before that job's pass,
+ * the other jobs of its stage pass, the later stages are skipped. A job the merge request does not
+ * run is added to the stage `test`.
+ */
+export const pipelineFails = (
+  world: FakeWorld,
+  now: number,
+  args: PipelineFailure = {},
+): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => {
+    const failing = args.job ?? "unit"
+    const own = jobsOf(world, mr)
+    const jobs = own.some((one) => one.name === failing)
+      ? own
+      : [...own, { name: failing, stage: "test" }]
+    const stages = stagesOf(jobs)
+    const failingStage = stages.indexOf(jobs.find((one) => one.name === failing)?.stage ?? "test")
+    return {
+      ...mr,
+      pipeline: { id, status: "failed", sha: `f${id}` },
+      jobs: jobs.map((spec, index) => {
+        if (spec.name === failing) {
+          return { ...jobAt(id, index, spec, "failed"), failureReason: "script_failure" }
+        }
+        const stage = stages.indexOf(spec.stage)
+        return jobAt(id, index, spec, stage <= failingStage ? "success" : "skipped")
+      }),
+    }
+  })
+
+/** A new head pipeline that passes: every job of the merge request succeeds. */
+export const pipelinePasses = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference?: string | undefined } = {},
+): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => ({
+    ...mr,
+    pipeline: { id, status: "success", sha: `p${id}` },
+    jobs: jobsOf(world, mr).map((spec, index) => jobAt(id, index, spec, "success")),
+  }))
+
+/**
+ * A new head pipeline that runs: its first stage passed, the first job of the next one runs, the
+ * others wait (one stage alone: its first job runs). No event: a running pipeline is not news.
+ */
+export const pipelineRuns = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference?: string | undefined } = {},
+): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => {
+    const jobs = jobsOf(world, mr)
+    const stages = stagesOf(jobs)
+    const running = stages.length > 1 ? stages[1] : stages[0]
+    const first = jobs.findIndex((one) => one.stage === running)
+    return {
+      ...mr,
+      pipeline: { id, status: "running", sha: `n${id}` },
+      jobs: jobs.map((spec, index) =>
+        jobAt(
+          id,
+          index,
+          spec,
+          index === first
+            ? "running"
+            : stages.length > 1 && spec.stage === stages[0]
+              ? "success"
+              : "created",
+        ),
+      ),
+    }
+  })
+
+/**
+ * `by` approves the merge request: their approval, and their review state `approved`. Someone the
+ * world does not know changes nothing.
+ */
+export const approved = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference: string; readonly by: string },
+): FakeWorld => {
+  if (args.by !== world.me && world.users[args.by] === undefined) return world
+  return touch(world, now, args.reference, (mr) => ({
+    ...mr,
+    approvedBy: mr.approvedBy.includes(args.by) ? mr.approvedBy : [...mr.approvedBy, args.by],
+    reviewStates: { ...mr.reviewStates, [args.by]: "approved" },
+  }))
+}
+
+/** The merge request merged. */
+export const merged = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference?: string | undefined } = {},
+): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr) => ({ ...mr, state: "merged" }))
+
+/** The merge request `review-requested` opens without arguments: someone else's, in `team/api`. */
+export const REVIEW_REFERENCE = "team/api!57"
+
+/**
+ * `team/api!57` opened by a colleague, me as its reviewer: it is to review. Once: again, it
+ * changes nothing.
+ */
+export const reviewRequested = (world: FakeWorld, now: number): FakeWorld => {
+  const projectId = 1
+  const iid = 57
+  if (world.mergeRequests.some((mr) => mr.projectId === projectId && mr.iid === iid)) return world
+  const at = new Date(now).toISOString()
+  const id = world.nextId
+  return {
+    ...world,
+    nextId: id + 10,
+    mergeRequests: [
+      ...world.mergeRequests,
+      {
+        id: 1000 + iid,
+        iid,
+        projectId,
+        title: "Export the audit log",
+        description: "Adds a CSV export of the audit log to the admin page.",
+        state: "opened",
+        sourceBranch: MR_57_BRANCH,
+        targetBranch: "main",
+        author: "alice",
+        assignees: [],
+        reviewers: [world.me],
+        labels: ["RFR", "backend"],
+        draft: false,
+        hasConflicts: false,
+        pipeline: { id, status: "success", sha: `e${id}` },
+        jobs: [],
+        approvalsRequired: 1,
+        approvedBy: [],
+        discussions: [],
+        changes: 5,
+        lines: { additions: 120, deletions: 8 },
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+  }
+}
+
+/** What `review-requested` may say of the merge request it opens; the rest is made up. */
+export interface ReviewRequest {
+  readonly title?: string | undefined
+  /** The world's first project by default (`team/api`); an unknown path changes nothing. */
+  readonly project?: string | undefined
+  /** One of the world's people, not me; `alice` by default. */
+  readonly author?: string | undefined
+  /** Its number: the project's highest plus one by default; one that exists changes nothing. */
+  readonly iid?: number | undefined
+  /** Its source branch: `review-<iid>` by default. */
+  readonly branch?: string | undefined
+  readonly description?: string | undefined
+}
+
+/**
+ * Someone opens a merge request and asks me to review it: a new one, its pipeline green with its
+ * project's jobs, in the world's first project unless said otherwise. An unknown project, an
+ * author who is me or nobody, or a number already taken changes nothing.
+ */
+export const reviewRequestedWith = (
+  world: FakeWorld,
+  now: number,
+  args: ReviewRequest = {},
+): FakeWorld => {
+  const path = args.project ?? world.projects[0]?.path
+  const project = path === undefined ? undefined : projectAt(world, path)
+  const author = args.author ?? "alice"
+  if (project === undefined || author === world.me || world.users[author] === undefined) {
+    return world
+  }
+  const own = world.mergeRequests.filter((mr) => mr.projectId === project.id)
+  const iid = args.iid ?? 1 + Math.max(0, ...own.map((mr) => mr.iid))
+  if (own.some((mr) => mr.iid === iid)) return world
+  const at = new Date(now).toISOString()
+  const id = world.nextId
+  const mr: FakeMergeRequest = {
+    id: 1 + Math.max(0, ...world.mergeRequests.map((one) => one.id)),
+    iid,
+    projectId: project.id,
+    title: args.title ?? `Review request ${iid}`,
+    description: args.description ?? "",
+    state: "opened",
+    sourceBranch: args.branch ?? `review-${iid}`,
+    targetBranch: project.defaultBranch ?? "main",
+    author,
+    assignees: [],
+    reviewers: [world.me],
+    labels: ["RFR"],
+    draft: false,
+    hasConflicts: false,
+    pipeline: { id, status: "success", sha: `r${id}` },
+    jobs: (project.jobs ?? DEFAULT_JOBS).map((spec, index) => jobAt(id, index, spec, "success")),
+    approvalsRequired: 1,
+    approvedBy: [],
+    discussions: [],
+    changes: 2,
+    lines: { additions: 24, deletions: 3 },
+    createdAt: at,
+    updatedAt: at,
+  }
+  return { ...world, nextId: id + 10, mergeRequests: [...world.mergeRequests, mr] }
+}
+
+/** A thread `threads-added` opens: on a line of a file. */
+export interface NewThread {
+  readonly path: string
+  readonly line: number
+  readonly body: string
+}
+
+/** The threads `threads-added` opens when it is told none. */
+const DEFAULT_THREADS: ReadonlyArray<NewThread> = [
+  { path: "src/auth/login.ts", line: 24, body: "Should `next` be checked against our own origin?" },
+  {
+    path: "src/auth/login.test.ts",
+    line: 8,
+    body: "Could we test a `next` that points elsewhere?",
+  },
+]
+
+/** What `threads-added` may say. */
+export interface ThreadsAdded {
+  /** `team/api!42` by default. */
+  readonly reference?: string | undefined
+  /** Who opens them: `bob` by default. */
+  readonly author?: string | undefined
+  /** Two on `src/auth/login.ts` by default. */
+  readonly threads?: ReadonlyArray<NewThread> | undefined
+}
+
+/** A colleague opens threads on a merge request: two of Bob's on `team/api!42` by default. */
+export const threadsAdded = (world: FakeWorld, now: number, args: ThreadsAdded = {}): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => {
+    const at = new Date(now).toISOString()
+    const author = args.author ?? "bob"
+    return {
+      ...mr,
+      discussions: [
+        ...mr.discussions,
+        ...(args.threads ?? DEFAULT_THREADS).map((thread, index) => ({
+          id: `d${id + index + 1}`,
+          notes: [
+            {
+              id: id + index + 1,
+              author,
+              body: thread.body,
+              resolvable: true,
+              resolved: false,
+              createdAt: at,
+              path: thread.path,
+              line: thread.line,
+            },
+          ],
+        })),
+      ],
+    }
+  })
+
+export const down = (world: FakeWorld): FakeWorld => ({ ...world, down: true })
+export const up = (world: FakeWorld): FakeWorld => ({ ...world, down: false })
