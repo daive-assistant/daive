@@ -6,8 +6,12 @@ export const HelloMessages = defineMessages("hello", {
     title: "Hello",
     intro: "Ask the server to greet you. It counts every greeting in a file of its own.",
     greet: "Say hello",
-    greeting: (p: { name: string; count: number }) =>
-      `Hello, ${p.name}. That makes ${p.count} ${p.count === 1 ? "greeting" : "greetings"}.`,
+    greeting: (p: { greeting: string; name: string; count: number }) =>
+      `${p.greeting}, ${p.name}. That makes ${p.count} ${p.count === 1 ? "greeting" : "greetings"}.`,
+    greetingLabel: "Greeting",
+    greetingHelp: "The word that opens every greeting, on the page and in Claude's tool.",
+    toolLabel: "Greet someone",
+    waveDescription: "Someone waves back",
   },
 })
 

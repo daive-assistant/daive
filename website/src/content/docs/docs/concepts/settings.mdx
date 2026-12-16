@@ -1,0 +1,50 @@
+---
+title: Plugin settings
+description: Declare a plugin's settings, and let a project fix their values for the whole team.
+sidebar:
+  order: 4
+---
+
+A plugin declares its settings next to its server side. Daive generates a tab for them under
+Settings › Plugins, with a "Test connection" button when the plugin registers a check.
+
+```ts title="src/server/index.ts"
+export default defineServerPlugin({
+  rpcs: HelloRpcs,
+  layer: Handlers,
+  settings: [
+    {
+      type: "text",
+      name: "greeting",
+      label: HelloMessages.text("greetingLabel"),
+      default: "Hello",
+      required: true,
+    },
+  ],
+})
+```
+
+The server side reads them through `PluginSettings`: `settings.read(schema)` gives the value you
+saved, the declared default for a field never saved, or the project's value for a field the project
+fixes.
+
+## Secrets
+
+A field of type `secret` is written to the vault, from the web, and never read back: the page shows
+whether it is set and its last four characters. A plugin reads it with `settings.secret(name)`. It
+never reaches `process.env`, a log, an event or an error.
+
+## Fixed by the project
+
+A project fixes values for its team in `daive.config.ts`, with the form `[name, options]`:
+
+```ts title="daive.config.ts"
+export default defineConfig({
+  name: "acme",
+  plugins: [["@daive/plugin-hello", { greeting: "Hello there" }]],
+})
+```
+
+A fixed field wins over a saved value, is shown read only in the settings tab, and a change of it
+is refused. A fixed value that does not fit the field is refused when the project loads. A secret is
+never fixed there: the file is committed.

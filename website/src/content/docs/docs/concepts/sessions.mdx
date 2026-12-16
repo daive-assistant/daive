@@ -1,0 +1,52 @@
+---
+title: Sessions and workspaces
+description: How Daive runs Claude Code sessions in your folders, and what a plugin gives them.
+sidebar:
+  order: 3
+---
+
+A **session** is one conversation with Claude Code. Daive starts the process, shows the conversation,
+and asks you whenever Claude Code needs a permission or has a question.
+
+## Workspaces
+
+A **workspace** is a folder you add to Daive, usually a git repository. A session works in a
+workspace, or in a **worktree** of it: a separate checkout on its own branch that Daive creates and
+owns, so that two sessions never edit the same files. Closing a session asks what to do with its
+worktree.
+
+## What a session can be given
+
+- A **permission mode** and a model, from Settings › Sessions, per session if you want.
+- **Tools**, which plugins give it. A tool is registered by the plugin's server side and reaches
+  Claude Code as `mcp__daive__<plugin>_<name>`.
+- **Rules**, which plugins register to keep every session from touching something.
+
+```ts title="src/server/index.ts"
+import { SessionTools, sessionTool } from "@daive/sdk/server"
+import { Effect, Layer, Schema } from "effect"
+
+const Tool = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const tools = yield* SessionTools
+    yield* tools.register(
+      sessionTool({
+        name: "greet",
+        description: "Greets someone by name.",
+        parameters: Schema.Struct({ name: Schema.String }),
+        everywhere: true,
+        handler: ({ name }) => Effect.succeed({ greeting: `Hello, ${name}` }),
+      }),
+    )
+  }),
+)
+```
+
+Without `everywhere`, only a session that names the tool gets it, such as a session the plugin opens
+itself. What a handler answers is what Claude Code reads, so answer with data and not with
+sentences for a person.
+
+## Secrets never reach a session
+
+A secret lives in the vault, never in a session's environment, its transcript or a log. A tool that
+needs one reads it on the server, and a tool can ask you for a missing one through a secret card.
