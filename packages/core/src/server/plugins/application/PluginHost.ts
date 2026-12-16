@@ -5,6 +5,7 @@ import {
   Plugin,
   PluginsMessages,
   Refused,
+  SettingsField,
   type Text,
 } from "@daive/sdk/contracts"
 import { Plugins as PluginsFacet, type ServerPlugin } from "@daive/sdk/server"
@@ -24,7 +25,11 @@ import type { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { distinctSources, type PluginSource } from "../../../project/index.ts"
 import { loadOrder } from "../domain/loadOrder.ts"
-import { PluginEnvFactory, type PluginIdentity } from "../ports/PluginEnvFactory.ts"
+import {
+  type PluginDeclarations,
+  PluginEnvFactory,
+  type PluginIdentity,
+} from "../ports/PluginEnvFactory.ts"
 import { PluginLoader } from "../ports/PluginLoader.ts"
 
 /** The annotation that says which plugin a log line is of. */
@@ -55,6 +60,23 @@ const messageOf = (cause: Cause.Cause<unknown>): Text => {
   )
 }
 
+const Declarations = Schema.Struct({
+  settings: Schema.optionalKey(Schema.Array(SettingsField)),
+})
+
+/**
+ * What the server side `side` declares, checked: a malformed declaration fails the load with why,
+ * naming the entry (`named`) as its plugin's author knows it.
+ */
+const declarationsOf = (named: string, side: Partial<ServerPlugin>) =>
+  Schema.decodeUnknownEffect(Declarations)(
+    side.settings === undefined ? {} : { settings: side.settings },
+  ).pipe(
+    Effect.map(({ settings = [] }): PluginDeclarations => ({ settings })),
+    Effect.mapError((error) => new Error(`${named} declares something wrong: ${error.message}`)),
+    Effect.orDie,
+  )
+
 /**
  * The plugins of the project, and the server side of each, loaded from its source.
  *
@@ -73,6 +95,11 @@ export class Plugins extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<Plugin>>
     /** What answers the RPCs of the plugin `id`, if it is loaded and has some. */
     readonly rpcOf: (id: string) => Effect.Effect<RpcEndpoint | null>
+    /**
+     * The values of the plugin `id`'s settings its project fixes (the options of its entry in
+     * `daive.config.ts`), `{}` when it fixes none; `null` for a plugin the project does not list.
+     */
+    readonly optionsOf: (id: string) => Effect.Effect<Readonly<Record<string, unknown>> | null>
   }
 >()("@daive/core/server/plugins/Plugins") {
   /**
@@ -90,7 +117,7 @@ export class Plugins extends Context.Service<
         // Whoever lists the plugins refuses two under one id; a list that still holds two is a
         // defect, never one plugin silently standing for the other.
         const found = new Map<string, PluginIdentity>()
-        for (const { id, directory, manifest, entries } of yield* Effect.orDie(
+        for (const { id, directory, manifest, entries, options } of yield* Effect.orDie(
           distinctSources(sources),
         )) {
           // Listed all the same, under the fallback category: its author is told.
@@ -99,7 +126,7 @@ export class Plugins extends Context.Service<
               Effect.annotateLogs({ [PLUGIN_LOG_KEY]: id, category: FALLBACK_CATEGORY }),
             )
           }
-          found.set(id, { manifest, directory, entries })
+          found.set(id, { manifest, directory, entries, options })
         }
 
         const loaded = new Map<string, Loaded>()
@@ -146,9 +173,12 @@ export class Plugins extends Context.Service<
                   ),
                 )
               }
-              const own = Context.add(yield* factory.make(plugin, scope), PluginsFacet, {
-                changes: SubscriptionRef.changes(plugins),
-              })
+              const declarations = yield* declarationsOf(relative(plugin.directory, entry), side)
+              const own = Context.add(
+                yield* factory.make(plugin, scope, declarations),
+                PluginsFacet,
+                { changes: SubscriptionRef.changes(plugins) },
+              )
               // What the plugins it needs give, and what those it uses give when they run.
               const env = [...(plugin.manifest.dependencies ?? []), ...(plugin.manifest.uses ?? [])]
                 .map((other) => loaded.get(other)?.provides ?? Context.empty())
@@ -209,6 +239,9 @@ export class Plugins extends Context.Service<
           changes: SubscriptionRef.changes(plugins),
           rpcOf: Effect.fn("plugins.Plugins.rpcOf")(function* (id: string) {
             return yield* Effect.sync(() => loaded.get(id)?.rpc ?? null)
+          }),
+          optionsOf: Effect.fn("plugins.Plugins.optionsOf")(function* (id: string) {
+            return yield* Effect.sync(() => found.get(id)?.options ?? null)
           }),
         })
       }),
