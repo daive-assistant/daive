@@ -19,12 +19,25 @@ export const StoreMessages = defineMessages("core.store", {
     /** A bug of the plugin: every data source it reads is declared first. */
     undeclaredSource: (p: { owner: string; source: string }) =>
       `${p.owner} did not declare the data source ${p.source} in its store.`,
+    /** A bug of the plugin: a query is narrowed by the fields its kind declares. */
+    undeclaredField: (p: { owner: string; kind: string; field: string }) =>
+      `${p.owner} did not declare the field ${p.field} of ${p.kind} in its store.`,
+    /** A bug of the plugin: a value read on demand is declared, and given its reader, first. */
+    undeclaredLazy: (p: { owner: string; kind: string; field: string }) =>
+      `${p.owner} did not declare ${p.field} as a value of ${p.kind} read on demand, or gave it no reader.`,
+    /** A bug of the plugin, told on the data source whose read gave the batch. */
+    "batch.kind": (p: { owner: string; source: string; kind: string }) =>
+      `${p.owner} gave rows of ${p.kind} at the top of a read of ${p.source}, which does not list that kind.`,
+    "batch.child": (p: { owner: string; kind: string; parent: string }) =>
+      `${p.owner} gave rows of ${p.kind} under a row of ${p.parent}, which does not own that kind.`,
+    "batch.kept": (p: { owner: string; kind: string; id: string }) =>
+      `${p.owner} kept the row ${p.id} of ${p.kind}, which its data source does not hold: only a row it holds can be kept.`,
     "declaration.unreadable":
       "Its store is not declared as one is: kinds and data sources, each by its name.",
     "declaration.name": (p: { name: string }) =>
       `“${p.name}” cannot name a kind or a data source: a lower-case letter, then lower-case letters, digits or _, 40 characters at most.`,
     "declaration.fieldName": (p: { kind: string; name: string }) =>
-      `“${p.name}” cannot name a field of ${p.kind}: a lower-case letter, then letters, digits or _, 40 characters at most.`,
+      `“${p.name}” cannot name a field of ${p.kind}, nor a value read on demand: a lower-case letter, then letters, digits or _, 40 characters at most.`,
     "declaration.unknownRef": (p: { kind: string; field: string; ref: string }) =>
       `The field ${p.field} of ${p.kind} refers to ${p.ref}, which is not a kind of the store.`,
     "declaration.owners": (p: { kind: string }) =>
@@ -37,5 +50,7 @@ export const StoreMessages = defineMessages("core.store", {
       `${p.name} is a field of ${p.kind} already: a value read on demand takes another name.`,
     "declaration.unknownSourceKind": (p: { source: string; kind: string }) =>
       `The data source ${p.source} lists ${p.kind}, which is not a kind of the store.`,
+    "declaration.ownedSourceKind": (p: { source: string; kind: string; owner: string }) =>
+      `The data source ${p.source} lists ${p.kind}, which ${p.owner} owns: its rows come under their owners.`,
   },
 })

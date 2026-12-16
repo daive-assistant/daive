@@ -501,6 +501,14 @@ export const EXCLUSIVES: ReadonlyArray<Exclusive> = [
     scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
   },
   {
+    // The store's cache: one adapter opens SQLite, so that the rest of the core and every plugin
+    // read and write through the store's services, never the file.
+    name: "node:sqlite is the store's cache, in one file",
+    specifier: /^node:sqlite$/,
+    only: ["packages/core/src/server/store/adapters/NodeSqlite.ts"],
+    scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
+  },
+  {
     // The composition of the core is what a sandbox is built with: no plugin, no project and no
     // other package composes the core. Nor the sandbox's Devtools, which run in a browser.
     name: "@daive/core/composition is for @daive/sandbox alone",
