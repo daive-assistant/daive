@@ -1,6 +1,7 @@
 import type { CoreRoute } from "@daive/sdk/web"
 import { lazy } from "react"
 import { routes as settingsRoutes } from "../features/settings/routes.ts"
+import { routes as workspacesRoutes } from "../features/workspaces/routes.ts"
 import { ShellMessages } from "../messages.ts"
 
 const HomePage = lazy(() => import("../pages/HomePage.tsx"))
@@ -17,4 +18,8 @@ const shell: ReadonlyArray<CoreRoute> = [
  * own `routes.ts`; this list gains one line per feature. The first that matches wins; a plugin's
  * pages (`/p/<id>/…`) and Not found are the router's.
  */
-export const coreRoutes: ReadonlyArray<CoreRoute> = [...shell, ...settingsRoutes]
+export const coreRoutes: ReadonlyArray<CoreRoute> = [
+  ...shell,
+  ...settingsRoutes,
+  ...workspacesRoutes,
+]

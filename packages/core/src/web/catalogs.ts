@@ -4,6 +4,7 @@ import { componentsCatalogs } from "@daive/sdk/ui"
 import { sdkWebCatalogs } from "@daive/sdk/web"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
+import { WorkspacesWebMessages } from "./features/workspaces/index.ts"
 import { ShellMessages } from "./messages.ts"
 
 /**
@@ -14,6 +15,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   ShellMessages,
   SessionsWebMessages,
   SettingsWebMessages,
+  WorkspacesWebMessages,
 ]
 
 /**
