@@ -1,0 +1,205 @@
+import {
+  Home,
+  isolatedUserHome,
+  PluginSettingsStore,
+  Secrets,
+  Workspaces,
+} from "@daive/core/composition"
+import { type Refused, SessionSpec } from "@daive/sdk/contracts"
+import { isLiteral } from "@daive/sdk/i18n"
+import type { RepoSpec, SeedContext } from "@daive/sdk/sandbox"
+import { type ChildEnv, Sessions } from "@daive/sdk/server"
+import { Clock, Effect, type FileSystem, Layer, type Path, Redacted } from "effect"
+import type { ChildProcessSpawner } from "effect/process"
+import { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
+import { createRepo } from "./repos.ts"
+import { SANDBOX_FILE, SANDBOX_FILE_SPEC } from "./SandboxFile.ts"
+import type { SeedProfile } from "./SandboxOptions.ts"
+import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
+import { SandboxWorld } from "./SandboxWorld.ts"
+import type { SeedCue, SeedRepo } from "./SeedFiles.ts"
+
+export interface SeedsOptions {
+  readonly plugins: ReadonlyArray<LoadedSandboxPlugin>
+  /** The seed's base: what each plugin's seed is given. */
+  readonly profile: SeedProfile
+  /** The seed's name, kept in `sandbox.json`; the base's own when absent. */
+  readonly seed?: string
+  /**
+   * The seed's repositories, made in place of the core's (`CORE_REPOS`), each added as the
+   * workspace it names; the core's when absent.
+   */
+  readonly repos?: ReadonlyArray<SeedRepo> | null
+  /** The seed's cues, played after the plugins' seeds, through the path of `Happen`. */
+  readonly cues?: ReadonlyArray<SeedCue>
+}
+
+/** A refusal while seeding is a broken sandbox: said, and the sandbox does not start. */
+const orBroken =
+  (what: string) =>
+  <A, R>(effect: Effect.Effect<A, Refused, R>): Effect.Effect<A, never, R> =>
+    effect.pipe(
+      Effect.catch((refused) =>
+        Effect.die(
+          new Error(
+            `${what}: ${isLiteral(refused.message) ? refused.message.literal : refused.message.key}`,
+          ),
+        ),
+      ),
+    )
+
+/**
+ * Seeds a new home, once, through the real services: the core's repositories `api` and `web`
+ * (with `ready`, the workspace `api` and two sessions in it), or the seed's own repositories and
+ * the workspaces they name; then each plugin's seed; then the seed's cues in order. A home that
+ * was seeded is taken as it is.
+ */
+export const Seeds = (
+  options: SeedsOptions,
+): Layer.Layer<
+  never,
+  never,
+  | SandboxWorld
+  | Home
+  | Workspaces
+  | Sessions
+  | PluginSettingsStore
+  | Secrets
+  | ChildEnv
+  | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
+> =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const home = yield* Home
+      const file = yield* Effect.orDie(home.file(SANDBOX_FILE, SANDBOX_FILE_SPEC))
+      if ((yield* file.read).profile !== null) return
+
+      const world = yield* SandboxWorld
+      const workspaces = yield* Workspaces
+      const sessions = yield* Sessions
+      const settings = yield* PluginSettingsStore
+      const secrets = yield* Secrets
+      const gitContext = yield* Effect.context<
+        ChildEnv | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+      >()
+      const repo = (spec: RepoSpec) =>
+        createRepo(home.directory, spec).pipe(Effect.orDie, Effect.provide(gitContext))
+
+      /**
+       * Holds a session that never started, in a workspace's folder or in a new worktree of it
+       * that Daive owns, as a new isolated session would be placed.
+       */
+      const createSession = (input: {
+        readonly workspace: string
+        readonly title: string
+        readonly isolated?: boolean
+      }) =>
+        Effect.gen(function* () {
+          const found = yield* workspaces.get(input.workspace)
+          if (input.isolated !== true) {
+            return yield* sessions.create(
+              new SessionSpec({ cwd: found.path, workspace: found.id, title: input.title }),
+            )
+          }
+          const branch = input.title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "")
+          const placed = yield* workspaces.place(found.id, {
+            _tag: "Isolated",
+            name: branch,
+            branch,
+            base: null,
+          })
+          return yield* sessions.create(
+            new SessionSpec({
+              cwd: placed.path,
+              workspace: found.id,
+              worktree: { path: placed.path, branch, owned: true },
+              title: input.title,
+            }),
+          )
+        })
+
+      // The seed's repositories, each added as the workspace it names; else the core's.
+      const added: Array<{ readonly path: string; readonly name: string }> = []
+      if (options.repos === undefined || options.repos === null) {
+        const folders = yield* Effect.forEach(CORE_REPOS, repo)
+        const ready = CORE_REPOS.findIndex((spec) => spec.name === READY_WORKSPACE)
+        const folder = folders[ready]
+        if (options.profile === "ready" && folder !== undefined) {
+          added.push({ path: folder, name: READY_WORKSPACE })
+        }
+      } else {
+        for (const one of options.repos) {
+          const folder = yield* repo(one.spec)
+          if (one.workspace !== null) added.push({ path: folder, name: one.workspace })
+        }
+      }
+      for (const workspace of added) {
+        yield* workspaces
+          .add(workspace)
+          .pipe(orBroken(`The workspace ${workspace.name} could not be added`))
+      }
+      if (options.profile === "ready" && options.repos == null) {
+        for (const session of READY_SESSIONS) {
+          yield* createSession({ workspace: READY_WORKSPACE, ...session }).pipe(
+            orBroken(`The session ${session.title} could not be held`),
+          )
+        }
+      }
+
+      for (const { id, entry } of options.plugins) {
+        if (entry.seed === undefined) continue
+        const context: SeedContext = {
+          profile: options.profile,
+          dataDirectory: yield* home.dataOf(id),
+          userHome: isolatedUserHome(home.directory),
+          repos: { create: repo },
+          workspaces: {
+            add: (input) =>
+              workspaces
+                .add(input)
+                .pipe(orBroken(`${id} could not add the workspace ${input.path}`)),
+          },
+          sessions: {
+            create: (input) =>
+              Effect.map(createSession(input), (session) => session.id).pipe(
+                orBroken(`${id} could not hold the session ${input.title}`),
+              ),
+          },
+          settings: {
+            save: (values) =>
+              Effect.asVoid(settings.save(id, values)).pipe(
+                orBroken(`${id} could not save its settings`),
+              ),
+            secret: (name, value) =>
+              Effect.asVoid(secrets.set(id, name, Redacted.make(value))).pipe(
+                orBroken(`${id} could not save its secret ${name}`),
+              ),
+          },
+        }
+        yield* entry.seed(context).pipe(
+          Effect.provide(world.env),
+          Effect.catchCause((cause) =>
+            Effect.die(new Error(`The seed of ${id} failed`, { cause })),
+          ),
+        )
+      }
+
+      for (const { cue, args } of options.cues ?? []) {
+        yield* world.happen(cue, args).pipe(orBroken(`The seed's cue ${cue} failed`))
+      }
+
+      const seededAt = yield* Clock.currentTimeMillis
+      yield* file.update((held) => ({
+        ...held,
+        seed: options.seed ?? options.profile,
+        profile: options.profile,
+        plugins: options.plugins.map(({ id }) => id),
+        seededAt,
+      }))
+    }),
+  )

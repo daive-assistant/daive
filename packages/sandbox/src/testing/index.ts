@@ -1,10 +1,114 @@
 /**
  * What a plugin's tests are written with: the real app on a temporary home (`TestApp`), and
- * clients of the core's and a plugin's RPCs on it.
+ * clients of the core's and a plugin's RPCs on it; and the sandbox of a project in this process
+ * (`SandboxTestApp`), with a client of its own RPCs (`sandboxClient`), to try a plugin's seed,
+ * cues and scripted conversations.
  */
+import {
+  type CoreServices,
+  DynamicImportLoader,
+  loadProject,
+  type ScriptedHub,
+} from "@daive/core/composition"
+import { SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
+import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
+import { Context, Effect, FileSystem, Layer, type Scope } from "effect"
+import { HttpRouter, HttpServer } from "effect/http"
+import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc"
+import {
+  listSeeds,
+  loadSandboxPlugins,
+  resolveSeed,
+  SandboxApp,
+  seedsFolderOf,
+} from "../server/index.ts"
+
 export {
   coreClient,
   pluginClient,
   TestApp,
   type TestAppOptions,
 } from "@daive/core/testing"
+
+/** The scripted Claude Code of a sandbox under test: its cues, what it opened, its pace. */
+export class SandboxScripted extends Context.Service<SandboxScripted, ScriptedHub>()(
+  "@daive/sandbox/testing/SandboxScripted",
+) {}
+
+export interface SandboxTestAppOptions {
+  /** The folder of the project (its `daive.config.ts`) whose sandbox runs. */
+  readonly project: string
+  /** A home to reuse (a sandbox started again on its home); a temporary one otherwise. */
+  readonly home?: string
+  /** What a new home is seeded with: a base or a seed of the project. `empty` by default. */
+  readonly seed?: string
+  /** What `RestartSandbox` asks of its launcher; refused without. */
+  readonly restart?: (seed: string) => Effect.Effect<void>
+}
+
+/**
+ * The sandbox of a project in this process, as `daive sandbox` builds it, on an ephemeral port
+ * (`NodeHttpServer.layerTest`): its home, its seeds, its plugins' sandbox entries, the routes of
+ * `SandboxRpcs`, Claude Code scripted at pace 0 and secrets in memory. Never a process of its
+ * own, never the person's home. Reach it with `sandboxClient`, `coreClient` and `pluginClient`.
+ */
+export const SandboxTestApp = (
+  options: SandboxTestAppOptions,
+): Layer.Layer<CoreServices | SandboxScripted | HttpServer.HttpServer> =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home =
+        options.home ?? (yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" }))
+      const project = yield* loadProject(options.project)
+      const seedsFolder = seedsFolderOf(project.root)
+      const plugins = yield* loadSandboxPlugins(project.plugins).pipe(
+        Effect.provide(DynamicImportLoader.layer),
+      )
+      const sandbox = SandboxApp({
+        home,
+        exclusive: false,
+        project,
+        plugins,
+        pace: 0,
+        seed: yield* resolveSeed(seedsFolder, options.seed ?? "empty"),
+        seeds: yield* listSeeds(seedsFolder),
+        vault: "memory",
+        restart: options.restart ?? null,
+      })
+      return HttpRouter.serve(sandbox.app, { disableLogger: true, disableListenLog: true }).pipe(
+        Layer.provideMerge(Layer.succeed(SandboxScripted, sandbox.hub)),
+      )
+    }).pipe(Effect.orDie),
+  ).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer)),
+    Layer.orDie,
+  )
+
+/**
+ * A client of `SandboxRpcs` on the sandbox under test, as its Devtools hold it: WebSocket + JSON,
+ * from the server's own origin (`LocalOnly` lets nothing else in). Open until the scope closes.
+ */
+export const sandboxClient: Effect.Effect<
+  RpcClient.FromGroup<typeof SandboxRpcs, RpcClientError.RpcClientError>,
+  never,
+  Scope.Scope | HttpServer.HttpServer
+> = Effect.gen(function* () {
+  const protocol = yield* Layer.build(
+    Layer.unwrap(
+      HttpServer.addressFormattedWith((address) =>
+        Effect.succeed(
+          RpcClient.layerProtocolSocket().pipe(
+            Layer.provide(
+              NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${SANDBOX_RPC_PATH}`, {
+                headers: { origin: address },
+              }),
+            ),
+            Layer.provide(RpcSerialization.layerJson),
+          ),
+        ),
+      ),
+    ),
+  )
+  return yield* RpcClient.make(SandboxRpcs).pipe(Effect.provide(protocol))
+})

@@ -1,0 +1,164 @@
+import { parseArgs } from "node:util"
+import { Schema } from "effect"
+
+/** What a sandbox seeds into a new home: nothing of the person's, or a Daive ready to show. */
+export type SeedProfile = "empty" | "ready"
+export const SEED_PROFILES: ReadonlyArray<SeedProfile> = ["empty", "ready"]
+
+/** The pace of the scripted Claude Code when nothing says another, in milliseconds per step. */
+export const DEFAULT_PACE_MS = 400
+
+/** A seed's name: a base, or the name of its folder. */
+export const SEED_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+/**
+ * The code a sandbox exits with when it was asked to start again on a new home (`RestartSandbox`):
+ * the launcher that gave `--restart-file` reads the seed written there (`{"seed"}`) and starts a
+ * sandbox again on a new home seeded with it.
+ */
+export const RESTART_EXIT_CODE = 75
+
+/** How a sandbox is started. */
+export interface SandboxOptions {
+  /** `--port`: 0, the default, takes a free one. */
+  readonly port: number
+  /** `--home`: a folder of its own, checked; a temporary one otherwise. */
+  readonly home: string | null
+  /** `--keep`: the temporary home stays after the sandbox stops. */
+  readonly keep: boolean
+  /** `--json`: one line once it listens, for the programs that start it. */
+  readonly json: boolean
+  /** `--web-dist`: the built web interface, served on the same port. */
+  readonly webDist: string | null
+  /** `--web-port`: the port another server serves the interface on, whose pages may call it. */
+  readonly webPort: number | null
+  /** `--seed`: what a new home is seeded with, a base or a seed of the project (`resolveSeed`). */
+  readonly seed: string
+  /** `--pace`: milliseconds before each scripted step. */
+  readonly pace: number
+  /**
+   * `--restart-file`: where a restart writes the seed it asks for, before the sandbox exits with
+   * `RESTART_EXIT_CODE`. Without it, a restart is refused.
+   */
+  readonly restartFile: string | null
+}
+
+/**
+ * `happen <cue> [--args <json>] [--url <url> | --state <file>]`: a cue sent to a running sandbox,
+ * the one at `--url`, or the one whose launcher wrote `--state` (`.daive-sandbox.json`, whose
+ * `url` it reads).
+ */
+export interface HappenOptions {
+  readonly cue: string
+  readonly args: string | null
+  readonly url: string | null
+  readonly state: string | null
+}
+
+/** What the command line asks: a sandbox, or a cue sent to one. */
+export type SandboxCommand =
+  | { readonly _tag: "Serve"; readonly options: SandboxOptions }
+  | { readonly _tag: "Happen"; readonly options: HappenOptions }
+
+/** What a sandbox was started with, or why it was not: said as is to whoever typed it. */
+export class SandboxUsageError extends Schema.TaggedError<SandboxUsageError>()(
+  "SandboxUsageError",
+  { message: Schema.String },
+) {}
+
+const USAGE = `Usage:
+  sandbox [--port <n>] [--home <folder>] [--keep] [--json] [--web-dist <folder>]
+          [--web-port <n>] [--seed <name>] [--pace <ms>] [--restart-file <file>]
+  sandbox happen <cue> [--args <json>] [--url <url> | --state <file>]
+A seed is empty, ready, or a folder of the project's fixtures/seeds.`
+
+const usage = (problem: string) => new SandboxUsageError({ message: `${problem}\n${USAGE}` })
+
+/** A port: a whole number from `lowest` to 65535. */
+const portOf = (name: string, value: string, lowest: number): number => {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < lowest || parsed > 65535) {
+    throw usage(`--${name} takes a port number, not ${value}.`)
+  }
+  return parsed
+}
+
+/** A count of milliseconds: a whole number from 0. */
+const millisOf = (name: string, value: string): number => {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw usage(`--${name} takes a whole number of milliseconds, not ${value}.`)
+  }
+  return parsed
+}
+
+const parse = (args: ReadonlyArray<string>) =>
+  parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    strict: true,
+    options: {
+      port: { type: "string" },
+      home: { type: "string" },
+      keep: { type: "boolean" },
+      json: { type: "boolean" },
+      "web-dist": { type: "string" },
+      "web-port": { type: "string" },
+      seed: { type: "string" },
+      pace: { type: "string" },
+      "restart-file": { type: "string" },
+      args: { type: "string" },
+      url: { type: "string" },
+      state: { type: "string" },
+    },
+  })
+
+/**
+ * The command `args` (without node and the script) ask for. Throws `SandboxUsageError`, with the
+ * usage, for anything it does not understand. Pure.
+ */
+export const parseSandboxCommand = (args: ReadonlyArray<string>): SandboxCommand => {
+  let parsed: ReturnType<typeof parse>
+  try {
+    parsed = parse(args)
+  } catch (error) {
+    throw usage(error instanceof Error ? error.message : String(error))
+  }
+  const { values, positionals } = parsed
+  if (positionals[0] === "happen") {
+    const cue = positionals[1]
+    if (cue === undefined || positionals.length > 2) throw usage("happen takes one cue.")
+    if (values.url !== undefined && values.state !== undefined) {
+      throw usage("happen takes --url or --state, not both.")
+    }
+    return {
+      _tag: "Happen",
+      options: {
+        cue,
+        args: values.args ?? null,
+        url: values.url ?? null,
+        state: values.state ?? null,
+      },
+    }
+  }
+  if (positionals.length > 0) throw usage(`Unknown command ${positionals[0]}.`)
+  for (const name of ["args", "url", "state"] as const) {
+    if (values[name] !== undefined) throw usage(`--${name} is an option of happen.`)
+  }
+  const seed = values.seed ?? "empty"
+  if (!SEED_NAME.test(seed)) throw usage(`--seed takes the name of a seed, not ${seed}.`)
+  return {
+    _tag: "Serve",
+    options: {
+      port: values.port === undefined ? 0 : portOf("port", values.port, 0),
+      home: values.home ?? null,
+      keep: values.keep ?? false,
+      json: values.json ?? false,
+      webDist: values["web-dist"] ?? null,
+      webPort: values["web-port"] === undefined ? null : portOf("web-port", values["web-port"], 1),
+      seed,
+      pace: values.pace === undefined ? DEFAULT_PACE_MS : millisOf("pace", values.pace),
+      restartFile: values["restart-file"] ?? null,
+    },
+  }
+}
