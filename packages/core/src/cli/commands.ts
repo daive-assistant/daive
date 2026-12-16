@@ -143,6 +143,7 @@ export const SERVER_VARIABLES = [
   "DAIVE_HOME",
   "DAIVE_SERVER_PORT",
   "DAIVE_WEB_DIST",
+  "DAIVE_WEB_PORT",
 ] as const
 
 export type ServerVariables = Partial<Record<(typeof SERVER_VARIABLES)[number], string>>

@@ -1,6 +1,6 @@
 import { createServer } from "node:http"
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Config, Console, Effect, Layer } from "effect"
+import { Config, Console, Effect, Layer, Option } from "effect"
 import { HttpRouter } from "effect/http"
 import { loadProject, type ProjectDescriptor } from "../project/index.ts"
 import { makeApp, WebDist } from "./app/index.ts"
@@ -53,6 +53,7 @@ const Main = Layer.unwrap(
           home: Home.exclusive(config.home),
           adapters: RealAdapters(config, project),
           plugins: project.plugins,
+          webPort: Option.getOrNull(config.webPort),
         }),
         WebDist(config.webDist),
       ),

@@ -188,7 +188,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
         DAIVE_PROJECT: project.root,
         DAIVE_HOME: launch.home,
         DAIVE_SERVER_PORT: String(serverPort),
-        ...(built ? { DAIVE_WEB_DIST: launch.webDist } : {}),
+        ...(built ? { DAIVE_WEB_DIST: launch.webDist } : { DAIVE_WEB_PORT: String(webPort) }),
       }),
     },
   )
@@ -270,7 +270,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         entry,
         "--port",
         String(serverPort),
-        ...(webDist === null ? [] : ["--web-dist", webDist]),
+        ...(webDist === null ? ["--web-port", String(webPort)] : ["--web-dist", webDist]),
         ...args,
       ],
       { stdio: "inherit", env: serverEnv(env, { DAIVE_PROJECT: project.root }) },

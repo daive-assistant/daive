@@ -33,6 +33,8 @@ export interface TestAppOptions {
   readonly plugins?: ReadonlyArray<string | PluginSource>
   /** A home to reuse (restart tests); a temporary one, gone with the test, otherwise. */
   readonly home?: string
+  /** The port of an interface served apart from the app, whose pages may call it (`WebPort`). */
+  readonly webPort?: number
 }
 
 /** Dies with `message` and the reason: whoever wrote the test gave something that is not there. */
@@ -87,7 +89,7 @@ export const TestApp = (
     Effect.gen(function* () {
       const home = yield* homeOf(options.home)
       const project = yield* projectOf(options, home)
-      return isolatedApp({ home, mode: "test", project })
+      return isolatedApp({ home, mode: "test", project, webPort: options.webPort ?? null })
     }),
   )
   return HttpRouter.serve(app, { disableLogger: true, disableListenLog: true }).pipe(
@@ -98,7 +100,8 @@ export const TestApp = (
 
 /**
  * The client transport of the web interface: WebSocket + JSON at `path` of the test server, from
- * a loopback `Origin` as the browser sends it (`LocalOnly` refuses a WebSocket without one).
+ * the app's own `Origin` as the browser sends it (`LocalOnly` refuses a WebSocket without one, or
+ * from another port).
  */
 const protocolAt = (path: string) =>
   Layer.unwrap(
@@ -107,7 +110,7 @@ const protocolAt = (path: string) =>
         RpcClient.layerProtocolSocket().pipe(
           Layer.provide(
             NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${path}`, {
-              headers: { origin: "http://localhost" },
+              headers: { origin: address },
             }),
           ),
           Layer.provide(RpcSerialization.layerJson),

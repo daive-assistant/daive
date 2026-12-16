@@ -17,6 +17,11 @@ export interface MakeAppOptions<E1, E2> {
   /** The plugins of the project, in the order it lists them: each is loaded when the app starts. */
   readonly plugins: ReadonlyArray<PluginSource>
   /**
+   * The port Vite serves the interface on when this server does not serve it itself: its pages
+   * may call this server (`LocalOnly`). `null` or missing otherwise.
+   */
+  readonly webPort?: number | null
+  /**
    * Routes only this composition root serves (the sandbox's), given every core service and the
    * platform's.
    */
@@ -44,7 +49,7 @@ export const makeApp = <E1, E2>(
   const Routes = Layer.mergeAll(
     CoreRpcServer,
     PluginRpcRoute,
-    LocalOnly,
+    LocalOnly(options.webPort ?? null),
     options.extraRoutes ?? Layer.empty,
   )
   return Routes.pipe(Layer.provideMerge(Services))
