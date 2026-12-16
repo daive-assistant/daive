@@ -38,7 +38,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "happy-dom": "^21.0.4",
+    "happy-dom": "catalog:",
     "vite": "catalog:"
   }
 }
