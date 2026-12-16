@@ -1,0 +1,82 @@
+import type { NoticeKind } from "@daive/sdk/contracts"
+import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
+import { Effect, Layer } from "effect"
+import { GitLabMessages } from "../messages.ts"
+import { EVENT_NAMES, EVENTS } from "../shared/events.ts"
+import { GitLabRpcs } from "../shared/index.ts"
+import { makeRest } from "./adapters/rest.ts"
+import { probe } from "./application/check.ts"
+import { GitLab } from "./application/gitlab.ts"
+import { makeReader } from "./application/reader.ts"
+import { readConnection, SETTINGS } from "./application/settings.ts"
+import { makeSources } from "./application/sources.ts"
+import { makeFilters, makeViews } from "./application/views.ts"
+import { GITLAB_STORE } from "./store.ts"
+
+/** The kinds of notification the plugin sends: one for each event, at its level. */
+const LEVELS = {
+  ready: "success",
+  pipelineFailed: "error",
+  pipelinePassed: "success",
+  conflicts: "attention",
+  toReview: "attention",
+  newThreads: "attention",
+  approved: "success",
+  merged: "success",
+  closed: "info",
+} as const satisfies Record<(typeof EVENT_NAMES)[number], NoticeKind["level"]>
+
+export const NOTICES: ReadonlyArray<NoticeKind> = EVENT_NAMES.map((kind) => ({
+  kind,
+  label: GitLabMessages.text(`notice.${kind}`),
+  help: GitLabMessages.text(`notice.${kind}.help`),
+  level: LEVELS[kind],
+}))
+
+/**
+ * The plugin's parts, built once: the reads of GitLab, the views and filters I make, the data
+ * sources, and the service the RPCs hand over to.
+ */
+const Live = Layer.unwrap(
+  Effect.gen(function* () {
+    const reader = makeReader(yield* makeRest)
+    const connection = yield* makeConnection({
+      service: "GitLab",
+      read: readConnection,
+      where: (gitlab) => new URL(gitlab.url).host,
+      probe: probe(reader),
+    })
+    const views = yield* makeViews
+    const filters = yield* makeFilters
+    const sources = yield* makeSources({ reader, connection, views })
+
+    const handlers = GitLabRpcs.toLayer(
+      Effect.gen(function* () {
+        const gitlab = yield* GitLab
+        return {
+          WatchMergeRequestViews: () => gitlab.state,
+          ListMergeRequest: (ask) => gitlab.byReference(ask),
+          ListMergeRequestPipeline: (ask) => gitlab.pipelineByReference(ask),
+          ListMergeRequestCommits: (ask) => gitlab.commitsByReference(ask),
+          SaveMergeRequestView: (input) => views.save(input),
+          DeleteMergeRequestView: ({ id }) => views.remove(id),
+          SaveMergeRequestFilter: (input) => filters.save(input),
+          DeleteMergeRequestFilter: ({ id }) => filters.remove(id),
+          ListMergeRequestMatches: ({ query }) => gitlab.matches(query),
+        }
+      }),
+    )
+    return handlers.pipe(
+      Layer.provide(GitLab.make({ reader, connection, sources, views, filters })),
+    )
+  }),
+)
+
+export default defineServerPlugin({
+  rpcs: GitLabRpcs,
+  layer: Live,
+  settings: SETTINGS,
+  notices: NOTICES,
+  events: EVENTS,
+  store: GITLAB_STORE,
+})

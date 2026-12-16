@@ -1,0 +1,6 @@
+{
+  "id": "gitlab",
+  "name": "GitLab",
+  "description": "My merge requests and those I review, their stages, pipelines and threads, read from my GitLab instance.",
+  "category": "work"
+}
