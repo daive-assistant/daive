@@ -60,4 +60,16 @@ describe("loadOrder with uses", () => {
     assert.deepStrictEqual([...refused.keys()].toSorted(), ["a", "b"])
     assert.strictEqual(keyOf(refused.get("a")), "core.plugins.needsItself")
   })
+
+  it("refuses every plugin of a loop of uses alone, whatever the order they are listed in", () => {
+    for (const listed of [
+      { a: { uses: ["b"] }, b: { uses: ["a"] }, c: {} },
+      { b: { uses: ["a"] }, a: { uses: ["b"] }, c: {} },
+    ]) {
+      const { order, refused } = loadOrder(uses(listed))
+      assert.deepStrictEqual(order, ["c"])
+      assert.deepStrictEqual([...refused.keys()].toSorted(), ["a", "b"])
+      assert.strictEqual(keyOf(refused.get("b")), "core.plugins.needsItself")
+    }
+  })
 })
