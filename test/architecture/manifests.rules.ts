@@ -3,9 +3,9 @@
  * by name: a package that loses `private` without being named would be published by mistake on
  * the first release.
  *
- * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox`) carry their license and
- * the Node they ask for, and no `private` flag. Everything else (the root, the examples, every
- * plugin of an example) is private. In the repository every `exports` points at `src`, which Node
+ * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
+ * plugins, `@daive/plugin-gitlab`) carry their license and the Node they ask for, and no `private`
+ * flag. Everything else (the root, the examples, every plugin of an example) is private. In the repository every `exports` points at `src`, which Node
  * runs as it is; an installed package holds JavaScript, so `publishConfig` names `dist`, the
  * mirror of `src` that `scripts/build-packages.mjs` emits before a pack (`prepack`). The mirror is
  * mechanical: this rule computes it, and a manifest that says anything else fails. What a packed
@@ -21,6 +21,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "packages/core",
   "packages/sandbox",
   "packages/sdk",
+  "plugins/gitlab",
 ]
 
 /** The Node every published package asks for: the first that runs TypeScript sources as they are. */
@@ -44,6 +45,16 @@ export const PUBLISHED_SOURCES: Readonly<Record<string, Readonly<Record<string, 
     "src/web":
       "the web shell, which the project's Vite compiles with the project's plugins (virtual:daive/plugins)",
   },
+}
+
+/**
+ * What a published plugin publishes beside its `dist`, by name, with why: the host and the app
+ * read them by their names, from the plugin's folder. The manifest is required; the rest is
+ * published when the plugin has it.
+ */
+export const PLUGIN_FILES: Readonly<Record<string, string>> = {
+  [MANIFEST_FILE]: "the plugin's manifest, which the host reads to know what it is",
+  docs: "the plugin's documentation, which the app reads by its name",
 }
 
 export interface Manifest {
@@ -103,11 +114,12 @@ const same = (one: unknown, other: unknown): boolean =>
 
 /**
  * What a published package's build says that it should not: it is built, its `files` are its
- * `dist` and the folders it publishes as sources (a `!` entry leaves something of them out), its
- * `prepack` builds it, and `publishConfig` names the mirror of `exports` and `bin`.
+ * `dist`, the folders it publishes as sources (a `!` entry leaves something of them out) and, for
+ * a plugin, what the host reads beside its code (`PLUGIN_FILES`), its `prepack` builds it, and
+ * `publishConfig` names the mirror of `exports` and `bin`.
  */
 const builtViolations = (
-  { folder, json, built }: Manifest,
+  { folder, json, built, plugin }: Manifest,
   sources: Readonly<Record<string, Readonly<Record<string, string>>>>,
 ): ReadonlyArray<string> => {
   if (!built) return [`is published, and is not built (${BUILD_CONFIG})`]
@@ -116,7 +128,8 @@ const builtViolations = (
     ? json.files.filter((file): file is string => typeof file === "string")
     : []
   const own = Object.keys(sources[folder] ?? {})
-  for (const needed of ["dist", ...own]) {
+  const beside = plugin ? Object.keys(PLUGIN_FILES) : []
+  for (const needed of ["dist", ...own, ...(plugin ? [MANIFEST_FILE] : [])]) {
     if (!files.includes(needed)) found.push(`publishes its "${needed}" ("files")`)
   }
   for (const file of files) {
@@ -124,8 +137,10 @@ const builtViolations = (
       if (!own.some((source) => file.startsWith(`!${source}/`))) {
         found.push(`"files": ${file} leaves out nothing it publishes as sources`)
       }
-    } else if (file !== "dist" && !own.includes(file)) {
-      found.push(`"files": ${file} is neither "dist" nor sources it is said to publish`)
+    } else if (file !== "dist" && !own.includes(file) && !beside.includes(file)) {
+      found.push(
+        `"files": ${file} is neither "dist", nor sources it is said to publish, nor what a plugin is read by`,
+      )
     }
   }
   if (record(json.scripts).prepack !== PREPACK) found.push(`builds before it is packed: ${PREPACK}`)
