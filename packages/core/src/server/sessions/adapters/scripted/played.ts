@@ -9,25 +9,12 @@ import { Effect, Schema } from "effect"
 import type { FileSpec, Home, HomeFileTooNew } from "../../../platform/index.ts"
 
 /**
- * What the scripted Claude Code keeps of the sessions it played, in `<home>/claude-code.json` v2:
+ * What the scripted Claude Code keeps of the sessions it played, in `<home>/claude-code.json` v1:
  * what a real Claude Code keeps in its own transcripts, so that a restart reads the conversation
  * again and asks again what a restart cut.
  */
 export const PLAYED_FILE_NAME = "claude-code.json"
-export const PLAYED_FILE_VERSION = 2
-
-/** Version 1 named the field of the conversation a session plays `scenario`. */
-const playedV1ToV2 = (json: unknown): unknown => {
-  const file = json as { sessions?: ReadonlyArray<Record<string, unknown>> }
-  return {
-    ...file,
-    version: 2,
-    sessions: (file.sessions ?? []).map(({ scenario, ...rest }) => ({
-      ...rest,
-      conversation: scenario,
-    })),
-  }
-}
+export const PLAYED_FILE_VERSION = 1
 
 /** How many events of a conversation are kept: the latest. */
 export const TRANSCRIPT_KEPT = 500
@@ -64,7 +51,7 @@ export const PlayedSession = Schema.Struct({
   transcript: Schema.Array(TranscriptEvent),
   /**
    * How many answers it gave over all its processes: the total a resumed process carries on from,
-   * as Claude Code saves one in its transcript. Absent from a file written before.
+   * as Claude Code saves one in its transcript.
    */
   answered: Schema.optionalKey(Schema.Number),
   open: Schema.NullOr(OpenAsk),
@@ -83,7 +70,6 @@ export const PLAYED_FILE_SPEC: FileSpec<PlayedFile, typeof PlayedFile.Encoded> =
   schema: PlayedFile,
   version: PLAYED_FILE_VERSION,
   empty: { version: PLAYED_FILE_VERSION, sessions: [] },
-  migrations: { 1: playedV1ToV2 },
 }
 
 /** The played sessions of a home. */

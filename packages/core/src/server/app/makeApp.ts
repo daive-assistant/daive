@@ -1,15 +1,61 @@
+import type { Sessions } from "@daive/sdk/server"
 import { Layer } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
-import { type Home, LocalOnly } from "../platform/index.ts"
+import { type Home, type HomeFileTooNew, LocalOnly, Redactor } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
+import {
+  type PathCompletions,
+  type Quota,
+  type SessionCommands,
+  SessionsLive,
+  SilentNotices,
+  type ToolRegistry,
+} from "../sessions/index.ts"
+import {
+  type PluginSettingsStore,
+  type PluginSettingsTabs,
+  type Preferences,
+  type Secrets,
+  SecretsRedaction,
+  type SettingsChecks,
+  SettingsLive,
+} from "../settings/index.ts"
+import {
+  type BusyCheckouts,
+  type FolderBrowser,
+  type GitReads,
+  type Workspaces,
+  WorkspacesLive,
+  type Worktrees,
+} from "../workspaces/index.ts"
+import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 
 /** Every core service a composition root gets, beside the HTTP routes. */
-export type CoreServices = CorePorts | Home | Plugins
+export type CoreServices =
+  | CorePorts
+  | Home
+  | Redactor
+  | Plugins
+  | Sessions
+  | ToolRegistry
+  | Quota
+  | PathCompletions
+  | SessionCommands
+  | Preferences
+  | PluginSettingsStore
+  | PluginSettingsTabs
+  | Secrets
+  | SettingsChecks
+  | Workspaces
+  | GitReads
+  | Worktrees
+  | FolderBrowser
+  | BusyCheckouts
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -34,15 +80,35 @@ export interface MakeAppOptions<E1, E2> {
 
 /**
  * Every core service and every HTTP route but the web interface: the one wiring, used by
- * `main.ts`, the sandbox and the tests. The core's RPCs at `/rpc`, each plugin's at
- * `pluginRpcPath(id)`, every route behind `LocalOnly`; the plugins are built last, when every
- * facet exists.
+ * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
+ * it depends on: the redactor, the vault's secrets that feed it, the settings, the workspaces, the
+ * sessions, then the plugins last, when every facet exists. The core's RPCs at `/rpc`, each
+ * plugin's at `pluginRpcPath(id)`, every route behind `LocalOnly`.
+ *
+ * The sessions tell nobody of what happens to them (`SilentNotices`): notifications arrive in
+ * milestone 2.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
-): Layer.Layer<CoreServices, E1 | E2, HttpRouter.HttpRouter | PlatformServices> => {
+): Layer.Layer<
+  CoreServices,
+  E1 | E2 | HomeFileTooNew,
+  HttpRouter.HttpRouter | PlatformServices
+> => {
+  const busy = new BusyCheckoutsHolder()
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
+    Layer.provideMerge(
+      FillBusyCheckouts(busy).pipe(
+        Layer.provideMerge(SessionsLive),
+        Layer.provideMerge(SilentNotices.layer),
+      ),
+    ),
+    Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),
+    // The redactor knows every secret before anything is served.
+    Layer.provideMerge(SecretsRedaction),
+    Layer.provideMerge(SettingsLive),
+    Layer.provideMerge(Redactor.layer),
     Layer.provideMerge(options.adapters),
     Layer.provideMerge(options.home),
   )

@@ -1,0 +1,100 @@
+import { SessionRpcs, SettingsRpcs, WorkspaceRpcs } from "@daive/sdk/contracts"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, FileSystem, Layer, Redacted } from "effect"
+import { RpcTest } from "effect/rpc"
+import { AppInfo, Home, Redactor } from "../../../src/server/platform/index.ts"
+import {
+  ScriptedClaudeCode,
+  ScriptedHub,
+  SessionHandlers,
+  SessionsLive,
+  SilentNotices,
+} from "../../../src/server/sessions/index.ts"
+import {
+  MemoryVault,
+  SecretsRedaction,
+  SettingsHandlers,
+  SettingsLive,
+} from "../../../src/server/settings/index.ts"
+import { WorkspaceHandlers, WorkspacesLive } from "../../../src/server/workspaces/index.ts"
+import { first, keyOf } from "../../helpers.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
+
+/**
+ * The contexts of sessions, workspaces and settings wired the way `makeApp` wires them, without
+ * plugins, with their handlers: what the core serves of them on `/rpc`.
+ */
+const contextsAt = (directory: string) => {
+  const services = SessionsLive.pipe(
+    Layer.provideMerge(SilentNotices.layer),
+    Layer.provideMerge(WorkspacesLive),
+    Layer.provideMerge(SecretsRedaction),
+    Layer.provideMerge(SettingsLive),
+    Layer.provideMerge(Redactor.layer),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        MemoryVault.layer,
+        ScriptedClaudeCode.layer({ hub: new ScriptedHub(), pace: 0 }),
+        Layer.succeed(AppInfo, {
+          mode: "test",
+          version: "test",
+          project: { name: "test", root: directory },
+          home: directory,
+          port: null,
+          startedAt: 0,
+        }),
+      ),
+    ),
+    Layer.provideMerge(WorkspacePortsAt(directory)),
+    Layer.provideMerge(Home.layerAt(directory)),
+  )
+  return Layer.mergeAll(SettingsHandlers, WorkspaceHandlers, SessionHandlers).pipe(
+    Layer.provideMerge(services),
+  )
+}
+
+describe("the contexts of sessions, workspaces and settings, over their RPC groups", () => {
+  it.live("answer, stream what they hold, or refuse with why", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-contexts-" })
+
+      yield* Effect.gen(function* () {
+        const settings = yield* RpcTest.makeClient(
+          SettingsRpcs.omit("WatchClaudeSettings", "SetClaudeSettings"),
+        )
+        const saved = yield* settings.SetPreferences({ patch: { theme: "dark" } })
+        assert.strictEqual(saved.theme, "dark")
+        assert.strictEqual((yield* first(settings.WatchPreferences())).theme, "dark")
+        const refused = yield* Effect.flip(settings.SetPreferences({ patch: { theme: "pink" } }))
+        assert.strictEqual(keyOf(refused), "core.settings.preferencesRefused")
+
+        const status = yield* settings.SetPluginSecret({
+          plugin: "hello",
+          name: "apiKey",
+          value: Redacted.make("0123456789abcdef9a7c"),
+        })
+        assert.deepStrictEqual([status.set, status.hint], [true, "9a7c"])
+        const cleared = yield* settings.SetPluginSecret({
+          plugin: "hello",
+          name: "apiKey",
+          value: null,
+        })
+        assert.isFalse(cleared.set)
+
+        const workspaces = yield* RpcTest.makeClient(WorkspaceRpcs)
+        assert.deepStrictEqual(yield* first(workspaces.WatchWorkspaces()), [])
+        const folders = yield* workspaces.ListFolders({ path: null })
+        assert.isTrue(folders.path.endsWith("/user-home"))
+
+        const sessions = yield* RpcTest.makeClient(SessionRpcs)
+        assert.deepStrictEqual(yield* first(sessions.WatchSessions()), [])
+        const unknown = yield* Effect.flip(sessions.SendToSession({ id: "nobody", text: "hi" }))
+        assert.strictEqual(keyOf(unknown), "core.sessions.unknown")
+        const noWorkspace = yield* Effect.flip(sessions.CreateSession({ workspace: "api" }))
+        assert.strictEqual(keyOf(noWorkspace), "core.workspaces.unknown")
+      }).pipe(Effect.provide(contextsAt(directory)))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

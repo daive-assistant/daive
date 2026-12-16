@@ -9,9 +9,12 @@ import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
 import { SandboxMessages } from "./sandbox/messages.ts"
 import { SessionsMessages } from "./sessions/messages.ts"
+import { SessionRpcs } from "./sessions/SessionRpcs.ts"
 import { SettingsMessages } from "./settings/messages.ts"
+import { SettingsRpcs } from "./settings/SettingsRpcs.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
+import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
 
 export * from "./actions/DrawnOutput.ts"
 export * from "./actions/OperationPreview.ts"
@@ -57,7 +60,7 @@ export * from "./workspaces/WorkspaceRpcs.ts"
  * Every RPC of the core, served on one WebSocket at `CORE_RPC_PATH`. `SandboxRpcs` is not in it:
  * only the sandbox serves it, at `SANDBOX_RPC_PATH`.
  */
-export const CoreRpcs = PlatformRpcs.merge(PluginRpcs)
+export const CoreRpcs = PlatformRpcs.merge(PluginRpcs, SessionRpcs, WorkspaceRpcs, SettingsRpcs)
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
 export const coreCatalogs: ReadonlyArray<AnyCatalog> = [

@@ -7,7 +7,12 @@ import { Context, type FileSystem, type Layer, type Path } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 import type { AppMode, PluginManifest, SettingsField } from "../contracts/index.ts"
 import type { PluginFiles } from "./Files.ts"
+import type { PluginSettings } from "./PluginSettings.ts"
 import type { Plugins } from "./Plugins.ts"
+import type { Redactor } from "./Redactor.ts"
+import type { Sessions } from "./Sessions.ts"
+import type { SessionRules, SessionTools } from "./SessionTools.ts"
+import type { Workspaces } from "./Workspaces.ts"
 
 export * from "./ChildEnv.ts"
 export * from "./Files.ts"
@@ -36,7 +41,18 @@ export class PluginContext extends Context.Service<
 >()("@daive/sdk/server/PluginContext") {}
 
 /** What the core gives every plugin's layer, each bound to the plugin's id. */
-export type PluginEnv = PluginContext | PluginFiles | Plugins | FileSystem.FileSystem | Path.Path
+export type PluginEnv =
+  | PluginContext
+  | PluginFiles
+  | Plugins
+  | Sessions
+  | SessionTools
+  | SessionRules
+  | Workspaces
+  | PluginSettings
+  | Redactor
+  | FileSystem.FileSystem
+  | Path.Path
 
 /** What a server side exports by default, as the core reads it. */
 export interface ServerPlugin {

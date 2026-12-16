@@ -1,4 +1,5 @@
 /** The composition of the core: one wiring for `main.ts`, the sandbox and the tests. */
+export { BusyCheckoutsHolder, BusyCheckoutsLive, worksIn } from "./BusyCheckouts.ts"
 export { CoreHandlers, CoreRpcServer } from "./CoreRpcServer.ts"
 export { type IsolatedAppOptions, isolatedApp } from "./isolatedApp.ts"
 export { type CoreServices, type MakeAppOptions, makeApp } from "./makeApp.ts"

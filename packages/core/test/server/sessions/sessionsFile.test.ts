@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
-import { SessionsFile, sessionsV1ToV2 } from "../../../src/server/sessions/index.ts"
+import { SESSIONS_FILE_SPEC, SessionsFile } from "../../../src/server/sessions/index.ts"
 
-/** What the skeleton's Daive wrote: a session of the skeleton's shape, and its spec. */
+/** A session as `sessions.json` v1 keeps it, with its spec and a parked request. */
 const V1 = {
   version: 1,
   sessions: [
@@ -13,30 +13,59 @@ const V1 = {
         cwd: "/tmp",
         status: "waiting",
         model: "claude-opus",
+        effort: null,
         permissionMode: "default",
         origin: null,
+        run: null,
+        workspace: null,
+        worktree: null,
+        result: null,
+        readOutside: false,
         createdAt: 1,
         updatedAt: 2,
         started: true,
-        live: true,
-        pending: [{ id: "r1", tool: "Bash", input: {}, title: null, reason: null, preview: null }],
+        live: false,
+        pending: [],
+        queued: [],
         costUsd: 0.5,
       },
       spec: { cwd: "/tmp", title: "Echo" },
+      parked: [
+        {
+          id: "r1",
+          tool: "Bash",
+          input: { command: "ls" },
+          title: null,
+          reason: null,
+          preview: null,
+          parkedAt: 3,
+        },
+      ],
     },
   ],
 }
 
-describe("sessions.json v1 → v2", () => {
-  it("gives each session the fields v2 added, no pending request, nothing parked", () => {
-    const v2 = Schema.decodeUnknownSync(SessionsFile)(sessionsV1ToV2(V1))
-    const [saved] = v2.sessions
+describe("sessions.json", () => {
+  it("starts at version 1, with nothing to migrate", () => {
+    assert.strictEqual(SESSIONS_FILE_SPEC.version, 1)
+    assert.isFalse("migrations" in SESSIONS_FILE_SPEC)
+    assert.deepStrictEqual(Schema.decodeUnknownSync(SessionsFile)(SESSIONS_FILE_SPEC.empty), {
+      version: 1,
+      sessions: [],
+    })
+  })
+
+  it("keeps a session, what it was opened with and what it parked", () => {
+    const file = Schema.decodeUnknownSync(SessionsFile)(V1)
+    const [saved] = file.sessions
     assert.strictEqual(saved?.session.id, "s1")
     assert.strictEqual(saved?.session.costUsd, 0.5)
-    assert.strictEqual(saved?.session.workspace, null)
-    assert.strictEqual(saved?.session.worktree, null)
-    assert.deepStrictEqual(saved?.session.queued, [])
-    assert.deepStrictEqual(saved?.session.pending, [])
-    assert.deepStrictEqual(saved?.parked, [])
+    assert.strictEqual(saved?.spec.cwd, "/tmp")
+    assert.strictEqual(saved?.parked[0]?.id, "r1")
+    assert.strictEqual(saved?.session.lastWords, null)
+  })
+
+  it("refuses a version it does not know", () => {
+    assert.throws(() => Schema.decodeUnknownSync(SessionsFile)({ ...V1, version: 2 }))
   })
 })

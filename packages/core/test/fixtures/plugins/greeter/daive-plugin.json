@@ -1,6 +1,6 @@
 {
   "id": "greeter",
   "name": "Greeter",
-  "description": "A test plugin with RPCs of its own and a file it keeps.",
+  "description": "A test plugin with RPCs of its own, a file it keeps, a session tool, a setting and a secret.",
   "category": "work"
 }

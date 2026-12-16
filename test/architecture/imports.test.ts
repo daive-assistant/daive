@@ -262,6 +262,46 @@ describe("the import rules reject", () => {
     )
   })
 
+  it("the Agent SDK anywhere but in its adapter, and zod anywhere but in its one file", () => {
+    const ADAPTERS = "packages/core/src/server/sessions/adapters"
+    const sdk = `import { query } from "@anthropic-ai/claude-agent-sdk"`
+    const zod = `import { z } from "zod"`
+    assert.deepStrictEqual(run(empty, folder(`${ADAPTERS}/ClaudeCodeSdk.ts`, sdk)), [])
+    assert.deepStrictEqual(run(empty, folder(`${ADAPTERS}/zodShape.ts`, zod)), [])
+    for (const path of [
+      `${ADAPTERS}/scripted/engine.ts`,
+      `${ADAPTERS}/zodShape.ts`,
+      "packages/core/src/server/app/makeApp.ts",
+      "packages/sandbox/src/main.ts",
+    ]) {
+      assert.match(
+        run(empty, folder(path, sdk))[0] ?? "",
+        /reaches Claude Code in one adapter/,
+        path,
+      )
+    }
+    for (const path of [`${ADAPTERS}/ClaudeCodeSdk.ts`, "packages/core/src/server/app/a.ts"]) {
+      assert.match(run(empty, folder(path, zod))[0] ?? "", /zod shapes the parameters/, path)
+    }
+    // A plugin that depends on the SDK itself is refused it all the same.
+    const depends: World = {
+      ...empty,
+      packageDependencies: () => new Set(["@anthropic-ai/claude-agent-sdk", "zod"]),
+    }
+    assert.isTrue(
+      run(depends, folder(`${PLUGIN}/src/server/a.ts`, sdk)).some((message) =>
+        /reaches Claude Code in one adapter/.test(message),
+      ),
+    )
+    assert.isTrue(
+      run(depends, folder(`${PLUGIN}/src/server/a.ts`, zod)).some((message) =>
+        /zod shapes the parameters/.test(message),
+      ),
+    )
+    // A test reads the adapter's pure functions, never the SDK itself.
+    assert.isAbove(run(empty, folder("packages/core/test/server/a.test.ts", sdk)).length, 0)
+  })
+
   it("a relative import that leaves its package", () => {
     const [message] = run(
       empty,
