@@ -2,13 +2,19 @@ import { coreCatalogs } from "@daive/sdk/contracts"
 import { type AnyCatalog, CatalogRegistry } from "@daive/sdk/i18n"
 import { componentsCatalogs } from "@daive/sdk/ui"
 import { sdkWebCatalogs } from "@daive/sdk/web"
+import { SessionsWebMessages } from "./features/sessions/index.ts"
+import { SettingsWebMessages } from "./features/settings/messages.ts"
 import { ShellMessages } from "./messages.ts"
 
 /**
  * The web's own catalogs: the shell's, then each feature's (its `messages.ts`); this list gains
  * one line per feature.
  */
-export const shellCatalogs: ReadonlyArray<AnyCatalog> = [ShellMessages]
+export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
+  ShellMessages,
+  SessionsWebMessages,
+  SettingsWebMessages,
+]
 
 /**
  * The one registry of the interface: the core's catalogs (what the server sends), the UI's, the

@@ -53,9 +53,7 @@ describe("the web layers reject", () => {
     )
 
     const shellOnly = tree.filter((one) => !one.path.startsWith(`${FEATURES}/`))
-    assert.strictEqual(idleRules(webLayersJudged(shellOnly)).length, 4)
     assert.strictEqual(idleRules(webLayersJudged(shellOnly, {})).length, 5)
-    assert.strictEqual(idleRules(webLayersJudged(tree)).length, 1)
     assert.match(
       idleRules(
         webLayersJudged(

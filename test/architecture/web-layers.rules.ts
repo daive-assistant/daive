@@ -11,10 +11,7 @@
  *   else; no file is loaded by a pattern (`import.meta.glob`), which would name a folder of the
  *   repository.
  *
- * The shell and `plugins/` hold a file to judge (`idle.ts`): moved, they fail. For now there is no
- * page of the core's own while the sessions feature has its model, data and components only: the
- * `pages/` row says so (`PAGES_ABSENT`), and fails the day a page comes, so that the layer is
- * judged from its first file.
+ * The shell and `plugins/` hold a file to judge (`idle.ts`): moved, they fail.
  */
 
 import type { Judged } from "./idle.ts"
@@ -22,9 +19,6 @@ import { importsOf, resolveRelative, type Source } from "./scan.ts"
 
 export const SRC = "packages/core/src/web"
 export const FEATURES = `${SRC}/features`
-
-/** Why the pages of the features judge nothing yet: the mark goes with the first page. */
-export const PAGES_ABSENT = "the sessions feature has no page yet: its pages come after its leaves"
 
 /** The rows of `features/` said absent: a layer's name, or `files` for a feature's own files. */
 export type Absent = Readonly<Partial<Record<Layer | "files", string>>>
@@ -170,7 +164,7 @@ export const layerViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<L
  */
 export const webLayersJudged = (
   sources: ReadonlyArray<Source>,
-  absent: Absent = { pages: PAGES_ABSENT },
+  absent: Absent = {},
 ): ReadonlyArray<Judged> => {
   const places = sources.map((source) => ({ path: source.path, place: placeOf(source.path) }))
   const rule = (what: string) => `the layers of the web, ${what}`
