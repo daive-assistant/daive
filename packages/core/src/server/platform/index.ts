@@ -1,7 +1,8 @@
 /**
  * The platform context: what every other context builds on. The home and its versioned files,
- * the allow-listed child environments, what the server is, `LocalOnly`, and the checks the real
- * entry runs on its state root before it makes anything.
+ * the allow-listed child environments, what the server is, `LocalOnly`, the `Redactor` that
+ * scrubs secrets out of text, what a model is told (`MODEL_TEXTS`), and the checks the real entry
+ * runs on its state root before it makes anything.
  */
 export { AppInfo } from "./AppInfo.ts"
 export { ChildEnvFromProcess, ChildEnvIsolated, isolatedUserHome } from "./ChildEnv.ts"
@@ -23,7 +24,15 @@ export {
   PLUGINS_DATA_FOLDER,
 } from "./Home.ts"
 export { type Caller, isLocal, LocalOnly } from "./LocalOnly.ts"
+export { MODEL_TEXTS } from "./ModelTexts.ts"
 export { isWithin, realPathOf } from "./paths.ts"
+export {
+  REDACTED_MARK,
+  REDACTED_MIN_LENGTH,
+  Redactor,
+  scrubPatterns,
+  scrubWith,
+} from "./Redactor.ts"
 export { HEARTBEAT_EVERY, PlatformHandlers } from "./rpc/PlatformHandlers.ts"
 export {
   checkNotSandboxHome,

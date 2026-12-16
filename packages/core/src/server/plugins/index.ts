@@ -9,7 +9,11 @@ import { Plugins } from "./application/PluginHost.ts"
 export { DynamicImportLoader } from "./adapters/DynamicImportLoader.ts"
 export { PLUGIN_LOG_KEY, Plugins, type RpcEndpoint } from "./application/PluginHost.ts"
 export { loadOrder, type Needs } from "./domain/loadOrder.ts"
-export { PluginEnvFactory, type PluginIdentity } from "./ports/PluginEnvFactory.ts"
+export {
+  type PluginDeclarations,
+  PluginEnvFactory,
+  type PluginIdentity,
+} from "./ports/PluginEnvFactory.ts"
 export { PluginLoader } from "./ports/PluginLoader.ts"
 export { PluginHandlers } from "./rpc/handlers.ts"
 

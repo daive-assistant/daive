@@ -25,6 +25,8 @@ export const OUTSIDE: ReadonlyArray<string> = ["packages/core/src/project/index.
 export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   platform: [],
   plugins: ["platform"],
+  workspaces: ["platform"],
+  settings: ["platform"],
 }
 
 /** The folder that wires every context together. */
