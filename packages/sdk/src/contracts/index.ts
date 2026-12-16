@@ -3,6 +3,10 @@
  * functions and the core's message catalogs. Nothing here runs on one side only.
  */
 import type { AnyCatalog } from "../i18n/index.ts"
+import { ConnectionMessages } from "./connections/messages.ts"
+import { EventsMessages } from "./events/messages.ts"
+import { FiltersMessages } from "./filters/messages.ts"
+import { NotificationsMessages } from "./notifications/messages.ts"
 import { PlatformMessages } from "./platform/messages.ts"
 import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
@@ -12,6 +16,7 @@ import { SessionsMessages } from "./sessions/messages.ts"
 import { SessionRpcs } from "./sessions/SessionRpcs.ts"
 import { SettingsMessages } from "./settings/messages.ts"
 import { SettingsRpcs } from "./settings/SettingsRpcs.ts"
+import { StoreMessages } from "./store/messages.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
 import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
@@ -20,6 +25,17 @@ export * from "./actions/DrawnOutput.ts"
 export * from "./actions/OperationPreview.ts"
 export * from "./actions/OutputForm.ts"
 export * from "./actions/Specs.ts"
+export * from "./connections/messages.ts"
+export * from "./connections/Remote.ts"
+export * from "./events/Event.ts"
+export * from "./events/EventRpcs.ts"
+export * from "./events/messages.ts"
+export * from "./filters/draft.ts"
+export * from "./filters/filter.ts"
+export * from "./filters/messages.ts"
+export * from "./notifications/messages.ts"
+export * from "./notifications/Notification.ts"
+export * from "./notifications/NotificationRpcs.ts"
 export * from "./pageContext/PageContext.ts"
 export * from "./pageContext/Sensitivity.ts"
 export * from "./platform/messages.ts"
@@ -44,6 +60,10 @@ export * from "./settings/ClaudeSettings.ts"
 export * from "./settings/messages.ts"
 export * from "./settings/Settings.ts"
 export * from "./settings/SettingsRpcs.ts"
+export * from "./store/DataSource.ts"
+export * from "./store/Entity.ts"
+export * from "./store/messages.ts"
+export * from "./store/StoreRpcs.ts"
 export * from "./values/FieldType.ts"
 export * from "./values/Issue.ts"
 export * from "./values/messages.ts"
@@ -71,4 +91,9 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   PluginsMessages,
   PlatformMessages,
   SandboxMessages,
+  StoreMessages,
+  EventsMessages,
+  NotificationsMessages,
+  ConnectionMessages,
+  FiltersMessages,
 ]
