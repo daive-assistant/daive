@@ -3,7 +3,14 @@ import { AtomRpc } from "effect/reactivity"
 import { type Rpc, RpcClient, RpcClientError, type RpcGroup, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
 import { useCallback } from "react"
-import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "../contracts/index.ts"
+import {
+  CORE_RPC_PATH,
+  CoreRpcs,
+  pluginRpcPath,
+  SessionRpcs,
+  SettingsRpcs,
+  WorkspaceRpcs,
+} from "../contracts/index.ts"
 import { literal, Text } from "../i18n/index.ts"
 import { useText } from "../i18n/react.tsx"
 
@@ -62,13 +69,19 @@ const socketProtocol = (path: string) =>
   )
 
 /**
+ * What the web calls on the core's WebSocket: `CoreRpcs` with the groups of sessions, workspaces
+ * and settings. Merging a group `CoreRpcs` already holds changes nothing.
+ */
+const DaiveClientRpcs = CoreRpcs.merge(SessionRpcs, WorkspaceRpcs, SettingsRpcs)
+
+/**
  * The typed client of the core's RPCs, as atoms for React: `DaiveClient.query("ListAppInfo",
  * undefined)`. One connection, shared by the app and its plugins.
  */
 export class DaiveClient extends AtomRpc.Service<DaiveClient>()("@daive/sdk/web/DaiveClient", {
-  group: CoreRpcs,
+  group: DaiveClientRpcs,
   protocol: socketProtocol(CORE_RPC_PATH),
-  makeEffect: RpcClient.make(CoreRpcs, { flatten: true }).pipe(Effect.map(retryReads)),
+  makeEffect: RpcClient.make(DaiveClientRpcs, { flatten: true }).pipe(Effect.map(retryReads)),
 }) {}
 
 /**

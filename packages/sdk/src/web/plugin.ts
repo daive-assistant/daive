@@ -1,5 +1,8 @@
+import type { AsyncResult, Atom } from "effect/reactivity"
 import { type ComponentType, createContext, useContext } from "react"
-import type { NavCategory, Text } from "../contracts/index.ts"
+import type { NavCategory, Session, Text, ToolResult, ToolUse } from "../contracts/index.ts"
+import type { LucideIcon } from "../ui/index.ts"
+import type { Host } from "./host.tsx"
 import { pluginRoute } from "./router.tsx"
 
 /** Any component that takes a `className` is an icon: a lucide icon, most of the time. */
@@ -21,6 +24,17 @@ export interface PluginPage {
   readonly layout?: "scroll" | "fill"
 }
 
+/** A count next to an entry of the sidebar. `waiting`: what it counts waits for me. */
+export interface NavBadge {
+  readonly count: number
+  readonly tone: "neutral" | "waiting"
+  /**
+   * The count cannot be read now (its source fails): the sidebar shows a mark with this sentence
+   * instead of a count, never a stale one.
+   */
+  readonly unreadable?: Text | undefined
+}
+
 /** An entry of the sidebar that leads to a page of the plugin. */
 export interface NavigationEntry {
   readonly label: Text
@@ -33,19 +47,304 @@ export interface NavigationEntry {
    * one. Give one only for an entry that belongs elsewhere than the plugin.
    */
   readonly category?: NavCategory
-  /** Within its category, the lowest first, among the core's entries too; 100 without one. */
+  /**
+   * Within its category, the lowest first, among the core's entries too (the core's first for the
+   * same order); 100 without one.
+   */
   readonly order?: number
+  /** `null`: no badge. */
+  readonly badge?: Atom.Atom<NavBadge | null>
   /** The route prefix that makes it active; its own route without one. */
   readonly match?: string
 }
 
-/** The web side of a plugin, the default export of its web entry. Everything is optional. */
+/**
+ * A link at the foot of the open sessions menu, in the header of the app: to a page of the plugin
+ * that shows the open sessions its own way.
+ */
+export interface OpenSessionsLink {
+  readonly label: Text
+  readonly icon: IconComponent
+  /** A page of the plugin, `/` without one. */
+  readonly path?: string
+}
+
+export interface ToolCardProps {
+  readonly session: Session
+  readonly use: ToolUse
+  /** `null` while the tool runs. */
+  readonly result: ToolResult | null
+}
+
+/**
+ * A plugin's card for the calls of a tool, with how it shows: `open`, its body shows at once under
+ * the call's line (the person can still fold it), and the call stands on its own line, never
+ * folded into a group of calls. For what the person must see without looking for it: a proposal
+ * to save, a question.
+ */
+export interface ToolCardSpec {
+  /** Its body; without one, the call opens on what Daive shows of any call. */
+  readonly card?: ComponentType<ToolCardProps>
+  readonly open?: boolean
+  /**
+   * The call's line in the reader's words ("Reads my notes"), instead of the tool's raw name
+   * ("Calls daive › notes_list").
+   */
+  readonly label?: Text
+}
+
+/** A card alone (folded under its line, like Claude Code's own tools), or with how it shows. */
+export type ToolCardSlot = ComponentType<ToolCardProps> | ToolCardSpec
+
+/** The spec of a `toolCards` entry, whichever way the plugin gave it. */
+export const toolCardSpecOf = (slot: ToolCardSlot): ToolCardSpec =>
+  typeof slot === "object" && slot !== null && ("card" in slot || "label" in slot)
+    ? slot
+    : { card: slot as ComponentType<ToolCardProps> }
+
+/** A panel next to the conversation of a session. */
+export interface SessionPanel {
+  readonly id: string
+  readonly title: Text
+  readonly component: ComponentType<{ readonly session: Session }>
+  /** Whether the session has this panel; every session without it. */
+  readonly when?: (session: Session) => boolean
+}
+
+/**
+ * A side of a session's page (`WebPlugin.sessionSides`): a surface that splits the page, the
+ * conversation staying on the left and the side on the right (an editor on the session's folder).
+ * The core owns the split: a control in the session's header opens and closes it (named by
+ * `openLabel`), its handle resizes it (a double click restores its first width), its width is kept
+ * on this machine, one for every side, and what is open is kept per session. The plugin owns what
+ * is inside: its `component` draws the whole side, its own bar included, and calls `onClose` from
+ * its close button.
+ *
+ * A side that can show a file (`openFileLabel`) is offered by the cards of the conversation that
+ * name one (Edit, Write, Read): their button opens the side on that file.
+ */
+export interface SessionSide {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`). */
+  readonly id: string
+  /** What the side is: its name for the screen reader, its place in the page context. */
+  readonly title: Text
+  readonly icon: LucideIcon
+  /** The header control's name while the side is closed ("Open the editor"). */
+  readonly openLabel: Text
+  /** The same while it is open ("Close the editor"). */
+  readonly closeLabel: Text
+  /**
+   * What a card of the conversation that names a file offers ("Open in the editor"). Without it,
+   * the side is never asked for a file.
+   */
+  readonly openFileLabel?: Text | undefined
+  /** Shortcuts that open and close it on a session's page (`mod+e`). */
+  readonly shortcut?: ReadonlyArray<string> | undefined
+  /** Whether the session has this side; every session without it. */
+  readonly when?: ((session: Session) => boolean) | undefined
+  readonly component: ComponentType<SessionSideProps>
+}
+
+/** What a side receives where it is drawn. */
+export interface SessionSideProps {
+  readonly session: Session
+  /** The session's folder: its worktree when it has one. */
+  readonly folder: string
+  /**
+   * The file a card asked it to show (the path the tool call named: absolute most of the time),
+   * `null` when none was asked. A new file arrives as a new value.
+   */
+  readonly file: string | null
+  /** Closes the side. */
+  readonly onClose: () => void
+}
+
+/** A result of the command palette. */
+export interface PaletteItem {
+  /** Stable, for the recent ones. */
+  readonly key: string
+  readonly title: string | Text
+  readonly meta?: string | Text
+  readonly icon?: IconComponent
+  readonly keywords?: ReadonlyArray<string>
+  readonly href?: string
+  readonly run?: () => void
+}
+
+/** A group of the command palette, searched as the person types. */
+export interface PaletteProvider {
+  /** In the plugin's namespace, e.g. `todo.lists`. */
+  readonly id: string
+  readonly group: Text
+  readonly icon: IconComponent
+  /** 0: shown on open. */
+  readonly minQuery?: number
+  /**
+   * One atom per (debounced) query, e.g. `Atom.family` over the plugin's `List…` RPC. The palette
+   * unmounts the atom of an old query, which interrupts its fiber: that is the cancellation.
+   */
+  readonly search: (
+    query: string,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<PaletteItem>, unknown>>
+}
+
+/** Where a `@` shortcut was chosen: the session whose composer it was typed in. */
+export interface MentionContext {
+  readonly session: Session
+  /** The app's host: `toast` tells something. */
+  readonly host: Host
+}
+
+/** One choice of a `@` shortcut, as a row of the composer's list. */
+export interface MentionItem {
+  /** Unique among the items of its shortcut. */
+  readonly key: string
+  readonly title: string | Text
+  /** Beside its title, dimmer: what it does, what it is. */
+  readonly meta?: string | Text
+  /** The shortcut's icon without one. */
+  readonly icon?: IconComponent
+  /**
+   * What takes the place of `@<prefix><query>` in the message. Without one, the shortcut leaves
+   * the message: it did its work by `run`.
+   */
+  readonly insert?: string
+  /** What choosing it does, once the message changed: open a dialog, most of the time. */
+  readonly run?: (context: MentionContext) => void
+}
+
+/**
+ * A `@` shortcut of a session's composer. Typing `@<prefix>` lists its items, what follows the
+ * prefix searching them (`@note-groceries`); while `@` and the start of the prefix are typed, the
+ * shortcut is offered with its `label`, beside the files and folders the core completes.
+ */
+export interface MentionProvider {
+  /** In the plugin's namespace, e.g. `notes.notes`. */
+  readonly id: string
+  /**
+   * What follows `@`: lower case letters, digits and `-`, ending with `-` by custom (`note-`).
+   * The first plugin that gives a prefix keeps it; one that starts like another's is left out.
+   */
+  readonly prefix: string
+  /** What the shortcut does, in the reader's words: "Mention a note". */
+  readonly label: Text
+  readonly icon: IconComponent
+  /**
+   * One atom per query (what follows the prefix, maybe empty), as the palette's `search`: the
+   * composer unmounts the atom of an old query.
+   */
+  readonly search: (
+    query: string,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<MentionItem>, unknown>>
+}
+
+/** One choice of a `/` list in a session's composer: a command, most of the time. */
+export interface Completion {
+  /** Unique among the items of its source. */
+  readonly key: string
+  /** What takes the place of the message: `/review-pr `. */
+  readonly insert: string
+  /** As the row shows it, in the code font: `/review-pr`. */
+  readonly title: string
+  /** What it takes, in grey after the caret once chosen: `[pr-number]`. */
+  readonly hint: string | null
+  /** One line, cut to the row's width. */
+  readonly description: string | null
+  /** Where it comes from: "Mine", `api`. */
+  readonly badge: Text | string | null
+  /** Enter sends the message as it is when it is exactly this command (no argument to give). */
+  readonly sends: boolean
+}
+
+/**
+ * What a session's composer completes when the whole message is `trigger` and a word
+ * (`/rev`). The core owns the list and its keys; the source only gives its items, for a session.
+ */
+export interface CompletionSource {
+  /** In the plugin's namespace, e.g. `skills.commands`. */
+  readonly id: string
+  readonly trigger: "/"
+  /** The list's name and its heading: "Skills". */
+  readonly label: Text
+  /** Added to the composer's placeholder: "/ for skills". */
+  readonly hint: Text
+  /** The items for `session`, all of them: the core filters and ranks them by what is typed. */
+  readonly items: (
+    session: Session,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<Completion>, unknown>>
+}
+
+/** The prefix of a `@` shortcut: lower case letters, digits and `-`, a letter first. */
+export const MENTION_PREFIX = /^[a-z][a-z0-9-]{0,31}$/
+
+/** A keyboard shortcut, listed in the `?` sheet. */
+export interface ShortcutSpec {
+  readonly id: string
+  /** `mod+k`, `?`, `g s` (a sequence), `x`. */
+  readonly keys: ReadonlyArray<string>
+  readonly scope: "global" | "list" | "target" | "editor"
+  readonly group: Text
+  readonly label: Text
+  readonly run: () => void
+}
+
+/** What a plugin's settings section receives, below the form generated from its fields. */
+export interface SettingsSectionProps {
+  readonly plugin: string
+}
+
+/**
+ * The web side of a plugin, the default export of its web entry. Everything is optional: a plugin
+ * contributes what it has. Ids of `sessionSides`, `palette`, `mentions` and `composerCompletions`
+ * are in the plugin's own namespace (`<id>` or `<id>.<x>`); the app leaves the others out.
+ */
 export interface WebPlugin {
   readonly pages?: ReadonlyArray<PluginPage>
   readonly navigation?: ReadonlyArray<NavigationEntry>
+  /**
+   * How a call of a tool shows in a conversation, by the tool's name as Claude Code gives it:
+   * `daiveToolName` for a tool of a plugin, `Bash` for a built-in one.
+   */
+  readonly toolCards?: Readonly<Record<string, ToolCardSlot>>
+  readonly sessionPanels?: ReadonlyArray<SessionPanel>
+  /**
+   * Surfaces that split a session's page beside its conversation (an editor on its folder), each
+   * opened from a control in the session's header; ids in the plugin's namespace.
+   */
+  readonly sessionSides?: ReadonlyArray<SessionSide>
+  readonly palette?: ReadonlyArray<PaletteProvider>
+  /** `@` shortcuts of a session's composer (`@note-…`), ids in the plugin's namespace. */
+  readonly mentions?: ReadonlyArray<MentionProvider>
+  /** What `/` completes in a session's composer, ids in the plugin's namespace. */
+  readonly composerCompletions?: ReadonlyArray<CompletionSource>
+  readonly shortcuts?: ReadonlyArray<ShortcutSpec>
+  /**
+   * Mounted once over every page while the plugin runs, each in its own boundary: a dialog one of
+   * its `shortcuts` opens wherever I am. Renders nothing until it has something to show.
+   */
+  readonly overlays?: ReadonlyArray<ComponentType>
+  /**
+   * Small controls in the bar under the page, on every page, aligned right: an icon button, most
+   * of the time, that opens a popover of the plugin. Each renders in its own boundary, in the
+   * order of the plugins.
+   */
+  readonly footer?: ReadonlyArray<ComponentType>
+  /** Links at the foot of the open sessions menu, in the header, in the order of the plugins. */
+  readonly openSessionsLinks?: ReadonlyArray<OpenSessionsLink>
+  /** Below the form generated from its declared settings, in Settings › Plugins › <id>. */
+  readonly settingsSection?: ComponentType<SettingsSectionProps>
+  /**
+   * What the plugin keeps up whichever page is shown (a store that follows the sessions): mounted
+   * once by the shell while the plugin runs, it draws nothing.
+   */
+  readonly background?: ComponentType
 }
 
 export const defineWebPlugin = (plugin: WebPlugin): WebPlugin => plugin
+
+/** The name Claude Code gives the tool `name` of the plugin `plugin` (`sessionTool`). */
+export const daiveToolName = (plugin: string, name: string) =>
+  `mcp__daive__${plugin.replaceAll("-", "_")}_${name}`
 
 /** What a component of a plugin knows of the plugin it belongs to. */
 export interface PluginScope {

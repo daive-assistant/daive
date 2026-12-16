@@ -7,3 +7,11 @@ import { watchAtom } from "./watch.ts"
  * app and its plugins, alive across pages.
  */
 export const pluginsAtom = watchAtom(DaiveClient, "WatchPlugins", undefined).pipe(Atom.keepAlive)
+
+/**
+ * The workspaces of this Daive, with what git says of them now (`WatchWorkspaces`): one
+ * subscription for the app and its plugins, alive across pages.
+ */
+export const workspacesAtom = watchAtom(DaiveClient, "WatchWorkspaces", undefined).pipe(
+  Atom.keepAlive,
+)
