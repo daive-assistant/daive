@@ -12,7 +12,6 @@ import {
   type TokenKind,
   tokenize,
 } from "./codeTokens.ts"
-import { usePseudonymFinder, withPseudonyms } from "./pseudonyms.tsx"
 
 /** v0's code colors, by token. */
 const KIND_CLASSES: Readonly<Record<TokenKind, string>> = {
@@ -67,7 +66,6 @@ export const CodeBlock = ({
   className,
 }: CodeBlockProps) => {
   const t = useT(ComponentsMessages)
-  const pseudonyms = usePseudonymFinder()
   const [expanded, setExpanded] = useState(false)
   const text = code.endsWith("\n") ? code.slice(0, -1) : code
   const lines = text.split("\n")
@@ -103,11 +101,11 @@ export const CodeBlock = ({
     }
   }, [known, highlighted, name, text])
   const colored = own ?? (highlighted ? late : null)
-  // a pseudonym in a plain block (a fenced quote of others' text) shows its value, marked.
+  // A line the colors do not cover (yet) shows plain.
   const lineOf = (index: number, line: string): ReactNode => {
     const tokens = colored?.[index]
     return tokens === undefined || tokens.map((token) => token.text).join("") !== line
-      ? withPseudonyms(pseudonyms, line)
+      ? line
       : tokens.map((token, at) =>
           token.kind === "text" ? (
             token.text

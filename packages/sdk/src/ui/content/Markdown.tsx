@@ -26,7 +26,6 @@ import {
   safeHref,
   safeImageSrc,
 } from "./markdownRules.ts"
-import { type PseudonymFinder, usePseudonymFinder, withPseudonyms } from "./pseudonyms.tsx"
 
 export interface MarkdownProps {
   readonly source: string
@@ -82,17 +81,14 @@ export const Markdown = ({
   const t = useT(ComponentsMessages)
   const [unfolded, setUnfolded] = useState(false)
   const { text, cut } = cutSource(source, maxLength)
-  const pseudonyms = usePseudonymFinder()
 
   const rendered = useMemo(() => {
     const chips: Array<ReactNode> = []
-    // the pseudonyms Claude wrote show as their values, beside the page's references.
-    const found = referencesWith(references, pseudonyms)
     const plugins = [
       remarkGfm,
       remarkAlerts,
       ...(headingAnchors ? [remarkHeadingIds] : []),
-      ...(found === undefined ? [] : [remarkReferences(found, chips)]),
+      ...(references === undefined ? [] : [remarkReferences(references, chips)]),
     ]
     return (
       <ReactMarkdown
@@ -105,12 +101,12 @@ export const Markdown = ({
               : url
             : (safeHref(url, resolveLink) ?? "")
         }
-        components={componentsFor(variant, chips, t, codeAction, pseudonyms)}
+        components={componentsFor(variant, chips, t, codeAction)}
       >
         {text}
       </ReactMarkdown>
     )
-  }, [text, variant, references, resolveLink, headingAnchors, codeAction, t, pseudonyms])
+  }, [text, variant, references, resolveLink, headingAnchors, codeAction, t])
 
   // The fold shows only when the content is taller than it: a short plan is never cut.
   const body = useRef<HTMLDivElement>(null)
@@ -227,23 +223,12 @@ const ALERTS: Readonly<
 
 type Translate = ReturnType<typeof useT<"components", (typeof ComponentsMessages.messages)["en"]>>
 
-/** The page's references and the pseudonyms together, `undefined` for neither. */
-const referencesWith = (
-  references: ((text: string) => ReadonlyArray<ReferenceMatch<ReactNode>>) | undefined,
-  pseudonyms: PseudonymFinder | null,
-): ((text: string) => ReadonlyArray<ReferenceMatch<ReactNode>>) | undefined => {
-  if (pseudonyms === null) return references
-  if (references === undefined) return pseudonyms
-  return (text) => [...pseudonyms(text), ...references(text)]
-}
-
 /** Every element the Markdown may produce, styled with the tokens. */
 const componentsFor = (
   variant: "conversation" | "docs" | "compact",
   chips: ReadonlyArray<ReactNode>,
   t: Translate,
   codeAction: ((code: CodeOf) => ReactNode) | undefined,
-  pseudonyms: PseudonymFinder | null = null,
 ): Components => {
   const gap = variant === "docs" ? "my-4" : variant === "compact" ? "my-1.5" : "my-3"
   return {
@@ -409,9 +394,7 @@ const componentsFor = (
       )
     },
     code: ({ children }) => (
-      <code className="rounded-sm bg-sunken px-1 py-px font-mono text-[0.85em]">
-        {typeof children === "string" ? withPseudonyms(pseudonyms, children) : children}
-      </code>
+      <code className="rounded-sm bg-sunken px-1 py-px font-mono text-[0.85em]">{children}</code>
     ),
     // v0's table: a line around every cell, the head on a soft fill, as wide as its text (a doc's
     // across the column).
