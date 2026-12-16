@@ -1,5 +1,6 @@
 import type { CoreNavEntry } from "@daive/sdk/web"
 import { Puzzle } from "lucide-react"
+import { nav as sessionsNav } from "../features/sessions/nav.ts"
 import { nav as settingsNav } from "../features/settings/nav.ts"
 import { nav as workspacesNav } from "../features/workspaces/nav.ts"
 import { ShellMessages } from "../messages.ts"
@@ -20,4 +21,9 @@ const shell: ReadonlyArray<CoreNavEntry> = [
  * each says its category and its order (Sessions in Claude, Workspaces in Work, Plugins and
  * Settings at the foot). A feature changes its own `nav.ts`; this list gains one line per feature.
  */
-export const coreNav: ReadonlyArray<CoreNavEntry> = [...shell, ...settingsNav, ...workspacesNav]
+export const coreNav: ReadonlyArray<CoreNavEntry> = [
+  ...shell,
+  ...sessionsNav,
+  ...settingsNav,
+  ...workspacesNav,
+]

@@ -1,0 +1,170 @@
+import type { Session, SessionDraft, SessionEntry } from "@daive/sdk/contracts"
+import { useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { type RefObject, useCallback, useEffect, useMemo, useState } from "react"
+import { conversationAtom, draftAtom } from "../../data/sessions.ts"
+import { callsOf, type Item, itemsOf } from "../../model/conversationModel.ts"
+import { firstWaiting } from "../../model/requests.ts"
+import { planOf } from "../../model/toolLooks.ts"
+import {
+  fullTurns,
+  searchTurns,
+  stepHit,
+  type Turn,
+  turnsOf,
+  turnToJump,
+} from "../../model/turnsModel.ts"
+import { markMoved } from "../conversation/Conversation.tsx"
+import { useOpenedTurns } from "../conversation/folds.tsx"
+import { useCardOutOfView } from "../conversation/RequestCard.tsx"
+import { useSearchHighlight } from "../conversation/searchHighlight.ts"
+import type { SearchState } from "./TurnsBar.tsx"
+
+/** Scrolls the box of the conversation to `element`, centered or at its top. */
+export const reveal = (element: Element | null, block: ScrollLogicalPosition = "center") => {
+  markMoved(element?.closest<HTMLElement>("[data-conversation-scroll]") ?? null)
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  element?.scrollIntoView({ block, behavior: reduce ? "auto" : "smooth" })
+}
+
+/**
+ * What a reader of a session's conversation needs, on its page or in a tile: its entries as
+ * items and turns, the turn shown whole, the search and its hit, the request that waits out of
+ * view, the plan, and the moves through the turns, all of them on the box `scroller`.
+ */
+export interface SessionReading {
+  /** `undefined` while the conversation is read; see `failed`. */
+  readonly entries: ReadonlyArray<SessionEntry> | undefined
+  readonly failed: boolean
+  readonly draft: SessionDraft | null
+  readonly items: ReadonlyArray<Item>
+  readonly turns: ReadonlyArray<Turn>
+  readonly full: ReadonlyArray<boolean>
+  readonly plan: ReturnType<typeof planOf>
+  readonly waiting: ReturnType<typeof firstWaiting>
+  readonly waitingAway: boolean
+  readonly search: SearchState
+  readonly searching: boolean
+  readonly hit: number | null
+  readonly openTurn: (key: string) => void
+  /** Opens the turn `key` and brings it to the top of the box. */
+  readonly showTurn: (key: string) => void
+  readonly scrollToSeq: (seq: number) => void
+  /** Goes to the previous turn (`-1`) or the next (`1`). */
+  readonly jump: (direction: 1 | -1) => void
+}
+
+export const useSessionReading = (
+  session: Session,
+  scroller: RefObject<HTMLDivElement | null>,
+  options: { readonly promptFromAction: boolean },
+): SessionReading => {
+  const id = session.id
+  const conversation = useAtomValue(conversationAtom(id))
+  const drafted = useAtomValue(draftAtom(id))
+  const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
+  const entries = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
+  const { promptFromAction } = options
+  const items = useMemo(
+    () => itemsOf(entries ?? [], { promptFromAction }),
+    [entries, promptFromAction],
+  )
+  const underWay = session.status === "running" || session.status === "waiting"
+  const turns = useMemo(
+    () => turnsOf(items, { underWay, cut: session.status === "interrupted" }),
+    [items, underWay, session.status],
+  )
+  const plan = useMemo(() => planOf(callsOf(items)), [items])
+  const waiting = firstWaiting(session)
+  const waitingAway = useCardOutOfView(waiting?.id ?? null, items.length)
+
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState("")
+  const [index, setIndex] = useState<number | null>(null)
+  const hits = useMemo(() => searchTurns(turns, query, session.cwd), [turns, query, session.cwd])
+  const hit = index === null ? null : (hits[index] ?? null)
+  const [opened, openTurn] = useOpenedTurns(id)
+  const full = useMemo(() => fullTurns(turns, opened, hit), [turns, opened, hit])
+
+  const scrollToSeq = useCallback(
+    (seq: number) => {
+      const box = scroller.current
+      if (box === null) return
+      requestAnimationFrame(() =>
+        reveal(
+          box.querySelector(`[data-seq="${seq}"]`) ?? box.querySelector(`[data-seqs~="${seq}"]`),
+        ),
+      )
+    },
+    [scroller],
+  )
+  useEffect(() => {
+    if (hit !== null) scrollToSeq(hit.seq)
+  }, [hit, scrollToSeq])
+  // Where the query shows, painted; the hit brighter.
+  useSearchHighlight(
+    scroller,
+    searching ? query : "",
+    hit?.seq ?? null,
+    items.length + full.filter(Boolean).length,
+  )
+
+  const search: SearchState = {
+    open: searching,
+    query,
+    count: hits.length,
+    index,
+    setQuery: (next) => {
+      setQuery(next)
+      setIndex(searchTurns(turns, next, session.cwd).length === 0 ? null : 0)
+    },
+    step: (direction) => setIndex(stepHit(hits.length, index, direction)),
+    close: () => {
+      setSearching(false)
+      setQuery("")
+      setIndex(null)
+    },
+    start: () => setSearching(true),
+  }
+
+  const showTurn = (key: string) => {
+    openTurn(key)
+    requestAnimationFrame(() =>
+      reveal(scroller.current?.querySelector(`[data-turn="${key}"]`) ?? null, "start"),
+    )
+  }
+  const jump = useCallback(
+    (direction: 1 | -1) => {
+      const box = scroller.current
+      if (box === null) return
+      const top = box.getBoundingClientRect().top
+      const tops = [...box.querySelectorAll("[data-turn]")].map(
+        (element) => element.getBoundingClientRect().top - top + box.scrollTop,
+      )
+      const to = turnToJump(tops, box.scrollTop, direction)
+      if (to === null) return
+      markMoved(box)
+      box.scrollTo({ top: to - 8 })
+    },
+    [scroller],
+  )
+
+  return {
+    entries,
+    failed: AsyncResult.isFailure(conversation),
+    draft,
+    items,
+    turns,
+    full,
+    plan,
+    waiting,
+    waitingAway,
+    search,
+    searching,
+    hit: hit?.seq ?? null,
+    openTurn,
+    showTurn,
+    scrollToSeq,
+    jump,
+  }
+}
