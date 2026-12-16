@@ -9,6 +9,7 @@ import {
   mirrorOf,
   missingExports,
   NODE,
+  PLUGIN_FILES,
   PREPACK,
   PUBLISHED,
   publishedOf,
@@ -43,6 +44,7 @@ describe("the packages of the workspace", () => {
       assert.isTrue(manifests.find((one) => one.folder === folder)?.built, folder)
     }
     assert.isTrue(manifests.find((one) => one.folder === "examples/hello/plugins/hello")?.plugin)
+    assert.isTrue(manifests.find((one) => one.folder === "plugins/gitlab")?.plugin)
   })
 })
 
@@ -214,7 +216,7 @@ describe("the manifest rules reject", () => {
     )
     assert.deepStrictEqual(check(good({ files: ["src"] })), [
       'packages/demo: publishes its "dist" ("files")',
-      'packages/demo: "files": src is neither "dist" nor sources it is said to publish',
+      'packages/demo: "files": src is neither "dist", nor sources it is said to publish, nor what a plugin is read by',
     ])
   })
 
@@ -230,7 +232,7 @@ describe("the manifest rules reject", () => {
       'packages/demo: publishes its "src/web" ("files")',
     ])
     assert.deepStrictEqual(check(good({ files: ["dist", "src/web"] })), [
-      'packages/demo: "files": src/web is neither "dist" nor sources it is said to publish',
+      'packages/demo: "files": src/web is neither "dist", nor sources it is said to publish, nor what a plugin is read by',
     ])
   })
 
@@ -259,13 +261,30 @@ describe("the manifest rules reject", () => {
     )
   })
 
+  /** A published plugin that says it all: it publishes its manifest, and takes the app's as peers. */
+  const plugin = (over: Record<string, unknown>): Manifest => ({
+    ...good({ dependencies: {}, files: ["dist", "daive-plugin.json"], ...over }),
+    plugin: true,
+  })
+
+  it("a published plugin that does not publish its manifest, and nothing of what it publishes beside its dist", () => {
+    assert.deepStrictEqual(check(plugin({ files: ["dist"] })), [
+      'packages/demo: publishes its "daive-plugin.json" ("files")',
+    ])
+    assert.deepStrictEqual(check(plugin({ files: ["dist", ...Object.keys(PLUGIN_FILES)] })), [])
+    assert.deepStrictEqual(check(plugin({})), [])
+    assert.deepStrictEqual(check(good({ files: ["dist", "daive-plugin.json", "docs"] })), [
+      'packages/demo: "files": daive-plugin.json is neither "dist", nor sources it is said to publish, nor what a plugin is read by',
+      'packages/demo: "files": docs is neither "dist", nor sources it is said to publish, nor what a plugin is read by',
+    ])
+  })
+
   it("a published plugin that depends on the app's packages rather than taking them as peers", () => {
-    const plugin = (over: Record<string, unknown>): Manifest => ({ ...good(over), plugin: true })
     assert.deepStrictEqual(check(plugin({ dependencies: { "@daive/other": "workspace:*" } })), [
       'packages/demo: dependencies: @daive/other is the app\'s, a peer of a plugin ("peerDependencies")',
     ])
     assert.deepStrictEqual(
-      check(plugin({ dependencies: {}, peerDependencies: { "@daive/other": "workspace:*" } })),
+      check(plugin({ peerDependencies: { "@daive/other": "workspace:*" } })),
       [],
     )
   })

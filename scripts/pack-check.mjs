@@ -42,8 +42,9 @@ import { fileURLToPath } from "node:url"
  * this repository's lockfile names. It is installed without the network, typechecked, built by its
  * own `daive` command (the core's shell compiled from its sources, with the SDK's built classes),
  * and run as a sandbox by that command (a home and ports of its own, the scripted Claude Code,
- * never the real one): every plugin it lists must be active, and what it built must hold the
- * plugins' web sides and their classes. The sandbox is stopped by its pid, and its ports are free
+ * never the real one): every plugin it lists must be active, every store a plugin declares must be
+ * held by the installed core (`node:sqlite` loaded from an installed archive), and what it built
+ * must hold the plugins' web sides and their classes. The sandbox is stopped by its pid, and its ports are free
  * again. Everything is made in the system's temporary folder (`TMPDIR`); nothing goes to a
  * registry.
  */
@@ -262,6 +263,31 @@ const isRunning = (pid) => {
 }
 
 /**
+ * What is wrong with the stores an installed sandbox holds (`ListStoreInfo`), given those its
+ * plugins declare (`[{ id, kinds }]`): one line each. Each declared store is held, with its kinds;
+ * a store nobody declared is not.
+ */
+export const storeProblems = (declared, stores) => {
+  const problems = []
+  if (!Array.isArray(stores)) return ["the store did not answer with a list"]
+  for (const { id, kinds } of declared) {
+    const store = stores.find((one) => one.owner === id)
+    if (store === undefined) {
+      problems.push(`${id} declares a store, which is not held`)
+      continue
+    }
+    const held = store.kinds.map(({ kind }) => kind)
+    const absent = kinds.filter((kind) => !held.includes(kind))
+    if (absent.length > 0) problems.push(`${id}'s store holds no ${absent.join(", ")}`)
+  }
+  for (const { owner } of stores) {
+    if (!declared.some(({ id }) => id === owner))
+      problems.push(`${owner} holds a store it does not declare`)
+  }
+  return problems
+}
+
+/**
  * Installs the packed packages in a project outside this workspace and runs it. `packed` is what
  * `pack` gave for each published package, with its name; `to` is where everything is made.
  */
@@ -439,11 +465,25 @@ const prove = async (packed, to) => {
     if (!page.includes("<title>Daive</title>"))
       throw new Error(`${state.webUrl} is not Daive's interface`)
     // Asked as the sandbox's own interface asks, from its origin: `LocalOnly` lets nothing else
-    // in. The modules it is asked with are the installed ones, resolved from the installed core.
-    const answered = JSON.parse(
+    // in. The modules it is asked with are the installed ones, resolved from the installed core
+    // and from each installed plugin.
+    const installedPlugins = plugins.map(({ name }) =>
+      realpathSync(join(site, "node_modules", ...name.split("/"))),
+    )
+    const {
+      plugins: answered,
+      stores,
+      declared,
+    } = JSON.parse(
       run(
         process.execPath,
-        [join(ROOT, "scripts", "pack-check-plugins.mjs"), state.url, state.webUrl, core],
+        [
+          join(ROOT, "scripts", "pack-check-plugins.mjs"),
+          state.url,
+          state.webUrl,
+          core,
+          ...installedPlugins,
+        ],
         ROOT,
       ),
     )
@@ -462,6 +502,15 @@ const prove = async (packed, to) => {
     }
     said(
       `the sandbox runs on ${state.webUrl}: ${ids.length === 0 ? "no plugin to list" : `${ids.join(", ")} active`}`,
+    )
+    // Each store a plugin declares is held by the installed core, with the kinds declared: its
+    // rows were counted in the store's SQLite file, which `node:sqlite` opened once installed.
+    const missing = storeProblems(declared, stores)
+    if (missing.length > 0) throw new Error(`the sandbox's stores: ${missing.join("; ")}`)
+    said(
+      declared.length === 0
+        ? "the store answers; no plugin declares one"
+        : `the store answers: ${stores.map(({ owner, kinds }) => `${owner} (${kinds.map(({ kind, rows }) => `${rows} ${kind}`).join(", ")})`).join("; ")}`,
     )
   } finally {
     // Only what this script started, by the pid its run file gave (the command's own).
