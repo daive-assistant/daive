@@ -24,6 +24,7 @@ import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
 import {
   type Asked,
   ENTRIES,
+  entryUrlOf,
   isServerSource,
   SANDBOX_DEVTOOLS,
   sandboxServerEnv,
@@ -106,8 +107,11 @@ export const projectFolder = (given: string | null, from: string): string => {
 /** Whether `path` (a real path) lies in an installed package. */
 export const isInstalled = (path: string): boolean => path.split(sep).includes("node_modules")
 
-/** The real entry point: this package's own file, run as a process, never imported. */
-const mainFile = (): string => fileURLToPath(new URL(ENTRIES.main, import.meta.url))
+/**
+ * The real entry point: this package's own file, run as a process, never imported; built like
+ * this one, so that an installed package (only `dist/**\/*.js`) finds it too.
+ */
+const mainFile = (): string => fileURLToPath(entryUrlOf(ENTRIES.main, import.meta.url))
 
 /**
  * A module of the sandbox (its entry point, its Devtools), as the project finds it:

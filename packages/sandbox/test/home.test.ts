@@ -405,6 +405,23 @@ describe("refusalOfState", () => {
           name,
         )
       }
+      // Nor what its store, its events and its notifications keep.
+      for (const name of ["store", "events"]) {
+        const kept = join(root, `kept-${name}`)
+        yield* fs.makeDirectory(join(kept, name), { recursive: true })
+        assert.strictEqual(
+          yield* refusalOfState(kept),
+          "it holds the state of a Daive that is not a sandbox.",
+          name,
+        )
+      }
+      const told = join(root, "told")
+      yield* fs.makeDirectory(told, { recursive: true })
+      yield* fs.writeFileString(join(told, "notifications.json"), "{}")
+      assert.strictEqual(
+        yield* refusalOfState(told),
+        "it holds the state of a Daive that is not a sandbox.",
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

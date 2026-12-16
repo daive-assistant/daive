@@ -1,4 +1,10 @@
-import { Home, isolatedUserHome, type ScriptedHub } from "@daive/core/composition"
+import {
+  DataSources,
+  Home,
+  isolatedUserHome,
+  PluginSettingsStore,
+  type ScriptedHub,
+} from "@daive/core/composition"
 import {
   type CueInfo,
   cueArgsOf,
@@ -8,8 +14,18 @@ import {
   type SeedInfo,
 } from "@daive/sdk/contracts"
 import { literal, type Text } from "@daive/sdk/i18n"
-import { type Cue, SandboxControl, type SandboxEnv } from "@daive/sdk/sandbox"
+import { type Cue, FakeStore, SandboxControl, type SandboxEnv } from "@daive/sdk/sandbox"
 import { Cause, Context, Effect, FileSystem, Layer, Path, Schema } from "effect"
+import {
+  askedPortOf,
+  fakeStoreOf,
+  followedRemote,
+  REMOTES_FILE,
+  REMOTES_FILE_SPEC,
+  remoteAddressOf,
+  serveRemote,
+} from "./FakeRemotes.ts"
+import { SandboxFaults } from "./SandboxFaults.ts"
 import { SANDBOX_FILE, SANDBOX_FILE_SPEC } from "./SandboxFile.ts"
 import { SEED_PROFILES, type SeedProfile } from "./SandboxOptions.ts"
 import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
@@ -60,9 +76,10 @@ export const cuesOf = (
   )
 
 /**
- * The world of a sandbox: what a cue may ask of the sandbox, the cues of the plugins' sandbox
- * entries (`Happen`), the pace of its scripted Claude Code, what the next session plays, and a
- * restart on another seed. Built under the app's extra routes, where every core service exists.
+ * The world of a sandbox: each plugin's fake remote on a port of its own and its fake world
+ * (`FakeStore`), what a cue may ask of the sandbox, the cues of the plugins' sandbox entries
+ * (`Happen`), the pace of its scripted Claude Code, what the next session plays, and a restart on
+ * another seed. Built under the app's extra routes, where every core service exists.
  */
 export class SandboxWorld extends Context.Service<
   SandboxWorld,
@@ -86,17 +103,26 @@ export class SandboxWorld extends Context.Service<
       conversation: string,
       action?: string,
     ) => Effect.Effect<void, Refused>
-    /** What a plugin's seed and cues are given. */
-    readonly env: Context.Context<SandboxEnv>
+    /** What the fake remote, the seed and the cues of the plugin `plugin` are given. */
+    readonly envOf: (plugin: string) => Context.Context<SandboxEnv>
+    /** The address of the fake remote of `plugin`, `null` when its entry serves none. */
+    readonly remoteOf: (plugin: string) => string | null
   }
 >()("@daive/sandbox/server/SandboxWorld") {
   static readonly layer = (
     options: SandboxWorldOptions,
-  ): Layer.Layer<SandboxWorld, never, Home | FileSystem.FileSystem | Path.Path> =>
+  ): Layer.Layer<
+    SandboxWorld,
+    never,
+    Home | PluginSettingsStore | DataSources | SandboxFaults | FileSystem.FileSystem | Path.Path
+  > =>
     Layer.effect(
       SandboxWorld,
       Effect.gen(function* () {
         const home = yield* Home
+        const pluginSettings = yield* PluginSettingsStore
+        const sources = yield* DataSources
+        const faults = yield* SandboxFaults
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const scope = yield* Effect.scope
@@ -113,6 +139,12 @@ export class SandboxWorld extends Context.Service<
           })
 
         const control = SandboxControl.of({
+          refreshSources: Effect.fn("sandbox.SandboxControl.refreshSources")(function* (
+            owner?: string,
+          ) {
+            if (owner !== undefined) return yield* sources.refreshOf(owner)
+            yield* Effect.ignore(sources.refresh())
+          }),
           userHome: isolatedUserHome(home.directory),
           playConversation: Effect.fn("sandbox.SandboxControl.playConversation")(function* (
             conversation: string,
@@ -125,10 +157,64 @@ export class SandboxWorld extends Context.Service<
             )
           }),
         })
-        const env = Context.make(SandboxControl, control).pipe(
-          Context.add(FileSystem.FileSystem, fs),
-          Context.add(Path.Path, path),
-        )
+        const envs = new Map<string, Context.Context<SandboxEnv>>()
+        const envOf = (plugin: string): Context.Context<SandboxEnv> => {
+          const known = envs.get(plugin)
+          if (known !== undefined) return known
+          const env = Context.make(FakeStore, fakeStoreOf(home, plugin, scope)).pipe(
+            Context.add(SandboxControl, control),
+            Context.add(FileSystem.FileSystem, fs),
+            Context.add(Path.Path, path),
+          )
+          envs.set(plugin, env)
+          return env
+        }
+
+        // Each plugin's fake remote, on a port of its own, for as long as the sandbox runs: the
+        // one it had on this home when it is free, so that the settings seeded once still reach it.
+        const remotesFile = yield* Effect.orDie(home.file(REMOTES_FILE, REMOTES_FILE_SPEC))
+        const kept = (yield* remotesFile.read).ports
+        const ports: Record<string, number> = {}
+        const remotes: Record<string, string> = {}
+        for (const { id, entry } of options.plugins) {
+          if (entry.remote === undefined) continue
+          const before = kept[id]
+          const port = yield* serveRemote({
+            plugin: id,
+            remote: entry.remote,
+            env: envOf(id),
+            faults,
+            port: askedPortOf(before),
+            scope,
+          })
+          ports[id] = port
+          remotes[id] = remoteAddressOf(port)
+          // Its port was taken: the plugin's settings follow the fake to its new address.
+          if (before !== undefined && before !== port) {
+            const moved = followedRemote(
+              yield* pluginSettings.values(id),
+              remoteAddressOf(before),
+              remoteAddressOf(port),
+            )
+            if (Object.keys(moved).length > 0) {
+              yield* pluginSettings
+                .save(id, moved)
+                .pipe(
+                  Effect.catch((refused) =>
+                    Effect.logWarning(
+                      `The settings of ${id} could not follow its fake remote`,
+                      refused,
+                    ),
+                  ),
+                )
+            }
+          }
+        }
+        yield* remotesFile.write({ version: 1, ports })
+        // The plugins started before their fakes listened: what they read meanwhile failed.
+        yield* Effect.forEach(Object.keys(remotes), (id) => sources.refreshOf(id), {
+          discard: true,
+        }).pipe(Effect.forkIn(scope, { startImmediately: true }))
 
         const cues = cuesOf(options.plugins)
 
@@ -165,7 +251,7 @@ export class SandboxWorld extends Context.Service<
                   ),
                 )
           yield* one.cue.run(decoded).pipe(
-            Effect.provide(env),
+            Effect.provide(envOf(one.info.plugin)),
             Effect.catchCause((cause) =>
               Effect.fail(
                 refused(
@@ -189,6 +275,7 @@ export class SandboxWorld extends Context.Service<
             restartable: options.restart !== null,
             seed: seeded.seed,
             seeds,
+            remotes: { ...remotes },
           })),
           cues: cues.map(({ info }) => info),
           happen,
@@ -214,7 +301,8 @@ export class SandboxWorld extends Context.Service<
           ) {
             yield* bind(conversation, action)
           }),
-          env,
+          envOf,
+          remoteOf: (plugin) => remotes[plugin] ?? null,
         })
       }),
     )

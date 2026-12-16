@@ -31,6 +31,11 @@ export const SandboxInfo = Schema.Struct({
   seed: Schema.NullOr(Schema.String),
   /** Every seed a new sandbox can start from, the bases first. */
   seeds: Schema.Array(SeedInfo),
+  /**
+   * The address of each plugin's fake remote, by plugin id: on `127.0.0.1`, on a port of its own,
+   * only for the plugins whose sandbox entry serves one.
+   */
+  remotes: Schema.Record(Schema.String, Schema.String),
 })
 export type SandboxInfo = typeof SandboxInfo.Type
 
@@ -66,7 +71,10 @@ export class SandboxRpcs extends RpcGroup.make(
   /** The faults that hold now. */
   Rpc.make("ListFaults", { success: Schema.Array(SandboxFault) }),
   Rpc.make("WatchFaults", { success: Schema.Array(SandboxFault), stream: true }),
-  /** Sets a fault in place of the one of the same key. */
+  /**
+   * Sets a fault in place of the one of the same key. Refused for a fake remote the sandbox does
+   * not serve.
+   */
   Rpc.make("SetFault", { payload: { fault: SandboxFaultInput }, error: Refused }),
   Rpc.make("ClearFault", { payload: { fault: SandboxFaultKey } }),
   /** The pace of the scripted Claude Code from its next step, in milliseconds. */
