@@ -407,6 +407,14 @@ export const RULES: ReadonlyArray<Rule> = [
     ownDependencies: true,
   },
   {
+    // Its sandbox entry (`./sandbox`): a world, cues and scripted conversations, which only the
+    // sandbox loads. Written against the SDK's sandbox part, never the core nor the sandbox itself.
+    name: "plugin, sandbox",
+    files: plugin("src/sandbox/**"),
+    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SANDBOX, PLUGIN_SHARED],
+    relative: ["src/sandbox/**", "src/shared/**", ...PLUGIN_SELF],
+  },
+  {
     name: "plugin, web",
     files: plugin("src/web/**"),
     allow: [

@@ -1,0 +1,4 @@
+version: 1
+base: ready
+cues:
+  - cue: hello/wave

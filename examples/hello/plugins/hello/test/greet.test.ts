@@ -5,9 +5,10 @@ import { Effect, Option, Stream } from "effect"
 import { HelloMessages } from "../src/messages.ts"
 import { HelloRpcs } from "../src/shared/rpcs.ts"
 
-const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+/** The project of the example: its `daive.config.ts` fixes the greeting. */
+const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
 
-layer(TestApp({ plugins: [PLUGIN] }), { excludeTestServices: true })("the hello plugin", (it) => {
+layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the hello plugin", (it) => {
   describe("its greeting", () => {
     it.effect("is loaded and active", () =>
       Effect.gen(function* () {
@@ -27,6 +28,18 @@ layer(TestApp({ plugins: [PLUGIN] }), { excludeTestServices: true })("the hello 
       }),
     )
 
+    it.effect("is the word the project fixes, which the settings show read only", () =>
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const tabs = yield* core
+          .WatchPluginSettings()
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow))
+        const tab = tabs.find((one) => one.plugin === "hello")
+        assert.deepStrictEqual(tab?.values, { greeting: "Hello there" })
+        assert.deepStrictEqual(tab?.fixed, ["greeting"])
+      }),
+    )
+
     it.effect("answers in its own words, and counts every greeting in its file", () =>
       Effect.gen(function* () {
         const client = yield* pluginClient("hello", HelloRpcs)
@@ -35,7 +48,7 @@ layer(TestApp({ plugins: [PLUGIN] }), { excludeTestServices: true })("the hello 
         assert.strictEqual(second.count, first.count + 1)
         assert.deepStrictEqual(
           second.text,
-          HelloMessages.text("greeting", { name: "Ada", count: second.count }),
+          HelloMessages.text("greeting", { greeting: "Hello there", name: "Ada", count: 2 }),
         )
       }),
     )

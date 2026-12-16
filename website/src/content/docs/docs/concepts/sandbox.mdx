@@ -1,0 +1,72 @@
+---
+title: The sandbox
+description: Try a project against a fake world and a scripted Claude Code, and test it the same way.
+sidebar:
+  order: 5
+---
+
+`daive sandbox` runs your project in a temporary home, on ports of its own, with a **scripted Claude
+Code** in place of the real one. Nothing there touches your own Daive, your folders or your Claude
+Code. It needs `@daive/sandbox`.
+
+A plugin brings its part of the sandbox in `src/sandbox/index.ts`, exported as `./sandbox` by its
+`package.json`:
+
+```ts title="src/sandbox/index.ts"
+import { conversation, defineCue, defineSandboxPlugin, step } from "@daive/sdk/sandbox"
+import { Effect } from "effect"
+
+export default defineSandboxPlugin({
+  seed: (seed) => Effect.void,
+  cues: [defineCue({ name: "wave", description: "Someone waves back", run: () => Effect.void })],
+  conversations: [
+    conversation("greets", {
+      turns: [
+        [
+          step.say("I will greet Ada."),
+          step.callDaive("hello_greet", { name: "Ada" }),
+          step.waitCue("wave"),
+          step.say("Ada waved back."),
+        ],
+      ],
+    }),
+  ],
+})
+```
+
+## Seeds
+
+A **seed** is the world a new sandbox starts from. `empty` and `ready` (a repository, a workspace
+and a few sessions) are built in. A project adds its own in `fixtures/seeds/<name>/seed.yaml`:
+
+```yaml title="fixtures/seeds/greeted/seed.yaml"
+version: 1
+base: ready
+cues:
+  - cue: hello/wave
+```
+
+It starts from a base, then plays its cues in order. A `files/` folder is copied into the home, and a
+`repos/` folder makes git repositories in place of the built-in ones. A plugin's `seed` runs on the
+base and never learns the seed's name. The seed is chosen with `daive sandbox --seed <name>`, or from
+the Devtools.
+
+## Cues and conversations
+
+A **cue** is something that happens in the fake world: `daive happen hello/wave`, or a button in the
+Devtools. A scripted session waiting on `step.waitCue("wave")` goes on once the cue ran.
+
+A **conversation** is what the scripted Claude Code says, turn by turn: text, tools, permission
+requests, questions, a plan, a failure. The Devtools make the next session play one, and a
+conversation may name the action or origin it answers. `step.callDaive` calls a tool a plugin gave
+the session, for real.
+
+## Testing
+
+`@daive/sandbox/testing` gives a plugin's tests the real app on a temporary home (`TestApp`) and the
+sandbox of a project in the same process (`SandboxTestApp`, with `sandboxClient`). They never start
+a process of their own.
+
+```ts
+const layer = SandboxTestApp({ project: PROJECT, seed: "greeted" })
+```

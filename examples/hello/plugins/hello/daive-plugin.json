@@ -1,6 +1,6 @@
 {
   "id": "hello",
   "name": "Hello",
-  "description": "A page that greets me, and counts how many times it did.",
+  "description": "A page that greets me, a tool that lets Claude greet too, and a count of both.",
   "category": "work"
 }
