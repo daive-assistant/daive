@@ -100,4 +100,13 @@ describe("DEFAULT_PREFERENCES", () => {
       DEFAULT_PREFERENCES,
     )
   })
+
+  it("reads preferences written before the notifications key with nothing muted", () => {
+    const { notifications: _later, ...before } = DEFAULT_PREFERENCES
+    assert.deepStrictEqual(Schema.decodeUnknownSync(Preferences)(before).notifications, {
+      browser: false,
+      muted: [],
+      unmuted: [],
+    })
+  })
 })

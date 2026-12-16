@@ -1,0 +1,238 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Fiber, Schema, Stream } from "effect"
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
+import { isTextKey, literal, type Text } from "../contracts/index.ts"
+import { PluginSettings, type SettingsCheck } from "./PluginSettings.ts"
+import {
+  decodeRemote,
+  failOnStatus,
+  isTransient,
+  makeConnection,
+  REMOTE_TIMEOUT,
+  type RemoteError,
+  remoteErrorOfStatus,
+  sendRemote,
+} from "./Remote.ts"
+
+/** What must never be told: the secret, wherever a request or an answer carries it. */
+const SECRET = "s3cret-token-0123456789"
+
+const request = HttpClientRequest.get(`https://forge.example.com/api/user?token=${SECRET}`).pipe(
+  HttpClientRequest.setHeader("authorization", `Bearer ${SECRET}`),
+)
+
+/** A service that answers every request with `status`, quoting the secret back. */
+const answering = (status: number, body = `{"message":"${SECRET} is not valid"}`) =>
+  HttpClient.make((asked) =>
+    Effect.succeed(HttpClientResponse.fromWeb(asked, new Response(body, { status }))),
+  )
+
+/** Everything an error says of itself, as a log, an event or a wire would carry it. */
+const toldBy = (error: RemoteError): string =>
+  [JSON.stringify(error), String(error), error.message, JSON.stringify(Object.entries(error))].join(
+    "\n",
+  )
+
+const keyOf = (text: Text): string => (isTextKey(text) ? text.key : text.literal)
+
+describe("remoteErrorOfStatus", () => {
+  it("tells a refusal, a missing thing, a limit and an unreachable service apart", () => {
+    const reasonOf = (status: number) => remoteErrorOfStatus(status).reason
+    assert.strictEqual(reasonOf(401), "refused")
+    assert.strictEqual(reasonOf(403), "forbidden")
+    assert.strictEqual(reasonOf(404), "missing")
+    assert.strictEqual(reasonOf(429), "limited")
+    assert.deepStrictEqual([502, 503, 504].map(reasonOf), [
+      "unreachable",
+      "unreachable",
+      "unreachable",
+    ])
+    assert.deepStrictEqual([400, 422, 500].map(reasonOf), ["failed", "failed", "failed"])
+    assert.strictEqual(remoteErrorOfStatus(404).status, 404)
+  })
+
+  it("says trying again may help when the service could not be reached or failed on its side", () => {
+    assert.isTrue(isTransient(remoteErrorOfStatus(503)))
+    assert.isTrue(isTransient(remoteErrorOfStatus(500)))
+    assert.isFalse(isTransient(remoteErrorOfStatus(401)))
+    assert.isFalse(isTransient(remoteErrorOfStatus(404)))
+    assert.isFalse(isTransient(remoteErrorOfStatus(429)))
+  })
+})
+
+describe("sendRemote", () => {
+  it.effect(
+    "gives an answer back whatever its status, and failOnStatus fails on 400 and above",
+    () =>
+      Effect.gen(function* () {
+        const ok = yield* sendRemote(answering(200, `{"username":"ada"}`), request)
+        assert.strictEqual(ok.status, 200)
+        assert.deepStrictEqual(
+          yield* decodeRemote(Schema.Struct({ username: Schema.String }))(yield* failOnStatus(ok)),
+          { username: "ada" },
+        )
+        const refused = yield* sendRemote(answering(401), request)
+        assert.strictEqual(refused.status, 401)
+        const error = yield* Effect.flip(failOnStatus(refused))
+        assert.deepStrictEqual([error.reason, error.status], ["refused", 401])
+      }),
+  )
+
+  it.effect("carries no secret in an error: neither the address, a header nor the answer", () =>
+    Effect.gen(function* () {
+      const refused = yield* sendRemote(answering(401), request).pipe(
+        Effect.flatMap(failOnStatus),
+        Effect.flip,
+      )
+      const gateway = yield* Effect.flip(sendRemote(answering(503), request))
+      assert.deepStrictEqual([gateway.reason, gateway.status], ["unreachable", 503])
+      const transport = yield* Effect.flip(
+        sendRemote(
+          HttpClient.make((asked) =>
+            Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({
+                  request: asked,
+                  description: `connect ECONNREFUSED with ${SECRET}`,
+                }),
+              }),
+            ),
+          ),
+          request,
+        ),
+      )
+      assert.deepStrictEqual([transport.reason, transport.status], ["unreachable", null])
+      const unexpected = yield* sendRemote(answering(200, `{"token":"${SECRET}"}`), request).pipe(
+        Effect.flatMap(decodeRemote(Schema.Struct({ username: Schema.String }))),
+        Effect.flip,
+      )
+      assert.deepStrictEqual([unexpected.reason, unexpected.status], ["unexpected", 200])
+      for (const error of [refused, gateway, transport, unexpected]) {
+        assert.notInclude(toldBy(error), SECRET)
+        assert.notInclude(toldBy(error), "forge.example.com")
+        assert.notInclude(toldBy(error).toLowerCase(), "bearer")
+      }
+    }),
+  )
+
+  it.effect("gives up on a service that does not answer in time, as unreachable", () =>
+    Effect.gen(function* () {
+      const waiting = yield* Effect.forkChild(
+        Effect.flip(
+          sendRemote(
+            HttpClient.make(() => Effect.never),
+            request,
+          ),
+        ),
+      )
+      yield* TestClock.adjust(REMOTE_TIMEOUT)
+      const error = yield* Fiber.join(waiting)
+      assert.deepStrictEqual([error.reason, error.status], ["unreachable", null])
+    }),
+  )
+})
+
+describe("makeConnection", () => {
+  /** The plugin's settings, with the checks it registered. */
+  const settingsOf = (checks: Array<SettingsCheck>) =>
+    PluginSettings.of({
+      read: () => Effect.die("not read here"),
+      changes: Stream.make({}),
+      secretsChanges: Stream.make([]),
+      secret: () => Effect.succeed(null),
+      registerCheck: (check) => Effect.sync(() => void checks.push(check)),
+    })
+
+  const connectionOf = (
+    configured: boolean,
+    probe: Effect.Effect<{ readonly user: string }, RemoteError>,
+  ) =>
+    Effect.gen(function* () {
+      const checks: Array<SettingsCheck> = []
+      const connection = yield* makeConnection({
+        service: "Forge",
+        read: Effect.succeed(configured ? { url: "https://forge.example.com" } : null),
+        where: () => "forge.example.com",
+        probe: () => Effect.map(probe, ({ user }) => ({ user, facts: [], readOnly: false })),
+      }).pipe(Effect.provideService(PluginSettings, settingsOf(checks)))
+      const [check] = checks
+      if (check === undefined) return yield* Effect.die("the connection registered no check")
+      return { connection, check }
+    })
+
+  it.effect("is not configured while a setting is missing, for a read and for the check", () =>
+    Effect.gen(function* () {
+      const { connection, check } = yield* connectionOf(false, Effect.succeed({ user: "@ada" }))
+      assert.strictEqual(yield* connection.optional, null)
+      const failed = yield* Effect.flip(connection.current)
+      assert.strictEqual(failed.reason, "notConfigured")
+      assert.strictEqual(keyOf(failed.message), "core.connections.read.notConfigured")
+      const result = yield* check
+      assert.isFalse(result.ok)
+      assert.strictEqual(keyOf(result.summary), "core.connections.check.notConfigured")
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("says who the secret is when the probe answers", () =>
+    Effect.gen(function* () {
+      const { connection, check } = yield* connectionOf(true, Effect.succeed({ user: "@ada" }))
+      assert.deepStrictEqual(yield* connection.current, { url: "https://forge.example.com" })
+      const result = yield* check
+      assert.isTrue(result.ok)
+      assert.deepStrictEqual(result.summary, {
+        key: "core.connections.check.ok",
+        params: { user: "@ada" },
+      })
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("tells a refused secret, an unreachable address and a limit in the check", () =>
+    Effect.gen(function* () {
+      const summaryOf = (status: number) =>
+        Effect.gen(function* () {
+          const { check } = yield* connectionOf(true, Effect.fail(remoteErrorOfStatus(status)))
+          const result = yield* check
+          assert.isFalse(result.ok)
+          assert.deepStrictEqual(result.facts, [])
+          return result.summary
+        })
+      assert.strictEqual(keyOf(yield* summaryOf(401)), "core.connections.check.refused")
+      assert.strictEqual(keyOf(yield* summaryOf(403)), "core.connections.check.refused")
+      assert.strictEqual(keyOf(yield* summaryOf(429)), "core.connections.check.limited")
+      assert.strictEqual(keyOf(yield* summaryOf(500)), "core.connections.check.failed")
+      assert.deepStrictEqual(yield* summaryOf(503), {
+        key: "core.connections.check.unreachable",
+        params: { where: "forge.example.com" },
+      })
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("says a failure as a page reads it and as a data source tells it", () =>
+    Effect.gen(function* () {
+      const { connection } = yield* connectionOf(true, Effect.succeed({ user: "@ada" }))
+      const pageOf = (status: number) => {
+        const failed = connection.failedOf(remoteErrorOfStatus(status))
+        return [failed.reason, keyOf(failed.message)]
+      }
+      assert.deepStrictEqual(pageOf(401), ["refused", "core.connections.read.refused"])
+      assert.deepStrictEqual(pageOf(403), ["missing", "core.connections.read.missing"])
+      assert.deepStrictEqual(pageOf(404), ["missing", "core.connections.read.missing"])
+      assert.deepStrictEqual(pageOf(429), ["unreachable", "core.connections.read.limited"])
+      assert.deepStrictEqual(pageOf(503), ["unreachable", "core.connections.read.unreachable"])
+      assert.deepStrictEqual(pageOf(500), ["failed", "core.connections.read.failedStatus"])
+      const mine = literal("This merge request is gone.")
+      assert.deepStrictEqual(connection.failedOf(remoteErrorOfStatus(404), mine).message, mine)
+
+      const sourceOf = (status: number) => {
+        const failed = connection.sourceFailedOf(remoteErrorOfStatus(status))
+        return [failed.transport, keyOf(failed.message)]
+      }
+      // The network and the service's limits are not the source's fault: tried again as they are.
+      assert.deepStrictEqual(sourceOf(503), [true, "core.connections.read.unreachable"])
+      assert.deepStrictEqual(sourceOf(429), [true, "core.connections.read.limited"])
+      assert.deepStrictEqual(sourceOf(401), [false, "core.connections.read.refused"])
+      assert.deepStrictEqual(sourceOf(403), [false, "core.connections.read.forbidden"])
+    }).pipe(Effect.scoped),
+  )
+})
