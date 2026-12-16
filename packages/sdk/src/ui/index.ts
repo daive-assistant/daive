@@ -6,6 +6,58 @@
 
 export { componentsCatalogs } from "./catalogs.ts"
 export {
+  allIntegers,
+  arcPath,
+  areaPath,
+  BarChart,
+  type BarChartProps,
+  type BarEnd,
+  type BarSlots,
+  bandScale,
+  barPath,
+  barSlots,
+  type CartesianChartProps,
+  CHART_COLORS,
+  type ChartArc,
+  type ChartBand,
+  type ChartInterval,
+  type ChartKeyMark,
+  ChartLegend,
+  type ChartLegendItem,
+  type ChartLegendProps,
+  type ChartPoint,
+  type ChartSegment,
+  type ChartSeries,
+  type ChartTicks,
+  chartSeriesStyle,
+  DonutChart,
+  type DonutChartProps,
+  type DonutSlice,
+  donutArcs,
+  estimateTextWidth,
+  fitLabel,
+  foldSlices,
+  hasValues,
+  LineChart,
+  type LineChartProps,
+  labelShown,
+  labelStride,
+  linearScale,
+  linePath,
+  type MarkerShape,
+  markerPath,
+  niceStep,
+  niceTicks,
+  type PlotPoint,
+  SeriesKey,
+  type SeriesKeyProps,
+  type SeriesStyle,
+  stackEnds,
+  stackValues,
+  tickNumberFormat,
+  valueExtent,
+} from "./charts/index.ts"
+export {
   type TsDiagnostic,
   TsEditor,
   type TsEditorCommand,
@@ -35,15 +87,6 @@ export {
   type PlaceholderSyntax,
   tokenizeMarkdown,
 } from "./content/markdownTokens.ts"
-export {
-  type PseudonymFinder,
-  PseudonymsProvider,
-  PseudonymText,
-  PseudonymValue,
-  type PseudonymValueProps,
-  usePseudonymFinder,
-  withPseudonyms,
-} from "./content/pseudonyms.tsx"
 export {
   type DescribedField,
   type DescribedPart,
@@ -97,6 +140,28 @@ export { SegmentedProgress, type SegmentedProgressProps } from "./data/Segmented
 export { StatCard, type StatCardProps, StatGrid } from "./data/StatCard.tsx"
 export { SyncStatus, type SyncStatusProps } from "./data/SyncStatus.tsx"
 export { Table, type TableProps } from "./data/Table.tsx"
+export {
+  CARD_WIDTH as FLOW_CARD_WIDTH,
+  cardHeight as flowCardHeight,
+  type ExitRef,
+  FLOW_DRAG_TYPE,
+  FLOW_GAP,
+  FlowCanvas,
+  type FlowCanvasProps,
+  type FlowEdge,
+  type FlowExit,
+  type FlowFlash,
+  type FlowNode,
+  type FlowPickItem,
+  type FlowStatus,
+  flowLayout,
+  foldFlowText,
+  freeSpot as flowFreeSpot,
+  matchingItems as matchingFlowItems,
+  positionsOf as flowPositionsOf,
+  spotAfter as flowSpotAfter,
+  type XY,
+} from "./flow/index.ts"
 export {
   CodeEditor,
   type CodeEditorProps,
@@ -191,6 +256,23 @@ export {
   type ViewTabsProps,
 } from "./frame/TargetListFrame.tsx"
 export { ViewNav, type ViewNavProps, ViewSwitcher } from "./frame/ViewNav.tsx"
+export {
+  drawnEdges as graphDrawnEdges,
+  GRAPH_MAX_NODES,
+  GraphCanvas,
+  type GraphCanvasProps,
+  type GraphEdge,
+  GraphLegend,
+  type GraphLegendItem,
+  type GraphMark,
+  type GraphNode,
+  type GraphShape,
+  graphNeighboursOf,
+  graphStepToward,
+  graphWithinDepth,
+  isGraphOverCap,
+  shownGraph as shownGraphOf,
+} from "./graph/index.ts"
 export { isText, type TextOrNode } from "./internal/text.tsx"
 export { useNow } from "./internal/useNow.ts"
 export { useReducedMotion } from "./internal/useReducedMotion.ts"

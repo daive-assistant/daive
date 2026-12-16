@@ -1,0 +1,136 @@
+/*
+ * The flow canvas over @xyflow/react's own stylesheet. Plain CSS, outside Tailwind's layers:
+ * xyflow's layer comes after them and would win over utility classes. Colours are the theme's
+ * roles only, so both themes follow.
+ */
+
+.daive-flow {
+  /* Its width decides whether the minimap shows: see the end. */
+  container-type: inline-size;
+
+  --flow-background: var(--daive-canvas);
+  --flow-dots: var(--daive-border-strong);
+  --flow-edge-idle: var(--daive-text-tertiary);
+  --flow-edge-selected: var(--daive-accent);
+  --flow-edge-taken: var(--daive-success-dot);
+  --flow-edge-active: var(--daive-accent);
+  --flow-edge-muted: var(--daive-border);
+  --flow-handle: var(--daive-raised);
+  --flow-handle-border: var(--daive-text-tertiary);
+  --flow-handle-hover: var(--daive-accent);
+  --flow-panel: var(--daive-raised);
+  --flow-panel-border: var(--daive-border-subtle);
+
+  --xy-background-color: var(--flow-background);
+  --xy-connectionline-stroke: var(--flow-handle-hover);
+  --xy-connectionline-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--flow-edge-selected);
+  --xy-selection-background-color: color-mix(in oklab, var(--daive-accent) 6%, transparent);
+  --xy-selection-border: 1px dashed color-mix(in oklab, var(--daive-accent) 60%, transparent);
+  --xy-minimap-background-color: var(--flow-panel);
+  --xy-minimap-mask-background-color: color-mix(in oklab, var(--daive-canvas) 55%, transparent);
+  --xy-minimap-mask-stroke-color: color-mix(in oklab, var(--daive-accent) 70%, transparent);
+  --xy-minimap-mask-stroke-width: 2;
+  --xy-minimap-node-background-color: var(--daive-border);
+  --xy-edge-label-background-color: var(--flow-panel);
+  --xy-node-boxshadow-selected-default: none;
+}
+
+/* Exits: round; the input: a short bar, as it takes every connection into the card. */
+.daive-flow .react-flow__handle {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--flow-handle-border);
+  background: var(--flow-handle);
+  transition:
+    border-color 120ms,
+    background-color 120ms;
+}
+
+.daive-flow .react-flow__handle-left {
+  width: 6px;
+  height: 18px;
+  border-radius: 3px;
+}
+
+.daive-flow .react-flow__handle.connectable:hover,
+.daive-flow .react-flow__handle.connectingto,
+.daive-flow .react-flow__handle.valid {
+  border-color: var(--flow-handle-hover);
+  background: var(--flow-handle-hover);
+}
+
+/* While a connection is drawn, every input says where it can land. */
+.daive-flow.connecting .react-flow__handle-left {
+  border-color: var(--flow-handle-hover);
+}
+
+/* A card the keyboard reached. */
+.daive-flow .react-flow__node:focus-visible {
+  outline: 2px solid var(--daive-focus);
+  outline-offset: 3px;
+  border-radius: 15px;
+}
+
+.daive-flow .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--flow-panel-border);
+  border-radius: 12px;
+  box-shadow: var(--daive-shadow-md);
+}
+
+.daive-flow .react-flow__attribution {
+  background: transparent;
+  opacity: 0.5;
+}
+
+@container (max-width: 960px) {
+  .daive-flow .react-flow__minimap svg {
+    width: 140px;
+    height: 96px;
+  }
+}
+
+@container (max-width: 560px) {
+  .daive-flow .react-flow__minimap {
+    display: none;
+  }
+}
+
+@keyframes daive-flow-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.daive-flow .daive-flow-sweep {
+  animation: daive-flow-sweep 1.6s ease-in-out infinite;
+}
+
+/* A card just added or changed (by Claude): an accent ring that fades. */
+.daive-flow .daive-flow-flash {
+  animation: daive-flow-flash 1.5s ease-out forwards;
+}
+
+@keyframes daive-flow-flash {
+  from {
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--daive-accent) 90%, transparent),
+      0 0 24px 6px color-mix(in oklab, var(--daive-accent) 35%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px transparent,
+      0 0 24px 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .daive-flow .daive-flow-sweep,
+  .daive-flow .daive-flow-flash {
+    animation: none;
+  }
+}
