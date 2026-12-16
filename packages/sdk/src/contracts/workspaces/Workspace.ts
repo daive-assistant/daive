@@ -168,7 +168,7 @@ export const branchFor = (policy: WorktreePolicy, name: string): string => {
 /** The folder of a worktree whose name gives nothing to keep. */
 const FALLBACK_FOLDER = "worktree"
 
-/** A folder name from a name or a branch: `feat/eng-1` → `feat-eng-1`; accents stripped, `[A-Za-z0-9._-]` kept, at most 64 characters. */
+/** A folder name from a name or a branch: `feat/xyz-1` → `feat-xyz-1`; accents stripped, `[A-Za-z0-9._-]` kept, at most 64 characters. */
 export const worktreeFolderOf = (name: string): string => {
   const folder = plain(name)
     .replace(/[^A-Za-z0-9._-]+/g, "-")

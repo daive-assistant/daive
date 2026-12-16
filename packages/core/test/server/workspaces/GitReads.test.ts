@@ -79,13 +79,13 @@ describe("the changes of a checkout (ListCheckoutDiff)", () => {
         const workspaces = yield* Workspaces
         const placed = yield* workspaces.place("api", {
           _tag: "Isolated",
-          name: "amp-1",
-          branch: "amp-1",
+          name: "abc-1",
+          branch: "abc-1",
           base: null,
         })
         yield* commit(placed.path, { "a.ts": "1\n" }).pipe(Effect.ignore)
         yield* write(placed.path, { "a.ts": "2\n" })
-        const diff = yield* workspaces.diff("api", "amp-1")
+        const diff = yield* workspaces.diff("api", "abc-1")
         assert.deepStrictEqual(
           diff.files.map((file) => [file.path, file.additions, file.deletions]),
           [["a.ts", 1, 1]],

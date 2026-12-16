@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
 import {
   afterExit,
   alreadyRunning,
+  claimRunFile,
   firstStart,
   happenArgs,
   isAlive,
+  launcherOwnedRefusal,
   RESTART_EXIT_CODE,
   restartOf,
   restartSeedOf,
@@ -163,5 +168,58 @@ describe("one sandbox of a project at a time", () => {
 
   it("knows this process runs", () => {
     expect(isAlive(process.pid)).toBe(true)
+  })
+})
+
+describe("claimRunFile", () => {
+  const folders: Array<string> = []
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true })
+  })
+  const fileIn = () => {
+    const folder = mkdtempSync(join(tmpdir(), "daive-run-"))
+    folders.push(folder)
+    return join(folder, ".daive-sandbox.json")
+  }
+  const run = (pid: number) => JSON.stringify({ pid, webUrl: null })
+
+  it("writes it when none is there, and refuses a second while the first runs", () => {
+    const file = fileIn()
+    expect(claimRunFile(file, run(10), 10, () => true)).toBeNull()
+    expect(readFileSync(file, "utf8")).toBe(run(10))
+    expect(claimRunFile(file, run(11), 11, (pid) => pid === 10)).toMatch(/already runs \(pid 10/)
+    expect(readFileSync(file, "utf8")).toBe(run(10))
+    expect(readdirSync(join(file, "..")).length).toBe(1)
+  })
+
+  it("replaces one whose writer is gone, or that cannot be read", () => {
+    const file = fileIn()
+    writeFileSync(file, run(10))
+    expect(claimRunFile(file, run(11), 11, () => false)).toBeNull()
+    expect(readFileSync(file, "utf8")).toBe(run(11))
+    writeFileSync(file, "{")
+    expect(claimRunFile(file, run(12), 12, () => false)).toBeNull()
+    expect(readFileSync(file, "utf8")).toBe(run(12))
+  })
+
+  it("never removes the file another starter made after it was judged gone", () => {
+    const file = fileIn()
+    writeFileSync(file, run(10))
+    // While this start judges the dead one, another replaces it with its own.
+    const alive = (pid: number) => {
+      if (pid === 10) writeFileSync(file, run(20))
+      return pid === 20
+    }
+    expect(claimRunFile(file, run(11), 11, alive)).toMatch(/is starting/)
+    expect(readFileSync(file, "utf8")).toBe(run(20))
+  })
+})
+
+describe("launcherOwnedRefusal", () => {
+  it("refuses the options the launcher sets itself, in either form", () => {
+    expect(launcherOwnedRefusal(["--seed", "ready", "--keep"])).toBeNull()
+    for (const given of [["--port", "9000"], ["--web-port=9001"], ["--web-dist", "/x"]]) {
+      expect(launcherOwnedRefusal(given)).toMatch(/DAIVE_SANDBOX_SERVER_PORT/)
+    }
   })
 })

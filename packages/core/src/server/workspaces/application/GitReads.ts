@@ -76,8 +76,12 @@ export class GitReads extends Context.Service<
     ) => Effect.Effect<{ readonly ahead: number; readonly behind: number } | null>
     /** Changed and untracked files of the checkout at `path`; `null` when unreadable. */
     readonly changedCount: (path: string) => Effect.Effect<number | null>
-    /** Commits of `branch` that no other branch, remote branch or tag holds; `null` when unknown. */
-    readonly uniqueCommits: (path: string, branch: string) => Effect.Effect<number | null>
+    /**
+     * Commits of `branch` that no other branch, remote branch or tag holds; `null` when unknown.
+     * `branch: null`: those of the HEAD of the checkout at `path` (a detached worktree), which only
+     * that checkout's HEAD names.
+     */
+    readonly uniqueCommits: (path: string, branch: string | null) => Effect.Effect<number | null>
     /** Whether `ref` (`refs/heads/x`, `origin/x`, a commit) names a commit. */
     readonly exists: (path: string, ref: string) => Effect.Effect<boolean>
   }
@@ -233,16 +237,21 @@ export class GitReads extends Context.Service<
         ),
         uniqueCommits: Effect.fn("workspaces.GitReads.uniqueCommits")((path, branch) =>
           git
-            .run(path, [
-              "rev-list",
-              "--count",
-              `refs/heads/${branch}`,
-              "--not",
-              `--exclude=${branch}`,
-              "--branches",
-              "--remotes",
-              "--tags",
-            ])
+            .run(
+              path,
+              branch === null
+                ? ["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags"]
+                : [
+                    "rev-list",
+                    "--count",
+                    `refs/heads/${branch}`,
+                    "--not",
+                    `--exclude=${branch}`,
+                    "--branches",
+                    "--remotes",
+                    "--tags",
+                  ],
+            )
             .pipe(
               Effect.map((output) => {
                 const count = Number(output.stdout.trim())

@@ -32,7 +32,7 @@ const measurer = (node: HTMLElement): ((text: string) => number) | null => {
 }
 
 /**
- * A path cut in its middle when it does not fit: `~/code/…/worktrees/amp-12`, in one run of text
+ * A path cut in its middle when it does not fit: `~/code/…/worktrees/abc-12`, in one run of text
  * (no gap between the cut and the end). The end stays whole, the full text is in `title` and for
  * screen readers, and copying copies all of it. It takes the width of the whole text at most.
  */

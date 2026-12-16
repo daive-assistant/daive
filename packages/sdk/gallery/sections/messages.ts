@@ -19,7 +19,7 @@ export const MoreGalleryMessages = defineMessages("components.gallery.more", {
     pipeline: "Pipeline",
     failed: "Failed",
     branchLabel: "Branch",
-    accountValue: "Thomas (toham)",
+    accountValue: "Ada Lovelace (ada)",
     expiresValue: "in 12 days",
     fromMr: "from team/api!42",
     kinds: "Kind icons",

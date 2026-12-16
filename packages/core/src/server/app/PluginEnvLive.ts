@@ -116,6 +116,14 @@ export const PluginEnvLive = Layer.effect(
     })
 
     return PluginEnvFactory.of({
+      declareWithoutServer: Effect.fn("app.PluginEnvFactory.declareWithoutServer")(function* (
+        plugin: PluginIdentity,
+        scope: Scope.Scope,
+      ) {
+        yield* settingsStore
+          .declare(plugin.manifest.id, [], plugin.options)
+          .pipe(Effect.provideService(Scope.Scope, scope))
+      }),
       make: Effect.fn("app.PluginEnvFactory.make")(function* (
         plugin: PluginIdentity,
         scope: Scope.Scope,

@@ -1,5 +1,11 @@
 import { createServer } from "node:http"
-import { DynamicImportLoader, loadProject, ProjectFolder, WebDist } from "@daive/core/composition"
+import {
+  DynamicImportLoader,
+  loadProject,
+  ProjectFolder,
+  useIsolatedUserHome,
+  WebDist,
+} from "@daive/core/composition"
 import { coreCatalogs, SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { NodeHttpServer, NodeRuntime, NodeServices, NodeSocket } from "@effect/platform-node"
@@ -47,6 +53,12 @@ const commandOf = (args: ReadonlyArray<string>) =>
 
 const serve = (options: SandboxOptions) =>
   Effect.gen(function* () {
+    // The home first, checked against the person's own folders while this process still knows
+    // them; then it is this process's home too, before the project and its plugins are loaded.
+    const home = yield* resolveHome({ given: options.home, keep: options.keep }).pipe(
+      Effect.mapError((refused) => new SandboxUsageError({ message: refused.message })),
+    )
+    yield* Effect.sync(() => useIsolatedUserHome(home.directory))
     const project = yield* loadProject(yield* ProjectFolder).pipe(
       Effect.mapError((refused) => new SandboxUsageError({ message: refused.message })),
     )
@@ -56,9 +68,6 @@ const serve = (options: SandboxOptions) =>
     const plugins = yield* loadSandboxPlugins(project.plugins).pipe(
       Effect.mapError((failed) => new SandboxUsageError({ message: failed.message })),
       Effect.provide(DynamicImportLoader.layer),
-    )
-    const home = yield* resolveHome({ given: options.home, keep: options.keep }).pipe(
-      Effect.mapError((refused) => new SandboxUsageError({ message: refused.message })),
     )
     const fs = yield* FileSystem.FileSystem
     const restartFile = options.restartFile

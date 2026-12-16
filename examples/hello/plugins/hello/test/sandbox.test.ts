@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -46,7 +46,10 @@ describe("the sandbox of the hello example", () => {
         )
 
         yield* sandbox.PlayConversation({ conversation: "greets" })
-        const session = yield* sessions.create({ cwd: PROJECT, title: "Greet Ada" })
+        // A sandbox opens a session in its own home only, never in a folder of this machine.
+        const folder = join((yield* sandbox.ListSandboxInfo()).home, USER_HOME, "greetings")
+        mkdirSync(folder, { recursive: true })
+        const session = yield* sessions.create({ cwd: folder, title: "Greet Ada" })
         const turn = yield* Effect.forkChild(turnOf(session.id), { startImmediately: true })
         yield* sessions.send(session.id, "Greet Ada")
         yield* Effect.gen(function* () {

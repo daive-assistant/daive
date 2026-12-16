@@ -1,6 +1,7 @@
 import { basename } from "node:path"
 import {
   Allow,
+  boundedResultOf,
   type DeclaredResult,
   Deny,
   literal,
@@ -46,7 +47,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Home, MODEL_TEXTS, Redactor } from "../../platform/index.ts"
+import { Confinement, Home, MODEL_TEXTS, Redactor } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces, Worktrees } from "../../workspaces/index.ts"
 import {
@@ -69,6 +70,7 @@ import {
   parkedAt,
   RESUME_MESSAGE,
   sameCall,
+  scrubbedRequest,
   shownOf,
   step,
   type Wait,
@@ -221,6 +223,7 @@ export const SessionsService = Layer.effect(
     const redactor = yield* Redactor
     const worktrees = yield* Worktrees
     const fs = yield* FileSystem.FileSystem
+    const confinement = yield* Confinement
     const home = yield* Home
     const scope = yield* Effect.scope
     const file = yield* home.file(SESSIONS_FILE_NAME, SESSIONS_FILE_SPEC)
@@ -248,6 +251,7 @@ export const SessionsService = Layer.effect(
     /** Shows and saves the sessions as they now are, the latest first. */
     const publish = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
+      const scrub = yield* redactor.scrubber
       const all = [...held.values()].toSorted((a, b) => b.session.createdAt - a.session.createdAt)
       yield* SubscriptionRef.set(
         list,
@@ -257,7 +261,7 @@ export const SessionsService = Layer.effect(
         version: SESSIONS_FILE_VERSION,
         sessions: all.map(({ session, spec, waits }) => ({
           // References and states only: no queued text, no words of Claude,
-          // no tool input but what is parked; a restart drops them anyway.
+          // no tool input but what is parked, scrubbed; a restart drops them anyway.
           session: new Session({
             ...session,
             queued: [],
@@ -266,12 +270,10 @@ export const SessionsService = Layer.effect(
             lastTool: null,
           }),
           spec,
-          parked: [
-            ...keptOf(
-              [...waits.values()].map(({ wait }) => wait),
-              now,
-            ),
-          ],
+          parked: keptOf(
+            [...waits.values()].map(({ wait }) => wait),
+            now,
+          ).map((request) => scrubbedRequest(request, scrub)),
         })),
       })
     })
@@ -497,9 +499,14 @@ export const SessionsService = Layer.effect(
       (given: PermissionRequest): Effect.Effect<AskOutcome> =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+          // What `sessions.json` kept of a request parked before a restart is scrubbed: Claude's
+          // call is matched against it scrubbed too. Claude Code is answered on its own input.
+          const kept = scrubbedRequest(given, yield* redactor.scrubber)
+          const same = (request: PermissionRequest) =>
+            sameCall(request, given) || sameCall(request, kept)
           // Answered once it parked: Claude asks it again, and gets the answer at once.
           for (const [id, waiting] of one.waits) {
-            const decision = decisionFor(waiting.wait, given)
+            const decision = decisionFor(waiting.wait, given) ?? decisionFor(waiting.wait, kept)
             if (decision === undefined) continue
             one.waits.delete(id)
             yield* syncPending(one)
@@ -508,7 +515,7 @@ export const SessionsService = Layer.effect(
           // Parked, and asked again before anyone answered: the same card, live again.
           let id = given.id
           for (const [parkedId, waiting] of one.waits) {
-            if (waiting.wait._tag === "Parked" && sameCall(waiting.wait.request, given)) {
+            if (waiting.wait._tag === "Parked" && same(waiting.wait.request)) {
               id = parkedId
               one.waits.delete(parkedId)
             }
@@ -582,7 +589,9 @@ export const SessionsService = Layer.effect(
             new SessionNotice({ level: "error", text: SessionsMessages.text("resultUnreadable") }),
           )
         }
-        const verdict = Option.getOrNull(Schema.decodeUnknownOption(RunResult)(record.value))
+        const verdict = Option.getOrNull(
+          Schema.decodeUnknownOption(RunResult)(boundedResultOf(record.value)),
+        )
         const data = Option.getOrElse(
           Schema.decodeUnknownOption(Schema.JsonObject)(record.value.data),
           () => ({}),
@@ -1087,6 +1096,7 @@ export const SessionsService = Layer.effect(
         if (!isFolder) {
           return yield* refused(SessionsMessages.text("folderMissing", { cwd: spec.cwd }))
         }
+        yield* confinement.check(spec.cwd)
         const now = yield* Clock.currentTimeMillis
         const one = yield* hold(
           new Session({
@@ -1197,6 +1207,7 @@ export const SessionsService = Layer.effect(
           .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
         if (past === null) return yield* refused(SessionsMessages.text("pastUnknown", { id }))
         if (past.cwd === null) return yield* refused(SessionsMessages.text("pastHasNoFolder"))
+        yield* confinement.check(past.cwd)
         const now = yield* Clock.currentTimeMillis
         const title = resumedTitleOf(past.name, past.cwd, id)
         const one = yield* hold(
@@ -1286,7 +1297,11 @@ export const SessionsService = Layer.effect(
         const workspace = one.session.workspace
         // Removed before the session goes: refused, the session stays, and says why.
         if (worktree === "remove" && link !== null && link.owned && workspace !== null) {
-          yield* worktrees.remove(workspace, { path: link.path, branch: link.branch })
+          yield* worktrees.remove(
+            workspace,
+            { path: link.path, branch: link.branch },
+            { closing: one.session.id },
+          )
         }
         yield* release(one)
       }),
@@ -1306,6 +1321,7 @@ export const SessionsService = Layer.effect(
           Effect.orElseSucceed(() => false),
         )
         if (!isFolder) return yield* refused(SessionsMessages.text("folderMissing", { cwd }))
+        yield* confinement.check(cwd)
         const from = one.session.cwd
         if (from !== cwd) {
           // Its process works in the old folder: the next message opens one in the new.

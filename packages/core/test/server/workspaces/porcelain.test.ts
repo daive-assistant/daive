@@ -12,8 +12,8 @@ describe("parseStatus", () => {
     const status = parseStatus(
       z(
         "# branch.oid 1234567890abcdef",
-        "# branch.head feat/eng-1",
-        "# branch.upstream origin/feat/eng-1",
+        "# branch.head feat/xyz-1",
+        "# branch.upstream origin/feat/xyz-1",
         "# branch.ab +2 -3",
         "1 .M N... 100644 100644 100644 aaa bbb src/a file.ts",
         "1 A. N... 000000 100644 100644 000 ccc src/new.ts",
@@ -25,8 +25,8 @@ describe("parseStatus", () => {
       false,
     )
     assert.deepStrictEqual(status, {
-      branch: "feat/eng-1",
-      upstream: "origin/feat/eng-1",
+      branch: "feat/xyz-1",
+      upstream: "origin/feat/xyz-1",
       ahead: 2,
       behind: 3,
       files: [
@@ -68,9 +68,9 @@ describe("parseWorktrees", () => {
     "HEAD aaa",
     "branch refs/heads/main",
     "",
-    "worktree /repo/.claude/worktrees/amp-12",
+    "worktree /repo/.claude/worktrees/abc-12",
     "HEAD bbb",
-    "branch refs/heads/feat/amp-12",
+    "branch refs/heads/feat/abc-12",
     "locked being reviewed",
     "",
     "worktree /tmp/gone",
@@ -85,9 +85,9 @@ describe("parseWorktrees", () => {
     assert.deepStrictEqual(parseWorktrees(listing, false), [
       { path: "/repo", head: "aaa", branch: "main", bare: false, locked: null, prunable: false },
       {
-        path: "/repo/.claude/worktrees/amp-12",
+        path: "/repo/.claude/worktrees/abc-12",
         head: "bbb",
-        branch: "feat/amp-12",
+        branch: "feat/abc-12",
         bare: false,
         locked: "being reviewed",
         prunable: false,
@@ -100,7 +100,7 @@ describe("parseWorktrees", () => {
     const cut = listing.slice(0, listing.indexOf("worktree /tmp/gone") + 12)
     assert.deepStrictEqual(
       parseWorktrees(cut, true).map((it) => it.path),
-      ["/repo", "/repo/.claude/worktrees/amp-12"],
+      ["/repo", "/repo/.claude/worktrees/abc-12"],
     )
   })
 })

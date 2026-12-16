@@ -45,7 +45,7 @@ describe("checkValue", () => {
   })
 
   it("follows git's rules for branches", () => {
-    for (const good of ["main", "feat/eng-1", "fix_2", "release/1.2"]) {
+    for (const good of ["main", "feat/xyz-1", "fix_2", "release/1.2"]) {
       assert.strictEqual(checkValue("branch", good), null, good)
     }
     for (const bad of [

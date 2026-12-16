@@ -13,8 +13,16 @@ import { GitFailed, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
  * - the environment of `ChildEnv.forGit` (`extendEnv: false`): no `GIT_*` of the server, `LC_ALL=C`,
  *   no prompt, and config forced through `GIT_CONFIG_COUNT` (read after every config file, key and
  *   value apart so that no name smuggles a value in): no hook, no fsmonitor, no pager, no colour,
- *   no `ext::` transport, and every `filter.<driver>` the repository names turned off, so that a
- *   status or a diff never runs a command a `.git/config` or a `.gitattributes` holds;
+ *   no `ext::` transport, and every `filter.<driver>` turned off, so that a status or a diff never
+ *   runs a command a `.git/config` or a `.gitattributes` holds;
+ * - but a command that writes a checkout (`worktree add`, `checkout`, `switch`, `merge`, `reset`),
+ *   in the real Daive (`layerForPerson`), runs the drivers the person's own config defines (global
+ *   and system scopes), as the same command in their terminal would: a git-lfs repository gets its
+ *   files, not their pointers. A driver that the repository's config (local or worktree scope, or a
+ *   file it includes) names stays off, even one the person defines too: what a session may write
+ *   into `.git/config` never runs from Daive. A driver defined in the repository alone (git-crypt
+ *   writes its own there) therefore leaves its files as they are stored. The sandbox and the tests
+ *   (`layer`) keep every driver off, for every command;
  * - its output read up to `maxBytes` (4 MiB): beyond, git is stopped and `truncated` says so;
  * - stopped after `timeout` (20 s);
  * - at most 4 commands at once per folder.
@@ -63,21 +71,39 @@ const filterFree = (args: ReadonlyArray<string>) =>
   FILTER_FREE.has(args[0] ?? "") ||
   (args[0] === "worktree" && (args[1] === "list" || args[1] === "prune"))
 
+/** Commands that write files of a work tree from the repository: a checkout. */
+const CHECKOUT_WRITERS: ReadonlySet<string> = new Set(["checkout", "switch", "merge", "reset"])
+
+export const writesCheckout = (args: ReadonlyArray<string>): boolean =>
+  CHECKOUT_WRITERS.has(args[0] ?? "") || (args[0] === "worktree" && args[1] === "add")
+
+/** The config scopes that are the person's own, never the repository's. */
+export const PERSON_SCOPES: ReadonlySet<string> = new Set(["system", "global"])
+
 /**
- * The config that turns off every filter driver of `names` (`filter.lfs.process`…, as `git config
- * --name-only -z --get-regexp ^filter\.` lists them): an empty command applies no filter, and a
- * filter no longer `required` does not fail for it.
+ * The config that turns off the filter drivers of `listing` (`git config --show-scope --name-only
+ * -z --get-regexp ^filter\.`: scope and name, each ended by a NUL): an empty command applies no
+ * filter, and a filter no longer `required` does not fail for it. A driver every key of which comes
+ * from a scope of `keep` stays as configured; any other is turned off.
  */
-export const filtersOff = (names: string): ReadonlyArray<readonly [string, string]> => {
-  const drivers = new Set(
-    names.split("\0").flatMap((name) => {
-      const last = name.lastIndexOf(".")
-      return name.startsWith("filter.") && last > "filter.".length
-        ? [name.slice("filter.".length, last)]
-        : []
-    }),
-  )
-  return [...drivers].flatMap((driver) => [
+export const filtersOff = (
+  listing: string,
+  keep: ReadonlySet<string> = new Set(),
+): ReadonlyArray<readonly [string, string]> => {
+  const parts = listing.split("\0")
+  const named = new Set<string>()
+  const foreign = new Set<string>()
+  for (let at = 0; at + 1 < parts.length; at += 2) {
+    const scope = parts[at] ?? ""
+    const name = parts[at + 1] ?? ""
+    const last = name.lastIndexOf(".")
+    if (!name.startsWith("filter.") || last <= "filter.".length) continue
+    const driver = name.slice("filter.".length, last)
+    named.add(driver)
+    if (!keep.has(scope)) foreign.add(driver)
+  }
+  const drivers = [...named].filter((driver) => foreign.has(driver))
+  return drivers.flatMap((driver) => [
     [`filter.${driver}.clean`, ""] as const,
     [`filter.${driver}.smudge`, ""] as const,
     [`filter.${driver}.process`, ""] as const,
@@ -147,8 +173,12 @@ const failed = (reason: string, exitCode: number | null) =>
     exitCode,
   })
 
-export const NodeGit = {
-  layer: Layer.effect(
+/**
+ * The runner. `personFilters`: a command that writes a checkout runs the filter drivers of the
+ * person's own config (the real Daive); else every driver is off for every command.
+ */
+const make = (options: { readonly personFilters: boolean }) =>
+  Layer.effect(
     GitRunner,
     Effect.gen(function* () {
       const childEnv = yield* ChildEnv
@@ -194,15 +224,16 @@ export const NodeGit = {
         }).pipe(Effect.scoped)
 
       /**
-       * The filter drivers `cwd`'s config names now, turned off. When they cannot be read, the
-       * command does not run: it fails closed.
+       * The filter drivers `cwd`'s config names now, turned off (but the person's own for a command
+       * that writes a checkout, in the real Daive). When they cannot be read, the command does not
+       * run: it fails closed.
        */
       const filtersOf = (cwd: string, args: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           if (filterFree(args)) return []
           const listed = yield* exec(
             cwd,
-            ["config", "--name-only", "-z", "--get-regexp", "^filter\\."],
+            ["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^filter\\."],
             [],
             64 * 1024,
           )
@@ -211,7 +242,10 @@ export const NodeGit = {
           if (listed.exitCode !== 0 || listed.truncated) {
             return yield* failed(gitReasonOf(listed.stderr), listed.exitCode)
           }
-          return filtersOff(listed.stdout)
+          return filtersOff(
+            listed.stdout,
+            options.personFilters && writesCheckout(args) ? PERSON_SCOPES : new Set(),
+          )
         })
 
       const runOnce = (cwd: string, args: ReadonlyArray<string>, options?: GitOptions) =>
@@ -270,5 +304,11 @@ export const NodeGit = {
         }),
       })
     }),
-  ),
+  )
+
+export const NodeGit = {
+  /** Every filter driver off, for every command: the sandbox and the tests. */
+  layer: make({ personFilters: false }),
+  /** The real Daive's: a checkout runs the filter drivers of the person's own config. */
+  layerForPerson: make({ personFilters: true }),
 }

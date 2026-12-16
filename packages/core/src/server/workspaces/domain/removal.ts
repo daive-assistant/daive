@@ -6,6 +6,11 @@ export interface RemovalFacts {
   readonly main: boolean
   /** Daive created it (its records say so). */
   readonly owned: boolean
+  /**
+   * Its branch is the one Daive made for it (its records say so): a branch that existed before, or
+   * one the session switched to, is never Daive's to delete.
+   */
+  readonly createdBranch: boolean
   /** Its folder is below the workspace's worktrees root, symlinks resolved. */
   readonly underRoot: boolean
   /** The lock reason; `null`: not locked. */
@@ -16,7 +21,10 @@ export interface RemovalFacts {
   readonly busy: boolean
   /** Changed or untracked files; `null`: git could not tell. */
   readonly changed: number | null
-  /** Commits on its branch that no other branch nor remote holds; `null`: git could not tell. */
+  /**
+   * Commits on its branch (on its HEAD when detached) that no other branch, remote branch nor tag
+   * holds; `null`: git could not tell.
+   */
   readonly unique: number | null
 }
 
@@ -56,10 +64,12 @@ export const removalRefusals = (
 }
 
 /**
- * Whether the branch goes with the worktree: only one Daive created, whose commits all live
- * elsewhere. A forced removal keeps a branch that holds the only copy of a commit.
+ * Whether the branch goes with the worktree: only the branch Daive made for a worktree it created,
+ * whose commits all live elsewhere. A forced removal keeps a branch that holds the only copy of a
+ * commit.
  */
-export const removesBranch = (facts: RemovalFacts): boolean => facts.owned && facts.unique === 0
+export const removesBranch = (facts: RemovalFacts): boolean =>
+  facts.owned && facts.createdBranch && facts.unique === 0
 
 /** The refusals as issues of a `Refused`: the web may list them all under the first. */
 export const removalIssues = (reasons: ReadonlyArray<Text>): ReadonlyArray<Issue> =>

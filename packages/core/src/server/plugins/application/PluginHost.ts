@@ -95,11 +95,6 @@ export class Plugins extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<Plugin>>
     /** What answers the RPCs of the plugin `id`, if it is loaded and has some. */
     readonly rpcOf: (id: string) => Effect.Effect<RpcEndpoint | null>
-    /**
-     * The values of the plugin `id`'s settings its project fixes (the options of its entry in
-     * `daive.config.ts`), `{}` when it fixes none; `null` for a plugin the project does not list.
-     */
-    readonly optionsOf: (id: string) => Effect.Effect<Readonly<Record<string, unknown>> | null>
   }
 >()("@daive/core/server/plugins/Plugins") {
   /**
@@ -159,8 +154,10 @@ export class Plugins extends Context.Service<
             const scope = yield* Scope.fork(layerScope)
             const started = yield* Effect.gen(function* () {
               const entry = plugin.entries.server
-              // A plugin without a server side runs no code here: it is loaded as it is.
+              // A plugin without a server side runs no code here: it is loaded as it is, once what
+              // its project fixes of it is judged.
               if (entry === undefined) {
+                yield* factory.declareWithoutServer(plugin, scope)
                 return { provides: Context.empty(), rpc: null } satisfies Loaded
               }
               const exported = yield* loader.load(entry)
@@ -239,9 +236,6 @@ export class Plugins extends Context.Service<
           changes: SubscriptionRef.changes(plugins),
           rpcOf: Effect.fn("plugins.Plugins.rpcOf")(function* (id: string) {
             return yield* Effect.sync(() => loaded.get(id)?.rpc ?? null)
-          }),
-          optionsOf: Effect.fn("plugins.Plugins.optionsOf")(function* (id: string) {
-            return yield* Effect.sync(() => found.get(id)?.options ?? null)
           }),
         })
       }),

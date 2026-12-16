@@ -11,8 +11,8 @@ import {
 } from "./Workspace.ts"
 
 /**
- * The workspaces of this Daive, their git state and their worktrees. Worktrees are created only by
- * a run's placement (one creation path): there is no `CreateWorktree`.
+ * The workspaces of this Daive, their git state and their worktrees. Worktrees are created only
+ * where a session is placed (one creation path): there is no `CreateWorktree`.
  */
 export class WorkspaceRpcs extends RpcGroup.make(
   Rpc.make("WatchWorkspaces", { success: Schema.Array(Workspace), stream: true }),

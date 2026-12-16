@@ -9,6 +9,7 @@ import {
   type WorkspaceGit,
   WorkspacesMessages,
   type WorktreePolicy,
+  worktreePathFor,
 } from "@daive/sdk/contracts"
 import { ChildEnv } from "@daive/sdk/server"
 import {
@@ -22,6 +23,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
+import { Confinement } from "../../platform/index.ts"
 import { workspaceIdOf } from "../domain/slug.ts"
 import { NAME_AT_MOST, type WorkspaceRecord } from "../domain/workspacesFile.ts"
 import { policyIssues } from "../domain/worktreePolicy.ts"
@@ -72,7 +74,7 @@ export class Workspaces extends Context.Service<
     readonly remove: (id: string) => Effect.Effect<void, Refused>
     /** By the path of their remote: "team/api". */
     readonly byRemote: (remotePath: string) => Effect.Effect<ReadonlyArray<Workspace>>
-    /** Makes a checkout real: the one way to create a worktree (runs' `Launcher` only). */
+    /** Makes a checkout real: the one way to create a worktree. */
     readonly place: (
       workspace: string,
       checkout: Checkout,
@@ -92,6 +94,7 @@ export class Workspaces extends Context.Service<
       const reads = yield* GitReads
       const worktrees = yield* Worktrees
       const childEnv = yield* ChildEnv
+      const confinement = yield* Confinement
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
 
@@ -208,6 +211,9 @@ export class Workspaces extends Context.Service<
             const real = yield* fs
               .realPath(expanded)
               .pipe(Effect.mapError(() => refused(WorkspacesMessages.text("unreadable"), "path")))
+            yield* confinement
+              .check(real)
+              .pipe(Effect.mapError((error) => refused(error.message, "path")))
             yield* fs
               .readDirectory(real)
               .pipe(Effect.mapError(() => refused(WorkspacesMessages.text("unreadable"), "path")))
@@ -253,6 +259,19 @@ export class Workspaces extends Context.Service<
                   issues: issues.map((it) => ({ ...it, at: `worktrees.${it.at ?? ""}` })),
                 })
               }
+              const record = yield* records.get(id)
+              const root = path.dirname(
+                worktreePathFor(
+                  {
+                    ...(yield* workspaceOf(record)),
+                    worktrees: { ...patch.worktrees, root: patch.worktrees.root.trim() },
+                  },
+                  "x",
+                ),
+              )
+              yield* confinement
+                .check(root)
+                .pipe(Effect.mapError((error) => refused(error.message, "worktrees.root")))
             }
             yield* records.change((current) =>
               current.some((it) => it.id === id)
@@ -332,6 +351,7 @@ export class Workspaces extends Context.Service<
                   WorkspacesMessages.text("worktreeGone", { branch: checkout.branch }),
                 )
               }
+              yield* confinement.check(entry.path)
               return placed(entry.path)
             }
             case "Isolated": {

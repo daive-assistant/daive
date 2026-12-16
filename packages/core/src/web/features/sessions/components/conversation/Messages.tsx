@@ -1,4 +1,11 @@
-import type { DrawnOutput, RunResult, SessionDraft, Text, Value } from "@daive/sdk/contracts"
+import {
+  type DrawnOutput,
+  isResultUrl,
+  type RunResult,
+  type SessionDraft,
+  type Text,
+  type Value,
+} from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Badge, Button, CopyButton } from "@daive/sdk/ui"
 import { type CodeOf, Markdown } from "@daive/sdk/ui/content"
@@ -55,8 +62,8 @@ export const ClaudeMark = () => (
 /**
  * What the action that opened the session sent as its first message, the card of a message
  * from elsewhere: a bordered box, its header strip saying where it comes from with a link
- * to the run, its text folded past 240 px. What others wrote (a merge request's description, its
- * threads) shows apart, quoted, as data Claude read, never as the action's words or mine.
+ * to the run, its text folded past 240 px. What others wrote shows apart, quoted, as data Claude
+ * read, never as the action's words or mine.
  */
 export const ActionPrompt = ({
   text,
@@ -296,7 +303,7 @@ export const ResultCard = ({
       </header>
       <div className="flex flex-col gap-2 px-3 py-2.5 text-body">
         {verdict === null ? null : <p className="text-primary">{verdict.summary}</p>}
-        {verdict?.url == null ? null : (
+        {verdict?.url == null || !isResultUrl(verdict.url) ? null : (
           <Button variant="link" href={verdict.url} target="_blank" className="w-fit text-small">
             {verdict.url}
           </Button>
