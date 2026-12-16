@@ -1,0 +1,170 @@
+import { Context, type Effect, type Schema, type Scope } from "effect"
+import type { OperationPreview, Session, Text, Trust } from "../contracts/index.ts"
+import type { OperationFailed } from "./OperationFailed.ts"
+
+/** A call from a session of Daive: the session that called. */
+export interface SessionCall {
+  readonly caller: "Session"
+  readonly session: Session
+  /**
+   * What this call returns was written outside, though the tool's `trust` is not (a target of a
+   * team where outsiders write): marks the session `readOutside`.
+   */
+  readonly markOutside?: Effect.Effect<void>
+  /**
+   * Calls the tool `name` (as `toolNameOf` writes it) that Daive gives this session, as part of
+   * this call, through its own guard: its `refuse`, its confirmation asked in this session as if
+   * Claude had called it, outside text marking the session. The inner call is `nested`.
+   */
+  readonly callTool?: (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ) => Effect.Effect<unknown, { readonly message: string }>
+  /**
+   * This call was made by another call of the session (`callTool`): what it answers is data for
+   * that call, not text for the model.
+   */
+  readonly nested?: boolean
+  /**
+   * Adds `text` to this call's log, shown when its line in the conversation is unfolded, with its
+   * duration. Kept in memory only, as the traces are; scrub it first.
+   */
+  readonly log?: (text: string) => Effect.Effect<void>
+}
+
+/** What a tool's handler knows of its call. */
+export type ToolCall = SessionCall
+
+/** What every tool says of itself. */
+export interface SessionToolBase<Fields extends Schema.Struct.Fields> {
+  /** Lower case, digits and underscores; unique within the plugin. */
+  readonly name: string
+  /** What the model reads to decide when to call it, in English. */
+  readonly description: string
+  readonly parameters: Schema.Struct<Fields>
+  /**
+   * Whether every session gets it. Without it, only a session whose `SessionSpec.tools` names it
+   * does, e.g. the sessions the plugin itself opens.
+   */
+  readonly everywhere?: boolean
+  /** It acts toward the outside: a session marked `readOutside` confirms every call. */
+  readonly writes?: boolean
+  /** Who wrote what it returns; `outside` marks the session `readOutside`. Default `own`. */
+  readonly trust?: Trust
+  /**
+   * Its words for the reader ("Submits a finding"): the line of its calls in a conversation, in
+   * place of its raw name, and its name in lists. A web `toolCards` label wins over it.
+   */
+  readonly label?: Text
+  /**
+   * An action may name it (what an agent lets Claude call): the catalog lists it as
+   * `<plugin>.<name>` with its label.
+   */
+  readonly offered?: boolean
+}
+
+/** Its confirmation, given the call `C` it can read. */
+export interface ConfirmOf<Fields extends Schema.Struct.Fields, C> {
+  /**
+   * Whether this call asks (default: every call). A tool that reads a database may ask before it
+   * executes a plan or reads more than one batch, and not for a plain read.
+   */
+  readonly when?: (args: Schema.Struct.Type<Fields>) => boolean
+  readonly preview: (
+    args: Schema.Struct.Type<Fields>,
+    call: C,
+  ) => Effect.Effect<OperationPreview, OperationFailed>
+  readonly allow?: Text
+  readonly deny?: Text
+}
+
+/** A tool for Daive's sessions: its handler always reads the session. */
+export interface InsideTool<Fields extends Schema.Struct.Fields = Schema.Struct.Fields>
+  extends SessionToolBase<Fields> {
+  /**
+   * Checked before anything else, its confirmation included: an English reason refuses the call
+   * (the model reads it), `null` lets it go on. The core's operation tools refuse a write in a run
+   * nobody launched.
+   */
+  readonly refuse?: (call: ToolCall) => Effect.Effect<string | null>
+  /**
+   * Every call asks the person first, with this preview, as the confirm card: never "always
+   * allowed", never auto-allowed by the session's mode.
+   */
+  readonly confirm?: ConfirmOf<Fields, SessionCall>
+  /**
+   * The call asks the person for the secret it names (`owner`, a plugin's id; `name`, a secret
+   * field of its settings) through a secret card: the person types it, the card writes it to the
+   * vault itself, then allows the call ("Later" denies it). The value never reaches the model,
+   * the tool's arguments, the answer or the transcript: the handler reads whether it is set now.
+   * Failing gives the model its reason, as a preview does.
+   */
+  readonly secret?: (
+    args: Schema.Struct.Type<Fields>,
+    call: SessionCall,
+  ) => Effect.Effect<{ readonly owner: string; readonly name: string }, OperationFailed>
+  /**
+   * Answers a call: the model reads the JSON of what it returns, or the message it failed with,
+   * from which it can fix its call.
+   */
+  readonly handler: (
+    args: Schema.Struct.Type<Fields>,
+    call: SessionCall,
+  ) => Effect.Effect<unknown, { readonly message: string }>
+}
+
+/**
+ * A tool a plugin gives the sessions of Claude Code: the model sees it as
+ * `mcp__daive__<plugin>_<name>`, with `description` and the JSON Schema of `parameters`.
+ */
+export type SessionTool<Fields extends Schema.Struct.Fields = Schema.Struct.Fields> =
+  InsideTool<Fields>
+
+/** `tool`, checked: its handler takes what its `parameters` decode. */
+export const sessionTool = <const Fields extends Schema.Struct.Fields>(
+  tool: SessionTool<Fields>,
+): SessionTool<Fields> => tool
+
+/** The full name of the tool `name` of the plugin `plugin`, as `SessionSpec.tools` takes it. */
+export const toolNameOf = (plugin: string, name: string) => `${plugin.replaceAll("-", "_")}_${name}`
+
+/** The tools plugins give the sessions. */
+export class SessionTools extends Context.Service<
+  SessionTools,
+  {
+    /**
+     * Gives sessions `tool` until the scope closes, i.e. until the plugin is unloaded. A session
+     * already open gets it with its next process.
+     */
+    // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
+    readonly register: (tool: SessionTool<any>) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * The names of every tool given to sessions now, as `toolNameOf` writes them
+     * (`hello_greet`); the model sees each behind `mcp__daive__`.
+     */
+    readonly names: Effect.Effect<ReadonlyArray<string>>
+  }
+>()("@daive/sdk/server/SessionTools") {}
+
+/**
+ * Rules a plugin adds to every session Daive opens: Claude Code permission rules, spelled as its
+ * `disallowedTools` takes them (`Edit(//<absolute folder>/**)`, the `//` of an absolute path).
+ * Checked with Claude Code 2.1.334: a rule with a path refuses Claude Code's own tools on it
+ * (`Read`, and `Edit` for every tool that edits) and the commands its Bash recognises (`cat`, a
+ * redirection, `grep -r` on the folder), in every permission mode, even when the person would
+ * allow the call; not a script, nor `grep -r` on a parent folder.
+ */
+export class SessionRules extends Context.Service<
+  SessionRules,
+  {
+    /**
+     * Adds what `rules` gives to every process of a session Daive opens, until the scope closes,
+     * i.e. until the plugin is unloaded. `rules` runs each time a process opens, so that what it
+     * reads (a setting, a folder) reaches the next one; a process already open keeps its rules,
+     * as it keeps its tools. A defect of `rules` is logged and adds nothing.
+     */
+    readonly register: (
+      rules: Effect.Effect<ReadonlyArray<string>>,
+    ) => Effect.Effect<void, never, Scope.Scope>
+  }
+>()("@daive/sdk/server/SessionRules") {}

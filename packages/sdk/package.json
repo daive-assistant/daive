@@ -14,6 +14,7 @@
     "./ui/content": "./src/ui/content/index.ts",
     "./server": "./src/server/index.ts",
     "./web": "./src/web/index.ts",
+    "./sandbox": "./src/sandbox/index.ts",
     "./theme.css": "./src/ui/theme.css"
   },
   "scripts": {

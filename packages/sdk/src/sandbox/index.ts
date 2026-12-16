@@ -1,0 +1,279 @@
+/**
+ * What a plugin's sandbox entry (`src/sandbox/index.ts`) is written against: its seeds, its cues
+ * and its scripted Claude Code conversations. Only the sandbox loads it; nothing here runs in the
+ * real Daive. The core implements the services.
+ */
+
+import { Context, type Effect, type FileSystem, type Path, type Schema } from "effect"
+import type { Text, Workspace } from "../contracts/index.ts"
+
+/** What a cue may ask of the sandbox itself. */
+export class SandboxControl extends Context.Service<
+  SandboxControl,
+  {
+    /**
+     * The `HOME` of every process the sandbox starts, Claude Code's included: its Claude folder is
+     * `<userHome>/.claude`. Under the sandbox's own home, never the person's.
+     */
+    readonly userHome: string
+    /**
+     * The next session opened plays the scripted conversation `conversation`, as the Devtools ask
+     * it (`PlayConversation`); with `action`, the next session opened for that action only
+     * (`agent:review`), the others playing as they would. Dies for a conversation it lacks.
+     */
+    readonly playConversation: (
+      conversation: string,
+      options?: { readonly action?: string },
+    ) => Effect.Effect<void>
+  }
+>()("@daive/sdk/sandbox/SandboxControl") {}
+
+/** What a plugin's seeds and cues are given. */
+export type SandboxEnv = SandboxControl | FileSystem.FileSystem | Path.Path
+
+/**
+ * A real git repository the seed creates under `<home>/repos/<name>`, with a bare remote under
+ * `<home>/remotes/<group>/<name>.git` (so that its remote path reads `<group>/<name>`).
+ */
+export interface RepoSpec {
+  readonly name: string
+  /** The group of its remote: `team` when absent. */
+  readonly group?: string
+  /** The message of its first commit, which holds `files`: `Initial commit` when absent. */
+  readonly message?: string
+  readonly files: Readonly<Record<string, string>>
+  /** Each cut from that first commit, its files written over main's, then committed. */
+  readonly branches?: ReadonlyArray<{
+    readonly name: string
+    readonly files: Readonly<Record<string, string>>
+    readonly pushed: boolean
+    /** Its commit's message: `Work on <name>` when absent. */
+    readonly message?: string
+  }>
+  /**
+   * Commits made on main once the branches were cut, in order, each its files written over main's:
+   * what makes a branch conflict with main for real. Pushed with main.
+   */
+  readonly later?: ReadonlyArray<{
+    readonly message: string
+    readonly files: Readonly<Record<string, string>>
+  }>
+}
+
+/** What a plugin's seed may do to the sandbox's home, once, at its first start. */
+export interface SeedContext {
+  readonly profile: "empty" | "ready"
+  /**
+   * The plugin's own data folder (`PluginContext.dataDirectory`), for what it keeps as files: its
+   * samples, written there as the plugin would write them.
+   */
+  readonly dataDirectory: string
+  /**
+   * The `HOME` of every process the sandbox starts, Claude Code's included: its Claude folder is
+   * `<userHome>/.claude`. Under the sandbox's own home, never the person's.
+   */
+  readonly userHome: string
+  readonly repos: { readonly create: (spec: RepoSpec) => Effect.Effect<string> }
+  readonly workspaces: {
+    readonly add: (input: {
+      readonly path: string
+      readonly name?: string
+    }) => Effect.Effect<Workspace>
+  }
+  /**
+   * Holds a session that never started (it awaits its first message) in the workspace
+   * `workspace`, or in a new worktree of it Daive owns with `isolated`; gives its id. No turn is
+   * started: a live turn would not survive the sandbox's next start.
+   */
+  readonly sessions: {
+    readonly create: (input: {
+      readonly workspace: string
+      readonly title: string
+      readonly isolated?: boolean
+    }) => Effect.Effect<string>
+  }
+  readonly settings: {
+    readonly save: (values: Readonly<Record<string, Schema.Json>>) => Effect.Effect<void>
+    readonly secret: (name: string, value: string) => Effect.Effect<void>
+  }
+}
+
+/**
+ * Something that can happen in the sandbox (`Happen`): an effect on what the sandbox holds (its
+ * files, a scripted conversation to play). A cue never reaches the plugin's own services; a
+ * scripted session waiting on `step.waitCue` of the same name is released after it.
+ */
+export interface Cue<A = unknown> {
+  /** e.g. `build-fails`. */
+  readonly name: string
+  readonly description: Text | string
+  /**
+   * Its arguments. An object of strings, numbers, booleans and literals gets a form in the
+   * Devtools, one field per property; anything else is typed there as JSON.
+   */
+  readonly args?: Schema.Codec<A, unknown>
+  /**
+   * The pages of the plugin it concerns, as the plugin's own page paths (`/items`, `/item/*`, `/*`
+   * for all): the Devtools show it first on them.
+   */
+  readonly routes?: ReadonlyArray<string>
+  readonly run: (args: A) => Effect.Effect<void, unknown, SandboxEnv>
+}
+
+/** `cue`, checked. */
+export const defineCue = <A>(cue: Cue<A>): Cue<A> => cue
+
+/** A question of an `AskQuestion` step, as Claude Code's `AskUserQuestion` asks it. */
+export interface ConversationQuestion {
+  readonly question: string
+  readonly header?: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string }>
+  readonly multiSelect?: boolean
+}
+
+/** One step of a scripted Claude Code answer. */
+export type Step =
+  /** Streamed as drafts, then a block. */
+  | { readonly _tag: "Say"; readonly text: string }
+  | { readonly _tag: "Think"; readonly text: string }
+  | {
+      readonly _tag: "Tool"
+      readonly tool: string
+      readonly input: unknown
+      readonly result: unknown
+      readonly isError?: boolean
+    }
+  /**
+   * Calls a tool Daive gave the session, for real; `{answers}` in its input's strings is the
+   * person's answers so far.
+   */
+  | { readonly _tag: "CallDaive"; readonly tool: string; readonly input: unknown }
+  | {
+      readonly _tag: "AskPermission"
+      readonly tool: string
+      readonly input: unknown
+      readonly allowed: ReadonlyArray<Step>
+      readonly denied: ReadonlyArray<Step>
+    }
+  /** `{answers}` in later text is replaced by the person's answers. */
+  | {
+      readonly _tag: "AskQuestion"
+      readonly questions: ReadonlyArray<ConversationQuestion>
+      readonly then: ReadonlyArray<Step>
+    }
+  | {
+      readonly _tag: "ProposePlan"
+      readonly plan: string
+      readonly approved: ReadonlyArray<Step>
+      readonly keepPlanning: ReadonlyArray<Step>
+    }
+  | {
+      readonly _tag: "Todos"
+      readonly items: ReadonlyArray<{
+        readonly content: string
+        readonly status: "pending" | "in_progress" | "completed"
+      }>
+    }
+  | {
+      readonly _tag: "Subagent"
+      readonly description: string
+      readonly steps: ReadonlyArray<Step>
+    }
+  /** Real, under the session's cwd. */
+  | { readonly _tag: "WriteFile"; readonly path: string; readonly content: string }
+  /** Real, through the core's git runner. */
+  | { readonly _tag: "Git"; readonly args: ReadonlyArray<string> }
+  /** Structured output (an agent's verdict). */
+  | { readonly _tag: "Result"; readonly value: unknown }
+  | { readonly _tag: "Quota"; readonly resetsInMs: number }
+  | { readonly _tag: "Fail"; readonly message: string }
+  /** Holds until `Happen(cue)`. */
+  | { readonly _tag: "WaitCue"; readonly cue: string }
+  /**
+   * Runs a command in the background until `Happen(cue)`, and the turn goes on. Once it ends,
+   * Claude Code answers by itself, without a message: a turn of its own that plays `then`.
+   */
+  | {
+      readonly _tag: "Background"
+      readonly command: string
+      readonly cue: string
+      readonly then: ReadonlyArray<Step>
+    }
+
+/** A scripted Claude Code: turn n answers message n; beyond, the last turn again. */
+export interface ScriptedConversation {
+  readonly id: string
+  /**
+   * Chosen for runs of this action ref (`agent:fix-ci`), for a session whose first message starts
+   * with `/<command>` (a skill: `write-a-skill`), or for a session a plugin opened with this
+   * origin (`SessionSpec.origin`, its plugin and kind), which sends its first message itself.
+   */
+  readonly plays?: {
+    readonly action?: string
+    readonly command?: string
+    readonly origin?: { readonly plugin: string; readonly kind: string }
+  }
+  readonly turns: ReadonlyArray<ReadonlyArray<Step>>
+}
+
+/** A conversation named `id`. */
+export const conversation = (
+  id: string,
+  definition: Omit<ScriptedConversation, "id">,
+): ScriptedConversation => ({
+  id,
+  ...definition,
+})
+
+type StepOf<T extends Step["_tag"]> = Extract<Step, { readonly _tag: T }>
+
+/** Builds a step without its `_tag`: `step.say("Done.")`. */
+export const step = {
+  say: (text: string): Step => ({ _tag: "Say", text }),
+  think: (text: string): Step => ({ _tag: "Think", text }),
+  tool: (tool: Omit<StepOf<"Tool">, "_tag">): Step => ({ _tag: "Tool", ...tool }),
+  callDaive: (tool: string, input: unknown): Step => ({ _tag: "CallDaive", tool, input }),
+  askPermission: (ask: Omit<StepOf<"AskPermission">, "_tag">): Step => ({
+    _tag: "AskPermission",
+    ...ask,
+  }),
+  askQuestion: (
+    questions: ReadonlyArray<ConversationQuestion>,
+    then: ReadonlyArray<Step>,
+  ): Step => ({
+    _tag: "AskQuestion",
+    questions,
+    then,
+  }),
+  proposePlan: (plan: Omit<StepOf<"ProposePlan">, "_tag">): Step => ({
+    _tag: "ProposePlan",
+    ...plan,
+  }),
+  todos: (items: StepOf<"Todos">["items"]): Step => ({ _tag: "Todos", items }),
+  subagent: (description: string, steps: ReadonlyArray<Step>): Step => ({
+    _tag: "Subagent",
+    description,
+    steps,
+  }),
+  writeFile: (path: string, content: string): Step => ({ _tag: "WriteFile", path, content }),
+  git: (args: ReadonlyArray<string>): Step => ({ _tag: "Git", args }),
+  result: (value: unknown): Step => ({ _tag: "Result", value }),
+  quota: (resetsInMs: number): Step => ({ _tag: "Quota", resetsInMs }),
+  fail: (message: string): Step => ({ _tag: "Fail", message }),
+  waitCue: (cue: string): Step => ({ _tag: "WaitCue", cue }),
+  background: (background: Omit<StepOf<"Background">, "_tag">): Step => ({
+    _tag: "Background",
+    ...background,
+  }),
+} as const
+
+/** A plugin's sandbox entry, its default export. Everything is optional. */
+export interface SandboxPlugin {
+  readonly seed?: (seed: SeedContext) => Effect.Effect<void, unknown, SandboxEnv>
+  // biome-ignore lint/suspicious/noExplicitAny: cues of any arguments
+  readonly cues?: ReadonlyArray<Cue<any>>
+  readonly conversations?: ReadonlyArray<ScriptedConversation>
+}
+
+/** `plugin`, checked. */
+export const defineSandboxPlugin = (plugin: SandboxPlugin): SandboxPlugin => plugin

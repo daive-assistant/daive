@@ -1,0 +1,170 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { Refused } from "../values/Refused.ts"
+import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
+import { QuotaWindow } from "./Quota.ts"
+import {
+  PastSession,
+  PathCompletion,
+  PermissionDecision,
+  Session,
+  SessionDraft,
+  SessionEntry,
+  SessionOptions,
+  SessionSlashCommand,
+} from "./Session.ts"
+
+/** The sessions of Claude Code this Daive holds, and their conversations. */
+export class SessionRpcs extends RpcGroup.make(
+  /** The sessions held, at once and then on every change. */
+  Rpc.make("WatchSessions", {
+    success: Schema.Array(Session),
+    stream: true,
+  }),
+  /**
+   * Holds a new session in the folder of the workspace `workspace`, no worktree. It starts with
+   * its first message (`SendToSession`). A workspace whose folder is gone is refused
+   * `core.sessions.folderMissing`.
+   */
+  Rpc.make("CreateSession", {
+    payload: { workspace: WorkspaceId, title: Schema.optionalKey(Schema.String) },
+    success: Session,
+    error: Refused,
+  }),
+  /**
+   * Sends `text` to the session `id`. While a turn is under way, Claude reads it once that turn
+   * ended.
+   */
+  Rpc.make("SendToSession", {
+    payload: { id: Schema.String, text: Schema.String },
+    error: Refused,
+  }),
+  /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
+  Rpc.make("WatchSession", {
+    payload: { id: Schema.String },
+    success: SessionEntry,
+    error: Refused,
+    stream: true,
+  }),
+  /** The block Claude is writing in the session `id`, whole, as it grows; `null` between blocks. */
+  Rpc.make("WatchSessionDraft", {
+    payload: { id: Schema.String },
+    success: Schema.NullOr(SessionDraft),
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * The slash commands Claude Code reported for the session `id`, at once and on every change;
+   * `null` while no process of it told (a process opens at the first turn and may close).
+   */
+  Rpc.make("WatchSessionSlashCommands", {
+    payload: { id: Schema.String },
+    success: Schema.NullOr(Schema.Array(SessionSlashCommand)),
+    error: Refused,
+    stream: true,
+  }),
+  /** Answers the request `requestId` the session `id` waits on. */
+  Rpc.make("AnswerPermission", {
+    payload: { id: Schema.String, requestId: Schema.String, decision: PermissionDecision },
+    error: Refused,
+  }),
+  /**
+   * Runs `command` myself: in my own shell, in the folder of the session
+   * `id`, without a terminal. Once it ends, Claude gets what it printed: as the answer to the
+   * request `request` when I ran it from that request's card (a Bash call it asks to make), else
+   * as a message, which Claude answers. One at a time per session
+   * (`core.sessions.commandRunning`).
+   */
+  Rpc.make("RunCommand", {
+    payload: {
+      id: Schema.String,
+      command: Schema.String.check(Schema.isMaxLength(COMMAND_LIMIT)),
+      request: Schema.optionalKey(Schema.String),
+    },
+    success: RunningCommand,
+    error: Refused,
+  }),
+  /** Stops the command `run` under way in the session `id`: Claude gets what it printed so far. */
+  Rpc.make("StopCommand", {
+    payload: { id: Schema.String, run: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * The command I run in the session `id`, with what it printed so far, at once and as it prints
+   * (at most 4 times a second); `null` while none runs.
+   */
+  Rpc.make("WatchSessionCommand", {
+    payload: { id: Schema.String },
+    success: Schema.NullOr(RunningCommand),
+    error: Refused,
+    stream: true,
+  }),
+  /** Model, effort and mode of the session `id`, from its next turn on. */
+  Rpc.make("SetSessionOptions", {
+    payload: { id: Schema.String, options: SessionOptions },
+    success: Session,
+    error: Refused,
+  }),
+  /** Changes a message still queued in the session `id`. */
+  Rpc.make("EditQueuedMessage", {
+    payload: { id: Schema.String, message: Schema.String, text: Schema.String },
+    error: Refused,
+  }),
+  /** Takes a message out of the queue of the session `id`: it is never sent. */
+  Rpc.make("RemoveQueuedMessage", {
+    payload: { id: Schema.String, message: Schema.String },
+    error: Refused,
+  }),
+  /** Ends the turn under way; the session stays, for the next message. */
+  Rpc.make("InterruptSession", {
+    payload: { id: Schema.String },
+    error: Refused,
+  }),
+  /** Stops holding the session `id`. Claude Code keeps its conversation. */
+  Rpc.make("RemoveSession", {
+    payload: { id: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * Closes the session `id`: stops holding it and, for a worktree Daive owns, keeps or removes it
+   * (removal refused, with why, when something would be lost).
+   */
+  Rpc.make("CloseSession", {
+    payload: { id: Schema.String, worktree: Schema.Literals(["keep", "remove"]) },
+    error: Refused,
+  }),
+  /**
+   * What `@` completes in the composer of the session `id`: the files and folders that match
+   * `query`, best first, at most `PATH_COMPLETIONS_AT_MOST`. A query with a `/` lists that folder
+   * (relative to the session's folder, `../` and `~/` included) by the start of a name; one
+   * without searches the session's project by name. Names only, never a file's content; a folder
+   * that cannot be read gives none.
+   */
+  Rpc.make("ListSessionPaths", {
+    payload: { id: Schema.String, query: Schema.String.check(Schema.isMaxLength(1024)) },
+    success: Schema.Array(PathCompletion),
+    error: Refused,
+  }),
+  /** The most recent sessions Claude Code keeps on this machine. */
+  Rpc.make("ListPastSessions", {
+    payload: { limit: Schema.Number },
+    success: Schema.Array(PastSession),
+    error: Refused,
+  }),
+  /** Holds the past session `id` again, with its conversation, to go on with it. */
+  Rpc.make("ResumeSession", {
+    payload: { id: Schema.String },
+    success: Session,
+    error: Refused,
+  }),
+  /**
+   * How much of my Claude plan's limits I used, at once and then on every change: read again every
+   * minute while it is watched. No window when they do not apply (an API key); a read that fails
+   * sends nothing, so what was sent last stays.
+   */
+  Rpc.make("WatchQuota", {
+    success: Schema.Array(QuotaWindow),
+    stream: true,
+  }),
+) {}
