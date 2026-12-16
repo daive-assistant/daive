@@ -164,10 +164,13 @@ export const serverEnv = (
 /**
  * Whether a change of `file` (a path inside a watched folder) may change what a server runs: a
  * source, outside what only the browser loads, the tests, what is built and what is installed.
+ * A hidden file or folder never is: the run files the command writes in the project
+ * (`.daive-sandbox.json`, `.daive-dev.json`) would otherwise start the server again at once.
  */
 export const isServerSource = (file: string): boolean => {
   const path = file.replaceAll("\\", "/")
   if (!/\.(ts|json|ya?ml)$/.test(path)) return false
-  if (/(^|\/)(node_modules|web|test|dist|\.daive|\.git)\//.test(path)) return false
+  if (/(^|\/)\./.test(path)) return false
+  if (/(^|\/)(node_modules|web|test|dist)\//.test(path)) return false
   return !/\.test\.tsx?$/.test(path)
 }

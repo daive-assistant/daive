@@ -19,6 +19,12 @@ export const PORTS = {
 } as const satisfies Record<string, PortRange>
 
 /**
+ * Ports a launcher never takes, set by hand or not: those of the Daive and the tools the person
+ * runs every day. No range above holds one.
+ */
+export const FORBIDDEN_PORTS: ReadonlyArray<number> = [3101, 5273, 7101, 9273]
+
+/**
  * What a project adds to every base port: stable for a folder (the same project tends to get the
  * same ports run after run), and never zero, so that no project takes the bases themselves. 10 to
  * 620. `path` is the project's real path.
@@ -53,6 +59,9 @@ export const portOf = async (
   const port = Number(given)
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     throw new Error(`${given} is not a port.`)
+  }
+  if (FORBIDDEN_PORTS.includes(port)) {
+    throw new Error(`${port} belongs to the Daive and the tools run every day: set another port.`)
   }
   return port
 }
