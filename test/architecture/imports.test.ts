@@ -106,6 +106,31 @@ describe("the import rules reject", () => {
     assert.match(server("@daive/sdk/ui")[0] ?? "", /may not import @daive\/sdk\/ui/)
   })
 
+  it("a plugin's sandbox entry taking anything but the SDK, effect, node and its own files", () => {
+    const entry = (specifier: string) =>
+      run(empty, folder(`${PLUGIN}/src/sandbox/index.ts`, `import { x } from "${specifier}"`))
+    for (const allowed of [
+      "@daive/sdk/sandbox",
+      "@daive/sdk/contracts",
+      "@daive/sdk/i18n",
+      "effect",
+      "node:path",
+      "../shared/model.ts",
+      "../messages.ts",
+      "./world.ts",
+    ]) {
+      assert.deepStrictEqual(entry(allowed), [], allowed)
+    }
+    assert.match(entry("@daive/core")[0] ?? "", /plugin, sandbox may not import @daive\/core/)
+    assert.match(entry("@daive/sandbox/main")[0] ?? "", /may not import @daive\/sandbox\/main/)
+    assert.match(
+      entry("@daive/sdk/server")[0] ?? "",
+      /plugin, sandbox may not import @daive\/sdk\/server/,
+    )
+    assert.match(entry("../server/index.ts")[0] ?? "", /may not import src\/server\/index\.ts/)
+    assert.match(entry("react")[0] ?? "", /plugin, sandbox may not import react/)
+  })
+
   it("the sandbox's Devtools taking the server's code, and the sandbox's server React", () => {
     const devtools = (specifier: string) =>
       run(
@@ -419,8 +444,8 @@ describe("the import rules reject", () => {
   it("a file no rule covers", () => {
     const [message] = run(empty, folder("packages/mystery/src/a.ts", `export const a = 1`))
     assert.match(message ?? "", /no rule covers/)
-    const [sandbox] = run(empty, folder(`${PLUGIN}/src/sandbox/seeds.ts`, `export const a = 1`))
-    assert.match(sandbox ?? "", /no rule covers/)
+    const [elsewhere] = run(empty, folder(`${PLUGIN}/src/worker/a.ts`, `export const a = 1`))
+    assert.match(elsewhere ?? "", /no rule covers/)
   })
 
   // A file a glob matches: "{plugins/*,examples/*/plugins/*}/src/web/**" gives
