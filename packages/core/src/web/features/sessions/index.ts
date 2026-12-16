@@ -1,12 +1,18 @@
 /**
- * Sessions, as the other features and the shell reach them: the sessions Daive holds, the leaf
- * components (a status, a link, my Claude quotas), the words, and the launch options. The pages,
- * their routes and their entry in the sidebar come with the next part.
+ * Sessions: the pages (`routes.ts`), their entry in the sidebar (`nav.ts`), the active sessions
+ * menu and my Claude quotas the shell mounts in its header above the page, the session components
+ * the host gives the plugins, and what other features read of them.
  */
 
+export { ActiveSessionsMenu } from "./components/ActiveSessionsMenu.tsx"
+export { HostCloseSessionDialog } from "./components/CloseSessionDialog.tsx"
+export { OperationPreviewView } from "./components/OperationPreviewView.tsx"
 export { QuotaGauges } from "./components/QuotaGauges.tsx"
+export { SessionConversation } from "./components/SessionConversation.tsx"
+export { SessionLaunchFields } from "./components/SessionLaunchFields.tsx"
 export { SessionLink } from "./components/SessionLink.tsx"
 export { SessionStatus } from "./components/SessionStatus.tsx"
+export { SessionTile } from "./components/SessionTile.tsx"
 export {
   openSessionsAtom,
   sendToSessionAtom,
