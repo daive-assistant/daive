@@ -7,6 +7,7 @@ import {
   type CompletionSource,
   type MentionProvider,
   type NavigationEntry,
+  type NotificationCardProps,
   type OpenSessionsLink,
   type PaletteProvider,
   type PluginPage,
@@ -50,6 +51,8 @@ export interface PluginSlots {
   readonly navigation: ReadonlyArray<Contributed<NavigationEntry>>
   /** By Claude Code's tool name; the first plugin that gives one wins. */
   readonly toolCards: ReadonlyMap<string, Contributed<ToolCardSpec>>
+  /** By `<plugin id>/<kind>`: a plugin draws only its own notifications. */
+  readonly notificationCards: ReadonlyMap<string, Contributed<ComponentType<NotificationCardProps>>>
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
@@ -81,6 +84,7 @@ export const NO_SLOTS: PluginSlots = {
   pages: [],
   navigation: [],
   toolCards: new Map(),
+  notificationCards: new Map(),
   sessionPanels: [],
   sessionSides: [],
   palette: [],

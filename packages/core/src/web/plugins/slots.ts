@@ -3,6 +3,7 @@ import {
   type LoadedPlugin,
   MENTION_PREFIX,
   type MentionProvider,
+  type NotificationCardProps,
   type PluginSlots,
   type SettingsSectionProps,
   type ToolCardSpec,
@@ -23,6 +24,7 @@ export const mergeSlots = (
   report: (message: string) => void,
 ): PluginSlots => {
   const toolCards = new Map<string, Contributed<ToolCardSpec>>()
+  const notificationCards = new Map<string, Contributed<ComponentType<NotificationCardProps>>>()
   const settingsSections = new Map<string, ComponentType<SettingsSectionProps>>()
 
   for (const { id, web } of plugins) {
@@ -33,6 +35,9 @@ export const mergeSlots = (
         continue
       }
       toolCards.set(tool, { plugin: id, value: toolCardSpecOf(value) })
+    }
+    for (const [kind, value] of Object.entries(web.notificationCards ?? {})) {
+      notificationCards.set(`${id}/${kind}`, { plugin: id, value })
     }
     if (web.settingsSection !== undefined) settingsSections.set(id, web.settingsSection)
   }
@@ -80,6 +85,7 @@ export const mergeSlots = (
     pages: all(({ web }) => web.pages),
     navigation: all(({ web }) => web.navigation),
     toolCards,
+    notificationCards,
     sessionPanels: all(({ web }) => web.sessionPanels),
     sessionSides: namespaced("the session side", (web) => web.sessionSides),
     palette: namespaced("the palette group", (web) => web.palette),

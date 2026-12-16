@@ -5,8 +5,11 @@
  * `SessionConversation`…) and the page context. The building blocks of a page come from
  * `@daive/sdk/ui`.
  */
+
+export * from "./CustomFilters.tsx"
 export * from "./client.ts"
 export * from "./core.ts"
+export * from "./FilterDialog.tsx"
 export * from "./host.tsx"
 export * from "./loadable.tsx"
 export * from "./messages.ts"
@@ -19,6 +22,7 @@ export * from "./routeQuery.ts"
 export * from "./router.tsx"
 export * from "./sessions.ts"
 export * from "./shell.ts"
+export * from "./showing.ts"
 export * from "./slots.tsx"
 export * from "./usePageContext.tsx"
 export * from "./watch.ts"
