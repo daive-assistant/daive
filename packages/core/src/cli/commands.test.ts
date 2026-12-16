@@ -4,6 +4,7 @@ import {
   type Command,
   ENTRIES,
   entryOf,
+  entryUrlOf,
   isServerSource,
   parse,
   sandboxServerEnv,
@@ -24,6 +25,17 @@ describe("the table of commands", () => {
     expect(entryOf("sandbox")).toBe("sandbox")
     expect(entryOf("happen")).toBe("sandbox")
     expect(ENTRIES.sandbox).not.toBe(ENTRIES.main)
+  })
+
+  it("finds the real entry built like the command that starts it", () => {
+    // From the sources, the source beside them.
+    expect(entryUrlOf(ENTRIES.main, "file:///work/packages/core/src/cli/launch.ts").pathname).toBe(
+      "/work/packages/core/src/server/main.ts",
+    )
+    // From an installed package, which holds only what was built.
+    expect(
+      entryUrlOf(ENTRIES.main, "file:///site/node_modules/@daive/core/dist/cli/launch.js").pathname,
+    ).toBe("/site/node_modules/@daive/core/dist/server/main.js")
   })
 
   it("only what runs on the project's state takes --home for itself", () => {

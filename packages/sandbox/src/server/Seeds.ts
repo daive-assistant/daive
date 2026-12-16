@@ -1,4 +1,5 @@
 import {
+  DataSources,
   Home,
   isolatedUserHome,
   PluginSettingsStore,
@@ -61,6 +62,7 @@ export const Seeds = (
   never,
   | SandboxWorld
   | Home
+  | DataSources
   | Workspaces
   | Sessions
   | PluginSettingsStore
@@ -77,6 +79,7 @@ export const Seeds = (
       if ((yield* file.read).profile !== null) return
 
       const world = yield* SandboxWorld
+      const sources = yield* DataSources
       const workspaces = yield* Workspaces
       const sessions = yield* Sessions
       const settings = yield* PluginSettingsStore
@@ -155,6 +158,7 @@ export const Seeds = (
         if (entry.seed === undefined) continue
         const context: SeedContext = {
           profile: options.profile,
+          remoteUrl: world.remoteOf(id),
           dataDirectory: yield* home.dataOf(id),
           userHome: isolatedUserHome(home.directory),
           repos: { create: repo },
@@ -182,12 +186,18 @@ export const Seeds = (
           },
         }
         yield* entry.seed(context).pipe(
-          Effect.provide(world.env),
+          Effect.provide(world.envOf(id)),
           Effect.catchCause((cause) =>
             Effect.die(new Error(`The seed of ${id} failed`, { cause })),
           ),
         )
       }
+
+      // What the seeds made (a fake world, the address of its remote) is read now, not at the
+      // sources' next turn: in the background, the sandbox does not wait for a slow read.
+      yield* Effect.forEach(options.plugins, ({ id }) => sources.refreshOf(id), {
+        discard: true,
+      }).pipe(Effect.forkScoped)
 
       for (const { cue, args } of options.cues ?? []) {
         yield* world.happen(cue, args).pipe(orBroken(`The seed's cue ${cue} failed`))

@@ -18,6 +18,17 @@ export const ENTRIES: Readonly<Record<ServerEntry, string>> = {
 }
 
 /**
+ * Where the module `relative` (an entry of `ENTRIES` written as a source, `../server/main.ts`) is
+ * for the module `running` (its `import.meta.url`): of the same kind as it. From the sources, the
+ * source; from an installed package, which holds only what was built (`dist/**\/*.js`), the
+ * built file beside it. Pure.
+ */
+export const entryUrlOf = (relative: string, running: string): URL => {
+  const extension = /\.[cm]?[jt]s$/.exec(new URL(running).pathname)?.[0] ?? ".ts"
+  return new URL(relative.replace(/\.ts$/, extension), running)
+}
+
+/**
  * The sandbox's Devtools, as the project resolves them: the interface of a sandbox is built with
  * them (`WebOptions.devtools`), every other interface without.
  */

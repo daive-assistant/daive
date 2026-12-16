@@ -1,0 +1,6 @@
+{
+  "id": "relay",
+  "name": "Relay",
+  "description": "A test plugin of the sandbox: a store read from an outside service, which its sandbox entry fakes.",
+  "category": "work"
+}

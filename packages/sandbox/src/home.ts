@@ -138,8 +138,9 @@ export const checkHome = (
 /**
  * Why the folder `directory` may not be a sandbox's home for what it holds, `null` when it may:
  * the state of a Daive that is no sandbox's (its pid file, its plugins' data, its sessions,
- * workspaces, settings or secrets, without the mark a sandbox leaves). A sandbox would run on that
- * data, and leave its mark there for good.
+ * workspaces, settings or secrets, its store's folder, its events' folder or its notifications,
+ * without the mark a sandbox leaves: `CORE_STATE_NAMES`). A sandbox would run on that data, and
+ * leave its mark there for good.
  */
 export const refusalOfState = (
   directory: string,

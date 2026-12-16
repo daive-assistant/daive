@@ -1,16 +1,50 @@
 /**
- * What a plugin's sandbox entry (`src/sandbox/index.ts`) is written against: its seeds, its cues
- * and its scripted Claude Code conversations. Only the sandbox loads it; nothing here runs in the
- * real Daive. The core implements the services.
+ * What a plugin's sandbox entry (`src/sandbox/index.ts`) is written against: its fake remote, its
+ * seeds, its cues and its scripted Claude Code conversations. Only the sandbox loads it; nothing
+ * here runs in the real Daive. The sandbox implements the services.
  */
 
-import { Context, type Effect, type FileSystem, type Path, type Schema } from "effect"
+import {
+  Context,
+  type Effect,
+  type FileSystem,
+  type Layer,
+  type Path,
+  type Schema,
+  type SubscriptionRef,
+} from "effect"
+import type { HttpRouter } from "effect/http"
 import type { Text, Workspace } from "../contracts/index.ts"
+
+/**
+ * What a plugin's fake world holds, kept under `<home>/fakes/<plugin>/` so that it survives a
+ * restart of the sandbox on its home.
+ */
+export class FakeStore extends Context.Service<
+  FakeStore,
+  {
+    /**
+     * The value `key` (a short name: lower case, digits, `-` and `_`), kept in
+     * `<home>/fakes/<plugin>/<key>.json` on every change; `initial()` the first time. One key holds
+     * one value, of the schema it was first asked with.
+     */
+    readonly ref: <A, I>(
+      key: string,
+      schema: Schema.Codec<A, I>,
+      initial: () => A,
+    ) => Effect.Effect<SubscriptionRef.SubscriptionRef<A>>
+  }
+>()("@daive/sdk/sandbox/FakeStore") {}
 
 /** What a cue may ask of the sandbox itself. */
 export class SandboxControl extends Context.Service<
   SandboxControl,
   {
+    /**
+     * Reads the data sources of the plugin `owner` now (every plugin's without it), so that what a
+     * cue changed in a fake world shows at once; answers once those reads ended.
+     */
+    readonly refreshSources: (owner?: string) => Effect.Effect<void>
     /**
      * The `HOME` of every process the sandbox starts, Claude Code's included: its Claude folder is
      * `<userHome>/.claude`. Under the sandbox's own home, never the person's.
@@ -28,8 +62,8 @@ export class SandboxControl extends Context.Service<
   }
 >()("@daive/sdk/sandbox/SandboxControl") {}
 
-/** What a plugin's seeds and cues are given. */
-export type SandboxEnv = SandboxControl | FileSystem.FileSystem | Path.Path
+/** What a plugin's fake remote, seeds and cues are given. */
+export type SandboxEnv = FakeStore | SandboxControl | FileSystem.FileSystem | Path.Path
 
 /**
  * A real git repository the seed creates under `<home>/repos/<name>`, with a bare remote under
@@ -63,6 +97,12 @@ export interface RepoSpec {
 /** What a plugin's seed may do to the sandbox's home, once, at its first start. */
 export interface SeedContext {
   readonly profile: "empty" | "ready"
+  /**
+   * The address of this plugin's fake remote (`http://127.0.0.1:<port>`), `null` when its entry
+   * serves none: what its seed saves in its settings, so that the plugin reaches the fake and
+   * never a real service.
+   */
+  readonly remoteUrl: string | null
   /**
    * The plugin's own data folder (`PluginContext.dataDirectory`), for what it keeps as files: its
    * samples, written there as the plugin would write them.
@@ -269,6 +309,14 @@ export const step = {
 
 /** A plugin's sandbox entry, its default export. Everything is optional. */
 export interface SandboxPlugin {
+  /**
+   * Its fake remote: a real HTTP server speaking the subset of the service its client uses, served
+   * by the sandbox on `127.0.0.1`, on a port of its own (`SeedContext.remoteUrl`). Its routes see
+   * the fake world through `FakeStore`; the Devtools can slow it down or make it fail.
+   */
+  readonly remote?: {
+    readonly routes: Layer.Layer<never, never, HttpRouter.HttpRouter | SandboxEnv>
+  }
   readonly seed?: (seed: SeedContext) => Effect.Effect<void, unknown, SandboxEnv>
   // biome-ignore lint/suspicious/noExplicitAny: cues of any arguments
   readonly cues?: ReadonlyArray<Cue<any>>

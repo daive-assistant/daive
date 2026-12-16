@@ -48,7 +48,8 @@ export interface SandboxAppOptions {
 /**
  * A whole sandbox but its HTTP server: the real app (`isolatedApp`: a home of its own, an isolated
  * child environment, a scripted Claude Code with the plugins' conversations, `LocalOnly` on every
- * route), the routes of `SandboxRpcs`, the socket fault, and the seeds of a new home. The home is
+ * route), the routes of `SandboxRpcs`, the faults, the plugins' fake remotes (each on a server of
+ * its own, on `127.0.0.1`), and the seeds of a new home. The home is
  * marked as a sandbox's before anything is written there, and a new one gets the seed's `files/`
  * before any service reads it. `HttpRouter.serve` it on a server of its own.
  */
@@ -59,7 +60,10 @@ export const SandboxApp = (
   readonly hub: ScriptedHub
 } => {
   const hub = new ScriptedHub()
-  const faults = SandboxFaults.layer({ hub })
+  const faults = SandboxFaults.layer({
+    hub,
+    remotes: options.plugins.flatMap(({ id, entry }) => (entry.remote === undefined ? [] : [id])),
+  })
   const world = SandboxWorld.layer({
     plugins: options.plugins,
     hub,
