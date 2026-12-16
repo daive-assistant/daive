@@ -1,0 +1,159 @@
+import { assert, describe, it } from "@effect/vitest"
+import { idleRules } from "./idle.ts"
+import { workspaceTops } from "./layout.ts"
+import { sourcesOf } from "./scan.ts"
+import {
+  CHILD_ENV,
+  CONFIG,
+  LAUNCHER,
+  scanned,
+  spawnsJudged,
+  spawnTopsJudged,
+  spawnViolations,
+} from "./spawns.rules.ts"
+
+describe("child processes and the environment", () => {
+  const sources = sourcesOf(...scanned())
+
+  it("read the sources of the packages and the plugins", () => {
+    assert.isAbove(sources.length, 10)
+  })
+
+  it("are read in every folder the rules name, where each file they name is (idle.ts)", () => {
+    assert.deepStrictEqual(idleRules(spawnsJudged(sources)), [])
+  })
+
+  it("are read under every top of the workspace, but those said why not (idle.ts)", () => {
+    assert.deepStrictEqual(idleRules(spawnTopsJudged(workspaceTops())), [])
+  })
+
+  it("fail on a top the workspace gains, until it is read or said left out", () => {
+    const [message, ...others] = idleRules(spawnTopsJudged([...workspaceTops(), "tools"]))
+    assert.deepStrictEqual(others, [])
+    assert.match(message ?? "", /the workspace's tools\/: judged nothing/)
+  })
+
+  it("start every child with an env from ChildEnv and extendEnv false, and read process.env nowhere else", () => {
+    assert.deepStrictEqual(
+      spawnViolations(sources).map((v) => `${v.path}:${v.line}: ${v.message}`),
+      [],
+    )
+  })
+})
+
+describe("the spawn rules reject", () => {
+  const check = (path: string, text: string) =>
+    spawnViolations([{ path, text }]).map((v) => v.message)
+  const PLUGIN = "examples/demo/plugins/demo/src/server/a.ts"
+  const SERVER = "packages/core/src/server/plugins/application/a.ts"
+
+  it("the daive command starting a server with the environment as it is", () => {
+    assert.deepStrictEqual(
+      check(
+        LAUNCHER,
+        `import { spawn } from "node:child_process"\nspawn(node, [entry], { stdio: "inherit" })`,
+      ),
+      ["the command starts a server with an `env` built by serverEnv"],
+    )
+    assert.deepStrictEqual(
+      check(LAUNCHER, `spawn(node, [entry], { env: { ...process.env, DAIVE_HOME: home } })`),
+      ["the command starts a server with an `env` built by serverEnv"],
+    )
+    assert.deepStrictEqual(
+      check(
+        LAUNCHER,
+        `import { spawn } from "node:child_process"\nconst env = process.env\nspawn(node, [entry], { env: serverEnv(env, { DAIVE_HOME: home }) })`,
+      ),
+      [],
+    )
+    // Only the launcher: another file of the command, or of the core, starts nothing.
+    assert.match(
+      check("packages/core/src/vite/index.ts", `import { spawn } from "node:child_process"`)[0] ??
+        "",
+      /node:child_process/,
+    )
+    assert.match(
+      check("packages/core/src/cli/ports.ts", `const a = process.env.DAIVE_SERVER_PORT`)[0] ?? "",
+      /process\.env/,
+    )
+  })
+
+  it("a command with no env", () => {
+    assert.match(check(PLUGIN, `ChildProcess.make("git", ["status"])`)[0] ?? "", /must pass `env`/)
+  })
+
+  it("a command with an env that does not come from ChildEnv", () => {
+    assert.match(
+      check(
+        PLUGIN,
+        `ChildProcess.make("git", [], { env: { PATH: "/bin" }, extendEnv: false })`,
+      )[0] ?? "",
+      /must pass `env`/,
+    )
+  })
+
+  it("a command that extends the server's environment", () => {
+    assert.match(
+      check(
+        PLUGIN,
+        `ChildProcess.make("git", [], { env: childEnv.forGit(), extendEnv: true })`,
+      )[0] ?? "",
+      /extendEnv: false/,
+    )
+  })
+
+  it("a command from a template", () => {
+    assert.match(check(SERVER, "ChildProcess.make`ls`")[0] ?? "", /takes no options/)
+  })
+
+  it("accepts the command that follows the rule", () => {
+    assert.deepStrictEqual(
+      check(
+        SERVER,
+        `ChildProcess.make("git", args, { cwd, env: yield* childEnv.forGit(), extendEnv: false })`,
+      ),
+      [],
+    )
+  })
+
+  it("node:child_process", () => {
+    assert.match(
+      check(SERVER, `import { spawn } from "node:child_process"`)[0] ?? "",
+      /ChildProcess\.make/,
+    )
+  })
+
+  it("process.env anywhere but its two files", () => {
+    assert.match(check(SERVER, `const a = process.env.HOME`)[0] ?? "", /process\.env/)
+    assert.match(check(PLUGIN, `const { env } = process`)[0] ?? "", /process\.env/)
+    assert.match(check(SERVER, `import { env } from "node:process"`)[0] ?? "", /process\.env/)
+    assert.match(
+      check("packages/sandbox/src/main.ts", `const home = process.env.DAIVE_HOME`)[0] ?? "",
+      /process\.env/,
+    )
+    assert.deepStrictEqual(check(CONFIG, `const a = process.env.HOME`), [])
+    assert.deepStrictEqual(check(CHILD_ENV, `const a = process.env`), [])
+    assert.deepStrictEqual(check(SERVER, `// process.env\nconst a = "process.env"`), [])
+  })
+
+  it("a folder that does not exist, and a file they name that is gone", () => {
+    const tree = [CHILD_ENV, CONFIG, LAUNCHER].map((path) => ({ path, text: "" }))
+    const folders = ["packages/core/src"]
+    assert.deepStrictEqual(idleRules(spawnsJudged(tree, folders)), [])
+    const [message, ...others] = idleRules(spawnsJudged(tree, [...folders, "packages/core/lib"]))
+    assert.deepStrictEqual(others, [])
+    assert.match(
+      message ?? "",
+      /^child processes and the environment: packages\/core\/lib: judged nothing/,
+    )
+    assert.match(
+      idleRules(
+        spawnsJudged(
+          tree.filter((one) => one.path !== CHILD_ENV),
+          folders,
+        ),
+      )[0] ?? "",
+      /^child processes and the environment name: packages\/core\/src\/server\/platform\/ChildEnv\.ts/,
+    )
+  })
+})
