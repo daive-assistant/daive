@@ -1,0 +1,15 @@
+import { CORE_RPC_PATH, CoreRpcs } from "@daive/sdk/contracts"
+import { Layer } from "effect"
+import { RpcSerialization, RpcServer } from "effect/rpc"
+import { PlatformHandlers } from "../platform/index.ts"
+import { PluginHandlers } from "../plugins/index.ts"
+
+/** The handlers of the core groups, each from its context: they only hand over to a service. */
+export const CoreHandlers = Layer.mergeAll(PlatformHandlers, PluginHandlers)
+
+/** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */
+export const CoreRpcServer = RpcServer.layerHttp({
+  group: CoreRpcs,
+  path: CORE_RPC_PATH,
+  protocol: "websocket",
+}).pipe(Layer.provide([CoreHandlers, RpcSerialization.layerJson]))

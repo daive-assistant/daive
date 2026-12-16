@@ -1,0 +1,6 @@
+{
+  "id": "broken",
+  "name": "Broken",
+  "description": "A test plugin whose server side exports no layer.",
+  "category": "work"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "quiet",
+  "name": "Quiet",
+  "description": "A test plugin with no code: a manifest alone.",
+  "category": "work"
+}

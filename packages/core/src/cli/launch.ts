@@ -1,0 +1,367 @@
+import { type ChildProcess, spawn } from "node:child_process"
+import {
+  existsSync,
+  type FSWatcher,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+import { loadProject } from "../loadProject.ts"
+import {
+  PROJECT_CONFIG_FILE,
+  PROJECT_STATE_FOLDER,
+  type ProjectDescriptor,
+  ProjectRefused,
+} from "../project/index.ts"
+import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
+import { type Asked, ENTRIES, isServerSource, serverEnv, take } from "./commands.ts"
+import { offsetOf, PORTS, portOf } from "./ports.ts"
+
+/**
+ * What `daive` does: the server is a process of its own, started on an entry point the table
+ * names (`commands.ts`) and told what to run by four variables; the interface is Vite's, in this
+ * process.
+ */
+
+/** What this run chose, for tools that need to reach it; removed when it stops. */
+export const RUN_FILE = ".daive-dev.json"
+/** Where the sandbox of a project listens; removed when it stops. */
+export const SANDBOX_FILE = ".daive-sandbox.json"
+
+/** How long the sources must stay still before a watched server starts again: one save, one restart. */
+const WATCH_SETTLE_MS = 300
+
+/** Something the person asked that cannot be done, said in its own words: no stack follows. */
+export class LaunchRefused extends Error {}
+
+/** Where a run puts what it makes. */
+export interface Launch {
+  /** The folder the run files are written in (`RUN_FILE`, `SANDBOX_FILE`). */
+  readonly runFiles: string
+  /** Added to every base port (`PORTS`). */
+  readonly offset: number
+  /** The state root of `dev` and `start`. */
+  readonly home: string
+  /** Where the interface is built, when it is. */
+  readonly webDist: string
+}
+
+const realOf = (path: string): string => (existsSync(path) ? realpathSync(path) : path)
+
+/**
+ * The places of a project. Its state is `<project>/.daive` unless `--home` or `DAIVE_HOME` names
+ * another. Its interface is built under `node_modules`, as a tool's cache is: never in git, and
+ * never in the state root, which the server checks before anything is made there.
+ */
+export const launchOf = (
+  root: string,
+  asked: Pick<Asked, "home">,
+  env: Readonly<Record<string, string | undefined>>,
+): Launch => ({
+  runFiles: root,
+  offset: offsetOf(realOf(root)),
+  home: resolve(asked.home ?? env.DAIVE_HOME ?? join(root, PROJECT_STATE_FOLDER)),
+  webDist: join(root, "node_modules", ".daive", "web"),
+})
+
+/** The project's folder: the one named, else the nearest from `from` up that holds a config. */
+export const projectFolder = (given: string | null, from: string): string => {
+  if (given !== null) return resolve(from, given)
+  for (let folder = resolve(from); ; folder = dirname(folder)) {
+    if (existsSync(join(folder, PROJECT_CONFIG_FILE))) return folder
+    if (dirname(folder) === folder) {
+      throw new LaunchRefused(
+        `No ${PROJECT_CONFIG_FILE} from ${from} up: run daive in a project, or name one (--project).`,
+      )
+    }
+  }
+}
+
+/** Whether `path` (a real path) lies in an installed package. */
+export const isInstalled = (path: string): boolean => path.split(sep).includes("node_modules")
+
+/** The real entry point: this package's own file, run as a process, never imported. */
+const mainFile = (): string => fileURLToPath(new URL(ENTRIES.main, import.meta.url))
+
+/**
+ * The sandbox's entry point, as the project finds it: `@daive/sandbox` is a dependency of the
+ * project that runs one. Refused, with what to do, when the project has none.
+ */
+const sandboxFile = (root: string): string => {
+  try {
+    return createRequire(join(root, "package.json")).resolve(ENTRIES.sandbox)
+  } catch {
+    throw new LaunchRefused(
+      `daive sandbox needs @daive/sandbox, which ${root} does not have: add it to the "devDependencies" of ${join(root, "package.json")}, then install.`,
+    )
+  }
+}
+
+const finished = (child: ChildProcess): Promise<number> =>
+  new Promise((done) => child.on("exit", (code) => done(code ?? 1)))
+
+/** A server this run started, and the one started after it. */
+interface Server {
+  readonly child: ChildProcess
+  /** The server started again once this one stopped, `null` when it just stopped. */
+  readonly restarted: Promise<Server | null>
+  /** Stops it to start it again as it was (a watched sandbox). */
+  readonly reload: () => void
+}
+
+/**
+ * Holds a run until its server stops for good. `SIGTERM` stops everything this run started;
+ * Ctrl-C reaches the whole process group, so the run waits for its server rather than leave first.
+ */
+const hold = (first: Server) => {
+  let current = first
+  let stopping = false
+  let failure: number | null = null
+  const closers: Array<() => unknown> = []
+  const stop = () => {
+    stopping = true
+    current.child.kill("SIGTERM")
+  }
+  const code = new Promise<number>((done) => {
+    const follow = (server: Server) => {
+      server.child.on("exit", async (exit) => {
+        const next = await server.restarted
+        if (next !== null) {
+          current = next
+          follow(next)
+          if (stopping) next.child.kill("SIGTERM")
+          return
+        }
+        // What is left would keep this process alive once its server ended.
+        await Promise.allSettled(closers.map((close) => close()))
+        done(failure ?? exit ?? 1)
+      })
+    }
+    follow(first)
+  })
+  process.on("SIGINT", () => {})
+  process.on("SIGTERM", stop)
+  return {
+    code,
+    current: () => current,
+    closers,
+    /** Stops the run for something that went wrong beside its server. */
+    fail: (message: string) => {
+      console.error(message)
+      failure = 1
+      stop()
+    },
+  }
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+const said = (mode: string, lines: ReadonlyArray<string>) =>
+  console.log(`\nDaive (${mode}): ${lines.join("\n  ")}\n`)
+
+/** `daive dev` and `daive start`: the real app, on the project's state. */
+const real = async (mode: "dev" | "start", root: string, launch: Launch): Promise<number> => {
+  const project = await loadProject(root)
+  const env = process.env
+  const serverPort = await portOf(env.DAIVE_SERVER_PORT, PORTS.server, launch.offset)
+  // A shell that is someone's sources is served as it is, with Vite's HMR; an installed one is
+  // built, again as the project's plugins change, and served by the server.
+  const built = mode === "start" || isInstalled(realpathSync(shellFolder()))
+  const webPort = built ? serverPort : await portOf(env.DAIVE_WEB_PORT, PORTS.web, launch.offset)
+  const watching =
+    mode === "start" ? null : built ? await watchWeb(project, { outDir: launch.webDist }) : null
+  if (mode === "start") await buildWeb(project, { outDir: launch.webDist })
+
+  const child = spawn(
+    process.execPath,
+    [...(mode === "dev" ? ["--watch", "--watch-preserve-output"] : []), mainFile()],
+    {
+      stdio: "inherit",
+      env: serverEnv(env, {
+        DAIVE_PROJECT: project.root,
+        DAIVE_HOME: launch.home,
+        DAIVE_SERVER_PORT: String(serverPort),
+        ...(built ? { DAIVE_WEB_DIST: launch.webDist } : {}),
+      }),
+    },
+  )
+  const run = hold({ child, restarted: finished(child).then(() => null), reload: () => {} })
+  if (watching !== null) run.closers.push(watching.close)
+
+  const url = `http://localhost:${webPort}`
+  const runFile = join(launch.runFiles, RUN_FILE)
+  writeFileSync(
+    runFile,
+    `${JSON.stringify({ mode, url, serverPort, webPort, home: launch.home, pid: process.pid }, null, 2)}\n`,
+  )
+  process.on("exit", () => rmSync(runFile, { force: true }))
+  said(mode, [
+    url,
+    `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
+    `data ${launch.home}`,
+  ])
+
+  if (!built) {
+    // After the server is started and the run is written down: a port taken since it was found
+    // free stops the whole run with what was wrong.
+    try {
+      const web = await serveWeb(project, { serverPort, webPort })
+      run.closers.push(() => web.close())
+    } catch (error) {
+      run.fail(messageOf(error))
+    }
+  }
+  return run.code
+}
+
+/**
+ * The folders a watched sandbox of `project` starts again for: its folder, and each plugin it
+ * lists that lies outside it and is not installed.
+ */
+const watchedOf = (project: ProjectDescriptor): ReadonlyArray<string> => {
+  const root = realpathSync(project.root)
+  return [
+    root,
+    ...project.plugins
+      .map(({ directory }) => realpathSync(directory))
+      .filter((folder) => !isInstalled(folder) && !`${folder}${sep}`.startsWith(`${root}${sep}`)),
+  ]
+}
+
+/** `daive sandbox`: the project on a home of its own, never the real Claude Code. */
+const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string>) => {
+  const project = await loadProject(root)
+  const entry = sandboxFile(root)
+  const env = process.env
+  const watching = given.includes("--watch")
+  const keeping = given.includes("--keep")
+  const passed = given.filter((arg) => arg !== "--watch")
+  const serverPort = await portOf(env.DAIVE_SANDBOX_SERVER_PORT, PORTS.sandboxServer, launch.offset)
+  const built = isInstalled(realpathSync(shellFolder()))
+  const webPort = built
+    ? serverPort
+    : await portOf(env.DAIVE_SANDBOX_WEB_PORT, PORTS.sandboxWeb, launch.offset)
+
+  /** The homes this run made in the temporary folder: removed when it stops, unless `--keep`. */
+  const madeHomes: Array<string> = []
+  const runFile = join(launch.runFiles, SANDBOX_FILE)
+  // The sandbox's interface is built apart from the project's own: both may run at once.
+  const webDist = built ? mkdtempSync(join(tmpdir(), "daive-sandbox-web-")) : null
+  process.on("exit", () => {
+    rmSync(runFile, { force: true })
+    if (webDist !== null) rmSync(webDist, { recursive: true, force: true })
+    if (!keeping) for (const home of madeHomes) rmSync(home, { recursive: true, force: true })
+  })
+  const interfaceBuild = webDist === null ? null : await watchWeb(project, { outDir: webDist })
+
+  /** The sandbox's server with `args`, started again with the same `args` when `--watch` stops it. */
+  const serve = (args: ReadonlyArray<string>): Server => {
+    let reloading = false
+    const child = spawn(
+      process.execPath,
+      [
+        entry,
+        "--port",
+        String(serverPort),
+        ...(webDist === null ? [] : ["--web-dist", webDist]),
+        ...args,
+      ],
+      { stdio: "inherit", env: serverEnv(env, { DAIVE_PROJECT: project.root }) },
+    )
+    const restarted = new Promise<Server | null>((next) =>
+      child.on("exit", () => next(reloading ? serve(args) : null)),
+    )
+    return {
+      child,
+      restarted,
+      reload: () => {
+        reloading = true
+        child.kill("SIGTERM")
+      },
+    }
+  }
+
+  // A watched sandbox keeps its home across its restarts: one given no home gets one for its run.
+  const hasHome = take(passed, "--home").value !== null
+  const home = () => {
+    const made = mkdtempSync(join(tmpdir(), "daive-sandbox-"))
+    madeHomes.push(made)
+    return ["--home", made, "--keep"]
+  }
+  const run = hold(serve(watching && !hasHome ? [...passed, ...home()] : passed))
+  if (interfaceBuild !== null) run.closers.push(interfaceBuild.close)
+
+  if (watching) {
+    let timer: NodeJS.Timeout | null = null
+    const watchers: Array<FSWatcher> = watchedOf(project).map((folder) =>
+      watch(folder, { recursive: true }, (_event, file) => {
+        if (file === null || !isServerSource(file)) return
+        if (timer !== null) clearTimeout(timer)
+        timer = setTimeout(() => {
+          timer = null
+          const server = run.current()
+          if (server.child.exitCode !== null) return
+          console.log(`\nThe sandbox's server starts again: ${join(folder, file)} changed.\n`)
+          server.reload()
+        }, WATCH_SETTLE_MS)
+      }),
+    )
+    run.closers.push(() => {
+      if (timer !== null) clearTimeout(timer)
+      for (const watcher of watchers) watcher.close()
+    })
+  }
+
+  const webUrl = `http://localhost:${webPort}`
+  writeFileSync(
+    runFile,
+    `${JSON.stringify({ url: `http://localhost:${serverPort}`, webUrl, serverPort, webPort, pid: process.pid }, null, 2)}\n`,
+  )
+  said("sandbox", [
+    webUrl,
+    `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
+  ])
+
+  if (!built) {
+    try {
+      const web = await serveWeb(project, { serverPort, webPort })
+      run.closers.push(() => web.close())
+    } catch (error) {
+      run.fail(messageOf(error))
+    }
+  }
+  return run.code
+}
+
+/** Runs what was asked, until it ends: the code to exit with. What cannot be done is said, and gives 1. */
+export const run = async (asked: Asked): Promise<number> => {
+  try {
+    const root = projectFolder(asked.project, process.cwd())
+    const launch = launchOf(root, asked, process.env)
+    switch (asked.command) {
+      case "dev":
+      case "start":
+        return await real(asked.command, root, launch)
+      case "build": {
+        await buildWeb(await loadProject(root), { outDir: launch.webDist })
+        console.log(`\nThe interface of ${root} is built in ${launch.webDist}.\n`)
+        return 0
+      }
+      case "sandbox":
+        return await sandbox(root, launch, asked.rest)
+    }
+  } catch (error) {
+    if (error instanceof LaunchRefused || error instanceof ProjectRefused) {
+      console.error(error.message)
+      return 1
+    }
+    throw error
+  }
+}

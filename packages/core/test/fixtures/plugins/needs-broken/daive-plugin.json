@@ -1,0 +1,7 @@
+{
+  "id": "needs-broken",
+  "name": "Needs broken",
+  "description": "A test plugin that needs one that cannot be loaded.",
+  "category": "work",
+  "dependencies": ["broken"]
+}
