@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { PermissionMode } from "../sessions/PermissionMode.ts"
 import { Effort } from "../sessions/Session.ts"
 import { Issue, issueOf } from "../values/Issue.ts"
@@ -111,6 +111,13 @@ export type PluginSettingsState = typeof PluginSettingsState.Type
 /** The park delay of a session, in minutes: its bounds and its default. */
 export const PARK_AFTER_MINUTES = { min: 1, max: 24 * 60, default: 10 } as const
 
+/** Nothing muted, nothing turned on, no notice of the browser's own. */
+const DEFAULT_NOTIFICATION_PREFERENCES = {
+  browser: false,
+  muted: [] as ReadonlyArray<string>,
+  unmuted: [] as ReadonlyArray<string>,
+}
+
 /**
  * What the person chose for this Daive. A key that comes later decodes with a default, so that an
  * older `settings.json` still reads.
@@ -131,6 +138,18 @@ export const Preferences = Schema.Struct({
       Schema.isBetween({ minimum: PARK_AFTER_MINUTES.min, maximum: PARK_AFTER_MINUTES.max }),
     ),
   }),
+  /**
+   * What I am told (Settings › Notifications): whether the browser shows notices of its own, and
+   * the kinds I turned off or on. A file written before this key reads as its default.
+   */
+  notifications: Schema.Struct({
+    /** Whether a notice also shows as a notification of the browser, once it lets Daive. */
+    browser: Schema.Boolean,
+    /** `<source>/<kind>` (`noticeKey`) of the kinds I muted. A kind added later is on by default. */
+    muted: Schema.Array(Schema.String),
+    /** The kinds off by default (`NoticeKind.defaultOn: false`) that I turned on. */
+    unmuted: Schema.Array(Schema.String),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_NOTIFICATION_PREFERENCES))),
 })
 export type Preferences = typeof Preferences.Type
 
@@ -144,6 +163,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     effort: null,
     parkAfterMinutes: PARK_AFTER_MINUTES.default,
   },
+  notifications: DEFAULT_NOTIFICATION_PREFERENCES,
 }
 
 const isHttpUrl = (text: string): boolean => {
