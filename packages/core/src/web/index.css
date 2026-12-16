@@ -6,6 +6,17 @@
    without it. */
 /* daive:sources */
 
+/* The search of a conversation: every match in amber, the one shown brighter. */
+::highlight(daive-search) {
+  background-color: var(--color-warning-soft);
+  color: inherit;
+}
+
+::highlight(daive-search-current) {
+  background-color: color-mix(in oklab, var(--color-warning-dot) 45%, transparent);
+  color: inherit;
+}
+
 @layer base {
   html,
   body,

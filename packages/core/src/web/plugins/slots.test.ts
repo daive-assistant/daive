@@ -1,0 +1,177 @@
+import type { LoadedPlugin, WebPlugin } from "@daive/sdk/web"
+import { assert, describe, it } from "@effect/vitest"
+import { mergeSlots } from "./slots.ts"
+
+const Icon = () => null
+const Card = () => null
+const text = (literal: string) => ({ literal })
+
+const plugin = (id: string, web: WebPlugin): LoadedPlugin => ({ id, name: id, web })
+
+const merged = (plugins: ReadonlyArray<LoadedPlugin>) => {
+  const told: Array<string> = []
+  const slots = mergeSlots(plugins, (message) => told.push(message))
+  return { slots, told }
+}
+
+describe("mergeSlots", () => {
+  it("gathers every plugin's pages and entries, with the plugin they come from", () => {
+    const { slots, told } = merged([
+      plugin("acme", {
+        pages: [{ path: "/", component: Card, title: text("Acme") }],
+        navigation: [{ label: text("Acme"), icon: Icon }],
+      }),
+      plugin("zeta", {
+        navigation: [{ label: text("Zeta"), icon: Icon, category: "tooling" }],
+      }),
+    ])
+    assert.deepStrictEqual(
+      slots.navigation.map(({ plugin }) => plugin),
+      ["acme", "zeta"],
+    )
+    assert.strictEqual(slots.pages[0]?.plugin, "acme")
+    assert.deepStrictEqual(told, [])
+  })
+
+  it("leaves out palette groups outside the plugin's namespace, and tells of them", () => {
+    const { slots, told } = merged([
+      plugin("acme", {
+        palette: [
+          { id: "acme.items", group: text("Items"), icon: Icon, search: () => null as never },
+          { id: "items", group: text("Items"), icon: Icon, search: () => null as never },
+        ],
+      }),
+    ])
+    assert.deepStrictEqual(
+      slots.palette.map(({ value }) => value.id),
+      ["acme.items"],
+    )
+    assert.strictEqual(told.length, 1)
+  })
+
+  it("keeps each @ prefix once, in the plugin's namespace, and tells of the others", () => {
+    const shortcut = (id: string, prefix: string) => ({
+      id,
+      prefix,
+      label: text(prefix),
+      icon: Icon,
+      search: () => null as never,
+    })
+    const { slots, told } = merged([
+      plugin("acme", {
+        mentions: [
+          shortcut("acme.items", "item-"),
+          shortcut("items", "thing-"),
+          shortcut("acme.bad", "Bad prefix"),
+        ],
+      }),
+      plugin("zeta", { mentions: [shortcut("zeta.items", "item-x-"), shortcut("zeta.z", "z-")] }),
+    ])
+    assert.deepStrictEqual(
+      slots.mentions.map(({ plugin, value }) => `${plugin}:${value.prefix}`),
+      ["acme:item-", "zeta:z-"],
+    )
+    assert.strictEqual(told.length, 3)
+  })
+
+  it("keeps the / sources in the plugin's namespace, in the order of the plugins", () => {
+    const source = (id: string) => ({
+      id,
+      trigger: "/" as const,
+      label: text(id),
+      hint: text(id),
+      items: () => null as never,
+    })
+    const { slots, told } = merged([
+      plugin("acme", { composerCompletions: [source("acme.commands"), source("commands")] }),
+      plugin("zeta", { composerCompletions: [source("zeta.commands")] }),
+    ])
+    assert.deepStrictEqual(
+      slots.completions.map(({ plugin, value }) => `${plugin}:${value.id}`),
+      ["acme:acme.commands", "zeta:zeta.commands"],
+    )
+    assert.strictEqual(told.length, 1)
+  })
+
+  it("keeps the first card of a tool and tells of the second", () => {
+    const first = () => null
+    const { slots, told } = merged([
+      plugin("acme", { toolCards: { Bash: first } }),
+      plugin("zeta", { toolCards: { Bash: Card } }),
+    ])
+    assert.strictEqual(slots.toolCards.get("Bash")?.value.card, first)
+    assert.strictEqual(slots.toolCards.get("Bash")?.plugin, "acme")
+    assert.strictEqual(told.length, 1)
+  })
+
+  it("keeps every overlay, with the plugin it comes from", () => {
+    const { slots } = merged([plugin("acme", { overlays: [Card] }), plugin("zeta", {})])
+    assert.deepStrictEqual(
+      slots.overlays.map(({ plugin }) => plugin),
+      ["acme"],
+    )
+  })
+
+  it("keeps the controls of the bar under the page, in the order of the plugins", () => {
+    const { slots } = merged([
+      plugin("acme", { footer: [Card] }),
+      plugin("beta", {}),
+      plugin("zeta", { footer: [Card, Card] }),
+    ])
+    assert.deepStrictEqual(
+      slots.footer.map(({ plugin }) => plugin),
+      ["acme", "zeta", "zeta"],
+    )
+  })
+
+  it("keeps the links of the open sessions menu, in the order of the plugins", () => {
+    const link = { label: text("Wall"), icon: Card }
+    const { slots } = merged([
+      plugin("acme", { openSessionsLinks: [link] }),
+      plugin("beta", {}),
+      plugin("zeta", { openSessionsLinks: [{ ...link, path: "/wall" }] }),
+    ])
+    assert.deepStrictEqual(
+      slots.openSessionsLinks.map(({ plugin, value }) => [plugin, value.path]),
+      [
+        ["acme", undefined],
+        ["zeta", "/wall"],
+      ],
+    )
+  })
+
+  it("keeps the sessions' sides in the plugin's namespace, in the order of the plugins", () => {
+    const side = (id: string) => ({
+      id,
+      title: text(id),
+      icon: Icon,
+      openLabel: text("open"),
+      closeLabel: text("close"),
+      component: Card,
+    })
+    const { slots, told } = merged([
+      plugin("acme", { sessionSides: [side("acme"), side("acme.log"), side("zeta.steal")] }),
+      plugin("beta", {}),
+      plugin("zeta", { sessionSides: [side("zeta")] }),
+    ])
+    assert.deepStrictEqual(
+      slots.sessionSides.map(({ plugin, value }) => `${plugin}:${value.id}`),
+      ["acme:acme", "acme:acme.log", "zeta:zeta"],
+    )
+    assert.strictEqual(told.length, 1)
+  })
+
+  it("keeps each plugin's settings section", () => {
+    const { slots } = merged([plugin("acme", { settingsSection: Card }), plugin("zeta", {})])
+    assert.deepStrictEqual([...slots.settingsSections.keys()], ["acme"])
+  })
+
+  it("keeps what each plugin keeps up in the background, with its plugin", () => {
+    const { slots } = merged([plugin("acme", { background: Card }), plugin("zeta", {})])
+    assert.deepStrictEqual(
+      slots.backgrounds.map(({ plugin }) => plugin),
+      ["acme"],
+    )
+    assert.strictEqual(slots.backgrounds[0]?.value, Card)
+  })
+})

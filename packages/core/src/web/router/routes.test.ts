@@ -1,7 +1,6 @@
 import { literal } from "@daive/sdk/i18n"
-import { type PluginPage, pluginRoute } from "@daive/sdk/web"
+import { type LoadedPlugin, type PluginPage, pluginRoute } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
-import type { LoadedPlugin } from "../plugins/loaded.ts"
 import { pluginPageFor, routeFor } from "./match.ts"
 import { coreRoutes } from "./routes.ts"
 
@@ -33,6 +32,23 @@ describe("the core routes", () => {
   it("are declared once each", () => {
     const patterns = coreRoutes.map(({ pattern }) => pattern)
     assert.strictEqual(new Set(patterns).size, patterns.length)
+  })
+
+  it("keep a page mounted across the routes of one frame, and give each its parameters", () => {
+    const Page = coreRoutes[0]?.page
+    if (Page === undefined) throw new Error("no core route")
+    const title = literal("Item")
+    const routes = [
+      { pattern: "/items/:id", page: Page, title, frame: "/items/:id" },
+      { pattern: "/items/:id/changes", page: Page, title, frame: "/items/:id" },
+      { pattern: "/files/*", page: Page, title },
+    ]
+    const item = routeFor(routes, "/items/42")
+    const changes = routeFor(routes, "/items/42/changes")
+    assert.deepStrictEqual(item?.params, { id: "42" })
+    assert.strictEqual(item?.route.frame, changes?.route.frame)
+    assert.notStrictEqual(item?.route.pattern, changes?.route.pattern)
+    assert.deepStrictEqual(routeFor(routes, "/files/a/b")?.params, { "*": "a/b" })
   })
 })
 

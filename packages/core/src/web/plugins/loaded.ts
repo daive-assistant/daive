@@ -1,13 +1,5 @@
 import { categoryOf, type NavCategory, type PluginState } from "@daive/sdk/contracts"
-import type { WebPlugin } from "@daive/sdk/web"
-
-/** A plugin that runs and whose web side is loaded, with its catalogs registered. */
-export interface LoadedPlugin {
-  readonly id: string
-  readonly name: string
-  readonly category: NavCategory
-  readonly web: WebPlugin
-}
+import type { LoadedPlugin, WebPlugin } from "@daive/sdk/web"
 
 /** What the shell reads of a plugin the server lists (`Plugin` of `WatchPlugins`). */
 export interface ListedPlugin {
@@ -20,9 +12,12 @@ export interface ListedPlugin {
   readonly web: boolean
 }
 
-/** Whether the catalog namespace `namespace` is the plugin `plugin`'s own: its id, or under it. */
-export const inNamespace = (plugin: string, namespace: string): boolean =>
-  namespace === plugin || namespace.startsWith(`${plugin}.`)
+/**
+ * Whether `key`, a catalog's namespace or a contribution's id, is the plugin `plugin`'s own: its
+ * id, or under it.
+ */
+export const inNamespace = (plugin: string, key: string): boolean =>
+  key === plugin || key.startsWith(`${plugin}.`)
 
 /** The plugins the shell mounts: those the server says run, and no other. */
 export const activePlugins = <P extends ListedPlugin>(listed: ReadonlyArray<P>): ReadonlyArray<P> =>
@@ -30,7 +25,7 @@ export const activePlugins = <P extends ListedPlugin>(listed: ReadonlyArray<P>):
 
 /** What the shell knows of the plugins' web sides at a moment. */
 export interface PluginsView {
-  /** Loaded, by name. */
+  /** Loaded with their catalogs registered, by name. */
   readonly loaded: ReadonlyArray<LoadedPlugin>
   /** Running with a web side not loaded yet, nor failed: their pages wait for it. */
   readonly pending: ReadonlySet<string>
