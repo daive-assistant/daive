@@ -41,7 +41,8 @@ const trimmed = (value: Redacted.Redacted<string>) => Redacted.make(Redacted.val
  * Settings › Plugins as the web sees it (`SettingsRpcs`): one tab per loaded plugin that declares
  * settings, with its values (the ones its project fixes marked), its secrets' statuses, whether it
  * has a "Test connection", and what is wrong. Saving values and secrets goes through here, so that
- * a loaded plugin only receives what it declared.
+ * a loaded plugin only receives what it declared; a plugin that is not loaded is refused (only a
+ * sandbox's seed writes for one, straight through `PluginSettingsStore` and `Secrets`).
  */
 export class PluginSettingsTabs extends Context.Service<
   PluginSettingsTabs,
@@ -77,6 +78,14 @@ export class PluginSettingsTabs extends Context.Service<
           now._tag === "Some" ? completed(state, now.value) : state,
         )
 
+      /** The fields of `plugin`, refused when it is not loaded. */
+      const loaded = (plugin: string) =>
+        Effect.flatMap(store.fields(plugin), (fields) =>
+          fields === null
+            ? Effect.fail(new Refused({ message: SettingsMessages.text("unknownPlugin") }))
+            : Effect.succeed(fields),
+        )
+
       const refuseSecret = (name: string, code: "unknownSecret" | "emptySecret") =>
         new Refused({
           message: SettingsMessages.text("secretRefused"),
@@ -94,6 +103,7 @@ export class PluginSettingsTabs extends Context.Service<
           plugin: string,
           values: PluginSettingsState["values"],
         ) {
+          yield* loaded(plugin)
           return yield* complete(yield* store.save(plugin, values))
         }),
         setSecret: Effect.fn("settings.PluginSettingsTabs.setSecret")(function* (
@@ -101,12 +111,8 @@ export class PluginSettingsTabs extends Context.Service<
           name: string,
           value: Redacted.Redacted<string> | null,
         ) {
-          const fields = yield* store.fields(plugin)
-          // A plugin that is not loaded keeps what it is given, as its values do.
-          if (
-            fields !== null &&
-            !fields.some((field) => field.type === "secret" && field.name === name)
-          ) {
+          const fields = yield* loaded(plugin)
+          if (!fields.some((field) => field.type === "secret" && field.name === name)) {
             return yield* refuseSecret(name, "unknownSecret")
           }
           if (value === null) {

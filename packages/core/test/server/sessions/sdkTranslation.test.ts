@@ -1,25 +1,22 @@
 import { Allow, Answer, Deny } from "@daive/sdk/contracts"
-import { ChildEnv } from "@daive/sdk/server"
-import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Cause, Effect, Exit, FileSystem, Layer, Schema } from "effect"
-import { AppInfo } from "../../../src/server/platform/index.ts"
+import { Effect, Schema } from "effect"
 import {
-  ClaudeCodeSdk,
   contextOf,
   eventsOf,
   optionsOf,
   permissionResultOf,
   quotaOf,
+  type ToolsServer,
   userEvents,
-} from "../../../src/server/sessions/adapters/ClaudeCodeSdk.ts"
+} from "../../../src/server/sessions/adapters/sdkTranslation.ts"
 import { zodShapeOf } from "../../../src/server/sessions/adapters/zodShape.ts"
 import type { ConversationRequest } from "../../../src/server/sessions/index.ts"
 
 /*
- * The adapter of the real Claude Code, for its pure functions only. Its layer is built here once,
- * to prove that it dies outside production before any process could start; nothing here opens a
- * conversation. The Agent SDK's own types are not imported: the adapter is their one importer.
+ * What the adapter of the real Claude Code says to the Agent SDK and reads of it: pure functions,
+ * read without the adapter nor the SDK (`ClaudeCodeSdk.guard.test.ts` is the one test that loads
+ * the adapter). The SDK's own types are not imported here.
  */
 
 /** A message of a process, as the Agent SDK types it. */
@@ -363,18 +360,24 @@ describe("optionsOf", () => {
     ask: () => Effect.die("no ask"),
   })
   const closing = new AbortController().signal
+  /** The server of the tools, as the adapter would serve them: here, what it was given. */
+  const serve = ((tools: unknown) => ({
+    type: "sdk",
+    name: "daive",
+    tools,
+  })) as unknown as ToolsServer
 
   it("reads every setting, as the CLI does, unless the session is isolated", () => {
-    const usual = optionsOf(request(), { HOME: "/home" }, closing)
+    const usual = optionsOf(request(), { HOME: "/home" }, closing, serve)
     assert.isUndefined(usual.settingSources)
     assert.deepStrictEqual(usual.env, { HOME: "/home" })
-    const isolated = optionsOf(request(true), { HOME: "/home" }, closing)
+    const isolated = optionsOf(request(true), { HOME: "/home" }, closing, serve)
     assert.deepStrictEqual(isolated.settingSources, [])
     assert.deepStrictEqual(isolated.env, { HOME: "/home", ENABLE_CLAUDEAI_MCP_SERVERS: "false" })
   })
 
   it("gives no MCP server but Daive's own, and only when the session has tools", () => {
-    const bare = optionsOf(request(), { HOME: "/home" }, closing)
+    const bare = optionsOf(request(), { HOME: "/home" }, closing, serve)
     assert.isUndefined(bare.mcpServers)
     assert.isUndefined(bare.allowedTools)
     assert.isUndefined(bare.disallowedTools)
@@ -394,47 +397,11 @@ describe("optionsOf", () => {
       },
       { HOME: "/home" },
       closing,
+      serve,
     )
     assert.deepStrictEqual(Object.keys(tooled.mcpServers ?? {}), ["daive"])
     assert.deepStrictEqual(tooled.allowedTools, ["mcp__daive__hello_greet"])
     assert.deepStrictEqual(tooled.disallowedTools, ["WebFetch"])
     assert.deepStrictEqual(tooled.plugins, [{ type: "local", path: "/plugins/notes/claude" }])
   })
-})
-
-describe("the real adapter", () => {
-  it.effect("stops when it is built outside production, before any process could start", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped()
-      // An environment that reaches nothing: should the guard ever go, still no person's home.
-      const env = { HOME: home }
-      const childEnv = Layer.succeed(
-        ChildEnv,
-        ChildEnv.of({ base: env, forClaudeCode: env, forGit: env, forScript: () => env }),
-      )
-      for (const mode of ["test", "sandbox"] as const) {
-        const info = Layer.succeed(
-          AppInfo,
-          AppInfo.of({
-            mode,
-            version: "0",
-            project: { name: "probe", root: home },
-            home,
-            port: null,
-            startedAt: 0,
-          }),
-        )
-        const exit = yield* Effect.void.pipe(
-          Effect.provide(ClaudeCodeSdk.layer.pipe(Layer.provide([info, childEnv]))),
-          Effect.exit,
-        )
-        assert.isTrue(Exit.isFailure(exit), mode)
-        assert.include(
-          Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "",
-          `this one runs in ${mode} mode`,
-        )
-      }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  )
 })

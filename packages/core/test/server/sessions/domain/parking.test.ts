@@ -8,6 +8,7 @@ import {
   PARK_AFTER_MS,
   parkedAt,
   sameCall,
+  scrubbedRequest,
   shownOf,
   step,
   type Wait,
@@ -98,5 +99,34 @@ describe("sameCall", () => {
     const b = new PermissionRequest({ ...request("2"), input: { b: 2, a: 1 } })
     expect(sameCall(a, b)).toBe(true)
     expect(sameCall(a, new PermissionRequest({ ...b, tool: "Write" }))).toBe(false)
+  })
+})
+
+describe("a parked request as sessions.json keeps it", () => {
+  it("holds no known secret, at any depth of its input, nor in its title", () => {
+    const scrub = (text: string) => text.replaceAll("hunter22", "•••")
+    const kept = scrubbedRequest(
+      new PermissionRequest({
+        id: "r1",
+        tool: "Bash",
+        input: { command: "curl -u me:hunter22 x", env: [{ value: "hunter22" }], n: 3 },
+        title: "Run with hunter22",
+        reason: null,
+        preview: null,
+      }),
+      scrub,
+    )
+    expect(kept.input).toEqual({ command: "curl -u me:••• x", env: [{ value: "•••" }], n: 3 })
+    expect(kept.title).toBe("Run with •••")
+    expect(kept.id).toBe("r1")
+    // Claude asks the call again after a restart, under another id: it matches what was kept
+    // once scrubbed the same way.
+    const again = request("r2", {
+      command: "curl -u me:hunter22 x",
+      env: [{ value: "hunter22" }],
+      n: 3,
+    })
+    expect(sameCall(kept, again)).toBe(false)
+    expect(sameCall(kept, scrubbedRequest(again, scrub))).toBe(true)
   })
 })

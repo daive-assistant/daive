@@ -3,10 +3,13 @@ import { Sessions } from "@daive/sdk/server"
 import { Effect, Layer, Option, Ref } from "effect"
 import { BusyCheckouts } from "../workspaces/index.ts"
 
+/** Whether `path` is `session`'s folder or its worktree, whatever it does. */
+export const holdsIn = (session: Session, path: string): boolean =>
+  session.cwd === path || session.worktree?.path === path
+
 /** Whether `session` works in `path` now: its folder or its worktree, under way or open. */
 export const worksIn = (session: Session, path: string): boolean =>
-  (session.cwd === path || session.worktree?.path === path) &&
-  (isUnderWay(session.status) || session.live)
+  holdsIn(session, path) && (isUnderWay(session.status) || session.live)
 
 /**
  * The adapter of `BusyCheckouts`, which reads the sessions. Workspaces sit below sessions in the
@@ -26,6 +29,12 @@ export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
         if (Option.isNone(found)) return false
         const all = yield* found.value.list
         return all.some((session) => worksIn(session, path))
+      }),
+      held: Effect.fn("app.BusyCheckouts.held")(function* (path: string, except: string | null) {
+        const found = yield* Ref.get(holder.sessions)
+        if (Option.isNone(found)) return false
+        const all = yield* found.value.list
+        return all.some((session) => session.id !== except && holdsIn(session, path))
       }),
     }),
   )

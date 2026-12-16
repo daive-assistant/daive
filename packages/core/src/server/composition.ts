@@ -14,6 +14,7 @@ export {
   ProjectRefused,
 } from "../project/index.ts"
 export {
+  CORE_STATE_NAMES,
   type CorePorts,
   type CoreServices,
   type IsolatedAppOptions,
@@ -37,6 +38,7 @@ export {
   ProjectFolder,
   realPathOf,
   SANDBOX_MARKER_FILE,
+  useIsolatedUserHome,
 } from "./platform/index.ts"
 export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
 export {

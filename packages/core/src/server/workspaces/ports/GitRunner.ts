@@ -23,8 +23,8 @@ export interface GitOutput {
 }
 
 /**
- * Runs git. The real adapter is the hardened `NodeGit`: no hooks, no
- * fsmonitor, no filters, an allow-listed environment, a time and size cap.
+ * Runs git. The real adapter is the hardened `NodeGit`: no hooks, no fsmonitor, no filter driver
+ * of the repository's config, an allow-listed environment, a time and size cap.
  */
 export class GitRunner extends Context.Service<
   GitRunner,

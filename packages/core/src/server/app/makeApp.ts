@@ -2,7 +2,13 @@ import type { Sessions } from "@daive/sdk/server"
 import { Layer } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
-import { type Home, type HomeFileTooNew, LocalOnly, Redactor } from "../platform/index.ts"
+import {
+  Confinement,
+  type Home,
+  type HomeFileTooNew,
+  LocalOnly,
+  Redactor,
+} from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
 import {
   type PathCompletions,
@@ -42,6 +48,7 @@ export type CoreServices =
   | CorePorts
   | Home
   | Redactor
+  | Confinement
   | Plugins
   | Sessions
   | ToolRegistry
@@ -111,7 +118,7 @@ export const makeApp = <E1, E2>(
     // The redactor knows every secret before anything is served.
     Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),
-    Layer.provideMerge(Redactor.layer),
+    Layer.provideMerge(Layer.merge(Redactor.layer, Confinement.layer)),
     Layer.provideMerge(options.adapters),
     Layer.provideMerge(options.home),
   )

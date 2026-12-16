@@ -1,4 +1,13 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join } from "node:path"
 import type { ClaudeSettingsView, Text } from "@daive/sdk/contracts"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Exit, Redacted, Schedule } from "effect"
@@ -159,6 +168,74 @@ layer(TestApp(), { excludeTestServices: true })("Claude Code's settings over Web
         )
         assert.strictEqual(refusalOf(refused), "core.settings.claudeSettingsBroken")
         assert.strictEqual(readFileSync(path, "utf8"), text)
+        rmSync(path)
+        yield* first(client.WatchClaudeSettings(), (one) => one.state._tag === "Missing")
+      }),
+    )
+
+    it.effect("writes through a link to its target, the link kept", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const path = (yield* first(client.WatchClaudeSettings())).path
+        const dotfiles = join(dirname(dirname(path)), "dotfiles")
+        mkdirSync(dotfiles, { recursive: true })
+        const target = join(dotfiles, "settings.json")
+        writeFileSync(target, '{ "model": "haiku" }\n', { mode: 0o640 })
+        symlinkSync(target, path)
+        const view = yield* first(
+          client.WatchClaudeSettings(),
+          (one) => one.state._tag === "Present" && one.state.document.model === "haiku",
+        )
+        yield* client.SetClaudeSettings({
+          revision: revisionOf(view),
+          change: { _tag: "Patch", patch: { model: "opus" } },
+          secrets: {},
+        })
+        assert.isTrue(lstatSync(path).isSymbolicLink())
+        assert.deepStrictEqual(JSON.parse(readFileSync(target, "utf8")), { model: "opus" })
+        assert.strictEqual(statSync(target).mode & 0o777, 0o640)
+        rmSync(path)
+        yield* first(client.WatchClaudeSettings(), (one) => one.state._tag === "Missing")
+      }),
+    )
+
+    it.effect("makes a new file that holds a secret readable by the person alone", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const path = (yield* first(client.WatchClaudeSettings())).path
+        yield* client.SetClaudeSettings({
+          revision: null,
+          change: { _tag: "Patch", patch: { env: {} } },
+          secrets: { ANTHROPIC_API_KEY: Redacted.make(SECRET) },
+        })
+        assert.strictEqual(statSync(path).mode & 0o777, 0o600)
+        rmSync(path)
+        yield* first(client.WatchClaudeSettings(), (one) => one.state._tag === "Missing")
+      }),
+    )
+
+    it.effect("never gives the Redactor a value of digits alone", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const path = (yield* first(client.WatchClaudeSettings())).path
+        yield* client.SetClaudeSettings({
+          revision: null,
+          change: { _tag: "Patch", patch: { env: {} } },
+          secrets: {
+            ANTHROPIC_API_KEY: Redacted.make(SECRET),
+            PIN_TOKEN: Redacted.make("31415926"),
+          },
+        })
+        const redactor = yield* Redactor
+        // Once the key is known, so would the digits be.
+        yield* redactor.scrub(SECRET).pipe(
+          Effect.repeat({
+            until: (text) => !text.includes(SECRET),
+            schedule: Schedule.spaced("20 millis"),
+          }),
+          Effect.timeout("5 seconds"),
+        )
+        assert.strictEqual(yield* redactor.scrub("took 31415926 ms"), "took 31415926 ms")
         rmSync(path)
         yield* first(client.WatchClaudeSettings(), (one) => one.state._tag === "Missing")
       }),

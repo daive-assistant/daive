@@ -15,7 +15,7 @@ import { MoreGalleryMessages } from "./messages.ts"
 
 const NOW = Date.now()
 
-/** The presentational pieces of the target list frame (DEC 22/23). */
+/** The presentational pieces of the target list frame. */
 export const FrameSection = () => {
   const t = useT(MoreGalleryMessages)
   const [view, setView] = useState("mine")

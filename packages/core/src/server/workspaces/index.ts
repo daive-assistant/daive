@@ -12,14 +12,20 @@ export { NodeGit } from "./adapters/NodeGit.ts"
 export { FolderBrowser } from "./application/FolderBrowser.ts"
 export { type DiffOptions, type FolderFacts, GitReads } from "./application/GitReads.ts"
 export { type PlacedCheckout, type WorkspacePatch, Workspaces } from "./application/Workspaces.ts"
-export { type IsolatedInput, type RemovalTarget, Worktrees } from "./application/Worktrees.ts"
+export {
+  type IsolatedInput,
+  type RemovalOptions,
+  type RemovalTarget,
+  Worktrees,
+} from "./application/Worktrees.ts"
+export { WORKSPACES_FILE } from "./domain/workspacesFile.ts"
 export { BusyCheckouts } from "./ports/BusyCheckouts.ts"
 export { GitFailed, type GitOptions, type GitOutput, GitRunner } from "./ports/GitRunner.ts"
 export { WorkspaceHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context. Needs the `GitRunner` and `BusyCheckouts` ports, `Home`,
- * `ChildEnv` (the person's home folder) and the platform's file system.
+ * `ChildEnv` (the person's home folder), `Confinement` and the platform's file system.
  */
 export const WorkspacesLive = Layer.mergeAll(Workspaces.layer, FolderBrowser.layer).pipe(
   Layer.provideMerge(Worktrees.layer),

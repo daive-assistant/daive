@@ -70,18 +70,15 @@ describe("the contexts of sessions, workspaces and settings, over their RPC grou
         const refused = yield* Effect.flip(settings.SetPreferences({ patch: { theme: "pink" } }))
         assert.strictEqual(keyOf(refused), "core.settings.preferencesRefused")
 
-        const status = yield* settings.SetPluginSecret({
-          plugin: "hello",
-          name: "apiKey",
-          value: Redacted.make("0123456789abcdef9a7c"),
-        })
-        assert.deepStrictEqual([status.set, status.hint], [true, "9a7c"])
-        const cleared = yield* settings.SetPluginSecret({
-          plugin: "hello",
-          name: "apiKey",
-          value: null,
-        })
-        assert.isFalse(cleared.set)
+        // No plugin is loaded here: a secret of one is refused, never kept unread.
+        const unloaded = yield* Effect.flip(
+          settings.SetPluginSecret({
+            plugin: "hello",
+            name: "apiKey",
+            value: Redacted.make("0123456789abcdef9a7c"),
+          }),
+        )
+        assert.strictEqual(keyOf(unloaded), "core.settings.unknownPlugin")
 
         const workspaces = yield* RpcTest.makeClient(WorkspaceRpcs)
         assert.deepStrictEqual(yield* first(workspaces.WatchWorkspaces()), [])

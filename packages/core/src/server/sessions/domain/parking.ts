@@ -1,4 +1,5 @@
 import { type PermissionDecision, PermissionRequest } from "@daive/sdk/contracts"
+import { Schema } from "effect"
 
 /**
  * Durable waits: the one state machine of a request Claude Code
@@ -141,3 +142,28 @@ export const keptOf = (waits: Iterable<Wait>, now: number): ReadonlyArray<Permis
     const back = step(wait, { _tag: "Restart", now })
     return back === null ? [] : [back.request]
   })
+
+/** `value` with every string in it, at any depth, passed through `scrub`. */
+const scrubbedDeep = (value: unknown, scrub: (text: string) => string): unknown => {
+  if (typeof value === "string") return scrub(value)
+  if (Array.isArray(value)) return value.map((item) => scrubbedDeep(item, scrub))
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, scrubbedDeep(item, scrub)]),
+    )
+  }
+  return value
+}
+
+/**
+ * A parked request as `sessions.json` keeps it: every text in it scrubbed (its input, a Bash
+ * command that may quote a secret, its title, its preview). Only the card shows it after a restart:
+ * Claude Code asks the call again, with its own input, when the session resumes.
+ */
+export const scrubbedRequest = (
+  request: PermissionRequest,
+  scrub: (text: string) => string,
+): PermissionRequest =>
+  Schema.decodeUnknownSync(PermissionRequest)(
+    scrubbedDeep(Schema.encodeSync(PermissionRequest)(request), scrub),
+  )

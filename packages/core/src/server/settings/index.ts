@@ -16,7 +16,6 @@ export { MemoryVault } from "./adapters/MemoryVault.ts"
 export {
   ClaudeSettings,
   type ClaudeSettingsSet,
-  claudeConfigDirOf,
   revisionOf,
 } from "./application/ClaudeSettings.ts"
 export { ClaudeSettingsRedaction } from "./application/ClaudeSettingsRedaction.ts"

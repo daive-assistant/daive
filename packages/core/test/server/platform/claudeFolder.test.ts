@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { claudeFolderOf } from "../../../../src/server/sessions/domain/claudeFolder.ts"
+import { claudeFolderOf } from "../../../src/server/platform/claudeFolder.ts"
 
 describe("claudeFolderOf", () => {
   it("is $CLAUDE_CONFIG_DIR when the environment sets it, as Claude Code reads it", () => {
@@ -20,5 +20,6 @@ describe("claudeFolderOf", () => {
   it("is null when the environment names no home", () => {
     assert.isNull(claudeFolderOf({}))
     assert.isNull(claudeFolderOf({ HOME: "" }))
+    assert.isNull(claudeFolderOf({ CLAUDE_CONFIG_DIR: " ", HOME: " " }))
   })
 })

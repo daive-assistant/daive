@@ -67,7 +67,7 @@ export const GalleryMessages = defineMessages("components.gallery", {
       f.plural(p.n, { one: `${p.n} thing waits for me`, other: `${p.n} things wait for me` }),
     openDialog: "Open a dialog",
     openDirtyDialog: "Dialog with typing",
-    dialogTitle: "Remove the worktree amp-12?",
+    dialogTitle: "Remove the worktree abc-12?",
     dialogBody:
       "Daive removes the folder, then the branch. It refuses if modified files remain: nothing is lost.",
     dialogMissing: "Missing: a workspace to pick",

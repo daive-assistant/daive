@@ -1,9 +1,14 @@
 import { isTextKey } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Clock, Effect, FileSystem, type Path } from "effect"
-import { gitEnvWith } from "../../../src/server/workspaces/adapters/NodeGit.ts"
-import { GitRunner } from "../../../src/server/workspaces/index.ts"
+import { Clock, Effect, FileSystem, Layer, type Path } from "effect"
+import { ChildEnvIsolated, isolatedUserHome } from "../../../src/server/platform/index.ts"
+import {
+  filtersOff,
+  gitEnvWith,
+  PERSON_SCOPES,
+} from "../../../src/server/workspaces/adapters/NodeGit.ts"
+import { GitRunner, NodeGit } from "../../../src/server/workspaces/index.ts"
 import { WorkspacePortsAt } from "./ports.ts"
 import { commit, git, makeRepo, write } from "./repos.ts"
 
@@ -129,6 +134,89 @@ describe("NodeGit, the hardened git runner", () => {
       }),
     ),
   )
+})
+
+describe("filter drivers on a checkout (NodeGit.layerForPerson)", () => {
+  /**
+   * A repository whose `*.txt` go through `upper`, a harmless smudge filter of the person's own
+   * global config (it upper-cases), and whose `*.md` go through `evil`, a tripwire the repository's
+   * own config names. Gives the repository and the tripwire's marker.
+   */
+  const filtered = (root: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { repo } = yield* makeRepo(root, "api")
+      yield* fs.writeFileString(`${root}/upper.sh`, "#!/bin/sh\ntr a-z A-Z\n")
+      yield* fs.chmod(`${root}/upper.sh`, 0o755)
+      yield* fs.writeFileString(
+        `${isolatedUserHome(root)}/.gitconfig`,
+        `[filter "upper"]\n\tsmudge = ${root}/upper.sh\n\tclean = cat\n`,
+      )
+      const marker = `${root}/filtered`
+      yield* tripwire(`${root}/evil.sh`, marker)
+      yield* git(repo, ["config", "filter.evil.smudge", `${root}/evil.sh`])
+      yield* commit(repo, {
+        ".gitattributes": "*.txt filter=upper\n*.md filter=evil\n",
+        "a.txt": "lfs\n",
+        "b.md": "b\n",
+      })
+      return { repo, marker }
+    })
+
+  it.live("runs the person's own drivers on `worktree add`, never the repository's", () =>
+    inFolder((root) =>
+      Effect.gen(function* () {
+        const { repo, marker } = yield* filtered(root)
+        const runner = yield* Effect.provide(
+          GitRunner,
+          NodeGit.layerForPerson.pipe(
+            Layer.provide(ChildEnvIsolated(root)),
+            Layer.provide(NodeServices.layer),
+          ),
+        )
+        yield* runner.run(repo, ["worktree", "add", "--quiet", "-b", "w", `${root}/w`])
+        const fs = yield* FileSystem.FileSystem
+        assert.strictEqual(yield* fs.readFileString(`${root}/w/a.txt`), "LFS\n")
+        assert.strictEqual(yield* fs.readFileString(`${root}/w/b.md`), "b\n")
+        assert.isFalse(yield* exists(marker))
+        // A read still runs none.
+        yield* runner.run(`${root}/w`, ["status", "--porcelain=v2"])
+        assert.isFalse(yield* exists(marker))
+      }),
+    ),
+  )
+
+  it.live("runs none in the sandbox and the tests (NodeGit.layer)", () =>
+    inFolder((root) =>
+      Effect.gen(function* () {
+        const { repo, marker } = yield* filtered(root)
+        yield* git(repo, ["worktree", "add", "--quiet", "-b", "w", `${root}/w`])
+        const fs = yield* FileSystem.FileSystem
+        assert.strictEqual(yield* fs.readFileString(`${root}/w/a.txt`), "lfs\n")
+        assert.isFalse(yield* exists(marker))
+      }),
+    ),
+  )
+
+  it("keeps on only a driver every key of which is the person's", () => {
+    const listing = [
+      "global",
+      "filter.lfs.smudge",
+      "system",
+      "filter.lfs.process",
+      "global",
+      "filter.both.smudge",
+      "local",
+      "filter.both.clean",
+      "local",
+      "filter.evil.smudge",
+      "",
+    ].join("\0")
+    const off = (keep?: ReadonlySet<string>) =>
+      [...new Set(filtersOff(listing, keep).map(([key]) => key.split(".")[1]))].sort()
+    assert.deepStrictEqual(off(PERSON_SCOPES), ["both", "evil"])
+    assert.deepStrictEqual(off(), ["both", "evil", "lfs"])
+  })
 })
 
 describe("the environment of git", () => {

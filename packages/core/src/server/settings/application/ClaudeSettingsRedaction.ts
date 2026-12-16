@@ -17,7 +17,12 @@ export const ClaudeSettingsRedaction = Layer.effectDiscard(
 
     const follow = (values: ReadonlyArray<Redacted.Redacted<string>>) =>
       Effect.gen(function* () {
-        const next = new Map(values.map((value) => [Redacted.value(value), value] as const))
+        // A value of digits alone is no secret worth hiding: every count it matches would go.
+        const next = new Map(
+          values
+            .filter((value) => !/^\d+$/.test(Redacted.value(value).trim()))
+            .map((value) => [Redacted.value(value), value] as const),
+        )
         for (const [text, value] of next) if (!given.has(text)) yield* redactor.add(value)
         for (const [text, value] of given) if (!next.has(text)) yield* redactor.remove(value)
         given = next

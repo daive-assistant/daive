@@ -1,8 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-  claudeConfigDirOf,
-  revisionOf,
-} from "../../../src/server/settings/application/ClaudeSettings.ts"
+import { revisionOf } from "../../../src/server/settings/application/ClaudeSettings.ts"
 import {
   failedLineOf,
   formatClaudeSettings,
@@ -19,19 +16,6 @@ const withSecrets = {
   env: { DEBUG: "1", ANTHROPIC_API_KEY: SECRET, OTHER: "x", GITHUB_TOKEN: "ghp_abcdef123456" },
   hooks: { Stop: [] },
 }
-
-describe("claudeConfigDirOf", () => {
-  it("takes CLAUDE_CONFIG_DIR, else .claude in HOME", () => {
-    assert.strictEqual(claudeConfigDirOf({ CLAUDE_CONFIG_DIR: "/c", HOME: "/h" }), "/c")
-    assert.strictEqual(claudeConfigDirOf({ HOME: "/h" }), "/h/.claude")
-    assert.strictEqual(claudeConfigDirOf({ CLAUDE_CONFIG_DIR: "", HOME: "/h" }), "/h/.claude")
-  })
-
-  it("names no folder when the environment names neither, never the server's own home", () => {
-    assert.isNull(claudeConfigDirOf({}))
-    assert.isNull(claudeConfigDirOf({ CLAUDE_CONFIG_DIR: "", HOME: "" }))
-  })
-})
 
 describe("parseClaudeSettings", () => {
   it("reads a missing file, an empty one and an object", () => {

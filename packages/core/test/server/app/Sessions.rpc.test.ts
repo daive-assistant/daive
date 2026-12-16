@@ -457,7 +457,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           const { id } = yield* sessions.create({
             cwd: FOLDER,
             workspace: "api",
-            worktree: { path: FOLDER, branch: "amp-12", owned: true },
+            worktree: { path: FOLDER, branch: "abc-12", owned: true },
           })
           // This home knows no workspace "api": the removal is refused, the session stays, and says why.
           const refused = yield* Effect.flip(client.CloseSession({ id, worktree: "remove" }))

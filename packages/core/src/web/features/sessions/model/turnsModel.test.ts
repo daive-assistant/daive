@@ -26,14 +26,14 @@ const end = (costUsd: number | null, error: string | null = null) =>
 
 const conversation = itemsOf(
   entries(
-    new AssistantText({ text: "Bonjour" }),
+    new AssistantText({ text: "Hello" }),
     new UserMessage({ text: "\n  Corrige l'arrondi\nmerci" }),
     edit("e1", "/work/api/a.ts"),
     edit("e2", "/work/api/a.ts"),
     new ToolUse({ id: "w", tool: "Write", input: { file_path: "/work/api/b.ts", content: "" } }),
     new ToolResult({ id: "w", isError: false, text: "Écrit" }),
     end(0.25),
-    new UserMessage({ text: "Lance les tests" }),
+    new UserMessage({ text: "Run the tests" }),
     new ToolUse({ id: "b", tool: "Bash", input: { command: "pnpm vitest run" } }),
     end(0.1, "exit 1"),
     new UserMessage({ text: "   " }),
@@ -48,7 +48,7 @@ describe("turnsOf", () => {
       [
         [1, null, 1],
         [2, "Corrige l'arrondi", 4],
-        [3, "Lance les tests", 2],
+        [3, "Run the tests", 2],
         [4, "", 0],
       ],
     )

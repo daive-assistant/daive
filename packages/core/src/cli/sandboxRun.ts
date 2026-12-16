@@ -1,9 +1,10 @@
+import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { take } from "./commands.ts"
 
 /**
  * What `daive sandbox` and `daive happen` decide, apart from what they start: the arguments of
  * the sandbox's entry, what to do once a sandbox's server stopped, and whether the project's run
- * file names a sandbox still running. Pure, but `isAlive`.
+ * file names a sandbox still running. Pure, but `isAlive` and `claimRunFile`, which writes it.
  */
 
 /**
@@ -31,6 +32,18 @@ export interface SandboxStart {
   readonly made: boolean
   /** `--seed`, `null` for the sandbox's own default. */
   readonly seed: string | null
+}
+
+/**
+ * Why the options of `daive sandbox` are refused: one names what the launcher chooses itself and
+ * writes in the project's run file (its ports, where its interface is built), which a second value
+ * would contradict. `null` when none does.
+ */
+export const launcherOwnedRefusal = (given: ReadonlyArray<string>): string | null => {
+  const owned = given.find((arg) => /^--(?:port|web-port|web-dist)(?:=|$)/.test(arg))
+  if (owned === undefined) return null
+  const name = owned.split("=")[0] ?? owned
+  return `daive sandbox chooses ${name} itself: set DAIVE_SANDBOX_SERVER_PORT or DAIVE_SANDBOX_WEB_PORT to pick its ports.`
 }
 
 /** The start `given` (the options of `daive sandbox`) asks for, before any restart. */
@@ -140,5 +153,68 @@ export const isAlive = (pid: number): boolean => {
     return true
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
+const readText = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8")
+  } catch {
+    return null
+  }
+}
+
+/** How many times a run file left by a sandbox that is gone is set aside before giving up. */
+const CLAIM_TRIES = 5
+
+/**
+ * Writes the run file `file` with `content` for the process `pid`, unless another sandbox of the
+ * project runs; gives why not, `null` once written. The file appears whole or not at all (a link
+ * to a file written first, which fails when one is there): two started at once never both pass,
+ * and a reader never sees it half written. One whose writer is gone, or that cannot be read, is
+ * set aside by a rename, which takes whatever is there at that instant: when that is not the file
+ * judged gone (another starter's, made in between), it is put back and this start refused.
+ */
+export const claimRunFile = (
+  file: string,
+  content: string,
+  pid: number,
+  alive: (pid: number) => boolean,
+): string | null => {
+  const own = `${file}.${pid}.new`
+  const aside = `${file}.${pid}.gone`
+  const starting = `Another sandbox of this project is starting: stop it first. If it is gone, remove ${file}.`
+  writeFileSync(own, content)
+  try {
+    for (let attempt = 0; attempt < CLAIM_TRIES; attempt++) {
+      try {
+        linkSync(own, file)
+        return null
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      }
+      const judged = readText(file)
+      const running = runningSandbox(judged, alive)
+      if (running !== null) return alreadyRunning(running, file)
+      try {
+        renameSync(file, aside)
+      } catch {
+        // Set aside by another starter already: try again.
+        continue
+      }
+      if (readText(aside) !== judged) {
+        try {
+          linkSync(aside, file)
+        } catch {
+          // Yet another took the place meanwhile: theirs stays.
+        }
+        return starting
+      }
+      rmSync(aside, { force: true })
+    }
+    return starting
+  } finally {
+    rmSync(own, { force: true })
+    rmSync(aside, { force: true })
   }
 }

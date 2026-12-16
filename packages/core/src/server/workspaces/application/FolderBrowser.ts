@@ -1,6 +1,7 @@
 import { type FolderListing, type Refused, WorkspacesMessages } from "@daive/sdk/contracts"
 import { ChildEnv } from "@daive/sdk/server"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Confinement } from "../../platform/index.ts"
 import { refused } from "./refusals.ts"
 
 /** At most this many folders are listed. */
@@ -9,7 +10,8 @@ const FOLDERS_AT_MOST = 1000
 /**
  * The folders of this machine, for the "Add a workspace" browser: the visible
  * sub-folders of one folder, sorted by name, each marked when it is a git repository. It reads
- * names only, never a file's content.
+ * names only, never a file's content, and never beyond what `Confinement` allows (a sandbox's
+ * home): there the listing has no parent.
  */
 export class FolderBrowser extends Context.Service<
   FolderBrowser,
@@ -24,6 +26,7 @@ export class FolderBrowser extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const childEnv = yield* ChildEnv
+      const confinement = yield* Confinement
       const home = childEnv.base.HOME ?? "/"
 
       const isFolder = (target: string) =>
@@ -53,6 +56,9 @@ export class FolderBrowser extends Context.Service<
             if (info.type !== "Directory") {
               return yield* refused(WorkspacesMessages.text("notFolder"), "path")
             }
+            yield* confinement
+              .check(folder)
+              .pipe(Effect.mapError((error) => refused(error.message, "path")))
             const names = yield* fs
               .readDirectory(folder)
               .pipe(Effect.mapError(() => refused(WorkspacesMessages.text("unreadable"), "path")))
@@ -70,9 +76,10 @@ export class FolderBrowser extends Context.Service<
               { concurrency: 16 },
             )
             const parent = path.dirname(folder)
+            const reachable = parent !== folder && (yield* confinement.allows(parent))
             return {
               path: folder,
-              parent: parent === folder ? null : parent,
+              parent: reachable ? parent : null,
               isRepository: yield* isRepository(folder),
               folders: folders.flat().slice(0, FOLDERS_AT_MOST),
             }
