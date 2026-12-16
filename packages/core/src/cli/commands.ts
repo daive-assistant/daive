@@ -17,6 +17,12 @@ export const ENTRIES: Readonly<Record<ServerEntry, string>> = {
   sandbox: "@daive/sandbox/main",
 }
 
+/**
+ * The sandbox's Devtools, as the project resolves them: the interface of a sandbox is built with
+ * them (`WebOptions.devtools`), every other interface without.
+ */
+export const SANDBOX_DEVTOOLS = "@daive/sandbox/web"
+
 interface CommandRow {
   /** The entry point it starts, `null` when it starts no server. */
   readonly entry: ServerEntry | null
@@ -42,6 +48,11 @@ export const COMMANDS = {
     state: false,
     about: "the project on a home of its own, for trying it (its own options follow)",
   },
+  happen: {
+    entry: "sandbox",
+    state: false,
+    about: "a cue happens in the project's running sandbox (its own options follow)",
+  },
 } as const satisfies Record<string, CommandRow>
 
 export type Command = keyof typeof COMMANDS
@@ -59,10 +70,15 @@ export const USAGE = [
   "  --project  the project's folder (without it, the nearest daive.config.ts from here up)",
   "  --home     where Daive keeps its state (without it, DAIVE_HOME, else <project>/.daive)",
   "",
-  "daive sandbox [--home <folder>] [--keep] [--watch]",
+  "daive sandbox [--home <folder>] [--keep] [--watch] [--seed <name>] [--pace <ms>]",
   "  --home     the sandbox's home (without it, a temporary folder, removed when it stops)",
   "  --keep     keep the temporary home when it stops",
   "  --watch    start its server again as the project's sources change",
+  "  --seed     what a new home is seeded with: empty, ready, or a seed of the project",
+  "  --pace     the milliseconds before each step of the scripted Claude Code",
+  "",
+  "daive happen <cue> [--args <json>] [--url <url> | --state <file>]",
+  "  the sandbox the project runs (its .daive-sandbox.json), unless --url or --state names another",
 ].join("\n")
 
 /** `args` without the option `name` (`--name value`, `--name=value`), and its last value. */
@@ -99,7 +115,7 @@ export interface Asked {
   readonly project: string | null
   /** `--home`, as given, for a command that runs on the project's state. */
   readonly home: string | null
-  /** What follows, for the entry point: a sandbox keeps its own options, `--home` too. */
+  /** What follows, for the entry point: a sandbox and `happen` keep their own options, `--home` too. */
   readonly rest: ReadonlyArray<string>
 }
 

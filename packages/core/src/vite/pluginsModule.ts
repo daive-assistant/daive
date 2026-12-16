@@ -31,6 +31,13 @@ export const pluginsModuleOf = (plugins: ReadonlyArray<WebParts>): string => {
 }
 
 /**
+ * The other export of `virtual:daive/plugins`: the sandbox's Devtools, the default export of the
+ * module `file`, loaded only when the shell mounts them; `null` in an interface built without.
+ */
+export const devtoolsExportOf = (file: string | undefined): string =>
+  `export const devtools = ${file === undefined ? "null" : `() => import(${JSON.stringify(file)})`}\n`
+
+/**
  * The stylesheet `css` of the file `from`, its mark replaced with one `@source` per folder, each
  * written from the file's own folder as Tailwind reads it. `undefined` when the mark is not there:
  * the classes of every plugin would be left out without a word.
