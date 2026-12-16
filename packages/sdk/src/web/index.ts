@@ -1,11 +1,24 @@
 /**
  * What a plugin's web side is written against (`@daive/sdk/web`): how it declares its pages and
- * its sidebar entries, the clients of its RPCs and of the core's, the atoms of what the core
- * follows live, and the routes. The building blocks of a page come from `@daive/sdk/ui`.
+ * its contributions (`defineWebPlugin`), the clients of its RPCs and of the core's, the atoms of
+ * what the core follows live, the routes, the host components the app gives (`SessionLink`,
+ * `SessionConversation`…) and the page context. The building blocks of a page come from
+ * `@daive/sdk/ui`.
  */
 export * from "./client.ts"
 export * from "./core.ts"
+export * from "./host.tsx"
 export * from "./loadable.tsx"
+export * from "./messages.ts"
+export * from "./OutputView.tsx"
+export * from "./output.ts"
+export * from "./overlays.ts"
+export * from "./pageContext.ts"
 export * from "./plugin.ts"
+export * from "./routeQuery.ts"
 export * from "./router.tsx"
+export * from "./sessions.ts"
+export * from "./shell.ts"
+export * from "./slots.tsx"
+export * from "./usePageContext.tsx"
 export * from "./watch.ts"
