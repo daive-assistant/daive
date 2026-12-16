@@ -5,7 +5,6 @@ import {
   DocumentTitleContext,
   ErrorState,
   ListSkeleton,
-  PageNotFound,
   SkeletonHeader,
 } from "@daive/sdk/ui"
 import { RotateCw } from "lucide-react"
@@ -21,18 +20,6 @@ export const PageLoading = () => (
     <ListSkeleton rows={4} />
   </div>
 )
-
-/** The page of a route Daive does not know, or of a plugin's page it does not have. */
-export const NotFound = () => {
-  const t = useT(ShellMessages)
-  return (
-    <PageNotFound
-      title={t("notFoundTitle")}
-      description={t("notFoundDescription")}
-      back={{ label: t("notFoundBack"), href: "#/plugins" }}
-    />
-  )
-}
 
 /** A page that failed while rendering: what failed, why, and how to start again. */
 const PageFailed = ({ error }: { readonly error: unknown }) => {
@@ -105,6 +92,10 @@ export const PageFrame = ({
   }, [fallback])
   return (
     <DocumentTitleContext value={formatTitle}>
+      {/* `clip`, not `hidden`: a fill page's frame can never be scrolled, not even by a
+          scrollIntoView, so its header never moves. `relative`: the hidden native inputs of the
+          selects, switches and checkboxes are positioned against the frame, inside its scroll,
+          never against the document. */}
       <div
         className={
           layout === "fill" ? "relative h-full overflow-clip" : "relative h-full overflow-y-auto"

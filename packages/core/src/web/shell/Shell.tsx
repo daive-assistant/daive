@@ -1,19 +1,35 @@
 import { useT } from "@daive/sdk/i18n/react"
+import { Toaster } from "@daive/sdk/ui"
+import { useAtomValue } from "@effect/atom-react"
 import { ShellMessages } from "../messages.ts"
+import { Palette } from "../palette/Palette.tsx"
+import { PluginBackgrounds } from "../plugins/PluginBackgrounds.tsx"
 import { Router } from "../router/Router.tsx"
+import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
+import { Footer } from "./Footer.tsx"
 import { Header } from "./Header.tsx"
+import { PluginOverlays } from "./PluginOverlays.tsx"
 import { ReconnectBanner } from "./ReconnectBanner.tsx"
 import { SandboxBanner } from "./SandboxBanner.tsx"
 import { Sidebar } from "./Sidebar.tsx"
+import { sidebarCollapsedAtom } from "./state.ts"
+import { useMediaQuery, WIDE } from "./useWide.ts"
 
 /**
  * The frame of the app: the sandbox line on top, the sidebar on the canvas, the header above the
- * page, the page in a card beside it, the connection banner over it.
+ * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
+ * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
+ * plugins' controls under it. Once for the app: the palette, the core's shortcuts and their
+ * sheet, the plugins' overlays and what the plugins keep up in the background.
  */
 export const Shell = () => {
   const t = useT(ShellMessages)
+  const wide = useMediaQuery(WIDE)
+  const collapsed = useAtomValue(sidebarCollapsedAtom)
+  // With the rail, the panel is wide: the pages that stop at a width center in it (`Page`).
+  const rail = wide && collapsed
   return (
-    <div className="flex h-full flex-col bg-canvas">
+    <div className="flex h-full flex-col bg-canvas" data-nav={rail ? "rail" : "full"}>
       {/* A button, not a link: the hash belongs to the router. */}
       <button
         type="button"
@@ -27,14 +43,22 @@ export const Shell = () => {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col pr-2 pb-2">
           <Header />
-          <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
-            <ReconnectBanner />
-            <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 outline-hidden">
-              <Router />
-            </main>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-surface shadow-sm ring-1 ring-default">
+              <ReconnectBanner />
+              <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 outline-hidden">
+                <Router />
+              </main>
+            </div>
+            <Toaster contained />
           </div>
+          <Footer />
         </div>
       </div>
+      <Palette />
+      <CoreShortcuts />
+      <PluginOverlays />
+      <PluginBackgrounds />
     </div>
   )
 }

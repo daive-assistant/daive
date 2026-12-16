@@ -1,5 +1,7 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Banner } from "@daive/sdk/ui"
+import { connectionLostAtom } from "@daive/sdk/web"
+import { useAtomSet } from "@effect/atom-react"
 import { CircleCheck, WifiOff } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { ShellMessages } from "../messages.ts"
@@ -9,7 +11,7 @@ import { useConnection } from "./useConnection.ts"
 /**
  * "The connection to the server is lost. Reconnecting." while the server's heartbeat is missing,
  * with the time of the last beat, then "Reconnected" for a moment. What the pages show stays on
- * screen meanwhile.
+ * screen meanwhile. It tells the features and the plugins too (`connectionLostAtom`).
  */
 export const ReconnectBanner = () => {
   const t = useT(ShellMessages)
@@ -17,6 +19,8 @@ export const ReconnectBanner = () => {
   const { lost, lastBeat } = useConnection()
   const [back, setBack] = useState(false)
   const wasLost = useRef(false)
+  const setLost = useAtomSet(connectionLostAtom)
+  useEffect(() => setLost(lost), [lost, setLost])
   useEffect(() => {
     if (lost) {
       wasLost.current = true
@@ -30,7 +34,7 @@ export const ReconnectBanner = () => {
     return () => clearTimeout(timer)
   }, [lost])
   return (
-    <div aria-live="polite">
+    <div role="status" aria-live="polite">
       {lost ? (
         <Banner tone="waiting" icon={WifiOff} variant="page">
           {lastBeat === null

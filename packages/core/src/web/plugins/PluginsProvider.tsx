@@ -1,6 +1,6 @@
 import { plugins as built } from "virtual:daive/plugins"
 import type { AnyCatalog } from "@daive/sdk/i18n"
-import { pluginsAtom, type WebPlugin } from "@daive/sdk/web"
+import { pluginsAtom, SlotsContext, type WebPlugin } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
@@ -14,8 +14,16 @@ import {
 } from "react"
 import { registry } from "../catalogs.ts"
 import { activePlugins, inNamespace, type PluginsView, pluginsViewOf } from "./loaded.ts"
+import { mergeSlots } from "./slots.ts"
 
 const report = (message: string) => console.error(message)
+
+/**
+ * The server may name a plugin's sentence before the list of the plugins arrives: until then, an
+ * unknown key renders empty rather than as a key. Once the list is read, each plugin that runs
+ * holds its own namespace instead, until its catalogs are registered.
+ */
+const releaseFirstRead = registry.hold()
 
 /** What the shell knows of the plugins, and whether the server's list of them was read yet. */
 export interface Plugins extends PluginsView {
@@ -73,8 +81,9 @@ const loadPlugin = async (
 
 /**
  * Loads what the plugins that run bring to the web: their catalogs, then their web side (from
- * `virtual:daive/plugins`), and gives them to everything inside (`usePlugins`). Only a plugin the
- * server says is `active` is loaded; one that stops running is taken out, its catalogs with it.
+ * `virtual:daive/plugins`), and gives them to everything inside: what the router needs of them
+ * (`usePlugins`), and their contributions merged (`useSlots`). Only a plugin the server says is
+ * `active` is loaded; one that stops running is taken out, its catalogs with it.
  */
 export const PluginsProvider = ({ children }: { readonly children: ReactNode }) => {
   const result = useAtomValue(pluginsAtom)
@@ -163,9 +172,21 @@ export const PluginsProvider = ({ children }: { readonly children: ReactNode }) 
   )
 
   const read = !AsyncResult.isInitial(result)
+  // Each plugin that runs now holds its own keys: the first hold, on every key, can go.
+  useEffect(() => {
+    if (read) releaseFirstRead()
+  }, [read])
   const view = useMemo(
     () => ({ ...pluginsViewOf(active, webs, broken), read, failed }),
     [active, webs, broken, read, failed],
   )
-  return <PluginsContext value={view}>{children}</PluginsContext>
+  const slots = useMemo(
+    () => ({ ...mergeSlots(view.loaded, report), loading: !read || view.pending.size > 0 }),
+    [view, read],
+  )
+  return (
+    <PluginsContext value={view}>
+      <SlotsContext value={slots}>{children}</SlotsContext>
+    </PluginsContext>
+  )
 }
