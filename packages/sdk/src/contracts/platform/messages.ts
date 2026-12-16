@@ -1,0 +1,8 @@
+import { defineMessages } from "../../i18n/index.ts"
+
+/** What the platform says, namespace `core.platform`: what every context may fall back to. */
+export const PlatformMessages = defineMessages("core.platform", {
+  en: {
+    unexpected: "Something unexpected went wrong. The server's log says more.",
+  },
+})
