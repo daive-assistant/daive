@@ -1,11 +1,13 @@
 import type { CoreRoute } from "@daive/sdk/web"
-import { MessagesSquare, Palette, Sparkles } from "lucide-react"
+import { Bell, MessagesSquare, Palette, Sparkles } from "lucide-react"
 import { lazy } from "react"
+import { NotificationsWebMessages } from "../notifications/index.ts"
 import { ClaudeWebMessages } from "./components/claude/messages.ts"
 import { SettingsWebMessages } from "./messages.ts"
 
 const SettingsRedirect = lazy(() => import("./pages/SettingsRedirect.tsx"))
 const InterfaceTab = lazy(() => import("./pages/InterfaceTab.tsx"))
+const NotificationsTab = lazy(() => import("./pages/NotificationsTab.tsx"))
 const SessionsTab = lazy(() => import("./pages/SessionsTab.tsx"))
 const ClaudeTab = lazy(() => import("./pages/ClaudeTab.tsx"))
 const PluginSettingsTab = lazy(() => import("./pages/PluginSettingsTab.tsx"))
@@ -24,6 +26,12 @@ export const routes: ReadonlyArray<CoreRoute> = [
     page: InterfaceTab,
     title: SettingsWebMessages.text("interface"),
     settingsTab: { label: SettingsWebMessages.text("interface"), order: 10, icon: Palette },
+  },
+  {
+    pattern: "/settings/notifications",
+    page: NotificationsTab,
+    title: NotificationsWebMessages.text("title"),
+    settingsTab: { label: NotificationsWebMessages.text("title"), order: 20, icon: Bell },
   },
   {
     pattern: "/settings/sessions",

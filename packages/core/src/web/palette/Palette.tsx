@@ -8,6 +8,7 @@ import { navigate, type PaletteOpening, paletteAtom, useSlots } from "@daive/sdk
 import { useAtom } from "@effect/atom-react"
 import { History, LoaderCircle } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { useFailingServices } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import type { Entry } from "./entries.ts"
 import { capResults, modeOf, type PaletteMode, rankResults } from "./model/rank.ts"
@@ -83,6 +84,7 @@ const PaletteDialog = ({
   const t = useT(ShellMessages)
   const f = useFormatters()
   const { palette: providers } = useSlots()
+  const failing = useFailingServices()
   const [recents, setRecents] = useState(storedRecents)
   const entries = usePaletteEntries(onClose)
   const [mode, setMode] = useState<PaletteMode>(modeOfOpening(opening))
@@ -190,9 +192,11 @@ const PaletteDialog = ({
     }),
   }))
 
-  // The footer's notes: what is still searched, what did not answer.
-  const notes = searchNotes(
-    groups.flatMap((group) =>
+  // The footer's notes: what is still searched, what did not answer (a group, or a service whose
+  // data sources fail now: what it gives may be missing or old).
+  const notes = searchNotes([
+    ...(searching ? failing.map((name) => ({ heading: name, state: "failed" as const })) : []),
+    ...groups.flatMap((group) =>
       typeof group.heading === "string"
         ? [
             {
@@ -207,7 +211,7 @@ const PaletteDialog = ({
           ]
         : [],
     ),
-  )
+  ])
 
   return (
     <>

@@ -1,6 +1,8 @@
 import { useT } from "@daive/sdk/i18n/react"
 import { Toaster } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
+import { NoticeEffects } from "../features/notifications/index.ts"
+import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
 import { DevtoolsMount } from "../plugins/DevtoolsMount.tsx"
@@ -61,6 +63,8 @@ export const Shell = () => {
       <CoreShortcuts />
       <PluginOverlays />
       <PluginBackgrounds />
+      <NoticeEffects />
+      <PresenceReporter />
       <DevtoolsMount />
     </div>
   )
