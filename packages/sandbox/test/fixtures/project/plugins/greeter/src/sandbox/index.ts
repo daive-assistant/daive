@@ -1,0 +1,51 @@
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  SandboxControl,
+  step,
+} from "@daive/sdk/sandbox"
+import { Effect, FileSystem, Path, Schema } from "effect"
+
+/** Where the visitors the cue lets in are written, in the sandbox's own user home. */
+export const VISITORS_FILE = "visitors.txt"
+
+/** Writes `name` at the end of the visitors' file. */
+const visit = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const { userHome } = yield* SandboxControl
+    const file = path.join(userHome, VISITORS_FILE)
+    const before = yield* Effect.orElseSucceed(fs.readFileString(file), () => "")
+    yield* fs.writeFileString(file, `${before}${name}\n`)
+  })
+
+export default defineSandboxPlugin({
+  seed: (seed) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* seed.settings.save({ greeting: "Welcome" })
+      yield* seed.settings.secret("apiKey", "sandbox-only-key")
+      yield* fs.writeFileString(path.join(seed.dataDirectory, "seeded.txt"), seed.profile)
+      if (seed.profile === "ready") {
+        yield* seed.sessions.create({ workspace: "api", title: "Greet the visitors" })
+      }
+    }),
+  cues: [
+    defineCue({
+      name: "visitor",
+      description: "A visitor comes in",
+      args: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+      routes: ["/*"],
+      run: ({ name }) => visit(name ?? "Ada"),
+    }),
+    defineCue({
+      name: "broken",
+      description: "A cue that fails",
+      run: () => Effect.fail("the door is stuck"),
+    }),
+  ],
+  conversations: [conversation("greets", { turns: [[step.say("Hello from the lobby.")]] })],
+})

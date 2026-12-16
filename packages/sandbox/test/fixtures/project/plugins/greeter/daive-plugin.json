@@ -1,0 +1,6 @@
+{
+  "id": "greeter",
+  "name": "Greeter",
+  "description": "A test plugin of the sandbox: a setting, a secret, and a sandbox entry that seeds, has cues and a conversation.",
+  "category": "work"
+}

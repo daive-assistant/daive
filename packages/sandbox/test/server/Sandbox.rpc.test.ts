@@ -1,0 +1,482 @@
+import { request } from "node:http"
+import { join } from "node:path"
+import type { Duplex } from "node:stream"
+import {
+  AppInfo,
+  isolatedUserHome,
+  PluginSettingsStore,
+  Secrets,
+  Workspaces,
+} from "@daive/core/composition"
+import { SANDBOX_RPC_PATH } from "@daive/sdk/contracts"
+import { Sessions } from "@daive/sdk/server"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it } from "@effect/vitest"
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect"
+import { HttpRouter, HttpServer } from "effect/http"
+import {
+  SANDBOX_FILE,
+  SandboxFaults,
+  SandboxFile,
+  SandboxRpcServer,
+  SandboxWorld,
+} from "../../src/server/index.ts"
+import {
+  SandboxScripted,
+  SandboxTestApp,
+  type SandboxTestAppOptions,
+  sandboxClient,
+  TestApp,
+} from "../../src/testing/index.ts"
+import { VISITORS_FILE } from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
+
+/** The project of the sandbox's tests: the plugin `greeter`, and the seed `visited`. */
+const PROJECT = join(import.meta.dirname, "..", "fixtures", "project")
+
+/** The sandbox of the test project, in this process, on a port of its own. */
+const sandbox = (options: Omit<SandboxTestAppOptions, "project"> = {}) =>
+  SandboxTestApp({ project: PROJECT, ...options })
+
+const readSeeded = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* fs.readFileString(join(home, SANDBOX_FILE))
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SandboxFile))(text)
+  })
+
+/** The visitors the cue `greeter/visitor` let in, in the sandbox's user home. */
+const visitorsOf = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* Effect.orElseSucceed(
+      fs.readFileString(join(isolatedUserHome(home), VISITORS_FILE)),
+      () => "",
+    )
+    return text.split("\n").filter((line) => line !== "")
+  })
+
+/**
+ * A WebSocket handshake at `path`, as a browser makes it from the page at `origin` (the server's
+ * own when absent): the open connection once switched (101), or the status it was refused with.
+ */
+const upgrade = (path: string, origin?: string) =>
+  Effect.gen(function* () {
+    const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address))
+    return yield* Effect.callback<
+      { readonly status: 101; readonly socket: Duplex } | { readonly status: number }
+    >((resume) => {
+      const asked = request(`${url}${path}`, {
+        headers: {
+          connection: "Upgrade",
+          upgrade: "websocket",
+          origin: origin ?? url,
+          "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+          "sec-websocket-version": "13",
+        },
+      })
+      asked.once("upgrade", (_response, socket) => resume(Effect.succeed({ status: 101, socket })))
+      asked.once("response", (response) => {
+        response.resume()
+        resume(Effect.succeed({ status: response.statusCode ?? 0 }))
+      })
+      asked.once("error", (error) => resume(Effect.die(error)))
+      asked.end()
+    })
+  })
+
+/** The first thing a new session says once it is sent `text`. */
+const firstWords = (
+  folder: string,
+  text: string,
+  spec: { readonly title: string; readonly action?: string },
+) =>
+  Effect.gen(function* () {
+    const sessions = yield* Sessions
+    const session = yield* sessions.create({ cwd: folder, ...spec })
+    const said = sessions.watch(session.id).pipe(
+      Stream.map(({ event }) => (event._tag === "AssistantText" ? event.text : null)),
+      Stream.filter((one) => one !== null),
+      Stream.take(1),
+      Stream.runCollect,
+    )
+    const fiber = yield* Effect.forkChild(said, { startImmediately: true })
+    yield* sessions.send(session.id, text)
+    const [first] = yield* Fiber.join(fiber).pipe(Effect.timeout("10 seconds"))
+    return first
+  })
+
+describe("the sandbox", () => {
+  it.live(
+    "seeds a new home once: the core's repositories, workspace and sessions, then each plugin's seed",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" })
+
+        const first = yield* Effect.gen(function* () {
+          assert.strictEqual((yield* AppInfo).mode, "sandbox")
+          for (const name of ["api", "web"]) {
+            assert.isTrue(yield* fs.exists(join(home, "repos", name, ".git")))
+            assert.isTrue(yield* fs.exists(join(home, "remotes", "team", `${name}.git`, "HEAD")))
+          }
+          const workspaces = yield* (yield* Workspaces).list
+          assert.deepStrictEqual(
+            workspaces.map((one) => one.id),
+            ["api"],
+          )
+          const sessions = yield* (yield* Sessions).list
+          assert.sameMembers(
+            sessions.map((one) => one.title),
+            ["Look around the API", "Add a version endpoint", "Greet the visitors"],
+          )
+          const isolated = sessions.find((one) => one.title === "Add a version endpoint")
+          assert.isTrue(isolated?.worktree?.owned)
+          assert.isTrue(yield* fs.exists(isolated?.cwd ?? "/nowhere"))
+          // The plugin's seed, through the real services.
+          assert.strictEqual(
+            (yield* (yield* PluginSettingsStore).values("greeter")).greeting,
+            "Welcome",
+          )
+          const key = yield* (yield* Secrets).get("greeter", "apiKey")
+          assert.strictEqual(
+            Option.map(key, Redacted.value).pipe(Option.getOrNull),
+            "sandbox-only-key",
+          )
+          const seeded = yield* readSeeded(home)
+          assert.deepStrictEqual(
+            [seeded.seed, seeded.profile, seeded.plugins, seeded.project],
+            ["ready", "ready", ["greeter"], PROJECT],
+          )
+          return seeded
+        }).pipe(Effect.provide(sandbox({ home, seed: "ready" })), Effect.scoped)
+
+        // The person changed it since: a sandbox started again on the home keeps it as it is.
+        yield* fs.writeFileString(join(home, "repos", "api", "NOTES.md"), "mine\n")
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* readSeeded(home), first)
+          assert.strictEqual(
+            yield* fs.readFileString(join(home, "repos", "api", "NOTES.md")),
+            "mine\n",
+          )
+          assert.strictEqual((yield* (yield* Sessions).list).length, 3)
+        }).pipe(Effect.provide(sandbox({ home, seed: "empty" })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two sandboxes start one after the other, with git: more than the default 5 s under a full run.
+    30_000,
+  )
+
+  it.live(
+    "seeds a seed of the project: its files before the services read them, then its cues",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" }),
+        )
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          const info = yield* client.ListSandboxInfo()
+          assert.deepStrictEqual([info.seed, info.profile], ["visited", "ready"])
+          assert.deepStrictEqual(
+            info.seeds.map((seed) => seed.name),
+            ["empty", "ready", "visited"],
+          )
+          assert.deepStrictEqual(yield* visitorsOf(home), ["Seed"])
+          assert.strictEqual(
+            yield* fs.readFileString(join(isolatedUserHome(home), "notes.md")),
+            `The repositories are in ${home}/repos.\n`,
+          )
+        }).pipe(Effect.provide(sandbox({ home, seed: "visited" })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live("lets a cue happen, and says what it does not know or cannot do", () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const client = yield* sandboxClient
+        const info = yield* client.ListSandboxInfo()
+        assert.deepStrictEqual([info.seed, info.profile, info.pace], ["empty", "empty", 0])
+        assert.isFalse(info.restartable)
+
+        const cues = yield* client.ListCues()
+        assert.deepStrictEqual(
+          cues.map((cue) => [cue.id, cue.takesArgs]),
+          [
+            ["greeter/visitor", true],
+            ["greeter/broken", false],
+          ],
+        )
+        // Its form, from its schema, and the pages it concerns.
+        assert.deepStrictEqual(cues[0]?.args, [{ name: "name", required: false, kind: "string" }])
+        assert.deepStrictEqual(cues[0]?.routes, ["/*"])
+        assert.deepStrictEqual(cues[0]?.description, { literal: "A visitor comes in" })
+
+        const home = info.home
+        yield* client.Happen({ cue: "visitor", args: { name: "Grace" } })
+        yield* client.Happen({ cue: "greeter/visitor" })
+        assert.deepStrictEqual(yield* visitorsOf(home), ["Grace", "Ada"])
+
+        const unknown = yield* Effect.flip(client.Happen({ cue: "nobody" }))
+        assert.deepStrictEqual(unknown.message as unknown, {
+          key: "core.sandbox.unknownCue",
+          params: { cue: "nobody" },
+        })
+        const badArgs = yield* Effect.flip(client.Happen({ cue: "visitor", args: { name: 42 } }))
+        assert.strictEqual(
+          (badArgs.message as { readonly key?: string }).key,
+          "core.sandbox.badArgs",
+        )
+        const failed = yield* Effect.flip(client.Happen({ cue: "greeter/broken" }))
+        assert.strictEqual(
+          (failed.message as { readonly key?: string }).key,
+          "core.sandbox.cueFailed",
+        )
+      }).pipe(Effect.provide(sandbox()), Effect.scoped)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("releases a scripted session that waits for a cue, a plugin's or its own", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      yield* Effect.gen(function* () {
+        const client = yield* sandboxClient
+        const sessions = yield* Sessions
+        const hub = yield* SandboxScripted
+        const finished = (id: string) =>
+          sessions.watch(id).pipe(
+            Stream.filter(({ event }) => event._tag === "TurnFinished"),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.timeout("10 seconds"),
+          )
+        const waits = (cue: string) =>
+          Effect.gen(function* () {
+            while (!hub.waitedFor.includes(cue)) yield* Effect.sleep("5 millis")
+          }).pipe(Effect.timeout("10 seconds"))
+
+        // `hang` waits for the cue of the same name, which no plugin has.
+        const hanging = yield* sessions.create({ cwd: folder, title: "Waits" })
+        yield* sessions.send(hanging.id, "hang")
+        yield* waits("hang")
+        yield* client.Happen({ cue: "hang" })
+        assert.strictEqual((yield* finished(hanging.id)).length, 1)
+
+        // A plugin's cue runs, then releases what waits for its name.
+        const after = yield* sessions.create({ cwd: folder, title: "After a visit" })
+        yield* sessions.send(after.id, "after visitor welcome")
+        yield* waits("visitor")
+        yield* client.Happen({ cue: "greeter/visitor", args: { name: "Lin" } })
+        assert.strictEqual((yield* finished(after.id)).length, 1)
+      }).pipe(Effect.provide(sandbox()), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("is served only in a sandbox, and only to its own pages", () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address))
+        const status = (path: string) =>
+          Effect.promise(() =>
+            fetch(`${url}${path}`, { headers: { origin: url } }).then(
+              (response) => response.status,
+            ),
+          )
+        // The core's WebSocket route answers a plain GET with 400; the sandbox's is not there.
+        assert.strictEqual(yield* status("/rpc"), 400)
+        assert.strictEqual(yield* status(SANDBOX_RPC_PATH), 404)
+      }).pipe(Effect.provide(TestApp()), Effect.scoped)
+
+      yield* Effect.gen(function* () {
+        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH)).status, 101)
+        // Another site's page, or a page of the right host on another port: `LocalOnly` refuses.
+        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, "http://example.test")).status, 403)
+        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, "http://localhost:1")).status, 403)
+      }).pipe(Effect.provide(sandbox()), Effect.scoped)
+
+      const production = yield* Layer.build(
+        SandboxRpcServer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              AppInfo,
+              AppInfo.of({
+                mode: "production",
+                version: "0",
+                project: { name: "nowhere", root: "/nowhere" },
+                home: "/nowhere",
+                port: null,
+                startedAt: 0,
+              }),
+            ),
+          ),
+          Layer.provide(HttpRouter.layer),
+          Layer.provide(Layer.succeed(SandboxWorld, {} as never)),
+          Layer.provide(Layer.succeed(SandboxFaults, {} as never)),
+        ),
+      ).pipe(Effect.scoped, Effect.exit)
+      assert.isTrue(
+        Exit.isFailure(production) &&
+          Cause.pretty(production.cause).includes("not served in production mode"),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "cuts the web's sockets for a while, then lets them connect again",
+    () =>
+      Effect.gen(function* () {
+        const open = yield* upgrade("/rpc")
+        assert.strictEqual(open.status, 101)
+        const closed = yield* Deferred.make<void>()
+        if ("socket" in open)
+          open.socket.once("close", () => Deferred.doneUnsafe(closed, Exit.void))
+        yield* Effect.scoped(
+          Effect.flatMap(sandboxClient, (client) =>
+            client.SetFault({ fault: { _tag: "Socket", seconds: 1 } }),
+          ),
+        )
+        // The open socket is dropped; a new one is refused until the cut is over.
+        yield* Deferred.await(closed).pipe(Effect.timeout("5 seconds"))
+        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH)).status, 503)
+        let again = yield* upgrade("/rpc")
+        while (again.status !== 101) {
+          yield* Effect.sleep("100 millis")
+          again = yield* upgrade("/rpc")
+        }
+        if ("socket" in again) again.socket.destroy()
+        const faults = yield* Effect.scoped(
+          Effect.flatMap(sandboxClient, (client) => client.ListFaults()),
+        )
+        assert.deepStrictEqual(faults, [])
+      }).pipe(Effect.provide(sandbox()), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.live(
+    "has every turn fail or hit the quota while the fault holds, and follows the faults",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          const sessions = yield* Sessions
+          const session = yield* sessions.create({ cwd: folder, title: "Faults" })
+          const errors = sessions.watch(session.id).pipe(
+            Stream.map(({ event }) => (event._tag === "TurnFinished" ? event : null)),
+            Stream.filter((event) => event !== null),
+            Stream.map((event) => event.error),
+          )
+          const turn = (text: string, index: number) =>
+            Effect.gen(function* () {
+              yield* sessions.send(session.id, text)
+              const ended = yield* errors.pipe(Stream.take(index + 1), Stream.runCollect)
+              return ended[index] ?? null
+            })
+
+          assert.deepStrictEqual(yield* client.ListFaults(), [])
+          yield* client.SetFault({ fault: { _tag: "Turn", outcome: "fail" } })
+          assert.include(yield* turn("hello", 0), "API Error")
+          yield* client.SetFault({ fault: { _tag: "Turn", outcome: "quota" } })
+          assert.deepStrictEqual(yield* client.ListFaults(), [{ _tag: "Turn", outcome: "quota" }])
+          const [watched] = yield* client.WatchFaults().pipe(Stream.take(1), Stream.runCollect)
+          assert.deepStrictEqual(watched, [{ _tag: "Turn", outcome: "quota" }])
+          assert.include(yield* turn("again", 1), "usage limit")
+          yield* client.ClearFault({ fault: { _tag: "Turn" } })
+          assert.isNull(yield* turn("and now", 2))
+        }).pipe(Effect.provide(sandbox()), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("sets the pace live, and starts again on a seed only when its launcher can", () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const client = yield* sandboxClient
+        yield* client.SetPace({ pace: 250 })
+        assert.strictEqual((yield* client.ListSandboxInfo()).pace, 250)
+        assert.strictEqual((yield* SandboxScripted).pace, 250)
+        const refused = yield* Effect.flip(client.RestartSandbox({ seed: "ready" }))
+        assert.deepStrictEqual(refused.message as unknown, { key: "core.sandbox.notRestartable" })
+      }).pipe(Effect.provide(sandbox()), Effect.scoped)
+
+      const asked = yield* Deferred.make<string>()
+      yield* Effect.gen(function* () {
+        const client = yield* sandboxClient
+        assert.isTrue((yield* client.ListSandboxInfo()).restartable)
+        const unknown = yield* Effect.flip(client.RestartSandbox({ seed: "nowhere" }))
+        assert.deepStrictEqual(unknown.message as unknown, {
+          key: "core.sandbox.unknownSeed",
+          params: { seed: "nowhere" },
+        })
+        yield* client.RestartSandbox({ seed: "visited" })
+        assert.strictEqual(
+          yield* Deferred.await(asked).pipe(Effect.timeout("5 seconds")),
+          "visited",
+        )
+      }).pipe(
+        Effect.provide(sandbox({ restart: (seed) => Deferred.succeed(asked, seed) })),
+        Effect.scoped,
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "has the next session play the conversation asked, once, for any session or one action",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          const refused = yield* Effect.flip(client.PlayConversation({ conversation: "nothing" }))
+          assert.deepStrictEqual(refused.message as unknown, {
+            key: "core.sandbox.unknownConversation",
+            params: { conversation: "nothing" },
+          })
+
+          // A plugin's conversation, for the next session.
+          yield* client.PlayConversation({ conversation: "greets" })
+          assert.strictEqual(
+            yield* firstWords(folder, "Hi", { title: "Bound" }),
+            "Hello from the lobby.",
+          )
+          // Taken by the first: the next session plays as it would have.
+          assert.strictEqual(yield* firstWords(folder, "hello", { title: "Free" }), "echo: hello")
+
+          // The core's, for the next session of one action only.
+          yield* client.PlayConversation({
+            conversation: "asks-permission",
+            action: "agent:review-security",
+          })
+          assert.strictEqual(
+            yield* firstWords(folder, "hi", { title: "Other", action: "agent:review-tests" }),
+            "echo: hi",
+          )
+          assert.strictEqual(
+            yield* firstWords(folder, "Check the code", {
+              title: "Review",
+              action: "agent:review-security",
+            }),
+            "I run the linter before proposing anything.",
+          )
+          assert.strictEqual(
+            yield* firstWords(folder, "again", { title: "Again", action: "agent:review-security" }),
+            "echo: again",
+          )
+        }).pipe(Effect.provide(sandbox()), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

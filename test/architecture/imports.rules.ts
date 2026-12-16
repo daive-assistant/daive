@@ -74,6 +74,8 @@ const REACT = module("react", true)
 const REACT_DOM = module("react-dom", true)
 const LUCIDE = module("lucide-react")
 const NODE = /^node:/
+/** What the sandbox reads its seeds' YAML with. */
+const YAML = module("yaml")
 
 // The entries of the SDK: the one surface a plugin is written with.
 const SDK_CONTRACTS = module("@daive/sdk/contracts")
@@ -337,13 +339,24 @@ export const RULES: ReadonlyArray<Rule> = [
       SDK_I18N,
       SDK_SERVER,
       SDK_SANDBOX,
+      YAML,
     ],
     relative: ["src/**"],
   },
   {
+    // Its tests, and the project of plugins they run (`test/fixtures`).
     name: "sandbox, its tests",
     files: "packages/sandbox/test/**",
-    allow: [EFFECT, EFFECT_PACKAGES, NODE, CORE_COMPOSITION, SDK_CONTRACTS, SDK_SERVER],
+    allow: [
+      EFFECT,
+      EFFECT_PACKAGES,
+      NODE,
+      CORE_COMPOSITION,
+      SDK_CONTRACTS,
+      SDK_I18N,
+      SDK_SERVER,
+      SDK_SANDBOX,
+    ],
   },
 
   // Plugins
