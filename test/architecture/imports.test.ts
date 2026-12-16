@@ -372,6 +372,28 @@ describe("the import rules reject", () => {
     assert.isAbove(run(empty, folder("packages/core/test/server/a.test.ts", sdk)).length, 0)
   })
 
+  it("node:sqlite anywhere but in the store's adapter, a dynamic import too", () => {
+    const sqlite = `import { DatabaseSync } from "node:sqlite"`
+    const dynamic = `const sqlite = await import("node:sqlite")`
+    const adapter = "packages/core/src/server/store/adapters/NodeSqlite.ts"
+    assert.deepStrictEqual(run(empty, folder(adapter, sqlite)), [])
+    assert.deepStrictEqual(run(empty, folder(adapter, dynamic)), [])
+    for (const path of [
+      "packages/core/src/server/store/application/Stores.ts",
+      "packages/core/src/server/sessions/application/a.ts",
+      `${PLUGIN}/src/server/a.ts`,
+    ]) {
+      for (const code of [sqlite, dynamic]) {
+        assert.isTrue(
+          run(empty, folder(path, code)).some((message) =>
+            /store's cache, in one file/.test(message),
+          ),
+          path,
+        )
+      }
+    }
+  })
+
   it("a relative import that leaves its package", () => {
     const [message] = run(
       empty,
