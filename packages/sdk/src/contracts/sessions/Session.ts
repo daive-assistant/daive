@@ -1,0 +1,704 @@
+import { Effect, Schema } from "effect"
+import { DrawnOutput } from "../actions/DrawnOutput.ts"
+import { OperationPreview } from "../actions/OperationPreview.ts"
+import { OutputForm } from "../actions/OutputForm.ts"
+import { isRequired, OutputSpec } from "../actions/Specs.ts"
+import { RunResult } from "../runs/RunResult.ts"
+import {
+  ANY_KIND,
+  type FieldType,
+  isListType,
+  isRecordType,
+  isTextType,
+  type RecordType,
+  type ScalarType,
+} from "../values/FieldType.ts"
+import { Text } from "../values/Text.ts"
+import type { Value } from "../values/Value.ts"
+import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { PermissionMode } from "./PermissionMode.ts"
+
+export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
+
+/** The models a session offers by alias, besides Claude Code's own (`null`). */
+export const MODEL_ALIASES = ["opus", "sonnet", "haiku"] as const
+
+/** Claude Code's reasoning effort. */
+export const Effort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
+export type Effort = typeof Effort.Type
+
+/**
+ * Who opened a session and what for, as the plugin that opened it says: the core keeps it with
+ * the session and reads none of it but `plugin`.
+ */
+export class SessionOrigin extends Schema.Class<SessionOrigin>("SessionOrigin")({
+  /** The id of the plugin that opened it. */
+  plugin: Schema.String,
+  /** What it is among that plugin's sessions, e.g. `agent-run`. */
+  kind: Schema.String,
+  /** A short reference shown next to the session, e.g. `fix-ci · team/api!42`. */
+  label: Schema.optionalKey(Schema.String),
+  /** Where the interface leads from that label, a route of the app. */
+  href: Schema.optionalKey(Schema.String),
+  /** Anything else the plugin wants back with the session. */
+  data: Schema.optionalKey(Schema.Unknown),
+  /**
+   * Its plugin shows it in a panel of its own (an editor's assistant): a surface that gathers new
+   * sessions by itself leaves it out.
+   */
+  panel: Schema.optionalKey(Schema.Boolean),
+}) {}
+
+/** A session whose answers end with a declared result (the SDK's `outputFormat: json_schema`). */
+export const SessionResultSpec = Schema.Struct({
+  /** Asks for `verdict`, `summary` and `url` (the default verdict). */
+  verdict: Schema.Boolean,
+  /** Custom fields, under Advanced (an agent's outputs). */
+  outputs: Schema.Array(OutputSpec),
+  /** How those fields are shown, in the conversation as on the run's page. */
+  form: Schema.optionalKey(OutputForm),
+})
+export type SessionResultSpec = typeof SessionResultSpec.Type
+
+/** The worktree a session works in; `owned` (Daive made it) decides the close dialog. */
+export const WorktreeLink = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.String,
+  owned: Schema.Boolean,
+})
+export type WorktreeLink = typeof WorktreeLink.Type
+
+/** The result a session declared last. */
+export const DeclaredResult = Schema.Struct({
+  verdict: Schema.NullOr(RunResult),
+  data: Schema.JsonObject,
+  at: Schema.Number,
+})
+export type DeclaredResult = typeof DeclaredResult.Type
+
+/**
+ * What a session is opened with. The core knows no feature: a plugin that wants a session of its
+ * own describes it here.
+ */
+export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
+  /** The folder Claude Code works in. */
+  cwd: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+  /** e.g. `opus`; Claude Code's default without one. */
+  model: Schema.optionalKey(Schema.String),
+  effort: Schema.optionalKey(Effort),
+  /** Turns of one answer before Claude Code stops (a run's `limit`). */
+  maxTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  permissionMode: Schema.optionalKey(PermissionMode),
+  /** Added to the end of Claude Code's system prompt. */
+  instructions: Schema.optionalKey(Schema.String),
+  /**
+   * The tools of plugins it gets, by their full name (`<plugin>_<tool>`), on top of those every
+   * session gets.
+   */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Claude Code's own tools it must not use, as Claude Code names them (`Bash`, `Write`, `Edit`):
+   * e.g. a session that only proposes, through a plugin's tools.
+   */
+  disallowedTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The only tools of Daive it gets, by their full name (`<plugin>_<tool>`), instead of `tools` and
+   * those every session gets: a session opened on a kind with a session policy.
+   */
+  daiveTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Only what Daive gives it: its tools and its plugins' Claude Code folders, none of my Claude Code
+   * settings (user, project, local: hooks, CLAUDE.md, MCP servers), plugins or connectors.
+   */
+  isolated: Schema.optionalKey(Schema.Boolean),
+  origin: Schema.optionalKey(SessionOrigin),
+  /** Its answers end with a declared result. */
+  result: Schema.optionalKey(SessionResultSpec),
+  /** The run that opened it: set only by `RunScope.openSession`. */
+  run: Schema.optionalKey(Schema.String),
+  /**
+   * The action of that run, `<kind>:<name>` (`agent:fix-ci`): set only by `RunScope.openSession`.
+   * A scripted Claude Code plays the conversation made for it (`plays.action`); the real one ignores it.
+   */
+  action: Schema.optionalKey(Schema.String),
+  /** Set by the core from the cwd, or by the placement. */
+  workspace: Schema.optionalKey(WorkspaceId),
+  /** Set by the placement. */
+  worktree: Schema.optionalKey(WorktreeLink),
+  /**
+   * Starts marked `readOutside`: set by `RunScope.openSession` while its run is marked,
+   * so that every write toward the outside asks first from the first call.
+   */
+  readOutside: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Its run was launched by nobody (a trigger that ran alone): every write toward the outside is
+   * refused, before any preview. Set only by `RunScope.openSession`.
+   */
+  unattended: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Sends no notification of its own: set by `RunScope.openSession` for a session of a child run,
+   * whose parent's line in what waits for me covers it.
+   */
+  silent: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Says nothing when a turn ends well (a session sent the same message again and again, at an
+   * interval): what waits for the person and a turn that fails still notify.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
+}) {}
+
+/**
+ * - `idle`: nothing under way; the next message starts a turn.
+ * - `running`: Claude works on a turn.
+ * - `waiting`: a turn waits for an answer to a request (`Session.pending`).
+ * - `failed`: its last turn ended on an error.
+ * - `interrupted`: a restart of Daive cut the turn it was in.
+ */
+export const SessionStatus = Schema.Literals([
+  "idle",
+  "running",
+  "waiting",
+  "failed",
+  "interrupted",
+])
+export type SessionStatus = typeof SessionStatus.Type
+
+/** Whether a turn of a session in `status` is under way. */
+export const isUnderWay = (status: SessionStatus) => status === "running" || status === "waiting"
+
+/** A call Claude Code leaves to a person: allowed, denied or, for its questions, answered. */
+export class PermissionRequest extends Schema.Class<PermissionRequest>("PermissionRequest")({
+  /** The id of the tool call it is about. */
+  id: Schema.String,
+  tool: Schema.String,
+  input: Schema.Unknown,
+  /** Claude Code's sentence for it, when it gave one. */
+  title: Schema.NullOr(Schema.String),
+  /** Why Claude Code asks, when it says. */
+  reason: Schema.NullOr(Schema.String),
+  /** A tool with `confirm` (or one that writes in a session marked `readOutside`): exactly what a yes does. */
+  preview: Schema.NullOr(OperationPreview),
+  /**
+   * What "Always allow" allows, in Claude Code's words (`Bash(npm test:*)`), for the rest of
+   * the answer; absent or empty: it cannot be always allowed.
+   */
+  grants: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** When an unanswered request parks (epoch milliseconds): the turn stops, the request stays. */
+  parksAt: Schema.optionalKey(Schema.Number),
+  /** Since when it is parked (epoch milliseconds): answering it resumes the session. */
+  parkedAt: Schema.optionalKey(Schema.Number),
+  /**
+   * The secret it asks the person to type (a tool with `secret`): `owner` (a plugin's id) and
+   * `name` (a secret field of its settings). The card writes the value to the vault itself, then
+   * answers `Allow` (or `Deny`, "Later"): the value never reaches the answer, the tool or
+   * the model.
+   */
+  secret: Schema.optionalKey(Schema.Struct({ owner: Schema.String, name: Schema.String })),
+}) {}
+
+export class Allow extends Schema.TaggedClass<Allow>()("Allow", {
+  /** Allows what `PermissionRequest.grants` names, for the rest of the answer. */
+  always: Schema.optionalKey(Schema.Boolean),
+}) {}
+export class Deny extends Schema.TaggedClass<Deny>()("Deny", {
+  /** What Claude reads as the reason. */
+  reason: Schema.String,
+}) {}
+/** The answers to the questions of an `AskUserQuestion` call, each by its question. */
+export class Answer extends Schema.TaggedClass<Answer>()("Answer", {
+  answers: Schema.Record(Schema.String, Schema.String),
+}) {}
+
+export const PermissionDecision = Schema.Union([Allow, Deny, Answer])
+export type PermissionDecision = typeof PermissionDecision.Type
+
+/**
+ * What a request waits for, the same word on every surface (the palette, the open sessions): my approval of a tool (`permission`, with its name), my answer to a question
+ * (`question`), my review of a plan (`plan`).
+ */
+export type RequestWait =
+  | { readonly _tag: "permission"; readonly tool: string }
+  | { readonly _tag: "question" }
+  | { readonly _tag: "plan" }
+
+export const requestWaitOf = (request: { readonly tool: string }): RequestWait =>
+  request.tool === "AskUserQuestion"
+    ? { _tag: "question" }
+    : request.tool === "ExitPlanMode"
+      ? { _tag: "plan" }
+      : { _tag: "permission", tool: request.tool }
+
+/** A message sent while a turn is under way: Claude reads it once that turn ended. */
+export const QueuedMessage = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  /** Epoch milliseconds. */
+  at: Schema.Number,
+})
+export type QueuedMessage = typeof QueuedMessage.Type
+
+/**
+ * The last tool a session called: its name and what it acted on (a path, a command, a pattern),
+ * cut to `LAST_TOOL_TARGET_LIMIT` characters.
+ */
+export const LastTool = Schema.Struct({
+  tool: Schema.String,
+  target: Schema.NullOr(Schema.String),
+})
+export type LastTool = typeof LastTool.Type
+
+/** How much of Claude's last sentence a session keeps for the rows that list it. */
+export const LAST_WORDS_LIMIT = 200
+/** How much of the last tool's target a session keeps. */
+export const LAST_TOOL_TARGET_LIMIT = 80
+
+/**
+ * What the last call of the model held of a session's context window, as the API counted it:
+ * what it was sent (fresh input, cache written, cache read) and what it wrote back.
+ */
+export const ContextUsage = Schema.Struct({
+  /** The model of that call, which the window is its own. */
+  model: Schema.String,
+  inputTokens: Schema.Number,
+  cacheCreationTokens: Schema.Number,
+  cacheReadTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  /** The size of the model's window, as Claude Code tells it at the end of a turn; `null` before. */
+  windowTokens: Schema.NullOr(Schema.Number),
+})
+export type ContextUsage = typeof ContextUsage.Type
+
+/**
+ * The tokens a context holds, as Claude Code's status line counts them: what the last call was
+ * sent, its output aside.
+ */
+export const contextTokensOf = (usage: ContextUsage): number =>
+  usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens
+
+/** A session of Claude Code this Daive holds. */
+export class Session extends Schema.Class<Session>("Session")({
+  /** Claude Code's own id for it, drawn by Daive before its first message. */
+  id: Schema.String,
+  title: Schema.String,
+  cwd: Schema.String,
+  status: SessionStatus,
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(Effort),
+  permissionMode: PermissionMode,
+  origin: Schema.NullOr(SessionOrigin),
+  /** The run that opened it: the session origin chip. */
+  run: Schema.NullOr(Schema.String),
+  workspace: Schema.NullOr(WorkspaceId),
+  worktree: Schema.NullOr(WorktreeLink),
+  /** The last result it declared. */
+  result: Schema.NullOr(DeclaredResult),
+  /** How its declared data is drawn, from its spec's `result.form` (an agent's output). */
+  outputForm: Schema.optionalKey(DrawnOutput),
+  /** A tool of trust `outside` returned in it; never cleared. */
+  readOutside: Schema.Boolean,
+  /** Opened by a run nobody launched: it may not write outside (`SessionSpec.unattended`). */
+  unattended: Schema.optionalKey(Schema.Boolean),
+  /** Epoch milliseconds. */
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+  /** Whether a message was ever sent in it: without one, Claude Code does not know it yet. */
+  started: Schema.Boolean,
+  /** Whether a process of Claude Code is open for it. */
+  live: Schema.Boolean,
+  /**
+   * How many tasks its process runs in the background (commands, subagents, monitors), its turn
+   * over or not: while one runs, it works. Absent: none.
+   */
+  background: Schema.optionalKey(Schema.Number),
+  /** The requests that wait for an answer. */
+  pending: Schema.Array(PermissionRequest),
+  /** Messages sent during the turn under way, in order. */
+  queued: Schema.Array(QueuedMessage),
+  /** What its turns cost so far, as Claude Code estimates it, in dollars. */
+  costUsd: Schema.Number,
+  /**
+   * The last text Claude wrote in its last turn, whitespace collapsed, cut to `LAST_WORDS_LIMIT`;
+   * `null` when it said nothing, or after a restart (never saved: Daive stores no conversation).
+   * Shown in Daive's own rows only, never in a notification.
+   */
+  lastWords: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The last tool Claude called in its last turn; `null` as `lastWords`. */
+  lastTool: Schema.NullOr(LastTool).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * When I stopped its last turn (epoch milliseconds), until my next message; absent or `null`
+   * when that turn ended by itself.
+   */
+  stoppedAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /** Its context window, as the last call of the model filled it; `null` before one. */
+  context: Schema.NullOr(ContextUsage).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+}) {}
+
+/**
+ * The one derived state of a session: a request that waits for me wins over the rest.
+ */
+export type SessionActivity = "working" | "waiting" | "ready" | "failed" | "interrupted"
+
+/** Whether a session's process still runs tasks in the background, its turn over or not. */
+export const worksInBackground = (session: Pick<Session, "background">): boolean =>
+  (session.background ?? 0) > 0
+
+export const sessionActivityOf = (
+  session: Pick<Session, "status" | "pending" | "background">,
+): SessionActivity => {
+  if (session.pending.length > 0) return "waiting"
+  switch (session.status) {
+    case "running":
+      return "working"
+    case "waiting":
+      return "waiting"
+    case "idle":
+      return worksInBackground(session) ? "working" : "ready"
+    case "failed":
+    case "interrupted":
+      return session.status
+  }
+}
+
+/**
+ * What a session's status tells: its status, a request waiting for me first (and `parked` once
+ * every one it waits on is set aside), an idle session that never had a message told "new", one I
+ * stopped "stopped" until my next message, one that ended "ready", unless tasks still run in its
+ * background: then it works.
+ */
+export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped"
+
+export const sessionStatusLookOf = (
+  session: Pick<Session, "status" | "pending" | "started" | "background"> & {
+    readonly stoppedAt?: number | null | undefined
+  },
+): SessionStatusLook => {
+  if (session.pending.length > 0) {
+    return session.pending.every((request) => request.parkedAt !== undefined) ? "parked" : "waiting"
+  }
+  if (session.status !== "idle") return session.status
+  if (worksInBackground(session)) return "running"
+  if (!session.started) return "new"
+  return session.stoppedAt === undefined || session.stoppedAt === null ? "idle" : "stopped"
+}
+
+/**
+ * A file or a folder that `@` completes in a session's composer: its path as I typed toward it
+ * (relative to the session's folder, `../` and absolute ones as given), without a final `/`.
+ */
+export const PathCompletion = Schema.Struct({
+  path: Schema.String,
+  kind: Schema.Literals(["file", "folder"]),
+})
+export type PathCompletion = typeof PathCompletion.Type
+
+/** At most this many paths for one `@` query. */
+export const PATH_COMPLETIONS_AT_MOST = 50
+
+/** What a new session holds for the fields the skeleton did not have. */
+export const SESSION_DEFAULTS = {
+  effort: null,
+  run: null,
+  workspace: null,
+  worktree: null,
+  result: null,
+  readOutside: false,
+  queued: [],
+  lastWords: null,
+  lastTool: null,
+  context: null,
+} as const satisfies Partial<Session>
+
+/** What can change on a held session (`SetSessionOptions`): the next turn uses it. */
+export const SessionOptions = Schema.Struct({
+  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  effort: Schema.optionalKey(Schema.NullOr(Effort)),
+  permissionMode: Schema.optionalKey(PermissionMode),
+})
+export type SessionOptions = typeof SessionOptions.Type
+
+/** The block Claude is writing now, whole, as it grows (at most 10 updates a second). */
+export const SessionDraft = Schema.Struct({
+  block: Schema.Literals(["text", "thinking"]),
+  text: Schema.String,
+  /** Epoch milliseconds. */
+  at: Schema.Number,
+})
+export type SessionDraft = typeof SessionDraft.Type
+
+/**
+ * A command Claude Code says a session can run after `/` (its skills, its own commands, MCP
+ * prompts), as it reported it last: `name` without the `/`; an MCP prompt's ends with ` (MCP)`.
+ */
+export const SessionSlashCommand = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  argumentHint: Schema.NullOr(Schema.String),
+  /** One of Claude Code's own (`/compact`), not a skill. */
+  builtin: Schema.Boolean,
+})
+export type SessionSlashCommand = typeof SessionSlashCommand.Type
+
+export class UserMessage extends Schema.TaggedClass<UserMessage>()("UserMessage", {
+  text: Schema.String,
+}) {}
+export class AssistantText extends Schema.TaggedClass<AssistantText>()("AssistantText", {
+  text: Schema.String,
+}) {}
+/** What Claude thought before it answered, a whole block (shown folded). */
+export class AssistantThinking extends Schema.TaggedClass<AssistantThinking>()(
+  "AssistantThinking",
+  { text: Schema.String },
+) {}
+export class ToolUse extends Schema.TaggedClass<ToolUse>()("ToolUse", {
+  id: Schema.String,
+  tool: Schema.String,
+  input: Schema.Unknown,
+}) {}
+/**
+ * What Daive knows of a call of one of its own tools beyond its result: how long it took and
+ * what its handler logged. Kept in memory only, as the traces are: a conversation rebuilt from
+ * Claude Code's transcript has none.
+ */
+export const ToolCallDetails = Schema.Struct({
+  durationMs: Schema.Number,
+  /** What the handler logged (a Tool's `console.log`), scrubbed; `null` when it logged nothing. */
+  log: Schema.NullOr(Schema.String),
+})
+export type ToolCallDetails = typeof ToolCallDetails.Type
+
+export class ToolResult extends Schema.TaggedClass<ToolResult>()("ToolResult", {
+  /** The id of the `ToolUse` it answers. */
+  id: Schema.String,
+  isError: Schema.Boolean,
+  /** Its text, cut to `TOOL_RESULT_LIMIT` characters. */
+  text: Schema.String,
+  /** A call of a tool of Daive: its duration and its log. */
+  details: Schema.optionalKey(ToolCallDetails),
+}) {}
+export class PermissionAsked extends Schema.TaggedClass<PermissionAsked>()("PermissionAsked", {
+  request: PermissionRequest,
+}) {}
+export class PermissionAnswered extends Schema.TaggedClass<PermissionAnswered>()(
+  "PermissionAnswered",
+  {
+    requestId: Schema.String,
+    allowed: Schema.Boolean,
+    /** What the person decided; absent when nobody did (the turn or the process ended first). */
+    decision: Schema.optionalKey(PermissionDecision),
+  },
+) {}
+/** The end of a turn, an interrupted one too. */
+/** What one model used in a session so far, as Claude Code counts it: subagents included. */
+export const ModelTokens = Schema.Struct({
+  input: Schema.Number,
+  output: Schema.Number,
+  cacheRead: Schema.Number,
+  cacheWrite: Schema.Number,
+  webSearches: Schema.Number,
+  costUsd: Schema.Number,
+})
+export type ModelTokens = typeof ModelTokens.Type
+
+/**
+ * The running totals of a process of Claude Code, per model, as its `modelUsage` gives them: they
+ * grow with each answer, start over after a `/clear`, and a resumed process may carry on from the
+ * totals its transcript saved or start from nothing.
+ */
+export const TurnUsage = Schema.Struct({ models: Schema.Record(Schema.String, ModelTokens) })
+export type TurnUsage = typeof TurnUsage.Type
+
+export class TurnFinished extends Schema.TaggedClass<TurnFinished>()("TurnFinished", {
+  /** Why it failed, `null` when it did not. */
+  error: Schema.NullOr(Schema.String),
+  /** The session's running total after this answer, in US dollars: an estimate, not a bill. */
+  costUsd: Schema.NullOr(Schema.Number),
+  /**
+   * The process's own total as Claude Code reported it, `null` when it gave none or zero (a
+   * crash). Absent from an answer the core did not hear from Claude Code (closed, stopped).
+   */
+  reportedUsd: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /** The process's running totals per model, as Claude Code reported them. */
+  usage: Schema.optionalKey(TurnUsage),
+  durationMs: Schema.NullOr(Schema.Number),
+  /** `turns`: it failed because it reached the session's `maxTurns`, as Claude Code says it. */
+  limit: Schema.optionalKey(Schema.Literal("turns")),
+  /** The person stopped it: it did not end by itself. */
+  stopped: Schema.optionalKey(Schema.Boolean),
+}) {}
+/** Something Daive itself says in a conversation, e.g. that its process was closed. */
+export class SessionNotice extends Schema.TaggedClass<SessionNotice>()("SessionNotice", {
+  level: Schema.Literals(["info", "error"]),
+  text: Text,
+}) {}
+/** The result Claude declared at the end of an answer (`SessionSpec.result`). */
+export class ResultDeclared extends Schema.TaggedClass<ResultDeclared>()("ResultDeclared", {
+  /** `null` when the spec did not ask for a verdict. Capped as in `RunResult`. */
+  verdict: Schema.NullOr(RunResult),
+  /** The custom fields, decoded against `outputs`; at most 4 000 characters of JSON. */
+  data: Schema.JsonObject,
+}) {}
+
+export const SessionEvent = Schema.Union([
+  UserMessage,
+  AssistantText,
+  AssistantThinking,
+  ToolUse,
+  ToolResult,
+  PermissionAsked,
+  PermissionAnswered,
+  TurnFinished,
+  SessionNotice,
+  ResultDeclared,
+])
+export type SessionEvent = typeof SessionEvent.Type
+
+/** How much of a tool's result a `ToolResult` keeps. */
+export const TOOL_RESULT_LIMIT = 4000
+
+/**
+ * An event in a session's conversation, at its place: `seq` grows by one per event of a session,
+ * so that a reader that subscribes again drops what it already has.
+ */
+export class SessionEntry extends Schema.Class<SessionEntry>("SessionEntry")({
+  seq: Schema.Number,
+  /** Epoch milliseconds. */
+  at: Schema.Number,
+  event: SessionEvent,
+  /**
+   * Rebuilt from Claude Code's transcript for a session older than this server: `at` is the time of
+   * the rebuild, not the time it happened.
+   */
+  rebuilt: Schema.optionalKey(Schema.Literal(true)),
+}) {}
+
+/** A session Claude Code keeps on this machine, whoever opened it. */
+export class PastSession extends Schema.Class<PastSession>("PastSession")({
+  id: Schema.String,
+  /**
+   * What the past-sessions picker shows: the name given in Claude Code, or its summary, which may
+   * be the first prompt. Shown in the picker only: never a resumed session's title.
+   */
+  title: Schema.String,
+  /** The name the person gave it in Claude Code (`/rename`); `null` when none. */
+  name: Schema.NullOr(Schema.String),
+  cwd: Schema.NullOr(Schema.String),
+  gitBranch: Schema.NullOr(Schema.String),
+  /** Epoch milliseconds. */
+  lastModified: Schema.Number,
+}) {}
+
+/** Caps of a declared result, as in `RunResult`. */
+export const RESULT_LIMITS = { summary: 1_000, url: 2_000, dataJson: 4_000 } as const
+
+const scalarSchema = (type: ScalarType): { [key: string]: Value } => {
+  if (isTextType(type)) {
+    return type === "url" ? { type: "string", format: "uri" } : { type: "string" }
+  }
+  switch (type) {
+    case "number":
+      return { type: "number" }
+    case "boolean":
+      return { type: "boolean" }
+    case "date":
+      return {
+        type: "string",
+        description: "ISO-8601 date, e.g. 2026-12-11 or 2026-12-11T10:42:00Z",
+      }
+    case "file":
+      return {
+        type: "object",
+        description: "A file: its name, its media type and its bytes in base64",
+        properties: {
+          name: { type: "string" },
+          mediaType: { type: "string" },
+          base64: { type: "string" },
+        },
+        required: ["name", "mediaType", "base64"],
+      }
+  }
+  if ("choice" in type) return { type: "string", enum: [...type.choice] }
+  return {
+    type: "string",
+    description:
+      type.target === ANY_KIND
+        ? "A reference or a URL of the target"
+        : `A reference or a URL of a target of kind ${type.target}`,
+  }
+}
+
+/** A record: an object of its fields, the required ones listed. */
+const recordSchema = (type: RecordType): { [key: string]: Value } => ({
+  type: "object",
+  properties: Object.fromEntries(
+    Object.entries(type.record).map(([name, field]) => [name, fieldSchema(field)]),
+  ),
+  required: [...(type.required ?? [])],
+})
+
+const fieldSchema = (type: FieldType): { [key: string]: Value } => {
+  if (isRecordType(type)) return recordSchema(type)
+  if (!isListType(type)) return scalarSchema(type)
+  const item = type.list
+  return { type: "array", items: isRecordType(item) ? recordSchema(item) : scalarSchema(item) }
+}
+
+const nullable = (schema: { [key: string]: Value }): { [key: string]: Value } => ({
+  anyOf: [schema, { type: "null" }],
+})
+
+/**
+ * The JSON Schema given to Claude Code for `spec`. Pure. An object with, when `spec.verdict`,
+ * `verdict` (`ok`, `blocked` or `failed`), `summary` and `url` (http(s) or `null`), and, when
+ * `spec.outputs` is not empty, `data`: an object of the outputs, each described by its
+ * `description`, the optional ones nullable.
+ */
+export const resultJsonSchemaOf = (spec: SessionResultSpec): Value => {
+  const properties: { [key: string]: Value } = {}
+  const required: Array<string> = []
+  if (spec.verdict) {
+    properties.verdict = {
+      type: "string",
+      enum: ["ok", "blocked", "failed"],
+      description: "ok: done; blocked: needs the person; failed: could not do it.",
+    }
+    properties.summary = {
+      type: "string",
+      maxLength: RESULT_LIMITS.summary,
+      description: "What was done, in one or two sentences.",
+    }
+    properties.url = {
+      ...nullable({ type: "string", format: "uri", maxLength: RESULT_LIMITS.url }),
+      description: "The http(s) link of what was produced, or null.",
+    }
+    required.push("verdict", "summary", "url")
+  }
+  if (spec.outputs.length > 0) {
+    const data: { [key: string]: Value } = {}
+    const dataRequired: Array<string> = []
+    for (const output of spec.outputs) {
+      const schema = { ...fieldSchema(output.type), description: output.description }
+      if (isRequired(output)) {
+        data[output.name] = schema
+        dataRequired.push(output.name)
+      } else {
+        data[output.name] = {
+          ...nullable(fieldSchema(output.type)),
+          description: output.description,
+        }
+      }
+    }
+    properties.data = {
+      type: "object",
+      properties: data,
+      required: dataRequired,
+      additionalProperties: false,
+      // Not required at the top level: an answer that is blocked or failed has none to give.
+      ...(spec.verdict
+        ? { description: "Required when verdict is ok; leave it out when blocked or failed." }
+        : {}),
+    }
+    if (!spec.verdict) required.push("data")
+  }
+  return { type: "object", properties, required, additionalProperties: false }
+}

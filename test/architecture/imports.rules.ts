@@ -112,6 +112,7 @@ export const SDK_ENTRIES: Readonly<Record<string, string>> = {
   "./ui/content": "src/ui/content/index.ts",
   "./server": "src/server/index.ts",
   "./web": "src/web/index.ts",
+  "./sandbox": "src/sandbox/index.ts",
   "./theme.css": "src/ui/theme.css",
 }
 
@@ -163,6 +164,9 @@ export const RULES: ReadonlyArray<Rule> = [
       module("remark-gfm"),
       module("github-slugger"),
       module("diff"),
+      module("@xyflow/react"),
+      module("@dagrejs/dagre"),
+      module("d3-force"),
       module("shiki", true),
       /^@shikijs\/.+$/,
       // The TypeScript editor (`code/`), its entries and workers as Vite reads them.
@@ -206,8 +210,6 @@ export const RULES: ReadonlyArray<Rule> = [
     files: "packages/sdk/src/sandbox/**",
     allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_SERVER],
     relative: ["src/sandbox/**", entry("./contracts"), entry("./i18n"), entry("./server")],
-    absent:
-      "milestone 0 has no sandbox SDK: no conversation is scripted before the sessions come, and packages/sdk/package.json has no ./sandbox entry yet",
   },
 
   // The core, folder by folder: one package, whose parts meet only where they are meant to.
