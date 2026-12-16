@@ -33,8 +33,8 @@ describe("a plugin's manifest", () => {
     assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(refused))))
   })
 
-  it("refuses the core's own id, and an id that is not lower case", () => {
-    for (const id of ["core", "Weather", "w"]) {
+  it("refuses the ids of the core's catalogs, and an id that is not lower case", () => {
+    for (const id of ["core", "components", "Weather", "w"]) {
       assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ id })))), id)
     }
   })

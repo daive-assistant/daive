@@ -18,8 +18,12 @@ export const PLUGIN_ENTRIES = {
   messages: "src/messages.ts",
 } as const
 
-/** The ids no plugin may take: the core's own namespace. */
-export const RESERVED_PLUGIN_IDS: ReadonlyArray<string> = ["core"]
+/**
+ * The ids no plugin may take: the namespaces of the catalogs the core registers itself (its own,
+ * and the UI components'). A plugin's catalogs live under its id, so one of these would replace
+ * the core's sentences.
+ */
+export const RESERVED_PLUGIN_IDS: ReadonlyArray<string> = ["core", "components"]
 
 /** A plugin's id: lower case, digits and dashes, starting with a letter; not a reserved one. */
 export const PluginId = Schema.String.check(
