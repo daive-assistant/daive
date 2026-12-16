@@ -1,0 +1,536 @@
+import type { Workspace } from "@daive/sdk/contracts"
+import { describe, expect, it } from "@effect/vitest"
+import { baselineOf, changesBetween } from "../src/server/domain/baseline.ts"
+import { linkOfInstance, mergeRequestUrlOf } from "../src/server/domain/links.ts"
+import {
+  approvalRulesOf,
+  diffStatsOf,
+  isServiceAccount,
+  mergeRequestOf,
+  pipelineStatusOf,
+  type RestMergeRequest,
+  threadFactsOf,
+} from "../src/server/domain/rest.ts"
+import { batchOf, itemOf, mergeRequestRowOf, rowOfRead } from "../src/server/domain/rows.ts"
+import {
+  blocksOf,
+  STAGE_TABLE,
+  stageInfos,
+  stageOf,
+  stagesOf,
+  VIEWS,
+} from "../src/server/domain/stages.ts"
+import { workspaceFor } from "../src/server/domain/workspace.ts"
+import {
+  parseAnyReference,
+  parseMergeRequestUrl,
+  parseReference,
+  parseRouteParam,
+  referenceOf,
+} from "../src/shared/reference.ts"
+import { mergeRequest as mr } from "./fixtures.ts"
+
+const SETTINGS = { readyLabel: "RFR" }
+
+const FACTS = {
+  mergeUser: null,
+  mergedAt: null,
+  closedAt: null,
+  milestone: null,
+  tasks: null,
+  squash: false,
+  removeSourceBranch: true,
+  autoMerge: false,
+  mergeError: null,
+  divergedCommits: null,
+  fork: false,
+  sha: "abc",
+  upvotes: 0,
+  downvotes: 0,
+  approvalsLeft: 1,
+  approvedBy: [],
+  approvalRules: [],
+}
+
+describe("the stage rule table", () => {
+  it("is ordered most urgent first and covers both views", () => {
+    expect(STAGE_TABLE.map((row) => row.id)).toEqual([
+      "conflicts",
+      "pipelineFailed",
+      "threads",
+      "ready",
+      "inProgress",
+      "awaitingReview",
+      "inReview",
+      "toReview",
+      "reviewing",
+      "approved",
+    ])
+    expect(VIEWS.map((view) => [view.id, view.stages])).toEqual([
+      [
+        "mine",
+        [
+          "conflicts",
+          "pipelineFailed",
+          "threads",
+          "ready",
+          "inProgress",
+          "awaitingReview",
+          "inReview",
+        ],
+      ],
+      ["toReview", ["toReview", "reviewing", "approved"]],
+    ])
+    const infos = stageInfos(SETTINGS)
+    expect(infos.filter((info) => info.attention).map((info) => info.id)).toEqual([
+      "conflicts",
+      "pipelineFailed",
+      "threads",
+      "ready",
+      "toReview",
+    ])
+    expect(infos.find((info) => info.id === "ready")?.rule).toEqual({
+      key: "gitlab.stage.ready.rule",
+      params: { label: "RFR" },
+    })
+  })
+
+  it("says where one of mine is in its life", () => {
+    expect(stageOf(mr(), SETTINGS)).toBe("inProgress")
+    expect(stageOf(mr({ labels: ["rfr"] }), SETTINGS)).toBe("awaitingReview")
+    expect(stageOf(mr({ labels: ["RFR"], approved: true, pipeline: "success" }), SETTINGS)).toBe(
+      "ready",
+    )
+    expect(stageOf(mr({ labels: ["RFR"], approved: true, pipeline: "running" }), SETTINGS)).toBe(
+      "awaitingReview",
+    )
+    expect(stageOf(mr({ labels: ["RFR"], approved: true, draft: true }), SETTINGS)).toBe(
+      "awaitingReview",
+    )
+    expect(
+      stageOf(mr({ labels: ["RFR"], unresolvedThreads: 2, resolvableThreads: 2 }), SETTINGS),
+    ).toBe("inReview")
+    expect(
+      stageOf(mr({ labels: ["RFR"], resolvableThreads: 1, humanThread: false }), SETTINGS),
+    ).toBe("awaitingReview")
+    expect(
+      stageOf(mr({ labels: ["RFR"], resolvableThreads: 1, humanThread: true }), SETTINGS),
+    ).toBe("inReview")
+    expect(stageOf(mr({ labels: ["Ready"] }), { readyLabel: "ready" })).toBe("awaitingReview")
+  })
+
+  it("says where one of others' is", () => {
+    expect(stageOf(mr({ role: "review" }), SETTINGS)).toBe("toReview")
+    expect(stageOf(mr({ role: "review", myOpenThread: true }), SETTINGS)).toBe("reviewing")
+    expect(stageOf(mr({ role: "review", approvedByMe: true, myOpenThread: true }), SETTINGS)).toBe(
+      "approved",
+    )
+  })
+
+  it("adds the blocks of mine before the stage; canceled and manual are no failure", () => {
+    expect(stagesOf(mr({ pipeline: "failed" }), SETTINGS)).toEqual(["pipelineFailed", "inProgress"])
+    expect(stagesOf(mr({ pipeline: "canceled" }), SETTINGS)).toEqual(["inProgress"])
+    expect(stagesOf(mr({ pipeline: "manual" }), SETTINGS)).toEqual(["inProgress"])
+    expect(
+      stagesOf(
+        mr({ labels: ["RFR"], hasConflicts: true, unresolvedThreads: 1, resolvableThreads: 1 }),
+        SETTINGS,
+      ),
+    ).toEqual(["conflicts", "threads", "inReview"])
+    expect(
+      blocksOf(mr({ role: "review", pipeline: "failed", hasConflicts: true }), SETTINGS),
+    ).toEqual([])
+  })
+})
+
+describe("references", () => {
+  it("reads a reference and nothing else", () => {
+    expect(parseReference("team/api!42")).toEqual({ project: "team/api", iid: 42 })
+    expect(parseReference("  group/sub/project!7 ")).toEqual({
+      project: "group/sub/project",
+      iid: 7,
+    })
+    for (const text of [
+      "api!42",
+      "team/api!0",
+      "team/api!042",
+      "team/api!99999999999",
+      "team/../api!4",
+      "team/./api!4",
+      "team/api.git!4",
+      "team//api!4",
+      "/team/api!4",
+      "team/api!4 and more",
+      "team/a pi!4",
+      "team/api#4",
+      "team/api!-4",
+    ]) {
+      expect(parseReference(text), text).toBeNull()
+    }
+    expect(referenceOf({ project: "team/api", iid: 42 })).toBe("team/api!42")
+  })
+
+  it("reads a link of the instance only", () => {
+    const origin = "https://gitlab.example.com"
+    expect(
+      parseMergeRequestUrl(
+        "https://gitlab.example.com/team/api/-/merge_requests/42/diffs?x#note_1",
+        origin,
+      ),
+    ).toEqual({ project: "team/api", iid: 42, origin })
+    expect(
+      parseMergeRequestUrl("https://evil.example.org/team/api/-/merge_requests/42", origin),
+    ).toBeNull()
+    expect(
+      parseMergeRequestUrl(
+        "https://user:pass@gitlab.example.com/team/api/-/merge_requests/42",
+        origin,
+      ),
+    ).toBeNull()
+    expect(parseMergeRequestUrl("javascript:alert(1)//-/merge_requests/1")).toBeNull()
+    expect(
+      parseMergeRequestUrl("https://gitlab.example.com/team/api/-/issues/42", origin),
+    ).toBeNull()
+    expect(
+      parseMergeRequestUrl("https://gitlab.example.com/team%2F..%2Fapi/-/merge_requests/4", origin),
+    ).toBeNull()
+    expect(parseAnyReference("team/api!42", origin)).toEqual({ project: "team/api", iid: 42 })
+  })
+
+  it("reads the route of the page, its tab included", () => {
+    expect(parseRouteParam("team/api!42")).toEqual({
+      ref: { project: "team/api", iid: 42 },
+      tab: "overview",
+    })
+    expect(parseRouteParam("team/api!42/pipeline")?.tab).toBe("pipeline")
+    expect(parseRouteParam("team/api!42/unknown")).toBeNull()
+    expect(parseRouteParam("team%2Fapi%2142")?.ref.iid).toBe(42)
+  })
+})
+
+describe("links", () => {
+  it("keeps the instance's links only", () => {
+    const origin = "https://gitlab.example.com"
+    expect(linkOfInstance("https://gitlab.example.com/a/-/pipelines/1", origin)).toBe(
+      "https://gitlab.example.com/a/-/pipelines/1",
+    )
+    expect(linkOfInstance("https://elsewhere.example/a", origin)).toBeNull()
+    expect(linkOfInstance("javascript:alert(1)", origin)).toBeNull()
+    expect(mergeRequestUrlOf("https://gitlab.example.com/", { project: "team/api", iid: 4 })).toBe(
+      "https://gitlab.example.com/team/api/-/merge_requests/4",
+    )
+  })
+})
+
+describe("GitLab's answers", () => {
+  it("folds the pipeline statuses", () => {
+    expect(
+      [
+        "created",
+        "running",
+        "success",
+        "failed",
+        "canceled",
+        "skipped",
+        "manual",
+        null,
+        "weird",
+      ].map(pipelineStatusOf),
+    ).toEqual([
+      "pending",
+      "running",
+      "success",
+      "failed",
+      "canceled",
+      "canceled",
+      "manual",
+      "none",
+      "none",
+    ])
+  })
+
+  it("counts the threads, a service account's not as a review", () => {
+    const note = (author: string, resolved: boolean) => ({
+      id: 1,
+      author: { username: author },
+      body: "",
+      created_at: "",
+      resolvable: true,
+      resolved,
+    })
+    const facts = threadFactsOf(
+      [
+        { id: "a", notes: [note("sa_bot", false)] },
+        { id: "b", notes: [note("camille", false)] },
+        { id: "c", notes: [{ ...note("bob", false), resolvable: false }] },
+      ],
+      "camille",
+      ["sa_"],
+    )
+    expect(facts).toEqual({ resolvable: 2, unresolved: 2, human: true, mineOpen: true })
+    expect(isServiceAccount("sa_bot", [""])).toBe(false)
+  })
+
+  it("makes a merge request, or nothing when its reference is wrong", () => {
+    const raw: RestMergeRequest = {
+      id: 1042,
+      iid: 42,
+      project_id: 1,
+      title: "Fix",
+      state: "opened",
+      web_url: "https://gitlab.example.com/team/api/-/merge_requests/42",
+      source_branch: "fix",
+      target_branch: "main",
+      author: { username: "camille" },
+      references: { full: "team/api!42" },
+      created_at: "",
+      updated_at: "",
+    }
+    const made = mergeRequestOf({
+      raw,
+      approvals: { approved: true, approved_by: [{ user: { username: "camille" } }] },
+      threads: { resolvable: 0, unresolved: 0, human: false, mineOpen: false },
+      me: "camille",
+    })
+    expect(made?.project).toBe("team/api")
+    expect(made?.approvedByMe).toBe(true)
+    expect(made?.role).toBe("mine")
+    expect(
+      mergeRequestOf({
+        raw: { ...raw, references: { full: "team/../x!42" } },
+        approvals: null,
+        threads: { resolvable: 0, unresolved: 0, human: false, mineOpen: false },
+        me: "camille",
+      }),
+    ).toBeNull()
+  })
+})
+
+describe("the baseline", () => {
+  const mine = mr({ labels: ["RFR"], pipelineUrl: "p1" })
+  const before = baselineOf([mine], SETTINGS)
+
+  it("tells nothing when nothing changed", () => {
+    expect(changesBetween(before, before, {})).toEqual([])
+  })
+
+  it("tells what changed, states only", () => {
+    const after = baselineOf(
+      [
+        mr({
+          labels: ["RFR"],
+          pipeline: "failed",
+          pipelineUrl: "p2",
+          hasConflicts: true,
+          resolvableThreads: 2,
+          unresolvedThreads: 2,
+          approved: true,
+        }),
+        mr({ id: "9", iid: 9, role: "review" }),
+      ],
+      SETTINGS,
+    )
+    expect(
+      changesBetween(before, after, {}).map((change) => [
+        change.name,
+        change.reference,
+        change.state,
+      ]),
+    ).toEqual([
+      ["toReview", "team/api!9", {}],
+      ["pipelineFailed", "team/api!42", { pipeline: "failed" }],
+      ["conflicts", "team/api!42", {}],
+      ["newThreads", "team/api!42", { count: 2 }],
+      ["approved", "team/api!42", {}],
+    ])
+  })
+
+  it("tells a passed pipeline, a ready one, and what became of the departed", () => {
+    const failed = baselineOf([mr({ labels: ["RFR"], pipeline: "failed" })], SETTINGS)
+    const ready = baselineOf(
+      [mr({ labels: ["RFR"], pipeline: "success", approved: true })],
+      SETTINGS,
+    )
+    expect(changesBetween(failed, ready, {}).map((change) => change.name)).toEqual([
+      "pipelinePassed",
+      "ready",
+      "approved",
+    ])
+    expect(changesBetween(ready, {}, { "1042": "merged" }).map((change) => change.name)).toEqual([
+      "merged",
+    ])
+    expect(changesBetween(ready, {}, { "1042": "opened" })).toEqual([])
+    expect(changesBetween(ready, {}, {})).toEqual([])
+  })
+
+  it("tells another failed run, once per run", () => {
+    const at = (pipeline: "failed" | "running" | "success", pipelineUrl: string) =>
+      baselineOf([mr({ pipeline, pipelineUrl })], SETTINGS)
+    const names = (from: ReturnType<typeof at>, to: ReturnType<typeof at>) =>
+      changesBetween(from, to, {}).map((change) => change.name)
+    expect(names(at("failed", "p1"), at("failed", "p2"))).toEqual(["pipelineFailed"])
+    expect(names(at("failed", "p1"), at("failed", "p1"))).toEqual([])
+    expect(names(at("success", "p1"), at("running", "p2"))).toEqual([])
+  })
+
+  it("tells nothing of someone else's, and of one I review only that it is to review", () => {
+    const at = (role: "other" | "review", more = {}) =>
+      baselineOf([mr({ role, pipelineUrl: "p1", ...more })], SETTINGS)
+    expect(changesBetween(at("other"), at("other", { pipeline: "failed" }), {})).toEqual([])
+    expect(changesBetween(at("other"), {}, { "1042": "merged" })).toEqual([])
+    expect(
+      changesBetween(at("review"), at("review", { pipeline: "failed", approved: true }), {}),
+    ).toEqual([])
+    // One I review that left: merged is told.
+    expect(
+      changesBetween(at("review"), {}, { "1042": "merged" }).map((change) => change.name),
+    ).toEqual(["merged"])
+  })
+
+  it("keeps no title", () => {
+    expect(JSON.stringify(before)).not.toContain("Fix login redirect")
+  })
+})
+
+describe("the rows of the store", () => {
+  const read = {
+    mergeRequest: mr({ pipeline: "running", pipelineUrl: "https://gitlab.example.com/p/1" }),
+    description: "Closes the redirect loop.",
+    discussions: [],
+    discussionsCut: false,
+    facts: FACTS,
+    pipelineId: 7,
+    summary: "s1",
+  }
+
+  /** The row written for `entry`, as the store gives it back. */
+  const stored = (entry: typeof read, fetchedAt = 0) => {
+    const row = rowOfRead(entry, "camille")
+    if (!("data" in row)) throw new Error("a kept row")
+    return { row, decoded: mergeRequestRowOf({ id: row.id, data: row.data, fetchedAt }) }
+  }
+
+  it("writes a merge request with its declared fields, its pipeline under it", () => {
+    const { row, decoded } = stored(read)
+    expect(decoded).toMatchObject({
+      project: 1,
+      iid: 42,
+      reference: "team/api!42",
+      author: "camille",
+      state: "opened",
+      me: "camille",
+      summary: "s1",
+    })
+    expect(decoded?.mergeRequest).toEqual(read.mergeRequest)
+    expect("children" in row ? row.children?.pipeline : null).toEqual([
+      { id: 7, data: { status: "running", projectId: 1, url: "https://gitlab.example.com/p/1" } },
+    ])
+    expect(mergeRequestRowOf({ id: "1", data: { project: "x" }, fetchedAt: 0 })).toBeNull()
+  })
+
+  it("lists every row in a full batch, the kept ones and their projects and authors too", () => {
+    const { decoded } = stored({
+      ...read,
+      mergeRequest: mr({ id: "9", iid: 9, project: "team/web", projectId: 2, author: "bob" }),
+    })
+    if (decoded === null) throw new Error("not decoded")
+    const batch = batchOf({
+      reads: [read],
+      kept: ["9", "404"],
+      known: new Map([["9", decoded]]),
+      me: "camille",
+    })
+    expect(batch.full).toBe(true)
+    expect(batch.rows.merge_request?.map((row) => [row.id, "kept" in row])).toEqual([
+      ["1042", false],
+      ["9", true],
+    ])
+    expect(batch.rows.project?.map((row) => row.id)).toEqual([1, 2])
+    expect(batch.rows.user?.map((row) => row.id)).toEqual(["camille", "bob"])
+  })
+
+  it("gives a list's item its stage and blocks with the settings of now", () => {
+    const { decoded } = stored({ ...read, mergeRequest: mr({ pipeline: "failed" }) }, 5)
+    if (decoded === null) throw new Error("not decoded")
+    expect(itemOf(decoded, 5, SETTINGS, () => ["f1"])).toMatchObject({
+      stage: "inProgress",
+      blocks: ["pipelineFailed"],
+      filters: ["f1"],
+      fetchedAt: 5,
+    })
+  })
+})
+
+describe("workspaceFor", () => {
+  const workspace = (id: string, remote: string | null, available = true): Workspace => ({
+    id,
+    name: id,
+    path: `/work/${id}`,
+    kind: "git",
+    remote,
+    defaultBranch: "main",
+    available,
+    worktrees: { root: ".claude/worktrees", branch: "{name}" },
+    addedAt: 0,
+  })
+
+  it("finds the workspace whose remote is the project, a local remote included", () => {
+    expect(
+      workspaceFor("team/api", [workspace("api", "git@gitlab.example.com:Team/API.git")]),
+    ).toEqual({
+      _tag: "Found",
+      workspace: "api",
+    })
+    expect(workspaceFor("team/api", [workspace("api", "/tmp/home/remotes/team/api.git")])).toEqual({
+      _tag: "Found",
+      workspace: "api",
+    })
+    expect(workspaceFor("team/api", [workspace("x", "/tmp/remotes/other/api.git")])._tag).toBe(
+      "Nowhere",
+    )
+    expect(
+      workspaceFor("team/api", [
+        workspace("a", "https://gitlab.example.com/team/api"),
+        workspace("b", "git@gitlab.example.com:team/api.git"),
+      ]),
+    ).toEqual({ _tag: "Pick", options: ["a", "b"], linked: [] })
+    expect(workspaceFor("team/web", [workspace("api", "git@h:team/api.git")])).toEqual({
+      _tag: "Nowhere",
+      reason: { key: "gitlab.workspace.none", params: { project: "team/web" } },
+    })
+  })
+})
+
+describe("the diff and the approval rules", () => {
+  it("counts the lines a diff adds and deletes", () => {
+    expect(
+      diffStatsOf([
+        { diff: "@@ -1,2 +1,3 @@\n context\n-old\n+new\n+more" },
+        { diff: "--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+only" },
+        { diff: null },
+      ]),
+    ).toEqual({ additions: 3, deletions: 1 })
+  })
+
+  it("keeps the rules that ask for an approval, with who approved and who may", () => {
+    const rules = approvalRulesOf({
+      rules: [
+        {
+          name: "Backend",
+          approvals_required: 1,
+          approved: true,
+          approved_by: [{ username: "ana", name: "Ana" }],
+          eligible_approvers: [{ username: "ana", name: "Ana" }],
+        },
+        { name: "Optional", approvals_required: 0 },
+        { name: "Front", approvals_required: 2, approved_by: [] },
+      ],
+    })
+    expect(rules.map((rule) => [rule.name, rule.required, rule.approved])).toEqual([
+      ["Backend", 1, true],
+      ["Front", 2, false],
+    ])
+    expect(rules[0]?.approvedBy[0]?.name).toBe("Ana")
+    expect(approvalRulesOf(null)).toEqual([])
+  })
+})

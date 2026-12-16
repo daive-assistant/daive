@@ -74,10 +74,7 @@ export const workspaceTops = (): ReadonlyArray<string> =>
  * The tops of the workspace that hold no folder yet, and why. A top named here that holds one
  * fails (`layout.test.ts`), as does a top that is not there and is not named.
  */
-export const EMPTY_TOPS: Readonly<Record<string, string>> = {
-  plugins:
-    "milestone 0: the repository has no plugin of its own yet; its one plugin is an example's (examples/hello/plugins/hello)",
-}
+export const EMPTY_TOPS: Readonly<Record<string, string>> = {}
 
 /** The file at the root of a plugin that describes it. */
 export const MANIFEST_FILE = "daive-plugin.json"
