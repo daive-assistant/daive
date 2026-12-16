@@ -3,15 +3,20 @@ import type { ScriptedHub } from "@daive/core/composition"
 import {
   activeFaults,
   faultKeyOf,
+  Refused,
+  type RemoteFault,
+  remoteFaultOf,
   type SandboxFault,
   type SandboxFaultInput,
   type SandboxFaultKey,
+  SandboxMessages,
   withFault,
   withoutFault,
 } from "@daive/sdk/contracts"
 import { NodeHttpServerRequest } from "@effect/platform-node"
 import { Clock, Context, Effect, Layer, type Stream, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { remotePlanOf } from "./faultPlan.ts"
 
 /** How long after `SetFault` answers the socket is cut: its answer reaches the web first. */
 const CUT_AFTER_MS = 150
@@ -26,9 +31,10 @@ const socketOf = (request: HttpServerRequest.HttpServerRequest): Duplex | null =
 }
 
 /**
- * The faults of a sandbox: the web's sockets cut for a while, every scripted turn failing or
- * hitting the quota. Each holds until removed, but a cut socket, which comes back by itself. The
- * app's routes go through `SocketFaultMiddleware`; the scripted Claude Code reads
+ * The faults of a sandbox: each fake remote slowed down or failing, the web's sockets cut for a
+ * while, every scripted turn failing or hitting the quota. Each holds until removed, but a cut
+ * socket, which comes back by itself. The fake remotes go through `RemoteFaultMiddleware`, the
+ * app's routes through `SocketFaultMiddleware`; the scripted Claude Code reads
  * `ScriptedHub.turnFault`.
  */
 export class SandboxFaults extends Context.Service<
@@ -36,15 +42,22 @@ export class SandboxFaults extends Context.Service<
   {
     readonly list: Effect.Effect<ReadonlyArray<SandboxFault>>
     readonly changes: Stream.Stream<ReadonlyArray<SandboxFault>>
-    readonly set: (input: SandboxFaultInput) => Effect.Effect<void>
+    /** Refused for a plugin whose fake remote the sandbox does not serve. */
+    readonly set: (input: SandboxFaultInput) => Effect.Effect<void, Refused>
     readonly clear: (key: SandboxFaultKey) => Effect.Effect<void>
+    /** The fault of the fake remote of `plugin`, if any. */
+    readonly remoteOf: (plugin: string) => Effect.Effect<RemoteFault | undefined>
     /** Whether the web's sockets are cut now. */
     readonly socketCut: Effect.Effect<boolean>
     /** Remembers an open WebSocket, to cut it with the others. */
     readonly track: (socket: Duplex) => void
   }
 >()("@daive/sandbox/server/SandboxFaults") {
-  static readonly layer = (options: { readonly hub: ScriptedHub }): Layer.Layer<SandboxFaults> =>
+  static readonly layer = (options: {
+    readonly hub: ScriptedHub
+    /** The plugins whose fake remote the sandbox serves. */
+    readonly remotes: ReadonlyArray<string>
+  }): Layer.Layer<SandboxFaults> =>
     Layer.effect(
       SandboxFaults,
       Effect.gen(function* () {
@@ -66,6 +79,11 @@ export class SandboxFaults extends Context.Service<
           list: current,
           changes: SubscriptionRef.changes(ref),
           set: Effect.fn("sandbox.SandboxFaults.set")(function* (input: SandboxFaultInput) {
+            if (input._tag === "Remote" && !options.remotes.includes(input.plugin)) {
+              return yield* new Refused({
+                message: SandboxMessages.text("noRemote", { plugin: input.plugin }),
+              })
+            }
             const now = yield* Clock.currentTimeMillis
             turnsFrom(
               yield* SubscriptionRef.updateAndGet(ref, (held) =>
@@ -94,6 +112,9 @@ export class SandboxFaults extends Context.Service<
               ),
             )
           }),
+          remoteOf: Effect.fn("sandbox.SandboxFaults.remoteOf")(function* (plugin: string) {
+            return remoteFaultOf(yield* current, plugin)
+          }),
           socketCut: Effect.map(current, (faults) =>
             faults.some((one) => faultKeyOf(one)._tag === "Socket"),
           ),
@@ -105,6 +126,32 @@ export class SandboxFaults extends Context.Service<
       }),
     )
 }
+
+/**
+ * The middleware every route of the fake remote of `plugin` goes through: its latency, then its
+ * world, an error status, or no answer at all.
+ */
+export const RemoteFaultMiddleware = (plugin: string) =>
+  HttpRouter.middleware(
+    Effect.gen(function* () {
+      const faults = yield* SandboxFaults
+      return (httpEffect) =>
+        Effect.gen(function* () {
+          const plan = remotePlanOf(yield* faults.remoteOf(plugin))
+          if (plan.delayMs > 0) yield* Effect.sleep(plan.delayMs)
+          if (plan.answer === "pass") return yield* httpEffect
+          if (plan.answer === "drop") {
+            socketOf(yield* HttpServerRequest.HttpServerRequest)?.destroy()
+            return HttpServerResponse.empty({ status: 503 })
+          }
+          return HttpServerResponse.jsonUnsafe(plan.answer.body, {
+            status: plan.answer.status,
+            headers: plan.answer.headers,
+          })
+        })
+    }),
+    { global: true },
+  )
 
 /**
  * The middleware of the app's routes: while the socket is cut, a WebSocket is refused (503) and

@@ -12,6 +12,8 @@ export const SandboxMessages = defineMessages("core.sandbox", {
     cueFailed: (p: { cue: string; reason: string }) => `The cue ${p.cue} failed: ${p.reason}`,
     notRestartable: "This sandbox cannot start again by itself: daive sandbox did not start it.",
     unknownSeed: (p: { seed: string }) => `The sandbox knows no base ${p.seed}.`,
+    noRemote: (p: { plugin: string }) =>
+      `The plugin ${p.plugin} has no fake remote in this sandbox.`,
     unknownConversation: (p: { conversation: string }) =>
       `The sandbox's scripted Claude Code has no conversation ${p.conversation}.`,
   },

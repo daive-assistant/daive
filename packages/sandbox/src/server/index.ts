@@ -1,9 +1,25 @@
-/** The sandbox's server: its options, home file, plugins' entries, world, faults, seeds and app. */
+/**
+ * The sandbox's server: its options, home file, plugins' entries, world, fake remotes, faults,
+ * seeds and app.
+ */
 export { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
+export {
+  askedPortOf,
+  FAKE_STORE_KEY,
+  FAKES_FOLDER,
+  FORBIDDEN_REMOTE_PORTS,
+  fakeStoreOf,
+  followedRemote,
+  REMOTES_FILE,
+  REMOTES_FILE_SPEC,
+  remoteAddressOf,
+  serveRemote,
+} from "./FakeRemotes.ts"
+export { type FaultAnswer, type RemotePlan, remotePlanOf } from "./faultPlan.ts"
 export { createRepo, SEED_GROUP, SeedGitFailed } from "./repos.ts"
 export { SandboxHandlers, SandboxRpcServer } from "./rpc/SandboxRpcServer.ts"
 export { SandboxApp, type SandboxAppOptions } from "./SandboxApp.ts"
-export { SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
+export { RemoteFaultMiddleware, SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
 export {
   isSeeded,
   markHome,
