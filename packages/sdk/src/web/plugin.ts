@@ -1,6 +1,13 @@
 import type { AsyncResult, Atom } from "effect/reactivity"
 import { type ComponentType, createContext, useContext } from "react"
-import type { NavCategory, Session, Text, ToolResult, ToolUse } from "../contracts/index.ts"
+import type {
+  NavCategory,
+  Notification,
+  Session,
+  Text,
+  ToolResult,
+  ToolUse,
+} from "../contracts/index.ts"
 import type { LucideIcon } from "../ui/index.ts"
 import type { Host } from "./host.tsx"
 import { pluginRoute } from "./router.tsx"
@@ -101,6 +108,11 @@ export const toolCardSpecOf = (slot: ToolCardSlot): ToolCardSpec =>
   typeof slot === "object" && slot !== null && ("card" in slot || "label" in slot)
     ? slot
     : { card: slot as ComponentType<ToolCardProps> }
+
+/** What a plugin's card for one of its own notifications receives. */
+export interface NotificationCardProps {
+  readonly notification: Notification
+}
 
 /** A panel next to the conversation of a session. */
 export interface SessionPanel {
@@ -306,6 +318,13 @@ export interface WebPlugin {
    * `daiveToolName` for a tool of a plugin, `Bash` for a built-in one.
    */
   readonly toolCards?: Readonly<Record<string, ToolCardSlot>>
+  /**
+   * How a notification of this plugin shows, by its kind as declared in the server side's
+   * `notices` (`{ greeted: GreetedCard }`), never prefixed: the app keys each card by
+   * `<plugin id>/<kind>` and matches a notification's `source` and `kind`, so a plugin draws only
+   * its own notifications.
+   */
+  readonly notificationCards?: Readonly<Record<string, ComponentType<NotificationCardProps>>>
   readonly sessionPanels?: ReadonlyArray<SessionPanel>
   /**
    * Surfaces that split a session's page beside its conversation (an editor on its folder), each
