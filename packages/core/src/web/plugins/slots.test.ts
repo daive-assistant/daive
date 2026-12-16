@@ -15,6 +15,20 @@ const merged = (plugins: ReadonlyArray<LoadedPlugin>) => {
 }
 
 describe("mergeSlots", () => {
+  it("keys a plugin's notification cards by its id and the kind, never another's", () => {
+    const { slots, told } = merged([
+      plugin("acme", { notificationCards: { pipelineFailed: Card, merged: Card } }),
+      plugin("zeta", { notificationCards: { pipelineFailed: Card } }),
+    ])
+    assert.deepStrictEqual([...slots.notificationCards.keys()].sort(), [
+      "acme/merged",
+      "acme/pipelineFailed",
+      "zeta/pipelineFailed",
+    ])
+    assert.strictEqual(slots.notificationCards.get("zeta/pipelineFailed")?.plugin, "zeta")
+    assert.deepStrictEqual(told, [])
+  })
+
   it("gathers every plugin's pages and entries, with the plugin they come from", () => {
     const { slots, told } = merged([
       plugin("acme", {
