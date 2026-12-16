@@ -16,6 +16,8 @@ export interface IsolatedAppOptions {
   readonly project: ProjectDescriptor
   /** The port it listens on, as `ListAppInfo` says it; `null` (the default) when chosen later. */
   readonly port?: number | null
+  /** The port its interface is served on by another server (Vite), whose pages may call it. */
+  readonly webPort?: number | null
   /** Routes only this composition root serves, as `makeApp` takes them. */
   readonly extraRoutes?: Layer.Layer<
     never,
@@ -45,4 +47,5 @@ export const isolatedApp = (
     ),
     plugins: options.project.plugins,
     ...(options.extraRoutes === undefined ? {} : { extraRoutes: options.extraRoutes }),
+    webPort: options.webPort ?? null,
   })

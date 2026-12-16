@@ -21,7 +21,8 @@ import { resolveHome } from "./home.ts"
  *
  * Options: `--port <n>` (0, the default, takes a free one), `--home <folder>` (checked: never the
  * person's own folders nor a project), `--keep` (the home stays when it stops), `--json`,
- * `--web-dist <folder>` (serves the built interface too).
+ * `--web-dist <folder>` (serves the built interface too), `--web-port <n>` (the port another server
+ * serves its interface on, whose pages may call it).
  */
 
 /** What a sandbox was started with, or why it was not. */
@@ -35,6 +36,7 @@ interface SandboxOptions {
   readonly keep: boolean
   readonly json: boolean
   readonly webDist: string | null
+  readonly webPort: number | null
 }
 
 const optionsOf = (args: ReadonlyArray<string>): Effect.Effect<SandboxOptions, SandboxUsageError> =>
@@ -48,6 +50,7 @@ const optionsOf = (args: ReadonlyArray<string>): Effect.Effect<SandboxOptions, S
           keep: { type: "boolean" },
           json: { type: "boolean" },
           "web-dist": { type: "string" },
+          "web-port": { type: "string" },
         },
         strict: true,
         allowPositionals: false,
@@ -56,8 +59,13 @@ const optionsOf = (args: ReadonlyArray<string>): Effect.Effect<SandboxOptions, S
       if (!Number.isInteger(port) || port < 0 || port > 65535) {
         throw new Error(`--port takes a port number, not ${values.port}.`)
       }
+      const webPort = values["web-port"] === undefined ? null : Number(values["web-port"])
+      if (webPort !== null && (!Number.isInteger(webPort) || webPort <= 0 || webPort > 65535)) {
+        throw new Error(`--web-port takes a port number, not ${values["web-port"]}.`)
+      }
       return {
         port,
+        webPort,
         home: values.home ?? null,
         keep: values.keep ?? false,
         json: values.json ?? false,
@@ -99,6 +107,7 @@ const serve = (options: SandboxOptions) =>
           mode: "sandbox",
           project,
           port: options.port === 0 ? null : options.port,
+          webPort: options.webPort,
         }),
         WebDist(Option.fromNullishOr(options.webDist)),
       ),

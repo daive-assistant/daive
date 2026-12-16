@@ -21,6 +21,11 @@ export interface DaiveConfig {
    * and one port. Without it, Vite serves the interface and forwards the RPCs here.
    */
   readonly webDist: Option.Option<string>
+  /**
+   * `DAIVE_WEB_PORT`, the port Vite serves the interface on when this server does not: its pages
+   * may call this server (`LocalOnly`, `WebPort`).
+   */
+  readonly webPort: Option.Option<number>
   /** `DAIVE_PROJECT`: the folder of the project this server runs (`ProjectFolder`). */
   readonly project: string
 }
@@ -41,6 +46,7 @@ export const DaiveConfig: Config.Config<DaiveConfig> = Config.all({
   home: Config.option(Config.String("DAIVE_HOME")),
   port: Config.Port("DAIVE_SERVER_PORT"),
   webDist: Config.option(Config.String("DAIVE_WEB_DIST")),
+  webPort: Config.option(Config.Port("DAIVE_WEB_PORT")),
   project: ProjectFolder,
 }).pipe(
   Config.map(
