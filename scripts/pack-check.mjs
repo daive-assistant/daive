@@ -1,0 +1,518 @@
+import { spawn, spawnSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { connect } from "node:net"
+import { tmpdir } from "node:os"
+import { dirname, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+/**
+ * Checks the packages as they are published: each one is packed as a release would pack it (its
+ * `prepack` builds it, pnpm writes the manifest a registry would get), and the archive is read.
+ *
+ *   node scripts/pack-check.mjs            the checks below, then the proof that they install
+ *   node scripts/pack-check.mjs --static   the checks below only
+ *   node scripts/pack-check.mjs --keep     what it made is left where it says
+ *
+ * What is published is every package of the workspace that is not `private` (the architecture
+ * rule `manifests.rules.ts` names them). For each archive:
+ * - its manifest holds no `workspace:` nor `catalog:` left, which only this workspace understands;
+ * - every target of `exports` and `bin` is in the archive, none is TypeScript (Node refuses to
+ *   strip types under `node_modules`), and each JavaScript one has its declarations beside it;
+ * - no test was packed;
+ * - no compiler config was packed (`tsconfig*.json` names files of this checkout);
+ * - every file or folder a module reads beside itself (`new URL("…", import.meta.url)`) is in the
+ *   archive, but those `OUTSIDE` names, with why;
+ * - the files a package is read by besides its modules (`REQUIRED_FILES`, the core's web shell,
+ *   published as its sources) are in the archive;
+ * - a plugin's manifest and every folder a plugin is read from by name (`PLUGIN_FOLDERS`) that
+ *   its sources have are in the archive.
+ *
+ * The proof (`prove`): a project written outside this workspace, which depends on the core, the
+ * sandbox and every published plugin by their archives, every other package held at the version
+ * this repository's lockfile names. It is installed without the network, typechecked, built by its
+ * own `daive` command (the core's shell compiled from its sources, with the SDK's built classes),
+ * and run as a sandbox by that command (a home and ports of its own, the scripted Claude Code,
+ * never the real one): every plugin it lists must be active, and what it built must hold the
+ * plugins' web sides and their classes. The sandbox is stopped by its pid, and its ports are free
+ * again. Everything is made in the system's temporary folder (`TMPDIR`); nothing goes to a
+ * registry.
+ */
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url))
+
+/** The folders a plugin is read from by name, beside its code: its documentation. */
+const PLUGIN_FOLDERS = ["docs"]
+const PLUGIN_MANIFEST = "daive-plugin.json"
+
+/**
+ * What a published module reads outside its package, on purpose: by package, file, then path,
+ * with why. Nothing yet.
+ */
+const OUTSIDE = {}
+
+/**
+ * The files an installed package must hold besides what its manifest names, by package: the core's
+ * web shell is published as its sources, which `daive build` hands to Vite as its root.
+ */
+const REQUIRED_FILES = {
+  "@daive/core": ["src/web/index.html", "src/web/index.css", "src/web/main.tsx"],
+}
+
+/** Where the published packages are: the libraries and the plugins of the repository's own. */
+const TOPS = ["packages", "plugins"]
+
+/** The published packages: `{ folder, json }`, sorted by folder. */
+const published = () =>
+  TOPS.filter((top) => existsSync(join(ROOT, top)))
+    .flatMap((top) =>
+      readdirSync(join(ROOT, top), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(top, entry.name)),
+    )
+    .filter((folder) => existsSync(join(ROOT, folder, "package.json")))
+    .map((folder) => ({
+      folder,
+      json: JSON.parse(readFileSync(join(ROOT, folder, "package.json"), "utf8")),
+    }))
+    .filter(({ json }) => json.private !== true)
+    .sort((a, b) => a.folder.localeCompare(b.folder))
+
+/** The environment of what this script starts: nothing of a Daive that runs here decides for it. */
+const environment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("DAIVE_")))
+
+const run = (command, args, cwd) => {
+  const done = spawnSync(command, args, { cwd, encoding: "utf8", env: environment() })
+  if (done.status !== 0) {
+    throw new Error(
+      `${command} ${args.join(" ")} failed in ${cwd}:\n${done.stdout ?? ""}${done.stderr ?? ""}`,
+    )
+  }
+  return done.stdout
+}
+
+/** Packs `folder` into `to` and unpacks it there: the archive, and the folder of what it holds. */
+export const pack = (folder, to) => {
+  const before = new Set(readdirSync(to))
+  run("pnpm", ["pack", "--pack-destination", to], join(ROOT, folder))
+  const [archive] = readdirSync(to).filter((name) => name.endsWith(".tgz") && !before.has(name))
+  if (archive === undefined) throw new Error(`pnpm pack wrote no archive for ${folder}`)
+  const unpacked = join(to, archive.replace(/\.tgz$/, ""))
+  run("mkdir", ["-p", unpacked], to)
+  run("tar", ["-xzf", join(to, archive), "-C", unpacked], to)
+  return { archive: join(to, archive), root: join(unpacked, "package") }
+}
+
+const filesOf = (root) =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"))
+
+/** Every string a map of targets holds, whatever its conditions. */
+const targetsOf = (value) =>
+  typeof value === "string"
+    ? [value]
+    : value !== null && typeof value === "object"
+      ? Object.values(value).flatMap(targetsOf)
+      : []
+
+const READS_BESIDE = /new\s+URL\(\s*(["'`])([^"'`$]+)\1\s*,\s*import\.meta\.url\s*\)/g
+
+/** What is wrong with the archive of `folder`, unpacked at `root`: one line each. */
+export const problemsOf = (folder, root) => {
+  const problems = []
+  const text = readFileSync(join(root, "package.json"), "utf8")
+  const json = JSON.parse(text)
+  const files = filesOf(root)
+  const holds = (path) => existsSync(join(root, path))
+
+  for (const protocol of ["workspace:", "catalog:"]) {
+    if (text.includes(`"${protocol}`)) problems.push(`its manifest still says ${protocol}`)
+  }
+  for (const key of ["exports", "bin"]) {
+    for (const target of targetsOf(json[key])) {
+      if (!holds(target)) problems.push(`${key}: ${target} is not in the archive`)
+      else if (/\.[cm]?tsx?$/.test(target) && !/\.d\.[cm]?ts$/.test(target)) {
+        problems.push(`${key}: ${target} is TypeScript, which Node does not run once installed`)
+      } else if (key === "exports" && target.endsWith(".js")) {
+        const types = target.replace(/\.js$/, ".d.ts")
+        if (!holds(types)) problems.push(`exports: ${target} has no declarations (${types})`)
+      }
+    }
+  }
+  for (const file of files) {
+    if (/\.test\.[^./]+$/.test(file) || /(^|\/)__snapshots__\//.test(file)) {
+      problems.push(`${file} is a test`)
+    }
+    if (/(^|\/)tsconfig(\.[^/]+)?\.json$/.test(file)) {
+      problems.push(`${file} is a compiler config, which names files of the checkout`)
+    }
+  }
+  for (const file of REQUIRED_FILES[json.name] ?? []) {
+    if (!holds(file)) problems.push(`${file} is not in the archive`)
+  }
+  for (const file of files.filter((name) => /\.[cm]?js$/.test(name))) {
+    for (const [, , path] of readFileSync(join(root, file), "utf8").matchAll(READS_BESIDE)) {
+      if (OUTSIDE[json.name]?.[file]?.[path] !== undefined) continue
+      const read = resolve(root, dirname(file), path)
+      if (read !== root && !read.startsWith(`${root}${sep}`)) {
+        problems.push(`${file} reads ${path}, outside its package`)
+      } else if (!existsSync(read)) {
+        problems.push(`${file} reads ${path}, which is not in the archive`)
+      }
+    }
+  }
+  const source = join(ROOT, folder)
+  if (existsSync(join(source, PLUGIN_MANIFEST))) {
+    if (!holds(PLUGIN_MANIFEST)) problems.push(`${PLUGIN_MANIFEST} is not in the archive`)
+    for (const name of PLUGIN_FOLDERS) {
+      const there = join(source, name)
+      if (existsSync(there) && statSync(there).isDirectory() && !holds(name)) {
+        problems.push(`${name}/, which the plugin is read from, is not in the archive`)
+      }
+    }
+  }
+  return { name: json.name, version: json.version, count: files.length, problems }
+}
+
+/** Each package of the repository's lockfile that has one version there, and that version. */
+const lockedVersions = () => {
+  const lock = readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")
+  const section = lock.slice(lock.indexOf("\npackages:\n"), lock.indexOf("\nsnapshots:\n"))
+  const versions = new Map()
+  for (const [, name, version] of section.matchAll(
+    /^ {2}'?((?:@[^@\s']+\/)?[^@\s']+)@([^:'\s]+)'?:$/gm,
+  )) {
+    versions.set(name, [...(versions.get(name) ?? []), version])
+  }
+  return new Map(
+    [...versions].filter(([, all]) => all.length === 1).map(([name, [one]]) => [name, one]),
+  )
+}
+
+/**
+ * The settings of this workspace an installed project needs the same of, as they are written:
+ * which packages may run their build scripts, and which are exempt from the minimum release age.
+ */
+const installSettings = () => {
+  const yaml = readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8")
+  return ["allowBuilds", "minimumReleaseAgeExclude"]
+    .map((key) => new RegExp(`^${key}:\\n(?:[ \\t#].*\\n?)*`, "m").exec(yaml)?.[0] ?? "")
+    .map((block) => (block === "" || block.endsWith("\n") ? block : `${block}\n`))
+    .join("")
+}
+
+/** A utility with a value of its own (`w-[18rem]`), without a variant: what only one source says. */
+const OWN_CLASS = /(?<![\w:-])[a-z][a-z0-9-]*-\[[^\]\s"'`\\]+\]/g
+
+const classesIn = (folder) =>
+  new Set(
+    filesOf(folder)
+      .filter((name) => /\.(?:[cm]?js|tsx?)$/.test(name) && !name.endsWith(".d.ts"))
+      .flatMap((name) => readFileSync(join(folder, name), "utf8").match(OWN_CLASS) ?? []),
+  )
+
+/** A class as a stylesheet writes it. */
+const inCss = (name) => name.replace(/[^a-zA-Z0-9_-]/g, (character) => `\\${character}`)
+
+/** The folder of the dependency `name` of the installed package at `folder` (pnpm's layout). */
+const dependencyOf = (folder, name) =>
+  realpathSync(
+    join(folder.slice(0, folder.lastIndexOf(`${sep}node_modules${sep}`)), "node_modules", name),
+  )
+
+/** Whether something listens on `port` of the loopback address. */
+const isListening = (port) =>
+  new Promise((done) => {
+    const socket = connect({ host: "127.0.0.1", port })
+    socket.once("connect", () => {
+      socket.destroy()
+      done(true)
+    })
+    socket.once("error", () => done(false))
+  })
+
+const waitFor = async (what, check, seconds) => {
+  const until = Date.now() + seconds * 1000
+  for (;;) {
+    const got = await check()
+    if (got !== null && got !== undefined && got !== false) return got
+    if (Date.now() > until) throw new Error(`${what}: not after ${seconds} s`)
+    await new Promise((later) => setTimeout(later, 250))
+  }
+}
+
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Installs the packed packages in a project outside this workspace and runs it. `packed` is what
+ * `pack` gave for each published package, with its name; `to` is where everything is made.
+ */
+const prove = async (packed, to) => {
+  const said = (line) => console.log(`ok      ${line}`)
+  const site = join(to, "site")
+  mkdirSync(site)
+  const plugins = packed.filter(({ folder }) => existsSync(join(ROOT, folder, PLUGIN_MANIFEST)))
+  const ids = plugins.map(
+    ({ folder }) => JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id,
+  )
+  const locked = lockedVersions()
+  const overrides = new Map([
+    ...locked,
+    ...packed.map(({ name, archive }) => [name, `file:${archive}`]),
+  ])
+  const versionOf = (name) => packed.find((one) => one.name === name)?.version
+  // A plugin's peers that are packed here are listed by the project: pnpm installs a missing peer
+  // from the registry, where an override to an archive does not reach. A project installed from a
+  // registry gets them without listing them, which this proof therefore does not cover.
+  const peers = plugins
+    .flatMap((plugin) => plugin.peers)
+    .filter((name) => versionOf(name) !== undefined)
+
+  writeFileSync(
+    join(site, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "site",
+        private: true,
+        type: "module",
+        dependencies: Object.fromEntries(
+          [
+            ...new Set([
+              "@daive/core",
+              "@daive/sandbox",
+              ...plugins.map(({ name }) => name),
+              ...peers,
+            ]),
+          ]
+            .sort()
+            .map((name) => [name, versionOf(name)]),
+        ),
+        devDependencies: { typescript: locked.get("typescript") },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  writeFileSync(
+    join(site, "pnpm-workspace.yaml"),
+    `overrides:\n${[...overrides].map(([name, spec]) => `  ${JSON.stringify(name)}: ${JSON.stringify(spec)}\n`).join("")}${installSettings()}`,
+  )
+  writeFileSync(
+    join(site, "daive.config.ts"),
+    `import { defineConfig } from "@daive/core"\n\nexport default defineConfig({\n  name: "site",\n  plugins: ${JSON.stringify(plugins.map(({ name }) => name))},\n})\n`,
+  )
+  writeFileSync(
+    join(site, "tsconfig.json"),
+    `${JSON.stringify(
+      {
+        compilerOptions: {
+          target: "es2023",
+          lib: ["es2023"],
+          module: "preserve",
+          moduleResolution: "bundler",
+          moduleDetection: "force",
+          verbatimModuleSyntax: true,
+          allowImportingTsExtensions: true,
+          erasableSyntaxOnly: true,
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+          types: [],
+        },
+        include: ["daive.config.ts"],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  writeFileSync(join(site, ".gitignore"), "node_modules/\n.daive/\n.daive-*.json\n")
+
+  run("pnpm", ["install", "--offline"], site)
+  said(`installed without the network, outside the workspace (${site})`)
+  run("pnpm", ["exec", "tsc", "--noEmit"], site)
+  said("its config typechecks against the published declarations")
+
+  run("pnpm", ["exec", "daive", "build"], site)
+  const built = join(site, "node_modules", ".daive", "web")
+  const assets = readdirSync(join(built, "assets"))
+  if (!existsSync(join(built, "index.html")))
+    throw new Error(`daive build wrote no index.html in ${built}`)
+  const core = realpathSync(join(site, "node_modules", "@daive", "core"))
+  const shell = join(core, "src", "web")
+  const sdk = dependencyOf(core, "@daive/sdk")
+  const css = assets
+    .filter((name) => name.endsWith(".css"))
+    .map((name) => readFileSync(join(built, "assets", name), "utf8"))
+    .join("\n")
+  const ofShell = classesIn(shell)
+  const ofSdk = classesIn(join(sdk, "dist", "ui"))
+  const shared = new Set([...ofShell, ...ofSdk])
+  // Each side's own classes: the shell compiled from its sources, the SDK's from its built `ui`.
+  for (const [what, own] of [
+    ["the core's shell", [...ofShell].filter((one) => !ofSdk.has(one))],
+    ["the SDK's built ui", [...ofSdk].filter((one) => !ofShell.has(one))],
+  ]) {
+    if (!own.some((one) => css.includes(inCss(one)))) {
+      throw new Error(`the built stylesheet holds no class of ${what}'s own`)
+    }
+  }
+  for (const { name, folder } of plugins) {
+    const id = JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id
+    const installed = realpathSync(join(site, "node_modules", ...name.split("/")))
+    if (!existsSync(join(installed, "dist", "web"))) continue
+    if (!assets.some((asset) => new RegExp(`^plugin-${id}-[^-]+\\.js$`).test(asset))) {
+      throw new Error(`the built interface holds no web side of the plugin ${id}`)
+    }
+    const own = [...classesIn(join(installed, "dist", "web"))].filter((one) => !shared.has(one))
+    if (own.length > 0 && !own.some((one) => css.includes(inCss(one)))) {
+      throw new Error(
+        `the built stylesheet holds no class of the plugin ${id}'s own (${own.join(" ")})`,
+      )
+    }
+    if (own.length === 0)
+      console.log(`note    the plugin ${id} has no class of its own to look for`)
+  }
+  said(
+    `built by its own daive command: ${assets.length} assets, the plugins' web sides and classes`,
+  )
+
+  // The sandbox, by the project's own command: a home of its own, the scripted Claude Code.
+  const home = join(to, "home")
+  const stateFile = join(site, ".daive-sandbox.json")
+  const sandbox = spawn("pnpm", ["exec", "daive", "sandbox", "--seed", "ready", "--home", home], {
+    cwd: site,
+    env: environment(),
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let output = ""
+  sandbox.stdout.on("data", (chunk) => {
+    output += chunk
+  })
+  sandbox.stderr.on("data", (chunk) => {
+    output += chunk
+  })
+  const ended = new Promise((done) => sandbox.on("exit", (code) => done(code ?? 1)))
+  let pid = null
+  let ports = []
+  try {
+    const state = await waitFor(
+      "the sandbox's run file",
+      () => {
+        if (sandbox.exitCode !== null) throw new Error(`the sandbox stopped:\n${output}`)
+        return existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : null
+      },
+      120,
+    )
+    pid = state.pid
+    ports = [...new Set([state.serverPort, state.webPort])].filter(Number.isInteger)
+    const page = await waitFor(
+      "the sandbox's interface",
+      async () => {
+        if (sandbox.exitCode !== null) throw new Error(`the sandbox stopped:\n${output}`)
+        try {
+          const answer = await fetch(state.webUrl)
+          return answer.ok ? await answer.text() : null
+        } catch {
+          return null
+        }
+      },
+      120,
+    )
+    if (!page.includes("<title>Daive</title>"))
+      throw new Error(`${state.webUrl} is not Daive's interface`)
+    // Asked as the sandbox's own interface asks, from its origin: `LocalOnly` lets nothing else
+    // in. The modules it is asked with are the installed ones, resolved from the installed core.
+    const answered = JSON.parse(
+      run(
+        process.execPath,
+        [join(ROOT, "scripts", "pack-check-plugins.mjs"), state.url, state.webUrl, core],
+        ROOT,
+      ),
+    )
+    const wrong = ids.flatMap((id) => {
+      const plugin = answered.find((one) => one.id === id)
+      if (plugin === undefined) return [`${id} is not there`]
+      return plugin.state === "active"
+        ? []
+        : [`${id} is ${plugin.state}: ${JSON.stringify(plugin.error)}`]
+    })
+    const unknown = answered.filter((one) => !ids.includes(one.id)).map((one) => one.id)
+    if (wrong.length > 0 || unknown.length > 0) {
+      throw new Error(
+        `the sandbox's plugins: ${[...wrong, ...unknown.map((id) => `${id} is not the project's`)].join("; ")}`,
+      )
+    }
+    said(
+      `the sandbox runs on ${state.webUrl}: ${ids.length === 0 ? "no plugin to list" : `${ids.join(", ")} active`}`,
+    )
+  } finally {
+    // Only what this script started, by the pid its run file gave (the command's own).
+    if (pid !== null && isRunning(pid)) process.kill(pid, "SIGTERM")
+    else if (sandbox.exitCode === null) sandbox.kill("SIGTERM")
+    await Promise.race([ended, new Promise((later) => setTimeout(later, 20_000))])
+  }
+  if (sandbox.exitCode === null) throw new Error("the sandbox did not stop")
+  if (existsSync(stateFile)) throw new Error("the sandbox left its run file behind")
+  const held = []
+  for (const port of ports) if (await isListening(port)) held.push(port)
+  if (held.length > 0) throw new Error(`the sandbox's ports are still taken: ${held.join(", ")}`)
+  said(`the sandbox stopped by its pid, and its ports (${ports.join(", ")}) are free`)
+}
+
+const main = async () => {
+  const options = process.argv.slice(2)
+  const unknown = options.filter((option) => option !== "--static" && option !== "--keep")
+  if (unknown.length > 0) throw new Error(`Unknown option ${unknown.join(" ")}`)
+  const to = realpathSync(mkdtempSync(join(tmpdir(), "daive-pack-")))
+  const keep = options.includes("--keep")
+  const packed = []
+  let failed = 0
+  try {
+    for (const { folder } of published()) {
+      const { archive, root } = pack(folder, to)
+      const { name, version, count, problems } = problemsOf(folder, root)
+      const { peerDependencies = {} } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+      packed.push({ folder, name, version, archive, peers: Object.keys(peerDependencies) })
+      console.log(
+        `${problems.length === 0 ? "ok    " : "failed"}  ${name}@${version}  ${count} files  (${folder})`,
+      )
+      for (const problem of problems) console.log(`          ${problem}`)
+      if (problems.length > 0) failed += 1
+    }
+    if (failed > 0) {
+      console.error(`\n${failed} published package(s) would not install as they are.`)
+      process.exitCode = 1
+    } else if (!options.includes("--static")) {
+      console.log("")
+      await prove(packed, to)
+    }
+  } finally {
+    if (keep) console.log(`\nWhat was made is in ${to}`)
+    else rmSync(to, { recursive: true, force: true })
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`failed  ${error instanceof Error ? error.message : String(error)}`)
+    process.exitCode = 1
+  })
+}

@@ -15,8 +15,17 @@
     "./composition": "./src/server/composition.ts",
     "./testing": "./src/testing/index.ts"
   },
+  "files": [
+    "dist",
+    "src/web",
+    "!src/web/**/*.test.ts",
+    "!src/web/**/*.test.tsx",
+    "!src/web/**/__snapshots__",
+    "!src/web/tsconfig.json"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "catalog:",
@@ -38,5 +47,16 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "happy-dom": "catalog:"
+  },
+  "publishConfig": {
+    "bin": {
+      "daive": "./dist/cli/bin.js"
+    },
+    "exports": {
+      ".": "./dist/index.js",
+      "./vite": "./dist/vite/index.js",
+      "./composition": "./dist/server/composition.js",
+      "./testing": "./dist/testing/index.js"
+    }
   }
 }

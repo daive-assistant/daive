@@ -1,0 +1,15 @@
+{
+  // The server side; the Devtools (`src/web`) are built by `tsconfig.build.web.json`, with the
+  // browser's libraries, into the same `dist`. The rest of the exclude list is the base's.
+  "extends": ["./tsconfig.json", "../../tsconfig.build.base.json"],
+  "exclude": [
+    "${configDir}/src/web",
+    "${configDir}/src/**/*.test.ts",
+    "${configDir}/src/**/*.test.tsx",
+    "${configDir}/src/**/testCatalogs.ts",
+    "${configDir}/src/**/testFixtures.ts",
+    "${configDir}/src/**/testRender.tsx",
+    "${configDir}/src/**/fixtures",
+    "${configDir}/src/**/__snapshots__"
+  ]
+}

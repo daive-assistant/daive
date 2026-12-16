@@ -1,0 +1,29 @@
+{
+  // What a library is built with for publishing (`pnpm build:packages`): Node refuses to strip
+  // types under `node_modules`, so an installed package holds JavaScript and declarations. A
+  // package joins with a `tsconfig.build.json` that extends its own `tsconfig.json`, then this
+  // file. `${configDir}` is the folder of that file, so `dist/` mirrors the package's `src/`.
+  "compilerOptions": {
+    "noEmit": false,
+    // A diagnostic leaves no `dist/`: half of one would be packed as if it were whole.
+    "noEmitOnError": true,
+    "rootDir": "${configDir}/src",
+    "outDir": "${configDir}/dist",
+    "declaration": true,
+    // `./x.ts` becomes `./x.js` in what is emitted; the sources keep their `.ts` extensions.
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["${configDir}/src"],
+  // Never published: the tests and what only they read, a `test<Name>` module being one by its
+  // name. A tsconfig glob cannot say "test, then a capital", so each is named here;
+  // `scripts/build-packages.mjs` knows the convention (`isTestOnly`) and stops when one was emitted.
+  "exclude": [
+    "${configDir}/src/**/*.test.ts",
+    "${configDir}/src/**/*.test.tsx",
+    "${configDir}/src/**/testCatalogs.ts",
+    "${configDir}/src/**/testFixtures.ts",
+    "${configDir}/src/**/testRender.tsx",
+    "${configDir}/src/**/fixtures",
+    "${configDir}/src/**/__snapshots__"
+  ]
+}
