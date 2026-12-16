@@ -163,6 +163,42 @@ export const serverEnv = (
 }
 
 /**
+ * What a sandbox server keeps of the command's environment: where things are and who runs it,
+ * never an account or a credential (`ANTHROPIC_*`, `CLAUDE_*`, a cloud's, a token). A sandbox
+ * reaches no service: what it runs is scripted, and its children get an isolated environment.
+ */
+const SANDBOX_ALLOW: ReadonlyArray<string | RegExp> = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+  "TZ",
+  "LANG",
+  /^LC_/,
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  /^DAIVE_SANDBOX_/,
+]
+
+/** The environment of a sandbox server: `SANDBOX_ALLOW` of the command's, and what it says. */
+export const sandboxServerEnv = (
+  ambient: Readonly<Record<string, string | undefined>>,
+  said: ServerVariables,
+): Record<string, string | undefined> => {
+  const env: Record<string, string> = {}
+  for (const [name, value] of Object.entries(serverEnv(ambient, {}))) {
+    const allowed = SANDBOX_ALLOW.some((rule) =>
+      typeof rule === "string" ? rule === name : rule.test(name),
+    )
+    if (value !== undefined && allowed) env[name] = value
+  }
+  return { ...env, ...said }
+}
+
+/**
  * Whether a change of `file` (a path inside a watched folder) may change what a server runs: a
  * source, outside what only the browser loads, the tests, what is built and what is installed.
  * A hidden file or folder never is: the run files the command writes in the project
