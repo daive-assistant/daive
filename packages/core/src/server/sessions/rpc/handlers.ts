@@ -1,0 +1,48 @@
+import { SessionRpcs } from "@daive/sdk/contracts"
+import { Sessions } from "@daive/sdk/server"
+import { Effect } from "effect"
+import { Workspaces } from "../../workspaces/index.ts"
+import { PathCompletions } from "../application/PathCompletions.ts"
+import { Quota } from "../application/Quota.ts"
+import { SessionCommands } from "../application/SessionCommands.ts"
+import { createInWorkspace } from "../application/SessionsLive.ts"
+
+/**
+ * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota`, the paths of `@`
+ * to `PathCompletions`, the commands I run myself to `SessionCommands`.
+ */
+export const SessionHandlers = SessionRpcs.toLayer(
+  Effect.gen(function* () {
+    const sessions = yield* Sessions
+    const workspaces = yield* Workspaces
+    const quota = yield* Quota
+    const paths = yield* PathCompletions
+    const commands = yield* SessionCommands
+    return SessionRpcs.of({
+      WatchSessions: () => sessions.changes,
+      CreateSession: ({ workspace, title }) =>
+        createInWorkspace(workspace, title).pipe(
+          Effect.provideService(Sessions, sessions),
+          Effect.provideService(Workspaces, workspaces),
+        ),
+      SendToSession: ({ id, text }) => sessions.send(id, text),
+      WatchSession: ({ id }) => sessions.watch(id),
+      AnswerPermission: ({ id, requestId, decision }) => sessions.answer(id, requestId, decision),
+      InterruptSession: ({ id }) => sessions.interrupt(id),
+      RemoveSession: ({ id }) => sessions.remove(id),
+      ListPastSessions: ({ limit }) => sessions.past(limit),
+      ResumeSession: ({ id }) => sessions.resume(id),
+      WatchSessionDraft: ({ id }) => sessions.drafts(id),
+      WatchSessionSlashCommands: ({ id }) => sessions.slashCommands(id),
+      SetSessionOptions: ({ id, options }) => sessions.setOptions(id, options),
+      EditQueuedMessage: ({ id, message, text }) => sessions.editQueued(id, message, text),
+      RemoveQueuedMessage: ({ id, message }) => sessions.removeQueued(id, message),
+      CloseSession: ({ id, worktree }) => sessions.close(id, worktree),
+      WatchQuota: () => quota.watch,
+      ListSessionPaths: ({ id, query }) => paths.list(id, query),
+      RunCommand: ({ id, command, request }) => commands.run(id, command, request ?? null),
+      StopCommand: ({ id, run }) => commands.stop(id, run),
+      WatchSessionCommand: ({ id }) => commands.watch(id),
+    })
+  }),
+)

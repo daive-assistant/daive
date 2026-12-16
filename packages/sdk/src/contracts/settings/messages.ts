@@ -34,6 +34,8 @@ export const SettingsMessages = defineMessages("core.settings", {
       `The project sets ${p.name} for the plugin ${p.plugin}, which has no such setting.`,
     fixedSecret: (p: { plugin: string; name: string }) =>
       `The project sets ${p.name} for the plugin ${p.plugin}, but it is a secret: secrets are saved on their own, never in a project's files.`,
+    fixedInvalid: (p: { plugin: string; name: string }) =>
+      `The project sets ${p.name} for the plugin ${p.plugin} to a value that setting refuses: change it in the project's daive.config.ts.`,
     claudeSettingsChanged: "The file changed since. I read it again: make the change again.",
     claudeSettingsBroken:
       "The file is not a valid JSON object: fix it in an editor, then come back here.",

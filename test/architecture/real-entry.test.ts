@@ -6,6 +6,8 @@ import {
   entriesMainOf,
   entryJudged,
   entryViolations,
+  REAL_ADAPTERS,
+  REAL_CLAUDE,
   REAL_ENTRY,
   SERVER_SRC,
   unguardedEntry,
@@ -26,7 +28,7 @@ describe("the real entry is started, never imported", () => {
     )
   })
 
-  it("checks its state root before it composes the app", () => {
+  it("checks its state root before it makes its adapters and composes the app", () => {
     assert.isNull(unguardedEntry(sources))
   })
 })
@@ -65,7 +67,46 @@ describe("the real entry's rules reject", () => {
     )
   })
 
-  it("the real children's environment or mode anywhere but in the real entry", () => {
+  it("the real Claude Code imported but by the real adapters, and those but by the entry", () => {
+    const claude = `import { ClaudeCodeSdk } from "../sessions/adapters/ClaudeCodeSdk.ts"`
+    assert.deepStrictEqual(at(REAL_ADAPTERS, claude), [])
+    assert.deepStrictEqual(at(`${SERVER_SRC}/app/isolatedApp.ts`, claude), [
+      `${SERVER_SRC}/app/isolatedApp.ts:1`,
+    ])
+    // Handed on by an index, the composition or the harness: refused as any import.
+    assert.deepStrictEqual(
+      at(
+        `${SERVER_SRC}/sessions/index.ts`,
+        `export { ClaudeCodeSdk } from "./adapters/ClaudeCodeSdk.ts"`,
+      ),
+      [`${SERVER_SRC}/sessions/index.ts:1`],
+    )
+    assert.deepStrictEqual(
+      at(
+        "packages/core/src/testing/index.ts",
+        `\nconst m = await import("@daive/core/src/server/sessions/adapters/ClaudeCodeSdk.ts")`,
+      ),
+      ["packages/core/src/testing/index.ts:2"],
+    )
+    const adapters = `import { RealAdapters } from "./app/RealAdapters.ts"`
+    assert.deepStrictEqual(at(REAL_ENTRY, adapters), [])
+    assert.deepStrictEqual(at(`${SERVER_SRC}/composition.ts`, adapters), [
+      `${SERVER_SRC}/composition.ts:1`,
+    ])
+    assert.deepStrictEqual(at(`${SERVER_SRC}/app/index.ts`, `export * from "./RealAdapters.ts"`), [
+      `${SERVER_SRC}/app/index.ts:1`,
+    ])
+    // A test reads the adapter's pure functions: not judged.
+    assert.deepStrictEqual(
+      at(
+        "packages/core/test/server/sessions/a.test.ts",
+        `import { x } from "../../../src/server/sessions/adapters/ClaudeCodeSdk.ts"`,
+      ),
+      [],
+    )
+  })
+
+  it("the real children's environment or mode anywhere but in the real adapters", () => {
     assert.deepStrictEqual(
       at(
         `${SERVER_SRC}/composition.ts`,
@@ -77,23 +118,29 @@ describe("the real entry's rules reject", () => {
       at("packages/core/src/testing/index.ts", `AppInfo.layerFrom({ mode: "production" })`),
       ["packages/core/src/testing/index.ts:1"],
     )
-    assert.deepStrictEqual(
-      at(
-        REAL_ENTRY,
-        `Layer.mergeAll(ChildEnvFromProcess, AppInfo.layerFrom({ mode: "production" }))`,
-      ),
-      [],
-    )
+    const real = `Layer.mergeAll(ChildEnvFromProcess, AppInfo.layerFrom({ mode: "production" }))`
+    assert.deepStrictEqual(at(REAL_ADAPTERS, real), [])
+    assert.deepStrictEqual(at(REAL_ENTRY, real), [`${REAL_ENTRY}:1`, `${REAL_ENTRY}:1`])
     assert.deepStrictEqual(at(`${SERVER_SRC}/app/isolatedApp.ts`, `({ mode: "sandbox" })`), [])
   })
 
   it("an entry that does not check its state root, or does it too late", () => {
     const entry = (text: string) => unguardedEntry([{ path: REAL_ENTRY, text }])
-    assert.isNull(entry("yield* checkStateRoot(a, b)\nmakeApp(config)"))
-    assert.match(entry("makeApp(config)") ?? "", /does not check its state root/)
-    assert.match(entry("// checkStateRoot(a, b)\nmakeApp(config)") ?? "", /does not check/)
-    assert.match(entry("makeApp(config)\ncheckStateRoot(a, b)") ?? "", /after it composes/)
+    const composed = "makeApp({ adapters: RealAdapters(config) })"
+    assert.isNull(entry(`yield* checkStateRoot(a, b)\n${composed}`))
+    assert.match(entry(composed) ?? "", /does not check its state root/)
+    assert.match(entry(`// checkStateRoot(a, b)\n${composed}`) ?? "", /does not check/)
+    assert.match(entry(`${composed}\ncheckStateRoot(a, b)`) ?? "", /after makeApp/)
+    assert.match(
+      entry(`const adapters = RealAdapters(config)\ncheckStateRoot(a, b)\nmakeApp({ adapters })`) ??
+        "",
+      /after RealAdapters/,
+    )
     assert.match(entry("checkStateRoot(a, b)") ?? "", /judges nothing/)
+    assert.match(
+      entry("checkStateRoot(a, b)\nmakeApp(config)") ?? "",
+      /no RealAdapters.*judges nothing/,
+    )
     assert.match(unguardedEntry([]) ?? "", /is not there/)
   })
 
@@ -103,6 +150,21 @@ describe("the real entry's rules reject", () => {
     const judged = idleRules(entryJudged([{ path: COMMANDS, text: table }]))
     assert.isTrue(judged.some((m) => /server\/main\.ts: judged nothing/.test(m)))
     assert.isTrue(judged.some((m) => /composes ChildEnvFromProcess: judged nothing/.test(m)))
+    assert.isTrue(judged.some((m) => /ClaudeCodeSdk\.ts: judged nothing/.test(m)))
+    assert.isTrue(
+      judged.some((m) => /RealAdapters\.ts imports .*ClaudeCodeSdk\.ts: judged nothing/.test(m)),
+    )
+    // The real adapters there, but no longer importing the real Claude Code.
+    const unwired = idleRules(
+      entryJudged([
+        { path: REAL_ADAPTERS, text: `export const RealAdapters = 1` },
+        { path: REAL_CLAUDE, text: "" },
+      ]),
+    )
+    assert.isTrue(unwired.some((m) => /imports .*ClaudeCodeSdk\.ts: judged nothing/.test(m)))
+    assert.isTrue(
+      unwired.some((m) => /main\.ts imports .*RealAdapters\.ts: judged nothing/.test(m)),
+    )
     const unnamed = idleRules(
       entryJudged([
         { path: COMMANDS, text: `export const ENTRIES = { main: "./elsewhere.ts" }` },

@@ -1,8 +1,11 @@
 import { Layer } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { ProjectDescriptor } from "../../project/index.ts"
-import { AppInfo, ChildEnvIsolated, Home } from "../platform/index.ts"
+import { AppInfo, ChildEnvIsolated, Home, type HomeFileTooNew } from "../platform/index.ts"
 import { DynamicImportLoader } from "../plugins/index.ts"
+import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
+import { FileVault, MemoryVault } from "../settings/index.ts"
+import { NodeGit } from "../workspaces/index.ts"
 import { type CoreServices, makeApp } from "./makeApp.ts"
 import type { PlatformServices } from "./ports.ts"
 
@@ -18,6 +21,16 @@ export interface IsolatedAppOptions {
   readonly port?: number | null
   /** The port its interface is served on by another server (Vite), whose pages may call it. */
   readonly webPort?: number | null
+  /**
+   * Its Claude Code, scripted: the hub it shares with the caller (cues, what plays next, what was
+   * opened), its pace and the conversations beside the core's. A hub of its own at pace 0 without.
+   */
+  readonly scripted?: ScriptedOptions
+  /**
+   * Where its secrets are kept: the vault file of its home (`file`, the default, as the sandbox
+   * keeps them), or memory only (`memory`, for tests).
+   */
+  readonly vault?: "file" | "memory"
   /** Routes only this composition root serves, as `makeApp` takes them. */
   readonly extraRoutes?: Layer.Layer<
     never,
@@ -28,23 +41,25 @@ export interface IsolatedAppOptions {
 
 /**
  * The real app (`makeApp`) on adapters that know nothing of the person: a home of its own,
- * children with an isolated environment (`ChildEnvIsolated`), plugins imported from their files.
- * What the sandbox and the tests serve; `main.ts` composes the real adapters itself.
+ * children with an isolated environment (`ChildEnvIsolated`), a scripted Claude Code, git, its own
+ * vault, plugins imported from their files. What the sandbox and the tests serve; never the real
+ * Claude Code, which only `RealAdapters` composes, for `main.ts`.
  */
 export const isolatedApp = (
   options: IsolatedAppOptions,
-): Layer.Layer<CoreServices, never, HttpRouter.HttpRouter | PlatformServices> =>
+): Layer.Layer<CoreServices, HomeFileTooNew, HttpRouter.HttpRouter | PlatformServices> =>
   makeApp({
     home: options.exclusive === true ? Home.exclusive(options.home) : Home.layerAt(options.home),
     adapters: Layer.mergeAll(
+      ScriptedClaudeCode.layer(options.scripted ?? { hub: new ScriptedHub(), pace: 0 }),
+      options.vault === "memory" ? MemoryVault.layer : FileVault.layer,
       DynamicImportLoader.layer,
-      ChildEnvIsolated(options.home),
       AppInfo.layerFrom({
         mode: options.mode,
         project: { name: options.project.name, root: options.project.root },
         port: options.port ?? null,
       }),
-    ),
+    ).pipe(Layer.provideMerge(NodeGit.layer), Layer.provideMerge(ChildEnvIsolated(options.home))),
     plugins: options.project.plugins,
     ...(options.extraRoutes === undefined ? {} : { extraRoutes: options.extraRoutes }),
     webPort: options.webPort ?? null,

@@ -1,0 +1,40 @@
+import { Layer } from "effect"
+import type { ProjectDescriptor } from "../../project/index.ts"
+import {
+  AppInfo,
+  ChildEnvFromProcess,
+  type DaiveConfig,
+  type Home,
+  type HomeFileTooNew,
+} from "../platform/index.ts"
+import { DynamicImportLoader } from "../plugins/index.ts"
+import { ClaudeCodeSdk } from "../sessions/adapters/ClaudeCodeSdk.ts"
+import { FileVault } from "../settings/index.ts"
+import { NodeGit } from "../workspaces/index.ts"
+import type { CorePorts, PlatformServices } from "./ports.ts"
+
+/**
+ * The adapters of the real Daive: the Claude Code of this machine, the vault file of the home,
+ * git, plugins imported from their files, the children's environment taken from this process's
+ * through its allow-lists, and the mode `production`.
+ *
+ * The one place the real Claude Code is composed, in a file the real entry (`main.ts`) alone
+ * imports (`test/architecture/real-entry.rules.ts`): no index hands it on, so that neither a
+ * sandbox, a test nor a plugin can build it by importing the app. The adapter reads `AppInfo`'s
+ * mode before it serves, and dies in any other.
+ */
+export const RealAdapters = (
+  config: Pick<DaiveConfig, "port">,
+  project: Pick<ProjectDescriptor, "name" | "root">,
+): Layer.Layer<CorePorts, HomeFileTooNew, Home | PlatformServices> =>
+  Layer.mergeAll(ClaudeCodeSdk.layer, FileVault.layer, DynamicImportLoader.layer).pipe(
+    Layer.provideMerge(
+      AppInfo.layerFrom({
+        mode: "production",
+        project: { name: project.name, root: project.root },
+        port: config.port,
+      }),
+    ),
+    Layer.provideMerge(NodeGit.layer),
+    Layer.provideMerge(ChildEnvFromProcess),
+  )

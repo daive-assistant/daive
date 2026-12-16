@@ -4,6 +4,12 @@
  * here: one file composes it, for the real entry alone. The scripted one is what the sandbox and the
  * tests build.
  */
+import { Layer } from "effect"
+import { PathCompletions } from "./application/PathCompletions.ts"
+import { Quota } from "./application/Quota.ts"
+import { SessionCommands } from "./application/SessionCommands.ts"
+import { SessionsService } from "./application/SessionsLive.ts"
+import { ToolRegistry } from "./application/ToolRegistry.ts"
 
 export { SilentNotices } from "./adapters/SilentNotices.ts"
 export {
@@ -28,6 +34,16 @@ export {
   ScriptedHub,
   type ScriptedOptions,
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
+export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
+export { PathCompletions } from "./application/PathCompletions.ts"
+export { QUOTA_POLL, Quota } from "./application/Quota.ts"
+export { SessionCommands } from "./application/SessionCommands.ts"
+export { createInWorkspace, MAX_PROCESSES } from "./application/SessionsLive.ts"
+export {
+  type ClaudePluginFolder,
+  type RegisteredTool,
+  ToolRegistry,
+} from "./application/ToolRegistry.ts"
 export { claudeFolderOf } from "./domain/claudeFolder.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export {
@@ -35,7 +51,6 @@ export {
   SESSIONS_FILE_NAME,
   SESSIONS_FILE_SPEC,
   SessionsFile,
-  sessionsV1ToV2,
 } from "./domain/sessionsFile.ts"
 export {
   type Ask,
@@ -62,3 +77,18 @@ export {
   type SessionNoticeLevel,
   SessionNotices,
 } from "./ports/SessionNotices.ts"
+export { SessionHandlers } from "./rpc/handlers.ts"
+
+/**
+ * Every service of the context: `Sessions` (the SDK's tag, the core's own service), the
+ * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@` and the `SessionCommands` I run myself.
+ * Needs the `ClaudeCode` and `SessionNotices` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
+ * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
+ * `ChildProcessSpawner`.
+ */
+export const SessionsLive = Layer.merge(
+  Layer.merge(PathCompletions.layer, SessionCommands.layer).pipe(
+    Layer.provideMerge(SessionsService.pipe(Layer.provideMerge(ToolRegistry.layer))),
+  ),
+  Quota.layer,
+)

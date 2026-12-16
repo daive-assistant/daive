@@ -44,6 +44,12 @@ const stateOf = (plugin: string, declared: Declared, saved: Values): PluginSetti
   }
 }
 
+/** The issues of fixed values whose message already names the plugin and the field. */
+const NAMING_CODES: ReadonlySet<string> = new Set([
+  `${SettingsMessages.namespace}.fixedUnknownField`,
+  `${SettingsMessages.namespace}.fixedSecret`,
+])
+
 const NOTHING_DECLARED: Declared = { fields: [], fixed: {} }
 
 /**
@@ -103,7 +109,15 @@ export class PluginSettingsStore extends Context.Service<
         ) {
           const issues = fixedIssues(plugin, fields, options)
           const [first] = issues
-          if (first !== undefined) return yield* new Refused({ message: issueText(first), issues })
+          if (first !== undefined) {
+            // A value its field refuses: the load says which plugin and which field, the issue
+            // says why; a wrong name or a secret already names both.
+            const message =
+              first.at === undefined || NAMING_CODES.has(first.code)
+                ? issueText(first)
+                : SettingsMessages.text("fixedInvalid", { plugin, name: first.at })
+            return yield* new Refused({ message, issues })
+          }
           const held: Declared = { fields, fixed: fixedValues(options) }
           yield* Effect.acquireRelease(
             SubscriptionRef.update(declared, (all) => new Map(all).set(plugin, held)),
