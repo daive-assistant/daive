@@ -1,0 +1,15 @@
+{
+  // The web shell (`src/web`) is not built: it is published as its sources, which the project's
+  // own build compiles with the project's plugins. The rest of the exclude list is the base's.
+  "extends": ["./tsconfig.json", "../../tsconfig.build.base.json"],
+  "exclude": [
+    "${configDir}/src/web",
+    "${configDir}/src/**/*.test.ts",
+    "${configDir}/src/**/*.test.tsx",
+    "${configDir}/src/**/testCatalogs.ts",
+    "${configDir}/src/**/testFixtures.ts",
+    "${configDir}/src/**/testRender.tsx",
+    "${configDir}/src/**/fixtures",
+    "${configDir}/src/**/__snapshots__"
+  ]
+}

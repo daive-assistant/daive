@@ -11,8 +11,12 @@
     "./testing": "./src/testing/index.ts",
     "./web": "./src/web/index.ts"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "dependencies": {
     "@daive/core": "workspace:*",
@@ -30,5 +34,12 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:"
+  },
+  "publishConfig": {
+    "exports": {
+      "./main": "./dist/main.js",
+      "./testing": "./dist/testing/index.js",
+      "./web": "./dist/web/index.js"
+    }
   }
 }

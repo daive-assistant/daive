@@ -13,7 +13,9 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "build": "pnpm --filter ./examples/hello exec daive build",
-    "sandbox": "pnpm --filter ./examples/hello exec daive sandbox"
+    "build:packages": "node scripts/build-packages.mjs",
+    "sandbox": "pnpm --filter ./examples/hello exec daive sandbox",
+    "pack-check": "node scripts/pack-check.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
