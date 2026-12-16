@@ -17,10 +17,14 @@
     "./sandbox": "./src/sandbox/index.ts",
     "./theme.css": "./src/ui/theme.css"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "gallery": "vite --config gallery/vite.config.ts",
-    "gallery:build": "vite build --config gallery/vite.config.ts"
+    "gallery:build": "vite build --config gallery/vite.config.ts",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "dependencies": {
     "@dagrejs/dagre": "catalog:",
@@ -49,5 +53,18 @@
     "@vitejs/plugin-react": "catalog:",
     "happy-dom": "catalog:",
     "vite": "catalog:"
+  },
+  "publishConfig": {
+    "exports": {
+      "./contracts": "./dist/contracts/index.js",
+      "./i18n": "./dist/i18n/index.js",
+      "./i18n/react": "./dist/i18n/react.js",
+      "./ui": "./dist/ui/index.js",
+      "./ui/content": "./dist/ui/content/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./sandbox": "./dist/sandbox/index.js",
+      "./theme.css": "./dist/ui/theme.css"
+    }
   }
 }

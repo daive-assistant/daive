@@ -54,8 +54,12 @@ export interface WebOptions {
 
 const require = createRequire(import.meta.url)
 
-/** The web shell's folder: this package's own `src/web`, wherever it is installed. */
-export const shellFolder = (): string => fileURLToPath(new URL("../web", import.meta.url))
+/**
+ * The web shell's folder: this package's own `src/web`, wherever it is installed. Found from the
+ * package's root, as this module runs from `src/vite` in the workspace and from `dist/vite` once
+ * installed, while the shell is published as its sources.
+ */
+export const shellFolder = (): string => fileURLToPath(new URL("../../src/web", import.meta.url))
 
 /**
  * The folder of the SDK's web pieces, as this package resolves them: their classes are the app's.

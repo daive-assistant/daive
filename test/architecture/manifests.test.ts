@@ -6,8 +6,12 @@ import {
   type Manifest,
   manifestsJudged,
   manifestViolations,
+  mirrorOf,
   missingExports,
   NODE,
+  PREPACK,
+  PUBLISHED,
+  publishedOf,
   REQUIRED_EXPORTS,
   targetsOf,
   workspaceManifests,
@@ -33,6 +37,13 @@ describe("the packages of the workspace", () => {
   it("are private, but the published ones, which say their license, their Node and one version", () => {
     assert.deepStrictEqual(manifestViolations(manifests), [])
   })
+
+  it("that are published are built, as the manifests know it", () => {
+    for (const folder of PUBLISHED) {
+      assert.isTrue(manifests.find((one) => one.folder === folder)?.built, folder)
+    }
+    assert.isTrue(manifests.find((one) => one.folder === "examples/hello/plugins/hello")?.plugin)
+  })
 })
 
 describe("the entries the workspace reaches a package by", () => {
@@ -51,10 +62,20 @@ describe("the entries the workspace reaches a package by", () => {
 
   it("say what a package does not export", () => {
     assert.deepStrictEqual(
-      missingExports([{ folder: "packages/demo", json: { exports: { "./a": "./src/a.ts" } } }], {
-        "packages/demo": ["./a", "./web"],
-        "packages/gone": ["./main"],
-      }),
+      missingExports(
+        [
+          {
+            folder: "packages/demo",
+            json: { exports: { "./a": "./src/a.ts" } },
+            built: false,
+            plugin: false,
+          },
+        ],
+        {
+          "packages/demo": ["./a", "./web"],
+          "packages/gone": ["./main"],
+        },
+      ),
       ["packages/demo: does not export ./web", "packages/gone: is not a package of the workspace"],
     )
   })
@@ -75,31 +96,58 @@ describe("targetsOf", () => {
   })
 })
 
+describe("the published form", () => {
+  it("of a target of src is its JavaScript in dist; a stylesheet keeps its name", () => {
+    assert.strictEqual(publishedOf("./src/server/index.ts"), "./dist/server/index.js")
+    assert.strictEqual(publishedOf("./src/i18n/react.tsx"), "./dist/i18n/react.js")
+    assert.strictEqual(publishedOf("./src/ui/theme.css"), "./dist/ui/theme.css")
+    assert.strictEqual(publishedOf("./bin/daive.js"), null)
+  })
+
+  it("of a map of targets is its mirror, or nothing when one is outside src", () => {
+    assert.deepStrictEqual(mirrorOf({ ".": "./src/index.ts", "./web": "./src/web/index.tsx" }), {
+      ".": "./dist/index.js",
+      "./web": "./dist/web/index.js",
+    })
+    assert.isNull(mirrorOf({ ".": "./src/index.ts", "./x": "./x.js" }))
+  })
+})
+
 describe("the manifest rules reject", () => {
-  const good = (over: Record<string, unknown> = {}): Manifest => ({
-    folder: "packages/demo",
+  const good = (over: Record<string, unknown> = {}, folder = "packages/demo"): Manifest => ({
+    folder,
+    built: true,
+    plugin: false,
     json: {
       name: "@daive/demo",
       version: "1.0.0",
       license: LICENSE,
       engines: { node: NODE },
       exports: { "./a": "./src/a.ts" },
+      files: ["dist"],
+      scripts: { prepack: PREPACK },
+      publishConfig: { exports: { "./a": "./dist/a.js" } },
       dependencies: { effect: "catalog:", "@daive/other": "workspace:*" },
       ...over,
     },
   })
   const check = (...manifests: ReadonlyArray<Manifest>) =>
-    manifestViolations(manifests, ["packages/demo"], () => true)
+    manifestViolations(manifests, ["packages/demo"], () => true, {})
+  /** As `check`, for a package said to publish its `src/web` as sources. */
+  const withSources = (manifest: Manifest) =>
+    manifestViolations([manifest], ["packages/demo"], () => true, {
+      "packages/demo": { "src/web": "compiled by the project" },
+    })
 
   it("nothing of a manifest that says it all", () => {
     assert.deepStrictEqual(check(good()), [])
   })
 
   it("a package that lost private without being named, and a named one that is private", () => {
-    const other = { ...good(), folder: "examples/demo/plugins/other" }
+    const other = good({}, "examples/demo/plugins/other")
     assert.match(check(good(), other)[0] ?? "", /^examples\/demo\/plugins\/other: is not private/)
     assert.match(
-      check(good(), { folder: ".", json: { name: "root" } })[0] ?? "",
+      check(good(), { folder: ".", json: { name: "root" }, built: false, plugin: false })[0] ?? "",
       /^\.: is not private/,
     )
     assert.match(check(good({ private: true }))[0] ?? "", /is private/)
@@ -110,7 +158,7 @@ describe("the manifest rules reject", () => {
     assert.match(check(good({ engines: { node: ">=20" } }))[0] ?? "", /asks for Node >=22\.18/)
     assert.match(check(good({ license: undefined }))[0] ?? "", /names its license, MIT/)
     assert.match(check(good({ license: "ISC" }))[0] ?? "", /names its license, MIT/)
-    const second = { ...good({ name: "@daive/two", version: "0.1.0" }), folder: "packages/two" }
+    const second = good({ name: "@daive/two", version: "0.1.0" }, "packages/two")
     assert.deepStrictEqual(
       manifestViolations([good(), second], ["packages/demo", "packages/two"], () => true),
       ["the published packages share one version, not 0.1.0, 1.0.0"],
@@ -122,7 +170,12 @@ describe("the manifest rules reject", () => {
       check(good({ dependencies: { left: "link:../left" } }))[0] ?? "",
       /left is not something a registry gives/,
     )
-    const kept = { folder: "examples/kept", json: { name: "@daive/kept", private: true } }
+    const kept = {
+      folder: "examples/kept",
+      json: { name: "@daive/kept", private: true },
+      built: false,
+      plugin: false,
+    }
     assert.match(
       check(good({ peerDependencies: { "@daive/kept": "workspace:^" } }), kept)[0] ?? "",
       /peerDependencies: @daive\/kept is not published \(examples\/kept\)/,
@@ -133,7 +186,12 @@ describe("the manifest rules reject", () => {
     const missing = (path: string) => path !== "packages/demo/src/gone.ts"
     assert.deepStrictEqual(
       manifestViolations(
-        [good({ exports: { "./a": "./src/a.ts", "./gone": "./src/gone.ts" } })],
+        [
+          good({
+            exports: { "./a": "./src/a.ts", "./gone": "./src/gone.ts" },
+            publishConfig: { exports: { "./a": "./dist/a.js", "./gone": "./dist/gone.js" } },
+          }),
+        ],
         ["packages/demo"],
         missing,
       ),
@@ -149,10 +207,79 @@ describe("the manifest rules reject", () => {
     )
   })
 
-  it("a folder named as published that is no package", () => {
+  it("a published package that is not built, or whose files are not its build", () => {
     assert.match(
-      idleRules(manifestsJudged([], ["packages/gone"]))[0] ?? "",
+      check({ ...good(), built: false })[0] ?? "",
+      /is not built \(tsconfig\.build\.json\)/,
+    )
+    assert.deepStrictEqual(check(good({ files: ["src"] })), [
+      'packages/demo: publishes its "dist" ("files")',
+      'packages/demo: "files": src is neither "dist" nor sources it is said to publish',
+    ])
+  })
+
+  it("nothing of sources a package is said to publish, and what it leaves out of them", () => {
+    assert.deepStrictEqual(
+      withSources(good({ files: ["dist", "src/web", "!src/web/**/*.test.ts"] })),
+      [],
+    )
+    assert.deepStrictEqual(withSources(good({ files: ["dist", "src/web", "!src/server/x.ts"] })), [
+      'packages/demo: "files": !src/server/x.ts leaves out nothing it publishes as sources',
+    ])
+    assert.deepStrictEqual(withSources(good()), [
+      'packages/demo: publishes its "src/web" ("files")',
+    ])
+    assert.deepStrictEqual(check(good({ files: ["dist", "src/web"] })), [
+      'packages/demo: "files": src/web is neither "dist" nor sources it is said to publish',
+    ])
+  })
+
+  it("a prepack that does not build, and a publishConfig that is not the mirror", () => {
+    assert.match(
+      check(good({ scripts: {} }))[0] ?? "",
+      /builds before it is packed: node \.\.\/\.\.\/scripts\/build-packages\.mjs \./,
+    )
+    assert.match(
+      check(good({ publishConfig: { exports: { "./a": "./src/a.ts" } } }))[0] ?? "",
+      /"publishConfig\.exports" is the mirror of "exports": \{"\.\/a":"\.\/dist\/a\.js"\}/,
+    )
+    assert.match(
+      check(good({ bin: { demo: "./src/bin.ts" } }))[0] ?? "",
+      /"publishConfig\.bin" is the mirror of "bin"/,
+    )
+    assert.match(
+      check(
+        good({ publishConfig: { exports: { "./a": "./dist/a.js" }, bin: { x: "./x.js" } } }),
+      )[0] ?? "",
+      /publishes a "bin" it does not have/,
+    )
+    assert.match(
+      check(good({ exports: { "./a": "./lib/a.js" } }))[0] ?? "",
+      /has a "exports" target outside \.\/src/,
+    )
+  })
+
+  it("a published plugin that depends on the app's packages rather than taking them as peers", () => {
+    const plugin = (over: Record<string, unknown>): Manifest => ({ ...good(over), plugin: true })
+    assert.deepStrictEqual(check(plugin({ dependencies: { "@daive/other": "workspace:*" } })), [
+      'packages/demo: dependencies: @daive/other is the app\'s, a peer of a plugin ("peerDependencies")',
+    ])
+    assert.deepStrictEqual(
+      check(plugin({ dependencies: {}, peerDependencies: { "@daive/other": "workspace:*" } })),
+      [],
+    )
+  })
+
+  it("a folder named as published that is no package, and sources said published that are not there", () => {
+    assert.match(
+      idleRules(manifestsJudged([], ["packages/gone"], {}))[0] ?? "",
       /published packages: packages\/gone: judged nothing/,
+    )
+    assert.match(
+      idleRules(
+        manifestsJudged([], [], { "packages/demo": { "src/web": "why" } }, () => false),
+      )[0] ?? "",
+      /published as sources: packages\/demo\/src\/web: judged nothing/,
     )
   })
 })

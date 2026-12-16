@@ -1,0 +1,6 @@
+{
+  // The Devtools (`./web`), which the project's build compiles into a sandbox's interface: built
+  // with the browser's libraries into `dist/web`, beside the server side (`tsconfig.build.json`).
+  "extends": ["./src/web/tsconfig.json", "../../tsconfig.build.base.json"],
+  "include": ["${configDir}/src/web"]
+}
