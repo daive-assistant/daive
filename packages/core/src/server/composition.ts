@@ -31,6 +31,8 @@ export {
   type HomeFileTooNew,
   isolatedUserHome,
   isWithin,
+  PID_FILE,
+  PLUGINS_DATA_FOLDER,
   ProjectFolder,
   realPathOf,
   SANDBOX_MARKER_FILE,

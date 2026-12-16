@@ -3,7 +3,14 @@ import { PROJECT_CONFIG_FILE } from "@daive/core/composition"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, FileSystem } from "effect"
-import { checkHome, NO_PROJECT, projectsAround, refusalOf, resolveHome } from "../src/home.ts"
+import {
+  checkHome,
+  NO_PROJECT,
+  projectsAround,
+  refusalOf,
+  refusalOfState,
+  resolveHome,
+} from "../src/home.ts"
 
 /** A made-up person: a home folder with a Daive and a Claude Code of their own, in a temporary folder. */
 const person = Effect.gen(function* () {
@@ -339,6 +346,54 @@ describe("resolveHome", () => {
       const kept = yield* resolveHome({ given: null, keep: true }, guarded).pipe(Effect.scoped)
       assert.isTrue(yield* fs.exists(kept.directory))
       yield* fs.remove(kept.directory, { recursive: true })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe("a home that only looks like another folder", () => {
+  it("is refused when its name only starts with two dots inside the person's folders", () => {
+    const real = { home: "/u/ada", daive: "/u/ada/.daive", claude: "/u/ada/.claude" }
+    assert.strictEqual(
+      refusalOf("/u/ada/.daive/..x", real, NO_PROJECT),
+      "it is or lies inside ~/.daive.",
+    )
+    assert.strictEqual(
+      refusalOf("/u/ada/.claude/..cache/y", real, NO_PROJECT),
+      "it is or lies inside ~/.claude.",
+    )
+  })
+
+  it.effect.skipIf(process.platform !== "darwin" && process.platform !== "win32")(
+    "is refused when it names the person's folders in another case",
+    () =>
+      Effect.gen(function* () {
+        const { userHome } = yield* person
+        assert.strictEqual(
+          yield* refusedOf(join(userHome, ".DAIVE"), userHome),
+          "it is or lies inside ~/.daive.",
+        )
+        assert.strictEqual(
+          yield* refusedOf(join(userHome, ".Claude", "x"), userHome),
+          "it is or lies inside ~/.claude.",
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe("refusalOfState", () => {
+  it.effect("refuses the state of a Daive that is no sandbox's, and takes a sandbox's", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { root } = yield* person
+      const real = join(root, "real")
+      yield* fs.makeDirectory(join(real, "data"), { recursive: true })
+      assert.strictEqual(
+        yield* refusalOfState(real),
+        "it holds the state of a Daive that is not a sandbox.",
+      )
+      yield* fs.writeFileString(join(real, "sandbox.json"), "{}")
+      assert.isNull(yield* refusalOfState(real))
+      assert.isNull(yield* refusalOfState(join(root, "elsewhere")))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

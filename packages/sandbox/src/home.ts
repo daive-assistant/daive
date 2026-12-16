@@ -1,6 +1,13 @@
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { isWithin, PROJECT_CONFIG_FILE, realPathOf } from "@daive/core/composition"
+import {
+  isWithin,
+  PID_FILE,
+  PLUGINS_DATA_FOLDER,
+  PROJECT_CONFIG_FILE,
+  realPathOf,
+  SANDBOX_MARKER_FILE,
+} from "@daive/core/composition"
 import { Effect, FileSystem, Schema, type Scope } from "effect"
 
 /**
@@ -129,6 +136,25 @@ export const checkHome = (
     return candidate
   })
 
+/**
+ * Why the folder `directory` may not be a sandbox's home for what it holds, `null` when it may:
+ * the state of a Daive that is no sandbox's (its pid file or its plugins' data, without the mark
+ * a sandbox leaves). A sandbox would run on that data, and leave its mark there for good.
+ */
+export const refusalOfState = (
+  directory: string,
+): Effect.Effect<string | null, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const has = (name: string) =>
+      Effect.orElseSucceed(fs.exists(join(directory, name)), () => false)
+    if (yield* has(SANDBOX_MARKER_FILE)) return null
+    if ((yield* has(PID_FILE)) || (yield* has(PLUGINS_DATA_FOLDER))) {
+      return "it holds the state of a Daive that is not a sandbox."
+    }
+    return null
+  })
+
 /** A sandbox's home, and whether it goes when the sandbox stops. */
 export interface SandboxHome {
   readonly directory: string
@@ -147,6 +173,8 @@ export const resolveHome = (
     const fs = yield* FileSystem.FileSystem
     if (options.given !== null) {
       const directory = yield* checkHome(options.given, guarded)
+      const reason = yield* refusalOfState(directory)
+      if (reason !== null) return yield* new SandboxHomeRefused({ path: options.given, reason })
       yield* Effect.orDie(fs.makeDirectory(directory, { recursive: true }))
       return { directory, temporary: false }
     }
