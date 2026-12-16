@@ -6,7 +6,8 @@
   "exports": {
     "./shared": "./src/shared/index.ts",
     "./server": "./src/server/index.ts",
-    "./messages": "./src/messages.ts"
+    "./messages": "./src/messages.ts",
+    "./sandbox": "./src/sandbox/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

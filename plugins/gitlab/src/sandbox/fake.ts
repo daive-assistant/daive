@@ -1,0 +1,526 @@
+import type { FakeDiscussion, FakeJob, FakeMergeRequest, FakeNote, FakeWorld } from "./state.ts"
+
+/**
+ * The fake GitLab's answers (API v4), as a pure function of its world and a request: the routes
+ * the plugin reads, with GitLab's shapes, statuses and paging headers. Anything else is a 404,
+ * and anything but a read a 405: the plugin never writes to GitLab.
+ */
+
+export interface FakeRequest {
+  readonly method: string
+  /** Path and query, as the server received them (`/api/v4/merge_requests?state=opened`). */
+  readonly url: string
+  /** `Authorization: Bearer …` or `PRIVATE-TOKEN`. */
+  readonly token: string | null
+  /** The `Host` header: the links it gives point back at it. */
+  readonly host: string
+}
+
+export interface FakeAnswer {
+  readonly status: number
+  readonly body: unknown
+  readonly headers?: Readonly<Record<string, string>>
+}
+
+const json = (body: unknown, headers?: Readonly<Record<string, string>>): FakeAnswer =>
+  headers === undefined ? { status: 200, body } : { status: 200, body, headers }
+
+const notFound: FakeAnswer = { status: 404, body: { message: "404 Not found" } }
+
+const userIdOf = (username: string) =>
+  Math.abs([...username].reduce((hash, char) => hash * 31 + char.charCodeAt(0), 7)) % 100_000
+
+const user = (world: FakeWorld, username: string) => ({
+  id: userIdOf(username),
+  username,
+  name: world.users[username] ?? username,
+  state: "active",
+  // No picture: the browser would fetch it from elsewhere. The initials show.
+  avatar_url: null,
+})
+
+/** GitLab's default label color, and the text color it picks for it. */
+const LABEL_DEFAULT = "#6699cc"
+
+/** The text color GitLab picks for a label color: dark on a light one, light on a dark one. */
+const textColorOf = (color: string): string => {
+  const hex = color.replace("#", "")
+  const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) || 0)
+  return (r ?? 0) * 0.299 + (g ?? 0) * 0.587 + (b ?? 0) * 0.114 > 150 ? "#1F1E24" : "#FFFFFF"
+}
+
+const labelsOf = (world: FakeWorld, mr: FakeMergeRequest, details: boolean) =>
+  details
+    ? mr.labels.map((name) => {
+        const color = world.labelColors?.[name] ?? LABEL_DEFAULT
+        return { name, color, text_color: textColorOf(color) }
+      })
+    : mr.labels
+
+/** The checkboxes of a description, as GitLab counts them. */
+const tasksOf = (description: string) => {
+  const boxes = description.match(/^\s*[-*] \[[ xX]\]/gm) ?? []
+  return {
+    count: boxes.length,
+    completed_count: boxes.filter((box) => /\[[xX]\]/.test(box)).length,
+  }
+}
+
+const projectPath = (world: FakeWorld, id: number) =>
+  world.projects.find((project) => project.id === id)?.path ?? "unknown/unknown"
+
+const isResolved = (discussion: FakeDiscussion) =>
+  discussion.notes.every((note) => !note.resolvable || note.resolved)
+
+/** A made-up SHA, 40 hex characters, the same for the same seed. */
+const shaOf = (seed: string): string => {
+  let hash = 2166136261
+  let out = ""
+  for (let round = 0; out.length < 40; round++) {
+    for (const char of `${seed}:${round}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
+    out += (hash >>> 0).toString(16).padStart(8, "0")
+  }
+  return out.slice(0, 40)
+}
+
+/** The SHAs of a merge request's diff (`diff_refs`): its head is its newest commit. */
+const diffRefsOf = (mr: FakeMergeRequest) => {
+  const base = shaOf(`${mr.id}:base`)
+  return {
+    base_sha: base,
+    start_sha: base,
+    head_sha: mr.commits?.[0]?.sha ?? shaOf(`${mr.id}:head`),
+  }
+}
+
+/** A merge request as GitLab's REST API gives it. */
+const restOf = (world: FakeWorld, origin: string, mr: FakeMergeRequest, details = false) => {
+  const path = projectPath(world, mr.projectId)
+  const web = `${origin}/${path}/-/merge_requests/${mr.iid}`
+  const unresolved = mr.discussions.some((discussion) => !isResolved(discussion))
+  const approved = mr.approvedBy.length >= mr.approvalsRequired
+  return {
+    id: mr.id,
+    iid: mr.iid,
+    project_id: mr.projectId,
+    title: mr.title,
+    description: mr.description,
+    state: mr.state,
+    web_url: web,
+    source_branch: mr.sourceBranch,
+    target_branch: mr.targetBranch,
+    author: user(world, mr.author),
+    assignees: mr.assignees.map((name) => user(world, name)),
+    reviewers: mr.reviewers.map((name) => user(world, name)),
+    labels: labelsOf(world, mr, details),
+    draft: mr.draft,
+    work_in_progress: mr.draft,
+    has_conflicts: mr.hasConflicts,
+    detailed_merge_status: mr.draft
+      ? "draft_status"
+      : mr.hasConflicts
+        ? "conflict"
+        : mr.pipeline !== null && mr.pipeline.status !== "success"
+          ? "ci_still_running"
+          : unresolved
+            ? "discussions_not_resolved"
+            : approved
+              ? "mergeable"
+              : "not_approved",
+    head_pipeline:
+      mr.pipeline === null
+        ? null
+        : {
+            id: mr.pipeline.id,
+            status: mr.pipeline.status,
+            sha: mr.pipeline.sha,
+            web_url: `${origin}/${path}/-/pipelines/${mr.pipeline.id}`,
+          },
+    references: { full: `${path}!${mr.iid}` },
+    created_at: mr.createdAt,
+    updated_at: mr.updatedAt,
+    changes_count: mr.changes === undefined ? null : String(mr.changes),
+    user_notes_count: mr.discussions
+      .flatMap((discussion) => discussion.notes)
+      .filter((note) => note.system !== true).length,
+    milestone:
+      mr.milestone === undefined
+        ? null
+        : {
+            title: mr.milestone.title,
+            due_date: mr.milestone.dueDate,
+            web_url: `${origin}/${path}/-/milestones/1`,
+          },
+    task_completion_status: tasksOf(mr.description),
+    squash: mr.squash ?? false,
+    force_remove_source_branch: mr.removeSourceBranch ?? false,
+    merge_when_pipeline_succeeds: false,
+    merge_error: null,
+    diverged_commits_count: mr.divergedCommits ?? 0,
+    source_project_id: mr.projectId,
+    sha: mr.pipeline?.sha ?? null,
+    upvotes: mr.approvedBy.length,
+    downvotes: 0,
+    merged_by: mr.state === "merged" ? user(world, mr.reviewers[0] ?? world.me) : null,
+    merged_at: mr.state === "merged" ? mr.updatedAt : null,
+    closed_at: mr.state === "closed" ? mr.updatedAt : null,
+    diff_refs: diffRefsOf(mr),
+  }
+}
+
+const approvalsOf = (world: FakeWorld, mr: FakeMergeRequest) => ({
+  approved: mr.approvedBy.length >= mr.approvalsRequired,
+  approvals_required: mr.approvalsRequired,
+  approvals_left: Math.max(0, mr.approvalsRequired - mr.approvedBy.length),
+  approved_by: mr.approvedBy.map((name) => ({ user: user(world, name) })),
+})
+
+/** Its approval rules as `/approval_state` gives them. */
+const approvalStateOf = (world: FakeWorld, mr: FakeMergeRequest) => {
+  const own =
+    mr.approvalRules ?? world.projects.find((one) => one.id === mr.projectId)?.approvalRules
+  const rules = own ?? [
+    { name: "All Members", required: mr.approvalsRequired, eligible: mr.reviewers },
+  ]
+  return {
+    approval_rules_overwritten: false,
+    rules: rules.map((rule, index) => {
+      const approvedBy = mr.approvedBy.filter((name) => rule.eligible.includes(name))
+      return {
+        id: index + 1,
+        name: rule.name,
+        rule_type: own === undefined ? "any_approver" : "regular",
+        approvals_required: rule.required,
+        approved: approvedBy.length >= rule.required,
+        approved_by: approvedBy.map((name) => user(world, name)),
+        eligible_approvers: rule.eligible.map((name) => user(world, name)),
+      }
+    }),
+  }
+}
+
+/**
+ * Its diff as `/diffs` gives it: one entry per changed file, its added and deleted lines spread
+ * over them, so that what the plugin counts is what the world says.
+ */
+const diffsOf = (mr: FakeMergeRequest) => {
+  const paths = mr.paths ?? []
+  const files = paths.length > 0 ? paths.length : Math.max(1, mr.changes ?? 1)
+  const { additions, deletions } = mr.lines ?? { additions: files * 6, deletions: files * 2 }
+  const share = (total: number, index: number) =>
+    Math.floor(total / files) + (index < total % files ? 1 : 0)
+  return Array.from({ length: files }, (_, index) => {
+    const added = share(additions, index)
+    const deleted = share(deletions, index)
+    const path = paths[index] ?? `src/file-${index + 1}.js`
+    return {
+      old_path: path,
+      new_path: path,
+      new_file: false,
+      renamed_file: false,
+      deleted_file: false,
+      diff: [
+        `@@ -1,${deleted + 1} +1,${added + 1} @@`,
+        " // unchanged",
+        ...Array.from({ length: deleted }, (_, line) => `-old line ${line + 1}`),
+        ...Array.from({ length: added }, (_, line) => `+new line ${line + 1}`),
+      ].join("\n"),
+    }
+  })
+}
+
+/** A note as GitLab's REST API gives it. */
+const noteJson = (world: FakeWorld, note: FakeNote) => ({
+  id: note.id,
+  type: note.path === null ? "DiscussionNote" : "DiffNote",
+  author: user(world, note.author),
+  body: note.body,
+  created_at: note.createdAt,
+  updated_at: note.updatedAt ?? note.createdAt,
+  system: note.system ?? false,
+  internal: note.internal ?? false,
+  resolvable: note.resolvable,
+  resolved: note.resolved,
+  resolved_by: note.resolved && note.resolvedBy !== undefined ? user(world, note.resolvedBy) : null,
+  resolved_at: note.resolved && note.resolvedBy !== undefined ? note.createdAt : null,
+  position:
+    note.path === null
+      ? null
+      : {
+          new_path: note.path,
+          new_line: note.line,
+          old_path: note.path,
+          old_line: note.oldLine ?? null,
+        },
+})
+
+/** A discussion as GitLab's REST API gives it. */
+const discussionOf = (world: FakeWorld, discussion: FakeDiscussion) => ({
+  id: discussion.id,
+  individual_note: discussion.notes.length === 1 && discussion.notes[0]?.resolvable !== true,
+  notes: discussion.notes.map((note) => noteJson(world, note)),
+})
+
+/** A pipeline as GitLab's REST API gives it. */
+const pipelineJson = (world: FakeWorld, origin: string, mr: FakeMergeRequest) => {
+  const pipeline = mr.pipeline
+  if (pipeline === null) return null
+  const path = projectPath(world, mr.projectId)
+  const durations = mr.jobs.map((one) => one.duration ?? 0)
+  const total = durations.reduce((sum, one) => sum + one, 0)
+  const finished = pipeline.status !== "running" && pipeline.status !== "pending"
+  return {
+    id: pipeline.id,
+    iid: pipeline.id - 4000,
+    project_id: mr.projectId,
+    status: pipeline.status,
+    ref: `refs/merge-requests/${mr.iid}/head`,
+    sha: pipeline.sha,
+    source: "merge_request_event",
+    created_at: mr.updatedAt,
+    updated_at: mr.updatedAt,
+    started_at: mr.updatedAt,
+    finished_at: finished ? mr.updatedAt : null,
+    duration: finished ? total : null,
+    queued_duration: 4,
+    coverage: null,
+    web_url: `${origin}/${path}/-/pipelines/${pipeline.id}`,
+  }
+}
+
+/** A job as GitLab's REST API gives it. */
+const jobJson = (world: FakeWorld, origin: string, mr: FakeMergeRequest, one: FakeJob) => ({
+  id: one.id,
+  name: one.name,
+  stage: one.stage,
+  status: one.status,
+  allow_failure: one.allowFailure,
+  duration: one.duration ?? null,
+  queued_duration: 2,
+  failure_reason: one.failureReason ?? null,
+  web_url: `${origin}/${projectPath(world, mr.projectId)}/-/jobs/${one.id}`,
+  pipeline: mr.pipeline === null ? null : { id: mr.pipeline.id, status: mr.pipeline.status },
+})
+
+/** The merge request a pipeline belongs to. */
+const ownerOfPipeline = (world: FakeWorld, projectId: number, pipelineId: string) =>
+  world.mergeRequests.find(
+    (one) => one.projectId === projectId && String(one.pipeline?.id) === pipelineId,
+  )
+
+/** Splits `/a/b%2Fc?x=1&y[]=2` into decoded segments and the query. */
+const parse = (url: string) => {
+  const [path = "", query = ""] = url.split("?", 2)
+  const segments = path
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    })
+  return { segments, params: new URLSearchParams(query) }
+}
+
+const findProject = (world: FakeWorld, idOrPath: string) =>
+  /^[0-9]+$/.test(idOrPath)
+    ? world.projects.find((project) => project.id === Number(idOrPath))
+    : world.projects.find((project) => project.path.toLowerCase() === idOrPath.toLowerCase())
+
+/** GitLab's list of merge requests, narrowed as its query says (the parameters Daive sends). */
+const listOf = (
+  world: FakeWorld,
+  origin: string,
+  params: URLSearchParams,
+  within: (mr: FakeMergeRequest) => boolean,
+): FakeAnswer => {
+  const state = params.get("state")
+  const author = params.get("author_username")
+  const notAuthor = params.get("not[author_username]")
+  const assignee = params.get("assignee_username")
+  const reviewer = params.get("reviewer_username")
+  const listed = (name: string) => (params.get(name) ?? "").split(",").filter((one) => one !== "")
+  const labels = listed("labels")
+  const notLabels = listed("not[labels]")
+  const wip = params.get("wip")
+  const source = params.get("source_branch")
+  const target = params.get("target_branch")
+  const has = (mr: { readonly labels: ReadonlyArray<string> }, label: string) =>
+    mr.labels.some((one) => one.toLowerCase() === label.toLowerCase())
+  const found = world.mergeRequests
+    .filter(within)
+    .filter((mr) => state === null || state === "all" || mr.state === state)
+    .filter((mr) => author === null || mr.author === author)
+    .filter((mr) => notAuthor === null || mr.author !== notAuthor)
+    .filter((mr) => assignee === null || mr.assignees.includes(assignee))
+    .filter((mr) => reviewer === null || mr.reviewers.includes(reviewer))
+    .filter((mr) => labels.every((one) => has(mr, one)))
+    .filter((mr) => !notLabels.some((one) => has(mr, one)))
+    .filter((mr) => wip === null || mr.draft === (wip === "yes"))
+    .filter((mr) => source === null || mr.sourceBranch === source)
+    .filter((mr) => target === null || mr.targetBranch === target)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((mr) => {
+      // A list item has no head pipeline nor diff refs: GitLab gives them on the merge request alone.
+      const {
+        head_pipeline: _,
+        diff_refs: __,
+        ...item
+      } = restOf(world, origin, mr, params.get("with_labels_details") === "true")
+      return item
+    })
+  return page(found, params)
+}
+
+/** One page of a list, with GitLab's paging headers. */
+const page = <A>(items: ReadonlyArray<A>, params: URLSearchParams): FakeAnswer => {
+  const perPage = Math.min(100, Math.max(1, Number(params.get("per_page") ?? "20") || 20))
+  const current = Math.max(1, Number(params.get("page") ?? "1") || 1)
+  const slice = items.slice((current - 1) * perPage, current * perPage)
+  const last = current * perPage >= items.length
+  return json(slice, {
+    "x-total": String(items.length),
+    "x-page": String(current),
+    "x-per-page": String(perPage),
+    "x-next-page": last ? "" : String(current + 1),
+  })
+}
+
+/** The answers about one merge request (`/projects/:id/merge_requests/:iid/…`). */
+const mergeRequestAnswer = (
+  world: FakeWorld,
+  origin: string,
+  mr: FakeMergeRequest,
+  rest: ReadonlyArray<string>,
+  params: URLSearchParams,
+): FakeAnswer => {
+  if (rest.length === 0) {
+    return json(restOf(world, origin, mr, params.get("with_labels_details") === "true"))
+  }
+  if (rest.length !== 1) return notFound
+  switch (rest[0]) {
+    case "approvals":
+      return json(approvalsOf(world, mr))
+    case "approval_state":
+      return json(approvalStateOf(world, mr))
+    case "diffs":
+      return page(diffsOf(mr), params)
+    case "reviewers":
+      return json(
+        mr.reviewers.map((name) => ({
+          user: user(world, name),
+          state:
+            mr.reviewStates?.[name] ?? (mr.approvedBy.includes(name) ? "approved" : "unreviewed"),
+          created_at: mr.createdAt,
+        })),
+      )
+    case "commits": {
+      const path = projectPath(world, mr.projectId)
+      return page(
+        (mr.commits ?? []).map((commit) => ({
+          id: commit.sha,
+          short_id: commit.sha.slice(0, 8),
+          title: commit.title,
+          author_name: world.users[commit.author] ?? commit.author,
+          authored_date: commit.at,
+          created_at: commit.at,
+          web_url: `${origin}/${path}/-/commit/${commit.sha}`,
+        })),
+        params,
+      )
+    }
+    case "discussions":
+      return page(
+        mr.discussions.map((discussion) => discussionOf(world, discussion)),
+        params,
+      )
+    default:
+      return notFound
+  }
+}
+
+/**
+ * What the fake answers `request`: 503 while it is down, 401 to any token but its own, 405 to
+ * anything but a read; else what GitLab would answer the routes the plugin reads.
+ */
+export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
+  if (world.down) return { status: 503, body: { message: "503 Service Unavailable" } }
+  if (request.token !== world.token) return { status: 401, body: { message: "401 Unauthorized" } }
+  if (request.method !== "GET") return { status: 405, body: { message: "405 Method Not Allowed" } }
+  const origin = `http://${request.host}`
+  const { segments, params } = parse(request.url)
+  if (segments[0] !== "api" || segments[1] !== "v4") return notFound
+  const route = segments.slice(2)
+  const head = route.join("/")
+
+  if (head === "user") return json({ ...user(world, world.me), web_url: `${origin}/${world.me}` })
+  if (head === "version") return json({ version: "17.6.0-sandbox", revision: "0000000" })
+  if (head === "personal_access_tokens/self") {
+    return json({
+      name: "daive",
+      scopes: world.scopes,
+      expires_at: world.expiresAt,
+      active: true,
+      revoked: false,
+    })
+  }
+  if (head === "merge_requests") return listOf(world, origin, params, () => true)
+  // A group's merge requests, its subgroups' included.
+  if (route.length === 3 && route[0] === "groups" && route[2] === "merge_requests") {
+    const group = (route[1] ?? "").toLowerCase()
+    const projects = world.projects.filter((one) => one.path.toLowerCase().startsWith(`${group}/`))
+    if (projects.length === 0) return notFound
+    return listOf(world, origin, params, (mr) => projects.some((one) => one.id === mr.projectId))
+  }
+  if (route[0] !== "projects" || route[1] === undefined) return notFound
+  const project = findProject(world, route[1])
+  if (project === undefined) return notFound
+  if (route.length === 2) {
+    return json({
+      id: project.id,
+      name: project.path.split("/").at(-1) ?? project.path,
+      path_with_namespace: project.path,
+      description: null,
+      default_branch: project.defaultBranch ?? "main",
+      web_url: `${origin}/${project.path}`,
+    })
+  }
+  if (route[2] === "merge_requests") {
+    if (route.length === 3) {
+      return listOf(world, origin, params, (mr) => mr.projectId === project.id)
+    }
+    const mr = world.mergeRequests.find(
+      (one) => one.projectId === project.id && String(one.iid) === route[3],
+    )
+    return mr === undefined
+      ? notFound
+      : mergeRequestAnswer(world, origin, mr, route.slice(4), params)
+  }
+  if (route[2] === "pipelines" && route[3] !== undefined) {
+    const mr = ownerOfPipeline(world, project.id, route[3])
+    if (mr === undefined) return notFound
+    if (route.length === 4) {
+      const pipeline = pipelineJson(world, origin, mr)
+      return pipeline === null ? notFound : json(pipeline)
+    }
+    if (route.length === 5 && route[4] === "jobs") {
+      const scopes = params.getAll("scope[]")
+      return page(
+        mr.jobs
+          .filter((one) => scopes.length === 0 || scopes.includes(one.status))
+          .map((one) => jobJson(world, origin, mr, one)),
+        params,
+      )
+    }
+  }
+  return notFound
+}
+
+/** The token of a request, from either header GitLab accepts. */
+export const tokenOf = (headers: Readonly<Record<string, string | undefined>>): string | null => {
+  const bearer = headers.authorization
+  if (bearer?.startsWith("Bearer ")) return bearer.slice("Bearer ".length)
+  return headers["private-token"] ?? null
+}
