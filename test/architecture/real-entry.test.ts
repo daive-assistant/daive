@@ -1,0 +1,114 @@
+import { assert, describe, it } from "@effect/vitest"
+import { idleRules } from "./idle.ts"
+import { scannedFolders } from "./imports.rules.ts"
+import {
+  COMMANDS,
+  entriesMainOf,
+  entryJudged,
+  entryViolations,
+  REAL_ENTRY,
+  SERVER_SRC,
+  unguardedEntry,
+} from "./real-entry.rules.ts"
+import { sourcesOf } from "./scan.ts"
+
+describe("the real entry is started, never imported", () => {
+  const sources = sourcesOf(...scannedFolders())
+
+  it("the entry and the command's table are there, the table naming it (idle.ts)", () => {
+    assert.deepStrictEqual(idleRules(entryJudged(sources)), [])
+  })
+
+  it("no file imports the entry, names it but the table, nor composes what only it may", () => {
+    assert.deepStrictEqual(
+      entryViolations(sources).map((v) => `${v.path}:${v.line}: ${v.message}`),
+      [],
+    )
+  })
+
+  it("checks its state root before it composes the app", () => {
+    assert.isNull(unguardedEntry(sources))
+  })
+})
+
+describe("the real entry's rules reject", () => {
+  const table = `export const ENTRIES = {\n  main: "../server/main.ts",\n  sandbox: "@daive/sandbox/main",\n}`
+  const at = (path: string, text: string) =>
+    entryViolations([{ path, text }]).map((v) => `${v.path}:${v.line}`)
+
+  it("an import of the entry, from the server, the command, the sandbox or a plugin", () => {
+    assert.deepStrictEqual(at(`${SERVER_SRC}/composition.ts`, `export * from "./main.ts"`), [
+      `${SERVER_SRC}/composition.ts:1`,
+    ])
+    assert.deepStrictEqual(
+      at("packages/core/src/cli/launch.ts", `\nconst m = await import("../server/main.ts")`),
+      ["packages/core/src/cli/launch.ts:2"],
+    )
+    assert.deepStrictEqual(
+      at("packages/sandbox/src/main.ts", `import "@daive/core/src/server/main.ts"`),
+      ["packages/sandbox/src/main.ts:1"],
+    )
+  })
+
+  it("a file other than the table that names the entry", () => {
+    assert.deepStrictEqual(
+      at(
+        "packages/core/src/cli/launch.ts",
+        `const main = new URL("../server/main.ts", import.meta.url)`,
+      ),
+      ["packages/core/src/cli/launch.ts:1"],
+    )
+    assert.deepStrictEqual(at(COMMANDS, table), [])
+    assert.deepStrictEqual(
+      at("packages/core/src/cli/launch.ts", `// "../server/main.ts"\nconst a = 1`),
+      [],
+    )
+  })
+
+  it("the real children's environment or mode anywhere but in the real entry", () => {
+    assert.deepStrictEqual(
+      at(
+        `${SERVER_SRC}/composition.ts`,
+        `export { ChildEnvFromProcess } from "./platform/index.ts"`,
+      ),
+      [`${SERVER_SRC}/composition.ts:1`],
+    )
+    assert.deepStrictEqual(
+      at("packages/core/src/testing/index.ts", `AppInfo.layerFrom({ mode: "production" })`),
+      ["packages/core/src/testing/index.ts:1"],
+    )
+    assert.deepStrictEqual(
+      at(
+        REAL_ENTRY,
+        `Layer.mergeAll(ChildEnvFromProcess, AppInfo.layerFrom({ mode: "production" }))`,
+      ),
+      [],
+    )
+    assert.deepStrictEqual(at(`${SERVER_SRC}/app/isolatedApp.ts`, `({ mode: "sandbox" })`), [])
+  })
+
+  it("an entry that does not check its state root, or does it too late", () => {
+    const entry = (text: string) => unguardedEntry([{ path: REAL_ENTRY, text }])
+    assert.isNull(entry("yield* checkStateRoot(a, b)\nmakeApp(config)"))
+    assert.match(entry("makeApp(config)") ?? "", /does not check its state root/)
+    assert.match(entry("// checkStateRoot(a, b)\nmakeApp(config)") ?? "", /does not check/)
+    assert.match(entry("makeApp(config)\ncheckStateRoot(a, b)") ?? "", /after it composes/)
+    assert.match(entry("checkStateRoot(a, b)") ?? "", /judges nothing/)
+    assert.match(unguardedEntry([]) ?? "", /is not there/)
+  })
+
+  it("a table that no longer names the entry, or an entry gone", () => {
+    assert.strictEqual(entriesMainOf(table), "../server/main.ts")
+    assert.isUndefined(entriesMainOf(`export const ENTRIES = { sandbox: "x" }`))
+    const judged = idleRules(entryJudged([{ path: COMMANDS, text: table }]))
+    assert.isTrue(judged.some((m) => /server\/main\.ts: judged nothing/.test(m)))
+    assert.isTrue(judged.some((m) => /composes ChildEnvFromProcess: judged nothing/.test(m)))
+    const unnamed = idleRules(
+      entryJudged([
+        { path: COMMANDS, text: `export const ENTRIES = { main: "./elsewhere.ts" }` },
+        { path: REAL_ENTRY, text: "" },
+      ]),
+    )
+    assert.isTrue(unnamed.some((m) => /names it as ENTRIES\.main: judged nothing/.test(m)))
+  })
+})
