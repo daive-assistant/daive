@@ -1,0 +1,165 @@
+import {
+  AssistantText,
+  commandMessageOf,
+  ToolResult,
+  ToolUse,
+  TurnFinished,
+  UserMessage,
+} from "@daive/sdk/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import { itemsOf } from "./conversationModel.ts"
+import { entries } from "./testing.ts"
+import {
+  fullTurns,
+  matchRangesOf,
+  searchable,
+  searchTurns,
+  stepHit,
+  turnsOf,
+  turnToJump,
+} from "./turnsModel.ts"
+
+const edit = (id: string, path: string) =>
+  new ToolUse({ id, tool: "Edit", input: { file_path: path, old_string: "a", new_string: "b" } })
+const end = (costUsd: number | null, error: string | null = null) =>
+  new TurnFinished({ error, costUsd, durationMs: 1000 })
+
+const conversation = itemsOf(
+  entries(
+    new AssistantText({ text: "Bonjour" }),
+    new UserMessage({ text: "\n  Corrige l'arrondi\nmerci" }),
+    edit("e1", "/work/api/a.ts"),
+    edit("e2", "/work/api/a.ts"),
+    new ToolUse({ id: "w", tool: "Write", input: { file_path: "/work/api/b.ts", content: "" } }),
+    new ToolResult({ id: "w", isError: false, text: "Écrit" }),
+    end(0.25),
+    new UserMessage({ text: "Lance les tests" }),
+    new ToolUse({ id: "b", tool: "Bash", input: { command: "pnpm vitest run" } }),
+    end(0.1, "exit 1"),
+    new UserMessage({ text: "   " }),
+  ),
+)
+
+describe("turnsOf", () => {
+  it("starts a turn at each message of mine, what came first in a turn of its own", () => {
+    const turns = turnsOf(conversation, { underWay: false, cut: false })
+    assert.deepStrictEqual(
+      turns.map((turn) => [turn.number, turn.firstLine, turn.answer.length]),
+      [
+        [1, null, 1],
+        [2, "Corrige l'arrondi", 4],
+        [3, "Lance les tests", 2],
+        [4, "", 0],
+      ],
+    )
+    // The key holds whatever comes after.
+    assert.strictEqual(turns[1]?.key, "turn-2")
+  })
+
+  it("counts distinct edited files and sums its cost", () => {
+    const [, second, third] = turnsOf(conversation, { underWay: false, cut: false })
+    assert.strictEqual(second?.edits, 2)
+    assert.strictEqual(second?.cost, 0.25)
+    assert.strictEqual(third?.edits, 0)
+    assert.isNull(turnsOf(conversation, { underWay: false, cut: false })[0]?.cost)
+  })
+
+  it("tells how each turn went: failed, running while under way, unfinished once cut", () => {
+    const status = (last: { underWay: boolean; cut: boolean }) =>
+      turnsOf(conversation, last).map((turn) => turn.status)
+    assert.deepStrictEqual(status({ underWay: false, cut: false }), [
+      "done",
+      "done",
+      "failed",
+      "done",
+    ])
+    assert.strictEqual(status({ underWay: true, cut: false })[3], "running")
+    assert.strictEqual(status({ underWay: false, cut: true })[3], "unfinished")
+    assert.deepStrictEqual(turnsOf([], { underWay: false, cut: false }), [])
+  })
+})
+
+describe("searchTurns", () => {
+  const turns = turnsOf(conversation, { underWay: false, cut: false })
+
+  it("finds a text whatever its case and accents, in messages, calls and results", () => {
+    assert.deepStrictEqual(searchTurns(turns, "ARRONDI"), [{ turn: "turn-2", seq: 2 }])
+    assert.deepStrictEqual(searchTurns(turns, "ecrit"), [{ turn: "turn-2", seq: 5 }])
+    assert.deepStrictEqual(searchTurns(turns, "vitest"), [{ turn: "turn-8", seq: 9 }])
+    // The path of a call, relative to where the session works.
+    assert.deepStrictEqual(searchTurns(turns, "b.ts", "/work/api"), [{ turn: "turn-2", seq: 5 }])
+    assert.deepStrictEqual(searchTurns(turns, "exit 1"), [{ turn: "turn-8", seq: 10 }])
+  })
+
+  it("finds nothing for a blank query", () => {
+    assert.deepStrictEqual(searchTurns(turns, "  "), [])
+    assert.strictEqual(searchable("Éléphant"), "elephant")
+  })
+})
+
+describe("fullTurns", () => {
+  const turns = turnsOf(conversation, { underWay: false, cut: false })
+
+  it("draws the recent turns in full, and those I opened or the search shows", () => {
+    assert.deepStrictEqual(fullTurns(turns, new Set(), null, 2), [false, false, true, true])
+    assert.deepStrictEqual(fullTurns(turns, new Set(["turn-1"]), { turn: "turn-2", seq: 2 }, 1), [
+      true,
+      true,
+      false,
+      true,
+    ])
+  })
+})
+
+describe("turnToJump", () => {
+  const tops = [0, 400, 900]
+
+  it("goes to the next or previous turn from where I read", () => {
+    assert.strictEqual(turnToJump(tops, 0, 1), 400)
+    assert.strictEqual(turnToJump(tops, 402, 1), 900)
+    assert.strictEqual(turnToJump(tops, 500, -1), 400)
+    assert.strictEqual(turnToJump(tops, 400, -1), 0)
+  })
+
+  it("stays when no turn is that way", () => {
+    assert.isNull(turnToJump(tops, 900, 1))
+    assert.isNull(turnToJump(tops, 0, -1))
+  })
+})
+
+describe("stepHit", () => {
+  it("goes round the hits, from the first or the last", () => {
+    assert.strictEqual(stepHit(3, null, 1), 0)
+    assert.strictEqual(stepHit(3, null, -1), 2)
+    assert.strictEqual(stepHit(3, 2, 1), 0)
+    assert.strictEqual(stepHit(3, 0, -1), 2)
+    assert.isNull(stepHit(0, null, 1))
+  })
+})
+
+describe("matchRangesOf", () => {
+  it("finds the query case and accents aside, at its offsets in the text", () => {
+    assert.deepStrictEqual(matchRangesOf("Réglé, puis REGLE", "regle"), [
+      [0, 5],
+      [12, 17],
+    ])
+    assert.deepStrictEqual(matchRangesOf("npm test", "  "), [])
+    assert.deepStrictEqual(matchRangesOf("abc", "d"), [])
+  })
+})
+
+describe("a turn opened by a command I ran", () => {
+  it("is named by its command, as I would type it", () => {
+    const text = commandMessageOf({
+      command: "pnpm test\n--run",
+      stdout: "",
+      stderr: "",
+      end: null,
+    })
+    const [turn] = turnsOf(itemsOf(entries(new UserMessage({ text }))), {
+      underWay: false,
+      cut: false,
+    })
+    assert.strictEqual(turn?.firstLine, "! pnpm test")
+  })
+})

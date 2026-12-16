@@ -28,7 +28,7 @@ describe("the web layers reject", () => {
       Object.entries(files).map(([path, text]) => ({ path: `${SRC}/${path}`, text })),
     ).map((v) => v.message)
 
-  it("a layer no feature has, a shell that moved, and a feature while the mark says none", () => {
+  it("a layer no feature has, a shell that moved, and a page while the mark says none", () => {
     const tree = [
       "features/sessions/model/a.ts",
       "features/sessions/data/atoms.ts",
@@ -38,12 +38,12 @@ describe("the web layers reject", () => {
       "shell/Shell.tsx",
       "plugins/PluginsProvider.tsx",
     ].map((path) => ({ path: `${SRC}/${path}`, text: "" }))
-    assert.deepStrictEqual(idleRules(webLayersJudged(tree, null)), [])
+    assert.deepStrictEqual(idleRules(webLayersJudged(tree, {})), [])
 
     const [message, ...others] = idleRules(
       webLayersJudged(
         tree.filter((one) => !one.path.includes("/pages/")),
-        null,
+        {},
       ),
     )
     assert.deepStrictEqual(others, [])
@@ -53,12 +53,16 @@ describe("the web layers reject", () => {
     )
 
     const shellOnly = tree.filter((one) => !one.path.startsWith(`${FEATURES}/`))
-    assert.deepStrictEqual(idleRules(webLayersJudged(shellOnly)), [])
-    assert.strictEqual(idleRules(webLayersJudged(shellOnly, null)).length, 5)
-    assert.strictEqual(idleRules(webLayersJudged(tree)).length, 5)
+    assert.strictEqual(idleRules(webLayersJudged(shellOnly)).length, 4)
+    assert.strictEqual(idleRules(webLayersJudged(shellOnly, {})).length, 5)
+    assert.strictEqual(idleRules(webLayersJudged(tree)).length, 1)
     assert.match(
-      idleRules(webLayersJudged(shellOnly.filter((one) => !one.path.includes("/plugins/"))))[0] ??
-        "",
+      idleRules(
+        webLayersJudged(
+          tree.filter((one) => !one.path.includes("/plugins/")),
+          {},
+        ),
+      )[0] ?? "",
       /where plugin code is loaded \(packages\/core\/src\/web\/plugins\): judged nothing/,
     )
   })
