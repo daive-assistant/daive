@@ -9,8 +9,9 @@ export interface Needs {
 
 /**
  * The ids of `found`, each after the plugins it needs and the listed ones it uses. A plugin that
- * needs one that is not listed or is left out, or that needs or uses itself through others, is
- * left out with why; one whose used plugin is not listed or is left out still loads.
+ * needs one that is not listed or is left out is left out with why; so is every plugin of a loop
+ * of needs or uses, whatever the order they are listed in. One whose used plugin is not listed or
+ * is left out for its own reasons still loads.
  */
 export const loadOrder = (
   found: ReadonlyMap<string, Needs>,
@@ -22,7 +23,15 @@ export const loadOrder = (
     if (order.includes(id)) return true
     if (refused.has(id)) return false
     if (visiting.has(id)) {
-      refused.set(id, PluginsMessages.text("needsItself", { through: [...visiting].join(", ") }))
+      // Every plugin of the loop is left out, whichever was listed first: the loop is from `id`
+      // to the one being visited, in the order they were reached.
+      const path = [...visiting]
+      const loop = path.slice(path.indexOf(id))
+      const through = loop.join(", ")
+      for (const member of loop) {
+        if (!refused.has(member))
+          refused.set(member, PluginsMessages.text("needsItself", { through }))
+      }
       return false
     }
     visiting.add(id)
