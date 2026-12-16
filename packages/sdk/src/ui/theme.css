@@ -1,0 +1,866 @@
+/*
+ * The look every page of Daive shares (v0's visual language). The app
+ * imports this file once, and its Tailwind scans the SDK's and the plugins' sources (`@source`): a
+ * plugin has no stylesheet, its classes are the same utilities and come out of the app's one build.
+ *
+ * Components and pages use role utilities only (`bg-raised`, `text-secondary`, `border-subtle`,
+ * `bg-waiting-soft`), never a raw color or Tailwind's default palette: the roles below take v0's
+ * values (Tailwind's zinc for neutrals, violet the one accent; orange for what waits for me, amber
+ * for what was cut or warns, emerald, red and sky for the other statuses). The utility names are
+ * frozen (new ones may be added):
+ *
+ *   surfaces    bg-canvas bg-surface bg-raised bg-overlay bg-sunken bg-hover bg-selected bg-scrim
+ *               bg-field bg-field-hover (the fill of inputs, secondary buttons, the current nav item)
+ *   lines       border-subtle border-default border-strong border-control border-field-line
+ *               (also bg-*, divide-*, ring-*)
+ *   text        text-primary text-secondary text-tertiary text-disabled text-inverse
+ *   primary     bg-primary text-primary-fg bg-primary-hover bg-primary-pressed border-primary
+ *   accent      bg-accent text-accent-fg bg-accent-soft text-accent (violet)
+ *   brand       from-brand-from to-brand-to (the violet-to-indigo square of the brand mark)
+ *   focus       outline-focus
+ *   link        text-link decoration-link-line hover:decoration-link-line-hover
+ *   tones       t ∈ neutral working waiting warning success danger info (waiting: orange, it
+ *               waits for me; warning: amber, cut short or to mind):
+ *               text-t (fg on soft) bg-t-soft border-t-line bg-t-dot / text-t-dot; text-on-danger,
+ *               text-on-waiting
+ *   tints       bg-tint-x text-tint-x-fg ring-tint-x-line, x ∈ violet sky emerald amber rose
+ *               fuchsia indigo zinc (and lime aqua lilac stone, kept as names of four of them)
+ *   buttons     bg-button-x text-button-x-fg bg-button-x-hover bg-button-x-pressed, x ∈ violet
+ *               indigo blue sky teal emerald amber orange red pink fuchsia graphite (an action's
+ *               next-step button; violet is the primary's)
+ *   tooltip     bg-tooltip text-tooltip-fg
+ *   charts      fill-chart-n stroke-chart-n, n ∈ 1…6 (a chart's series marks, never text)
+ *   diff, code  bg-diff-add-bg text-diff-add-fg … text-code-keyword …
+ *   type        text-display-lg text-display text-display-sm text-title text-heading text-body
+ *               text-body-prose text-docs-prose text-small text-caption text-mono text-mono-sm
+ *               (with font-sans / font-mono: the system's, Tailwind's defaults)
+ *   sizes       h-control-sm|md|lg (28 / 32 / 40), min-h-row (44), min-h-row-double (64)
+ *   radii       Tailwind's: rounded (4) for kbd and boxes, rounded-md (6) badges and chips,
+ *               rounded-lg (8) buttons and inputs, rounded-xl (12) cards, lists, popovers and
+ *               toasts, rounded-2xl (16) the main panel and dialogs
+ *   motion      duration-fast|base|slow|deliberate, ease-out|in|in-out
+ *
+ * `text-primary` is the text role; `bg-primary` is the fill of primary buttons (violet). They are
+ * two namespaces on purpose.
+ */
+@import "tailwindcss";
+
+/* Dark follows the theme the page chose (`data-theme`), not the system's directly. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* The components' own classes, wherever the importing app lives. */
+@source "./";
+
+@theme {
+  /* The system's fonts (Tailwind's defaults): no brand font, no font file. */
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Surfaces. */
+  --color-canvas: var(--daive-canvas);
+  --color-surface: var(--daive-surface);
+  --color-raised: var(--daive-raised);
+  --color-overlay: var(--daive-overlay);
+  --color-sunken: var(--daive-sunken);
+  --color-hover: var(--daive-hover);
+  --color-selected: var(--daive-selected);
+  --color-scrim: var(--daive-scrim);
+  --color-field: var(--daive-field);
+  --color-field-hover: var(--daive-field-hover);
+
+  /*
+   * Lines: `border-subtle`, `border-default`, `border-strong`, `border-control`,
+   * `border-field-line`; the same names draw a 1 px separator (`bg-subtle`), a divider
+   * (`divide-subtle`) or a ring (`ring-default`).
+   */
+  --color-subtle: var(--daive-border-subtle);
+  --color-default: var(--daive-border);
+  --color-strong: var(--daive-border-strong);
+  --color-control: var(--daive-border-control);
+  --color-field-line: var(--daive-field-line);
+
+  /* Text: `text-primary`, `text-secondary`, `text-tertiary`, `text-disabled`, `text-inverse`. */
+  --text-color-primary: var(--daive-text-primary);
+  --text-color-secondary: var(--daive-text-secondary);
+  --text-color-tertiary: var(--daive-text-tertiary);
+  --text-color-disabled: var(--daive-text-disabled);
+  --text-color-inverse: var(--daive-text-inverse);
+
+  /* Primary and accent. */
+  --color-primary: var(--daive-primary);
+  --color-primary-fg: var(--daive-primary-fg);
+  --color-primary-hover: var(--daive-primary-hover);
+  --color-primary-pressed: var(--daive-primary-pressed);
+  --color-accent: var(--daive-accent);
+  --color-accent-fg: var(--daive-accent-fg);
+  --color-accent-soft: var(--daive-accent-soft);
+  /* `text-accent`: violet as text and icons (the current nav item, a pressed toggle). */
+  --text-color-accent: var(--daive-accent-text);
+  --color-focus: var(--daive-focus);
+  --color-link: var(--daive-link);
+  --color-link-line: var(--daive-link-line);
+  --color-link-line-hover: var(--daive-link-line-hover);
+
+  /* The brand mark's gradient, the same in both themes (violet-500 to indigo-600). */
+  --color-brand-from: oklch(60.6% 0.25 292.717);
+  --color-brand-to: oklch(51.1% 0.262 276.966);
+
+  /* Status tones: fg (text on soft), soft (background), line (border), dot (icons, dots). */
+  --color-neutral: var(--daive-neutral);
+  --color-neutral-soft: var(--daive-neutral-soft);
+  --color-neutral-line: var(--daive-neutral-line);
+  --color-neutral-dot: var(--daive-neutral-dot);
+  --color-working: var(--daive-working);
+  --color-working-soft: var(--daive-working-soft);
+  --color-working-line: var(--daive-working-line);
+  --color-working-dot: var(--daive-working-dot);
+  --color-waiting: var(--daive-waiting);
+  --color-waiting-soft: var(--daive-waiting-soft);
+  --color-waiting-line: var(--daive-waiting-line);
+  --color-waiting-dot: var(--daive-waiting-dot);
+  --color-warning: var(--daive-warning);
+  --color-warning-soft: var(--daive-warning-soft);
+  --color-warning-line: var(--daive-warning-line);
+  --color-warning-dot: var(--daive-warning-dot);
+  --color-success: var(--daive-success);
+  --color-success-soft: var(--daive-success-soft);
+  --color-success-line: var(--daive-success-line);
+  --color-success-dot: var(--daive-success-dot);
+  --color-danger: var(--daive-danger);
+  --color-danger-soft: var(--daive-danger-soft);
+  --color-danger-line: var(--daive-danger-line);
+  --color-danger-dot: var(--daive-danger-dot);
+  --color-info: var(--daive-info);
+  --color-info-soft: var(--daive-info-soft);
+  --color-info-line: var(--daive-info-line);
+  --color-info-dot: var(--daive-info-dot);
+  /* Text on a solid danger fill (`danger-solid` buttons, the bell's unread count). */
+  --color-on-danger: var(--daive-on-danger);
+  /* Text on a solid waiting fill (white on orange, v0's count of what waits). */
+  --color-on-waiting: var(--daive-on-waiting);
+  /* A solid success fill and its text (v0's emerald "Allow", `success-solid` buttons). */
+  --color-success-solid: var(--daive-success-solid);
+  --color-success-solid-hover: var(--daive-success-solid-hover);
+  --color-on-success: var(--daive-on-success);
+
+  /* Tints: a chip's soft background, its text or icon, its ring (kind icons, avatars). */
+  --color-tint-violet: var(--daive-tint-violet);
+  --color-tint-violet-fg: var(--daive-tint-violet-fg);
+  --color-tint-violet-line: var(--daive-tint-violet-line);
+  --color-tint-sky: var(--daive-tint-sky);
+  --color-tint-sky-fg: var(--daive-tint-sky-fg);
+  --color-tint-sky-line: var(--daive-tint-sky-line);
+  --color-tint-emerald: var(--daive-tint-emerald);
+  --color-tint-emerald-fg: var(--daive-tint-emerald-fg);
+  --color-tint-emerald-line: var(--daive-tint-emerald-line);
+  --color-tint-amber: var(--daive-tint-amber);
+  --color-tint-amber-fg: var(--daive-tint-amber-fg);
+  --color-tint-amber-line: var(--daive-tint-amber-line);
+  --color-tint-rose: var(--daive-tint-rose);
+  --color-tint-rose-fg: var(--daive-tint-rose-fg);
+  --color-tint-rose-line: var(--daive-tint-rose-line);
+  --color-tint-fuchsia: var(--daive-tint-fuchsia);
+  --color-tint-fuchsia-fg: var(--daive-tint-fuchsia-fg);
+  --color-tint-fuchsia-line: var(--daive-tint-fuchsia-line);
+  --color-tint-indigo: var(--daive-tint-indigo);
+  --color-tint-indigo-fg: var(--daive-tint-indigo-fg);
+  --color-tint-indigo-line: var(--daive-tint-indigo-line);
+  --color-tint-zinc: var(--daive-tint-zinc);
+  --color-tint-zinc-fg: var(--daive-tint-zinc-fg);
+  --color-tint-zinc-line: var(--daive-tint-zinc-line);
+  /* The four names of the brand era, kept for their callers: the same chips as four of the above. */
+  --color-tint-lime: var(--daive-tint-emerald);
+  --color-tint-lime-fg: var(--daive-tint-emerald-fg);
+  --color-tint-lime-line: var(--daive-tint-emerald-line);
+  --color-tint-aqua: var(--daive-tint-sky);
+  --color-tint-aqua-fg: var(--daive-tint-sky-fg);
+  --color-tint-aqua-line: var(--daive-tint-sky-line);
+  --color-tint-lilac: var(--daive-tint-violet);
+  --color-tint-lilac-fg: var(--daive-tint-violet-fg);
+  --color-tint-lilac-line: var(--daive-tint-violet-line);
+  --color-tint-stone: var(--daive-tint-zinc);
+  --color-tint-stone-fg: var(--daive-tint-zinc-fg);
+  --color-tint-stone-line: var(--daive-tint-zinc-line);
+
+  /*
+   * Button colors: the fill an action's next-step button may take (`ButtonLook.color`,
+   * `BUTTON_COLORS`), its text, its hover and its press. Violet is the primary button's own.
+   */
+  --color-button-violet: var(--daive-primary);
+  --color-button-violet-fg: var(--daive-primary-fg);
+  --color-button-violet-hover: var(--daive-primary-hover);
+  --color-button-violet-pressed: var(--daive-primary-pressed);
+  --color-button-indigo: var(--daive-button-indigo);
+  --color-button-indigo-fg: var(--daive-button-indigo-fg);
+  --color-button-indigo-hover: var(--daive-button-indigo-hover);
+  --color-button-indigo-pressed: var(--daive-button-indigo-pressed);
+  --color-button-blue: var(--daive-button-blue);
+  --color-button-blue-fg: var(--daive-button-blue-fg);
+  --color-button-blue-hover: var(--daive-button-blue-hover);
+  --color-button-blue-pressed: var(--daive-button-blue-pressed);
+  --color-button-sky: var(--daive-button-sky);
+  --color-button-sky-fg: var(--daive-button-sky-fg);
+  --color-button-sky-hover: var(--daive-button-sky-hover);
+  --color-button-sky-pressed: var(--daive-button-sky-pressed);
+  --color-button-teal: var(--daive-button-teal);
+  --color-button-teal-fg: var(--daive-button-teal-fg);
+  --color-button-teal-hover: var(--daive-button-teal-hover);
+  --color-button-teal-pressed: var(--daive-button-teal-pressed);
+  --color-button-emerald: var(--daive-button-emerald);
+  --color-button-emerald-fg: var(--daive-button-emerald-fg);
+  --color-button-emerald-hover: var(--daive-button-emerald-hover);
+  --color-button-emerald-pressed: var(--daive-button-emerald-pressed);
+  --color-button-amber: var(--daive-button-amber);
+  --color-button-amber-fg: var(--daive-button-amber-fg);
+  --color-button-amber-hover: var(--daive-button-amber-hover);
+  --color-button-amber-pressed: var(--daive-button-amber-pressed);
+  --color-button-orange: var(--daive-button-orange);
+  --color-button-orange-fg: var(--daive-button-orange-fg);
+  --color-button-orange-hover: var(--daive-button-orange-hover);
+  --color-button-orange-pressed: var(--daive-button-orange-pressed);
+  --color-button-red: var(--daive-button-red);
+  --color-button-red-fg: var(--daive-button-red-fg);
+  --color-button-red-hover: var(--daive-button-red-hover);
+  --color-button-red-pressed: var(--daive-button-red-pressed);
+  --color-button-pink: var(--daive-button-pink);
+  --color-button-pink-fg: var(--daive-button-pink-fg);
+  --color-button-pink-hover: var(--daive-button-pink-hover);
+  --color-button-pink-pressed: var(--daive-button-pink-pressed);
+  --color-button-fuchsia: var(--daive-button-fuchsia);
+  --color-button-fuchsia-fg: var(--daive-button-fuchsia-fg);
+  --color-button-fuchsia-hover: var(--daive-button-fuchsia-hover);
+  --color-button-fuchsia-pressed: var(--daive-button-fuchsia-pressed);
+  --color-button-graphite: var(--daive-button-graphite);
+  --color-button-graphite-fg: var(--daive-button-graphite-fg);
+  --color-button-graphite-hover: var(--daive-button-graphite-hover);
+  --color-button-graphite-pressed: var(--daive-button-graphite-pressed);
+
+  --color-tooltip: var(--daive-tooltip-bg);
+  --color-tooltip-fg: var(--daive-tooltip-fg);
+
+  /*
+   * Chart series (`fill-chart-1`, `stroke-chart-1`… `chart-6`): the marks of a chart, in this
+   * fixed order, never as text. Never told by colour alone: the charts add a shape and a dash.
+   */
+  --color-chart-1: var(--daive-chart-1);
+  --color-chart-2: var(--daive-chart-2);
+  --color-chart-3: var(--daive-chart-3);
+  --color-chart-4: var(--daive-chart-4);
+  --color-chart-5: var(--daive-chart-5);
+  --color-chart-6: var(--daive-chart-6);
+
+  /* Diff and code. */
+  --color-diff-add-bg: var(--daive-diff-add-bg);
+  --color-diff-add-fg: var(--daive-diff-add-fg);
+  --color-diff-add-gutter: var(--daive-diff-add-gutter);
+  --color-diff-del-bg: var(--daive-diff-del-bg);
+  --color-diff-del-fg: var(--daive-diff-del-fg);
+  --color-diff-del-gutter: var(--daive-diff-del-gutter);
+  --color-diff-hunk-bg: var(--daive-diff-hunk-bg);
+  --color-diff-hunk-fg: var(--daive-diff-hunk-fg);
+  --color-code-keyword: var(--daive-code-keyword);
+  --color-code-string: var(--daive-code-string);
+  --color-code-number: var(--daive-code-number);
+  --color-code-function: var(--daive-code-function);
+  --color-code-type: var(--daive-code-type);
+  --color-code-comment: var(--daive-code-comment);
+  --color-code-punctuation: var(--daive-code-punctuation);
+  /* A process's output (v0's script log): a dark terminal in both themes. */
+  --color-terminal: var(--daive-terminal);
+  --color-terminal-fg: var(--daive-terminal-fg);
+  --color-terminal-dim: var(--daive-terminal-dim);
+
+  /*
+   * Typography: size / line height / tracking / weight. v0's scale: 11 px badges and
+   * captions, 12 px meta lines, 14 px body, 16 px titles, 24 px page titles, semibold and tight.
+   */
+  --text-display-lg: 30px;
+  --text-display-lg--line-height: 36px;
+  --text-display-lg--letter-spacing: -0.025em;
+  --text-display-lg--font-weight: 600;
+  --text-display: 24px;
+  --text-display--line-height: 32px;
+  --text-display--letter-spacing: -0.025em;
+  --text-display--font-weight: 600;
+  --text-display-sm: 20px;
+  --text-display-sm--line-height: 28px;
+  --text-display-sm--letter-spacing: -0.025em;
+  --text-display-sm--font-weight: 600;
+  --text-title: 16px;
+  --text-title--line-height: 24px;
+  --text-title--font-weight: 600;
+  --text-heading: 14px;
+  --text-heading--line-height: 20px;
+  --text-heading--font-weight: 600;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-body-prose: 14px;
+  --text-body-prose--line-height: 22px;
+  --text-docs-prose: 14px;
+  --text-docs-prose--line-height: 24px;
+  --text-small: 12px;
+  --text-small--line-height: 16px;
+  --text-caption: 11px;
+  --text-caption--line-height: 16px;
+  --text-mono: 12px;
+  --text-mono--line-height: 20px;
+  --text-mono-sm: 11px;
+  --text-mono-sm--line-height: 16px;
+
+  /* Sizes: controls, and v0's rows (`py-3`, a 14 px title, a 12 px meta line). */
+  --spacing-control-sm: 28px;
+  --spacing-control-md: 32px;
+  --spacing-control-lg: 40px;
+  --spacing-row: 44px;
+  --spacing-row-double: 64px;
+
+  /* Shadows follow the theme: Tailwind's in light, deeper in dark. */
+  --shadow-xs: var(--daive-shadow-xs);
+  --shadow-sm: var(--daive-shadow-sm);
+  --shadow-md: var(--daive-shadow-md);
+  --shadow-lg: var(--daive-shadow-lg);
+
+  /* Motion. */
+  --transition-duration-instant: 0ms;
+  --transition-duration-fast: 120ms;
+  --transition-duration-base: 180ms;
+  --transition-duration-slow: 240ms;
+  --transition-duration-deliberate: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-spin: daive-spin 900ms linear infinite;
+  --animate-pulse: daive-pulse 1.2s ease-in-out infinite;
+  --animate-pop-in: daive-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-pop-out: daive-pop-out 120ms cubic-bezier(0.7, 0, 0.84, 0);
+  --animate-dialog-in: daive-dialog-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-out: daive-dialog-out 160ms cubic-bezier(0.7, 0, 0.84, 0);
+  --animate-fade-in: daive-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-fade-out: daive-fade-out 160ms cubic-bezier(0.7, 0, 0.84, 0);
+  --animate-toast-in: daive-toast-in 200ms ease-out;
+  --animate-flash: daive-flash 1.2s cubic-bezier(0.65, 0, 0.35, 1);
+  /* A tile that comes onto a wall (v0's Multiplex): softly, a little smaller first. */
+  --animate-tile-in: daive-tile-in 260ms cubic-bezier(0.2, 0, 0, 1);
+  /* The light that runs round a working edge (`WorkingEdge`). */
+  --animate-edge-turn: daive-edge-turn 3.2s linear infinite;
+
+  @keyframes daive-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes daive-pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes daive-pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes daive-pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes daive-dialog-in {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes daive-dialog-out {
+    to {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes daive-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes daive-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes daive-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
+  @keyframes daive-flash {
+    from {
+      background-color: var(--daive-accent-soft);
+    }
+  }
+  @keyframes daive-tile-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes daive-edge-turn {
+    to {
+      --daive-edge-angle: 360deg;
+    }
+  }
+}
+
+/*
+ * The values, from Tailwind's palette (v0 used it directly): light first, then dark. A dark soft
+ * fill is the tone's 500 mixed into zinc-900, opaque, so that it reads the same on a card and as
+ * the text of a solid badge.
+ */
+:root {
+  color-scheme: light;
+
+  --daive-canvas: var(--color-zinc-100);
+  --daive-surface: var(--color-white);
+  --daive-raised: var(--color-white);
+  --daive-overlay: var(--color-white);
+  --daive-sunken: var(--color-zinc-100);
+  --daive-hover: var(--color-zinc-100);
+  --daive-selected: var(--color-violet-50);
+  --daive-scrim: color-mix(in oklab, var(--color-zinc-950) 50%, transparent);
+  --daive-field: var(--color-white);
+  --daive-field-hover: var(--color-zinc-50);
+
+  --daive-border-subtle: var(--color-zinc-100);
+  --daive-border: var(--color-zinc-200);
+  --daive-border-strong: var(--color-zinc-300);
+  /* Between zinc-400 and zinc-500: the 3:1 the outline of a checkbox needs on white. */
+  --daive-border-control: oklch(62% 0.016 286);
+  --daive-field-line: var(--color-zinc-200);
+
+  --daive-text-primary: var(--color-zinc-900);
+  --daive-text-secondary: var(--color-zinc-500);
+  --daive-text-tertiary: var(--color-zinc-400);
+  --daive-text-disabled: var(--color-zinc-300);
+  --daive-text-inverse: var(--color-white);
+
+  --daive-primary: var(--color-violet-600);
+  --daive-primary-fg: var(--color-white);
+  --daive-primary-hover: var(--color-violet-700);
+  --daive-primary-pressed: var(--color-violet-800);
+  --daive-accent: var(--color-violet-600);
+  --daive-accent-fg: var(--color-white);
+  --daive-accent-soft: var(--color-violet-100);
+  --daive-accent-text: var(--color-violet-600);
+  --daive-focus: var(--color-violet-500);
+  --daive-link: var(--color-violet-600);
+  --daive-link-line: var(--color-violet-300);
+  --daive-link-line-hover: var(--color-violet-600);
+
+  --daive-neutral: var(--color-zinc-600);
+  --daive-neutral-soft: var(--color-zinc-100);
+  --daive-neutral-line: var(--color-zinc-200);
+  --daive-neutral-dot: var(--color-zinc-400);
+  --daive-working: var(--color-violet-700);
+  --daive-working-soft: var(--color-violet-50);
+  --daive-working-line: var(--color-violet-200);
+  --daive-working-dot: var(--color-violet-600);
+  --daive-waiting: var(--color-orange-800);
+  --daive-waiting-soft: var(--color-orange-50);
+  --daive-waiting-line: var(--color-orange-200);
+  --daive-waiting-dot: var(--color-orange-600);
+  --daive-warning: var(--color-amber-800);
+  --daive-warning-soft: var(--color-amber-50);
+  --daive-warning-line: var(--color-amber-200);
+  --daive-warning-dot: var(--color-amber-500);
+  --daive-success: var(--color-emerald-700);
+  --daive-success-soft: var(--color-emerald-50);
+  --daive-success-line: var(--color-emerald-200);
+  --daive-success-dot: var(--color-emerald-500);
+  --daive-danger: var(--color-red-700);
+  --daive-danger-soft: var(--color-red-50);
+  --daive-danger-line: var(--color-red-200);
+  --daive-danger-dot: var(--color-red-600);
+  --daive-info: var(--color-sky-700);
+  --daive-info-soft: var(--color-sky-50);
+  --daive-info-line: var(--color-sky-200);
+  --daive-info-dot: var(--color-sky-500);
+  --daive-on-danger: var(--color-white);
+  --daive-success-solid: var(--color-emerald-600);
+  --daive-success-solid-hover: var(--color-emerald-700);
+  --daive-on-success: var(--color-white);
+  --daive-on-waiting: var(--color-white);
+
+  --daive-tint-violet: var(--color-violet-50);
+  --daive-tint-violet-fg: var(--color-violet-600);
+  --daive-tint-violet-line: var(--color-violet-100);
+  --daive-tint-sky: var(--color-sky-50);
+  --daive-tint-sky-fg: var(--color-sky-600);
+  --daive-tint-sky-line: var(--color-sky-100);
+  --daive-tint-emerald: var(--color-emerald-50);
+  --daive-tint-emerald-fg: var(--color-emerald-600);
+  --daive-tint-emerald-line: var(--color-emerald-100);
+  --daive-tint-amber: var(--color-amber-50);
+  --daive-tint-amber-fg: var(--color-amber-600);
+  --daive-tint-amber-line: var(--color-amber-100);
+  --daive-tint-rose: var(--color-rose-50);
+  --daive-tint-rose-fg: var(--color-rose-600);
+  --daive-tint-rose-line: var(--color-rose-100);
+  --daive-tint-fuchsia: var(--color-fuchsia-50);
+  --daive-tint-fuchsia-fg: var(--color-fuchsia-600);
+  --daive-tint-fuchsia-line: var(--color-fuchsia-100);
+  --daive-tint-indigo: var(--color-indigo-50);
+  --daive-tint-indigo-fg: var(--color-indigo-600);
+  --daive-tint-indigo-line: var(--color-indigo-100);
+  --daive-tint-zinc: var(--color-zinc-100);
+  --daive-tint-zinc-fg: var(--color-zinc-600);
+  --daive-tint-zinc-line: var(--color-zinc-200);
+
+  /* Button colors: a label of 4.5:1 at least on each fill (amber takes a dark one); darker on hover. */
+  --daive-button-indigo: var(--color-indigo-600);
+  --daive-button-indigo-fg: var(--color-white);
+  --daive-button-indigo-hover: var(--color-indigo-700);
+  --daive-button-indigo-pressed: var(--color-indigo-800);
+  --daive-button-blue: var(--color-blue-600);
+  --daive-button-blue-fg: var(--color-white);
+  --daive-button-blue-hover: var(--color-blue-700);
+  --daive-button-blue-pressed: var(--color-blue-800);
+  --daive-button-sky: var(--color-sky-700);
+  --daive-button-sky-fg: var(--color-white);
+  --daive-button-sky-hover: var(--color-sky-800);
+  --daive-button-sky-pressed: var(--color-sky-900);
+  --daive-button-teal: var(--color-teal-700);
+  --daive-button-teal-fg: var(--color-white);
+  --daive-button-teal-hover: var(--color-teal-800);
+  --daive-button-teal-pressed: var(--color-teal-900);
+  --daive-button-emerald: var(--color-emerald-700);
+  --daive-button-emerald-fg: var(--color-white);
+  --daive-button-emerald-hover: var(--color-emerald-800);
+  --daive-button-emerald-pressed: var(--color-emerald-900);
+  --daive-button-amber: var(--color-amber-400);
+  --daive-button-amber-fg: var(--color-amber-950);
+  --daive-button-amber-hover: var(--color-amber-500);
+  --daive-button-amber-pressed: var(--color-amber-600);
+  --daive-button-orange: var(--color-orange-700);
+  --daive-button-orange-fg: var(--color-white);
+  --daive-button-orange-hover: var(--color-orange-800);
+  --daive-button-orange-pressed: var(--color-orange-900);
+  --daive-button-red: var(--color-red-600);
+  --daive-button-red-fg: var(--color-white);
+  --daive-button-red-hover: var(--color-red-700);
+  --daive-button-red-pressed: var(--color-red-800);
+  --daive-button-pink: var(--color-pink-600);
+  --daive-button-pink-fg: var(--color-white);
+  --daive-button-pink-hover: var(--color-pink-700);
+  --daive-button-pink-pressed: var(--color-pink-800);
+  --daive-button-fuchsia: var(--color-fuchsia-600);
+  --daive-button-fuchsia-fg: var(--color-white);
+  --daive-button-fuchsia-hover: var(--color-fuchsia-700);
+  --daive-button-fuchsia-pressed: var(--color-fuchsia-800);
+  --daive-button-graphite: var(--color-zinc-800);
+  --daive-button-graphite-fg: var(--color-white);
+  --daive-button-graphite-hover: var(--color-zinc-900);
+  --daive-button-graphite-pressed: var(--color-zinc-950);
+
+  --daive-tooltip-bg: var(--color-zinc-900);
+  --daive-tooltip-fg: var(--color-zinc-50);
+
+  /*
+   * Chart series, checked as a set (OKLCH lightness band, chroma floor, every pair 8 apart in
+   * OKLab x100 under protanopia and deuteranopia and 15 apart in normal vision, 3:1 on the
+   * surface): violet the accent, sky, orange, emerald, pink, lime.
+   */
+  --daive-chart-1: var(--color-violet-600);
+  --daive-chart-2: var(--color-sky-600);
+  --daive-chart-3: var(--color-orange-700);
+  --daive-chart-4: var(--color-emerald-700);
+  --daive-chart-5: var(--color-pink-500);
+  --daive-chart-6: var(--color-lime-600);
+
+  --daive-diff-add-bg: var(--color-emerald-50);
+  --daive-diff-add-fg: var(--color-emerald-800);
+  --daive-diff-add-gutter: var(--color-emerald-100);
+  --daive-diff-del-bg: var(--color-red-50);
+  --daive-diff-del-fg: var(--color-red-800);
+  --daive-diff-del-gutter: var(--color-red-100);
+  --daive-diff-hunk-bg: var(--color-sky-50);
+  --daive-diff-hunk-fg: var(--color-sky-700);
+  --daive-code-keyword: var(--color-rose-600);
+  --daive-code-string: var(--color-emerald-700);
+  --daive-code-number: var(--color-orange-600);
+  --daive-code-function: var(--color-sky-700);
+  --daive-code-type: var(--color-indigo-600);
+  --daive-code-comment: var(--color-zinc-400);
+  --daive-code-punctuation: var(--color-zinc-500);
+  --daive-terminal: var(--color-zinc-950);
+  --daive-terminal-fg: var(--color-zinc-100);
+  --daive-terminal-dim: var(--color-zinc-500);
+
+  --daive-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --daive-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  /* Popovers, menus, toasts: v0's `shadow-xl shadow-zinc-900/10`. */
+  --daive-shadow-md: 0 20px 25px -5px rgb(24 24 27 / 0.1), 0 8px 10px -6px rgb(24 24 27 / 0.1);
+  /* Dialogs and the palette: v0's `shadow-2xl`. */
+  --daive-shadow-lg: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --daive-canvas: var(--color-zinc-950);
+  --daive-surface: var(--color-zinc-900);
+  --daive-raised: var(--color-zinc-900);
+  --daive-overlay: var(--color-zinc-900);
+  --daive-sunken: var(--color-zinc-800);
+  --daive-hover: var(--color-zinc-800);
+  --daive-selected: color-mix(in oklab, var(--color-violet-500) 12%, var(--color-zinc-900));
+  --daive-scrim: color-mix(in oklab, var(--color-black) 60%, transparent);
+  --daive-field: var(--color-zinc-800);
+  --daive-field-hover: var(--color-zinc-700);
+
+  --daive-border-subtle: var(--color-zinc-800);
+  --daive-border: var(--color-zinc-800);
+  --daive-border-strong: var(--color-zinc-700);
+  --daive-border-control: var(--color-zinc-500);
+  --daive-field-line: var(--color-zinc-700);
+
+  --daive-text-primary: var(--color-zinc-100);
+  --daive-text-secondary: var(--color-zinc-400);
+  --daive-text-tertiary: var(--color-zinc-500);
+  --daive-text-disabled: var(--color-zinc-600);
+  --daive-text-inverse: var(--color-zinc-900);
+
+  --daive-primary: var(--color-violet-500);
+  --daive-primary-fg: var(--color-white);
+  --daive-primary-hover: var(--color-violet-400);
+  --daive-primary-pressed: var(--color-violet-600);
+  --daive-accent: var(--color-violet-500);
+  --daive-accent-fg: var(--color-white);
+  --daive-accent-soft: color-mix(in oklab, var(--color-violet-500) 22%, var(--color-zinc-900));
+  --daive-accent-text: var(--color-violet-400);
+  --daive-focus: var(--color-violet-500);
+  --daive-link: var(--color-violet-400);
+  --daive-link-line: color-mix(in oklab, var(--color-violet-500) 45%, var(--color-zinc-900));
+  --daive-link-line-hover: var(--color-violet-400);
+
+  --daive-neutral: var(--color-zinc-300);
+  --daive-neutral-soft: var(--color-zinc-800);
+  --daive-neutral-line: var(--color-zinc-700);
+  --daive-neutral-dot: var(--color-zinc-500);
+  --daive-working: var(--color-violet-300);
+  --daive-working-soft: color-mix(in oklab, var(--color-violet-500) 12%, var(--color-zinc-900));
+  --daive-working-line: color-mix(in oklab, var(--color-violet-500) 32%, var(--color-zinc-900));
+  --daive-working-dot: var(--color-violet-400);
+  /* Orange, as v0's dark theme: what waits for me keeps the hue it has in light, never yellow. */
+  --daive-waiting: var(--color-orange-400);
+  --daive-waiting-soft: color-mix(in oklab, var(--color-orange-500) 12%, var(--color-zinc-900));
+  --daive-waiting-line: color-mix(in oklab, var(--color-orange-500) 32%, var(--color-zinc-900));
+  --daive-waiting-dot: var(--color-orange-400);
+  --daive-warning: var(--color-amber-300);
+  --daive-warning-soft: color-mix(in oklab, var(--color-amber-500) 12%, var(--color-zinc-900));
+  --daive-warning-line: color-mix(in oklab, var(--color-amber-500) 32%, var(--color-zinc-900));
+  --daive-warning-dot: var(--color-amber-400);
+  --daive-success: var(--color-emerald-300);
+  --daive-success-soft: color-mix(in oklab, var(--color-emerald-500) 12%, var(--color-zinc-900));
+  --daive-success-line: color-mix(in oklab, var(--color-emerald-500) 32%, var(--color-zinc-900));
+  --daive-success-dot: var(--color-emerald-400);
+  --daive-danger: var(--color-red-300);
+  --daive-danger-soft: color-mix(in oklab, var(--color-red-500) 12%, var(--color-zinc-900));
+  --daive-danger-line: color-mix(in oklab, var(--color-red-500) 32%, var(--color-zinc-900));
+  --daive-danger-dot: var(--color-red-500);
+  --daive-info: var(--color-sky-300);
+  --daive-info-soft: color-mix(in oklab, var(--color-sky-500) 12%, var(--color-zinc-900));
+  --daive-info-line: color-mix(in oklab, var(--color-sky-500) 32%, var(--color-zinc-900));
+  --daive-info-dot: var(--color-sky-400);
+  --daive-on-danger: var(--color-white);
+  --daive-success-solid: var(--color-emerald-600);
+  --daive-success-solid-hover: var(--color-emerald-700);
+  --daive-on-success: var(--color-white);
+  --daive-on-waiting: var(--color-orange-950);
+
+  --daive-tint-violet: color-mix(in oklab, var(--color-violet-500) 15%, var(--color-zinc-900));
+  --daive-tint-violet-fg: var(--color-violet-300);
+  --daive-tint-violet-line: color-mix(in oklab, var(--color-violet-500) 28%, var(--color-zinc-900));
+  --daive-tint-sky: color-mix(in oklab, var(--color-sky-500) 15%, var(--color-zinc-900));
+  --daive-tint-sky-fg: var(--color-sky-300);
+  --daive-tint-sky-line: color-mix(in oklab, var(--color-sky-500) 28%, var(--color-zinc-900));
+  --daive-tint-emerald: color-mix(in oklab, var(--color-emerald-500) 15%, var(--color-zinc-900));
+  --daive-tint-emerald-fg: var(--color-emerald-300);
+  --daive-tint-emerald-line: color-mix(
+    in oklab,
+    var(--color-emerald-500) 28%,
+    var(--color-zinc-900)
+  );
+  --daive-tint-amber: color-mix(in oklab, var(--color-amber-500) 15%, var(--color-zinc-900));
+  --daive-tint-amber-fg: var(--color-amber-300);
+  --daive-tint-amber-line: color-mix(in oklab, var(--color-amber-500) 28%, var(--color-zinc-900));
+  --daive-tint-rose: color-mix(in oklab, var(--color-rose-500) 15%, var(--color-zinc-900));
+  --daive-tint-rose-fg: var(--color-rose-300);
+  --daive-tint-rose-line: color-mix(in oklab, var(--color-rose-500) 28%, var(--color-zinc-900));
+  --daive-tint-fuchsia: color-mix(in oklab, var(--color-fuchsia-500) 15%, var(--color-zinc-900));
+  --daive-tint-fuchsia-fg: var(--color-fuchsia-300);
+  --daive-tint-fuchsia-line: color-mix(
+    in oklab,
+    var(--color-fuchsia-500) 28%,
+    var(--color-zinc-900)
+  );
+  --daive-tint-indigo: color-mix(in oklab, var(--color-indigo-500) 15%, var(--color-zinc-900));
+  --daive-tint-indigo-fg: var(--color-indigo-300);
+  --daive-tint-indigo-line: color-mix(in oklab, var(--color-indigo-500) 28%, var(--color-zinc-900));
+  --daive-tint-zinc: var(--color-zinc-800);
+  --daive-tint-zinc-fg: var(--color-zinc-300);
+  --daive-tint-zinc-line: var(--color-zinc-700);
+
+  /* Button colors: the same fills, lighter on hover; graphite turns light. */
+  --daive-button-indigo: var(--color-indigo-500);
+  --daive-button-indigo-fg: var(--color-white);
+  --daive-button-indigo-hover: var(--color-indigo-400);
+  --daive-button-indigo-pressed: var(--color-indigo-600);
+  --daive-button-blue: var(--color-blue-600);
+  --daive-button-blue-fg: var(--color-white);
+  --daive-button-blue-hover: var(--color-blue-500);
+  --daive-button-blue-pressed: var(--color-blue-700);
+  --daive-button-sky: var(--color-sky-700);
+  --daive-button-sky-fg: var(--color-white);
+  --daive-button-sky-hover: var(--color-sky-600);
+  --daive-button-sky-pressed: var(--color-sky-800);
+  --daive-button-teal: var(--color-teal-700);
+  --daive-button-teal-fg: var(--color-white);
+  --daive-button-teal-hover: var(--color-teal-600);
+  --daive-button-teal-pressed: var(--color-teal-800);
+  --daive-button-emerald: var(--color-emerald-700);
+  --daive-button-emerald-fg: var(--color-white);
+  --daive-button-emerald-hover: var(--color-emerald-600);
+  --daive-button-emerald-pressed: var(--color-emerald-800);
+  --daive-button-amber: var(--color-amber-400);
+  --daive-button-amber-fg: var(--color-amber-950);
+  --daive-button-amber-hover: var(--color-amber-300);
+  --daive-button-amber-pressed: var(--color-amber-500);
+  --daive-button-orange: var(--color-orange-700);
+  --daive-button-orange-fg: var(--color-white);
+  --daive-button-orange-hover: var(--color-orange-600);
+  --daive-button-orange-pressed: var(--color-orange-800);
+  --daive-button-red: var(--color-red-600);
+  --daive-button-red-fg: var(--color-white);
+  --daive-button-red-hover: var(--color-red-500);
+  --daive-button-red-pressed: var(--color-red-700);
+  --daive-button-pink: var(--color-pink-600);
+  --daive-button-pink-fg: var(--color-white);
+  --daive-button-pink-hover: var(--color-pink-500);
+  --daive-button-pink-pressed: var(--color-pink-700);
+  --daive-button-fuchsia: var(--color-fuchsia-600);
+  --daive-button-fuchsia-fg: var(--color-white);
+  --daive-button-fuchsia-hover: var(--color-fuchsia-500);
+  --daive-button-fuchsia-pressed: var(--color-fuchsia-700);
+  --daive-button-graphite: var(--color-zinc-200);
+  --daive-button-graphite-fg: var(--color-zinc-900);
+  --daive-button-graphite-hover: var(--color-zinc-100);
+  --daive-button-graphite-pressed: var(--color-zinc-300);
+
+  --daive-tooltip-bg: var(--color-zinc-700);
+  --daive-tooltip-fg: var(--color-zinc-50);
+
+  /* Chart series: the same hues stepped for zinc-900, checked again as a set on it. */
+  --daive-chart-1: var(--color-violet-500);
+  --daive-chart-2: var(--color-sky-500);
+  --daive-chart-3: var(--color-orange-700);
+  --daive-chart-4: var(--color-emerald-700);
+  --daive-chart-5: var(--color-pink-500);
+  --daive-chart-6: var(--color-lime-600);
+
+  --daive-diff-add-bg: color-mix(in oklab, var(--color-emerald-500) 10%, var(--color-zinc-900));
+  --daive-diff-add-fg: var(--color-emerald-200);
+  --daive-diff-add-gutter: color-mix(in oklab, var(--color-emerald-500) 20%, var(--color-zinc-900));
+  --daive-diff-del-bg: color-mix(in oklab, var(--color-red-500) 10%, var(--color-zinc-900));
+  --daive-diff-del-fg: var(--color-red-200);
+  --daive-diff-del-gutter: color-mix(in oklab, var(--color-red-500) 20%, var(--color-zinc-900));
+  --daive-diff-hunk-bg: color-mix(in oklab, var(--color-sky-500) 10%, var(--color-zinc-900));
+  --daive-diff-hunk-fg: var(--color-sky-300);
+  --daive-code-keyword: var(--color-rose-400);
+  --daive-code-string: var(--color-emerald-400);
+  --daive-code-number: var(--color-orange-300);
+  --daive-code-function: var(--color-sky-300);
+  --daive-code-type: var(--color-indigo-300);
+  --daive-code-comment: var(--color-zinc-500);
+  --daive-code-punctuation: var(--color-zinc-400);
+  --daive-terminal: var(--color-black);
+  --daive-terminal-fg: var(--color-zinc-200);
+  --daive-terminal-dim: var(--color-zinc-500);
+
+  --daive-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --daive-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+  --daive-shadow-md: 0 20px 25px -5px rgb(0 0 0 / 0.4), 0 8px 10px -6px rgb(0 0 0 / 0.4);
+  --daive-shadow-lg: 0 25px 50px -12px rgb(0 0 0 / 0.6);
+}
+
+@layer base {
+  /* One stroke for every lucide icon: lucide's own, as v0. */
+  .lucide {
+    stroke-width: 2;
+  }
+
+  /* Under a modal dialog the page takes no pointer (the body's `pointer-events: none`): a layer
+     that stays interactive does (`StaysInteractive`). Utilities, later, still win (a layer that
+     lets the pointer through says so). */
+  [data-stays-interactive] {
+    pointer-events: auto;
+  }
+
+  ::selection {
+    background-color: var(--daive-accent-soft);
+  }
+}
+
+/* A toast's countdown bar, run for the toast's own duration (`Toaster`). */
+@keyframes daive-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Where the light is on a working edge (`WorkingEdge`): an angle, so that it can turn. */
+@property --daive-edge-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/*
+ * Reduced motion: no transform, opacity transitions of 120 ms at most, spinners pulse
+ * instead of spinning, smooth scrolling becomes instant.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a person's setting wins over every component's own. */
+    scroll-behavior: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: a person's setting wins over every component's own. */
+    transition-duration: 0ms !important;
+  }
+
+  .animate-spin {
+    animation: daive-pulse 1.2s ease-in-out infinite;
+  }
+
+  .animate-tile-in,
+  .animate-edge-turn {
+    animation: none;
+  }
+
+  .animate-pop-in,
+  .animate-dialog-in,
+  .animate-toast-in,
+  .animate-fade-in {
+    animation: daive-fade-in 120ms linear;
+  }
+
+  .animate-pop-out,
+  .animate-dialog-out,
+  .animate-fade-out {
+    animation: daive-fade-out 80ms linear;
+  }
+}

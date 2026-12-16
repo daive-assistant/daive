@@ -1,0 +1,130 @@
+import { Cause, Effect, Exit, Layer, Predicate, Schedule, Schema, Stream } from "effect"
+import { AtomRpc } from "effect/reactivity"
+import { type Rpc, RpcClient, RpcClientError, type RpcGroup, RpcSerialization } from "effect/rpc"
+import { Socket } from "effect/socket"
+import { useCallback } from "react"
+import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "../contracts/index.ts"
+import { literal, Text } from "../i18n/index.ts"
+import { useText } from "../i18n/react.tsx"
+
+/**
+ * Whether `error` is the WebSocket to the server dropping, e.g. as Daive restarts. The client
+ * connects again by itself, but every call in flight then fails, and so does every call sent
+ * before the connection is back.
+ */
+export const isConnectionLost = (error: unknown): boolean =>
+  error instanceof RpcClientError.RpcClientError && error.reason._tag !== "RpcClientDefect"
+
+/** As long as the connection is lost: after 0.5 s, then less and less often, up to every 5 s. */
+const untilReconnected = Schedule.min([Schedule.exponential(500, 1.5), Schedule.spaced(5000)]).pipe(
+  Schedule.while(({ input }) => isConnectionLost(input)),
+)
+
+/**
+ * `client`, whose `List…` calls are sent again once the connection is back: they only read, so
+ * sending one twice is harmless. Other calls fail, as they may have run on the server. Name an
+ * RPC `List…` only if it just reads.
+ */
+export const retryReads = <Rpcs extends Rpc.Any>(
+  client: RpcClient.RpcClient.Flat<Rpcs, RpcClientError.RpcClientError>,
+) =>
+  ((tag, payload, options) => {
+    const call: unknown = client(tag, payload, options)
+    return tag.startsWith("List") && Effect.isEffect(call)
+      ? Effect.retry(call, untilReconnected)
+      : call
+  }) as typeof client
+
+/**
+ * `stream`, subscribed again once the connection is back. Wrap what folds its events too: the
+ * server replays them on every subscription.
+ */
+export const reconnecting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  Stream.retry(stream, untilReconnected)
+
+/**
+ * The WebSocket at `path` on the page's own origin, in JSON, as the server serves it
+ * (`RpcServer.layerHttp` with `protocol: "websocket"` and `RpcSerialization.layerJson`). In
+ * development, Vite proxies it.
+ */
+const socketProtocol = (path: string) =>
+  RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.sync(() =>
+          Socket.layerWebSocket(
+            `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${path}`,
+          ),
+        ),
+      ),
+    ),
+    Layer.provide([Socket.layerWebSocketConstructorGlobal, RpcSerialization.layerJson]),
+  )
+
+/**
+ * The typed client of the core's RPCs, as atoms for React: `DaiveClient.query("ListAppInfo",
+ * undefined)`. One connection, shared by the app and its plugins.
+ */
+export class DaiveClient extends AtomRpc.Service<DaiveClient>()("@daive/sdk/web/DaiveClient", {
+  group: CoreRpcs,
+  protocol: socketProtocol(CORE_RPC_PATH),
+  makeEffect: RpcClient.make(CoreRpcs, { flatten: true }).pipe(Effect.map(retryReads)),
+}) {}
+
+/**
+ * What `pluginClient` gives: the client of the RPCs `Rpcs`, as atoms for React and as a service.
+ * It has a name so that a module exporting one can be written in a declaration file: left to
+ * inference, the type spells out effect's internals, which no declaration may name. A module
+ * whose group is large says it (`PluginClient<RpcGroup.Rpcs<typeof TodoRpcs>>`).
+ */
+export interface PluginClient<Rpcs extends Rpc.Any>
+  extends AtomRpc.AtomRpcClient<PluginClient<Rpcs>, string, Rpcs> {}
+
+/**
+ * The typed client of the RPCs `group` of the plugin `pluginId`, on that plugin's own WebSocket
+ * (`pluginRpcPath`), opened the first time one of its atoms is read. Call it once, at the top of a
+ * module.
+ */
+export const pluginClient = <Rpcs extends Rpc.Any>(
+  pluginId: string,
+  group: RpcGroup.RpcGroup<Rpcs>,
+): PluginClient<Rpcs> =>
+  AtomRpc.Service<PluginClient<Rpcs>>()(`@daive/sdk/web/PluginClient/${pluginId}`, {
+    group,
+    protocol: socketProtocol(pluginRpcPath(pluginId)),
+    makeEffect: RpcClient.make(group, { flatten: true }).pipe(Effect.map(retryReads)),
+  })
+
+const isText = Schema.is(Text)
+
+/**
+ * Why the call that ended with `exit` failed, as a sentence for the person; `null` when it did not.
+ * A `Refused` (or any error) whose `message` is a `Text` gives it; a defect gives its message as a
+ * literal. Render it with `TextView` or `useText()` (`@daive/sdk/i18n/react`).
+ */
+export const failureTextOf = (exit: Exit.Exit<unknown, unknown>): Text | null =>
+  Exit.isSuccess(exit) ? null : causeTextOf(exit.cause)
+
+/** Why something failed with `cause`, as a sentence for the person (see `failureTextOf`). */
+export const causeTextOf = (cause: Cause.Cause<unknown>): Text => {
+  const error = Cause.squash(cause)
+  if (!Predicate.hasProperty(error, "message")) return literal(String(error))
+  const message: unknown = error.message
+  if (typeof message === "string") return literal(message)
+  return isText(message) ? message : literal(String(error))
+}
+
+/**
+ * `failureTextOf`, rendered: `const failure = useFailureText(); setError(failure(exit))`. Prefer
+ * keeping the `Text` and rendering it with `TextView`, which follows a change of catalogs.
+ */
+export const useFailureText = (): ((exit: Exit.Exit<unknown, unknown>) => string | null) => {
+  const text = useText()
+  return useCallback(
+    (exit: Exit.Exit<unknown, unknown>) => {
+      const failure = failureTextOf(exit)
+      return failure === null ? null : text(failure)
+    },
+    [text],
+  )
+}

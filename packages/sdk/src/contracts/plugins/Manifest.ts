@@ -1,0 +1,86 @@
+import { Schema } from "effect"
+
+/** The file at the root of a plugin that describes it. */
+export const MANIFEST_FILE = "daive-plugin.json"
+
+/**
+ * Where the parts of a plugin are by convention, relative to its folder: each is optional.
+ * `messages` exports its catalogs (`export default [<Id>Messages, …]`).
+ *
+ * The server reads the parts from the `exports` of the plugin's `package.json` (`./server`,
+ * `./web`, `./messages`), which name these files in a checkout and what was compiled from them in
+ * an installed package; it comes back to these paths for a folder with no `package.json` or no
+ * `exports`.
+ */
+export const PLUGIN_ENTRIES = {
+  server: "src/server/index.ts",
+  web: "src/web/index.tsx",
+  messages: "src/messages.ts",
+} as const
+
+/** The ids no plugin may take: the core's own namespace. */
+export const RESERVED_PLUGIN_IDS: ReadonlyArray<string> = ["core"]
+
+/** A plugin's id: lower case, digits and dashes, starting with a letter; not a reserved one. */
+export const PluginId = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/),
+  Schema.makeFilter((id) =>
+    RESERVED_PLUGIN_IDS.includes(id) ? `The id ${id} is the core's: a plugin takes another.` : true,
+  ),
+)
+
+/**
+ * The categories of the sidebar and of the Plugins page, in their order. The core holds this list
+ * and names no plugin in it: a plugin picks one in its manifest, and nobody adds one.
+ * `contributing` (for the people who work on Daive's own code) comes last and starts folded.
+ */
+export const NAV_CATEGORIES = [
+  "claude",
+  "automations",
+  "work",
+  "knowledge",
+  "interfaces",
+  "tooling",
+  "contributing",
+] as const
+
+export const NavCategory = Schema.Literals(NAV_CATEGORIES)
+export type NavCategory = typeof NavCategory.Type
+
+/** Where a plugin whose manifest names no category goes. The server warns about it. */
+export const FALLBACK_CATEGORY: NavCategory = "work"
+
+/** The category of a plugin: its manifest's, `FALLBACK_CATEGORY` without one. */
+export const categoryOf = (manifest: {
+  readonly category?: NavCategory | undefined
+}): NavCategory => manifest.category ?? FALLBACK_CATEGORY
+
+/**
+ * What a plugin says of itself, in `daive-plugin.json` at its root: enough to list it and to load
+ * it in order, without running any of its code.
+ */
+export class PluginManifest extends Schema.Class<PluginManifest>("PluginManifest")({
+  /** Its id, the one name it goes by: its folder may be called anything. */
+  id: PluginId,
+  /** The name shown in the interface. */
+  name: Schema.String,
+  /** One sentence, shown under its name on the Plugins page. */
+  description: Schema.String,
+  /**
+   * The plugins it needs, by id: each is loaded before it, and a project that lists it must list
+   * them. A plugin that imports another one's package lists it here.
+   */
+  dependencies: Schema.optionalKey(Schema.Array(PluginId)),
+  /**
+   * The plugins it uses when the project lists them, by id: each is loaded before it, and what it
+   * provides is reachable as an option (`Effect.serviceOption`).
+   */
+  uses: Schema.optionalKey(Schema.Array(PluginId)),
+  /** Its category (`NAV_CATEGORIES`); without it, `FALLBACK_CATEGORY`, and the server warns. */
+  category: Schema.optionalKey(NavCategory),
+  /** Whether it is experimental: Daive says so wherever the person meets it. */
+  experimental: Schema.optionalKey(Schema.Boolean),
+}) {}
+
+/** Decodes the text of a `daive-plugin.json`. */
+export const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(PluginManifest))

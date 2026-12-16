@@ -1,0 +1,41 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Exit } from "effect"
+import { categoryOf, decodeManifest, FALLBACK_CATEGORY, NAV_CATEGORIES } from "./Manifest.ts"
+
+const manifest = (extra: Record<string, unknown>) =>
+  JSON.stringify({ id: "weather", name: "Weather", description: "The weather.", ...extra })
+
+describe("a plugin's manifest", () => {
+  it("goes under the fallback category without one", () => {
+    const decoded = Effect.runSync(decodeManifest(manifest({})))
+    assert.isUndefined(decoded.category)
+    assert.strictEqual(categoryOf(decoded), FALLBACK_CATEGORY)
+  })
+
+  it("says its category, one of the core's", () => {
+    const decoded = Effect.runSync(decodeManifest(manifest({ category: "contributing" })))
+    assert.strictEqual(categoryOf(decoded), "contributing")
+    assert.include(NAV_CATEGORIES, decoded.category)
+  })
+
+  it("refuses a category the core does not have", () => {
+    assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ category: "x" })))))
+  })
+
+  it("describes itself in one string", () => {
+    const refused = manifest({ description: { en: "The weather." } })
+    assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(refused))))
+  })
+
+  it("may say it is experimental, with a boolean", () => {
+    assert.isTrue(Effect.runSync(decodeManifest(manifest({ experimental: true }))).experimental)
+    const refused = manifest({ experimental: "yes" })
+    assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(refused))))
+  })
+
+  it("refuses the core's own id, and an id that is not lower case", () => {
+    for (const id of ["core", "Weather", "w"]) {
+      assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ id })))), id)
+    }
+  })
+})
