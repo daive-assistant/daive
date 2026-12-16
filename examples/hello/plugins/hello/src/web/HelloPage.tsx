@@ -1,6 +1,6 @@
 import { TextView } from "@daive/sdk/i18n/react"
-import { Button, Card } from "@daive/sdk/ui"
-import { pluginClient } from "@daive/sdk/web"
+import { Banner, Button, Card } from "@daive/sdk/ui"
+import { causeTextOf, pluginClient } from "@daive/sdk/web"
 import { useAtom } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import type { ReactNode } from "react"
@@ -12,7 +12,10 @@ const HelloClient = pluginClient("hello", HelloRpcs)
 
 const greetAtom = HelloClient.mutation("Greet")
 
-/** The plugin's one page: a button that asks the server for a greeting, and its answer. */
+/**
+ * The plugin's one page: a button that asks the server for a greeting, and its answer, or why
+ * there is none.
+ */
 export const HelloPage = (): ReactNode => {
   const [result, greet] = useAtom(greetAtom)
   return (
@@ -27,6 +30,11 @@ export const HelloPage = (): ReactNode => {
         <p role="status">
           <TextView text={result.value.text} />
         </p>
+      ) : null}
+      {AsyncResult.isFailure(result) ? (
+        <Banner tone="danger" variant="inline">
+          <TextView text={causeTextOf(result.cause)} />
+        </Banner>
       ) : null}
     </Card>
   )

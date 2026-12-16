@@ -6,6 +6,9 @@ import type { LoadedPlugin } from "../plugins/loaded.ts"
 /** The places of the sidebar, top to bottom: the top, each category in order, the foot. */
 export type SidebarPlace = "top" | NavCategory | "bottom"
 
+const isCategory = (value: unknown): value is NavCategory =>
+  (NAV_CATEGORIES as ReadonlyArray<unknown>).includes(value)
+
 export const SIDEBAR_PLACES: ReadonlyArray<SidebarPlace> = ["top", ...NAV_CATEGORIES, "bottom"]
 
 /** An entry of the core's own in the sidebar. */
@@ -61,7 +64,8 @@ export const sidebarSections = (
       (web.navigation ?? []).map((value) => {
         const path = pluginRoute(id, value.path)
         return {
-          place: (value.category ?? category) as SidebarPlace,
+          // What a plugin's code says is checked: never the core's own places, never nowhere.
+          place: isCategory(value.category) ? value.category : category,
           order: value.order ?? DEFAULT_ORDER,
           entry: {
             key: `${id}:${value.path ?? "/"}`,

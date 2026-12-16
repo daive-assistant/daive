@@ -20,6 +20,8 @@ const report = (message: string) => console.error(message)
 /** What the shell knows of the plugins, and whether the server's list of them was read yet. */
 export interface Plugins extends PluginsView {
   readonly read: boolean
+  /** Listed by the server as failed: their pages say they could not be loaded. */
+  readonly failed: ReadonlySet<string>
 }
 
 const PluginsContext = createContext<Plugins>({
@@ -27,6 +29,7 @@ const PluginsContext = createContext<Plugins>({
   pending: new Set(),
   broken: new Set(),
   read: false,
+  failed: new Set(),
 })
 
 /** The plugins whose web side is loaded, those still loading, and those that failed. */
@@ -77,6 +80,17 @@ export const PluginsProvider = ({ children }: { readonly children: ReactNode }) 
   const result = useAtomValue(pluginsAtom)
   const active = useMemo(
     () => (AsyncResult.isSuccess(result) ? activePlugins(result.value) : []),
+    [result],
+  )
+  const failed = useMemo<ReadonlySet<string>>(
+    () =>
+      new Set(
+        AsyncResult.isSuccess(result)
+          ? result.value
+              .filter(({ state }) => state === "failed")
+              .map(({ manifest }) => manifest.id)
+          : [],
+      ),
     [result],
   )
   const [webs, setWebs] = useState<ReadonlyMap<string, WebPlugin>>(new Map())
@@ -131,6 +145,8 @@ export const PluginsProvider = ({ children }: { readonly children: ReactNode }) 
           setWebs((before) => new Map(before).set(id, side))
         },
         (error: unknown) => {
+          // Its sentences never come: the keys it holds are reported again, not left blank.
+          release()
           report(`The plugin ${id} could not be loaded: ${String(error)}`)
           if (!stopped) setBroken((before) => new Set(before).add(id))
         },
@@ -148,8 +164,8 @@ export const PluginsProvider = ({ children }: { readonly children: ReactNode }) 
 
   const read = !AsyncResult.isInitial(result)
   const view = useMemo(
-    () => ({ ...pluginsViewOf(active, webs, broken), read }),
-    [active, webs, broken, read],
+    () => ({ ...pluginsViewOf(active, webs, broken), read, failed }),
+    [active, webs, broken, read, failed],
   )
   return <PluginsContext value={view}>{children}</PluginsContext>
 }
