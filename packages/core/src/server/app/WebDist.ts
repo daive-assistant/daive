@@ -1,4 +1,4 @@
-import { extname, join, normalize, sep } from "node:path"
+import { extname, join, normalize, resolve, sep } from "node:path"
 import { Effect, FileSystem, Layer, Option } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 
@@ -19,14 +19,20 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  * The built web interface in `directory`, for a Daive that runs without Vite: a file when the
  * path names one, the page itself otherwise, whose route is in its hash.
  */
-export const webFrom = (directory: string) =>
+export const webFrom = (given: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
+      // Without a trailing separator: `<folder>/` would hold none of its own files.
+      const directory = resolve(given)
       return HttpRouter.add("GET", "/*", (request) =>
         Effect.gen(function* () {
+          // A path that does not decode (a lone `%`) names no file: the page is served.
+          const pathname = new URL(request.url, "http://localhost").pathname
           const asked = normalize(
-            decodeURIComponent(new URL(request.url, "http://localhost").pathname),
+            yield* Effect.try(() => decodeURIComponent(pathname)).pipe(
+              Effect.orElseSucceed(() => "/"),
+            ),
           )
           const file = join(directory, asked)
           // Never above the folder, whatever the path says.
