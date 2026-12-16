@@ -1,0 +1,50 @@
+/**
+ * The settings context: the preferences, the plugins' values (with the ones their project fixes),
+ * secrets over the `Vault` port, and the plugins' "Test connection".
+ */
+import { Layer } from "effect"
+import { PluginSettingsStore } from "./application/PluginSettingsStore.ts"
+import { PluginSettingsTabs } from "./application/PluginSettingsTabs.ts"
+import { Preferences } from "./application/Preferences.ts"
+import { Secrets } from "./application/Secrets.ts"
+import { SettingsChecks } from "./application/SettingsChecks.ts"
+
+export { FileVault, SECRETS_FILE_MODE, SECRETS_FILE_NAME } from "./adapters/FileVault.ts"
+export { MemoryVault } from "./adapters/MemoryVault.ts"
+export { PluginSettingsStore } from "./application/PluginSettingsStore.ts"
+export { PluginSettingsTabs } from "./application/PluginSettingsTabs.ts"
+export {
+  Preferences,
+  type PreferencesPatch,
+  type PreferencesValue,
+} from "./application/Preferences.ts"
+export { type SecretEntry, Secrets } from "./application/Secrets.ts"
+export { SecretsRedaction } from "./application/SecretsRedaction.ts"
+export { CHECK_TIMEOUT, SettingsChecks } from "./application/SettingsChecks.ts"
+export {
+  defaultsOf,
+  fixedIssues,
+  fixedValues,
+  patchIssues,
+  shownValues,
+  tabIssues,
+} from "./domain/pluginValues.ts"
+export { SETTINGS_FILE_NAME } from "./domain/settingsFile.ts"
+export { Vault, type VaultEntry, VaultError } from "./ports/Vault.ts"
+export { CLAUDE_SETTINGS_RPCS, SettingsHandlers } from "./rpc/handlers.ts"
+
+/**
+ * Every service of the context. Still needs `Home`, the `Vault` port and the file system. The
+ * `Redactor`'s feed, `SecretsRedaction`, needs the platform's `Redactor` and is wired by the app
+ * beside it.
+ */
+export const SettingsLive = PluginSettingsTabs.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Preferences.layer,
+      PluginSettingsStore.layer,
+      Secrets.layer,
+      SettingsChecks.layer,
+    ),
+  ),
+)

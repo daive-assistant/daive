@@ -1,14 +1,25 @@
-import type { PluginManifest } from "@daive/sdk/contracts"
+import type { PluginManifest, Refused, SettingsField } from "@daive/sdk/contracts"
 import type { PluginEnv, Plugins } from "@daive/sdk/server"
 import { Context, type Effect, type Scope } from "effect"
 import type { PluginEntries } from "../../../project/index.ts"
 
-/** A plugin the host runs: its manifest and where its files are. */
+/** A plugin the host runs: its manifest, where its files are, and what its project fixes of it. */
 export interface PluginIdentity {
   readonly manifest: PluginManifest
   readonly directory: string
   /** The file of each part it has, as its source gives them. */
   readonly entries: PluginEntries
+  /**
+   * The values of its settings the project fixes (the options of its entry in `daive.config.ts`),
+   * `{}` when it fixes none. Checked against its fields when it is loaded.
+   */
+  readonly options: Readonly<Record<string, unknown>>
+}
+
+/** What a plugin's server side declares as data, beside its layer (`defineServerPlugin`), checked. */
+export interface PluginDeclarations {
+  /** Its tab under Settings › Plugins. */
+  readonly settings: ReadonlyArray<SettingsField>
 }
 
 /**
@@ -21,11 +32,14 @@ export class PluginEnvFactory extends Context.Service<
   {
     /**
      * The services the plugin's layer is given, each bound to its id: all but `Plugins`, which
-     * the host that loads the plugins adds, since the plugins' states are its own to give.
+     * the host that loads the plugins adds, since the plugins' states are its own to give. What
+     * the plugin declares (`declarations`) is put in place until `scope` closes; a refusal (the
+     * project fixes a value the plugin's fields refuse) fails its load with the refusal's message.
      */
     readonly make: (
       plugin: PluginIdentity,
       scope: Scope.Scope,
-    ) => Effect.Effect<Context.Context<Exclude<PluginEnv, Plugins>>>
+      declarations: PluginDeclarations,
+    ) => Effect.Effect<Context.Context<Exclude<PluginEnv, Plugins>>, Refused>
   }
 >()("@daive/core/server/plugins/PluginEnvFactory") {}
