@@ -2,6 +2,12 @@ import type { Sessions } from "@daive/sdk/server"
 import { Layer } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
+import { type EventKinds, type Events, EventsLive } from "../events/index.ts"
+import {
+  type NoticeKinds,
+  type NotificationCenter,
+  NotificationsLive,
+} from "../notifications/index.ts"
 import {
   Confinement,
   type Home,
@@ -15,7 +21,6 @@ import {
   type Quota,
   type SessionCommands,
   SessionsLive,
-  SilentNotices,
   type ToolRegistry,
 } from "../sessions/index.ts"
 import {
@@ -29,6 +34,7 @@ import {
   type SettingsChecks,
   SettingsLive,
 } from "../settings/index.ts"
+import { type DataSources, StoreLive, type Stores } from "../store/index.ts"
 import {
   type BusyCheckouts,
   type FolderBrowser,
@@ -38,10 +44,12 @@ import {
   type Worktrees,
 } from "../workspaces/index.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
+import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
+import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 
 /** Every core service a composition root gets, beside the HTTP routes. */
 export type CoreServices =
@@ -66,6 +74,12 @@ export type CoreServices =
   | Worktrees
   | FolderBrowser
   | BusyCheckouts
+  | Stores
+  | DataSources
+  | Events
+  | EventKinds
+  | NotificationCenter
+  | NoticeKinds
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -91,12 +105,14 @@ export interface MakeAppOptions<E1, E2> {
 /**
  * Every core service and every HTTP route but the web interface: the one wiring, used by
  * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
- * it depends on: the redactor, the vault's secrets that feed it, the settings, the workspaces, the
- * sessions, then the plugins last, when every facet exists. The core's RPCs at `/rpc`, each
- * plugin's at `pluginRpcPath(id)`, every route behind `LocalOnly`.
+ * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
+ * the events and the notifications, the workspaces, the sessions, and the plugins last, when
+ * every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
+ * behind `LocalOnly`.
  *
- * The sessions tell nobody of what happens to them (`SilentNotices`): notifications arrive in
- * milestone 2.
+ * What only the app can wire, since it sees every context, sits beside the sessions: they tell
+ * the person through the notifications (`SessionNoticesLive`), and a notice that a session waits
+ * is read once it no longer does (`ConditionsLive`).
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -109,12 +125,14 @@ export const makeApp = <E1, E2>(
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(
-      FillBusyCheckouts(busy).pipe(
+      Layer.merge(FillBusyCheckouts(busy), ConditionsLive).pipe(
         Layer.provideMerge(SessionsLive),
-        Layer.provideMerge(SilentNotices.layer),
+        Layer.provideMerge(SessionNoticesLive),
       ),
     ),
     Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),
+    // What is kept goes through the redactor: built once it knows every secret.
+    Layer.provideMerge(Layer.mergeAll(StoreLive, EventsLive, NotificationsLive)),
     // The redactor knows every secret before anything is served.
     Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),

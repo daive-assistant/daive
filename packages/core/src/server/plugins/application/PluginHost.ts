@@ -1,14 +1,16 @@
 import { relative } from "node:path"
 import {
+  EventDeclaration,
   FALLBACK_CATEGORY,
   literal,
+  NoticeKind,
   Plugin,
   PluginsMessages,
   Refused,
   SettingsField,
   type Text,
 } from "@daive/sdk/contracts"
-import { Plugins as PluginsFacet, type ServerPlugin } from "@daive/sdk/server"
+import { Plugins as PluginsFacet, type ServerPlugin, StoreSpec } from "@daive/sdk/server"
 import {
   Cause,
   Context,
@@ -62,17 +64,33 @@ const messageOf = (cause: Cause.Cause<unknown>): Text => {
 
 const Declarations = Schema.Struct({
   settings: Schema.optionalKey(Schema.Array(SettingsField)),
+  notices: Schema.optionalKey(Schema.Array(NoticeKind)),
+  events: Schema.optionalKey(Schema.Array(EventDeclaration)),
+  store: Schema.optionalKey(StoreSpec),
 })
+
+/** The keys of `Declarations`: what a server side declares as data. */
+const DECLARED = ["settings", "notices", "events", "store"] as const
 
 /**
  * What the server side `side` declares, checked: a malformed declaration fails the load with why,
- * naming the entry (`named`) as its plugin's author knows it.
+ * naming the entry (`named`) as its plugin's author knows it. What each declaration means (a name
+ * that is one, a store whose kinds hold together) is judged by who puts it in place.
  */
 const declarationsOf = (named: string, side: Partial<ServerPlugin>) =>
   Schema.decodeUnknownEffect(Declarations)(
-    side.settings === undefined ? {} : { settings: side.settings },
+    Object.fromEntries(
+      DECLARED.flatMap((key) => (side[key] === undefined ? [] : [[key, side[key]]])),
+    ),
   ).pipe(
-    Effect.map(({ settings = [] }): PluginDeclarations => ({ settings })),
+    Effect.map(
+      ({ settings = [], notices = [], events = [], store }): PluginDeclarations => ({
+        settings,
+        notices,
+        events,
+        store: store ?? null,
+      }),
+    ),
     Effect.mapError((error) => new Error(`${named} declares something wrong: ${error.message}`)),
     Effect.orDie,
   )

@@ -2,8 +2,9 @@ import { Effect, Layer } from "effect"
 import { SessionNotices } from "../ports/SessionNotices.ts"
 
 /**
- * The `SessionNotices` that tells nobody: what sessions use until notifications arrive in
- * milestone 2, which gives the adapter that reaches the person.
+ * The `SessionNotices` that tells nobody: what the sessions are given where no notification is
+ * wanted (a test of the context alone). The adapter that reaches the person is the app's, which
+ * sees the notifications (`app/SessionNoticesLive.ts`).
  */
 export const SilentNotices = {
   layer: Layer.succeed(

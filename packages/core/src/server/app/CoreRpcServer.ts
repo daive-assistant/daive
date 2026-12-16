@@ -1,10 +1,13 @@
 import { CORE_RPC_PATH, CoreRpcs } from "@daive/sdk/contracts"
 import { Layer } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { EventHandlers } from "../events/index.ts"
+import { NotificationHandlers } from "../notifications/index.ts"
 import { PlatformHandlers } from "../platform/index.ts"
 import { PluginHandlers } from "../plugins/index.ts"
 import { SessionHandlers } from "../sessions/index.ts"
 import { ClaudeSettingsHandlers, SettingsHandlers } from "../settings/index.ts"
+import { StoreHandlers } from "../store/index.ts"
 import { WorkspaceHandlers } from "../workspaces/index.ts"
 
 /** The handlers of the core groups, each from its context: they only hand over to a service. */
@@ -15,6 +18,9 @@ export const CoreHandlers = Layer.mergeAll(
   WorkspaceHandlers,
   SettingsHandlers,
   ClaudeSettingsHandlers,
+  StoreHandlers,
+  EventHandlers,
+  NotificationHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

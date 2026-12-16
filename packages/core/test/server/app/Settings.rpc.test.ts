@@ -153,6 +153,9 @@ layer(TestApp({ plugins: [GREETER] }), { excludeTestServices: true })(
             scope,
             {
               settings: [{ type: "secret", name: "apiKey", label: { literal: "Key" } }],
+              notices: [],
+              events: [],
+              store: null,
             },
           )
           const settings = Context.get(env, Sdk.PluginSettings)

@@ -4,14 +4,25 @@
  * service is bound to the plugin's id by the core, so that a plugin never passes its own id.
  */
 import { Context, type FileSystem, type Layer, type Path } from "effect"
+import type { HttpClient } from "effect/http"
 import type { Rpc, RpcGroup } from "effect/rpc"
-import type { AppMode, PluginManifest, SettingsField } from "../contracts/index.ts"
+import type {
+  AppMode,
+  EventDeclaration,
+  NoticeKind,
+  PluginManifest,
+  SettingsField,
+} from "../contracts/index.ts"
+import type { Events } from "./Events.ts"
 import type { PluginFiles } from "./Files.ts"
+import type { Journal } from "./Journal.ts"
+import type { Notifications } from "./Notifications.ts"
 import type { PluginSettings } from "./PluginSettings.ts"
 import type { Plugins } from "./Plugins.ts"
 import type { Redactor } from "./Redactor.ts"
 import type { Sessions } from "./Sessions.ts"
 import type { SessionRules, SessionTools } from "./SessionTools.ts"
+import type { Store, StoreSpec } from "./Store.ts"
 import type { Workspaces } from "./Workspaces.ts"
 
 export * from "./ChildEnv.ts"
@@ -46,7 +57,10 @@ export class PluginContext extends Context.Service<
   }
 >()("@daive/sdk/server/PluginContext") {}
 
-/** What the core gives every plugin's layer, each bound to the plugin's id. */
+/**
+ * What the core gives every plugin's layer, each bound to the plugin's id. `HttpClient` is the
+ * one way out to a remote service (see `Remote.ts`): its requests carry no trace header.
+ */
 export type PluginEnv =
   | PluginContext
   | PluginFiles
@@ -57,6 +71,11 @@ export type PluginEnv =
   | Workspaces
   | PluginSettings
   | Redactor
+  | Store
+  | Events
+  | Journal
+  | Notifications
+  | HttpClient.HttpClient
   | FileSystem.FileSystem
   | Path.Path
 
@@ -68,6 +87,12 @@ export interface ServerPlugin {
   readonly layer: Layer.Layer<any, any, any>
   /** Its tab under Settings › Plugins: data, not code, the tab is generated from it. */
   readonly settings?: ReadonlyArray<SettingsField> | undefined
+  /** The kinds of notification it sends, listed in Settings › Notifications. */
+  readonly notices?: ReadonlyArray<NoticeKind> | undefined
+  /** The kinds of event it records, by their local names. */
+  readonly events?: ReadonlyArray<EventDeclaration> | undefined
+  /** Its store: the kinds of rows it keeps and the data sources that read them. */
+  readonly store?: StoreSpec | undefined
 }
 
 /**
@@ -82,6 +107,16 @@ export interface ServerPlugin {
  * - `settings`: its tab under Settings › Plugins, static data; a project may fix some of the
  *   values in its `daive.config.ts`. "Test connection" is code: the layer calls
  *   `PluginSettings.registerCheck(check)`.
+ * - `notices`: the kinds of notification it sends (`Notifications.notify`), each by a name of its
+ *   own (`pipelineFailed`); the person mutes them one by one in Settings › Notifications.
+ * - `events`: the kinds of event it records (`Events.dispatch`, `Journal.append`), each by a name
+ *   local to the plugin (`merge_request.pipelineFailed`); one about a row of its store names the
+ *   row's kind (`entity`), which `store` declares.
+ * - `store`: what it keeps of an outside service (`defineStore`): its kinds of rows and its data
+ *   sources. The reading is code: the layer gives each source its reader (`Store.source`).
+ *
+ * What is declared here is data, checked when the plugin is loaded: a declaration that is not one
+ * fails the load, with why.
  */
 export const defineServerPlugin = <
   Rpcs extends Rpc.Any = never,
@@ -92,4 +127,7 @@ export const defineServerPlugin = <
   readonly rpcs?: RpcGroup.RpcGroup<Rpcs>
   readonly layer: Layer.Layer<Rpc.ToHandler<Rpcs> | Provides, E, PluginEnv | Deps>
   readonly settings?: ReadonlyArray<SettingsField>
+  readonly notices?: ReadonlyArray<NoticeKind>
+  readonly events?: ReadonlyArray<EventDeclaration>
+  readonly store?: StoreSpec
 }): ServerPlugin => plugin

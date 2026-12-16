@@ -36,13 +36,19 @@ export const pageOf = (href: string): string => {
 export const isAbout = (notification: Notification, href: string): boolean =>
   notification.href !== null && pageOf(notification.href) === pageOf(href)
 
-/** A condition a notification may be about: a thing of `source`, named by `key`. */
+/**
+ * A condition a notification may be about: a thing of `source`, named by `key`. With `kind`, only
+ * its notifications of that kind: a thing whose latest state replaced them (a session that
+ * finished since it waited) is told of what came next, which is another condition.
+ */
 export interface Condition {
   readonly source: string
   readonly key: string
+  readonly kind?: string | undefined
 }
 
-const conditionKey = (condition: Condition) => `${condition.source}\u0000${condition.key}`
+const conditionKey = (condition: Condition) =>
+  `${condition.source}\u0000${condition.key}\u0000${condition.kind ?? ""}`
 
 /** The conditions of `before` that no longer hold in `after`. */
 export const endedConditions = (
@@ -55,7 +61,8 @@ export const endedConditions = (
 
 /**
  * The notifications once `ended` stopped holding at `at` (unread ends with its condition): those
- * about it, sent before, are read. One sent after is about what came next, and stays unread.
+ * about it (of its kind, when it names one), sent before, are read. One sent after is about what
+ * came next, and stays unread.
  */
 export const withConditionEnded = (
   notifications: ReadonlyArray<Notification>,
@@ -66,6 +73,7 @@ export const withConditionEnded = (
     notification.readAt === null &&
     notification.source === ended.source &&
     notification.key === ended.key &&
+    (ended.kind === undefined || notification.kind === ended.kind) &&
     notification.at <= at
       ? new Notification({ ...notification, readAt: at })
       : notification,
