@@ -42,6 +42,7 @@ import {
   type ToolKind,
   todosOf,
 } from "../../model/toolLooks.ts"
+import { OpenFileInSide } from "../session/SessionSides.tsx"
 import { CommandOutput, EndChip } from "./Commands.tsx"
 import { ShownHit, useFold } from "./folds.tsx"
 
@@ -396,6 +397,7 @@ export const CallLine = ({
           className={`size-3 shrink-0 text-disabled transition group-hover:text-secondary motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
         />
       </button>
+      <OpenFileInSide tool={item.use.tool} input={item.use.input} />
     </div>
   )
 }

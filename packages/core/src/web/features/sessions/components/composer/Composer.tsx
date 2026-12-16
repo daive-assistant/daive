@@ -1,0 +1,483 @@
+import { type QueuedMessage, ranCommandOf, type Session, type Text } from "@daive/sdk/contracts"
+import { TextView, useT, useText } from "@daive/sdk/i18n/react"
+import { IconButton, Tooltip } from "@daive/sdk/ui"
+import { type Completion, useSlots } from "@daive/sdk/web"
+import { useAtom } from "@effect/atom-react"
+import { ArrowUp, Clock, ListPlus, Pencil, Play, Square, SquareTerminal, X } from "lucide-react"
+import {
+  type KeyboardEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import { composerTextAtom } from "../../data/sessions.ts"
+import { SessionsWebMessages } from "../../messages.ts"
+import { commandQueryOf } from "../../model/commandModel.ts"
+import { mentionAt, replaceMention } from "../../model/mentionModel.ts"
+import { composerStateOf, firstLine, putBack, takeQueued } from "../../model/sessionsModel.ts"
+import { composerCommandOf } from "../../model/shellModel.ts"
+import { useSessionCommands } from "../conversation/Commands.tsx"
+import { ERROR_MILLIS } from "../session/Strips.tsx"
+import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
+import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
+
+/** What the composer does on the server; each gives back why it failed, if it did. */
+export interface ComposerActions {
+  readonly send: (text: string) => Promise<Text | null>
+  readonly stop: () => Promise<Text | null>
+  readonly removeQueued: (message: string) => Promise<Text | null>
+}
+
+/** The field grows from 40 px to 256 px (`min-h-10 max-h-64`), then scrolls. */
+const MIN_HEIGHT = 40
+const MAX_HEIGHT = 256
+
+/** A queued message in one line: a command I ran, as I would type it (`! pnpm test`). */
+const queuedLine = (text: string): string => {
+  const ran = ranCommandOf(text)
+  return ran === null ? firstLine(text) : `! ${firstLine(ran.command)}`
+}
+
+/** The messages queued behind the turn under way, as rows: each taken back or removed. */
+const QueueRows = ({
+  queued,
+  onRemove,
+  onEdit,
+}: {
+  readonly queued: ReadonlyArray<QueuedMessage>
+  readonly onRemove: (message: QueuedMessage) => void
+  readonly onEdit: (message: QueuedMessage) => void
+}) => {
+  const t = useT(SessionsWebMessages)
+  return (
+    <ul aria-label={t("queuedList")} className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+      {queued.map((message) => (
+        <li
+          key={message.id}
+          className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-2.5 text-small"
+        >
+          <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
+          <span className="shrink-0 font-medium text-secondary">{t("queued")}</span>
+          <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
+            {queuedLine(message.text)}
+          </span>
+          <Tooltip content={t("editQueuedHint")}>
+            <IconButton
+              size="sm"
+              icon={Pencil}
+              label={t("editQueued")}
+              tooltip={false}
+              onClick={() => onEdit(message)}
+            />
+          </Tooltip>
+          <IconButton
+            size="sm"
+            icon={X}
+            label={t("removeQueued")}
+            onClick={() => onRemove(message)}
+          />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The class of the composer's square buttons: 32 px, radius 8. */
+/** A conversation whose session is not made yet sends as one that waits for its first message. */
+const NOT_MADE = { status: "idle", pending: [], started: false } as const
+
+const SQUARE =
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+
+/** The folder a command runs in, as the hint names it: its last part. */
+const folderName = (cwd: string): string => cwd.split("/").filter(Boolean).at(-1) ?? cwd
+
+/** The placeholder, with what the `/` sources add: "Reply to Claude · / for skills". */
+const withHints = (base: string, hints: ReadonlyArray<string>): string =>
+  hints.length === 0 ? base : [base, ...hints].join(" · ")
+
+/**
+ * The composer of a session: a framed box whose field grows, its buttons
+ * inside on the right: Send while Claude waits, Queue and Stop while it works. Enter sends (or
+ * queues), Shift+Enter goes to the line, Esc stops and gives back what was queued. A failed send
+ * gives its text back; its error shows above the box and leaves after 6 s. What I type stays per
+ * session, across pages. `@` opens a list above the box: files and folders, and the `@` shortcuts
+ * of plugins (`MentionMenu`). A message that starts with `!` is a command I run myself, as in
+ * Claude Code: Enter runs it in my shell, in the session's folder, and its output goes to Claude.
+ * Without a session yet (`session: null`, a conversation its first message makes), it sends as
+ * one that waits for its first message, without `@`, `/` nor `!`: they need the session.
+ */
+export const Composer = ({
+  session,
+  textKey,
+  connected,
+  actions,
+  inputRef,
+  autoFocus = false,
+  placeholder,
+  id,
+}: {
+  readonly session: Session | null
+  /** Where what I type is kept: the session's id by default; required without a session. */
+  readonly textKey?: string | undefined
+  readonly connected: boolean
+  readonly actions: ComposerActions
+  readonly inputRef?: Ref<HTMLTextAreaElement>
+  /** What the field says while nothing is under way, instead of the generic words. */
+  readonly placeholder?: string | undefined
+  /** Only while the session waits for its first message: never steals the focus otherwise. */
+  readonly autoFocus?: boolean
+  /** The field's id, for a surface that focuses it (a tile among others). */
+  readonly id?: string | undefined
+}) => {
+  const t = useT(SessionsWebMessages)
+  const [text, setText] = useAtom(composerTextAtom(textKey ?? session?.id ?? ""))
+  const [pending, setPending] = useState<"send" | "stop" | "run" | null>(null)
+  const [error, setError] = useState<Text | null>(null)
+  const field = useRef<HTMLTextAreaElement | null>(null)
+  const state = composerStateOf({ session: session ?? NOT_MADE, connected })
+  const queued = session?.queued ?? []
+  const empty = text.trim() === ""
+  const { mentions, completions } = useSlots()
+  const say = useText()
+  const menu = useRef<MentionMenuHandle | null>(null)
+  const commandMenu = useRef<CommandMenuHandle | null>(null)
+  // The message Escape closed the `/` list on: it stays closed until the message changes.
+  const [closedOn, setClosedOn] = useState<string | null>(null)
+  // The command last chosen: its hint shows after the caret while the message is just it.
+  const [chosen, setChosen] = useState<Completion | null>(null)
+  const listId = useId()
+  // Where the caret is while the field has the focus (and nothing is selected); `null` otherwise.
+  const [caret, setCaret] = useState<number | null>(null)
+  // The `@` word closed by Escape, by where it starts: it stays closed until another one.
+  const [dismissed, setDismissed] = useState<number | null>(null)
+  const [activeRow, setActiveRow] = useState<string | undefined>(undefined)
+  const placeCaret = useRef<number | null>(null)
+  // After `!`, a command I run myself (where the session's commands can run).
+  const commands = useSessionCommands()
+  const shell = commands === null || session === null ? null : composerCommandOf(text)
+  const token =
+    session === null || caret === null || !state.enabled || shell !== null
+      ? null
+      : mentionAt(text, caret)
+  const mentioning = token !== null && token.start !== dismissed
+  const commandQuery =
+    session === null || completions.length === 0 || !state.enabled || caret === null
+      ? null
+      : commandQueryOf(text)
+  const commanding = !mentioning && commandQuery !== null && closedOn !== text
+  const ghost =
+    chosen !== null && chosen.hint !== null && text === chosen.insert ? chosen.hint : null
+  const listOpen = mentioning || commanding
+
+  useEffect(() => {
+    if (token === null && dismissed !== null) setDismissed(null)
+  }, [token, dismissed])
+
+  const readCaret = (node: HTMLTextAreaElement) =>
+    setCaret(node.selectionStart === node.selectionEnd ? node.selectionStart : null)
+
+  // After a choice: the caret goes after what it put in.
+  useLayoutEffect(() => {
+    const node = field.current
+    const at = placeCaret.current
+    if (node === null || at === null) return
+    placeCaret.current = null
+    node.setSelectionRange(at, at)
+    setCaret(at)
+  }, [text])
+
+  const replace = (insert: string) => {
+    if (token === null) return
+    const next = replaceMention(text, token, insert)
+    placeCaret.current = next.caret
+    setText(next.text)
+  }
+  const onActive = useCallback((id: string | undefined) => setActiveRow(id), [])
+
+  // The field grows with its text.
+  useLayoutEffect(() => {
+    const node = field.current
+    if (node === null) return
+    node.style.height = "auto"
+    node.style.height = `${Math.min(Math.max(node.scrollHeight, MIN_HEIGHT), MAX_HEIGHT)}px`
+  }, [text])
+
+  useEffect(() => {
+    if (error === null) return
+    const timer = setTimeout(() => setError(null), ERROR_MILLIS)
+    return () => clearTimeout(timer)
+  }, [error])
+
+  /** Runs the command after `!`; given back if it could not start. */
+  const run = async () => {
+    if (commands === null || shell === null || shell === "" || pending !== null) return
+    if (state.reason !== null || !commands.free) return
+    const typed = text
+    setPending("run")
+    setText("")
+    const failure = await commands.run(shell)
+    setPending(null)
+    setError(failure)
+    if (failure !== null) setText((now) => (now.trim() === "" ? typed : now))
+  }
+
+  const send = async () => {
+    if (shell !== null) return run()
+    const message = text.trim()
+    if (message === "" || pending !== null || state.reason !== null) return
+    setPending("send")
+    setText("")
+    const failure = await actions.send(message)
+    setPending(null)
+    setError(failure)
+    // Given back, unless I typed something meanwhile.
+    if (failure !== null) setText((now) => (now.trim() === "" ? message : now))
+  }
+
+  /**
+   * Stops the turn; what was queued comes back to the field, never sent, and takes the focus: only
+   * what left the queue (one sent meanwhile is not doubled), before what I typed meanwhile.
+   */
+  const stop = async () => {
+    if (pending !== null) return
+    setPending("stop")
+    const taken = await takeQueued(queued, actions.removeQueued)
+    const failure = await actions.stop()
+    setPending(null)
+    setError(failure)
+    if (taken.length > 0) {
+      setText((now) => putBack(taken, now))
+      field.current?.focus()
+    }
+  }
+
+  const edit = async (message: QueuedMessage) => {
+    const failure = await actions.removeQueued(message.id)
+    setError(failure)
+    if (failure === null) {
+      setText((now) => putBack([message], now))
+      field.current?.focus()
+    }
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (mentioning && menu.current?.onKey(event)) {
+      event.preventDefault()
+      return
+    }
+    if (commanding && commandMenu.current?.onKey(event)) {
+      event.preventDefault()
+      return
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+      event.preventDefault()
+      void send()
+    }
+    if (event.key === "Escape" && state.stoppable) {
+      event.preventDefault()
+      void stop()
+    }
+  }
+
+  const setRefs = (node: HTMLTextAreaElement | null) => {
+    field.current = node
+    if (typeof inputRef === "function") inputRef(node)
+    else if (inputRef !== undefined && inputRef !== null) {
+      ;(inputRef as { current: HTMLTextAreaElement | null }).current = node
+    }
+  }
+
+  return (
+    <form
+      // The conversation's column, whatever the width: with the Activity hidden, it stays under it.
+      className="flex shrink-0 flex-col gap-2 border-t border-subtle px-4 py-3 *:mx-auto *:w-full *:max-w-3xl"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void send()
+      }}
+    >
+      {queued.length === 0 ? null : (
+        <QueueRows
+          queued={queued}
+          onRemove={async (message) => setError(await actions.removeQueued(message.id))}
+          onEdit={edit}
+        />
+      )}
+      {error === null ? null : (
+        <p role="alert" className="px-1 text-small text-danger">
+          <TextView text={error} />
+        </p>
+      )}
+      <div className="relative flex items-end gap-2 rounded-xl border border-default bg-raised p-2 transition-[border-color,box-shadow] focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/20">
+        {commanding && session !== null ? (
+          <CommandMenu
+            ref={commandMenu}
+            session={session}
+            text={text}
+            query={commandQuery}
+            sources={completions}
+            listId={listId}
+            onChoose={(item) => {
+              placeCaret.current = item.insert.length
+              setChosen(item)
+              setText(item.insert)
+            }}
+            onClose={() => setClosedOn(text)}
+            onActive={onActive}
+          />
+        ) : null}
+        {mentioning && session !== null ? (
+          <MentionMenu
+            ref={menu}
+            session={session}
+            token={token}
+            providers={mentions}
+            listId={listId}
+            onReplace={replace}
+            onClose={() => setDismissed(token.start)}
+            onError={setError}
+            onActive={onActive}
+          />
+        ) : null}
+        {shell === null ? null : (
+          <span className="mb-2 flex shrink-0 items-center gap-1 self-end rounded-md bg-selected px-1.5 py-0.5 text-caption font-medium text-accent">
+            <SquareTerminal aria-hidden className="size-3.5" />
+            {t("shellComposerMode")}
+          </span>
+        )}
+        <div className="relative flex min-w-0 flex-1">
+          {ghost === null ? null : (
+            <div
+              aria-hidden
+              data-testid="composer-hint"
+              className="pointer-events-none absolute inset-0 overflow-hidden px-1.5 py-2.5 text-body break-words whitespace-pre-wrap"
+            >
+              <span className="invisible">{text}</span>
+              <span className="text-tertiary">{ghost}</span>
+            </div>
+          )}
+          <textarea
+            ref={setRefs}
+            aria-label={t("message")}
+            aria-autocomplete="list"
+            aria-controls={listOpen ? listId : undefined}
+            aria-activedescendant={listOpen ? activeRow : undefined}
+            placeholder={withHints(
+              placeholder !== undefined &&
+                (state.placeholder === "placeholderFirst" ||
+                  state.placeholder === "placeholderIdle")
+                ? placeholder
+                : t(state.placeholder),
+              state.enabled && session !== null
+                ? [
+                    ...completions.map((source) => say(source.value.hint)),
+                    ...(commands === null ? [] : [t("shellPlaceholderHint", { prefix: "!" })]),
+                  ]
+                : [],
+            )}
+            value={text}
+            disabled={!state.enabled}
+            // biome-ignore lint/a11y/noAutofocus: only for a session that waits for its first message.
+            autoFocus={autoFocus}
+            id={id}
+            rows={1}
+            onChange={(event) => {
+              setText(event.target.value)
+              readCaret(event.target)
+            }}
+            onSelect={(event) => readCaret(event.currentTarget)}
+            onBlur={() => setCaret(null)}
+            onKeyDown={onKeyDown}
+            style={{ minHeight: MIN_HEIGHT, maxHeight: MAX_HEIGHT }}
+            className="relative block min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-body text-primary outline-hidden placeholder:text-tertiary disabled:cursor-not-allowed"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {shell === null || commands === null ? null : (
+            <Tooltip
+              content={
+                state.reason !== null
+                  ? t(state.reason)
+                  : !commands.free
+                    ? t("shellRunning")
+                    : shell === ""
+                      ? t("shellComposerEmpty")
+                      : t("shellComposerRun")
+              }
+              shortcut={
+                state.reason === null && commands.free && shell !== "" ? "Enter" : undefined
+              }
+            >
+              <button
+                type="submit"
+                aria-label={t("shellComposerRun")}
+                aria-disabled={shell === "" || !commands.free || state.reason !== null || undefined}
+                aria-busy={pending === "run" || undefined}
+                className={`${SQUARE} bg-primary text-primary-fg hover:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-primary`}
+              >
+                <Play aria-hidden className="size-4" />
+              </button>
+            </Tooltip>
+          )}
+          {shell !== null ? null : state.stoppable && !empty ? (
+            <Tooltip content={t("queueHint")} shortcut="Enter">
+              <button
+                type="submit"
+                aria-label={t("queue")}
+                disabled={state.reason !== null}
+                className={`${SQUARE} bg-primary text-primary-fg hover:bg-primary-hover`}
+              >
+                <ListPlus aria-hidden className="size-4" />
+              </button>
+            </Tooltip>
+          ) : null}
+          {state.stoppable ? (
+            <Tooltip content={t("stop")} shortcut="Escape">
+              <button
+                type="button"
+                aria-label={t("stop")}
+                aria-busy={pending === "stop" || undefined}
+                onClick={() => void stop()}
+                className={`${SQUARE} bg-(--daive-text-primary) text-inverse hover:opacity-85`}
+              >
+                <Square aria-hidden className="size-3.5 fill-current" />
+              </button>
+            </Tooltip>
+          ) : shell !== null ? null : (
+            <Tooltip
+              content={state.reason === null ? t("send") : t(state.reason)}
+              shortcut={state.reason === null ? "Enter" : undefined}
+            >
+              <button
+                type="submit"
+                aria-label={t("send")}
+                aria-disabled={empty || state.reason !== null || undefined}
+                aria-busy={pending === "send" || undefined}
+                className={`${SQUARE} bg-primary text-primary-fg hover:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-primary`}
+              >
+                <ArrowUp aria-hidden className="size-4" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      </div>
+      {state.reason === null ? null : (
+        <p className="px-1 text-small text-secondary">{t(state.reason)}</p>
+      )}
+      {shell === null || session === null || state.reason !== null ? null : (
+        <p className="flex items-center gap-1.5 px-1 text-small text-secondary">
+          <SquareTerminal aria-hidden className="size-3.5 shrink-0 text-accent" />
+          {shell === ""
+            ? t("shellComposerEmpty")
+            : t("shellComposerHint", { folder: folderName(session.cwd) })}
+        </p>
+      )}
+    </form>
+  )
+}
