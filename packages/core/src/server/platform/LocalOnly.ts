@@ -1,3 +1,4 @@
+import { NodeHttpServerRequest } from "@effect/platform-node"
 import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 
@@ -11,9 +12,13 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
  *  - A page of another site could read a file with a plain GET: rejected on `Origin` when the
  *    browser sends one, and on `Sec-Fetch-Site` otherwise. A GET of the UI itself carries no
  *    `Origin`, which is why only the rest requires one.
+ *  - Another local server's page (a dev server, a notebook) is loopback too: the `Host` and the
+ *    `Origin` must name a port of this Daive, the one the request came in on or the one its
+ *    interface is served on by Vite (`webPort`), never any other.
  * This stops a careless caller, not a local process that means harm, which can set any header:
  * hardening, not a boundary.
  */
+
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 const loopbackUrl = (url: string): URL | undefined => {
@@ -25,12 +30,24 @@ const loopbackUrl = (url: string): URL | undefined => {
   }
 }
 
-/** `localhost`, `127.0.0.1` or `[::1]`, with any port. */
-const isLoopbackHost = (host: string | undefined): boolean =>
-  host !== undefined && loopbackUrl(`http://${host}`) !== undefined
+/** The port `url` names, its scheme's own when it names none. */
+const portOf = (url: URL): number =>
+  url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port)
 
-/** `http://localhost`, `http://127.0.0.1` or `http://[::1]`, with any port: Daive serves no https. */
-const isLoopbackOrigin = (origin: string): boolean => loopbackUrl(origin)?.protocol === "http:"
+/** `localhost`, `127.0.0.1` or `[::1]`, on one of `ports`. */
+const isOwnHost = (host: string | undefined, ports: ReadonlySet<number>): boolean => {
+  const url = host === undefined ? undefined : loopbackUrl(`http://${host}`)
+  return url !== undefined && ports.has(portOf(url))
+}
+
+/**
+ * `http://localhost`, `http://127.0.0.1` or `http://[::1]`, on one of `ports`: Daive serves no
+ * https.
+ */
+const isOwnOrigin = (origin: string, ports: ReadonlySet<number>): boolean => {
+  const url = loopbackUrl(origin)
+  return url?.protocol === "http:" && ports.has(portOf(url))
+}
 
 /** What a request says of itself, as far as `LocalOnly` reads it. */
 export interface Caller {
@@ -39,12 +56,14 @@ export interface Caller {
   readonly origin: string | undefined
   readonly upgrade: string | undefined
   readonly fetchSite: string | undefined
+  /** The ports of this Daive: the one the request came in on, and its interface's (`webPort`). */
+  readonly ports: ReadonlySet<number>
 }
 
 /** Whether `caller` is the local web UI, as far as its headers tell. */
-export const isLocal = ({ method, host, origin, upgrade, fetchSite }: Caller): boolean => {
-  if (!isLoopbackHost(host)) return false
-  if (origin !== undefined) return isLoopbackOrigin(origin)
+export const isLocal = ({ method, host, origin, upgrade, fetchSite, ports }: Caller): boolean => {
+  if (!isOwnHost(host, ports)) return false
+  if (origin !== undefined) return isOwnOrigin(origin, ports)
   // Only a plain read may come without an origin, and never from another site's page.
   const plainRead = (method === "GET" || method === "HEAD") && upgrade === undefined
   return (
@@ -52,22 +71,33 @@ export const isLocal = ({ method, host, origin, upgrade, fetchSite }: Caller): b
   )
 }
 
-export const LocalOnly = HttpRouter.middleware(
-  (httpEffect) =>
-    Effect.gen(function* () {
-      const { headers, method } = yield* HttpServerRequest.HttpServerRequest
-      const caller: Caller = {
-        method,
-        host: headers.host,
-        origin: headers.origin,
-        upgrade: headers.upgrade,
-        fetchSite: headers["sec-fetch-site"],
-      }
-      if (!isLocal(caller)) {
-        yield* Effect.logWarning("Rejected non-local request", caller)
-        return HttpServerResponse.text("Forbidden", { status: 403 })
-      }
-      return yield* httpEffect
-    }),
-  { global: true },
-)
+/**
+ * Lets in only the local web UI of this Daive. `webPort` is the port its interface is served on
+ * when this server does not serve it (Vite's, which forwards the RPCs here); `null` otherwise.
+ */
+export const LocalOnly = (webPort: number | null) =>
+  HttpRouter.middleware(
+    (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const { headers, method } = request
+        const arrived = NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
+        const ports = new Set<number>()
+        if (arrived !== undefined) ports.add(arrived)
+        if (webPort !== null) ports.add(webPort)
+        const caller: Caller = {
+          method,
+          host: headers.host,
+          origin: headers.origin,
+          upgrade: headers.upgrade,
+          fetchSite: headers["sec-fetch-site"],
+          ports,
+        }
+        if (!isLocal(caller)) {
+          yield* Effect.logWarning("Rejected non-local request", { ...caller, ports: [...ports] })
+          return HttpServerResponse.text("Forbidden", { status: 403 })
+        }
+        return yield* httpEffect
+      }),
+    { global: true },
+  )

@@ -31,7 +31,7 @@ const statusOf = (path: string) =>
   Effect.gen(function* () {
     const address = yield* HttpServer.addressFormattedWith((url) => Effect.succeed(url))
     const response = yield* Effect.promise(() =>
-      fetch(`${address}${path}`, { headers: { origin: "http://localhost" } }),
+      fetch(`${address}${path}`, { headers: { origin: address } }),
     )
     return response.status
   })

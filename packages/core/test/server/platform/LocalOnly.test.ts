@@ -7,9 +7,18 @@ const page: Caller = {
   origin: "http://localhost:5900",
   upgrade: "websocket",
   fetchSite: "same-origin",
+  ports: new Set([5900, 5901]),
 }
 
 describe("isLocal", () => {
+  it("refuses a loopback page or host on a port that is not this Daive's", () => {
+    assert.isFalse(isLocal({ ...page, origin: "http://localhost:4000" }))
+    assert.isFalse(isLocal({ ...page, origin: "http://localhost" }))
+    assert.isFalse(isLocal({ ...page, host: "localhost:4000" }))
+    assert.isFalse(isLocal({ ...page, host: "localhost" }))
+    assert.isTrue(isLocal({ ...page, origin: "http://localhost:5901" }))
+  })
+
   it("lets the local web UI in, by any loopback name", () => {
     assert.isTrue(isLocal(page))
     assert.isTrue(isLocal({ ...page, host: "127.0.0.1:5901", origin: "http://127.0.0.1:5901" }))
