@@ -1,0 +1,6 @@
+{
+  "id": "parcel",
+  "name": "Parcel",
+  "description": "A test plugin laid out as an installed package: its parts are where its package.json says, not where the convention puts them.",
+  "category": "work"
+}

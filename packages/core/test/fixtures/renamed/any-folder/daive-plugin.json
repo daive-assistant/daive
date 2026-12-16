@@ -1,0 +1,6 @@
+{
+  "id": "wanderer",
+  "name": "Wanderer",
+  "description": "A test plugin whose folder is not named after its id.",
+  "category": "work"
+}

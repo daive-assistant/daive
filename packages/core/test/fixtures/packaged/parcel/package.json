@@ -1,0 +1,14 @@
+{
+  "name": "daive-fixture-parcel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": {
+      "types": "./lib/main.ts",
+      "default": "./lib/main.ts"
+    },
+    "./web": "./lib/page.js",
+    "./shared": "./lib/shared.ts"
+  }
+}

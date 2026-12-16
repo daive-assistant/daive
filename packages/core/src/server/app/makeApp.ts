@@ -1,0 +1,51 @@
+import { Layer } from "effect"
+import type { HttpRouter } from "effect/http"
+import type { PluginSource } from "../../project/index.ts"
+import { type Home, LocalOnly } from "../platform/index.ts"
+import { type Plugins, PluginsLive } from "../plugins/index.ts"
+import { CoreRpcServer } from "./CoreRpcServer.ts"
+import { PluginEnvLive } from "./PluginEnvLive.ts"
+import { PluginRpcRoute } from "./PluginRpcRoute.ts"
+import type { CorePorts, PlatformServices } from "./ports.ts"
+
+/** Every core service a composition root gets, beside the HTTP routes. */
+export type CoreServices = CorePorts | Home | Plugins
+
+export interface MakeAppOptions<E1, E2> {
+  readonly home: Layer.Layer<Home, E1, PlatformServices>
+  readonly adapters: Layer.Layer<CorePorts, E2, Home | PlatformServices>
+  /** The plugins of the project, in the order it lists them: each is loaded when the app starts. */
+  readonly plugins: ReadonlyArray<PluginSource>
+  /**
+   * Routes only this composition root serves (the sandbox's), given every core service and the
+   * platform's.
+   */
+  readonly extraRoutes?: Layer.Layer<
+    never,
+    never,
+    HttpRouter.HttpRouter | CoreServices | PlatformServices
+  >
+}
+
+/**
+ * Every core service and every HTTP route but the web interface: the one wiring, used by
+ * `main.ts`, the sandbox and the tests. The core's RPCs at `/rpc`, each plugin's at
+ * `pluginRpcPath(id)`, every route behind `LocalOnly`; the plugins are built last, when every
+ * facet exists.
+ */
+export const makeApp = <E1, E2>(
+  options: MakeAppOptions<E1, E2>,
+): Layer.Layer<CoreServices, E1 | E2, HttpRouter.HttpRouter | PlatformServices> => {
+  const Services = PluginsLive(options.plugins).pipe(
+    Layer.provideMerge(PluginEnvLive),
+    Layer.provideMerge(options.adapters),
+    Layer.provideMerge(options.home),
+  )
+  const Routes = Layer.mergeAll(
+    CoreRpcServer,
+    PluginRpcRoute,
+    LocalOnly,
+    options.extraRoutes ?? Layer.empty,
+  )
+  return Routes.pipe(Layer.provideMerge(Services))
+}

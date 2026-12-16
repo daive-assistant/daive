@@ -1,0 +1,37 @@
+/**
+ * The platform context: what every other context builds on. The home and its versioned files,
+ * the allow-listed child environments, what the server is, `LocalOnly`, and the checks the real
+ * entry runs on its state root before it makes anything.
+ */
+export { AppInfo } from "./AppInfo.ts"
+export { ChildEnvFromProcess, ChildEnvIsolated, isolatedUserHome } from "./ChildEnv.ts"
+export { CORE_PACKAGE, DaiveConfig, ProjectFolder } from "./Config.ts"
+export {
+  BASE_ALLOW,
+  CLAUDE_CODE_ALLOW,
+  claudeCodeEnvOf,
+  FORCED_GIT_CONFIG,
+  gitEnvOf,
+  pick,
+} from "./childEnvAllowList.ts"
+export {
+  type FileSpec,
+  Home,
+  HomeFileTooNew,
+  type JsonFile,
+  PID_FILE,
+  PLUGINS_DATA_FOLDER,
+} from "./Home.ts"
+export { type Caller, isLocal, LocalOnly } from "./LocalOnly.ts"
+export { isWithin, realPathOf } from "./paths.ts"
+export { HEARTBEAT_EVERY, PlatformHandlers } from "./rpc/PlatformHandlers.ts"
+export {
+  checkNotSandboxHome,
+  checkStateIgnored,
+  checkStateRoot,
+  committedRefusal,
+  SANDBOX_MARKER_FILE,
+  type StateInGit,
+  StateRootRefused,
+  stateInGit,
+} from "./StateRoot.ts"
