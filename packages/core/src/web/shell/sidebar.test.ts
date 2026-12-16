@@ -65,6 +65,25 @@ describe("the sidebar", () => {
     assert.strictEqual(sections.tooling[0]?.plugin, "acme")
   })
 
+  it("keeps a plugin out of the core's places, and never loses an entry to a wrong category", () => {
+    const placed = sidebarSections(
+      [],
+      [
+        plugin("delta", "work", [
+          { path: "/a", category: "top" as NavCategory },
+          { path: "/b", category: "bottom" as NavCategory },
+          { path: "/c", category: "nowhere" as NavCategory },
+        ]),
+      ],
+    )
+    assert.deepStrictEqual(placed.top, [])
+    assert.deepStrictEqual(placed.bottom, [])
+    assert.deepStrictEqual(
+      paths(placed.work),
+      ["/a", "/b", "/c"].map((at) => pluginRoute("delta", at)),
+    )
+  })
+
   it("shows only the categories that have entries, in their order", () => {
     assert.deepStrictEqual(shownCategories(sections), ["claude", "work", "tooling"])
     assert.deepStrictEqual(shownCategories(sidebarSections([], [])), [])
