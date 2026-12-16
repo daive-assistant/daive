@@ -1,5 +1,5 @@
 import { Layer } from "effect"
-import type { HttpRouter } from "effect/http"
+import { FetchHttpClient, type HttpRouter } from "effect/http"
 import type { ProjectDescriptor } from "../../project/index.ts"
 import { AppInfo, ChildEnvIsolated, Home, type HomeFileTooNew } from "../platform/index.ts"
 import { DynamicImportLoader } from "../plugins/index.ts"
@@ -42,8 +42,10 @@ export interface IsolatedAppOptions {
 /**
  * The real app (`makeApp`) on adapters that know nothing of the person: a home of its own,
  * children with an isolated environment (`ChildEnvIsolated`), a scripted Claude Code, git, its own
- * vault, plugins imported from their files. What the sandbox and the tests serve; never the real
- * Claude Code, which only `RealAdapters` composes, for `main.ts`.
+ * vault, plugins imported from their files, and the HTTP client of the platform (`fetch`): a
+ * plugin's remote service is whatever its settings point at, a fake of the sandbox here. What the
+ * sandbox and the tests serve; never the real Claude Code, which only `RealAdapters` composes, for
+ * `main.ts`.
  */
 export const isolatedApp = (
   options: IsolatedAppOptions,
@@ -54,6 +56,7 @@ export const isolatedApp = (
       ScriptedClaudeCode.layer(options.scripted ?? { hub: new ScriptedHub(), pace: 0 }),
       options.vault === "memory" ? MemoryVault.layer : FileVault.layer,
       DynamicImportLoader.layer,
+      FetchHttpClient.layer,
       AppInfo.layerFrom({
         mode: options.mode,
         project: { name: options.project.name, root: options.project.root },

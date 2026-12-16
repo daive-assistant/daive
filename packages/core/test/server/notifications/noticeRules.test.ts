@@ -100,6 +100,27 @@ describe("the rules of notifications", () => {
     )
   })
 
+  it("end a condition of one kind for its notifications of that kind alone", () => {
+    const read = withConditionEnded(
+      [notice("failed", { key: "session:1" })],
+      { source: "core", key: "session:1", kind: "session.waiting" },
+      10,
+    )
+    assert.deepStrictEqual(
+      read.map((n) => n.readAt),
+      [null],
+    )
+    const same = withConditionEnded(
+      [notice("failed", { key: "session:1" })],
+      { source: "core", key: "session:1", kind: "session.failed" },
+      10,
+    )
+    assert.deepStrictEqual(
+      same.map((n) => n.readAt),
+      [10],
+    )
+  })
+
   it("scrub every text a notification carries, its references kept", () => {
     const scrub = (text: string) => text.replaceAll("s3cret", "•••")
     const scrubbed = scrubbedNotification(

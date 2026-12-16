@@ -1,5 +1,7 @@
 import { dirname, isAbsolute, join, normalize, sep } from "node:path"
 import {
+  type EventDeclaration,
+  eventKindOf,
   Refused,
   SessionOrigin,
   SessionSpec,
@@ -8,10 +10,14 @@ import {
 } from "@daive/sdk/contracts"
 import * as Sdk from "@daive/sdk/server"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from "effect"
+import { HttpClient } from "effect/http"
+import { EventKinds, Events } from "../events/index.ts"
+import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Secrets, SettingsChecks } from "../settings/index.ts"
+import { DataSources, Stores } from "../store/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 
 /**
@@ -28,12 +34,33 @@ const homeNameOf = (id: string, name: string) => {
 }
 
 /**
+ * The first event among `declarations` that is about a kind the plugin's store does not declare,
+ * if one is: a bug of the plugin, which fails its load.
+ */
+const strayEntityOf = (
+  declarations: PluginDeclarations,
+): (EventDeclaration & { readonly entity: string }) | undefined => {
+  const kinds = declarations.store?.kinds ?? {}
+  return declarations.events.find(
+    (event): event is EventDeclaration & { readonly entity: string } =>
+      event.entity !== undefined && !Object.hasOwn(kinds, event.entity),
+  )
+}
+
+/**
  * The SDK's facets, each built per plugin from the core services and bound to the plugin's id:
  * what it knows of itself (`PluginContext`), its own versioned files (`PluginFiles`, files of the
  * home kept as the core keeps its own), the sessions (`Sessions`, `SessionTools`, `SessionRules`),
- * the workspaces, read only, its own settings and secrets (`PluginSettings`), the `Redactor`, and
- * the platform's `FileSystem` and `Path`. Several facets share a name with a core service
- * (`Workspaces`, `Redactor`) but are other tags with a narrower shape: the SDK's come as `Sdk.*`.
+ * the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
+ * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
+ * tells the person (`Notifications`), the `Redactor`, an `HttpClient` whose requests carry no
+ * trace header, and the platform's `FileSystem` and `Path`. Several facets share a name with a
+ * core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower shape: the
+ * SDK's come as `Sdk.*`.
+ *
+ * What a plugin declares as data is put in place before its layer is built, until its scope
+ * closes: its settings tab, its notice kinds, its event kinds (named whole, `<id>.<name>`), then
+ * its store.
  */
 export const PluginEnvLive = Layer.effect(
   PluginEnvFactory,
@@ -49,10 +76,23 @@ export const PluginEnvLive = Layer.effect(
     const secrets = yield* Secrets
     const checks = yield* SettingsChecks
     const redactor = yield* Redactor
+    const noticeKinds = yield* NoticeKinds
+    const center = yield* NotificationCenter
+    const eventKinds = yield* EventKinds
+    const events = yield* Events
+    const stores = yield* Stores
+    const dataSources = yield* DataSources
+    // A plugin's requests get a client span, and no trace header: what this machine traces is
+    // not the outside service's business.
+    const http = HttpClient.transformResponse(
+      yield* HttpClient.HttpClient,
+      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+    )
 
     /** What every plugin is given as it is. */
     const shared = Context.make(FileSystem.FileSystem, fs).pipe(
       Context.add(Path.Path, path),
+      Context.add(HttpClient.HttpClient, http),
       Context.add(Sdk.Redactor, {
         scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
       }),
@@ -115,6 +155,53 @@ export const PluginEnvLive = Layer.effect(
       registerCheck: (check) => checks.register(id, check),
     })
 
+    /** The events, as the plugin `id` records them: under its own id, never another's. */
+    const eventsOf = (id: string): Sdk.Events["Service"] => ({
+      dispatch: Effect.fn("app.Events.dispatch")(function* (event: Sdk.NewPluginEvent) {
+        return yield* events.dispatch({
+          name: event.name,
+          data: event.data,
+          source: { ...event.source, owner: id },
+          trust: event.trust ?? "own",
+          key: event.key,
+          entity: event.entity,
+        })
+      }),
+      view: events.view,
+      follow: events.follow,
+      kinds: eventKinds.changes,
+    })
+
+    /** What happened to the rows of the store of `id`: events of its own, by their local names. */
+    const journalOf = (id: string): Sdk.Journal["Service"] => ({
+      append: Effect.fn("app.Journal.append")(function* (entry: Sdk.JournalEntry) {
+        const name = `${id}.${entry.name}`
+        yield* events
+          .dispatch({
+            name,
+            data: entry.data ?? {},
+            source: { owner: id },
+            trust: "own",
+            key: entry.key,
+            entity: entry.entity,
+          })
+          .pipe(
+            // A bug of the plugin: told in the log, by the refusal's sentence, never by the data.
+            Effect.catchTag("Refused", (refused) =>
+              Effect.logError("A journal entry was refused: nothing is recorded").pipe(
+                Effect.annotateLogs({ event: name, refusal: JSON.stringify(refused.message) }),
+              ),
+            ),
+          )
+      }),
+      of: Effect.fn("app.Journal.of")(function* (
+        entity: Sdk.JournalEntry["entity"],
+        options?: { readonly limit?: number },
+      ) {
+        return (yield* events.view({ entity, limit: options?.limit ?? 100 })).events
+      }),
+    })
+
     return PluginEnvFactory.of({
       declareWithoutServer: Effect.fn("app.PluginEnvFactory.declareWithoutServer")(function* (
         plugin: PluginIdentity,
@@ -130,10 +217,29 @@ export const PluginEnvLive = Layer.effect(
         declarations: PluginDeclarations,
       ) {
         const { id } = plugin.manifest
+        const untilUnloaded = Effect.provideService(Scope.Scope, scope)
         // Its tab, with what its project fixes: refused, the plugin is not loaded, and says why.
-        yield* settingsStore
-          .declare(id, declarations.settings, plugin.options)
-          .pipe(Effect.provideService(Scope.Scope, scope))
+        yield* settingsStore.declare(id, declarations.settings, plugin.options).pipe(untilUnloaded)
+        yield* noticeKinds.declare(id, declarations.notices).pipe(untilUnloaded)
+        const stray = strayEntityOf(declarations)
+        if (stray !== undefined) {
+          return yield* Effect.die(
+            new Error(
+              `The event "${stray.name}" of ${id} is about "${stray.entity}", which is not a kind of its store.`,
+            ),
+          )
+        }
+        yield* eventKinds
+          .declare(
+            id,
+            declarations.events.map((declaration) => eventKindOf(id, declaration)),
+          )
+          .pipe(untilUnloaded)
+        // Last: a store whose declaration changed is emptied, which a plugin that does not load
+        // for another reason has no use for.
+        if (declarations.store !== null) {
+          yield* stores.declare(id, declarations.store).pipe(untilUnloaded)
+        }
         const dataDirectory = yield* home.dataOf(id)
         const files = Sdk.PluginFiles.of({
           file: (name, spec) =>
@@ -174,6 +280,12 @@ export const PluginEnvLive = Layer.effect(
             register: (rules) => registry.registerRules(id, rules),
           }),
           Context.add(Sdk.PluginSettings, settingsOf(id)),
+          Context.add(Sdk.Store, yield* dataSources.facetOf(id)),
+          Context.add(Sdk.Events, eventsOf(id)),
+          Context.add(Sdk.Journal, journalOf(id)),
+          Context.add(Sdk.Notifications, {
+            notify: (notification) => center.notify(id, notification),
+          }),
         )
       }),
     })

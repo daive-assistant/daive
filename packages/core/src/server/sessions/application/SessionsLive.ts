@@ -333,8 +333,7 @@ export const SessionsService = Layer.effect(
     /**
      * Tells the person about the session `one` (`SessionNotices`): one notice per session, its
      * latest state; one about a request points at its card. A `silent` session (of a child run)
-     * says nothing: its run's parent speaks for it. Notifications arrive in milestone 2: until
-     * then the adapter tells nobody.
+     * says nothing: its run's parent speaks for it.
      */
     const notify = (
       one: Held,

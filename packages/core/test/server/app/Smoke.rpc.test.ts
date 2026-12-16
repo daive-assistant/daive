@@ -32,6 +32,34 @@ layer(TestApp(), { excludeTestServices: true })("every core RPC group", (it) => 
       }),
     )
 
+    it.effect("StoreRpcs", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.deepStrictEqual(yield* first(client.WatchDataSources()), [])
+        assert.deepStrictEqual(yield* client.ListStoreInfo(), [])
+        const error = yield* Effect.flip(client.RebuildStore({ owner: "nobody" }))
+        assert.strictEqual(keyOf(error), "core.store.unknownStore")
+      }),
+    )
+
+    it.effect("EventRpcs", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.deepStrictEqual(yield* first(client.WatchEventKinds()), [])
+        assert.strictEqual((yield* first(client.WatchEvents({ filter: {} }))).total, 0)
+      }),
+    )
+
+    it.effect("NotificationRpcs", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.deepStrictEqual(yield* first(client.WatchNotifications()), [])
+        const kinds = yield* first(client.WatchNoticeKinds())
+        assert.isTrue(kinds.every((kind) => kind.source === "core"))
+        assert.isAbove(kinds.length, 0)
+      }),
+    )
+
     it.effect("WorkspaceRpcs", () =>
       Effect.gen(function* () {
         const client = yield* coreClient

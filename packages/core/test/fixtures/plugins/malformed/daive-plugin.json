@@ -1,0 +1,6 @@
+{
+  "id": "malformed",
+  "name": "Malformed",
+  "description": "A test plugin whose notices are not declared as notices are.",
+  "category": "work"
+}

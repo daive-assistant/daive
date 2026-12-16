@@ -2,12 +2,10 @@ import {
   type DrawnOutput,
   isLabelledRef,
   type OutputSpec,
+  TEXT_OUTPUT,
   textOf,
   type Value,
 } from "../contracts/index.ts"
-
-/** The one output of a `text` form (`OutputForm`). */
-const TEXT_OUTPUT = "text"
 
 /** The text of a `text` form's output, `null` when it gave none. */
 export const textOutputOf = (outputs: Readonly<Record<string, Value>>): string | null => {

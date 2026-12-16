@@ -1,10 +1,12 @@
 /** The composition of the core: one wiring for `main.ts`, the sandbox and the tests. */
 export { BusyCheckoutsHolder, BusyCheckoutsLive, holdsIn, worksIn } from "./BusyCheckouts.ts"
+export { ConditionsLive } from "./ConditionsLive.ts"
 export { CoreHandlers, CoreRpcServer } from "./CoreRpcServer.ts"
 export { type IsolatedAppOptions, isolatedApp } from "./isolatedApp.ts"
 export { type CoreServices, type MakeAppOptions, makeApp } from "./makeApp.ts"
 export { PluginEnvLive } from "./PluginEnvLive.ts"
 export { PluginRpcRoute } from "./PluginRpcRoute.ts"
 export type { CorePorts, PlatformServices } from "./ports.ts"
+export { SessionNoticesLive } from "./SessionNoticesLive.ts"
 export { CORE_STATE_NAMES } from "./stateFiles.ts"
 export { WebDist, webFrom } from "./WebDist.ts"

@@ -1,4 +1,5 @@
 import { Layer } from "effect"
+import { FetchHttpClient } from "effect/http"
 import type { ProjectDescriptor } from "../../project/index.ts"
 import {
   AppInfo,
@@ -17,7 +18,8 @@ import type { CorePorts, PlatformServices } from "./ports.ts"
  * The adapters of the real Daive: the Claude Code of this machine, the vault file of the home,
  * git (whose checkouts run the filter drivers of the person's own config, such as git-lfs), plugins
  * imported from their files, the children's environment taken from this process's through its
- * allow-lists, and the mode `production`.
+ * allow-lists, the HTTP client of the platform (`fetch`) for the plugins' remote services, and the
+ * mode `production`.
  *
  * The one place the real Claude Code is composed, in a file the real entry (`main.ts`) alone
  * imports (`test/architecture/real-entry.rules.ts`): no index hands it on, so that neither a
@@ -28,7 +30,12 @@ export const RealAdapters = (
   config: Pick<DaiveConfig, "port">,
   project: Pick<ProjectDescriptor, "name" | "root">,
 ): Layer.Layer<CorePorts, HomeFileTooNew, Home | PlatformServices> =>
-  Layer.mergeAll(ClaudeCodeSdk.layer, FileVault.layer, DynamicImportLoader.layer).pipe(
+  Layer.mergeAll(
+    ClaudeCodeSdk.layer,
+    FileVault.layer,
+    DynamicImportLoader.layer,
+    FetchHttpClient.layer,
+  ).pipe(
     Layer.provideMerge(
       AppInfo.layerFrom({
         mode: "production",
