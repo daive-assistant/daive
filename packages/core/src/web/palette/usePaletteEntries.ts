@@ -3,6 +3,8 @@ import { heldSessionsAtom, navigate, useCoreRoutes, workspacesAtom } from "@daiv
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
+  Bell,
+  CheckCheck,
   FolderGit2,
   FolderPlus,
   Keyboard,
@@ -16,6 +18,11 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react"
 import { useMemo } from "react"
+import {
+  markNotificationsReadAtom,
+  NotificationsWebMessages,
+  unreadCountAtom,
+} from "../features/notifications/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import { SIDEBAR_PLACES, sidebarSections } from "../nav/sidebar.ts"
@@ -57,6 +64,9 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const setSheet = useAtomSet(shortcutSheetAtom)
   const setTheme = useSetTheme()
   const toggleSidebar = useToggleSidebar()
+  const tn = useT(NotificationsWebMessages)
+  const unread = useAtomValue(unreadCountAtom)
+  const markRead = useAtomSet(markNotificationsReadAtom)
 
   return useMemo((): PaletteEntries => {
     const go = (to: string) => () => {
@@ -152,6 +162,15 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
       command("themeDark", t("cmdThemeDark"), Moon, () => void setTheme("dark")),
       command("sidebar", t("cmdToggleSidebar"), PanelLeft, toggleSidebar, "Mod+B"),
       command("shortcuts", t("cmdShortcuts"), Keyboard, () => setSheet(true), "?"),
+      command("notifications", tn("cmdOpen"), Bell, () => navigate("/notifications")),
+      // Only while something is unread: a command that does nothing is not offered.
+      ...(unread > 0
+        ? [
+            command("markAllRead", tn("cmdMarkAllRead"), CheckCheck, () =>
+              markRead({ payload: {} }),
+            ),
+          ]
+        : []),
     ]
     return {
       pages: [...pages, ...tabs],
@@ -172,5 +191,8 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
     setSheet,
     setTheme,
     toggleSidebar,
+    tn,
+    unread,
+    markRead,
   ])
 }

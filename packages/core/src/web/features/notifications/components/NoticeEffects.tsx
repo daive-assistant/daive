@@ -1,0 +1,130 @@
+import { CORE_SOURCE } from "@daive/sdk/contracts"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import { dismissToast, toast } from "@daive/sdk/ui"
+import { hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
+import { shownSessionsAtom } from "../../sessions/index.ts"
+import { preferencesAtom } from "../../settings/index.ts"
+import { markNotificationsReadAtom, notificationsAtom } from "../data/notifications.ts"
+import { useWorded } from "../data/useNotifications.ts"
+import { NotificationsWebMessages } from "../messages.ts"
+import {
+  browserNotices,
+  noticePlan,
+  placesShown,
+  readOnView,
+  TONE_OF_LEVEL,
+} from "../model/notices.ts"
+import { NoticeCard } from "./NoticeCard.tsx"
+
+const useVisible = () =>
+  useSyncExternalStore(
+    (onChange) => {
+      document.addEventListener("visibilitychange", onChange)
+      return () => document.removeEventListener("visibilitychange", onChange)
+    },
+    () => document.visibilityState === "visible",
+    () => true,
+  )
+
+/** Whether this browser shows notifications of its own for Daive now. */
+const browserGranted = (): boolean =>
+  typeof Notification !== "undefined" && Notification.permission === "granted"
+
+/**
+ * What notifications do by themselves, mounted once by the shell:
+ * - a notification that arrives while Daive is open shows as a toast, unless it is about the page
+ *   I look at, which reads it at once; what arrived while Daive was closed stays in the bell;
+ * - while Daive is not in front, the browser shows it too, when I asked for it in Settings ›
+ *   Notifications and the browser allows it;
+ * - the page I look at reads the unread notifications about it, as soon as the tab is visible:
+ *   `MarkNotificationsRead({ href })` on each page, `ids` for the ones that arrive meanwhile.
+ */
+export const NoticeEffects = () => {
+  const t = useT(NotificationsWebMessages)
+  const text = useText()
+  const { plugins } = useSlots()
+  const path = usePath()
+  const visible = useVisible()
+  const notifications = useAtomValue(notificationsAtom)
+  const preferences = useAtomValue(preferencesAtom)
+  const browser = AsyncResult.isSuccess(preferences) && preferences.value.notifications.browser
+  const markRead = useAtomSet(markNotificationsReadAtom)
+  const worded = useWorded()
+  const seen = useRef<ReadonlySet<string> | null>(null)
+  const list = AsyncResult.isSuccess(notifications) ? notifications.value : null
+  // The sessions a panel shows beside the page, and what a plugin shows: looked at too.
+  const shownIds = useAtomValue(shownSessionsAtom)
+  const showing = useAtomValue(showingAtom)
+  const shownKey = placesShown(shownIds, showing).join("\n")
+  const shown = useMemo(() => (shownKey === "" ? [] : shownKey.split("\n")), [shownKey])
+  const sourceName = (source: string) =>
+    source === CORE_SOURCE ? t("core") : (plugins.find(({ id }) => id === source)?.name ?? source)
+
+  // New ones: a toast, or read at once when they are about this page. A notice toasts once its
+  // words are here, which may be a moment after it: this runs again when they come.
+  // It runs on a new list or new words only; the rest is read as it is then.
+  useEffect(() => {
+    if (list === null) return
+    const plan = noticePlan(seen.current, list, path, visible, shown, worded)
+    seen.current = plan.seen
+    if (plan.read.length > 0) markRead({ payload: { ids: plan.read } })
+    for (const notification of browserNotices(plan.toast, {
+      visible,
+      focused: document.hasFocus(),
+      on: browser,
+      granted: browserGranted(),
+    })) {
+      const source = sourceName(notification.source)
+      const shownNotice = new Notification(text(notification.title), {
+        body: notification.body === null ? source : `${text(notification.body)} · ${source}`,
+        tag: notification.key ?? notification.id,
+      })
+      const href = notification.href
+      shownNotice.onclick = () => {
+        window.focus()
+        if (href !== null) window.location.assign(hrefOf(href))
+        shownNotice.close()
+      }
+    }
+    // A toast is the notice's whole card: its icon, body, time and source.
+    for (const notification of plan.toast) {
+      const key = `notice:${notification.id}`
+      toast({
+        key,
+        tone: TONE_OF_LEVEL[notification.level],
+        title: text(notification.title),
+        content: (
+          <NoticeCard
+            notification={notification}
+            opens="button"
+            removable={false}
+            tinted={false}
+            onOpen={() => dismissToast(key)}
+          />
+        ),
+      })
+    }
+  }, [list, worded])
+
+  // What I look at is read, judged by the server on the page's address: it holds every
+  // notification, not only the ones this list shows.
+  useEffect(() => {
+    if (!visible) return
+    markRead({ payload: { href: path } })
+    for (const place of shown) markRead({ payload: { href: place } })
+  }, [path, visible, shown, markRead])
+
+  // What arrives about the page I look at is read too; its toasts leave.
+  useEffect(() => {
+    if (list === null) return
+    const ids = readOnView(list, path, visible, shown)
+    if (ids.length === 0) return
+    markRead({ payload: { ids } })
+    for (const id of ids) dismissToast(`notice:${id}`)
+  }, [list, path, visible, shown, markRead])
+
+  return null
+}

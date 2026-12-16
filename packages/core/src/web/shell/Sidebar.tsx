@@ -31,6 +31,8 @@ import {
   Sun,
 } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from "react"
+import { NotificationBell } from "../features/notifications/index.ts"
+import { SyncMark } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import {
@@ -497,10 +499,12 @@ const Panel = ({ mode }: { readonly mode: Mode }) => {
       {full ? (
         <div className="flex items-center justify-between gap-2 pr-1">
           <Brand mode={mode} />
+          <NotificationBell />
         </div>
       ) : (
         <div className="flex flex-col items-center gap-1.5">
           <Brand mode={mode} />
+          <NotificationBell side="right" />
           <IconButton
             icon={PanelLeftOpen}
             label={t("expandSidebar")}
@@ -557,12 +561,17 @@ const Panel = ({ mode }: { readonly mode: Mode }) => {
           ))}
         </ul>
         {full ? (
-          <div className="mt-3 flex items-center pr-0.5 pl-2">
+          <div className="mt-3 flex items-center gap-2 pr-0.5 pl-2">
+            <SyncMark mode="full" />
             <div className="ml-auto shrink-0">
               <ThemeSwitch />
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div className="mt-2">
+            <SyncMark mode="rail" />
+          </div>
+        )}
       </div>
     </div>
   )
