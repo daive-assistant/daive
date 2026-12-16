@@ -3,6 +3,7 @@ import { Toaster } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
 import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
+import { DevtoolsMount } from "../plugins/DevtoolsMount.tsx"
 import { PluginBackgrounds } from "../plugins/PluginBackgrounds.tsx"
 import { Router } from "../router/Router.tsx"
 import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
@@ -20,7 +21,8 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
  * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
  * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
  * plugins' controls under it. Once for the app: the palette, the core's shortcuts and their
- * sheet, the plugins' overlays and what the plugins keep up in the background.
+ * sheet, the plugins' overlays, what the plugins keep up in the background, and in the sandbox
+ * its Devtools (outside `<main>`).
  */
 export const Shell = () => {
   const t = useT(ShellMessages)
@@ -59,6 +61,7 @@ export const Shell = () => {
       <CoreShortcuts />
       <PluginOverlays />
       <PluginBackgrounds />
+      <DevtoolsMount />
     </div>
   )
 }

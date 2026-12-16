@@ -22,6 +22,7 @@ describe("the table of commands", () => {
   it("build and sandbox never do", () => {
     expect(entryOf("build")).toBeNull()
     expect(entryOf("sandbox")).toBe("sandbox")
+    expect(entryOf("happen")).toBe("sandbox")
     expect(ENTRIES.sandbox).not.toBe(ENTRIES.main)
   })
 
@@ -46,6 +47,18 @@ describe("parse", () => {
         project: "site",
         home: null,
         rest: ["--keep", "--home", "/tmp/s"],
+      },
+    })
+  })
+
+  it("leaves happen its cue and its options", () => {
+    expect(parse(["happen", "hello/wave", "--args", "{}", "--project", "site"])).toEqual({
+      _tag: "Run",
+      asked: {
+        command: "happen",
+        project: "site",
+        home: null,
+        rest: ["hello/wave", "--args", "{}"],
       },
     })
   })

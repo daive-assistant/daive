@@ -1,11 +1,14 @@
 import { assert, describe, it } from "@effect/vitest"
+import { ENTRIES, SANDBOX_DEVTOOLS } from "../../packages/core/src/cli/commands.ts"
 import { idleRules } from "./idle.ts"
 import {
   LICENSE,
   type Manifest,
   manifestsJudged,
   manifestViolations,
+  missingExports,
   NODE,
+  REQUIRED_EXPORTS,
   targetsOf,
   workspaceManifests,
 } from "./manifests.rules.ts"
@@ -29,6 +32,31 @@ describe("the packages of the workspace", () => {
 
   it("are private, but the published ones, which say their license, their Node and one version", () => {
     assert.deepStrictEqual(manifestViolations(manifests), [])
+  })
+})
+
+describe("the entries the workspace reaches a package by", () => {
+  const manifests = workspaceManifests()
+
+  it("are exported", () => {
+    assert.deepStrictEqual(missingExports(manifests), [])
+  })
+
+  it("hold the sandbox's entry and Devtools, as the command names them", () => {
+    for (const specifier of [ENTRIES.sandbox, SANDBOX_DEVTOOLS]) {
+      const entry = specifier.replace(/^@daive\/sandbox/, ".")
+      assert.include(REQUIRED_EXPORTS["packages/sandbox"] ?? [], entry, specifier)
+    }
+  })
+
+  it("say what a package does not export", () => {
+    assert.deepStrictEqual(
+      missingExports([{ folder: "packages/demo", json: { exports: { "./a": "./src/a.ts" } } }], {
+        "packages/demo": ["./a", "./web"],
+        "packages/gone": ["./main"],
+      }),
+      ["packages/demo: does not export ./web", "packages/gone: is not a package of the workspace"],
+    )
   })
 })
 

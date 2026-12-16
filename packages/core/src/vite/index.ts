@@ -18,6 +18,7 @@ import { PROJECT_STATE_FOLDER, type ProjectDescriptor, SHARED_MODULES } from "..
 import {
   chunkNameOf,
   chunkNames,
+  devtoolsExportOf,
   isVendor,
   PLUGINS_MODULE,
   pluginsModuleOf,
@@ -44,6 +45,11 @@ export interface WebOptions {
   readonly serverPort?: number
   /** The port the interface is served on. Its caller found it free: no other one is tried. */
   readonly webPort?: number
+  /**
+   * The module of the sandbox's Devtools (`@daive/sandbox/web`, as the project resolves it): the
+   * shell mounts its default export. Without it the interface holds none, as the real app's.
+   */
+  readonly devtools?: string
 }
 
 const require = createRequire(import.meta.url)
@@ -69,9 +75,16 @@ const webPartsOf = (project: ProjectDescriptor): ReadonlyArray<WebParts> =>
     },
   }))
 
-/** The folders whose classes the app shows: the SDK's web pieces, and each plugin with a web side. */
-const sourceFolders = (project: ProjectDescriptor): ReadonlyArray<string> => [
+/**
+ * The folders whose classes the app shows: the SDK's web pieces, each plugin with a web side, and
+ * the Devtools' when the interface is built with them.
+ */
+const sourceFolders = (
+  project: ProjectDescriptor,
+  devtools: string | undefined,
+): ReadonlyArray<string> => [
   sdkWebFolder(),
+  ...(devtools === undefined ? [] : [dirname(devtools)]),
   ...project.plugins
     .filter(({ entries }) => entries.web !== undefined)
     .map(({ directory }) => realpathSync(directory)),
@@ -84,10 +97,14 @@ const RESOLVED = `\0${PLUGINS_MODULE}`
  * stylesheet without its mark, or one the build never read, fails the build: the plugins' classes
  * would otherwise be left out without a word.
  */
-const daivePlugins = (project: ProjectDescriptor, shell: string): Plugin => {
+const daivePlugins = (
+  project: ProjectDescriptor,
+  shell: string,
+  devtools: string | undefined,
+): Plugin => {
   const parts = webPartsOf(project)
   const stylesheet = normalizePath(join(shell, "index.css"))
-  const folders = sourceFolders(project)
+  const folders = sourceFolders(project, devtools)
   let building = false
   let read = false
   return {
@@ -100,7 +117,7 @@ const daivePlugins = (project: ProjectDescriptor, shell: string): Plugin => {
       return id === PLUGINS_MODULE ? RESOLVED : undefined
     },
     load(id) {
-      return id === RESOLVED ? pluginsModuleOf(parts) : undefined
+      return id === RESOLVED ? pluginsModuleOf(parts) + devtoolsExportOf(devtools) : undefined
     },
     transform(code, id) {
       if (normalizePath(id.split("?")[0] ?? id) !== stylesheet) return undefined
@@ -186,14 +203,19 @@ const VENDOR_CHUNKS = [
 /** Vite's configuration for the web interface of `project`: what `buildWeb` and `serveWeb` run. */
 export const daiveVite = (project: ProjectDescriptor, options: WebOptions = {}): InlineConfig => {
   const shell = shellFolder()
-  const names = chunkNames(webPartsOf(project))
+  const devtools = options.devtools === undefined ? undefined : real(options.devtools)
+  // The Devtools are built into a file of their own too, named for what they are.
+  const names = new Map([
+    ...chunkNames(webPartsOf(project)),
+    ...(devtools === undefined ? [] : [[devtools, "devtools"] as const]),
+  ])
   const proxy = options.serverPort === undefined ? {} : rpcProxy(options.serverPort)
   return {
     root: shell,
     // The shell has no configuration of its own: this is the whole of it.
     configFile: false,
     // Before Tailwind's: it reads the stylesheet once the plugins' folders are named in it.
-    plugins: [daivePlugins(project, shell), react(), tailwindcss()],
+    plugins: [daivePlugins(project, shell, devtools), react(), tailwindcss()],
     customLogger: quietLogger(),
     resolve: {
       // A plugin's sources are outside the shell and resolve what they import from their own
@@ -222,6 +244,7 @@ export const daiveVite = (project: ProjectDescriptor, options: WebOptions = {}):
           searchForWorkspaceRoot(shell),
           project.root,
           ...project.plugins.map(({ directory }) => realpathSync(directory)),
+          ...(devtools === undefined ? [] : [dirname(devtools)]),
         ],
         // Vite's own list, and the project's state: a page of another local server must never
         // read it through `/@fs/`.

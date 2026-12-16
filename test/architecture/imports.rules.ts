@@ -325,6 +325,24 @@ export const RULES: ReadonlyArray<Rule> = [
 
   // The sandbox
   {
+    // Its Devtools: a lazy chunk of the web shell, built only into a sandbox's interface. Written
+    // as a plugin's web side is, against the SDK alone: never the server's code, nor the core's.
+    name: "sandbox, its Devtools",
+    files: "packages/sandbox/src/web/**",
+    allow: [
+      EFFECT,
+      ATOM_REACT,
+      REACT,
+      LUCIDE,
+      SDK_CONTRACTS,
+      SDK_I18N,
+      SDK_I18N_REACT,
+      SDK_UI,
+      SDK_WEB,
+    ],
+    relative: ["src/web/**"],
+  },
+  {
     // A temporary home, ports of its own: the core reached through its composition alone.
     name: "sandbox",
     files: "packages/sandbox/src/**",
@@ -469,10 +487,15 @@ export const EXCLUSIVES: ReadonlyArray<Exclusive> = [
   },
   {
     // The composition of the core is what a sandbox is built with: no plugin, no project and no
-    // other package composes the core.
+    // other package composes the core. Nor the sandbox's Devtools, which run in a browser.
     name: "@daive/core/composition is for @daive/sandbox alone",
     specifier: /^@daive\/core\/composition(?:\/.+)?$/,
-    only: ["packages/sandbox/**"],
+    only: [
+      "packages/sandbox/src/*.ts",
+      "packages/sandbox/src/server/**",
+      "packages/sandbox/src/testing/**",
+      "packages/sandbox/test/**",
+    ],
     scope: ["packages/**", plugin("**"), "examples/*/daive.config.ts"],
   },
   {

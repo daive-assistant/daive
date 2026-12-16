@@ -3,6 +3,7 @@ import {
   existsSync,
   type FSWatcher,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   watch,
@@ -24,11 +25,23 @@ import {
   type Asked,
   ENTRIES,
   isServerSource,
+  SANDBOX_DEVTOOLS,
   sandboxServerEnv,
   serverEnv,
-  take,
 } from "./commands.ts"
 import { offsetOf, PORTS, portOf } from "./ports.ts"
+import {
+  afterExit,
+  alreadyRunning,
+  firstStart,
+  happenArgs,
+  isAlive,
+  restartOf,
+  runningSandbox,
+  type SandboxStart,
+  sandboxRunOf,
+  startArgs,
+} from "./sandboxRun.ts"
 
 /**
  * What `daive` does: the server is a process of its own, started on an entry point the table
@@ -97,17 +110,52 @@ export const isInstalled = (path: string): boolean => path.split(sep).includes("
 const mainFile = (): string => fileURLToPath(new URL(ENTRIES.main, import.meta.url))
 
 /**
- * The sandbox's entry point, as the project finds it: `@daive/sandbox` is a dependency of the
- * project that runs one. Refused, with what to do, when the project has none.
+ * A module of the sandbox (its entry point, its Devtools), as the project finds it:
+ * `@daive/sandbox` is a dependency of the project that runs one. Refused, with what to do, when
+ * the project has none.
  */
-const sandboxFile = (root: string): string => {
+const sandboxModule = (root: string, specifier: string): string => {
   try {
-    return createRequire(join(root, "package.json")).resolve(ENTRIES.sandbox)
+    return createRequire(join(root, "package.json")).resolve(specifier)
   } catch {
     throw new LaunchRefused(
       `daive sandbox needs @daive/sandbox, which ${root} does not have: add it to the "devDependencies" of ${join(root, "package.json")}, then install.`,
     )
   }
+}
+
+const readText = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8")
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Writes the run file of the sandbox this process starts, refused while another sandbox of the
+ * project runs: they would share it. Created, never written over, so that two started at once do
+ * not both pass; one whose writer is gone is replaced. Removed when this process ends, if still
+ * its own.
+ */
+const claimSandboxFile = (file: string, content: string) => {
+  const running = runningSandbox(readText(file), isAlive)
+  if (running !== null) throw new LaunchRefused(alreadyRunning(running, file))
+  rmSync(file, { force: true })
+  try {
+    writeFileSync(file, content, { flag: "wx" })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    const other = sandboxRunOf(readText(file))
+    throw new LaunchRefused(
+      other === null
+        ? `Another sandbox of this project is starting: stop it first. If it is gone, remove ${file}.`
+        : alreadyRunning(other, file),
+    )
+  }
+  process.on("exit", () => {
+    if (sandboxRunOf(readText(file))?.pid === process.pid) rmSync(file, { force: true })
+  })
 }
 
 const finished = (child: ChildProcess): Promise<number> =>
@@ -242,35 +290,60 @@ const watchedOf = (project: ProjectDescriptor): ReadonlyArray<string> => {
   ]
 }
 
-/** `daive sandbox`: the project on a home of its own, never the real Claude Code. */
+/**
+ * `daive sandbox`: the project on a home of its own, never the real Claude Code. One at a time for
+ * a project. Its Devtools may ask it to start again on a new home with another seed: it exits with
+ * `RESTART_EXIT_CODE` once it wrote the seed in its restart file, and is started again on the same
+ * ports.
+ */
 const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string>) => {
   const project = await loadProject(root)
-  const entry = sandboxFile(root)
+  // Before anything is started or made: a project without the sandbox's package stops here.
+  const entry = sandboxModule(root, ENTRIES.sandbox)
+  const devtools = sandboxModule(root, SANDBOX_DEVTOOLS)
   const env = process.env
   const watching = given.includes("--watch")
   const keeping = given.includes("--keep")
-  const passed = given.filter((arg) => arg !== "--watch")
   const serverPort = await portOf(env.DAIVE_SANDBOX_SERVER_PORT, PORTS.sandboxServer, launch.offset)
   const built = isInstalled(realpathSync(shellFolder()))
   const webPort = built
     ? serverPort
     : await portOf(env.DAIVE_SANDBOX_WEB_PORT, PORTS.sandboxWeb, launch.offset)
 
+  const runFile = join(launch.runFiles, SANDBOX_FILE)
+  const webUrl = `http://localhost:${webPort}`
+  claimSandboxFile(
+    runFile,
+    `${JSON.stringify({ url: `http://localhost:${serverPort}`, webUrl, serverPort, webPort, pid: process.pid }, null, 2)}\n`,
+  )
+
   /** The homes this run made in the temporary folder: removed when it stops, unless `--keep`. */
   const madeHomes: Array<string> = []
-  const runFile = join(launch.runFiles, SANDBOX_FILE)
+  const freshHome = () => {
+    const made = mkdtempSync(join(tmpdir(), "daive-sandbox-"))
+    madeHomes.push(made)
+    return made
+  }
+  // Where a restart writes its seed: a folder of this run's own, as the sandbox's home is not.
+  const restartFolder = mkdtempSync(join(tmpdir(), "daive-sandbox-run-"))
+  const restartFile = join(restartFolder, "restart.json")
   // The sandbox's interface is built apart from the project's own: both may run at once.
   const webDist = built ? mkdtempSync(join(tmpdir(), "daive-sandbox-web-")) : null
   process.on("exit", () => {
-    rmSync(runFile, { force: true })
+    rmSync(restartFolder, { recursive: true, force: true })
     if (webDist !== null) rmSync(webDist, { recursive: true, force: true })
     if (!keeping) for (const home of madeHomes) rmSync(home, { recursive: true, force: true })
   })
-  const interfaceBuild = webDist === null ? null : await watchWeb(project, { outDir: webDist })
+  const interfaceBuild =
+    webDist === null ? null : await watchWeb(project, { outDir: webDist, devtools })
 
-  /** The sandbox's server with `args`, started again with the same `args` when `--watch` stops it. */
-  const serve = (args: ReadonlyArray<string>): Server => {
+  /**
+   * The sandbox's server for `start`: started again as it was when `--watch` stops it, and on a
+   * new home with the seed it asks for when it exits to restart.
+   */
+  const serve = (start: SandboxStart): Server => {
     let reloading = false
+    rmSync(restartFile, { force: true })
     const child = spawn(
       process.execPath,
       [
@@ -278,12 +351,27 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         "--port",
         String(serverPort),
         ...(webDist === null ? ["--web-port", String(webPort)] : ["--web-dist", webDist]),
-        ...args,
+        "--restart-file",
+        restartFile,
+        ...startArgs(start),
       ],
       { stdio: "inherit", env: sandboxServerEnv(env, { DAIVE_PROJECT: project.root }) },
     )
     const restarted = new Promise<Server | null>((next) =>
-      child.on("exit", () => next(reloading ? serve(args) : null)),
+      child.on("exit", (code) => {
+        const after = afterExit({ code, reloading, restart: readText(restartFile) })
+        rmSync(restartFile, { force: true })
+        switch (after._tag) {
+          case "Stop":
+            return next(null)
+          case "Reload":
+            return next(serve(start))
+          case "Restart":
+            console.log(`\nThe sandbox starts again on a new home, seed ${after.seed}.\n`)
+            // A watched sandbox keeps its home across its reloads: it gets one of this run's.
+            return next(serve(restartOf(start, after.seed, watching ? freshHome() : null)))
+        }
+      }),
     )
     return {
       child,
@@ -296,13 +384,10 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   }
 
   // A watched sandbox keeps its home across its restarts: one given no home gets one for its run.
-  const hasHome = take(passed, "--home").value !== null
-  const home = () => {
-    const made = mkdtempSync(join(tmpdir(), "daive-sandbox-"))
-    madeHomes.push(made)
-    return ["--home", made, "--keep"]
-  }
-  const run = hold(serve(watching && !hasHome ? [...passed, ...home()] : passed))
+  const first = firstStart(given)
+  const run = hold(
+    serve(watching && first.home === null ? { ...first, home: freshHome(), made: true } : first),
+  )
   if (interfaceBuild !== null) run.closers.push(interfaceBuild.close)
 
   if (watching) {
@@ -326,11 +411,6 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
     })
   }
 
-  const webUrl = `http://localhost:${webPort}`
-  writeFileSync(
-    runFile,
-    `${JSON.stringify({ url: `http://localhost:${serverPort}`, webUrl, serverPort, webPort, pid: process.pid }, null, 2)}\n`,
-  )
   said("sandbox", [
     webUrl,
     `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
@@ -338,7 +418,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
 
   if (!built) {
     try {
-      const web = await serveWeb(project, { serverPort, webPort })
+      const web = await serveWeb(project, { serverPort, webPort, devtools })
       run.closers.push(() => web.close())
     } catch (error) {
       run.fail(messageOf(error))
@@ -346,6 +426,22 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   }
   return run.code
 }
+
+/**
+ * `daive happen <cue>`: the sandbox's entry sends the cue to the sandbox the project runs, unless
+ * the person names another; its output and its code are its own.
+ */
+const happen = (root: string, launch: Launch, rest: ReadonlyArray<string>): Promise<number> =>
+  finished(
+    spawn(
+      process.execPath,
+      [
+        sandboxModule(root, ENTRIES.sandbox),
+        ...happenArgs(rest, join(launch.runFiles, SANDBOX_FILE)),
+      ],
+      { stdio: "inherit", env: sandboxServerEnv(process.env, { DAIVE_PROJECT: root }) },
+    ),
+  )
 
 /** Runs what was asked, until it ends: the code to exit with. What cannot be done is said, and gives 1. */
 export const run = async (asked: Asked): Promise<number> => {
@@ -363,6 +459,8 @@ export const run = async (asked: Asked): Promise<number> => {
       }
       case "sandbox":
         return await sandbox(root, launch, asked.rest)
+      case "happen":
+        return await happen(root, launch, asked.rest)
     }
   } catch (error) {
     if (error instanceof LaunchRefused || error instanceof ProjectRefused) {

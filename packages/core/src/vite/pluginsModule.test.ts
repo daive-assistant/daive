@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   chunkNameOf,
   chunkNames,
+  devtoolsExportOf,
   isVendor,
   pluginsModuleOf,
   SOURCES_MARK,
@@ -17,6 +18,15 @@ const todo = {
 }
 const quiet = { id: "quiet", entries: {} }
 const words = { id: "words", entries: { messages: "/repo/plugins/words/src/messages.ts" } }
+
+describe("devtoolsExportOf", () => {
+  it("is a lazy import of the Devtools when the build is given them, null otherwise", () => {
+    expect(devtoolsExportOf("/repo/packages/sandbox/src/web/index.ts")).toBe(
+      'export const devtools = () => import("/repo/packages/sandbox/src/web/index.ts")\n',
+    )
+    expect(devtoolsExportOf(undefined)).toBe("export const devtools = null\n")
+  })
+})
 
 describe("pluginsModuleOf", () => {
   it("writes one lazy import per part a plugin has, by its id", () => {
