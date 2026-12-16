@@ -94,17 +94,21 @@ export const gitEnvOf = (
   return env
 }
 
-/** The `PATH` of an isolated child (sandbox, tests): the running node, then the usual folders. */
-export const isolatedPath = (nodeFolder: string): string =>
-  [
-    nodeFolder,
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-    "/usr/sbin",
-    "/sbin",
-  ].join(":")
+/** The system's own folders: no package manager installs there. */
+const SYSTEM_FOLDERS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+
+/**
+ * The `PATH` of an isolated child (sandbox, tests): `binFolder`, which holds links to the running
+ * node and to git, then the system's folders. Never the person's own folders (Homebrew's,
+ * `/usr/local/bin`, node's), where a real `claude` is installed.
+ */
+export const isolatedPath = (binFolder: string): string => [binFolder, ...SYSTEM_FOLDERS].join(":")
+
+/** The programs an isolated child may find outside the system's folders. */
+export const ISOLATED_PROGRAMS = ["node", "git"] as const
+
+/** What an isolated `PATH` must never reach: the real Claude Code. */
+export const FORBIDDEN_PROGRAMS = ["claude"] as const
 
 /** Who commits in an isolated home: never the person. */
 export const ISOLATED_GIT_IDENTITY: Readonly<Record<string, string>> = {

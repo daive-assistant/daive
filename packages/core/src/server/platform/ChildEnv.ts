@@ -1,13 +1,15 @@
-import { mkdirSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { existsSync, mkdirSync, symlinkSync } from "node:fs"
+import { delimiter, join } from "node:path"
 import { ChildEnv } from "@daive/sdk/server"
 import { Layer } from "effect"
 import {
   BASE_ALLOW,
   claudeCodeEnvOf,
   type Environment,
+  FORBIDDEN_PROGRAMS,
   gitEnvOf,
   ISOLATED_GIT_IDENTITY,
+  ISOLATED_PROGRAMS,
   isolatedPath,
   pick,
 } from "./childEnvAllowList.ts"
@@ -37,16 +39,56 @@ export const ChildEnvFromProcess: Layer.Layer<ChildEnv> = Layer.sync(ChildEnv, (
 /** The `HOME` of every child of the sandbox and the tests, under their own `home`. */
 export const isolatedUserHome = (home: string): string => join(home, "user-home")
 
+/** Where `name` is on the server's own `PATH`, if anywhere. */
+const found = (name: string): string | undefined =>
+  (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((folder) => folder !== "")
+    .map((folder) => join(folder, name))
+    .find((file) => existsSync(file))
+
+/**
+ * `<home>/bin`: a link to the running node and to the person's git, and nothing else of theirs.
+ * Made once per home.
+ */
+const isolatedBin = (home: string): string => {
+  const bin = join(home, "bin")
+  mkdirSync(bin, { recursive: true })
+  for (const name of ISOLATED_PROGRAMS) {
+    const link = join(bin, name)
+    const target = name === "node" ? process.execPath : found(name)
+    if (target !== undefined && !existsSync(link)) symlinkSync(target, link)
+  }
+  return bin
+}
+
+/**
+ * Refuses an isolated `PATH` that reaches the real Claude Code: a sandbox or a test that ran it
+ * would spend the person's account on their machine.
+ */
+const refuseRealClaudeCode = (path: string): void => {
+  for (const folder of path.split(":")) {
+    for (const name of FORBIDDEN_PROGRAMS) {
+      if (existsSync(join(folder, name))) {
+        throw new Error(`An isolated PATH reaches ${join(folder, name)}: refused.`)
+      }
+    }
+  }
+}
+
 /**
  * Environments that know nothing of the person (sandbox, tests): `HOME` is `<home>/user-home`,
- * `PATH` a fixed list, git commits as the sandbox. Claude Code gets the same.
+ * `PATH` the home's own `bin` (node, git) and the system's folders, never a real `claude`, git
+ * commits as the sandbox. Claude Code gets the same.
  */
 export const ChildEnvIsolated = (home: string): Layer.Layer<ChildEnv> =>
   Layer.sync(ChildEnv, () => {
     const userHome = isolatedUserHome(home)
     mkdirSync(userHome, { recursive: true })
+    const path = isolatedPath(isolatedBin(home))
+    refuseRealClaudeCode(path)
     const base: Record<string, string> = {
-      PATH: isolatedPath(dirname(process.execPath)),
+      PATH: path,
       HOME: userHome,
       LANG: "en_US.UTF-8",
       TZ: "UTC",
