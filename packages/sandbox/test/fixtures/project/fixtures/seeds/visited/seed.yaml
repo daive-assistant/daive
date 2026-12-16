@@ -1,0 +1,6 @@
+version: 1
+base: ready
+cues:
+  - cue: greeter/visitor
+    args:
+      name: Seed
