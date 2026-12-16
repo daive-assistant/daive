@@ -4,6 +4,9 @@ import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 export const SessionsWebMessages = defineMessages("web.sessions", {
   en: {
     title: "Sessions",
+    verdictOk: "OK",
+    verdictBlocked: "Blocked",
+    verdictFailed: "Failed",
     newSession: "New session",
     list: "My sessions",
     readFailed: "Sessions could not be read",
