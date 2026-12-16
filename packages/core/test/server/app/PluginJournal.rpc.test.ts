@@ -69,6 +69,18 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
         assert.deepStrictEqual(yield* tally.History({ id: 9 }), [])
       }),
     )
+
+    it.effect("says whether it was recorded: the same occurrence is recorded once", () =>
+      Effect.gen(function* () {
+        const tally = yield* pluginClient("tally", TallyRpcs)
+        const entry = { name: "tick.added", id: 30, data: { parity: "even" } }
+        assert.isTrue(yield* tally.Record({ ...entry, key: "30:t1" }))
+        assert.isFalse(yield* tally.Record({ ...entry, key: "30:t1" }))
+        // Another occurrence of the same event, by its key.
+        assert.isTrue(yield* tally.Record({ ...entry, key: "30:t2" }))
+        assert.strictEqual((yield* tally.History({ id: 30 })).length, 2)
+      }),
+    )
   })
 
   describe("an entry the events refuse", () => {
@@ -77,7 +89,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
         const tally = yield* pluginClient("tally", TallyRpcs)
         const before = refusals().length
         // An event it did not declare, fields that do not follow it, a kind it is not about.
-        yield* tally.Record({ name: "tick.melted", id: 20 })
+        assert.isFalse(yield* tally.Record({ name: "tick.melted", id: 20 }))
         yield* tally.Record({ name: "tick.added", id: 20, data: { parity: 3 } })
         yield* tally.Record({ name: "tick.added", id: 20, kind: "thing", data: { parity: "odd" } })
         // An event that is about no row is not the journal's.

@@ -12,7 +12,13 @@ export interface JournalEntry {
   readonly entity: EntityRef
   /** Its fields, as its declaration names them: references and states, never text someone wrote. */
   readonly data?: EventData | undefined
-  /** What names the occurrence: the same event with the same key is recorded once. */
+  /**
+   * What names the occurrence: the same event with the same key is recorded once while it is kept
+   * (30 days). Two parts of a plugin that may see the same happening give it the same key, so that
+   * it is told once (`append` says which one recorded it); a key that names the event alone
+   * (`<id>:closed`) drops every later occurrence, so it names what makes this one (`<id>:closed:
+   * <when>`).
+   */
   readonly key?: string | undefined
 }
 
@@ -25,11 +31,13 @@ export class Journal extends Context.Service<
   Journal,
   {
     /**
-     * Records the entry. One the events refuse (an event the plugin did not declare, another
-     * kind of entity than its declaration names, fields that do not follow it) is a bug of the
-     * plugin: it is logged, and nothing is recorded.
+     * Records the entry, and says whether it did: `false` when the same event with the same key
+     * is already recorded, so that what tells it (a notification) is done once. One the events
+     * refuse (an event the plugin did not declare, another kind of entity than its declaration
+     * names, fields that do not follow it) is a bug of the plugin: it is logged, nothing is
+     * recorded, and it says `false`.
      */
-    readonly append: (entry: JournalEntry) => Effect.Effect<void>
+    readonly append: (entry: JournalEntry) => Effect.Effect<boolean>
     /** What happened to `entity`, the newest first, `limit` at most (100 without it). */
     readonly of: (
       entity: EntityRef,

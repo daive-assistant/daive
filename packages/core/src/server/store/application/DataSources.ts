@@ -240,7 +240,9 @@ export class DataSources extends Context.Service<
                           source: source.name,
                           key: instance.key,
                           params: instance.params,
-                          first,
+                          // As the write found it: a store emptied since the read began
+                          // makes it a first one.
+                          first: written.value.first,
                           full: batch.full,
                           kinds: written.value.kinds,
                         })
@@ -312,6 +314,30 @@ export class DataSources extends Context.Service<
             return at
           })
 
+        /**
+         * A read that died outside what its reader does (the store, the status): logged, and
+         * kept as a failure, so that the instance backs off and reads again. Gives when it ended.
+         */
+        const died = (source: Registered, instance: Instance, cause: Cause.Cause<unknown>) =>
+          Effect.gen(function* () {
+            const id = idOf(source, instance)
+            yield* Effect.flatMap(prettyOf(cause), (pretty) =>
+              Effect.logError(`${id} died while reading`, pretty),
+            )
+            const at = yield* Clock.currentTimeMillis
+            if (!isCurrent(source, instance)) return at
+            instance.cadence = afterFailure(instance.cadence, at)
+            const since = instance.cadence.failingSince ?? at
+            yield* setStatus(id, (status) => ({
+              ...status,
+              state: "failing",
+              failingSince: since,
+              message: PlatformMessages.text("unexpected"),
+              nextAt: dueAfter(instance, at, at),
+            }))
+            return at
+          })
+
         /** Waits until the pace changes from the change `seen` on. */
         const paceChanged = (seen: number) =>
           SubscriptionRef.changes(paceChanges).pipe(
@@ -348,7 +374,14 @@ export class DataSources extends Context.Service<
                 source,
                 instance,
                 answering.some((one) => one.asked),
-              ).pipe(Effect.ensuring(tellDone(answering)))
+              ).pipe(
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.failCause(cause)
+                    : died(source, instance, cause),
+                ),
+                Effect.ensuring(tellDone(answering)),
+              )
               // What the read's own status said, unless the read counted for nothing.
               let shown: number | null = dueAfter(instance, ended, ended)
               // What is wanted is read where it is kept, never off the bell: a ring may be lost
@@ -375,6 +408,25 @@ export class DataSources extends Context.Service<
               instance.wanted = []
             }
           })
+
+        /**
+         * The loop of `instance`, watched: should it die all the same, that is logged, the
+         * instance says it fails, and nobody waits for a read of it any more.
+         */
+        const supervised = (source: Registered, instance: Instance) =>
+          loop(source, instance).pipe(
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.failCause(cause)
+                : Effect.gen(function* () {
+                    yield* died(source, instance, cause)
+                    yield* Deferred.succeed(instance.stopped, undefined)
+                    const waiting = instance.wanted
+                    instance.wanted = []
+                    yield* tellDone(waiting)
+                  }),
+            ),
+          )
 
         /** The instance is no longer read; those who wait for a read of it wait no more. */
         const stop = (source: Registered, instance: Instance) =>
@@ -444,7 +496,7 @@ export class DataSources extends Context.Service<
                 nextAt: null,
                 rows: state.rows,
               })
-              yield* Effect.forkIn(loop(source, instance), instance.scope)
+              yield* Effect.forkIn(supervised(source, instance), instance.scope)
             }),
           )
 
@@ -580,19 +632,22 @@ export class DataSources extends Context.Service<
         })
 
         const rebuild = Effect.fn("store.DataSources.rebuild")(function* (owner: string) {
+          const emptied = [...registered.values()].flatMap((one) =>
+            one.owner === owner
+              ? [...one.instances.values()].map((instance) => ({ one, instance }))
+              : [],
+          )
+          // Every read under way is stale before the store is emptied, none in between: what one
+          // gave is not written into the emptied store as though it were no first read.
+          for (const { instance } of emptied) instance.epoch += 1
           yield* stores.empty(owner)
-          for (const one of registered.values()) {
-            if (one.owner !== owner) continue
-            for (const instance of one.instances.values()) {
-              // A read under way gave what the store no longer holds: it is not written.
-              instance.epoch += 1
-              yield* setStatus(idOf(one, instance), (status) => ({
-                ...status,
-                readAt: null,
-                rows: 0,
-              }))
-              yield* want(instance, { asked: false, done: null })
-            }
+          for (const { one, instance } of emptied) {
+            yield* setStatus(idOf(one, instance), (status) => ({
+              ...status,
+              readAt: null,
+              rows: 0,
+            }))
+            yield* want(instance, { asked: false, done: null })
           }
         })
 

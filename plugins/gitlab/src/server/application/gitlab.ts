@@ -38,6 +38,7 @@ import {
   itemOf,
   type MergeRequestRow,
   mergeRequestRowOf,
+  pipelineRowIdOf,
   pipelineRowOf,
 } from "../domain/rows.ts"
 import { blocksOf, stageInfos, stageOf, stagesOf, VIEWS } from "../domain/stages.ts"
@@ -150,7 +151,7 @@ export class GitLab extends Context.Service<
               ),
             )
             const pipeline = yield* reader
-              .pipeline(gitlab, found.projectId, Number(row.id))
+              .pipeline(gitlab, found.projectId, found.pipelineId)
               .pipe(Effect.mapError(connection.sourceFailedOf))
             return Schema.encodeSync(MergeRequestPipeline)(pipeline)
           }),
@@ -184,6 +185,7 @@ export class GitLab extends Context.Service<
               stage: stageOf(mr, now),
               blocks: blocksOf(mr, now),
               description: read.description,
+              descriptionCut: read.descriptionCut,
               facts: read.facts,
               discussions: read.discussions,
               discussionsCut: read.discussionsCut,
@@ -223,9 +225,11 @@ export class GitLab extends Context.Service<
           ask: MergeRequestAsk & { readonly fresh?: boolean | undefined },
         ) {
           const reference = referenceOf(ask)
-          yield* sources.follow(reference, ask.project, ask.iid)
+          // Followed once it was read: a reference to nothing opens nothing.
+          const follow = sources.follow(reference, ask.project, ask.iid)
           const held = ask.fresh === true ? null : yield* rowByReference(ask)
           if (held !== null) {
+            yield* follow
             const now = yield* read(readSettings)
             const owner = { kind: "merge_request", id: held.row.id }
             const discussions = (yield* store.rows({ kind: "discussion", owner }))
@@ -235,6 +239,7 @@ export class GitLab extends Context.Service<
               {
                 mergeRequest: held.found.mergeRequest,
                 description: held.found.description,
+                descriptionCut: held.found.descriptionCut,
                 facts: held.found.facts,
                 discussionsCut: held.found.discussionsCut,
                 // The store keeps no order: GitLab's is by their first note.
@@ -247,6 +252,8 @@ export class GitLab extends Context.Service<
             )
           }
           const { found, now } = yield* readNow(ask)
+          yield* follow
+          // What GitLab said now, not the row: the page's Refresh shows what it just read.
           return yield* detailOf(found, yield* Clock.currentTimeMillis, now)
         })
 
@@ -274,7 +281,7 @@ export class GitLab extends Context.Service<
           // A pipeline that runs is read now: its jobs move without its row.
           if (isPipelineGoing(held.found.mergeRequest.pipeline)) return yield* readDirect
           const lazy = yield* store
-            .lazy("pipeline", pipelineId, "jobs")
+            .lazy("pipeline", pipelineRowIdOf(String(held.row.id), pipelineId), "jobs")
             .pipe(Effect.mapError((error) => failedOfSource(error)))
           const value = Option.flatMap(lazy, Schema.decodeUnknownOption(MergeRequestPipeline))
           return Option.isSome(value) ? value.value : yield* readDirect

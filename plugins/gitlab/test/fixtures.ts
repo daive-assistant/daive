@@ -28,6 +28,7 @@ export const mergeRequest = (patch: Partial<MergeRequest> = {}): MergeRequest =>
   resolvableThreads: 0,
   unresolvedThreads: 0,
   humanThread: false,
+  othersThreads: 0,
   myOpenThread: false,
   role: "mine",
   createdAt: "2026-12-01T10:00:00Z",

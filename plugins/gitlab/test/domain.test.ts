@@ -1,5 +1,6 @@
-import type { Workspace } from "@daive/sdk/contracts"
+import { VALUE_LIMITS, type Workspace } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
+import { descriptionOf } from "../src/server/application/reader.ts"
 import { baselineOf, changesBetween } from "../src/server/domain/baseline.ts"
 import { linkOfInstance, mergeRequestUrlOf } from "../src/server/domain/links.ts"
 import {
@@ -263,11 +264,19 @@ describe("GitLab's answers", () => {
         { id: "a", notes: [note("sa_bot", false)] },
         { id: "b", notes: [note("camille", false)] },
         { id: "c", notes: [{ ...note("bob", false), resolvable: false }] },
+        { id: "d", notes: [note("alice", true)] },
       ],
       "camille",
       ["sa_"],
     )
-    expect(facts).toEqual({ resolvable: 2, unresolved: 2, human: true, mineOpen: true })
+    // Only Alice's is someone else's: mine and the bot's are not news.
+    expect(facts).toEqual({
+      resolvable: 3,
+      fromOthers: 1,
+      unresolved: 2,
+      human: true,
+      mineOpen: true,
+    })
     expect(isServiceAccount("sa_bot", [""])).toBe(false)
   })
 
@@ -289,7 +298,7 @@ describe("GitLab's answers", () => {
     const made = mergeRequestOf({
       raw,
       approvals: { approved: true, approved_by: [{ user: { username: "camille" } }] },
-      threads: { resolvable: 0, unresolved: 0, human: false, mineOpen: false },
+      threads: { resolvable: 0, fromOthers: 0, unresolved: 0, human: false, mineOpen: false },
       me: "camille",
     })
     expect(made?.project).toBe("team/api")
@@ -299,10 +308,24 @@ describe("GitLab's answers", () => {
       mergeRequestOf({
         raw: { ...raw, references: { full: "team/../x!42" } },
         approvals: null,
-        threads: { resolvable: 0, unresolved: 0, human: false, mineOpen: false },
+        threads: { resolvable: 0, fromOthers: 0, unresolved: 0, human: false, mineOpen: false },
         me: "camille",
       }),
     ).toBeNull()
+  })
+})
+
+describe("a description too long to keep", () => {
+  it("is cut and flagged, the page saying so in its words: no sentence from the server", () => {
+    expect(descriptionOf("Closes the redirect loop.")).toEqual({
+      text: "Closes the redirect loop.",
+      cut: false,
+    })
+    const long = "x".repeat(VALUE_LIMITS.text * 2)
+    const kept = descriptionOf(long)
+    expect(kept.cut).toBe(true)
+    expect(long.startsWith(kept.text)).toBe(true)
+    expect(kept.text.length).toBeLessThan(VALUE_LIMITS.text)
   })
 })
 
@@ -322,8 +345,10 @@ describe("the baseline", () => {
           pipeline: "failed",
           pipelineUrl: "p2",
           hasConflicts: true,
-          resolvableThreads: 2,
-          unresolvedThreads: 2,
+          // Three new threads, one of them mine: two are news.
+          resolvableThreads: 3,
+          othersThreads: 2,
+          unresolvedThreads: 3,
           approved: true,
         }),
         mr({ id: "9", iid: 9, role: "review" }),
@@ -397,6 +422,7 @@ describe("the rows of the store", () => {
     mergeRequest: mr({ pipeline: "running", pipelineUrl: "https://gitlab.example.com/p/1" }),
     description: "Closes the redirect loop.",
     discussions: [],
+    descriptionCut: false,
     discussionsCut: false,
     facts: FACTS,
     pipelineId: 7,
@@ -423,9 +449,27 @@ describe("the rows of the store", () => {
     })
     expect(decoded?.mergeRequest).toEqual(read.mergeRequest)
     expect("children" in row ? row.children?.pipeline : null).toEqual([
-      { id: 7, data: { status: "running", projectId: 1, url: "https://gitlab.example.com/p/1" } },
+      {
+        id: "1042:7",
+        data: {
+          pipelineId: 7,
+          status: "running",
+          projectId: 1,
+          url: "https://gitlab.example.com/p/1",
+        },
+      },
     ])
     expect(mergeRequestRowOf({ id: "1", data: { project: "x" }, fetchedAt: 0 })).toBeNull()
+  })
+
+  it("gives a head pipeline two merge requests share a row under each", () => {
+    const other = { ...read, mergeRequest: mr({ id: "1043", iid: 43 }) }
+    const pipelinesOf = (entry: typeof read) => {
+      const row = rowOfRead(entry, "camille")
+      return "children" in row ? row.children?.pipeline?.map((one) => one.id) : null
+    }
+    // One pipeline, two rows: neither merge request takes the other's away.
+    expect([pipelinesOf(read), pipelinesOf(other)]).toEqual([["1042:7"], ["1043:7"]])
   })
 
   it("lists every row in a full batch, the kept ones and their projects and authors too", () => {

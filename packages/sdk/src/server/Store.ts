@@ -72,7 +72,7 @@ export type KindSpec = typeof KindSpec.Type
 /**
  * A data source: one way of reading rows from the outside service, on a cadence. Its `kinds` are
  * the kinds it gives at the top of a batch, those a full read replaces; the kinds they own come
- * with them. Its parameters are not declared: each instance is opened with its own
+ * with them. The first is what it is about: the sync screens count an instance's rows of it. Its parameters are not declared: each instance is opened with its own
  * (`DataSourceHandle.open`).
  */
 export const DataSourceSpec = Schema.Struct({
@@ -183,7 +183,13 @@ export interface ReadContext {
 
 /** What a write changed for one kind, in an instance. */
 export interface KindChanges {
-  /** New to the instance. */
+  /**
+   * New to the instance. A row another instance already holds is never rewritten by an instance
+   * it is new to (on its first read, or one that just found it): that instance joins the row as
+   * the store holds it, and it is here as such. What the read found different is left for the
+   * holder's next read to write and tell (`changed`), so a change is never swallowed by an
+   * instance that tells nothing of it.
+   */
   readonly added: ReadonlyArray<Row>
   /**
    * Held before, and different now. A row that was only kept or read again as it was is not here:
@@ -211,7 +217,8 @@ export interface Applied<P> {
 /**
  * A read that failed, in a sentence for the sync screens: by reference only, never an address, a
  * header or what the service answered. `transport`: the network or the service's own limits
- * failed, not the reading; it is tried again without being held against the source.
+ * failed, not the reading, which the plugin may say where it shows the failure (a page's
+ * "unreachable"). The store backs off from it as from any other failure.
  */
 export class SourceFailed extends Schema.TaggedError<SourceFailed>()("SourceFailed", {
   message: Text,

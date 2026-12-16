@@ -212,7 +212,7 @@ export const SQL = {
 
   members: "SELECT id FROM memberships WHERE store = ? AND source = ? AND key = ? AND kind = ?",
   memberCount:
-    "SELECT count(*) AS total FROM memberships WHERE store = ? AND source = ? AND key = ?",
+    "SELECT count(*) AS total FROM memberships WHERE store = ? AND source = ? AND key = ? AND kind = ?",
   heldElsewhere:
     "SELECT 1 AS held FROM memberships WHERE store = ? AND kind = ? AND id = ? AND NOT (source = ? AND key = ?) LIMIT 1",
   join: "INSERT OR IGNORE INTO memberships (store, source, key, kind, id) VALUES (?, ?, ?, ?, ?)",
