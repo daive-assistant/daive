@@ -56,3 +56,23 @@ export const first = <A, E, R>(
   when: (value: A) => boolean = () => true,
 ): Effect.Effect<A, E, R> =>
   stream.pipe(Stream.filter(when), Stream.runHead, Effect.map(Option.getOrThrow))
+
+/**
+ * What `read` gives once `when` accepts it: read again every 20 ms, for two seconds at most, then
+ * given as it is (the assertion that follows says what is wrong).
+ */
+export const eventually = <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+  when: (value: A) => boolean,
+): Effect.Effect<A, E, R> =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const value = yield* read
+      if (when(value)) return value
+      yield* Effect.sleep("20 millis")
+    }
+    return yield* read
+  })
+
+/** The folder of Tally, the core's test plugin with a store, an event and a notice. */
+export const TALLY = `${FIXTURE_PLUGINS}/tally`

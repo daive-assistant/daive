@@ -185,7 +185,11 @@ export interface ReadContext {
 export interface KindChanges {
   /** New to the instance. */
   readonly added: ReadonlyArray<Row>
-  /** Held before, and different now. A row that was only kept or read again as it was is not here. */
+  /**
+   * Held before, and different now. A row that was only kept or read again as it was is not here:
+   * a change is told once, to the instance whose read wrote it. Another instance that holds the
+   * same row reads it as it is by then, and is told nothing.
+   */
   readonly changed: ReadonlyArray<{ readonly before: Row; readonly after: Row }>
   /** Left the instance; `deleted` when no other instance holds it any more, so it left the store. */
   readonly gone: ReadonlyArray<{ readonly row: Row; readonly deleted: boolean }>
@@ -221,7 +225,8 @@ export interface DataSourceReader<P> {
   /**
    * Called once the batch is written, in the order of the reads and one at a time: where a plugin
    * tells what changed (an event, a notification), unless `first`. Its failure is logged and
-   * undoes nothing.
+   * undoes nothing. It never asks for a read of its own instance (`DataSourceHandle.refresh`):
+   * that read waits for this call to end, which would wait for it.
    */
   readonly applied?: (applied: Applied<P>) => Effect.Effect<void>
 }

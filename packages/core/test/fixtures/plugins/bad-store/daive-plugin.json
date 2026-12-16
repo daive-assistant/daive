@@ -1,0 +1,6 @@
+{
+  "id": "bad-store",
+  "name": "Bad store",
+  "description": "A test plugin whose store names a kind as no kind is named.",
+  "category": "work"
+}

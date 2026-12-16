@@ -1,0 +1,6 @@
+{
+  "id": "stray-event",
+  "name": "Stray event",
+  "description": "A test plugin whose event is about a kind its store does not declare.",
+  "category": "work"
+}

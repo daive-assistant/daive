@@ -55,4 +55,5 @@ export {
   Preferences,
   Secrets,
 } from "./settings/index.ts"
+export { DataSources } from "./store/index.ts"
 export { NodeGit, Workspaces } from "./workspaces/index.ts"

@@ -10,8 +10,8 @@ export type SessionNoticeLevel = "attention" | "success" | "error"
 /**
  * The port through which sessions tell the person what happened to one of them: the latest state
  * of a session, one notice per session (`session.<kind>`), naming it by its title, never by what
- * someone wrote. One about a request points at its card. Notifications arrive in milestone 2; until
- * then the adapter is `SilentNotices`, which tells nobody.
+ * someone wrote. One about a request points at its card. Its adapter is in `app/`, which sees the
+ * notifications; `SilentNotices` tells nobody.
  */
 export class SessionNotices extends Context.Service<
   SessionNotices,

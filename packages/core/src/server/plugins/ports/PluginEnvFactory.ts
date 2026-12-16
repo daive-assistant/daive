@@ -1,5 +1,11 @@
-import type { PluginManifest, Refused, SettingsField } from "@daive/sdk/contracts"
-import type { PluginEnv, Plugins } from "@daive/sdk/server"
+import type {
+  EventDeclaration,
+  NoticeKind,
+  PluginManifest,
+  Refused,
+  SettingsField,
+} from "@daive/sdk/contracts"
+import type { PluginEnv, Plugins, StoreSpec } from "@daive/sdk/server"
 import { Context, type Effect, type Scope } from "effect"
 import type { PluginEntries } from "../../../project/index.ts"
 
@@ -20,6 +26,12 @@ export interface PluginIdentity {
 export interface PluginDeclarations {
   /** Its tab under Settings › Plugins. */
   readonly settings: ReadonlyArray<SettingsField>
+  /** The kinds of notification it sends. */
+  readonly notices: ReadonlyArray<NoticeKind>
+  /** The kinds of event it records, by their local names. */
+  readonly events: ReadonlyArray<EventDeclaration>
+  /** Its store, `null` when it keeps none. */
+  readonly store: StoreSpec | null
 }
 
 /**
@@ -34,7 +46,9 @@ export class PluginEnvFactory extends Context.Service<
      * The services the plugin's layer is given, each bound to its id: all but `Plugins`, which
      * the host that loads the plugins adds, since the plugins' states are its own to give. What
      * the plugin declares (`declarations`) is put in place until `scope` closes; a refusal (the
-     * project fixes a value the plugin's fields refuse) fails its load with the refusal's message.
+     * project fixes a value the plugin's fields refuse, its store is not declared as one is) fails
+     * its load with the refusal's message, and so does a declaration that is a bug of the plugin
+     * (a name that is not one, an event about a kind its store does not declare).
      */
     readonly make: (
       plugin: PluginIdentity,
