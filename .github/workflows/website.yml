@@ -22,7 +22,16 @@ jobs:
       run:
         working-directory: website
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object IDs, which actions/checkout cannot fetch.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --quiet --depth=1 origin "${{ github.sha }}"
+          git checkout --quiet FETCH_HEAD
       - uses: pnpm/action-setup@v4
         with:
           version: 10
