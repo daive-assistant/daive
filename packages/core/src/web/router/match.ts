@@ -1,6 +1,4 @@
-import { matchPath, type PluginPage } from "@daive/sdk/web"
-import type { LoadedPlugin } from "../plugins/loaded.ts"
-import type { CoreRoute } from "./routes.ts"
+import { type CoreRoute, type LoadedPlugin, matchPath, type PluginPage } from "@daive/sdk/web"
 
 type Params = Readonly<Record<string, string>>
 

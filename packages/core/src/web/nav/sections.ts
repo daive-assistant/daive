@@ -1,0 +1,21 @@
+import type { CoreNavEntry } from "@daive/sdk/web"
+import { Puzzle } from "lucide-react"
+import { ShellMessages } from "../messages.ts"
+
+/** The shell's own entry: its Plugins page, at the foot. */
+const shell: ReadonlyArray<CoreNavEntry> = [
+  {
+    label: ShellMessages.text("pluginsTitle"),
+    icon: Puzzle,
+    path: "/plugins",
+    category: "bottom",
+    order: 10,
+  },
+]
+
+/**
+ * The core's entries of the sidebar: the shell's, then every feature's, from its `nav.ts`, where
+ * each says its category and its order (Sessions in Claude, Workspaces in Work, Plugins and
+ * Settings at the foot). A feature changes its own `nav.ts`; this list gains one line per feature.
+ */
+export const coreNav: ReadonlyArray<CoreNavEntry> = [...shell]

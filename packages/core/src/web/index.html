@@ -5,15 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Daive</title>
     <script>
-      // Before any CSS or script: the theme follows the system's, so that the first frame is
-      // already right, and keeps following it.
+      // Before any CSS or script: the theme of the last visit (`daive.preferences`, the local copy
+      // of the server's preference that the app keeps), else the system's, so that the first
+      // frame is already right. The app follows the system's from then on (`ThemeSync`).
       ;(() => {
-        const dark = matchMedia("(prefers-color-scheme: dark)")
-        const apply = () => {
-          document.documentElement.dataset.theme = dark.matches ? "dark" : "light"
-        }
-        apply()
-        dark.addEventListener("change", apply)
+        let stored = {}
+        try {
+          stored = JSON.parse(localStorage.getItem("daive.preferences") ?? "{}") ?? {}
+        } catch {}
+        document.documentElement.dataset.theme =
+          stored.theme === "light" || stored.theme === "dark"
+            ? stored.theme
+            : matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
       })()
     </script>
   </head>
