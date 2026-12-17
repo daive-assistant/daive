@@ -466,6 +466,7 @@ export const discussionsOf = (
         internal: note.internal === true || note.confidential === true,
         url: `${mrUrl}#note_${note.id}`,
         cut: note.body.length > NOTE_LIMIT,
+        ...(note.system === true ? { system: true } : {}),
       }),
     )
     return [

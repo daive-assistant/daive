@@ -158,7 +158,8 @@ const restOf = (world: FakeWorld, origin: string, mr: FakeMergeRequest, details 
     merge_error: null,
     diverged_commits_count: mr.divergedCommits ?? 0,
     source_project_id: mr.projectId,
-    sha: mr.pipeline?.sha ?? null,
+    // Its head commit, as its diff says: a new pipeline on the same commit does not move it.
+    sha: diffRefsOf(mr).head_sha,
     upvotes: mr.approvedBy.length,
     downvotes: 0,
     merged_by: mr.state === "merged" ? user(world, mr.reviewers[0] ?? world.me) : null,

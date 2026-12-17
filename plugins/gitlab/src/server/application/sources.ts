@@ -4,6 +4,7 @@ import {
   type Connection,
   type DataSourceHandle,
   Journal,
+  type KindChanges,
   Notifications,
   type PluginSettings,
   type ReadContext,
@@ -26,9 +27,10 @@ import {
 import { GitLabMessages } from "../../messages.ts"
 import { type EventName, eventNameOf } from "../../shared/events.ts"
 import { filterMatches, listScopeOf, parseFilter, subjectOf } from "../../shared/filter.ts"
-import { type MergeRequest, PLUGIN_ID, type SyncCut } from "../../shared/model.ts"
+import { type Discussion, type MergeRequest, PLUGIN_ID, type SyncCut } from "../../shared/model.ts"
 import { mergeRequestRouteOf, originOf } from "../../shared/reference.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
+import { type Activity, activityOf } from "../domain/activity.ts"
 import {
   type Baseline,
   type BaselineItem,
@@ -38,7 +40,13 @@ import {
   type Departure,
 } from "../domain/baseline.ts"
 import { canKeep, isFullRead, type KeptRead, summaryOf } from "../domain/freshness.ts"
-import { batchOf, type MergeRequestRow, mergeRequestRowOf, type ReadEntry } from "../domain/rows.ts"
+import {
+  batchOf,
+  discussionOf,
+  type MergeRequestRow,
+  mergeRequestRowOf,
+  type ReadEntry,
+} from "../domain/rows.ts"
 import { stagesOf } from "../domain/stages.ts"
 import { SYNCED_KEY } from "../store.ts"
 import type { FullRead, Kept, Reader } from "./reader.ts"
@@ -289,12 +297,29 @@ export const makeSources = (input: {
 
     const titleOf = (change: Change) => {
       const reference = change.reference
+      const countOf = (field: string) => {
+        const value = change.state[field]
+        return typeof value === "number" ? value : 1
+      }
       switch (change.name) {
         case "newThreads":
           return GitLabMessages.text("notice.newThreads.title", {
             reference,
-            count: typeof change.state.count === "number" ? change.state.count : 1,
+            count: countOf("count"),
           })
+        case "threadReplied":
+          return GitLabMessages.text("notice.threadReplied.title", {
+            reference,
+            count: countOf("count"),
+            threads: countOf("threads"),
+          })
+        case "commitsPushed":
+          return typeof change.state.commits === "number"
+            ? GitLabMessages.text("notice.commitsPushed.titleCount", {
+                reference,
+                count: change.state.commits,
+              })
+            : GitLabMessages.text("notice.commitsPushed.title", { reference })
         default:
           return GitLabMessages.text(`notice.${change.name}.title`, { reference })
       }
@@ -332,7 +357,7 @@ export const makeSources = (input: {
       })
 
     const itemOfRow = (row: MergeRequestRow, settings: { readonly readyLabel: string }) =>
-      baselineItemOf(row.mergeRequest, settings)
+      baselineItemOf(row.mergeRequest, settings, row.facts.sha)
 
     /** What became of a merge request that left a list: asked of GitLab. */
     const departureOf = (row: MergeRequestRow): Effect.Effect<Departure> =>
@@ -365,6 +390,9 @@ export const makeSources = (input: {
         const departures: Record<string, Departure> = {}
         /** By id: the row a change is told from (after, or the last open one for a departure). */
         const found: Record<string, Row> = {}
+        /** By id: what its discussions said that is new, for those that stayed. */
+        const activity: Record<string, Activity> = {}
+        const discussions = discussionsByOwner(applied.kinds.discussion)
         const rowOf = (row: Row) => mergeRequestRowOf(row)
         for (const pair of changes.changed) {
           const was = rowOf(pair.before)
@@ -375,6 +403,12 @@ export const makeSources = (input: {
           if (now.mergeRequest.state === "opened") {
             after[id] = itemOfRow(now, settings)
             found[id] = pair.after
+            activity[id] = activityOf({
+              changed: discussions.changed.get(id) ?? [],
+              added: discussions.added.get(id) ?? [],
+              me: now.me,
+              serviceAccounts: settings.serviceAccounts,
+            })
           } else if (was.mergeRequest.state === "opened") {
             departures[id] = now.mergeRequest.state
             found[id] = pair.before
@@ -406,7 +440,7 @@ export const makeSources = (input: {
             found[id] = row
           }
         }
-        const news = changesBetween(before as Baseline, after as Baseline, departures)
+        const news = changesBetween(before as Baseline, after as Baseline, departures, activity)
         yield* Effect.forEach(
           news,
           (change) => {
@@ -525,10 +559,13 @@ const isKept = (read: FullRead | Kept): read is Kept => "kept" in read
  *   finds the row new to it tells it from the row as the store holds it, so it says what the
  *   instance that wrote the row said.
  * - Merged or closed: the `updatedAt` of the row while it was still open, which a reopening moves.
+ * - A reply, or commits pushed: what the change says of itself (`Change.occurrence`), the newest
+ *   reply's id or the head before and after, which every instance reads alike.
  * - The rest is told by the one read that wrote the change (the others find the row as it is):
  *   that write, by when it was made, besides `updatedAt`.
  */
 export const occurrenceOf = (change: Change, row: Row): string => {
+  if (change.occurrence !== undefined) return change.occurrence
   const updatedAt = typeof row.data.updatedAt === "string" ? row.data.updatedAt : ""
   switch (change.name) {
     case "toReview":
@@ -538,6 +575,33 @@ export const occurrenceOf = (change: Change, row: Row): string => {
     default:
       return `${updatedAt}:${row.fetchedAt}`
   }
+}
+
+/**
+ * The discussions a write changed, by the merge request that owns them (its owner field): those
+ * held before and different now, and those new to it. One that no longer decodes is left out.
+ */
+const discussionsByOwner = (changes: KindChanges | undefined) => {
+  const changed = new Map<string, Array<{ before: Discussion; after: Discussion }>>()
+  const added = new Map<string, Array<Discussion>>()
+  const ownerOf = (row: Row) => {
+    const owner = row.data.mergeRequest
+    return typeof owner === "string" || typeof owner === "number" ? String(owner) : null
+  }
+  for (const pair of changes?.changed ?? []) {
+    const owner = ownerOf(pair.after)
+    const before = discussionOf(pair.before)
+    const after = discussionOf(pair.after)
+    if (owner === null || before === null || after === null) continue
+    changed.set(owner, [...(changed.get(owner) ?? []), { before, after }])
+  }
+  for (const row of changes?.added ?? []) {
+    const owner = ownerOf(row)
+    const discussion = discussionOf(row)
+    if (owner === null || discussion === null) continue
+    added.set(owner, [...(added.get(owner) ?? []), discussion])
+  }
+  return { changed, added }
 }
 
 const entryOf = (read: FullRead, summaries: ReadonlyMap<string, string>): ReadEntry => ({

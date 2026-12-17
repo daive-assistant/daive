@@ -21,6 +21,8 @@ const LEVELS = {
   conflicts: "attention",
   toReview: "attention",
   newThreads: "attention",
+  threadReplied: "attention",
+  commitsPushed: "info",
   approved: "success",
   merged: "success",
   closed: "info",

@@ -11,7 +11,7 @@ The fake's world is kept in the sandbox's home, so it survives a restart on the 
 
 ## Cues
 
-A cue moves the fake's world and has the plugin read again at once. Run one from the Devtools or with `daive happen <cue>` from the project, with arguments when it takes some. Without a reference, a cue moves `team/api!42`.
+A cue moves the fake's world and has the plugin read again at once. Run one from the Devtools or with `daive happen <cue>` from the project, with arguments when it takes some. Without a reference, a cue moves `team/api!42` (`thread-replied`: `team/api!41`, which has threads open).
 
 | Cue | What happens | Arguments |
 |---|---|---|
@@ -22,6 +22,8 @@ A cue moves the fake's world and has the plugin read again at once. Run one from
 | `merged` | The merge request is merged. It leaves my list. | `reference` |
 | `review-requested` | `team/api!57` is opened by a colleague and I am asked to review it. With arguments, a new merge request is opened as they say. | `title`, `project`, `author`, `iid`, `branch`, `description` |
 | `threads-added` | A colleague opens threads on a merge request (two of Bob's by default). | `reference`, `author`, `threads` |
+| `thread-replied` | A colleague replies in a thread that is already there: Bob in the newest unresolved thread of `team/api!41` by default. I am told on one of mine, and on one I review when the thread is mine (`team/api!35`, `d7005`). | `reference` (`team/api!41`), `discussion`, `author`, `body` |
+| `commits-pushed` | A colleague pushes commits to the merge request's branch (one of Bob's by default): its head moves and GitLab notes who pushed. I am told, unless I pushed. | `reference`, `author` (`bob`), `count` (`1`) |
 | `gitlab-down` | The whole instance stops answering. The data source fails and the list keeps what was read. | none |
 | `gitlab-up` | The instance answers again. | none |
 
