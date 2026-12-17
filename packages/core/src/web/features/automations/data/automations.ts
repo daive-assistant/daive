@@ -19,7 +19,7 @@ export const deleteRuleAtom = DaiveClient.mutation("DeleteRule")
 /** My go-ahead to a firing that waits: its rule launches on its event, as a launch of mine. */
 export const runQueuedFiringAtom = DaiveClient.mutation("RunQueuedFiring")
 
-/** Firings of my rules that wait no longer do: skipped, their note saying I dismissed them. */
+/** Firings that wait, of any rule, no longer do: skipped, their note saying I dismissed them. */
 export const dismissFiringsAtom = DaiveClient.mutation("DismissFirings")
 
 /** The badge of Automations in the sidebar: how many launches wait for me; none when nothing does. */

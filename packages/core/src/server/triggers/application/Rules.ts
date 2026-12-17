@@ -86,9 +86,10 @@ export class Rules extends Context.Service<
     readonly settle: (id: string, f: (firing: Firing) => Firing) => Effect.Effect<void>
     /**
      * The firings `ids` of `owner` that still wait for my go-ahead no longer do: skipped, with
-     * why (`dismissedFirings`). The others are left as they are.
+     * why (`dismissedFirings`). The others are left as they are. `null`: of any owner, for me,
+     * who drains every queue on the Automations page.
      */
-    readonly dismiss: (owner: string, ids: ReadonlyArray<string>) => Effect.Effect<void>
+    readonly dismiss: (owner: string | null, ids: ReadonlyArray<string>) => Effect.Effect<void>
     /**
      * At start: each firing whose launch a stop cut is settled launched when `runOf` finds the
      * run launched for it, and waits for me otherwise (`recoveredFirings`).
@@ -166,11 +167,14 @@ export class Rules extends Context.Service<
           }),
         )
 
-      const dismissed = (owner: string, ids: ReadonlyArray<string>) =>
+      const dismissed = (owner: string | null, ids: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const held = yield* SubscriptionRef.get(firings)
           const waiting = held.some(
-            (one) => one.owner === owner && one.status === "queued" && ids.includes(one.id),
+            (one) =>
+              (owner === null || one.owner === owner) &&
+              one.status === "queued" &&
+              ids.includes(one.id),
           )
           if (!waiting) return
           yield* changeFirings((all, now) => dismissedFirings(all, owner, ids, now))
@@ -279,7 +283,7 @@ export class Rules extends Context.Service<
           yield* changeFirings((held) => held.map((one) => (one.id === id ? f(one) : one)))
         }),
         dismiss: Effect.fn("triggers.Rules.dismiss")(function* (
-          owner: string,
+          owner: string | null,
           ids: ReadonlyArray<string>,
         ) {
           yield* dismissed(owner, ids)

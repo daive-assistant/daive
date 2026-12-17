@@ -13,7 +13,14 @@ import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
-export { Launcher, REATTACH_WAIT, type RuleFiring } from "./application/Launcher.ts"
+export {
+  Launcher,
+  REATTACH_WAIT,
+  type RuleFiring,
+  RunBody,
+  type RunBodyContext,
+  type SessionBounds,
+} from "./application/Launcher.ts"
 export { LOG_CAP, LOG_CUT_MARK, RunLog } from "./application/RunLog.ts"
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 import {
+  busyNeeds,
+  CORE_RULES_OWNER,
   CORE_SOURCE,
   canAbandon,
   canPause,
@@ -9,6 +11,7 @@ import {
   isEnded,
   isLabelledRef,
   isRequired,
+  isRunUnderWay,
   type LabelledRef,
   type Launchable,
   type LaunchedBy,
@@ -20,6 +23,7 @@ import {
   OUTPUT_LIMITS,
   type OutputSpec,
   outputsSize,
+  type PermissionMode,
   type PlannedPlacement,
   Refused,
   type ResolvedInput,
@@ -61,11 +65,13 @@ import {
   FileSystem,
   Layer,
   Option,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect"
 import {
   Catalog,
+  isWrite,
   Operations,
   outputTrust,
   Planner,
@@ -152,6 +158,31 @@ const worktreeOf = (run: Run) => {
   }
 }
 
+/** What a session opened for a run gets, whatever its spec asks for. */
+export interface SessionBounds {
+  /** The mode asked for, or my default mode at most when nobody is behind the run. */
+  readonly permissionMode: PermissionMode | undefined
+  /** Nobody launched the run: a write from the session is refused. */
+  readonly unattended: boolean
+  /** The run read outside text: the session starts marked. */
+  readonly readOutside: boolean
+}
+
+/** The run whose body runs now, and what a session opened for it gets. */
+export interface RunBodyContext {
+  readonly run: string
+  readonly bounds: (asked: PermissionMode | undefined) => Effect.Effect<SessionBounds>
+}
+
+/**
+ * Set by the launcher around a run's body, and only there: a session a plugin opens from it
+ * through its `Sessions` facet, not `RunScope.openSession`, gets the run's bounds all the same
+ * (my default mode at most, unattended, marked). `null` elsewhere.
+ */
+export const RunBody = Context.Reference<RunBodyContext | null>("@daive/core/server/runs/RunBody", {
+  defaultValue: () => null,
+})
+
 /** What a rule's firing gives its launch (`launchByRule`). */
 export interface RuleFiring {
   /** The id of the event it fired on. */
@@ -166,6 +197,11 @@ export interface RuleFiring {
   readonly outside?: boolean | undefined
   /** I gave this firing my go-ahead myself: it was not launched alone (`LaunchedBy.Rule.released`). */
   readonly released?: boolean | undefined
+  /**
+   * Refused (`Need.Busy`) when a run of the rule's action is under way on the target, checked
+   * with the launch itself: a launch of mine made meanwhile is never doubled by the rule's.
+   */
+  readonly notTwice?: boolean | undefined
 }
 
 /**
@@ -200,8 +236,9 @@ export class Launcher extends Context.Service<
       launch: TriggerLaunch,
     ) => Effect.Effect<Run, LaunchRefused>
     /**
-     * A launch of a rule the person saved, by the firing engine alone: planned as a trigger's, on
-     * the event's target, with `LaunchedBy.Rule { approved: true }`, attended. An event with no
+     * A launch of a rule, by the firing engine alone: planned as a trigger's, on the event's
+     * target. A rule I saved myself (owner `core`), or a firing I released, is `approved`:
+     * attended; a plugin's rule launched alone is not (its writes are refused). An event with no
      * target places it in `workspace`. A firing I did not release myself is launched alone: its
      * sessions open in my default permission mode at most.
      */
@@ -335,8 +372,10 @@ export class Launcher extends Context.Service<
         Effect.gen(function* () {
           const operation = yield* operations.find(request.operation)
           const run = yield* Effect.orDie(store.get(id))
-          const writes = operation?.effect === "write"
-          if (writes && !run.attended) return yield* unattendedWrite()
+          // Anything that is not a read is a write. Refused first on what is registered now...
+          if (operation !== null && isWrite(operation) && !run.attended) {
+            return yield* unattendedWrite()
+          }
           const call = yield* operations.prepare(
             request.operation,
             request.target === undefined
@@ -345,6 +384,9 @@ export class Launcher extends Context.Service<
             request.inputs,
           )
           const { operation: spec } = call
+          // ...and again on what is called: one registered in between is judged as it is.
+          const writes = isWrite(spec)
+          if (writes && !run.attended) return yield* unattendedWrite()
           let preview: OperationPreview | null = null
           if (writes) {
             // Whoever launched the run and whatever it read: nothing leaves without my yes.
@@ -467,6 +509,31 @@ export class Launcher extends Context.Service<
        */
       const launchedAlone = (run: Run) => ofLauncher(run, isLaunchedAlone)
 
+      /**
+       * What a session opened for `run` gets: marked once the run read outside text (as it stands
+       * now), unattended when nobody launched it, and, whatever mode is asked, my default mode at
+       * most when nobody is behind it (a plugin's trigger, a rule that fired alone, a step of
+       * either): no kind can forget it, and none can ask for more.
+       */
+      const boundsOf =
+        (run: Run) =>
+        (asked: PermissionMode | undefined): Effect.Effect<SessionBounds> =>
+          Effect.gen(function* () {
+            const marked = yield* store.get(run.id).pipe(
+              Effect.map((current) => current.readOutside),
+              Effect.orElseSucceed(() => run.readOutside),
+            )
+            const alone = yield* unattended(run)
+            const capped = alone || (yield* launchedAlone(run))
+            return {
+              permissionMode: capped
+                ? modeAtMost(asked, (yield* preferences.get).sessions.permissionMode)
+                : asked,
+              unattended: alone,
+              readOutside: marked,
+            }
+          })
+
       /** What the kind gets for one run. */
       const scopeOf = (run: Run, specs: ReadonlyArray<OutputSpec>): RunScope => ({
         run,
@@ -475,14 +542,11 @@ export class Launcher extends Context.Service<
         openSession: (spec) =>
           Effect.gen(function* () {
             const worktree = worktreeOf(run)
-            // The run as it stands now: marked once it read outside text, its sessions start so.
-            const marked = (yield* store.get(run.id)).readOutside
-            const alone = yield* unattended(run)
-            // Whatever mode its kind asks for, a run a rule launched alone works in my default
-            // mode at most: no kind can forget it, and none can ask for more.
-            const permissionMode = (yield* launchedAlone(run))
-              ? modeAtMost(spec.permissionMode, (yield* preferences.get).sessions.permissionMode)
-              : spec.permissionMode
+            const {
+              permissionMode,
+              unattended: alone,
+              readOutside: marked,
+            } = yield* boundsOf(run)(spec.permissionMode)
             // A session I asked for ("New session") has no origin to show: I opened it.
             const mine = run.subject.kind === SESSION_KIND
             // What a parent gives its child's sessions: its tools after the kind's, its
@@ -649,7 +713,10 @@ export class Launcher extends Context.Service<
           if (enter === undefined) {
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
-          yield* Effect.scoped(enter(scopeOf(run, specs)))
+          // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
+          yield* Effect.scoped(enter(scopeOf(run, specs))).pipe(
+            Effect.provideService(RunBody, { run: run.id, bounds: boundsOf(run) }),
+          )
         })
 
       /** Runs `id` from where it stands to its end. */
@@ -737,7 +804,9 @@ export class Launcher extends Context.Service<
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
-              : Effect.logError("A run ended on a defect", cause),
+              : Effect.flatMap(loggable(cause), (scrubbed) =>
+                  Effect.logError("A run ended on a defect", scrubbed),
+                ),
           ),
         )
 
@@ -776,7 +845,9 @@ export class Launcher extends Context.Service<
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
-              : Effect.logError("An abandon ended on a defect", cause),
+              : Effect.flatMap(loggable(cause), (scrubbed) =>
+                  Effect.logError("An abandon ended on a defect", scrubbed),
+                ),
           ),
         )
 
@@ -981,44 +1052,57 @@ export class Launcher extends Context.Service<
       /** The runs Daive holds now: what a plan reads for `Need.Busy`. */
       const heldRuns = Effect.map(SubscriptionRef.get(store.runs), (runs) => [...runs.values()])
 
+      /**
+       * One launch at a time, from its plan to its record kept: two launches at the same moment
+       * (a double click, a rule firing as I launch) never both find a target free.
+       */
+      const launching = yield* Semaphore.make(1)
+      const oneAtATime = launching.withPermits(1)
+
       const launch = Effect.fn("runs.Launcher.launch")(function* (
         request: LaunchRequest,
         by: LaunchedBy,
       ) {
         // A folder renamed since the last look is seen now, and the launch refused for it.
         yield* workspaces.recheck
-        const { plan, launchable, targets } = yield* planner.prepare(
-          request,
-          undefined,
-          yield* heldRuns,
-        )
-        if (launchable === null || plan.needs.length > 0) {
-          return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
-        }
-        if (plan.seen !== request.seen || plan.placement === null || plan.role === null) {
-          return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
-        }
-        const parent =
-          by._tag === "Run"
-            ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
-            : undefined
-        return yield* create({
-          request,
-          by,
-          launchable,
-          role: plan.role,
-          targets,
-          placement: plan.placement,
-          inputs: plan.inputs.map(({ name, value, source, trust }) => ({
-            name,
-            value,
-            source,
-            trust,
-          })),
-          parent,
-          fromParent: null,
-        })
+        return yield* oneAtATime(launchPlanned(request, by))
       })
+
+      /** `launch`, from its plan on: under `oneAtATime`. */
+      const launchPlanned = (request: LaunchRequest, by: LaunchedBy) =>
+        Effect.gen(function* () {
+          const { plan, launchable, targets } = yield* planner.prepare(
+            request,
+            undefined,
+            yield* heldRuns,
+          )
+          if (launchable === null || plan.needs.length > 0) {
+            return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+          }
+          if (plan.seen !== request.seen || plan.placement === null || plan.role === null) {
+            return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
+          }
+          const parent =
+            by._tag === "Run"
+              ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
+              : undefined
+          return yield* create({
+            request,
+            by,
+            launchable,
+            role: plan.role,
+            targets,
+            placement: plan.placement,
+            inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+              name,
+              value,
+              source,
+              trust,
+            })),
+            parent,
+            fromParent: null,
+          })
+        })
 
       /** Whether `path` is inside `dir`, as written or as the disk resolves both. */
       const isUnder = (dir: string, path: string) =>
@@ -1053,45 +1137,49 @@ export class Launcher extends Context.Service<
           seen: "",
         }
         yield* workspaces.recheck
-        // A child is refused on a target a live run of its subject holds, as a launch is.
-        const { plan, launchable, targets } = yield* planner.prepare(
-          request,
-          undefined,
-          yield* heldRuns,
-        )
-        if (launchable === null || plan.needs.length > 0) {
-          return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
-        }
-        if (plan.placement === null || plan.role === null) {
-          return yield* refusedLaunch([], LaunchMessages.text("refused"))
-        }
-        const placement = child.place === "parent" ? inParentOf(parent) : plan.placement
-        // Never in a plugin's data, so that a child's session can never work on what a plugin
-        // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
-        // refused.
-        if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
-          return yield* refusedLaunch([], LaunchMessages.text("childInData"))
-        }
-        return yield* create({
-          request: { ...request, seen: plan.seen ?? "" },
-          by: { _tag: "Run", run: parent.id, step: child.step },
-          launchable,
-          role: plan.role,
-          targets,
-          placement,
-          inputs: plan.inputs.map(({ name, value, source, trust }): ResolvedInput => {
-            const from = source === "typed" ? child.inputs[name] : undefined
-            return { name, value, source, trust: from?.trust ?? trust }
+        return yield* oneAtATime(
+          Effect.gen(function* () {
+            // A child is refused on a target a live run of its subject holds, as a launch is.
+            const { plan, launchable, targets } = yield* planner.prepare(
+              request,
+              undefined,
+              yield* heldRuns,
+            )
+            if (launchable === null || plan.needs.length > 0) {
+              return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+            }
+            if (plan.placement === null || plan.role === null) {
+              return yield* refusedLaunch([], LaunchMessages.text("refused"))
+            }
+            const placement = child.place === "parent" ? inParentOf(parent) : plan.placement
+            // Never in a plugin's data, so that a child's session can never work on what a plugin
+            // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
+            // refused.
+            if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
+              return yield* refusedLaunch([], LaunchMessages.text("childInData"))
+            }
+            return yield* create({
+              request: { ...request, seen: plan.seen ?? "" },
+              by: { _tag: "Run", run: parent.id, step: child.step },
+              launchable,
+              role: plan.role,
+              targets,
+              placement,
+              inputs: plan.inputs.map(({ name, value, source, trust }): ResolvedInput => {
+                const from = source === "typed" ? child.inputs[name] : undefined
+                return { name, value, source, trust: from?.trust ?? trust }
+              }),
+              parent,
+              fromParent:
+                child.sessions === undefined
+                  ? null
+                  : {
+                      tools: [...child.sessions.tools],
+                      instructions: child.sessions.instructions,
+                    },
+            })
           }),
-          parent,
-          fromParent:
-            child.sessions === undefined
-              ? null
-              : {
-                  tools: [...child.sessions.tools],
-                  instructions: child.sessions.instructions,
-                },
-        })
+        )
       })
 
       /** The steps being launched now, by `<parent>\u0000<step>`: taken until their run is kept. */
@@ -1125,6 +1213,8 @@ export class Launcher extends Context.Service<
         launch: Pick<TriggerLaunch, "subject" | "targets" | "inputs"> & {
           readonly workspace?: string | null
           readonly readOutside?: boolean
+          /** Refused (`Need.Busy`) when a run of its subject is under way on one of its targets. */
+          readonly notTwice?: boolean
         },
         by: LaunchedBy,
       ): Effect.Effect<Run, LaunchRefused> =>
@@ -1137,34 +1227,44 @@ export class Launcher extends Context.Service<
             seen: "",
           }
           yield* workspaces.recheck
-          const { plan, launchable, targets } = yield* planner.prepare(
-            request,
-            undefined,
-            yield* heldRuns,
+          return yield* oneAtATime(
+            Effect.gen(function* () {
+              const held = yield* heldRuns
+              const { plan, launchable, targets } = yield* planner.prepare(request, undefined, held)
+              if (launchable === null || plan.needs.length > 0) {
+                return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+              }
+              if (plan.placement === null || plan.role === null) {
+                return yield* refusedLaunch([], LaunchMessages.text("refused"))
+              }
+              if (launch.notTwice === true) {
+                // Read with the launch, under the same lock: nothing can start there in between.
+                const busy = busyNeeds(
+                  launchable,
+                  targets,
+                  held.filter((run) => isRunUnderWay(run.status)),
+                )
+                if (busy.length > 0) return yield* refusedLaunch(busy, refusalOf(busy, true))
+              }
+              return yield* create({
+                request: { ...request, seen: plan.seen ?? "" },
+                by,
+                launchable,
+                role: plan.role,
+                targets,
+                placement: plan.placement,
+                inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+                  name,
+                  value,
+                  source,
+                  trust,
+                })),
+                parent: undefined,
+                fromParent: null,
+                readOutside: launch.readOutside === true,
+              })
+            }),
           )
-          if (launchable === null || plan.needs.length > 0) {
-            return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
-          }
-          if (plan.placement === null || plan.role === null) {
-            return yield* refusedLaunch([], LaunchMessages.text("refused"))
-          }
-          return yield* create({
-            request: { ...request, seen: plan.seen ?? "" },
-            by,
-            launchable,
-            role: plan.role,
-            targets,
-            placement: plan.placement,
-            inputs: plan.inputs.map(({ name, value, source, trust }) => ({
-              name,
-              value,
-              source,
-              trust,
-            })),
-            parent: undefined,
-            fromParent: null,
-            readOutside: launch.readOutside === true,
-          })
         })
 
       const launchByTrigger = Effect.fn("runs.Launcher.launchByTrigger")(function* (
@@ -1196,12 +1296,15 @@ export class Launcher extends Context.Service<
             inputs: rule.inputs,
             workspace,
             readOutside: firing.outside === true,
+            notTwice: firing.notTwice === true,
           },
           {
             _tag: "Rule",
             rule: ruleKeyOf(rule),
             event: firing.event,
-            approved: true,
+            // Approved by me: a rule I saved myself, or a firing I released. A plugin's rule that
+            // fires alone is not (nobody behind it: its writes are refused, its sessions capped).
+            approved: rule.owner === CORE_RULES_OWNER || firing.released === true,
             depth: firing.depth,
             ...(firing.released === true ? { released: true } : {}),
           },

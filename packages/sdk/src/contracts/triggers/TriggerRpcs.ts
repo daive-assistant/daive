@@ -30,9 +30,9 @@ export class TriggerRpcs extends RpcGroup.make(
   /** Removes the rule `id` of mine (owner `core`); nothing when there is none. */
   Rpc.make("DeleteRule", { payload: { id: Schema.String }, error: Refused }),
   /**
-   * The firings `ids` of my rules (owner `core`) that still wait for my go-ahead no longer do:
-   * settled `skipped`, their note saying I dismissed them. One that no longer waits, or that is a
-   * plugin's rule's, is left as it is.
+   * The firings `ids` that still wait for my go-ahead no longer do, whoever's rule they came of
+   * (the page drains every queue): settled `skipped`, their note saying I dismissed them; a
+   * plugin reads it through `Rules.follow`. One that no longer waits is left as it is.
    */
   Rpc.make("DismissFirings", { payload: { ids: Schema.Array(Schema.String) }, error: Refused }),
 ) {}
