@@ -16,8 +16,8 @@ import { fakeGitLab } from "./fakeGitLab.ts"
 /** The plugin's folder, as a project lists it. */
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
-/** The instance of `mine`, as the core names it. */
-const MINE = dataSourceId("gitlab", "mine", "me")
+/** The instance of `synced`, as the core names it. */
+const SYNCED = dataSourceId("gitlab", "synced", "all")
 
 /** The key of a `Text`, or of a refusal's message; `null` otherwise: tests never read a sentence. */
 const keyOf = (given: Text | { readonly _tag: string } | null | undefined): string | null => {
@@ -120,9 +120,11 @@ describe("the GitLab plugin, against the fake GitLab", () => {
             one.items.some((item) => labelOf(item) === "team/api!50"),
           ) ?? true,
         )
+        // Every fixed view is a filter of the synced merge requests, none of whose queries was cut.
         const mine = readyOf(both)?.views.find((one) => one.view.id === "mine")
-        assert.isNull(mine?.total)
-        assert.strictEqual(mine?.status?.id, MINE)
+        assert.strictEqual(mine?.status?.id, SYNCED)
+        assert.deepStrictEqual(readyOf(both)?.cut, [])
+        assert.strictEqual(readyOf(both)?.synced.length, 9)
 
         // A new review label applies at once: no merge request of mine wears it, all in progress.
         yield* core.SetPluginSettings({
@@ -200,12 +202,12 @@ describe("the GitLab plugin, against the fake GitLab", () => {
 
         // Unreachable: the source says since when, and the list is kept.
         yield* fake.change(down)
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const failing = yield* until(
           core.WatchDataSources(),
-          (all) => statusOf(all, MINE)?.state === "failing",
+          (all) => statusOf(all, SYNCED)?.state === "failing",
         )
-        const status = statusOf(failing, MINE)
+        const status = statusOf(failing, SYNCED)
         assert.strictEqual(keyOf(status?.message), "core.connections.read.unreachable")
         assert.isNotNull(status?.failingSince)
         assert.isAbove(status?.rows ?? 0, 0)
@@ -214,13 +216,13 @@ describe("the GitLab plugin, against the fake GitLab", () => {
 
         // Back, then refused: not the same sentence.
         yield* fake.change(up)
-        yield* core.RefreshDataSource({ id: MINE })
-        yield* until(core.WatchDataSources(), (all) => statusOf(all, MINE)?.state === "ok")
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* until(core.WatchDataSources(), (all) => statusOf(all, SYNCED)?.state === "ok")
         yield* fake.change((world) => ({ ...world, token: "another-made-up-token" }))
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const refused = yield* until(
           core.WatchDataSources(),
-          (all) => keyOf(statusOf(all, MINE)?.message) === "core.connections.read.refused",
+          (all) => keyOf(statusOf(all, SYNCED)?.message) === "core.connections.read.refused",
         )
         assert.notInclude(JSON.stringify(refused), FAKE_TOKEN)
         const refusedCheck = yield* core.CheckPluginSettings({ plugin: "gitlab" })
@@ -236,12 +238,15 @@ describe("the GitLab plugin, against the fake GitLab", () => {
   )
 
   it.live(
-    "makes a view of others' merge requests from a filter, lists what it keeps, and removes it",
+    "makes a view as a filter of the synced merge requests, read from no GitLab call, and removes it",
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
+        const core = yield* coreClient
         const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
         yield* connect(fake.url)
+        // Every read of the first sync ended: what is asked of GitLab from now on is counted.
+        yield* until(core.WatchDataSources(), (all) => statusOf(all, SYNCED)?.state === "ok")
 
         // What is not a filter, or has no name, is refused with why.
         const badFilter = yield* Effect.flip(
@@ -253,6 +258,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         )
         assert.strictEqual(keyOf(noName), "gitlab.views.refused.name")
 
+        const asked = fake.requests.length
         const view = yield* gitlab.SaveMergeRequestView({
           id: null,
           name: "Backend",
@@ -264,15 +270,27 @@ describe("the GitLab plugin, against the fake GitLab", () => {
           filter: "project:team/api AND label:backend AND NOT draft",
         })
 
-        // Read at once: bob's merge request comes in, alice's draft does not; mine and those I
-        // review that pass are there too.
+        // At once, from the synced rows alone: mine and those I review that pass, never bob's,
+        // which no sync query brings.
         const made = yield* until(gitlab.WatchMergeRequestViews(), (state) =>
-          itemsOf(state, "v1").some((item) => labelOf(item) === "team/api!50"),
+          itemsOf(state, "v1").some((item) => labelOf(item) === "team/api!41"),
         )
         const labels = itemsOf(made, "v1").map(labelOf)
-        assert.includeMembers(labels, ["team/api!38", "team/api!41", "team/api!43", "team/api!50"])
-        assert.notInclude(labels, "team/api!51")
+        assert.includeMembers(labels, ["team/api!38", "team/api!41", "team/api!43"])
+        assert.notInclude(labels, "team/api!50")
         assert.notInclude(labels, "team/web!9")
+        const synced = readyOf(made)?.synced ?? []
+        assert.deepStrictEqual(
+          labels,
+          synced
+            .filter(
+              (item) =>
+                item.mergeRequest.project === "team/api" &&
+                item.mergeRequest.labels.includes("backend") &&
+                !item.mergeRequest.draft,
+            )
+            .map(labelOf),
+        )
         assert.deepStrictEqual(readyOf(made)?.customViews, [view])
         assert.deepStrictEqual(
           readyOf(made)?.views.map((one) => [one.view.id, one.view.custom]),
@@ -283,20 +301,29 @@ describe("the GitLab plugin, against the fake GitLab", () => {
           ],
         )
         const v1 = readyOf(made)?.views.find((one) => one.view.id === "v1")
-        assert.strictEqual(v1?.status?.id, dataSourceId("gitlab", "view", "v1"))
-        // Someone else's carries no block: it waits for nobody.
-        const mr50 = itemsOf(made, "v1").find((item) => labelOf(item) === "team/api!50")
+        assert.strictEqual(v1?.status?.id, SYNCED)
+        // A view opens no data source of its own, and asked GitLab nothing.
+        const sources = yield* until(core.WatchDataSources(), () => true)
+        assert.deepStrictEqual(
+          sources.filter((one) => one.owner === "gitlab").map((one) => one.id),
+          [SYNCED],
+        )
+        assert.strictEqual(fake.requests.length, asked)
+
+        // The sync widened to the project: bob's comes in, someone else's, with no block.
+        yield* core.SetPluginSettings({
+          plugin: "gitlab",
+          values: {
+            url: fake.url,
+            syncQueries: ["author:@me", "reviewer:@me", "project:team/api"],
+          },
+        })
+        const wider = yield* until(gitlab.WatchMergeRequestViews(), (state) =>
+          itemsOf(state, "v1").some((item) => labelOf(item) === "team/api!50"),
+        )
+        const mr50 = itemsOf(wider, "v1").find((item) => labelOf(item) === "team/api!50")
         assert.deepStrictEqual(mr50?.blocks, [])
         assert.strictEqual(mr50?.mergeRequest.role, "other")
-        // GitLab narrowed the list by what every merge request of the view must meet.
-        assert.isTrue(
-          fake.requests.some(
-            (request) =>
-              request.url.includes("/projects/team%2Fapi/merge_requests") &&
-              request.url.includes("labels=backend") &&
-              request.url.includes("wip=no"),
-          ),
-        )
 
         // Changed, then removed: its list follows, then goes.
         yield* gitlab.SaveMergeRequestView({ id: "v1", name: "Backend", filter: "label:backend" })
@@ -309,8 +336,86 @@ describe("the GitLab plugin, against the fake GitLab", () => {
           (state) => readyOf(state)?.customViews.length === 0,
         )
         assert.isFalse(readyOf(gone)?.views.some((one) => one.view.id === "v1") ?? true)
+        // The synced rows stay: the view only filtered them.
+        assert.include(readyOf(gone)?.synced.map(labelOf) ?? [], "team/api!51")
         const missing = yield* Effect.flip(gitlab.DeleteMergeRequestView({ id: "v1" }))
         assert.strictEqual(keyOf(missing), "gitlab.views.refused.missing")
+      }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "syncs what the sync queries keep, narrowed or widened, and refuses one that is not a filter",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const first = yield* connect(fake.url)
+        const tab = (yield* until(core.WatchPluginSettings(), (all) =>
+          all.some((one) => one.plugin === "gitlab"),
+        )).find((one) => one.plugin === "gitlab")
+        assert.deepStrictEqual(tab?.values.syncQueries, [
+          "author:@me",
+          "assignee:@me",
+          "reviewer:@me",
+        ])
+        const projectsOf = (state: GitLabState) =>
+          [
+            ...new Set((readyOf(state)?.synced ?? []).map((item) => item.mergeRequest.project)),
+          ].sort()
+        assert.deepStrictEqual(projectsOf(first), ["team/api", "team/web"])
+
+        // A query that is not a filter is refused, with why, and nothing changes.
+        const refused = yield* Effect.flip(
+          core.SetPluginSettings({
+            plugin: "gitlab",
+            values: { syncQueries: ["author:@me", "label:backend AND"] },
+          }),
+        )
+        assert.deepStrictEqual(
+          refused._tag === "Refused" ? refused.issues?.map((one) => [one.at, one.code]) : null,
+          [["syncQueries", "core.filters.error.end"]],
+        )
+
+        // Narrowed to one project: only what it keeps is synced, the rest leaves.
+        yield* core.SetPluginSettings({
+          plugin: "gitlab",
+          values: { syncQueries: ["project:team/web"] },
+        })
+        const narrow = yield* until(
+          gitlab.WatchMergeRequestViews(),
+          (state) => projectsOf(state).join() === "team/web",
+        )
+        assert.isTrue(
+          (readyOf(narrow)?.synced ?? []).every((item) => item.mergeRequest.project === "team/web"),
+        )
+        // Each query was one GitLab list, from the project it names.
+        assert.isTrue(
+          fake.requests.some((request) =>
+            request.url.includes("/projects/team%2Fweb/merge_requests"),
+          ),
+        )
+
+        // Widened, with a condition GitLab cannot narrow: Daive keeps what it passes once read.
+        yield* core.SetPluginSettings({
+          plugin: "gitlab",
+          values: { syncQueries: ["project:team/api AND stage:inProgress"] },
+        })
+        const staged = yield* until(gitlab.WatchMergeRequestViews(), (state) => {
+          const synced = readyOf(state)?.synced ?? []
+          return (
+            synced.length > 0 && synced.every((item) => item.mergeRequest.project === "team/api")
+          )
+        })
+        assert.isTrue((readyOf(staged)?.synced ?? []).every((item) => item.stage === "inProgress"))
+
+        // A new list of queries is a first read: it tells nobody.
+        const notices = yield* until(core.WatchNotifications(), () => true)
+        assert.deepStrictEqual(
+          notices.filter((one) => one.source === "gitlab"),
+          [],
+        )
       }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
     60_000,
   )

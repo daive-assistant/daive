@@ -304,6 +304,18 @@ describe("GitLab's answers", () => {
     expect(made?.project).toBe("team/api")
     expect(made?.approvedByMe).toBe(true)
     expect(made?.role).toBe("mine")
+    // My role is read from the merge request alone, whatever query brought it.
+    const roleFor = (more: Partial<RestMergeRequest>) =>
+      mergeRequestOf({
+        raw: { ...raw, author: { username: "bob" }, ...more },
+        approvals: null,
+        threads: { resolvable: 0, fromOthers: 0, unresolved: 0, human: false, mineOpen: false },
+        me: "camille",
+      })?.role
+    expect(roleFor({})).toBe("other")
+    expect(roleFor({ reviewers: [{ username: "alice" }] })).toBe("other")
+    expect(roleFor({ reviewers: [{ username: "camille" }] })).toBe("review")
+    expect(roleFor({ assignees: [{ username: "camille" }] })).toBe("mine")
     expect(
       mergeRequestOf({
         raw: { ...raw, references: { full: "team/../x!42" } },

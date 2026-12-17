@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import {
   completeFilter,
   condition,
+  DEFAULT_SYNC_QUERIES,
   EMPTY_FILTER,
   type FilterGroup,
   type FilterSubject,
@@ -148,7 +149,15 @@ describe("filterMatches", () => {
 })
 
 describe("listScopeOf", () => {
-  it("asks GitLab what every merge request of the view must meet", () => {
+  it("asks GitLab the default sync queries as it was asked before them: one person each", () => {
+    expect(DEFAULT_SYNC_QUERIES.map((query) => listScopeOf(parsed(query), "camille"))).toEqual([
+      { path: null, params: { author_username: "camille" } },
+      { path: null, params: { assignee_username: "camille" } },
+      { path: null, params: { reviewer_username: "camille" } },
+    ])
+  })
+
+  it("asks GitLab what every merge request a query keeps must meet", () => {
     expect(
       listScopeOf(
         parsed(

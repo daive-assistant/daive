@@ -47,8 +47,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "view.mine": "My merge requests",
     "view.toReview": "To review",
 
-    "source.mine": "My merge requests",
-    "source.view": "A view of merge requests",
+    "source.synced": "Synced merge requests",
     "source.opened": "A merge request opened by its reference",
 
     "event.pipelineFailed": "Pipeline fails",
@@ -75,6 +74,9 @@ export const GitLabMessages = defineMessages("gitlab", {
     "settings.pollEverySeconds.help":
       "How often Daive reads GitLab while one of its pages is shown; less often otherwise.",
     "settings.pollEverySeconds.unit": "seconds",
+    "settings.syncQueries": "Merge requests to sync",
+    "settings.syncQueries.help":
+      "Each one a filter, e.g. project:team/api AND label:backend (me is my account): Daive reads the open merge requests any of them keeps, and my views filter those.",
 
     "check.readOnly": (p: { user: string }) => `Connected as ${p.user}, with a read-only token.`,
     "check.user": "User",
@@ -129,6 +131,10 @@ export const GitLabMessages = defineMessages("gitlab", {
     "list.notConfigured.body": "It needs the instance address and a token.",
     "list.notConfigured.action": "Open the GitLab settings",
     "list.unreachable": "GitLab is not answering.",
+    "list.cut": (p: { query: string; read: number; total: number }, f: Formatters) =>
+      `GitLab holds ${f.number(p.total)} open merge requests for ${p.query}: Daive syncs the ${f.number(p.read)} updated last. A narrower query syncs them all.`,
+    "list.cutUnknown": (p: { query: string; read: number }, f: Formatters) =>
+      `GitLab holds more than ${f.number(p.read)} open merge requests for ${p.query}: Daive syncs the ${f.number(p.read)} updated last. A narrower query syncs them all.`,
     "list.unreachableRead": (p: { last: string }) =>
       `GitLab is not answering: the list is from the last read, ${p.last}.`,
     "list.retry": "Retry",
@@ -462,16 +468,16 @@ export const GitLabMessages = defineMessages("gitlab", {
     "editor.textHelp":
       "For example label:backend AND (author:bob OR author:alice) AND NOT draft. me is my account.",
     "views.editor.description":
-      "A view shows the open merge requests I can see in GitLab that pass its filter.",
+      "A view shows the synced merge requests that pass its filter. It reads nothing more from GitLab.",
     "views.editor.namePlaceholder": "Backend to review",
-    "views.editor.empty": "No condition: the view shows every open merge request I can see.",
+    "views.editor.empty": "No condition: the view shows every synced merge request.",
     "views.editor.preview": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
-        one: "1 merge request already read passes.",
-        other: `${f.number(p.count)} merge requests already read pass.`,
+        one: "1 synced merge request passes.",
+        other: `${f.number(p.count)} synced merge requests pass.`,
       }),
     "views.editor.previewHelp":
-      "Once saved, Daive also reads from GitLab those it has not read yet, 100 at most per view.",
+      "To see others, add a query to the merge requests to sync, in Settings › Plugins › GitLab.",
     "views.refused.name": "A view needs a name.",
     "views.refused.missing": "This view no longer exists.",
     "views.refused.tooMany": (p: { max: number }) => `${p.max} views at most.`,

@@ -61,7 +61,14 @@ import {
 import { mergeRequestRoute, parseAnyReference, referenceOf } from "../../shared/reference.ts"
 import { LabelDot, PipelineIcon, STAGE_LOOKS, STAGE_TONE } from "../components/looks.tsx"
 import { MergeRequestRow } from "../components/MergeRequestRow.tsx"
-import { SyncBanner, SyncError, SyncHeader, useRefresh, useSync } from "../components/Sync.tsx"
+import {
+  SyncBanner,
+  SyncCutBanner,
+  SyncError,
+  SyncHeader,
+  useRefresh,
+  useSync,
+} from "../components/Sync.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
 import { viewsAtom } from "../data/gitlab.ts"
 import {
@@ -409,7 +416,6 @@ const ReadyList = ({
             filter: pageField.written(query.q),
             rows: pageField.technical(model.rows.length),
             loaded: pageField.technical(model.loaded),
-            total: pageField.technical(model.total),
             visible: pageField.reference(model.rows.map((item) => referenceOf(item.mergeRequest))),
           },
         }}
@@ -419,6 +425,7 @@ const ReadyList = ({
         settingsHref={hrefOf(SETTINGS_ROUTE)}
         read={shown === null ? false : viewRead(shown)}
       />
+      <SyncCutBanner cut={state.cut} settingsHref={hrefOf(SETTINGS_ROUTE)} />
       <TargetListFrameView
         layout="sidebar"
         groups={model.groups.map((group) => ({
@@ -458,7 +465,7 @@ const ReadyList = ({
         onFilterChange={(q) => onQuery((now) => ({ ...now, q }))}
         filterPlaceholder={t("list.search")}
         loaded={model.loaded}
-        total={model.total}
+        total={null}
         matching={model.matching}
         toolbar={
           <>
@@ -611,6 +618,7 @@ export const MergeRequestsPage = () => {
           what={editing.what}
           initial={editing.draft}
           views={ready.views}
+          synced={ready.synced}
           query={query}
           me={ready.me}
           onClose={() => setEditing(null)}

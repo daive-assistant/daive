@@ -4,6 +4,7 @@ import { Banner, Button, ErrorState, SyncStatus, useNow } from "@daive/sdk/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { WifiOff } from "lucide-react"
 import { GitLabMessages } from "../../messages.ts"
+import type { SyncCut } from "../../shared/model.ts"
 import { refreshAtom, syncAtom } from "../data/gitlab.ts"
 import { isUnreachable, type SyncSummary, syncSummaryOf } from "../model/list.ts"
 
@@ -11,8 +12,8 @@ import { isUnreachable, type SyncSummary, syncSummaryOf } from "../model/list.ts
 export const useSync = (): SyncSummary | null => syncSummaryOf(useAtomValue(syncAtom))
 
 /**
- * Reads GitLab now: every source the list reads (my merge requests and my views). Nothing to wait
- * for, the status says how it went.
+ * Reads GitLab now: the synced merge requests, which every view filters. Nothing to wait for, the
+ * status says how it went.
  */
 export const useRefresh = () => {
   const statuses = useAtomValue(syncAtom)
@@ -143,6 +144,39 @@ export const SyncBanner = ({
       }
     >
       <FailureText status={status} read={read} />
+    </Banner>
+  )
+}
+
+/**
+ * The sync queries GitLab gave fewer merge requests of than it holds: said, with the way to the
+ * settings, never a silent cut.
+ */
+export const SyncCutBanner = ({
+  cut,
+  settingsHref,
+}: {
+  readonly cut: ReadonlyArray<SyncCut>
+  readonly settingsHref: string
+}) => {
+  const t = useT(GitLabMessages)
+  if (cut.length === 0) return null
+  return (
+    <Banner
+      tone="warning"
+      actions={
+        <Button size="sm" variant="secondary" href={settingsHref}>
+          {t("list.notConfigured.action")}
+        </Button>
+      }
+    >
+      {cut.map((one) => (
+        <p key={one.query}>
+          {one.total === null
+            ? t("list.cutUnknown", { query: one.query, read: one.read })
+            : t("list.cut", { query: one.query, read: one.read, total: one.total })}
+        </p>
+      ))}
     </Banner>
   )
 }

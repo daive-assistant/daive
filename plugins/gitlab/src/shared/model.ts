@@ -18,8 +18,8 @@ export const PipelineStatus = Schema.Literals(PIPELINE_STATUSES)
 export type PipelineStatus = typeof PipelineStatus.Type
 
 /**
- * How a merge request stands to me: I wrote it or it is assigned to me, I review it, or it is
- * someone else's that only a view I made shows (no stage of mine, no notice).
+ * How a merge request stands to me: I wrote it or it is assigned to me, I am one of its reviewers,
+ * or it is someone else's that only a sync query brings (no stage of mine, no notice).
  */
 export const Role = Schema.Literals(["mine", "review", "other"])
 export type Role = typeof Role.Type
@@ -84,7 +84,8 @@ export const MAX_CUSTOM_VIEWS = 20
 
 /**
  * A view I made: a name I chose (shown, never put in a notification) and its filter as text
- * (`shared/filter.ts`), stored as `printFilter` writes it.
+ * (`shared/filter.ts`), stored as `printFilter` writes it. It reads nothing of GitLab: it shows the
+ * synced merge requests its filter keeps.
  */
 export const CustomView = Schema.Struct({
   /** `v1`, `v2`…: a `ViewInfo.id`, never one of the fixed views'. */
@@ -339,19 +340,28 @@ export const MergeRequestDetail = Schema.Struct({
 })
 export type MergeRequestDetail = typeof MergeRequestDetail.Type
 
-/** The merge requests of one view, as the list shows them, the latest activity first. */
+/**
+ * The merge requests of one view, as the list shows them, the latest activity first: every synced
+ * merge request it keeps, so its total is their count.
+ */
 export const MergeRequestView = Schema.Struct({
   view: ViewInfo,
   items: Schema.Array(MergeRequestItem),
-  /**
-   * How many GitLab holds when it gave fewer than that (`items.length < total` is shown, never a
-   * silent cut); `null` when it gave them all, or before a read said it.
-   */
-  total: Schema.NullOr(Schema.Number),
-  /** How the reads of the view go; `null` before its data source is opened. */
+  /** How the reads of the synced merge requests go; `null` before their data source is opened. */
   status: Schema.NullOr(DataSourceStatus),
 })
 export type MergeRequestView = typeof MergeRequestView.Type
+
+/**
+ * A sync query GitLab gave fewer merge requests of than it holds: the list says so, never a silent
+ * cut. `total` is `null` when GitLab does not say how many.
+ */
+export const SyncCut = Schema.Struct({
+  query: Schema.String,
+  read: Schema.Number,
+  total: Schema.NullOr(Schema.Number),
+})
+export type SyncCut = typeof SyncCut.Type
 
 /** Where the plugin stands, for the list page. */
 export const GitLabState = Schema.TaggedUnion({
@@ -360,6 +370,10 @@ export const GitLabState = Schema.TaggedUnion({
   Ready: {
     /** The two fixed views, then those I made, in their order. */
     views: Schema.Array(MergeRequestView),
+    /** Every synced open merge request, whatever the views it is in: what a view filters. */
+    synced: Schema.Array(MergeRequestItem),
+    /** The sync queries GitLab gave fewer of than it holds. */
+    cut: Schema.Array(SyncCut),
     /** Every stage, in the order of urgency, its rule in the words of the settings. */
     stages: Schema.Array(StageInfo),
     /** The instance's origin, to check pasted links against it. */

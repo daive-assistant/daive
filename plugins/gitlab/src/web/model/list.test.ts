@@ -165,17 +165,16 @@ const view = (
 ): MergeRequestView => ({
   view: typeof info === "string" ? VIEWS_INFO[info] : info,
   items,
-  total: null,
   status: null,
   ...more,
 })
 
 const status = (more: Partial<DataSourceStatus> = {}): DataSourceStatus => ({
-  id: "gitlab.mine:me",
+  id: "gitlab.synced:all",
   owner: "gitlab",
-  source: "mine",
-  key: "me",
-  label: { literal: "My merge requests" },
+  source: "synced",
+  key: "all",
+  label: { literal: "Synced merge requests" },
   state: "ok",
   readAt: 1_000,
   failingSince: null,
@@ -367,10 +366,8 @@ describe("the rows", () => {
     expect(ids("threads")).toEqual([1, 2])
     expect(ids("title")).toEqual([2, 1])
     expect(ids("project")).toEqual([1, 2])
-    const sorted = sortedViews([view("mine", [old, recent], { total: 120 })], "stale")[0]
+    const sorted = sortedViews([view("mine", [old, recent])], "stale")[0]
     expect(sorted?.items.map((one) => one.mergeRequest.iid)).toEqual([1, 2])
-    // The frame filters and counts: the view keeps its total.
-    expect(sorted?.total).toBe(120)
   })
 
   it("offers every value of every view, counted in the current stage, the most frequent first", () => {
@@ -443,15 +440,11 @@ describe("the rows", () => {
 
 describe("the frame", () => {
   const views = [
-    view(
-      "mine",
-      [
-        item(1, {}, "ready"),
-        item(2, { draft: true }, "inProgress", ["conflicts"]),
-        item(3, {}, "inReview", ["pipelineFailed", "threads"], ["f1"]),
-      ],
-      { total: 40 },
-    ),
+    view("mine", [
+      item(1, {}, "ready"),
+      item(2, { draft: true }, "inProgress", ["conflicts"]),
+      item(3, {}, "inReview", ["pipelineFailed", "threads"], ["f1"]),
+    ]),
     view("toReview", [item(4, { role: "review" }, "toReview")]),
   ]
   const model = (query: Partial<typeof DEFAULT_QUERY> = {}) =>
@@ -475,9 +468,9 @@ describe("the frame", () => {
       ["pipelineFailed", 1],
       ["threads", 1],
     ])
-    // Every row of the view, and GitLab's total since nothing narrows it.
+    // Every row of the view: nothing narrows it.
     expect(found.rows).toHaveLength(3)
-    expect([found.loaded, found.total, found.matching]).toEqual([3, 40, null])
+    expect([found.loaded, found.matching]).toEqual([3, null])
   })
 
   it("shows a stage with its rule, or a block as a place of its own", () => {
@@ -485,7 +478,6 @@ describe("the frame", () => {
     expect(stage.stage).toBe("ready")
     expect(stage.rule).toEqual({ literal: "rule of ready" })
     expect(stage.rows.map((one) => one.mergeRequest.iid)).toEqual([1])
-    expect(stage.total).toBeNull()
     const block = model({ stage: "ready", block: "conflicts" })
     expect([block.stage, block.block]).toEqual([null, "conflicts"])
     expect(block.rows.map((one) => one.mergeRequest.iid)).toEqual([2])
@@ -498,7 +490,7 @@ describe("the frame", () => {
   it("narrows by the controls, the text and a filter I made, and says how many are left", () => {
     const drafts = model({ drafts: false })
     expect(drafts.rows.map((one) => one.mergeRequest.iid)).toEqual([1, 3])
-    expect([drafts.loaded, drafts.total, drafts.matching]).toEqual([3, null, 2])
+    expect([drafts.loaded, drafts.matching]).toEqual([3, 2])
     expect(drafts.groups[0]?.blocks.find((one) => one.info.id === "conflicts")?.count).toBe(0)
     const filtered = model({ filter: "f1" })
     expect(filtered.customFilter).toBe("f1")
@@ -582,11 +574,10 @@ describe("how the reads go", () => {
   it("keeps the plugin's list sources only", () => {
     const all = [
       status(),
-      status({ id: "gitlab.view:v1", source: "view", key: "v1" }),
       status({ id: "gitlab.opened:team/api!1", source: "opened", key: "team/api!1" }),
-      status({ id: "other.mine:me", owner: "other" }),
+      status({ id: "other.synced:all", owner: "other" }),
     ]
-    expect(listSourcesOf(all).map((one) => one.id)).toEqual(["gitlab.mine:me", "gitlab.view:v1"])
+    expect(listSourcesOf(all).map((one) => one.id)).toEqual(["gitlab.synced:all"])
   })
 
   it("sums the sources up: failing first, then reading, the oldest read", () => {
@@ -656,9 +647,18 @@ describe("the editor of a view or a filter", () => {
     expect(filterOfQuery(DEFAULT_QUERY).items).toEqual([])
   })
 
-  it("counts each merge request once, whatever the views it is in", () => {
-    expect(previewCount(views, filter("label:backend"), null)).toBe(2)
-    expect(previewCount(views, filter("stage:conflicts"), null)).toBe(1)
+  it("counts the synced merge requests a view of it lists, with the views' matcher", () => {
+    // Someone else's that no view shows is synced all the same: the preview counts it.
+    const synced = [
+      ...(views[0]?.items ?? []),
+      ...(views[1]?.items ?? []),
+      item(5, { role: "other", labels: ["backend"] }, "inProgress"),
+    ]
+    expect(previewCount(synced, filter("label:backend"), null)).toBe(3)
+    expect(previewCount(synced, filter("stage:conflicts"), null)).toBe(1)
+    expect(previewCount(synced, filter("author:@me"), "camille")).toBe(
+      synced.filter((one) => one.mergeRequest.author === "camille").length,
+    )
   })
 
   it("counts what a filter leaves of the view and the stage shown", () => {

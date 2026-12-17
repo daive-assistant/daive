@@ -23,8 +23,9 @@ import { type ListQuery, stagesOfItem, viewShown } from "./list.ts"
 
 /**
  * The editor of a view or a filter I make, pure: its first conditions from the list's own
- * controls, and how many merge requests already read pass it. The editor itself is the SDK's
- * (`FilterDialog`), on the core's language of conditions.
+ * controls, and how many synced merge requests pass it, with the matcher the server shows the
+ * views with (`filterMatches`): what the preview says is what the view will list. The editor itself
+ * is the SDK's (`FilterDialog`), on the core's language of conditions.
  */
 
 /** A new view or filter starts from the list's controls of now: what I narrowed it by, I keep. */
@@ -47,19 +48,12 @@ export const filterOfQuery = (query: ListQuery): FilterGroup => ({
 export const subjectOfItem = (item: MergeRequestItem): FilterSubject =>
   subjectOf(item.mergeRequest, stagesOfItem(item))
 
-/** The merge requests of `views`, each once, whatever the views it is in. */
-const distinct = (views: ReadonlyArray<MergeRequestView>): ReadonlyArray<MergeRequestItem> => {
-  const seen = new Map<string, MergeRequestItem>()
-  for (const item of views.flatMap((view) => view.items)) seen.set(item.mergeRequest.id, item)
-  return [...seen.values()]
-}
-
-/** How many merge requests already read pass `filter`: each once, whatever the views it is in. */
+/** How many of the synced merge requests pass `filter`: the rows a view of it lists. */
 export const previewCount = (
-  views: ReadonlyArray<MergeRequestView>,
+  synced: ReadonlyArray<MergeRequestItem>,
   filter: FilterGroup,
   me: string | null,
-): number => distinct(views).filter((item) => filterMatches(filter, subjectOfItem(item), me)).length
+): number => synced.filter((item) => filterMatches(filter, subjectOfItem(item), me)).length
 
 /**
  * What a filter would leave of the view shown ("4 of 12"): the rows of the view at the stage

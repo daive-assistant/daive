@@ -17,8 +17,9 @@ import { type MergeRequest, PIPELINE_STATUSES, STAGE_IDS } from "./model.ts"
 /**
  * The filter of a view or a filter I make on merge requests (`label:backend AND (author:bob OR
  * author:alice) AND NOT draft`): the core's language of conditions (`filters/filter.ts` of the
- * contracts) on GitLab's fields. Pure, read by the server (which views and filters a merge request
- * is in, what to ask GitLab) and by the web (the editor, its preview).
+ * contracts) on GitLab's fields, also the language of the sync queries. Pure, read by the server
+ * (what to sync and what to ask GitLab for it, which views and filters a merge request is in) and
+ * by the web (the editor, its preview): one matcher, so a preview is what the view lists.
  */
 
 /** The fields a condition reads, in the order the editor offers them. */
@@ -160,9 +161,21 @@ export const filterMatches = (
   me: string | null,
 ): boolean => matchesIn(MERGE_REQUEST_FILTER, filter, fieldsOfSubject(subject), me)
 
+// ——— What is synced ———
+
+/**
+ * The sync queries unless the person says otherwise (Settings › Plugins › GitLab): my merge
+ * requests (written by me or assigned to me) and those I review, one GitLab list each.
+ */
+export const DEFAULT_SYNC_QUERIES: ReadonlyArray<string> = [
+  "author:@me",
+  "assignee:@me",
+  "reviewer:@me",
+]
+
 // ——— What GitLab narrows ———
 
-/** Where a view's merge requests are listed, and what GitLab narrows them by. */
+/** Where a sync query's merge requests are listed, and what GitLab narrows them by. */
 export interface ListScope {
   /** A project or group path GitLab lists from (`team/api`), `null` for every one I can see. */
   readonly path: string | null
@@ -174,9 +187,9 @@ const personOf = (value: string, me: string | null): string | null =>
   value.toLowerCase() === "me" || value.toLowerCase() === "@me" ? me : value.replace(/^@/, "")
 
 /**
- * What of `filter` GitLab can narrow the list by: the conditions every merge request of the view
- * must meet (at the top, joined by AND). The rest is checked by Daive on what GitLab gave, so the
- * view is right whatever GitLab narrowed; this only reads fewer of them.
+ * What of `filter` GitLab can narrow the list by: the conditions every merge request the query
+ * keeps must meet (at the top, joined by AND). The rest is checked by Daive on what GitLab gave,
+ * once read, so the sync is right whatever GitLab narrowed; this only reads fewer of them.
  */
 export const listScopeOf = (filter: FilterGroup, me: string | null): ListScope => {
   if (filter.not || (filter.op === "or" && filter.items.length > 1))
