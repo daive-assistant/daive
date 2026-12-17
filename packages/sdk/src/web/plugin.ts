@@ -1,15 +1,21 @@
-import type { AsyncResult, Atom } from "effect/reactivity"
+import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity"
 import { type ComponentType, createContext, useContext } from "react"
 import type {
+  ActionDef,
+  KindWait,
+  LaunchPlan,
   NavCategory,
   Notification,
+  Run,
+  RunSummary,
   Session,
   TargetRef,
+  TargetSummary,
   Text,
   ToolResult,
   ToolUse,
 } from "../contracts/index.ts"
-import type { LucideIcon } from "../ui/index.ts"
+import type { LucideIcon, Tint } from "../ui/index.ts"
 import type { Host } from "./host.tsx"
 import { pluginRoute } from "./router.tsx"
 
@@ -181,6 +187,8 @@ export interface PaletteItem {
   readonly icon?: IconComponent
   readonly keywords?: ReadonlyArray<string>
   readonly href?: string
+  /** The target it stands for: gives the row its actions submenu (Right arrow). */
+  readonly target?: TargetRef
   readonly run?: () => void
 }
 
@@ -204,7 +212,13 @@ export interface PaletteProvider {
 /** Where a `@` shortcut was chosen: the session whose composer it was typed in. */
 export interface MentionContext {
   readonly session: Session
-  /** The app's host: `toast` tells something. */
+  /**
+   * What the session works on, the most precise first: its run's targets, then its worktree,
+   * then its workspace. Absent while the composer does not know them; empty for a session outside
+   * any workspace.
+   */
+  readonly targets?: ReadonlyArray<TargetRef> | undefined
+  /** The app's host: `launch` opens the launch dialog, `toast` tells something. */
   readonly host: Host
 }
 
@@ -309,7 +323,9 @@ export interface SettingsSectionProps {
 /**
  * The web side of a plugin, the default export of its web entry. Everything is optional: a plugin
  * contributes what it has. Ids of `sessionSides`, `palette`, `mentions` and `composerCompletions`
- * are in the plugin's own namespace (`<id>` or `<id>.<x>`); the app leaves the others out.
+ * and keys of `targetLooks` (a kind's full name, `<id>.<kind>`) are in the plugin's own namespace
+ * (`<id>` or `<id>.<x>`); the app leaves the others out. Keys of `actionLooks` are action kinds,
+ * whose names are global (`agent`): the first plugin that gives one keeps it.
  */
 export interface WebPlugin {
   readonly pages?: ReadonlyArray<PluginPage>
@@ -326,6 +342,10 @@ export interface WebPlugin {
    * its own notifications.
    */
   readonly notificationCards?: Readonly<Record<string, ComponentType<NotificationCardProps>>>
+  /** How the targets of its kinds look where the core draws them, by full kind name. */
+  readonly targetLooks?: Readonly<Record<string, TargetLook>>
+  /** How the actions of the kinds it registers look, by action kind (`agent`). */
+  readonly actionLooks?: Readonly<Record<string, ActionLook>>
   readonly sessionPanels?: ReadonlyArray<SessionPanel>
   /**
    * Surfaces that split a session's page beside its conversation (an editor on its folder), each
@@ -426,18 +446,75 @@ export interface LinkChoice {
   readonly stages?: ReadonlyArray<string>
 }
 
-/** How the targets of a kind look where the core draws them. */
+/**
+ * How the targets of a kind look where the core draws them: its icon beside a target's chip (the
+ * launch dialog's "On", a run's targets) and a workspace page's section of that kind. A list of
+ * the plugin's own draws its rows itself (`TargetListFrame`).
+ */
 export interface TargetLook {
   readonly icon: IconComponent
   /**
-   * How each stage of the kind looks where the core draws it: its icon, and a tone finer than the
-   * contract's. A stage without one gets a dot in its contract tone.
+   * "See all" from a workspace page: the path of the plugin's list (as its `pages`), narrowed to
+   * what these targets have in common, or `null` for its first entry of the sidebar.
+   */
+  readonly listPath?: (targets: ReadonlyArray<TargetSummary>) => string | null
+  /**
+   * How each stage of the kind looks where the core draws it (the list frame's tabs, a
+   * recommendation's chips): its icon, and a tone finer than the contract's. A stage without one
+   * gets a dot in its contract tone.
    */
   readonly stages?: Readonly<Record<string, StageLook>>
+  /**
+   * What one target offers in the palette, beside its actions: "Open on the forge", "Refresh".
+   * The core puts "Open" (its page in Daive) first.
+   */
+  readonly paletteCommands?: (target: TargetSummary) => ReadonlyArray<TargetCommand>
   /**
    * How a text of another plugin links to one of its targets: `@<prefix>/` lists them, what
    * follows searching, and the one chosen is written `@<prefix>/<label>`. Without it, the kind is
    * not offered there.
    */
   readonly link?: LinkSource
+  /**
+   * One target drawn beside another page (a session's side, opened from the targets it works
+   * on): the plugin draws its body, read from its own source, with its loading, failure and not
+   * found states; the core draws the bar above it (its icon, its reference, its page in Daive, its
+   * page outside, Close). Without it, the core leads to its page instead.
+   */
+  readonly detail?: ComponentType<TargetDetailProps>
+}
+
+/** What `TargetLook.detail` receives: the target, as the catalog summarises it. */
+export interface TargetDetailProps {
+  readonly target: TargetSummary
+}
+
+/** A command of one target in the palette: a place to go, a page outside Daive, or a thing to do. */
+export interface TargetCommand {
+  /** Unique among the target's commands. */
+  readonly key: string
+  readonly title: Text
+  readonly icon?: IconComponent
+  /** A route of the app. */
+  readonly href?: string
+  /** A page outside Daive, opened in a new tab. */
+  readonly url?: string
+  /** What it does, given the app's atom registry (to set a mutation of the plugin's client). */
+  readonly run?: (registry: AtomRegistry.AtomRegistry) => void
+}
+
+/** How the actions of a kind look. */
+export interface ActionLook {
+  readonly icon: IconComponent
+  /** The tint of its tile and of its icon in the actions menu; violet when it says none. */
+  readonly tint?: Tint
+  /** "What will run": what a launch runs, in the launch dialog. */
+  readonly Preview?: ComponentType<{ readonly def: ActionDef; readonly plan: LaunchPlan }>
+  /** A section of the run's page. */
+  readonly RunPanel?: ComponentType<{ readonly run: Run }>
+  /**
+   * One of its own waits, where the core lists what a run waits on (its page, "Waiting for me"):
+   * a form, a countdown. Without it, the core shows the wait's `reason`.
+   */
+  readonly WaitCard?: ComponentType<{ readonly run: RunSummary; readonly wait: KindWait }>
 }
