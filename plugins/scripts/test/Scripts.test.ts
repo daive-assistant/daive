@@ -432,14 +432,24 @@ describe("the scripts", () => {
     withScripts((folder) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
+        const byHand = (all: ReadonlyArray<ScriptInfo>) => all.find((one) => one.name === "by-hand")
         yield* fs.makeDirectory(`${folder}/by-hand`, { recursive: true })
         yield* fs.writeFileString(
           `${folder}/by-hand/script.json`,
           JSON.stringify({ ...file, description: "Written by hand." }),
         )
+        // Seen half written, as a person's editor may leave it: its program is missing.
+        const half = yield* listedWhen(
+          (all) => byHand(all)?.file.description === "Written by hand.",
+        )
+        assert.deepStrictEqual(
+          byHand(half)?.issues.map((issue) => issue.at),
+          ["code"],
+        )
+        // The list settles by itself on the whole script, once its program is there.
         yield* fs.writeFileString(`${folder}/by-hand/script.ts`, CODE)
-        const seen = yield* listedWhen((all) => all.some((one) => one.name === "by-hand"))
-        assert.deepStrictEqual(seen.find((one) => one.name === "by-hand")?.issues, [])
+        const whole = yield* listedWhen((all) => byHand(all)?.issues.length === 0)
+        assert.strictEqual(byHand(whole)?.file.description, "Written by hand.")
         yield* fs.remove(`${folder}/by-hand`, { recursive: true })
         yield* listedWhen((all) => all.length === 0)
         assert.isFalse(yield* fs.exists(`${folder}/by-hand/tsconfig.json`))
