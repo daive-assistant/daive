@@ -155,16 +155,23 @@ export const START_OPERATION = "scripts.start"
 
 type Fact = OperationPreview["facts"][number]
 
-/** Who started a run nobody is watching, for its card: my automation or a plugin, by its name. */
+/**
+ * Who started a run nobody is watching, for its card: my automation or a plugin's rule by its
+ * name (its id when it has none), a plugin's trigger by its id.
+ */
 export const startedByOf = (by: LaunchedBy): Fact | null => {
   if (by._tag === "Trigger") {
     return { label: ScriptMessages.text("guard.byPlugin"), value: by.trigger }
   }
   if (by._tag !== "Rule") return null
   const mine = `${CORE_RULES_OWNER}/`
+  const named = by.name !== undefined && by.name.trim() !== "" ? by.name : null
   return by.rule.startsWith(mine)
-    ? { label: ScriptMessages.text("guard.byAutomation"), value: by.rule.slice(mine.length) }
-    : { label: ScriptMessages.text("guard.byPlugin"), value: by.rule }
+    ? {
+        label: ScriptMessages.text("guard.byAutomation"),
+        value: named ?? by.rule.slice(mine.length),
+      }
+    : { label: ScriptMessages.text("guard.byPlugin"), value: named ?? by.rule }
 }
 
 /** What the card of a script that is not as I approved it is drawn from. */
