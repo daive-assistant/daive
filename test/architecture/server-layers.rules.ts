@@ -31,6 +31,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   events: ["platform"],
   notifications: ["platform", "settings"],
   store: ["platform"],
+  catalog: ["workspaces", "sessions"],
 }
 
 /** The folder that wires every context together. */

@@ -1,6 +1,6 @@
 {
   "id": "tally",
   "name": "Tally",
-  "description": "A test plugin with a store read from a counter, an event and a notice.",
+  "description": "A test plugin with a store read from a counter, an event, a notice and targets with their operations.",
   "category": "work"
 }

@@ -1,0 +1,25 @@
+import type * as Sdk from "@daive/sdk/server"
+import { wholeName } from "../domain/registryChecks.ts"
+import type { Catalog } from "./Catalog.ts"
+
+/**
+ * The SDK's `Catalog` facet of the plugin `owner`: every registration is `owner`'s, named by its
+ * local names, and every name it gives the catalog of its own kinds is local too (`publish`,
+ * `snapshot`); what it reads of any target is by whole reference. A kind "of the store" is
+ * published by the catalog itself, from the rows `CatalogSources` gives.
+ */
+export const catalogFacetOf = (
+  catalog: Catalog["Service"],
+  owner: string,
+): Sdk.Catalog["Service"] => ({
+  registerTargetKind: (kind) => catalog.registerTargetKind(owner, kind),
+  registerActionKind: (kind) => catalog.registerActionKind(owner, kind),
+  registerOperation: (operation) => catalog.registerOperation(owner, operation),
+  publish: (kind, entities) => catalog.publish(owner, kind, entities),
+  snapshot: (kind, entity) => catalog.snapshotOf(wholeName(owner, kind), entity),
+  resolve: (ref) => catalog.resolve(ref),
+  parse: (text) => catalog.parse(text),
+  links: (ref) => catalog.links(ref),
+  changes: catalog.snapshot,
+  readField: (ref, field) => catalog.readField(ref, field),
+})

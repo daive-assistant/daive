@@ -9,6 +9,7 @@ import { DraftMessages } from "./drafts/messages.ts"
 import { EventRpcs } from "./events/EventRpcs.ts"
 import { EventsMessages } from "./events/messages.ts"
 import { FiltersMessages } from "./filters/messages.ts"
+import { CatalogRpcs } from "./launch/CatalogRpcs.ts"
 import { LaunchMessages } from "./launch/messages.ts"
 import { NotificationsMessages } from "./notifications/messages.ts"
 import { NotificationRpcs } from "./notifications/NotificationRpcs.ts"
@@ -125,6 +126,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   StoreRpcs,
   EventRpcs,
   NotificationRpcs,
+  CatalogRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
