@@ -8,7 +8,7 @@ import {
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Scope, Stream, SubscriptionRef } from "effect"
+import { Effect, Exit, Option, Scope, Stream, SubscriptionRef } from "effect"
 import { Catalog, CORE_OWNER, catalogFacetOf, Planner } from "../../../src/server/catalog/index.ts"
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
@@ -565,6 +565,52 @@ describe("Catalog", () => {
           (yield* currentSnapshot(catalog)).actionKinds.map((kind) => [kind.kind, kind.plugin]),
           [["review", "reviews"]],
         )
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("holds apart the actions a kind does not list, planned by their subject", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        const planner = yield* Planner
+        const trying = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([])
+        const kind = reviewKind()
+        const [deep] = Option.getOrThrow(yield* Stream.runHead(kind.definitions))
+        if (deep === undefined) return assert.fail("no definition")
+        yield* catalog.registerActionKind("reviews", {
+          ...kind,
+          unlisted: SubscriptionRef.changes(trying),
+        })
+        const draft: ActionDef = {
+          ...deep,
+          name: "draft",
+          bindings: [{ kind: "nobody.thing" }],
+        }
+        yield* SubscriptionRef.set(trying, [draft])
+        const held = yield* first(catalog.snapshot, (one) => one.unlisted.length === 1)
+        assert.notInclude(
+          held.launchables.map((one) => one.subject.name),
+          "draft",
+        )
+        assert.deepStrictEqual(held.unlisted[0]?.subject, { kind: "review", name: "draft" })
+        // The same checks as a listed one's: a kind nobody has is said.
+        assert.isAbove(held.unlisted[0]?.issues.length ?? 0, 0)
+
+        const request = {
+          subject: { kind: "review", name: "draft" },
+          targets: {},
+          inputs: {},
+          workspace: null,
+          seen: "",
+        }
+        const prepared = yield* planner.prepare(request)
+        assert.isTrue(prepared.unlisted)
+        assert.deepStrictEqual(prepared.launchable?.subject, request.subject)
+
+        yield* SubscriptionRef.set(trying, [])
+        yield* first(catalog.snapshot, (one) => one.unlisted.length === 0)
+        assert.isNull((yield* planner.prepare(request)).launchable)
       }).pipe(Effect.scoped),
     ),
   )

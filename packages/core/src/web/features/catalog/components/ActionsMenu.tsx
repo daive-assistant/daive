@@ -2,6 +2,7 @@ import {
   type ActionMenu,
   bindingFor,
   type CatalogSnapshot,
+  launchableIn,
   type MenuItem,
   subjectKey,
   type TargetRef,
@@ -16,7 +17,7 @@ import { useState } from "react"
 import { launch } from "../data/launchStore.ts"
 import { useMenuContext, useWatchedTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
-import { launchableOf, needTexts } from "../model/launchModel.ts"
+import { needTexts } from "../model/launchModel.ts"
 import { filterMenu, menuOf, needsWorkspace, sharedReasons } from "../model/menuModel.ts"
 import { type SubjectLook, useKindLook } from "./SubjectLook.tsx"
 
@@ -34,7 +35,7 @@ const itemEntry = (
 ): MenuEntry => {
   const reasons = needTexts(item.reasons, null, catalog)
   const [reason] = reasons
-  const said = launchableOf(catalog, item.subject)?.description
+  const said = launchableIn(catalog, item.subject)?.description
   const description = said === undefined || show(said) === "" ? undefined : said
   return {
     key: `${prefix}${subjectKey(item.subject)}`,
@@ -165,7 +166,7 @@ export const ActionsMenu = ({
     }
     const kindLabels = new Map(state.menu.groups.map((group) => [group.kind, show(group.label)]))
     const menu = filterMenu(state.menu, query, (item) => {
-      const description = launchableOf(catalog.catalog, item.subject)?.description
+      const description = launchableIn(catalog.catalog, item.subject)?.description
       return [
         show(item.label),
         kindLabels.get(item.subject.kind) ?? "",

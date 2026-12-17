@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { ActionKindInfo, Launchable } from "../actions/Action.ts"
+import { ActionKindInfo, Launchable, type Subject, subjectKey } from "../actions/Action.ts"
 import { OperationInfo, SessionToolInfo } from "../actions/Operation.ts"
 import { DeclaredStore } from "../store/Declared.ts"
 import { Link } from "../targets/Link.ts"
@@ -33,8 +33,26 @@ export const CatalogSnapshot = Schema.Struct({
   tools: Schema.Array(SessionToolInfo),
   /** Every action, with its issues. */
   launchables: Schema.Array(Launchable),
+  /**
+   * The actions their kinds do not list (`ActionKind.unlisted`), with their issues: I alone launch
+   * one, by its subject. Apart from `launchables`, so that nothing that offers actions shows them.
+   */
+  unlisted: Schema.Array(Launchable),
 })
 export type CatalogSnapshot = typeof CatalogSnapshot.Type
+
+/**
+ * The action `subject` of `catalog`, listed or not: what a launch or a run already named. `null`
+ * when the catalog no longer has it.
+ */
+export const launchableIn = <A extends { readonly subject: Subject }>(
+  catalog: { readonly launchables: ReadonlyArray<A>; readonly unlisted: ReadonlyArray<A> },
+  subject: Subject,
+): A | null => {
+  const key = subjectKey(subject)
+  const named = (one: A) => subjectKey(one.subject) === key
+  return catalog.launchables.find(named) ?? catalog.unlisted.find(named) ?? null
+}
 
 export const TargetLookup = Schema.TaggedUnion({
   Found: { snapshot: TargetSnapshot },

@@ -5,6 +5,8 @@ export const LaunchMessages = defineMessages("core.launch", {
   en: {
     unknownSubject: "Action not found.",
     unknownAction: "This action no longer exists.",
+    unlistedAction:
+      "I alone start this action, by hand: no automation, plugin or other run launches it.",
     differentWorkspaces: "These targets are in different workspaces.",
     workspaceUnknown: "This workspace no longer exists in Daive.",
     workspaceUnavailable: (p: { name: string }) => `The folder of ${p.name} is missing.`,

@@ -18,6 +18,7 @@ import {
   LaunchMessages,
   LaunchRefused,
   type LaunchRequest,
+  launchableIn,
   type Need,
   type OperationPreview,
   OUTPUT_LIMITS,
@@ -457,12 +458,19 @@ export class Launcher extends Context.Service<
         }
       }
 
-      /** The current launchable of `run`'s subject, for its outputs. */
+      /** What each run this server launched was launched with, by its id, for `launchableOf`. */
+      const launchedWith = new Map<string, Launchable>()
+
+      /**
+       * The launchable of `run`'s subject, for its outputs: the current one, or the one it was
+       * launched with when the catalog no longer has it (a definition I tried, then left).
+       */
       const launchableOf = (run: Run) =>
-        Effect.map(Stream.runHead(catalog.snapshot), (snapshot) =>
-          Option.getOrUndefined(snapshot)?.launchables.find(
-            (it) => subjectKey(it.subject) === subjectKey(run.subject),
-          ),
+        Effect.map(
+          Stream.runHead(catalog.snapshot),
+          (snapshot) =>
+            (Option.isNone(snapshot) ? null : launchableIn(snapshot.value, run.subject)) ??
+            launchedWith.get(run.id),
         )
 
       /** A declared output, checked: an unknown name or a wrong type is a bug of the kind. */
@@ -1091,6 +1099,10 @@ export class Launcher extends Context.Service<
             outputForm: null,
           }
           yield* store.put(run)
+          // The runs purged since need theirs no more.
+          const held = yield* SubscriptionRef.get(store.runs)
+          for (const id of launchedWith.keys()) if (!held.has(id)) launchedWith.delete(id)
+          launchedWith.set(run.id, launchable)
           yield* fork(run.id, "start")
           return run
         })
@@ -1114,18 +1126,38 @@ export class Launcher extends Context.Service<
         return yield* oneAtATime(launchPlanned(request, by))
       })
 
-      /** `launch`, from its plan on: under `oneAtATime`. */
-      const launchPlanned = (request: LaunchRequest, by: LaunchedBy) =>
+      /**
+       * `request` planned for a launch by `by`: refused with what its plan needs, or when it is of
+       * an action its kind does not list and it is not I who launch it.
+       */
+      const planned = (request: LaunchRequest, by: LaunchedBy["_tag"], held: ReadonlyArray<Run>) =>
         Effect.gen(function* () {
-          const { plan, launchable, targets } = yield* planner.prepare(
+          const { plan, launchable, unlisted, targets } = yield* planner.prepare(
             request,
             undefined,
-            yield* heldRuns,
+            held,
           )
+          if (unlisted && by !== "Me") {
+            return yield* refusedLaunch([], LaunchMessages.text("unlistedAction"))
+          }
           if (launchable === null || plan.needs.length > 0) {
             return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
           }
-          if (plan.seen !== request.seen || plan.placement === null || plan.role === null) {
+          if (plan.placement === null || plan.role === null) {
+            return yield* refusedLaunch([], LaunchMessages.text("refused"))
+          }
+          return { plan, launchable, targets, placement: plan.placement, role: plan.role }
+        })
+
+      /** `launch`, from its plan on: under `oneAtATime`. */
+      const launchPlanned = (request: LaunchRequest, by: LaunchedBy) =>
+        Effect.gen(function* () {
+          const { plan, launchable, targets, placement, role } = yield* planned(
+            request,
+            by._tag,
+            yield* heldRuns,
+          )
+          if (plan.seen !== request.seen) {
             return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
           }
           const parent =
@@ -1136,9 +1168,9 @@ export class Launcher extends Context.Service<
             request,
             by,
             launchable,
-            role: plan.role,
+            role,
             targets,
-            placement: plan.placement,
+            placement,
             inputs: plan.inputs.map(({ name, value, source, trust }) => ({
               name,
               value,
@@ -1186,18 +1218,12 @@ export class Launcher extends Context.Service<
         return yield* oneAtATime(
           Effect.gen(function* () {
             // A child is refused on a target a live run of its subject holds, as a launch is.
-            const { plan, launchable, targets } = yield* planner.prepare(
+            const { plan, launchable, targets, ...own } = yield* planned(
               request,
-              undefined,
+              "Run",
               yield* heldRuns,
             )
-            if (launchable === null || plan.needs.length > 0) {
-              return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
-            }
-            if (plan.placement === null || plan.role === null) {
-              return yield* refusedLaunch([], LaunchMessages.text("refused"))
-            }
-            const placement = child.place === "parent" ? inParentOf(parent) : plan.placement
+            const placement = child.place === "parent" ? inParentOf(parent) : own.placement
             // Never in a plugin's data, so that a child's session can never work on what a plugin
             // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
             // refused.
@@ -1208,7 +1234,7 @@ export class Launcher extends Context.Service<
               request: { ...request, seen: plan.seen ?? "" },
               by: { _tag: "Run", run: parent.id, step: child.step },
               launchable,
-              role: plan.role,
+              role: own.role,
               targets,
               placement,
               inputs: plan.inputs.map(({ name, value, source, trust }): ResolvedInput => {
@@ -1276,13 +1302,11 @@ export class Launcher extends Context.Service<
           return yield* oneAtATime(
             Effect.gen(function* () {
               const held = yield* heldRuns
-              const { plan, launchable, targets } = yield* planner.prepare(request, undefined, held)
-              if (launchable === null || plan.needs.length > 0) {
-                return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
-              }
-              if (plan.placement === null || plan.role === null) {
-                return yield* refusedLaunch([], LaunchMessages.text("refused"))
-              }
+              const { plan, launchable, targets, placement, role } = yield* planned(
+                request,
+                by._tag,
+                held,
+              )
               if (launch.notTwice === true) {
                 // Read with the launch, under the same lock: nothing can start there in between.
                 const busy = busyNeeds(
@@ -1296,9 +1320,9 @@ export class Launcher extends Context.Service<
                 request: { ...request, seen: plan.seen ?? "" },
                 by,
                 launchable,
-                role: plan.role,
+                role,
                 targets,
-                placement: plan.placement,
+                placement,
                 inputs: plan.inputs.map(({ name, value, source, trust }) => ({
                   name,
                   value,

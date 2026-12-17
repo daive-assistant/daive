@@ -72,10 +72,6 @@ export const menuContextOf = (
   actionKinds: catalog.actionKinds,
 })
 
-/** The launchable of a subject, or `null` when the catalog no longer has it. */
-export const launchableOf = (catalog: CatalogSnapshot, subject: Subject): Launchable | null =>
-  catalog.launchables.find((one) => subjectKey(one.subject) === subjectKey(subject)) ?? null
-
 /** What the dialog starts from: nothing, what a run confirmed ("Run again"), or what a plugin gives. */
 export const choicesOf = (
   prefill:
