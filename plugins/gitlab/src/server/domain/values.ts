@@ -3,8 +3,8 @@ import type { Discussion } from "../../shared/model.ts"
 import type { DiffRefs } from "./review.ts"
 
 /**
- * The typed outputs of `gitlab.read_merge_request` beside its Markdown (pure): what a workflow
- * maps field by field. A list holds at most `VALUE_LIMITS.list` items.
+ * The typed outputs of `gitlab.read_merge_request` beside its Markdown (pure). A list holds at most
+ * `VALUE_LIMITS.list` items.
  */
 
 /**

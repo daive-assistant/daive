@@ -42,7 +42,7 @@ const file: ScriptFile = {
 }
 
 const readMr: OperationInfo = {
-  id: "gitlab.read_merge_request",
+  id: "gitlab.get_merge_request",
   plugin: "gitlab",
   kind: "gitlab.merge_request",
   label: literal("Read"),
@@ -218,7 +218,7 @@ describe("the editors' files", () => {
           })
           assert.include(yield* fs.readFileString(`${modulesFolder}/actions.ts`), "Agent: {")
           const gitlab = yield* fs.readFileString(`${modulesFolder}/gitlab.ts`)
-          assert.include(gitlab, "export const readMergeRequest")
+          assert.include(gitlab, "export const getMergeRequest")
           assert.include(gitlab, "what GitLab lets a script do")
           const listed = yield* editor.scriptModules
           assert.deepStrictEqual(
@@ -228,7 +228,7 @@ describe("the editors' files", () => {
               one.specifier,
               one.functions.map((f) => f.name),
             ]),
-            [["gitlab", "GitLab", "daive:gitlab", ["readMergeRequest"]]],
+            [["gitlab", "GitLab", "daive:gitlab", ["getMergeRequest"]]],
           )
           // GitLab gone from the catalog: its module goes, daive:actions stays.
           yield* SubscriptionRef.set(catalog, snapshotOf([], [review]))
@@ -252,7 +252,7 @@ describe("the editors' files", () => {
               `${scriptsFolder}/ready/script.ts`,
               [
                 'import { stores } from "daive:core"',
-                'import { readMergeRequest, store } from "daive:gitlab"',
+                'import { getMergeRequest, store } from "daive:gitlab"',
                 "",
                 "export default async function () {",
                 '  const mine = await store.merge_request.rows({ where: { state: "opened", labels: "bug", project: 4 }, source: "synced", limit: 50 })',
@@ -275,9 +275,9 @@ describe("the editors' files", () => {
                 "  // @ts-expect-error no such source to read again",
                 '  await store.refresh("everything")',
                 "  // @ts-expect-error it takes no such input",
-                "  await readMergeRequest(null, { fresher: true })",
+                "  await getMergeRequest(null, { fresher: true })",
                 '  await store.refresh("synced")',
-                "  await readMergeRequest(null, { fresh: true })",
+                "  await getMergeRequest(null, { fresh: true })",
                 '  const count = await stores.count({ kind: "gitlab.merge_request" })',
                 "  return { state, labels, iid, wrong, count }",
                 "}",

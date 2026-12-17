@@ -69,7 +69,7 @@ export interface MergeRequestAsk {
   readonly iid: number
 }
 
-/** Everything a model or a workflow reads of a merge request (`gitlab.read_merge_request`). */
+/** Everything a session reads of a merge request (`gitlab.read_merge_request`). */
 export interface ForOperation {
   /** The merge request as Markdown for a model. */
   readonly markdown: string
@@ -120,7 +120,7 @@ export class GitLab extends Context.Service<
     readonly pipelineOf: (mr: MergeRequestRow) => Effect.Effect<MergeRequestPipeline, RemoteFailed>
     /** Its commits, newest first: the store's, else read now. */
     readonly commitsOf: (mr: MergeRequestRow) => Effect.Effect<MergeRequestCommits, RemoteFailed>
-    /** Everything a model or a workflow needs of it, the store first. */
+    /** Everything a session reads of it, the store first. */
     readonly forOperation: (mr: MergeRequestRow) => Effect.Effect<ForOperation, RemoteFailed>
     /** The SHAs of its diff, read now: a comment on a line is positioned against them. */
     readonly diffRefs: (mr: MergeRequestRow) => Effect.Effect<DiffRefs | null, RemoteFailed>
