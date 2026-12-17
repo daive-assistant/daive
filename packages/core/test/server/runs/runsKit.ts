@@ -31,6 +31,7 @@ import {
   RUNS_FOLDER,
   RunHandlers,
   RunNotices,
+  RunStoreReads,
   Runs,
   RunsLive,
 } from "../../../src/server/runs/index.ts"
@@ -155,8 +156,17 @@ const NoSources = Layer.succeed(
   CatalogSources,
   CatalogSources.of({
     rows: () => Stream.concat(Stream.make([]), Stream.never),
+    stores: Stream.concat(Stream.make([]), Stream.never),
     eventKinds: Stream.concat(Stream.make(CORE_EVENT_KINDS), Stream.never),
   }),
+)
+
+const noStore = () => Effect.die(new Error("no store here"))
+
+/** No store for the bodies of the runs either: `app/RunStores.rpc.test.ts` reads real ones. */
+const NoStoreReads = Layer.succeed(
+  RunStoreReads,
+  RunStoreReads.of({ get: noStore, rows: noStore, count: noStore, refresh: noStore }),
 )
 
 /** The core's own kinds of event, declared as the app declares them. */
@@ -180,7 +190,7 @@ export const runsApp = (
   kept: Seen = seen(),
 ) => {
   const services = RunsLive.pipe(
-    Layer.provideMerge(RecordedNotices(kept)),
+    Layer.provideMerge(Layer.mergeAll(RecordedNotices(kept), NoStoreReads)),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),
     Layer.provideMerge(SessionsLive),
     Layer.provideMerge(

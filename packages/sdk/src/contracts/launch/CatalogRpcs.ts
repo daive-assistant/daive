@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { ActionKindInfo, Launchable } from "../actions/Action.ts"
 import { OperationInfo, SessionToolInfo } from "../actions/Operation.ts"
+import { DeclaredStore } from "../store/Declared.ts"
 import { Link } from "../targets/Link.ts"
 import {
   RelatedSection,
@@ -23,6 +24,8 @@ export const CatalogSnapshot = Schema.Struct({
   operations: Schema.Array(OperationInfo),
   /** Every registered function: what the code I write may call, never a session. */
   functions: Schema.Array(OperationInfo),
+  /** The store of each loaded plugin that declares one: what the code I write may read. */
+  stores: Schema.Array(DeclaredStore),
   /**
    * The plugins' own session tools that have a label or that an action may name; the operations'
    * tools are `operations`.

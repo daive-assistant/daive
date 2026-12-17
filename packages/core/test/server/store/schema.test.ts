@@ -3,6 +3,7 @@ import { defineStore, ref, STORE_FIELD_PATTERN, STORE_NAME_PATTERN } from "@daiv
 import { assert, describe, it } from "@effect/vitest"
 import {
   checkStore,
+  declaredStoreOf,
   fingerprintTextOf,
   type StoreDeclaration,
 } from "../../../src/server/store/domain/schema.ts"
@@ -149,5 +150,39 @@ describe("a store's fingerprint", () => {
     ]
     const texts = new Set([FORGE, ...others].map(fingerprintTextOf))
     assert.strictEqual(texts.size, others.length + 1)
+  })
+})
+
+describe("a store as the rest of Daive reads of it", () => {
+  it("names its kinds and sources in whole, without what is read on demand", () => {
+    const checked = checkStore(FORGE, PATTERNS)
+    if (checked._tag !== "Checked") throw new Error("The declaration of the test is refused.")
+    const declared = declaredStoreOf("forge", checked.schema)
+    assert.strictEqual(declared.plugin, "forge")
+    assert.deepStrictEqual(declared.kinds, [
+      { kind: "forge.project", id: "number", fields: { path: "string" } },
+      {
+        kind: "forge.merge_request",
+        id: "string",
+        fields: { project: { ref: "forge.project" }, state: "string", labels: "string[]" },
+      },
+      {
+        kind: "forge.pipeline",
+        id: "number",
+        fields: { mergeRequest: { ref: "forge.merge_request", owner: true }, status: "string" },
+      },
+      {
+        kind: "forge.discussion",
+        id: "string",
+        fields: { mergeRequest: { ref: "forge.merge_request", owner: true } },
+      },
+    ])
+    assert.deepStrictEqual(declared.sources, [
+      {
+        source: "forge.mine",
+        label: literal("Mine"),
+        kinds: ["forge.merge_request", "forge.project"],
+      },
+    ])
   })
 })

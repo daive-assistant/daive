@@ -3,6 +3,7 @@ import {
   type ActionKindInfo,
   builtinFields,
   type CatalogSnapshot,
+  type DeclaredStore,
   type EventKind,
   effectiveBindings,
   type FieldInfo,
@@ -242,6 +243,7 @@ const editorOfAction = (kind: ActionKind, def: ActionDef): string | undefined =>
 const snapshotOfRegistry = (
   registry: Registry,
   events: ReadonlyArray<EventKind>,
+  stores: ReadonlyArray<DeclaredStore>,
   tools: ReadonlyArray<RegisteredTool>,
 ): CatalogSnapshot => {
   const targetKinds = [...registry.targetKinds.values()].map((registered) =>
@@ -286,6 +288,7 @@ const snapshotOfRegistry = (
     functions: [...registry.functions.values()].map(({ owner, operation }) =>
       operationInfoOf(owner, operation),
     ),
+    stores,
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
     launchables: base.map((launchable) => {
       const extra = launchableIssues(launchable, context)
@@ -365,7 +368,7 @@ export class Catalog extends Context.Service<
       kind: string,
       entities: Stream.Stream<ReadonlyArray<unknown>>,
     ) => Effect.Effect<void, never, Scope.Scope>
-    /** Kinds, action kinds, operations, functions, tools and launchables with their issues. */
+    /** Kinds, action kinds, operations, functions, stores, tools and launchables with their issues. */
     readonly snapshot: Stream.Stream<CatalogSnapshot>
     /** Built from the kind's own functions (`kind` whole); the only place target values are made. */
     readonly snapshotOf: (kind: string, entity: unknown) => Effect.Effect<TargetSnapshot>
@@ -419,6 +422,12 @@ export class Catalog extends Context.Service<
       const eventKinds = yield* SubscriptionRef.make<ReadonlyArray<EventKind>>([])
       yield* Effect.forkScoped(
         Stream.runForEach(sources.eventKinds, (kinds) => SubscriptionRef.set(eventKinds, kinds)),
+      )
+
+      // The stores declared now, likewise.
+      const declaredStores = yield* SubscriptionRef.make<ReadonlyArray<DeclaredStore>>([])
+      yield* Effect.forkScoped(
+        Stream.runForEach(sources.stores, (stores) => SubscriptionRef.set(declaredStores, stores)),
       )
 
       /**
@@ -842,11 +851,12 @@ export class Catalog extends Context.Service<
             ),
           ),
           SubscriptionRef.changes(eventKinds),
+          SubscriptionRef.changes(declaredStores),
           sessionTools.toolChanges,
         ).pipe(
-          Stream.mapEffect(([current, events]) =>
+          Stream.mapEffect(([current, events, stores]) =>
             Effect.map(sessionTools.registered, (tools) =>
-              snapshotOfRegistry(current, events, tools),
+              snapshotOfRegistry(current, events, stores, tools),
             ),
           ),
         ),

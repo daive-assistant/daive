@@ -61,6 +61,8 @@ type Call =
   | { readonly _tag: "produced"; readonly id: string }
   | { readonly _tag: "output"; readonly name: string }
 
+const noStore = () => Effect.die(new Error("an agent reads no store outside its sessions"))
+
 /** A scope that records what the kind does, for the run `run`. */
 const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
   const calls: Array<Call> = []
@@ -88,6 +90,7 @@ const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
     produced: (target) => Effect.sync(() => void calls.push({ _tag: "produced", id: target.id })),
     page: () => Effect.void,
     call: () => Effect.die(new Error("an agent calls no function outside its sessions")),
+    stores: { get: noStore, rows: noStore, count: noStore, refresh: noStore },
     confirm: () => Effect.succeed("deny"),
     markOutside: Effect.void,
     children: {

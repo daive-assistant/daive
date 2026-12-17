@@ -1,7 +1,8 @@
 /**
  * The runs context: one record for every launch, the one start path (`Launcher`), the logs, what
  * is kept of the runs, and the core's own action kind, `session`. Sessions are opened through the
- * `Sessions` service alone. It tells the person through a port (`RunNotices`), filled by the app.
+ * `Sessions` service alone. It tells the person through a port (`RunNotices`) and reads the
+ * plugins' stores through another (`RunStoreReads`), both filled by the app.
  */
 import { Layer } from "effect"
 import { ChildSessionsLive } from "./application/ChildSessions.ts"
@@ -41,13 +42,14 @@ export { chainOf, runEventsOf } from "./domain/runEvents.ts"
 export { INDEX_LIMIT, isLaunchedAlone, modeAtMost } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
 export { RunNotices } from "./ports/RunNotices.ts"
+export { RunStoreReads } from "./ports/RunStoreReads.ts"
 export { RunHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context, with the core's `session` action kind registered. Needs the
- * `RunNotices` port (given by the app from the notifications), the catalog (`Catalog`, `Links`,
- * `Operations`, `Planner`), the SDK's `Sessions`, `Workspaces`, `Preferences`, `Events`, `Home`,
- * `Redactor` and the file system.
+ * `RunNotices` and `RunStoreReads` ports (given by the app from the notifications and the store),
+ * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), the SDK's `Sessions`, `Workspaces`,
+ * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
  */
 export const RunsLive = Layer.mergeAll(
   Runs.layer,

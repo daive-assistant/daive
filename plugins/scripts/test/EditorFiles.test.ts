@@ -60,6 +60,7 @@ const snapshotOf = (
   actionKinds: [],
   operations: [],
   functions,
+  stores: [],
   tools: [],
   launchables,
 })

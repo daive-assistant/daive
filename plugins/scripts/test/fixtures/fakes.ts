@@ -137,6 +137,12 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
       calls.push({ _tag: "call", request })
       return answers.call?.(request) ?? unused("call")
     },
+    stores: {
+      get: () => unused("stores.get"),
+      rows: () => unused("stores.rows"),
+      count: () => unused("stores.count"),
+      refresh: () => unused("stores.refresh"),
+    },
     confirm: (request) =>
       Effect.sync(() => {
         calls.push({ _tag: "confirm", request })
@@ -287,6 +293,7 @@ export const fakeCatalog = (
     actionKinds: [],
     operations: [],
     functions: [],
+    stores: [],
     tools: [],
     launchables: [],
     ...snapshot,

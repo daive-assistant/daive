@@ -112,6 +112,21 @@ describe("the statement of a query", () => {
     assert.include(owned.sql, "held.kind = entities.owner_kind AND held.id = entities.owner_id")
   })
 
+  it("narrows to what any instance of a source holds, when none is named", () => {
+    const built = statement({ kind: "merge_request", source: { name: "mine" } })
+    assert.notInclude(built.sql, "held.key")
+    assert.deepStrictEqual(built.params, ["mine"])
+  })
+
+  it("cuts the rows by id, after their narrowing, and never a count", () => {
+    const query = { kind: "merge_request", where: { state: "opened" }, limit: 5 }
+    const built = statement(query)
+    assert.isTrue(built.sql.endsWith("ORDER BY id LIMIT ?"))
+    assert.deepStrictEqual(built.params, ["opened", 5])
+    const counted = countStatement("my-forge", SCHEMA, query)
+    assert.notInclude(counted._tag === "Statement" ? counted.sql : "LIMIT", "LIMIT")
+  })
+
   it("narrows to the rows a row owns, its id as text", () => {
     const built = statement({ kind: "pipeline", owner: { kind: "merge_request", id: 12 } })
     assert.include(built.sql, "owner_kind = ? AND owner_id = ?")
