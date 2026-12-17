@@ -2,6 +2,7 @@ import { daiveToolName, defineWebPlugin, type MentionItem } from "@daive/sdk/web
 import { AsyncResult, Atom } from "effect/reactivity"
 import { Bot } from "lucide-react"
 import { AgentMessages } from "../messages.ts"
+import { agentActionLook } from "./components/LaunchReads.tsx"
 import { ProposalCard } from "./components/ProposalCard.tsx"
 import { agentsAtom, agentsBadgeAtom, PLUGIN_ID } from "./data/atoms.ts"
 import { AGENT_KIND } from "./model/list.ts"
@@ -34,13 +35,8 @@ const searchAgents = Atom.family((query: string) =>
   ),
 )
 
-/*
- * The look of the action kind `agent` (`agentActionLook` of `components/LaunchReads.tsx`: its icon
- * and "What will run" in the launch dialog) is not registered yet: the architecture rules still
- * read every key of the action looks as a name under the plugin's id, and `agent` is the global
- * action kind this plugin registers, not `agents.<name>`.
- */
 export default defineWebPlugin({
+  actionLooks: { agent: agentActionLook },
   toolCards: {
     [daiveToolName(PLUGIN_ID, "propose_agent")]: {
       card: ProposalCard,

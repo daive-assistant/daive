@@ -33,6 +33,19 @@ describe("a plugin's manifest", () => {
     assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(refused))))
   })
 
+  it("may list the action kinds it registers, by local name", () => {
+    const decoded = Effect.runSync(decodeManifest(manifest({ actionKinds: ["agent"] })))
+    assert.deepStrictEqual(decoded.actionKinds, ["agent"])
+    assert.isUndefined(Effect.runSync(decodeManifest(manifest({}))).actionKinds)
+    for (const actionKinds of [["weather.agent"], ["Agent"], "agent"]) {
+      const refused = manifest({ actionKinds })
+      assert.isTrue(
+        Exit.isFailure(Effect.runSyncExit(decodeManifest(refused))),
+        String(actionKinds),
+      )
+    }
+  })
+
   it("refuses the ids of the core's catalogs, and an id that is not lower case", () => {
     for (const id of ["core", "components", "Weather", "w"]) {
       assert.isTrue(Exit.isFailure(Effect.runSyncExit(decodeManifest(manifest({ id })))), id)
