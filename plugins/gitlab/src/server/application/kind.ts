@@ -324,8 +324,8 @@ export const mergeRequestKind = (input: {
 }
 
 /**
- * `gitlab.read_merge_request`: a read, trust `team`. The merge request as Markdown for a model, and
- * its parts typed for a workflow.
+ * `gitlab.read_merge_request`: a read, trust `team`, for a session alone (the code I write reads with
+ * `get_merge_request`). The merge request as Markdown, and its parts typed beside it.
  */
 export const readMergeRequest = (gitlab: GitLab["Service"]): OperationSpec<MergeRequestRow> => ({
   id: READ_MERGE_REQUEST,
@@ -450,15 +450,12 @@ export const registerKind = (input: {
     const writesAllowed = withSettings(readSettings).pipe(
       Effect.map((settings) => settings.allowWrites),
     )
-    const read = readMergeRequest(gitlab)
     const review = postReview(gitlab, writesAllowed)
-    // What Claude may call in a session: the read and the review, as they always were.
-    yield* catalog.registerOperation(read)
+    // What Claude may call in a session: the read and the review.
+    yield* catalog.registerOperation(readMergeRequest(gitlab))
     yield* catalog.registerOperation(review)
-    // What the code I write may call. `read_merge_request` stays one until the scripts that call it
-    // read with `get_merge_request`.
+    // What the code I write may call: the review too, and the functions (`get_merge_request` reads).
     for (const fn of [
-      read,
       review,
       draftReview(gitlab, writesAllowed),
       ...functionsOf(gitlab, writesAllowed),

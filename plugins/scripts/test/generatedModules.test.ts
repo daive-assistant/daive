@@ -24,7 +24,7 @@ import { pluginOfferOf } from "../src/shared/rpcs.ts"
 import { outlineOf } from "../src/web/model/library.ts"
 
 const readMr: OperationInfo = {
-  id: "gitlab.read_merge_request",
+  id: "gitlab.get_merge_request",
   plugin: "gitlab",
   kind: "gitlab.merge_request",
   label: t("gitlab.operation.read"),
@@ -225,7 +225,7 @@ describe("daive:actions", () => {
 describe("daive:<plugin>", () => {
   it("gives each function of the plugin, typed, calling it by its own name", async () => {
     const source = sourceOf("gitlab", "GitLab", [readMr, postReview, create])
-    expect(source).toContain("export const readMergeRequest = (")
+    expect(source).toContain("export const getMergeRequest = (")
     expect(source).toContain("export const postReview = (")
     expect(source).not.toContain("tracker")
     // The inputs and outputs are typed from the specs, an optional output may be null.
@@ -235,17 +235,17 @@ describe("daive:<plugin>", () => {
     expect(source).toContain("readonly url?: string | null")
     // A read with no required input takes none.
     expect(source).toContain(
-      "readMergeRequest = (\n  target: string | __TargetRef | null,\n  input: {\n} = {},",
+      "getMergeRequest = (\n  target: string | __TargetRef | null,\n  input: {\n} = {},",
     )
     const loaded = await load("gitlab", source)
     calls.length = 0
     await (loaded.postReview as (t: unknown, i: unknown) => Promise<unknown>)("team/api!42", {
       summary: "Fine.",
     })
-    await (loaded.readMergeRequest as (t: unknown) => Promise<unknown>)(null)
+    await (loaded.getMergeRequest as (t: unknown) => Promise<unknown>)(null)
     expect(calls).toEqual([
       ["gitlab.post_review", "team/api!42", { summary: "Fine." }],
-      ["gitlab.read_merge_request", null, {}],
+      ["gitlab.get_merge_request", null, {}],
     ])
   })
 
@@ -259,10 +259,10 @@ describe("daive:<plugin>", () => {
     expect(docOf("postReview")).toContain("It writes: each call asks me first")
     expect(docOf("postReview")).toContain("`writes` of script.json (`gitlab.post_review`)")
     expect(docOf("postReview")).not.toContain("written by others")
-    expect(docOf("readMergeRequest")).toContain("Reads the merge request")
-    expect(docOf("readMergeRequest")).not.toContain("It writes")
-    expect(docOf("readMergeRequest")).toContain("written by others")
-    expect(docOf("readMergeRequest")).toContain("@param target")
+    expect(docOf("getMergeRequest")).toContain("Reads the merge request")
+    expect(docOf("getMergeRequest")).not.toContain("It writes")
+    expect(docOf("getMergeRequest")).toContain("written by others")
+    expect(docOf("getMergeRequest")).toContain("@param target")
   })
 
   it("lets a call leave out an input with a default, and writes no catalog key as words", () => {

@@ -142,22 +142,22 @@ afterAll(async () => {
 describe("callFunction", () => {
   it("calls a function on a reference, on a target, or on the run's own", async () => {
     answering({ markdown: "# MR" })
-    expect(await callFunction("gitlab.read_merge_request", "team/api!42", {})).toEqual({
+    expect(await callFunction("gitlab.get_merge_request", "team/api!42", {})).toEqual({
       markdown: "# MR",
     })
     const target = { kind: "gitlab.merge_request", id: "42", label: "team/api!42" }
     await callFunction("gitlab.post_review", target, { body: "LGTM" })
-    await callFunction("gitlab.read_merge_request", null, {})
+    await callFunction("gitlab.get_merge_request", null, {})
     expect(calls()).toEqual([
       {
         tool: "@function",
-        args: { id: "gitlab.read_merge_request", target: "team/api!42", input: {} },
+        args: { id: "gitlab.get_merge_request", target: "team/api!42", input: {} },
       },
       {
         tool: "@function",
         args: { id: "gitlab.post_review", target: "team/api!42", input: { body: "LGTM" } },
       },
-      { tool: "@function", args: { id: "gitlab.read_merge_request", target: null, input: {} } },
+      { tool: "@function", args: { id: "gitlab.get_merge_request", target: null, input: {} } },
     ])
   })
 })

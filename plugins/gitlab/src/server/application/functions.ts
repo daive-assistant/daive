@@ -1109,7 +1109,7 @@ export const approve = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<
     writesAllowed,
   )
 
-/** The functions of the code I write, but the review's and `read_merge_request`. */
+/** The functions of the code I write, but the review's. */
 export const functionsOf = (gitlab: GitLab["Service"], writesAllowed: Effect.Effect<boolean>) => [
   getMergeRequest(gitlab),
   listDiscussions(gitlab),

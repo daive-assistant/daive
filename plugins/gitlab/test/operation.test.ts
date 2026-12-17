@@ -531,7 +531,7 @@ const WRITES = [
   "resolve_discussion",
   "update_description",
 ]
-const READS = ["get_merge_request", "get_pipeline", "list_discussions", "read_merge_request"]
+const READS = ["get_merge_request", "get_pipeline", "list_discussions"]
 
 describe("the functions of the merge request kind, called by an action", () => {
   it.live("are listed: each write asks every time it is not approved, each read never", () =>
