@@ -16,7 +16,11 @@ import { CORE_SCRIPT_MODULE, SCRIPT_MODULE_PREFIX } from "../../shared/script.ts
  *   `file:` URL), or by a name that does not lead into a `node_modules` folder (a package's
  *   `exports` or `imports` pointing back at the project's sources). Node's own modules, Daive's and
  *   the packages Node finds in a `node_modules` above the folder (the project's) are not the
- *   folder's: an approval does not cover them.
+ *   folder's: an approval does not cover them;
+ * - finds a module of the folder's names (a package) as from the folder's place in the project
+ *   (`packagesFrom`): a copy of the folder kept elsewhere (a test, under Daive's home) finds the
+ *   project's packages as the script does in `scripts/<name>/`. A path still leads from where the
+ *   module is: a relative import stays in the copy.
  *
  * What a module outside the folder imports (a package's own files, Daive's runtime) is its own.
  * It is no barrier against a script written to escape it (it can read a file and evaluate it):
@@ -40,6 +44,11 @@ export interface LoaderData {
   readonly folder: string
   /** The SHA-256 of each file of the folder approved, in hex, by its `/`-separated path from it. */
   readonly files: Readonly<Record<string, string>>
+  /**
+   * Where the folder's modules find packages from, with no final `/`: the folder itself, or the
+   * place in the project of the script it is a copy of (which need not exist).
+   */
+  readonly packagesFrom: string
 }
 
 /** The loader: plain JavaScript, Node's own modules only. */
@@ -48,7 +57,7 @@ export const LOADER_SOURCE = `// Written by Daive for one execution of a script:
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { registerHooks } from "node:module"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const PREFIX = ${JSON.stringify(SCRIPT_MODULE_PREFIX)}
 const INTERNAL = ${JSON.stringify(INTERNAL)}
@@ -70,7 +79,7 @@ const isPlace = (specifier) =>
   specifier.startsWith("/") ||
   /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(specifier)
 
-export const install = ({ modules, folder, files }) => {
+export const install = ({ modules, folder, files, packagesFrom }) => {
   const inside = (path) => path !== null && path.startsWith(folder + "/")
   const fromFolder = (path) => path.slice(folder.length + 1)
   const approved = (file) => (Object.hasOwn(files, file) ? files[file] : undefined)
@@ -91,9 +100,14 @@ export const install = ({ modules, folder, files }) => {
         }
         return { url, shortCircuit: true }
       }
-      const resolved = next(specifier, context)
-      const target = pathOf(resolved.url)
       const parent = context.parentURL === undefined ? null : pathOf(context.parentURL)
+      // A name is found as from the script's place in the project; a path from where it is.
+      const from =
+        inside(parent) && !isPlace(specifier) && packagesFrom !== folder
+          ? { ...context, parentURL: pathToFileURL(packagesFrom + "/" + fromFolder(parent)).href }
+          : context
+      const resolved = next(specifier, from)
+      const target = pathOf(resolved.url)
       if (target === null || inside(target) || !inside(parent)) return resolved
       if (!isPlace(specifier) && target.split("/").includes("node_modules")) return resolved
       throw refusal(
