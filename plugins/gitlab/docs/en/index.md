@@ -1,6 +1,6 @@
 # GitLab
 
-The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It reads, and a token with the `read_api` scope is enough for that. It writes one thing, only once I allow it in its settings and confirm each time: a review an agent posts (see [Writing on GitLab](#writing-on-gitlab)).
+The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It reads, and a token with the `read_api` scope is enough for that. It writes only once I allow it in its settings, and asks me each time: a review an agent posts, and what my scripts do through its [functions](functions.md) (a comment, labels, a job started, an approval…). See [Writing on GitLab](#writing-on-gitlab).
 
 ## What it does
 
@@ -35,22 +35,25 @@ Two operations work on it, each also a tool of a Claude Code session (`gitlab_<n
 - `gitlab.read_merge_request` reads it: as Markdown for a model, and typed for an action (its title, description, commit titles, threads and the SHAs of its diff). What the store holds first, GitLab when it holds nothing of it.
 - `gitlab.post_review` posts a review on it, one GitLab thread per comment. See below.
 
+The code I write has more: [functions](functions.md) that read it, its discussions and its pipeline, and that write (labels, reviewers, a comment, a draft review, a thread resolved, its description, a manual job started, an approval).
+
 ## Writing on GitLab
 
-The one write is posting a review, `gitlab.post_review`, and nothing leaves unless all of this holds:
+Every write, a review an agent posts or a function my code calls, leaves only when all of this holds:
 
-- **The setting.** "Allow Daive to post on GitLab" is off until I turn it on (a project may fix it for its team). Off, the call is refused with that reason before anything is shown or sent.
-- **The token.** It needs the `api` scope: a `read_api` token gets a refusal from GitLab, said as such. **Test connection** says, while writing is on, whether the token can post.
-- **My yes, every time.** Each call shows a card with the merge request and every comment exactly as GitLab will get it, its place (`file:line`) above it. "Always allow" answers this call alone, and no permission mode passes it by. An agent in a run nobody launched (an automation acting alone) is refused before any card; a script there gets the card all the same, and the run waits for my yes. The one call that leaves without a card is a script's post that an action I approved beforehand declares, for that very write, when the action's kind says so: the run's log then says it was approved beforehand (and says "confirmed" of a post I said yes to on its card).
-- **Inert text.** A comment cannot act with my rights: a line that would start a quick action (`/approve`, `/merge`) and every `@mention` are escaped, and HTML that would open a block is too.
-- **Sent once.** A post is never tried again: when GitLab does not answer, the comment may have been posted, and the call says to check before posting again. An item that already carries its `url` is skipped, so a review resumed after a failure posts only what is left; a failure part way says which comments left.
+- **The setting.** "Allow Daive to write on GitLab" is off until I turn it on (a project may fix it for its team). Off, the call is refused with that reason before anything is shown or sent.
+- **The token.** It needs the `api` scope: a `read_api` token gets a refusal from GitLab, said as such. **Test connection** says, while writing is on, whether the token can write.
+- **My yes, every time.** Each call shows a card with the merge request and exactly what GitLab will get: every comment of a review, its place (`file:line`) above it; the labels, the job, the commit of the others. "Always allow" answers this call alone, and no permission mode passes it by. An agent in a run nobody launched (an automation acting alone) is refused before any card; a script there gets the card all the same, and the run waits for my yes. The one call that leaves without a card is a script's post that an action I approved beforehand declares, for that very write, when the action's kind says so: the run's log then says it was approved beforehand (and says "confirmed" of a post I said yes to on its card).
+- **Inert text.** A text Daive sends (a comment, a description) cannot act with my rights: a line that would start a quick action (`/approve`, `/merge`) and every `@mention` are escaped, those a description already had too, and HTML that would open a block is too.
+- **Checked first.** A label or a user name is checked as what it is, a reply goes in a discussion of this merge request, a job is a manual one: otherwise nothing is sent, and the call says why. See [Functions](functions.md).
+- **Sent once.** A write is never tried again: when GitLab does not answer, fails on its side, or answers in a way Daive cannot read, it may have been taken, and the call says to check before calling again. An item that already carries its `url` is skipped, so a review resumed after a failure posts only what is left; a failure part way says which comments left.
 - **Daive's own.** What the next read finds changed on that merge request is my own doing: its events are recorded as Daive's, no notice is sent, and no automation fires on them.
 
 What Claude Code itself runs in a session (a `git push` through its shell) is not a Daive operation: the session's permission mode governs it.
 
 ## From a script
 
-A script calls these two operations through the module `daive:gitlab`, as functions named after them:
+A script calls these two operations, and the [functions](functions.md), through the module `daive:gitlab`, as functions named after them:
 
 ```ts
 import { target } from "daive:core"
@@ -106,4 +109,5 @@ I can mute a kind in the notification settings. A muted notice is neither kept n
 ## Where to go next
 
 - [Settings](settings.md): connecting Daive to GitLab.
+- [Functions](functions.md): what the code I write reads and writes on a merge request.
 - [The sandbox](sandbox.md): trying the plugin against a fake GitLab.
