@@ -35,6 +35,43 @@ This one runs `examples/team`: the GitLab, agents and scripts plugins, with a fa
 
 Daive is opened through the link its command prints at start (its address followed by `#access=<token>`): a bare address, typed by hand, is refused for anything but a plain read, because every request that changes something needs the token of this run of `daive`. Open the printed link again after a restart.
 
+## A project of my own
+
+The packages are not published yet. Until they are, a project of my own lives beside a clone of this repository, in a folder and a git repository of its own, and depends on the clone by links:
+
+```json
+{
+  "name": "my-project",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@daive/core": "link:../daive/packages/core",
+    "@daive/plugin-agents": "link:../daive/plugins/agents",
+    "@daive/plugin-gitlab": "link:../daive/plugins/gitlab",
+    "@daive/plugin-scripts": "link:../daive/plugins/scripts"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "link:../daive/packages/sandbox"
+  }
+}
+```
+
+Beside it, a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
+
+```bash
+pnpm exec daive sandbox --seed ready
+```
+
+shows the project on a made-up world, with a scripted Claude Code, and touches nothing of mine.
+
+```bash
+pnpm exec daive start
+```
+
+runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there. `daive dev` does the same and starts the server again as the clone's sources change.
+
+A plugin written inside such a project is not covered yet: it would need `@daive/sdk`, `effect` and `react` as the very copies the clone holds. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one in a project under `examples/` of the clone.
+
 ## Packages
 
 | Package | What it is |
