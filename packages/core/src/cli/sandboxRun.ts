@@ -3,8 +3,9 @@ import { take } from "./commands.ts"
 
 /**
  * What `daive sandbox` and `daive happen` decide, apart from what they start: the arguments of
- * the sandbox's entry, what to do once a sandbox's server stopped, and whether the project's run
- * file names a sandbox still running. Pure, but `isAlive` and `claimRunFile`, which writes it.
+ * the sandbox's entry, what to do once a server of a run stopped (`daive dev`'s too), and whether
+ * the project's run file names a sandbox still running. Pure, but `isAlive` and `claimRunFile`,
+ * which writes it.
  */
 
 /**
@@ -89,27 +90,53 @@ export const restartSeedOf = (text: string | null): string | null => {
   }
 }
 
-/** What follows a sandbox's server that stopped. */
+/**
+ * The code a server exits with once interrupted (Ctrl-C, `SIGTERM`): someone asked it to stop. A
+ * run that ends while it has no server, asked to, ends with it too.
+ */
+export const INTERRUPTED_EXIT_CODE = 130
+
+/** What follows a server of a run that stopped. */
 export type AfterExit =
   | { readonly _tag: "Stop" }
-  /** `--watch` stopped it for a change of the sources: the same start again. */
+  /** The run stopped it for a change of the sources: the same start again. */
   | { readonly _tag: "Reload" }
   /** It asked for a new home seeded with `seed`. */
   | { readonly _tag: "Restart"; readonly seed: string }
+  /** It failed by itself while the run watches its sources: started again at their next change. */
+  | { readonly _tag: "Wait" }
 
 /**
- * What follows a server that exited with `code`: `reloading` when the run stopped it to start it
- * again; `restart` the text of its restart file, `null` when there is none.
+ * The signals that ask a process to stop (a terminal's Ctrl-C, `kill`, a closed terminal): a
+ * server they killed was stopped. Any other (`SIGABRT` of a heap out of memory, `SIGSEGV`,
+ * `SIGKILL`) is a crash.
+ */
+const STOPPING_SIGNALS: ReadonlySet<string> = new Set(["SIGINT", "SIGTERM", "SIGHUP"])
+
+/**
+ * What follows a server that exited with `code`, or was killed by `signal`: `reloading` when the
+ * run stopped it to start it again; `restart` the text of its restart file, `null` when there is
+ * none; `watching` when the run watches its sources; `stopping` once the run was asked to stop. A
+ * run that watches outlives a server that failed (a syntax error while I edit, a crash), never one
+ * that stopped well or was stopped.
  */
 export const afterExit = (exit: {
   readonly code: number | null
+  readonly signal: string | null
   readonly reloading: boolean
   readonly restart: string | null
+  readonly watching: boolean
+  readonly stopping: boolean
 }): AfterExit => {
+  if (exit.stopping) return { _tag: "Stop" }
   if (exit.reloading) return { _tag: "Reload" }
-  if (exit.code !== RESTART_EXIT_CODE) return { _tag: "Stop" }
-  const seed = restartSeedOf(exit.restart)
-  return seed === null ? { _tag: "Stop" } : { _tag: "Restart", seed }
+  const seed = exit.code === RESTART_EXIT_CODE ? restartSeedOf(exit.restart) : null
+  if (seed !== null) return { _tag: "Restart", seed }
+  const failed =
+    exit.code === null
+      ? exit.signal !== null && !STOPPING_SIGNALS.has(exit.signal)
+      : exit.code !== 0 && exit.code !== INTERRUPTED_EXIT_CODE
+  return exit.watching && failed ? { _tag: "Wait" } : { _tag: "Stop" }
 }
 
 /** What a run file of a sandbox says of who wrote it. */
