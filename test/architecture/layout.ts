@@ -115,6 +115,7 @@ export interface RawManifest {
   readonly id?: unknown
   readonly dependencies?: unknown
   readonly uses?: unknown
+  readonly actionKinds?: unknown
 }
 
 /** The manifest of the plugin in `folder` as plain data. */
@@ -123,6 +124,10 @@ export const rawManifestOf = (folder: string): RawManifest =>
 
 const strings = (value: unknown): ReadonlyArray<string> =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+
+/** The action kinds a manifest declares (`actionKinds`). */
+export const actionKindsOf = (manifest: RawManifest): ReadonlyArray<string> =>
+  strings(manifest.actionKinds)
 
 /** The plugins a manifest names, needed (`dependencies`) or used when they are on (`uses`). */
 export const declaredOf = (manifest: RawManifest): ReadonlyArray<string> => [

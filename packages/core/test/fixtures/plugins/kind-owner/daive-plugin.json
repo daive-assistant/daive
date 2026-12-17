@@ -1,0 +1,7 @@
+{
+  "id": "kind-owner",
+  "name": "Kind owner",
+  "description": "A test plugin that declares the action kind probe and registers it.",
+  "category": "work",
+  "actionKinds": ["probe"]
+}

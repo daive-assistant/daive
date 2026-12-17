@@ -30,11 +30,16 @@ export const PLUGIN_EXPORTS = ["./server", "./web", "./messages", "./shared", ".
 export const inNamespace = (id: string, name: string): boolean =>
   name === id || name.startsWith(`${id}.`)
 
-/** What a plugin's sources break of the rules about what a plugin may import and register. */
+/**
+ * What a plugin's sources break of the rules about what a plugin may import and register. A target
+ * kind is named under the plugin's id; an action kind is one global name, so a look for one
+ * (`actionLooks`) names a kind the plugin's manifest declares (`actionKinds`).
+ */
 export const sourceViolations = (
   folder: string,
   dependencies: ReadonlyArray<string>,
   sources: ReadonlyArray<Source>,
+  actionKinds: ReadonlyArray<string> = [],
 ): ReadonlyArray<string> => {
   const id = folderName(folder)
   return sources.flatMap((source) => {
@@ -80,12 +85,17 @@ export const sourceViolations = (
       }
     }
 
-    for (const slot of ["targetLooks", "actionLooks"]) {
-      for (const keys of objectKeysOf(source.text, slot)) {
-        for (const key of keys) {
-          if (key !== undefined && !inNamespace(id, key)) {
-            fail(1, `${slot}: the kind ${key} is not under ${id}`)
-          }
+    for (const keys of objectKeysOf(source.text, "targetLooks")) {
+      for (const key of keys) {
+        if (key !== undefined && !inNamespace(id, key)) {
+          fail(1, `targetLooks: the kind ${key} is not under ${id}`)
+        }
+      }
+    }
+    for (const keys of objectKeysOf(source.text, "actionLooks")) {
+      for (const key of keys) {
+        if (key !== undefined && !actionKinds.includes(key)) {
+          fail(1, `actionLooks: the kind ${key} is not in the actionKinds of ${id}'s manifest`)
         }
       }
     }

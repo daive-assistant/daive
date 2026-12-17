@@ -490,7 +490,7 @@ describe("Catalog", () => {
     withCatalog(() =>
       Effect.gen(function* () {
         const catalog = yield* Catalog
-        const facet = catalogFacetOf(catalog, "hello")
+        const facet = catalogFacetOf(catalog, "hello", [])
         yield* facet.registerTargetKind(thingKind())
         yield* facet.registerOperation(readOperation())
         yield* facet.publish("thing", Stream.make([{ id: "5" }]))
@@ -503,6 +503,24 @@ describe("Catalog", () => {
         const snapshot = yield* first(facet.changes, (one) => one.operations.length === 1)
         assert.deepStrictEqual(snapshot.operations[0]?.id, "hello.read")
         yield* eventually(catalog.publishedOf(THING), (held) => held.length === 1)
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("registers through a plugin's facet only the action kinds its manifest declares", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        const undeclared = yield* tryRegister(
+          catalogFacetOf(catalog, "reviews", ["other"]).registerActionKind(reviewKind()),
+        )
+        assert.include(defectOf(undeclared), 'does not declare it: list it in "actionKinds"')
+        assert.deepStrictEqual((yield* currentSnapshot(catalog)).actionKinds, [])
+        yield* catalogFacetOf(catalog, "reviews", ["review"]).registerActionKind(reviewKind())
+        assert.deepStrictEqual(
+          (yield* currentSnapshot(catalog)).actionKinds.map((kind) => [kind.kind, kind.plugin]),
+          [["review", "reviews"]],
+        )
       }).pipe(Effect.scoped),
     ),
   )

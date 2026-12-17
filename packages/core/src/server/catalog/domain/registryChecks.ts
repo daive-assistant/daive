@@ -98,6 +98,44 @@ export const actionKindProblem = (
 }
 
 /**
+ * Why `owner`, whose manifest declares the action kinds `declared`, may not register the action
+ * kind `kind`: an action kind is global, so a plugin lists each one it registers in its manifest
+ * (`actionKinds`), where the web side and the architecture rules read them too. The core's own
+ * kinds are registered by the core, which has no manifest.
+ */
+export const undeclaredActionKindProblem = (
+  owner: string,
+  kind: string,
+  declared: ReadonlyArray<string>,
+): string | null =>
+  declared.includes(kind)
+    ? null
+    : `The action kind "${kind}" is registered by ${owner}, whose manifest does not declare it: list it in "actionKinds" of its daive-plugin.json.`
+
+/**
+ * Why `owner` may not declare the action kinds `declared` in its manifest, given who declares each
+ * kind now: one name, one owner, and a name that a registration could take.
+ */
+export const declaredActionKindsProblem = (
+  owner: string,
+  declared: ReadonlyArray<string>,
+  holders: ReadonlyMap<string, string>,
+): string | null => {
+  for (const [index, kind] of declared.entries()) {
+    const named = localNameProblem(owner, kind, "action kind")
+    if (named !== null) return named
+    if (declared.indexOf(kind) !== index) {
+      return `The manifest of ${owner} declares the action kind "${kind}" twice.`
+    }
+    const holder = holders.get(kind)
+    if (holder !== undefined && holder !== owner) {
+      return `The action kind "${kind}" is declared by ${owner} and by ${holder}: an action kind has one owner.`
+    }
+  }
+  return null
+}
+
+/**
  * Why `owner` may not register the operation `operation` (local id, local kind), given the whole
  * ids registered and the target kinds registered now (whole names). An operation is on a kind of
  * its own plugin, which it names by its local name.

@@ -1,0 +1,6 @@
+{
+  "id": "kind-undeclared",
+  "name": "Kind undeclared",
+  "description": "A test plugin that registers an action kind its manifest does not declare.",
+  "category": "work"
+}
