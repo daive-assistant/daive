@@ -188,4 +188,20 @@ describe("mergeSlots", () => {
     )
     assert.strictEqual(slots.backgrounds[0]?.value, Card)
   })
+
+  it("always gives the looks of targets and actions, empty without a plugin that gives one", () => {
+    const none = merged([]).slots
+    assert.strictEqual(none.targetLooks.size, 0)
+    assert.strictEqual(none.actionLooks.size, 0)
+    const { slots, told } = merged([
+      plugin("forge", {
+        targetLooks: { "forge.merge_request": { icon: Icon }, "tracker.issue": { icon: Icon } },
+        actionLooks: { check: { icon: Icon } },
+      }),
+      plugin("zeta", { actionLooks: { check: { icon: Icon } } }),
+    ])
+    assert.deepStrictEqual([...slots.targetLooks.keys()], ["forge.merge_request"])
+    assert.strictEqual(slots.actionLooks.get("check")?.plugin, "forge")
+    assert.strictEqual(told.length, 2)
+  })
 })

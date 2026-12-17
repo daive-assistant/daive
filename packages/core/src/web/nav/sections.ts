@@ -1,5 +1,7 @@
 import type { CoreNavEntry } from "@daive/sdk/web"
 import { Puzzle } from "lucide-react"
+import { nav as automationsNav } from "../features/automations/nav.ts"
+import { nav as runsNav } from "../features/runs/nav.ts"
 import { nav as sessionsNav } from "../features/sessions/nav.ts"
 import { nav as settingsNav } from "../features/settings/nav.ts"
 import { nav as workspacesNav } from "../features/workspaces/nav.ts"
@@ -18,12 +20,14 @@ const shell: ReadonlyArray<CoreNavEntry> = [
 
 /**
  * The core's entries of the sidebar: the shell's, then every feature's, from its `nav.ts`, where
- * each says its category and its order (Sessions in Claude, Workspaces in Work, Plugins and
- * Settings at the foot). A feature changes its own `nav.ts`; this list gains one line per feature.
+ * each says its category and its order (Sessions and Runs in Claude, Automations in theirs,
+ * Workspaces in Work, Plugins and Settings at the foot). A feature changes its own `nav.ts`; this list gains one line per feature.
  */
 export const coreNav: ReadonlyArray<CoreNavEntry> = [
   ...shell,
   ...sessionsNav,
   ...settingsNav,
   ...workspacesNav,
+  ...runsNav,
+  ...automationsNav,
 ]

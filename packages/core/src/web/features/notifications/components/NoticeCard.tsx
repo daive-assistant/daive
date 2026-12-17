@@ -5,6 +5,7 @@ import { decodeSegment, hrefOf, PluginBoundary, useSlots } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { CircleCheck, CircleX, Hand, Info, type LucideIcon, X } from "lucide-react"
+import { NoticeRunStatus } from "../../runs/index.ts"
 import { SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { dismissNotificationsAtom, markNotificationsReadAtom } from "../data/notifications.ts"
 import { useWorded } from "../data/useNotifications.ts"
@@ -30,8 +31,8 @@ const LEVELS: Readonly<
 
 /**
  * The icon of a notice: for one of the core's about a session, the session's status as it is now
- * (a session that waited and no longer does says so); otherwise its level. The level's word is
- * always there for a screen reader.
+ * (a session that waited and no longer does says so); for one about a run, the run's; otherwise
+ * its level. The level's word is always there for a screen reader.
  */
 const NoticeIcon = ({ notification }: { readonly notification: Notification }) => {
   const t = useT(NotificationsWebMessages)
@@ -44,11 +45,14 @@ const NoticeIcon = ({ notification }: { readonly notification: Notification }) =
       ? sessions.value.find((one) => one.id === id)
       : undefined
   // A session that ended well says it with the level's check, not a grey circle.
+  const byLevel = <level.icon aria-hidden className={`size-4 ${level.color}`} />
   const icon =
     session !== undefined && (session.status !== "idle" || session.pending.length > 0) ? (
       <SessionStatus session={session} iconOnly />
+    ) : notification.source === CORE_SOURCE && segment === null ? (
+      <NoticeRunStatus href={notification.href} fallback={byLevel} />
     ) : (
-      <level.icon aria-hidden className={`size-4 ${level.color}`} />
+      byLevel
     )
   return (
     <span className="flex h-5 shrink-0 items-center">

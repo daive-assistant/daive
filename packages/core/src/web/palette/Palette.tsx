@@ -13,7 +13,7 @@ import { ShellMessages } from "../messages.ts"
 import type { Entry } from "./entries.ts"
 import { capResults, modeOf, type PaletteMode, rankResults } from "./model/rank.ts"
 import { RECENT_KEY, type Recent, readRecents, searchNotes, withRecent } from "./model/recent.ts"
-import { CAP, type Found, ProviderSearch, rowOf } from "./searchers.tsx"
+import { CAP, type Found, ProviderSearch, ReferenceSearch, rowOf } from "./searchers.tsx"
 import { usePaletteEntries } from "./usePaletteEntries.ts"
 
 /** How long the palette waits after a keystroke before asking the plugins. */
@@ -121,7 +121,10 @@ const PaletteDialog = ({
   const all = { expanded: true, expand }
   const groups: ReadonlyArray<PaletteGroup> =
     mode === "commands"
-      ? [searched("commands", t("groupCommands"), entries.commands, text, all)]
+      ? [
+          searched("commands", t("groupCommands"), entries.commands, text, all),
+          searched("actions", t("groupActions"), entries.actions, text, all),
+        ]
       : text === ""
         ? [
             {
@@ -155,6 +158,7 @@ const PaletteDialog = ({
               options("workspaces"),
             ),
             ...[...found.values()].flatMap((one) => one.groups),
+            searched("actions", t("groupActions"), entries.actions, text, options("actions")),
             searched("commands", t("groupCommands"), entries.commands, text, options("commands")),
           ]
 
@@ -215,6 +219,7 @@ const PaletteDialog = ({
 
   return (
     <>
+      {searching ? <ReferenceSearch query={debounced} close={onClose} report={report} /> : null}
       {searching
         ? providers
             .filter(({ value }) => debounced.length >= (value.minQuery ?? 1))

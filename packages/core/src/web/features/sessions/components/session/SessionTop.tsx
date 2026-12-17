@@ -1,4 +1,11 @@
-import type { Effort, PermissionMode, Session, SessionOptions, Text } from "@daive/sdk/contracts"
+import {
+  CORE_SOURCE,
+  type Effort,
+  type PermissionMode,
+  type Session,
+  type SessionOptions,
+  type Text,
+} from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
   Button,
@@ -31,7 +38,8 @@ import {
   Workflow,
   Zap,
 } from "lucide-react"
-import { useContext, useEffect, useState } from "react"
+import { type ReactNode, useContext, useEffect, useState } from "react"
+import { RunOriginChip } from "../../../runs/index.ts"
 import { workspaceGitAtom, workspacesAtom, worktreeRouteOf } from "../../../workspaces/index.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { changesCountOf } from "../../model/activityModel.ts"
@@ -178,9 +186,19 @@ const TabSwitch = ({
 export type SessionTab = "conversation" | "changes"
 
 /**
+ * Whether the session's origin only says that a run of the core opened it: the run's own chip
+ * (`RunOriginChip`) says it better, so the origin is not shown twice.
+ */
+const originIsItsRun = (session: Session): boolean =>
+  session.origin !== null &&
+  session.run !== null &&
+  session.origin.plugin === CORE_SOURCE &&
+  session.origin.kind === "run"
+
+/**
  * The top of a session's page: "← Sessions", the title and on its right the status and the model,
- * effort and mode; the origin line; the folder line; Close and the Conversation | Changes switch,
- * when the session has them.
+ * effort and mode; the origin line, with the run that opened it; what it works on; the folder
+ * line; Close and the Conversation | Changes switch, when the session has them.
  */
 export const SessionTop = ({
   session,
@@ -191,6 +209,7 @@ export const SessionTop = ({
   sides = [],
   openSide = null,
   onToggleSide,
+  worksOn,
 }: {
   readonly session: Session
   readonly onOptions: (options: SessionOptions) => void
@@ -201,6 +220,8 @@ export const SessionTop = ({
   readonly sides?: ReadonlyArray<Contributed<SessionSide>>
   readonly openSide?: string | null
   readonly onToggleSide?: (side: string) => void
+  /** What the session works on (its merge request, its issue), under the origin line. */
+  readonly worksOn?: ReactNode
 }) => {
   const t = useT(SessionsWebMessages)
   const f = useFormatters()
@@ -276,7 +297,7 @@ export const SessionTop = ({
                 )}
               </>
             )}
-            {session.origin === null ? null : (
+            {session.origin === null || originIsItsRun(session) ? null : (
               <>
                 <span aria-hidden className="text-disabled">
                   ·
@@ -297,6 +318,14 @@ export const SessionTop = ({
                 )}
               </>
             )}
+            {session.run === null ? null : (
+              <>
+                <span aria-hidden className="text-disabled">
+                  ·
+                </span>
+                <RunOriginChip run={session.run} />
+              </>
+            )}
             {/* A session that never had a message: its status says "New", once. */}
             {session.started ? (
               <>
@@ -315,6 +344,7 @@ export const SessionTop = ({
               </>
             ) : null}
           </p>
+          {worksOn}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
           <SessionStatus session={session} />

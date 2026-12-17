@@ -56,12 +56,12 @@ export interface PluginSlots {
   /** By `<plugin id>/<kind>`: a plugin draws only its own notifications. */
   readonly notificationCards: ReadonlyMap<string, Contributed<ComponentType<NotificationCardProps>>>
   /**
-   * By full target kind (`<plugin>.<kind>`), each in its plugin's namespace (`lookSlotsOf`).
-   * Absent: no plugin's look is merged yet, and every kind looks the core's way.
+   * By full target kind (`<plugin>.<kind>`), each in its plugin's namespace (`lookSlotsOf`); a
+   * kind without one looks the core's way.
    */
-  readonly targetLooks?: ReadonlyMap<string, Contributed<TargetLook>> | undefined
+  readonly targetLooks: ReadonlyMap<string, Contributed<TargetLook>>
   /** By action kind, the first plugin that gives one keeping it (`lookSlotsOf`). */
-  readonly actionLooks?: ReadonlyMap<string, Contributed<ActionLook>> | undefined
+  readonly actionLooks: ReadonlyMap<string, Contributed<ActionLook>>
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
@@ -114,16 +114,13 @@ export const SlotsContext = createContext<PluginSlots>(NO_SLOTS)
 /** What the plugins that run contribute, as the app merged it. */
 export const useSlots = (): PluginSlots => useContext(SlotsContext)
 
-const NO_TARGET_LOOKS: ReadonlyMap<string, Contributed<TargetLook>> = new Map()
-const NO_ACTION_LOOKS: ReadonlyMap<string, Contributed<ActionLook>> = new Map()
-
 /** The looks of the kinds of target the plugins give, by full kind name; empty before any. */
 export const useTargetLooks = (): ReadonlyMap<string, Contributed<TargetLook>> =>
-  useSlots().targetLooks ?? NO_TARGET_LOOKS
+  useSlots().targetLooks
 
 /** The looks of the action kinds the plugins give, by action kind; empty before any. */
 export const useActionLooks = (): ReadonlyMap<string, Contributed<ActionLook>> =>
-  useSlots().actionLooks ?? NO_ACTION_LOOKS
+  useSlots().actionLooks
 
 /**
  * The looks the plugins give, merged for `PluginSlots`: a target look keyed outside its plugin's
