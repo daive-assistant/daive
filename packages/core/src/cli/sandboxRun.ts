@@ -37,12 +37,15 @@ export interface SandboxStart {
 /**
  * Why the options of `daive sandbox` are refused: one names what the launcher chooses itself and
  * writes in the project's run file (its ports, where its interface is built), which a second value
- * would contradict. `null` when none does.
+ * would contradict, or how it hands its server the run's access token. `null` when none does.
  */
 export const launcherOwnedRefusal = (given: ReadonlyArray<string>): string | null => {
-  const owned = given.find((arg) => /^--(?:port|web-port|web-dist)(?:=|$)/.test(arg))
+  const owned = given.find((arg) => /^--(?:port|web-port|web-dist|access-pipe)(?:=|$)/.test(arg))
   if (owned === undefined) return null
   const name = owned.split("=")[0] ?? owned
+  if (name === "--access-pipe") {
+    return "daive sandbox hands its server the run's access token itself: --access-pipe is not an option of yours."
+  }
   return `daive sandbox chooses ${name} itself: set DAIVE_SANDBOX_SERVER_PORT or DAIVE_SANDBOX_WEB_PORT to pick its ports.`
 }
 

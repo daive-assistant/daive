@@ -25,14 +25,14 @@ import {
  * Before anything is made: a folder that is no project is refused in the project's own words, and
  * so is a home a sandbox seeded, or one inside the project that git would commit (`StateRoot.ts`).
  *
- * Its access token (`AccessToken`) is the one the `daive` command made for its run, taken out of
- * the environment before anything else is read; started without one, it makes its own and prints
- * the link that opens the interface with it.
+ * Its access token (`AccessToken`) is the one the `daive` command made for its run, read from the
+ * pipe the command handed it (`takeAccessToken`) before anything else is done; started without
+ * one, it makes its own and prints the link that opens the interface with it.
  *
  * Started as a process, never imported: it is the one root that composes the real Claude Code
  * (`RealAdapters`).
  */
-const given = takeAccessToken()
+const given = await takeAccessToken()
 const access = given ?? makeAccessToken()
 
 const Main = Layer.unwrap(

@@ -171,17 +171,15 @@ export const SERVER_VARIABLES = [
   "DAIVE_SERVER_PORT",
   "DAIVE_WEB_DIST",
   "DAIVE_WEB_PORT",
-  // The access token of the run: the server takes it out of its environment as it starts.
-  "DAIVE_ACCESS_TOKEN",
 ] as const
 
 export type ServerVariables = Partial<Record<(typeof SERVER_VARIABLES)[number], string>>
 
 /**
  * The environment of a server the command starts: the one the command has (the person's `PATH`,
- * what their Claude Code reads), with the four variables that say what to run set here and only
- * here. One left in the shell (a `DAIVE_WEB_DIST` of another run, an access token) never reaches
- * the server.
+ * what their Claude Code reads), with the variables that say what to run set here and only
+ * here. One left in the shell (a `DAIVE_WEB_DIST` of another run) never reaches the server. The
+ * run's access token is never one of them: it goes over a pipe (`access.ts`).
  */
 export const serverEnv = (
   ambient: Readonly<Record<string, string | undefined>>,

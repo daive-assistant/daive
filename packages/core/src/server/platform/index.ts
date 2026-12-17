@@ -20,7 +20,14 @@ export {
   isolatedUserHome,
   useIsolatedUserHome,
 } from "./ChildEnv.ts"
-export { CORE_PACKAGE, DaiveConfig, ProjectFolder, takeAccessToken } from "./Config.ts"
+export {
+  ACCESS_PIPE_FD,
+  ACCESS_PIPE_FLAG,
+  CORE_PACKAGE,
+  DaiveConfig,
+  ProjectFolder,
+  takeAccessToken,
+} from "./Config.ts"
 export { Confinement } from "./Confinement.ts"
 export {
   BASE_ALLOW,

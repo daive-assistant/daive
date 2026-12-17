@@ -12,8 +12,10 @@ const RECHECK_MS = 5000
 /**
  * The app, once the server let this page's access token in (`checkAccess`): the server answers
  * no RPC without the token of its run, which only the link its command printed carries. Without
- * it, or with the token of an earlier run, the page says to open that link. While the connection
- * is lost it asks again, as the server that comes back may be a new run. A server that does not
+ * it, or with the token of an earlier run, the page says to open that link, and asks again once
+ * it is opened, in another tab or in this one (`onAccessChange`), whose page then starts again on
+ * the home route. While the connection is lost it asks again, as the server that comes back may be
+ * a new run. A server that does not
  * answer is no refusal: the app shows, and its banner tells the connection.
  */
 export const AccessGate = ({ children }: { readonly children: ReactNode }) => {

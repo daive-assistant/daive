@@ -1,20 +1,25 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ChildEnv } from "@daive/sdk/server"
+import { fileURLToPath } from "node:url"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Redacted } from "effect"
-import { accessLinkOf, makeRunToken, writeAccessFile } from "../../../src/cli/access.ts"
 import {
+  accessLinkOf,
+  ACCESS_PIPE_FD as CLI_ACCESS_PIPE_FD,
+  ACCESS_PIPE_FLAG as CLI_ACCESS_PIPE_FLAG,
+  makeRunToken,
+  writeAccessFile,
+} from "../../../src/cli/access.ts"
+import { startServer } from "../../../src/cli/launch.ts"
+import {
+  ACCESS_PIPE_FD,
+  ACCESS_PIPE_FLAG,
   AccessToken,
-  BASE_ALLOW,
-  ChildEnvFromProcess,
-  CLAUDE_CODE_ALLOW,
-  claudeCodeEnvOf,
   linkOf,
   makeAccessToken,
   needsAccess,
-  pick,
   Redactor,
   sameToken,
   takeAccessToken,
@@ -96,33 +101,76 @@ describe("the access token", () => {
   )
 })
 
-describe("the token and the environment", () => {
-  it("is taken out of the server's environment as it is read", () => {
-    process.env.DAIVE_ACCESS_TOKEN = TOKEN
-    const taken = takeAccessToken()
-    assert.strictEqual(taken === null ? null : Redacted.value(taken), TOKEN)
-    assert.isUndefined(process.env.DAIVE_ACCESS_TOKEN)
-    assert.isNull(takeAccessToken())
+describe("the token's handover", () => {
+  it("is never read without the launcher's flag", async () => {
+    assert.isNull(await takeAccessToken(["node", "main.ts"]))
   })
 
-  it.effect("never reaches a child: once taken, and by no allow-list anyway", () =>
-    Effect.gen(function* () {
-      process.env.DAIVE_ACCESS_TOKEN = TOKEN
-      takeAccessToken()
-      const env = yield* ChildEnv.pipe(Effect.provide(ChildEnvFromProcess))
-      const all = [env.base, env.forClaudeCode, env.forGit, env.forScript({ A: "1" })]
-      for (const one of all) {
-        assert.isUndefined(one.DAIVE_ACCESS_TOKEN)
-        assert.notInclude(JSON.stringify(one), TOKEN)
+  it("is the same pipe for the command and the server", () => {
+    assert.strictEqual(ACCESS_PIPE_FLAG, CLI_ACCESS_PIPE_FLAG)
+    assert.strictEqual(ACCESS_PIPE_FD, CLI_ACCESS_PIPE_FD)
+  })
+
+  for (const sandbox of [false, true]) {
+    it(`reaches ${sandbox ? "a sandbox's" : "the"} server over its pipe, never its environment`, async () => {
+      const seen = await probe({ sandbox, token: TOKEN })
+      assert.strictEqual(seen.token, TOKEN)
+      assert.notInclude(JSON.stringify(seen.env), TOKEN)
+      // What any process of the same user reads of it: the environment it started with.
+      if (seen.ps !== null) {
+        assert.include(seen.ps, "PATH=")
+        assert.notInclude(seen.ps, TOKEN)
       }
-      // Even left in the environment, no allow-list names it.
-      const leftOver = { PATH: "/usr/bin", DAIVE_ACCESS_TOKEN: TOKEN }
-      assert.notInclude(JSON.stringify(pick(leftOver, BASE_ALLOW)), TOKEN)
-      assert.notInclude(JSON.stringify(pick(leftOver, CLAUDE_CODE_ALLOW)), TOKEN)
-      assert.notInclude(JSON.stringify(claudeCodeEnvOf(leftOver)), TOKEN)
-    }).pipe(Effect.ensuring(Effect.sync(() => delete process.env.DAIVE_ACCESS_TOKEN))),
-  )
+    })
+  }
+
+  it("gives no token when the pipe holds none: the server makes its own", async () => {
+    const seen = await probe({ sandbox: true, token: "" })
+    assert.isNull(seen.token)
+  })
 })
+
+interface Seen {
+  readonly token: string | null
+  readonly env: Readonly<Record<string, string>>
+  /** `ps eww` of the process, `null` where there is no `ps`. */
+  readonly ps: string | null
+}
+
+/**
+ * Starts `accessProbe.ts` as the command starts a server (`startServer`), and gives what it got:
+ * the token it read with the server's `takeAccessToken`, its environment, and what `ps` shows.
+ */
+const probe = async (given: { sandbox: boolean; token: string }): Promise<Seen> => {
+  const folder = mkdtempSync(join(tmpdir(), "daive-access-probe-"))
+  const out = join(folder, "seen.json")
+  const child = startServer({
+    args: [fileURLToPath(new URL("./accessProbe.ts", import.meta.url)), out],
+    sandbox: given.sandbox,
+    ambient: { PATH: process.env.PATH },
+    said: { DAIVE_PROJECT: folder },
+    token: given.token,
+  })
+  const exited = new Promise<void>((done) => child.on("exit", () => done()))
+  try {
+    for (let waited = 0; !existsSync(out); waited += 50) {
+      if (waited > 20_000 || child.exitCode !== null) throw new Error("the probe wrote nothing")
+      await new Promise((done) => setTimeout(done, 50))
+    }
+    const read = JSON.parse(readFileSync(out, "utf8")) as Omit<Seen, "ps">
+    const ps =
+      process.platform === "win32"
+        ? null
+        : execFileSync("ps", ["eww", "-o", "command=", "-p", String(child.pid)], {
+            encoding: "utf8",
+          })
+    return { ...read, ps }
+  } finally {
+    child.kill("SIGTERM")
+    await exited
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
 
 describe("a sandbox's access file", () => {
   it("is readable by its user alone, in a folder of the run's own", () => {
