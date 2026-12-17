@@ -23,7 +23,7 @@ export interface BannerProps {
   readonly icon?: LucideIcon | undefined
   /** The sentence: what happened, then what to do. */
   readonly children: ReactNode
-  /** Buttons on the right (`size="sm"`). */
+  /** Buttons on the right (`size="sm"`), under the sentence when the banner is narrow. */
   readonly actions?: ReactNode
   readonly onDismiss?: (() => void) | undefined
   /** `inline` sits in the flow with a radius; `page` spans the content width (12 × 16). */
@@ -63,9 +63,16 @@ export const Banner = ({
           tone === "working" && "animate-spin",
         )}
       />
-      <div className="min-w-0 flex-1 py-px">{children}</div>
-      {actions === undefined ? null : (
-        <div className="-my-1 flex shrink-0 items-center gap-2">{actions}</div>
+      {actions === undefined ? (
+        <div className="min-w-0 flex-1 py-px">{children}</div>
+      ) : (
+        // Too narrow for the sentence beside them, the buttons go under it, on the right.
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2.5 gap-y-2">
+          <div className="min-w-48 flex-1 py-px">{children}</div>
+          <div className="-my-1 ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+            {actions}
+          </div>
+        </div>
       )}
       {onDismiss === undefined ? null : (
         <IconButton
