@@ -852,6 +852,34 @@ import { b } from "./lib/b.ts"
     ),
   )
 
+  it.live("refuses a file of what an editor leaves, which its digest leaves out", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const code = exported(
+          "  return { count: helper }",
+          'import { helper } from "./.vscode/helper.ts"\n',
+        )
+        // Approved as the folder reads, which is what a save or my launch approves.
+        const { exit, log } = yield* run(folder, code, {
+          beside: {
+            ".vscode/helper.ts": "export const helper = 1\n",
+            ".DS_Store": "\0",
+            "script.ts~": "export default 1\n",
+          },
+        })
+        assert.include(refusalOf(exit), ".vscode/helper.ts is not as approved")
+        assert.notInclude(log, "helper = 1")
+        const read = yield* folderFingerprintsOf(fs, path, path.join(folder, "script"))
+        assert.deepStrictEqual(
+          read.map((one) => one.path),
+          ["script.ts"],
+        )
+      }),
+    ),
+  )
+
   it.live("refuses a file outside the folder: by a relative or absolute path, or require()", () =>
     withRunner((folder) =>
       Effect.gen(function* () {

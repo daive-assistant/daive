@@ -113,13 +113,42 @@ export const tsconfigToWrite = (name: string, held: string | null): string | nul
 const SAVE_TEMPORARY = /^\..+\.\d+\.tmp$/
 
 /**
+ * What a system or an editor leaves in a folder by itself, by name, at any depth. Nothing else:
+ * any other file, hidden or not, may be one a script reads, and stays covered.
+ */
+const NOISE_NAMES: ReadonlySet<string> = new Set([
+  // macOS's Finder, Windows' Explorer.
+  ".DS_Store",
+  "Thumbs.db",
+  "desktop.ini",
+  // VS Code's and JetBrains' settings of a folder.
+  ".vscode",
+  ".idea",
+])
+const NOISE_PATTERNS: ReadonlyArray<RegExp> = [
+  // Vim's swap file: `.script.ts.swp`, `.swo`…
+  /^\..+\.sw[a-p]$/,
+  // A backup an editor keeps: `script.ts~`.
+  /~$/,
+  // Emacs's auto-save file and its lock: `#script.ts#`, `.#script.ts`.
+  /^#.+#$/,
+  /^\.#/,
+]
+
+/** Whether `name` is a file or folder a system or an editor leaves (`NOISE_NAMES`, `NOISE_PATTERNS`). */
+export const isNoise = (name: string): boolean =>
+  NOISE_NAMES.has(name) || NOISE_PATTERNS.some((pattern) => pattern.test(name))
+
+/**
  * Whether a file or folder of that name, `atRoot` of a script's folder or below, counts in its
- * digest: every one, dot files included, but what Daive itself writes there and nothing runs: a
- * save's hidden temporary file, and the root's `tsconfig.json`, which tells the editors where
- * Daive's types are. Neither can be loaded: the loader takes only the files approved.
+ * digest: every one, dot files included, but what nothing runs: a save's hidden temporary file
+ * and the root's `tsconfig.json` (which tells the editors where Daive's types are), both Daive's
+ * own, and what a system or an editor leaves there (`isNoise`), so that it never brings up the
+ * card of a script that changed. None of them can be loaded: the loader takes only the files
+ * approved.
  */
 export const isDigested = (name: string, atRoot: boolean): boolean =>
-  !SAVE_TEMPORARY.test(name) && !(atRoot && name === TSCONFIG_FILE)
+  !SAVE_TEMPORARY.test(name) && !(atRoot && name === TSCONFIG_FILE) && !isNoise(name)
 
 /** The folder of packages Node looks into first, from a module beside it. */
 export const PACKAGES_FOLDER = "node_modules"

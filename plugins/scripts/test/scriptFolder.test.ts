@@ -5,6 +5,7 @@ import {
   FOREIGN_HASH,
   foreignEntriesOf,
   isDigested,
+  isNoise,
   readScriptJson,
   SCRIPT_SCHEMA_REF,
   scriptJsonOf,
@@ -104,10 +105,33 @@ describe("the digest of a script's folder", () => {
     expect(isDigested("lib", true)).toBe(true)
     expect(isDigested("tsconfig.json", false)).toBe(true)
     expect(isDigested("tsconfig.json", true)).toBe(false)
-    expect(isDigested(".vscode", true)).toBe(true)
     expect(isDigested(".impl.ts", false)).toBe(true)
     expect(isDigested(".script.ts.1734000000000.tmp", true)).toBe(false)
     expect(isDigested(".impl.ts.tmp", true)).toBe(true)
+  })
+
+  it("leaves out what a system or an editor leaves, at any depth, and no other hidden file", () => {
+    for (const noise of [
+      ".DS_Store",
+      "Thumbs.db",
+      "desktop.ini",
+      ".vscode",
+      ".idea",
+      ".script.ts.swp",
+      ".script.ts.swo",
+      "script.ts~",
+      "#script.ts#",
+      ".#script.ts",
+    ]) {
+      expect(isNoise(noise), noise).toBe(true)
+      expect(isDigested(noise, true), noise).toBe(false)
+      expect(isDigested(noise, false), noise).toBe(false)
+    }
+    // A hidden file a script may read, or one that only looks like noise, still counts.
+    for (const kept of [".env", ".data.json", ".gitignore", "swp", "notes.swp", "a#b", "#tag"]) {
+      expect(isNoise(kept), kept).toBe(false)
+      expect(isDigested(kept, true), kept).toBe(true)
+    }
   })
 
   it("names its links and folders of packages, which keep it from running", () => {
