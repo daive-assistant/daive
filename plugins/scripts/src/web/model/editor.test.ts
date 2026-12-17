@@ -39,7 +39,8 @@ describe("the editor's sections", () => {
   })
 
   it("place every field of script.json that an issue can name", () => {
-    for (const field of ["name", "description", "inputs", "outputs", "bindings", "placement"]) {
+    const fields = ["name", "description", "inputs", "outputs", "bindings", "placement", "writes"]
+    for (const field of fields) {
       assert.include(PLACED, field)
     }
   })

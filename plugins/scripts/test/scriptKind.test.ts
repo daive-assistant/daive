@@ -562,10 +562,10 @@ describe("a run a rule or a plugin launched alone", () => {
             operation: START_OPERATION,
             label: {
               key: "scripts.guard.changed",
-              params: { name: "ready", files: "script.ts" },
+              params: { name: "ready" },
             },
             target: null,
-            text: "[ready](/p/scripts/s/ready)",
+            text: "[ready](#/p/scripts/s/ready)",
             facts: [{ label: { key: "scripts.guard.files" }, value: "script.ts" }],
           })
           assert.deepStrictEqual(
@@ -609,7 +609,7 @@ describe("a run a rule or a plugin launched alone", () => {
         assert.strictEqual(failure(exit), "scripts.guard.unseenRefused")
         assert.deepStrictEqual(of("confirm")[0]?.request.preview.label, {
           key: "scripts.guard.unseen",
-          params: { name: "ready", files: "script.json, script.ts" },
+          params: { name: "ready" },
         })
         assert.deepStrictEqual(executions, [])
       }),

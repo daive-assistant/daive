@@ -60,17 +60,16 @@ export const ScriptMessages = defineMessages("scripts", {
     "end.noResult": "The script ended without giving its result.",
 
     // What keeps a script from starting.
-    /** `files`: the names of the files that changed, joined. */
-    "guard.changed": (p: { name: string; files: string }) =>
-      `The script ${p.name} changed since I last ran or saved it (${p.files}).`,
-    /** `files`: the names of its files, joined. */
-    "guard.unseen": (p: { name: string; files: string }) =>
-      `I never ran or saved the script ${p.name} on this machine (${p.files}).`,
+    // The card's title: its facts name the files.
+    "guard.changed": (p: { name: string }) =>
+      `The script ${p.name} changed since I last ran or saved it.`,
+    "guard.unseen": (p: { name: string }) =>
+      `I never ran or saved the script ${p.name} on this machine.`,
     "guard.changedRefused": "Not started: the script changed since I last ran or saved it.",
     "guard.unseenRefused": "Not started: I never ran or saved this script on this machine.",
     "guard.files": "Files",
     /** `label`: what the function does, as its plugin says it (a nested Text). */
-    "guard.write": (p: { label: string }) => `Without asking me again: ${p.label}`,
+    "guard.write": (p: { label: string }) => `Writes without asking me: ${p.label}`,
     "guard.byAutomation": "Started by my automation",
     "guard.byPlugin": "Started by a plugin",
     "guard.run": "Run it",
@@ -190,6 +189,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.saveAnyway": "Save anyway",
     "editor.stateSaved": "Saved",
     "editor.stateModified": "Modified",
+    "editor.stateNotApproved": "Saved, not approved",
     "editor.discardChanges": "Discard my changes",
     "editor.moreActions": "More actions",
     "editor.copyPath": "Copy the folder's path",
@@ -235,6 +235,26 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.isolated": "Run it apart",
     "editor.isolatedHelp":
       "A home folder of its own, in a temporary folder, and no SSH agent. Not a sandbox: it keeps my rights on my files and my network.",
+
+    // The writes it makes without asking me.
+    "editor.writes": "Writes",
+    "editor.writesDescription": "What it may write without asking me, once I approved it.",
+    "writes.approval":
+      "A function that writes asks me before each call, with what it sends. The ones ticked here no longer ask once I save or launch this script: it then makes them alone, also when an automation or a plugin starts it. A change of its folder afterwards waits for my yes before it runs alone, and a test asks for every write.",
+    "writes.strays": "Declared writes this Daive does not offer",
+    "writes.takeOut": "Take it out",
+    /** `names`: the functions, as the code imports them, joined. */
+    "writes.undeclared": (p: { count: number; names: string }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `The code imports ${p.names}, which is not ticked: each of its calls will ask me.`,
+        other: `The code imports ${p.names}, which are not ticked: each of their calls will ask me.`,
+      }),
+    "writes.importedAsks": "The code imports it: each call will ask me",
+    "writes.loading": "Reading the functions of the plugins",
+    "writes.failed": "The functions of the plugins could not be read.",
+    "writes.none": "No function that writes",
+    "writes.noneDescription":
+      "No plugin of this project offers a function that writes: every call of this script only reads.",
 
     // Inputs and outputs.
     "editor.inputs": "Inputs",
@@ -303,6 +323,32 @@ export const ScriptMessages = defineMessages("scripts", {
         one: `Also approves ${p.count} file`,
         other: `Also approves ${p.count} files`,
       }),
+    /** The writes the editor declares, and the other files of the folder (maybe none). */
+    "approval.writesAndFiles": (p: { writes: number; files: number }, f: Formatters) => {
+      const writes = f.plural(p.writes, {
+        one: `${p.writes} write`,
+        other: `${p.writes} writes`,
+      })
+      return p.files === 0
+        ? `Approves ${writes}`
+        : f.plural(p.files, {
+            one: `Approves ${writes} and ${p.files} file`,
+            other: `Approves ${writes} and ${p.files} files`,
+          })
+    },
+    "approval.notApprovedShort": "Not approved as it is",
+    "approval.changedShort": "Changed on disk",
+    "approval.notApproved":
+      "This folder changed since I last approved it: saving approves it as it is.",
+    /** `files`: script.json, script.ts, those that changed, joined. */
+    "approval.notApprovedFiles": (p: { files: string }) =>
+      `${p.files} changed on disk since I last approved this folder: saving approves it as it is.`,
+    "approval.writesTitle": "Writes without asking me",
+    "approval.writesBody":
+      "Once saved, the script makes these writes alone, also when an automation or a plugin starts it:",
+    "approval.newWrite": "New",
+    "approval.newCount": (p: { count: number }) => `${p.count} new`,
+    "approval.filesTitle": "Other files",
     "approval.changedCount": (p: { count: number }) => `${p.count} changed`,
     "approval.unseenShort": "Never approved",
     "approval.title": "What saving approves",

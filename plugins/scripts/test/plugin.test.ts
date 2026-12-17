@@ -448,6 +448,8 @@ describe("what a save approves", () => {
         assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
           digest: saved.digest,
           unseen: false,
+          approved: true,
+          shownChanged: [],
           others: [],
           writes: [],
         })
@@ -464,6 +466,8 @@ describe("what a save approves", () => {
         assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
           digest: now ?? "",
           unseen: false,
+          approved: false,
+          shownChanged: [],
           others: [{ path: "lib/helper.ts", changed: true }],
           writes: [],
         })
@@ -480,9 +484,33 @@ describe("what a save approves", () => {
         assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
           digest: again.digest,
           unseen: false,
+          approved: true,
+          shownChanged: [],
           others: [{ path: "lib/helper.ts", changed: false }],
           writes: [{ function: "probe.post_note", label: { literal: "Post on a note" } }],
         })
+
+        // Its program changed on disk (Claude, git pull): a save of what the editor then shows,
+        // unchanged, approves the folder as it is.
+        writeFileSync(join(folder, "script.ts"), marking("v3"))
+        yield* first(ctx.scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+          all.some((one) => one.name === "noted" && one.digest !== again.digest),
+        )
+        const pulledProgram = yield* ctx.scripts.ListSaveApproval({ name: "noted" })
+        assert.isFalse(pulledProgram.approved)
+        assert.deepStrictEqual(pulledProgram.shownChanged, ["script.ts"])
+        const shown = yield* ctx.scripts.ListScriptSource({ name: "noted" })
+        yield* ctx.scripts.SaveScript({
+          previous: "noted",
+          name: "noted",
+          file: shown.file,
+          code: shown.code,
+          base: shown.digest,
+          force: false,
+        })
+        const resaved = yield* ctx.scripts.ListSaveApproval({ name: "noted" })
+        assert.isTrue(resaved.approved)
+        assert.strictEqual(resaved.digest, shown.digest)
 
         // A folder I never approved on this machine: every file is new to me.
         const pulled = join(ctx.home, "authored", "scripts", "pulled")
@@ -529,9 +557,9 @@ describe("a rule that fires alone", () => {
           assert.strictEqual(card.preview.operation, "scripts.start")
           assert.deepStrictEqual(card.preview.label, {
             key: "scripts.guard.changed",
-            params: { name: "ruled", files: "script.ts" },
+            params: { name: "ruled" },
           })
-          assert.strictEqual(card.preview.text, "[ruled](/p/scripts/s/ruled)")
+          assert.strictEqual(card.preview.text, "[ruled](#/p/scripts/s/ruled)")
           assert.deepStrictEqual(
             card.preview.facts.map((fact) => [keyOf(fact.label), fact.value]),
             [
@@ -618,7 +646,11 @@ describe("a rule that fires alone runs only what I approved", () => {
         const card = yield* cardOf(ctx, id)
         assert.deepStrictEqual(card.preview.label, {
           key: "scripts.guard.changed",
-          params: { name: "dotted", files: ".impl.ts" },
+          params: { name: "dotted" },
+        })
+        assert.deepInclude(card.preview.facts, {
+          label: { key: "scripts.guard.files" },
+          value: ".impl.ts",
         })
         yield* answer(ctx, id, card, false)
         yield* ended(ctx, id)
