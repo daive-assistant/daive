@@ -136,7 +136,7 @@ describe("the doors of the scripts plugin", () => {
     )
     assert.include(helper, ".approve(")
     assert.deepStrictEqual(
-      [...handlers.matchAll(/(\w+): \([^)]*\) => approved\(/g)].map((one) => one[1]),
+      [...handlers.matchAll(/(\w+): \([^)]*\) =>\s+approved\(/g)].map((one) => one[1]),
       ["SaveScript", "SaveScriptDraft"],
     )
     assert.strictEqual((handlers.match(/\bapproved\(/g) ?? []).length, 2)
@@ -159,7 +159,9 @@ describe("the doors of the scripts plugin", () => {
 
   it("opens a session and launches a run through the run's scope alone", () => {
     assert.deepStrictEqual(using(/\.openSession\(/), ["server/application/Asks.ts"])
-    assert.deepStrictEqual(using(/sessions\.(create|relocate|close)\(/), [])
+    assert.deepStrictEqual(using(/sessions\.(create|close)\(/), [])
+    // The Author's conversations follow a script I rename, as a draft's follow its first save.
+    assert.deepStrictEqual(using(/sessions\s*\.relocate\(/), ["server/application/Author.ts"])
     assert.deepStrictEqual(using(/children\s*\.launch\(|\.children$/m), [
       "server/application/ScriptCalls.ts",
     ])

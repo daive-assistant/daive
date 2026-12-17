@@ -341,4 +341,25 @@ export class ScriptRpcs extends RpcGroup.make(
     success: ScriptInfo,
     error: Refused,
   }),
+  /**
+   * Opens a session of Claude docked beside the editor ("Claude", "Create with Claude"), tied to
+   * what the editor shows: the draft `draft`, or my script `script`. It writes that folder itself,
+   * and nothing else: no shell, no other script's folder, and nothing it writes is approved. One
+   * of the two is given; a folder holding a link is refused.
+   */
+  Rpc.make("OpenScriptAuthor", {
+    payload: {
+      script: Schema.NullOr(ScriptName),
+      draft: Schema.optionalKey(DraftId),
+      /** The session's name, in the person's words, as the web says it (`dock.title`). */
+      title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+      /**
+       * A new conversation. Without it, the latest one still open about the same draft or script
+       * is taken up again, so that a new tab does not pile up sessions.
+       */
+      fresh: Schema.optionalKey(Schema.Boolean),
+    },
+    success: Schema.Struct({ session: Schema.String }),
+    error: Refused,
+  }),
 ) {}

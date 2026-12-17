@@ -20,6 +20,8 @@ import {
   TYPES_FOLDER,
 } from "../shared/script.ts"
 
+const encodeFile = Schema.encodeSync(ScriptFile)
+
 /**
  * The GitLab plugin's kind of target and its read, named as text: the scripts plugin does not
  * depend on it. Without that plugin, the seeded scripts show the catalog's issue and never start.
@@ -155,11 +157,77 @@ export const seededScripts = (): ReadonlyArray<SeededScript> => [
   LIST_TARGETS,
 ]
 
+/**
+ * « Count my open merge requests », as Claude writes it with me in a draft (`AUTHOR_CONVERSATION`):
+ * it reads the GitLab plugin's store, calls nothing and writes nothing. Not seeded: I test it from
+ * the editor, then save it under this name.
+ */
+export const COUNT_OPEN: SeededScript = {
+  name: "count-open",
+  file: {
+    version: SCRIPT_FILE_VERSION,
+    title: "Count my open merge requests",
+    description: "Counts the open merge requests Daive keeps of GitLab.",
+    inputs: [],
+    outputs: [
+      {
+        name: "count",
+        type: "number",
+        label: literal("Open"),
+        description: "How many merge requests are open.",
+      },
+    ],
+    bindings: [],
+    effects: "read",
+  },
+  code: [
+    'import { log } from "daive:core"',
+    'import { store } from "daive:gitlab"',
+    "",
+    "export default async function () {",
+    '  const count = await store.merge_request.count({ where: { state: "opened" } })',
+    '  log(count + " open merge requests")',
+    "  return { count }",
+    "}",
+    "",
+  ].join("\n"),
+}
+
+/**
+ * Claude writing a script with me, docked beside the editor, as every session of the scripts'
+ * Author plays it in the sandbox: it checks its folder, reads the modules, writes « Count my open
+ * merge requests » in it (`script.json`, then `script.ts`) and checks it again. It runs nothing: I
+ * test it from the editor, and save it.
+ */
+export const AUTHOR_CONVERSATION = conversation("script-author", {
+  plays: { origin: { plugin: "scripts", kind: "author" } },
+  turns: [
+    [
+      step.callDaive("scripts_check_script", {}),
+      step.callDaive("scripts_read_modules", {}),
+      step.say(
+        "I write a script that counts the open merge requests Daive keeps of GitLab: it reads the store and writes nothing.",
+      ),
+      step.writeFile(
+        SCRIPT_FILE,
+        `${JSON.stringify(
+          { $schema: `../${TYPES_FOLDER}/script.schema.json`, ...encodeFile(COUNT_OPEN.file) },
+          null,
+          2,
+        )}\n`,
+      ),
+      step.writeFile(SCRIPT_PROGRAM, COUNT_OPEN.code),
+      step.callDaive("scripts_check_script", {}),
+      step.say(
+        "It is ready: it declares no write, so nothing it does asks you. Test it from the editor, then save it.",
+      ),
+    ],
+  ],
+})
+
 /** What scripted Claude answers the question of « Summarize ». */
 export const SUMMARY =
   "The merge request makes the login redirect to the `next` page instead of the home page. Its login test was updated with it."
-
-const encodeFile = Schema.encodeSync(ScriptFile)
 
 /**
  * The files of the folder of `script`, by path, as Daive's editor saves them: `script.json` with
@@ -220,7 +288,8 @@ const writeScripts = (seed: SeedContext) =>
  * them. The agent « Review a merge
  * request » that the first launches is the agents plugin's, played by its conversation. The
  * question « Summarize » asks Claude is played by `summarize`: a session a script's run opens is
- * opened for its action (`script:<name>`). `empty` writes nothing.
+ * opened for its action (`script:<name>`). Claude docked beside the editor writes « Count my open
+ * merge requests » (`script-author`). `empty` writes nothing.
  */
 export default defineSandboxPlugin({
   seed: (seed) => (seed.profile === "ready" ? writeScripts(seed) : Effect.void),
@@ -229,5 +298,6 @@ export default defineSandboxPlugin({
       plays: { action: `script:${SUMMARIZE.name}` },
       turns: [[step.say(SUMMARY)]],
     }),
+    AUTHOR_CONVERSATION,
   ],
 })
