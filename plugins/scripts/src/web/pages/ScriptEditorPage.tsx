@@ -430,6 +430,10 @@ export const ScriptDraftPage = ({ params }: PageProps) => {
   const result = useAtomValue(atom)
   const retry = useAtomRefresh(atom)
   const leaving = useAtomValue(leavingDraftAtom)
+  const setLeaving = useAtomSet(leavingDraftAtom)
+  // Once its page is left (for the script it became, or the list), coming back to it says it is
+  // gone, even in this tab.
+  useEffect(() => () => setLeaving(null), [setLeaving])
   // The draft as last read, kept through a lost connection while the watch subscribes again.
   const watched = AsyncResult.isSuccess(result)
     ? result.value

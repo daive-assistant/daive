@@ -444,8 +444,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "draft.goneTitle": "This draft no longer exists",
     "draft.goneDescription": "It was discarded, maybe from another tab.",
     "draft.savedTitle": "This draft is a script now",
-    "draft.savedDescription": (p: { name: string }) =>
-      `It was saved as the script ${p.name}, from another tab.`,
+    "draft.savedDescription": (p: { name: string }) => `It was saved as the script ${p.name}.`,
     "draft.openScript": "Open the script",
     "draft.notWritten":
       "My last changes could not be written in the draft: the script is not created. Try again.",
