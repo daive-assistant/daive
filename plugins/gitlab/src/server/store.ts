@@ -8,10 +8,11 @@ import { GitLabMessages } from "../messages.ts"
  * only those the store reads.
  *
  * Its data sources:
- * - `mine`, one instance (`MINE_KEY`): my open merge requests and those I review.
- * - `view`, one instance per view I made, by its id: the open merge requests its filter keeps.
- * - `opened`, one instance per merge request opened by its reference and in no list, by its
- *   reference: closed once a list holds it, or once its page has not been read for a day.
+ * - `synced`, one instance (`SYNCED_KEY`): the open merge requests the sync queries of the
+ *   settings bring (my own and those I review unless I say otherwise). The views I make read
+ *   nothing of their own: they filter these rows.
+ * - `opened`, one instance per merge request opened by its reference and not synced, by its
+ *   reference: closed once the sync holds it, or once its page has not been read for a day.
  */
 export const GITLAB_STORE = defineStore({
   version: 1,
@@ -50,12 +51,8 @@ export const GITLAB_STORE = defineStore({
     },
   },
   sources: {
-    mine: {
-      label: GitLabMessages.text("source.mine"),
-      kinds: ["merge_request", "project", "user"],
-    },
-    view: {
-      label: GitLabMessages.text("source.view"),
+    synced: {
+      label: GitLabMessages.text("source.synced"),
       kinds: ["merge_request", "project", "user"],
     },
     opened: {
@@ -65,5 +62,5 @@ export const GITLAB_STORE = defineStore({
   },
 })
 
-/** The one instance of the source `mine`. */
-export const MINE_KEY = "me"
+/** The one instance of the source `synced`. */
+export const SYNCED_KEY = "all"

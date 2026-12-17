@@ -8,6 +8,7 @@ import type {
   MergeRequestCommits,
   MergeRequestFacts,
   MergeRequestPipeline,
+  SyncCut,
 } from "../../shared/model.ts"
 import { originOf } from "../../shared/reference.ts"
 import type { Connection, GitLabRest } from "../adapters/rest.ts"
@@ -40,9 +41,6 @@ import {
 
 /** How many merge requests are read at once. */
 const CONCURRENCY = 4
-
-/** The pages of 100 a view I made reads: past them, the list says how many it shows. */
-const VIEW_PAGES = 1
 
 /** How long a project's default branch is kept before it is read again: it seldom changes. */
 const DEFAULT_BRANCH_TTL = 60 * 60 * 1000
@@ -114,72 +112,64 @@ export const makeReader = (rest: GitLabRest) => {
       ),
     )
 
-  /** My open merge requests and those I review: each once, with what GitLab says they total. */
-  const lists = (connection: Connection, me: string) =>
-    Effect.gen(function* () {
-      const opened = { state: "opened", scope: "all", with_labels_details: "true" }
-      const [authored, assigned, reviewing] = yield* Effect.all(
-        [
-          rest.list(connection, "/merge_requests", RestMergeRequests, {
-            ...opened,
-            author_username: me,
-          }),
-          rest.list(connection, "/merge_requests", RestMergeRequests, {
-            ...opened,
-            assignee_username: me,
-          }),
-          rest.list(connection, "/merge_requests", RestMergeRequests, {
-            ...opened,
-            reviewer_username: me,
-          }),
-        ],
-        { concurrency: 3 },
-      )
-      const byId = new Map<number, RestMergeRequest>()
-      for (const item of [...authored.items, ...assigned.items, ...reviewing.items]) {
-        if (!byId.has(item.id)) byId.set(item.id, item)
-      }
-      const cut = (page: typeof authored) => (page.truncated ? page.total : null)
-      const mineCut = [cut(authored), cut(assigned)].filter((one) => one !== null)
-      return {
-        items: [...byId.values()],
-        totals: {
-          mine: mineCut.length === 0 ? null : Math.max(...mineCut),
-          toReview: cut(reviewing),
-        },
-      }
-    })
+  /**
+   * The open merge requests GitLab gives for one sync query, as it narrows them (`listScopeOf`):
+   * from a project, else a group of that path, else every one I can see; the most recently updated
+   * first, `MAX_PAGES` of 100 at most, with what GitLab says they total.
+   */
+  const listOf = (connection: Connection, scope: ListScope) => {
+    const params = {
+      state: "opened",
+      scope: "all",
+      with_labels_details: "true",
+      order_by: "updated_at",
+      ...scope.params,
+    }
+    const listFrom = (path: string) => rest.list(connection, path, RestMergeRequests, params)
+    if (scope.path === null) return listFrom("/merge_requests")
+    const segment = projectSegment(scope.path)
+    return listFrom(`/projects/${segment}/merge_requests`).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "missing",
+        () => listFrom(`/groups/${segment}/merge_requests`),
+      ),
+      // Neither a project nor a group of that path: the query brings none.
+      Effect.catchIf(
+        (error) => error.reason === "missing",
+        () => Effect.succeed({ items: [], total: 0, truncated: false }),
+      ),
+    )
+  }
 
   /**
-   * The open merge requests of a view I made, as GitLab narrows them (`listScopeOf`): from a
-   * project, else a group of that path, else every one I can see; one page of 100 at most, with
-   * what GitLab says they total.
+   * What the sync queries bring: one GitLab list per query, each merge request once, and the
+   * queries GitLab gave fewer of than it holds (`total` `null` when it does not say how many).
    */
-  const viewList = (connection: Connection, scope: ListScope) =>
-    Effect.gen(function* () {
-      const params = {
-        state: "opened",
-        scope: "all",
-        with_labels_details: "true",
-        order_by: "updated_at",
-        ...scope.params,
-      }
-      const listFrom = (path: string) =>
-        rest.list(connection, path, RestMergeRequests, params, { maxPages: VIEW_PAGES })
-      if (scope.path === null) return yield* listFrom("/merge_requests")
-      const segment = projectSegment(scope.path)
-      return yield* listFrom(`/projects/${segment}/merge_requests`).pipe(
-        Effect.catchIf(
-          (error) => error.reason === "missing",
-          () => listFrom(`/groups/${segment}/merge_requests`),
-        ),
-        // Neither a project nor a group of that path: the view holds none.
-        Effect.catchIf(
-          (error) => error.reason === "missing",
-          () => Effect.succeed({ items: [], total: 0, truncated: false }),
-        ),
-      )
-    })
+  const synced = (
+    connection: Connection,
+    queries: ReadonlyArray<{ readonly query: string; readonly scope: ListScope }>,
+  ): Effect.Effect<
+    { readonly items: ReadonlyArray<RestMergeRequest>; readonly cut: ReadonlyArray<SyncCut> },
+    RemoteError
+  > =>
+    Effect.forEach(
+      queries,
+      ({ query, scope }) => listOf(connection, scope).pipe(Effect.map((page) => ({ query, page }))),
+      { concurrency: 3 },
+    ).pipe(
+      Effect.map((lists) => {
+        const byId = new Map<number, RestMergeRequest>()
+        for (const { page } of lists) {
+          for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item)
+        }
+        return {
+          items: [...byId.values()],
+          cut: lists.flatMap(({ query, page }) =>
+            page.truncated ? [{ query, read: page.items.length, total: page.total }] : [],
+          ),
+        }
+      }),
+    )
 
   /** The default branches read, by instance and project, with when they were read. */
   const branches = new Map<string, { readonly branch: string | null; readonly at: number }>()
@@ -412,8 +402,7 @@ export const makeReader = (rest: GitLabRest) => {
     user,
     version,
     token,
-    lists,
-    viewList,
+    synced,
     readFull,
     readAll,
     stateOf,

@@ -486,9 +486,11 @@ export interface FrameModel {
   readonly empty: Text | null
   /** The rows to draw, after the place and every filter. */
   readonly rows: ReadonlyArray<MergeRequestItem>
-  /** For the shown cap: the rows of the place, GitLab's total, the rows the filters leave. */
+  /**
+   * For the shown cap: the rows of the place, the rows the filters leave. A view shows every
+   * synced merge request it keeps: there is no total beyond them.
+   */
   readonly loaded: number
-  readonly total: number | null
   readonly matching: number | null
 }
 
@@ -572,7 +574,6 @@ export const frameModel = ({
     empty: info?.empty ?? null,
     rows,
     loaded: atPlace.length,
-    total: filtered || told !== null ? null : (page?.total ?? null),
     matching: filtered ? rows.length : null,
   }
 }
@@ -689,8 +690,8 @@ export const pipelineToneOf = (
 
 // ——— How the reads go ———
 
-/** The data sources the list reads: my merge requests, and one per view I made. */
-const LIST_SOURCES: ReadonlyArray<string> = ["mine", "view"]
+/** The data sources the list reads: the synced merge requests, which every view filters. */
+const LIST_SOURCES: ReadonlyArray<string> = ["synced"]
 
 /** The instances of the plugin's sources that the list reads, among every plugin's. */
 export const listSourcesOf = (

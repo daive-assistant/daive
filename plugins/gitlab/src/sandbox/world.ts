@@ -425,8 +425,8 @@ export const initialWorld = (now: number): FakeWorld => {
       createdAt: ago(30),
       updatedAt: ago(12),
     },
-    // Others' merge requests, where I am neither author, assignee nor reviewer: only a view I
-    // make shows them.
+    // Others' merge requests, where I am neither author, assignee nor reviewer: only a sync query
+    // that keeps them (`project:team/api`) brings them.
     {
       ...base,
       id: 1050,

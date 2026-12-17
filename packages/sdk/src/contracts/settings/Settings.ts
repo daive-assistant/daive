@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { type ConditionType, parseFilter } from "../filters/filter.ts"
 import { PermissionMode } from "../sessions/PermissionMode.ts"
 import { Effort } from "../sessions/Session.ts"
 import { Issue, issueOf } from "../values/Issue.ts"
@@ -6,6 +7,26 @@ import { Text } from "../values/Text.ts"
 import { Value } from "../values/Value.ts"
 import { DEFAULT_WORKTREE_POLICY, WorktreePolicy } from "../workspaces/Workspace.ts"
 import { SettingsMessages } from "./messages.ts"
+
+/** A filter grammar (`FilterGrammar`) as data, for a list whose items are filters. */
+const ListGrammar = Schema.Struct({
+  fields: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      type: Schema.Literals([
+        "path",
+        "person",
+        "label",
+        "choice",
+        "flag",
+        "contains",
+        "glob",
+        "number",
+      ] satisfies ReadonlyArray<ConditionType>),
+      choices: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+})
 
 const FieldBase = {
   /** Lower camel case, unique in the plugin: the key in settings.json / the vault. */
@@ -62,6 +83,11 @@ export const SettingsField = Schema.Union([
     ...FieldBase,
     placeholder: Schema.optionalKey(Schema.String),
     default: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * Each item is a filter of this grammar (`filters/filter.ts`), as text: one that does not
+     * parse is refused, with why.
+     */
+    grammar: Schema.optionalKey(ListGrammar),
   }),
 ]).pipe(Schema.toTaggedUnion("type"))
 export type SettingsField = typeof SettingsField.Type
@@ -230,17 +256,23 @@ const fieldIssue = (field: SettingsField, value: Value | undefined): Issue | nul
         ? issueOf(SettingsMessages.text("min", { min: field.min }), at)
         : issueOf(SettingsMessages.text("max", { max: field.max ?? 0 }), at)
     }
-    case "list":
-      return Array.isArray(value) && value.every((item) => typeof item === "string")
-        ? null
-        : invalid
+    case "list": {
+      if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return invalid
+      if (field.grammar === undefined) return null
+      for (const item of value) {
+        const parsed = parseFilter(field.grammar, item)
+        if (parsed._tag === "Error") return issueOf(parsed.error.message, at)
+      }
+      return null
+    }
   }
 }
 
 /**
  * Issues of `values` against `fields`: `core.settings.required`, `core.settings.pattern`,
  * `core.settings.url`, `core.settings.range {min, max}` (`min {min}` or `max {max}` when the
- * field has one bound only), `core.settings.option`, each with `at` =
+ * field has one bound only), `core.settings.option`, why the first item of a list with a
+ * `grammar` that is not a filter is not one (`core.filters.error.*`), each with `at` =
  * the field's name, and `core.settings.invalid` for a value of the wrong JSON type. Secrets are
  * checked only for `required` (set or not, from `secrets`). A value absent from `values` is
  * checked as its `default` would be: absent.

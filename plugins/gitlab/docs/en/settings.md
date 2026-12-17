@@ -7,8 +7,18 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 | Instance address | The address of my GitLab, with no path (`https://gitlab.example.com`). | none |
 | Token | A personal access token with the `read_api` scope. It goes to the vault, is never shown again (only whether it is set and its last four characters), and never reaches the environment, a log, an event or a notification. | none |
 | Read every | How often Daive reads GitLab while one of its pages is shown, in seconds, between 15 and 3600. It reads less often when no page is shown. | 60 |
+| Merge requests to sync | The queries that say which open merge requests Daive reads, one per item of the list (Enter adds one). | `author:@me`, `assignee:@me`, `reviewer:@me` |
 | Review label | The label that says a merge request waits for its review. | `RFR` |
 | Service accounts | How the names of service accounts (review bots) start: their threads do not count as a review. | `sa_` |
+
+## Merge requests to sync
+
+Each query is a filter, in the language of the views: `project:team/api AND label:backend`, `reviewer:@me AND NOT draft`, `author:alice OR author:bob` (`me` and `@me` are my account). Daive syncs the open merge requests any of them keeps, each once; every view, the two fixed ones included, filters those.
+
+- Each query is one list read from GitLab, which narrows it by what it can: a project or a group (`project:`), a person (`author:`, `reviewer:`, `assignee:`, one each), labels, drafts, a branch with no `*`. What it cannot narrow (a stage, `OR`, a title) Daive checks once the merge request is read: such a query reads more of GitLab, so I narrow it by a project or a person when I can.
+- A query reads 500 merge requests at most, the most recently updated first. When GitLab holds more, the list says so.
+- A query that is not a filter is refused when I save, with why.
+- Changing the queries reads GitLab again at once, telling nothing of what was already there. An empty list syncs nothing.
 
 **Test connection** reads who the token belongs to, the version of the instance, the token's scopes and its expiry, and tells me when the token can write: a token that only reads is the one to use.
 

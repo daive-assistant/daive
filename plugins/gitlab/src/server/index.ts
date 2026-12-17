@@ -48,7 +48,7 @@ const Live = Layer.unwrap(
     })
     const views = yield* makeViews
     const filters = yield* makeFilters
-    const sources = yield* makeSources({ reader, connection, views })
+    const sources = yield* makeSources({ reader, connection })
 
     const handlers = GitLabRpcs.toLayer(
       Effect.gen(function* () {

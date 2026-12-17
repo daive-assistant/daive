@@ -4,7 +4,7 @@
 
 ## Seeds
 
-- `ready`: the plugin is connected to the fake, with a made-up token in the vault. The world holds Camille (me), Alice, Bob and a review bot, two projects (`team/api`, `team/web`) and merge requests spread over every stage: six of mine, three to review.
+- `ready`: the plugin is connected to the fake, with a made-up token in the vault and the default sync queries written in its settings. The world holds Camille (me), Alice, Bob and a review bot, two projects (`team/api`, `team/web`) and merge requests spread over every stage: six of mine, three to review, and two of others (`team/api!50`, `team/api!51`) that only a query such as `project:team/api` syncs.
 - `empty`: the fake is served all the same, but the plugin is left to be connected.
 
 The fake's world is kept in the sandbox's home, so it survives a restart on the same home.
