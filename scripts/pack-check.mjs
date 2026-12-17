@@ -45,10 +45,11 @@ import { fileURLToPath } from "node:url"
  * never the real one): every plugin it lists must be active, every store a plugin declares must be
  * held by the installed core (`node:sqlite` loaded from an installed archive), its catalog must
  * name the kinds the plugins register (`catalogExpected`), what a plugin's seed writes as the
- * person's must be under the sandbox's home and never in the project (`authoredProblems`), and
- * what it built must hold the plugins' web sides and their classes. The sandbox is stopped by its
- * pid, and its ports are free again. Everything is made in the system's temporary folder
- * (`TMPDIR`); nothing goes to a registry.
+ * person's must be under the sandbox's home and never in the project (`authoredProblems`), each
+ * seeded action of `LAUNCHED_BY_PROOF` must launch as I would launch it and end `succeeded` with
+ * its outputs (`launchProblems`), and what it built must hold the plugins' web sides and their
+ * classes. The sandbox is stopped by its pid, and its ports are free again. Everything is made in
+ * the system's temporary folder (`TMPDIR`); nothing goes to a registry.
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
@@ -69,6 +70,14 @@ const OUTSIDE = {}
  */
 const REQUIRED_FILES = {
   "@daive/core": ["src/web/index.html", "src/web/index.css", "src/web/main.tsx"],
+  // The runtime a script's process loads by its path, found from the runner's own file (no
+  // export names it), and the declarations of `daive:core` its editors read beside it.
+  "@daive/plugin-scripts": [
+    "dist/runtime/core.js",
+    "dist/runtime/core.d.ts",
+    "dist/runtime/index.js",
+    "dist/runtime/index.d.ts",
+  ],
 }
 
 /**
@@ -86,6 +95,20 @@ const TARGET_KINDS = {
  */
 const AUTHORED_BY_SEED = {
   "@daive/plugin-agents": "its seed ready writes the template agents as mine",
+  "@daive/plugin-scripts": "its seed ready writes its scripts as mine, each in its folder",
+}
+
+/**
+ * The action a published plugin's seed `ready` writes that the installed sandbox launches as I
+ * would, by package, with what it proves: the run must end `succeeded`, with its outputs. One that
+ * needs no Claude Code, not even the scripted one.
+ */
+const LAUNCHED_BY_PROOF = {
+  "@daive/plugin-scripts": {
+    action: "script:list-targets",
+    proves:
+      "Node strips the types of a script under the home, daive:core resolves to the installed dist/runtime/core.js, and its socket answers",
+  },
 }
 
 /** Where the published packages are: the libraries and the plugins of the repository's own. */
@@ -251,6 +274,15 @@ const dependencyOf = (folder, name) =>
     join(folder.slice(0, folder.lastIndexOf(`${sep}node_modules${sep}`)), "node_modules", name),
   )
 
+/**
+ * Whether `asset` is the chunk of the web side of the plugin `id`, as the core's build names it
+ * (`plugin-<id>-[hash].js`): the hash is 8 characters of base64url, `-` and `_` included, so
+ * neither its messages (`plugin-<id>-messages-[hash].js`) nor a plugin whose id starts with
+ * `<id>-` is taken for it.
+ */
+export const isWebChunkOf = (id, asset) =>
+  asset.startsWith(`plugin-${id}-`) && /^[\w-]{8}\.js$/.test(asset.slice(`plugin-${id}-`.length))
+
 /** Whether something listens on `port` of the loopback address. */
 const isListening = (port) =>
   new Promise((done) => {
@@ -355,6 +387,35 @@ export const authoredProblems = ({ home, site, ids, writers }) => {
     if (existsSync(join(site, name))) {
       problems.push(`the sandbox wrote ${name}/ in the project's folder, not under its home`)
     }
+  }
+  return problems
+}
+
+/**
+ * What is wrong with an action the installed sandbox launched as I would (`--launch` of
+ * `pack-check-plugins.mjs`: `{ subject, status, outputs, declared, error, log }`), given its key
+ * (`<kind>:<name>`): its run ended `succeeded`, it set at least one output, and only outputs it
+ * declares. One line each; the run's error and log join the first.
+ */
+export const launchProblems = (key, launched) => {
+  if (launched === null || typeof launched !== "object") return [`${key} was not launched`]
+  const problems = []
+  const outputs = Object.keys(launched.outputs ?? {})
+  const declared = Array.isArray(launched.declared) ? launched.declared : []
+  if (launched.status !== "succeeded") {
+    const error =
+      launched.error === null || launched.error === undefined
+        ? ""
+        : `: ${JSON.stringify(launched.error)}`
+    const log =
+      typeof launched.log === "string" && launched.log.trim() !== ""
+        ? `\n${launched.log.trim()}`
+        : ""
+    problems.push(`${key} ended ${launched.status ?? "never"}, not succeeded${error}${log}`)
+  }
+  if (outputs.length === 0) problems.push(`${key} set no output`)
+  for (const name of outputs.filter((one) => !declared.includes(one))) {
+    problems.push(`${key} set the output ${name}, which it does not declare`)
   }
   return problems
 }
@@ -476,7 +537,7 @@ const prove = async (packed, to) => {
     const id = JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id
     const installed = realpathSync(join(site, "node_modules", ...name.split("/")))
     if (!existsSync(join(installed, "dist", "web"))) continue
-    if (!assets.some((asset) => new RegExp(`^plugin-${id}-[^-]+\\.js$`).test(asset))) {
+    if (!assets.some((asset) => isWebChunkOf(id, asset))) {
       throw new Error(`the built interface holds no web side of the plugin ${id}`)
     }
     const own = [...classesIn(join(installed, "dist", "web"))].filter((one) => !shared.has(one))
@@ -542,25 +603,23 @@ const prove = async (packed, to) => {
     const installedPlugins = plugins.map(({ name }) =>
       realpathSync(join(site, "node_modules", ...name.split("/"))),
     )
-    const {
-      plugins: answered,
-      stores,
-      declared,
-      catalog,
-    } = JSON.parse(
-      run(
-        process.execPath,
-        [
-          join(ROOT, "scripts", "pack-check-plugins.mjs"),
-          state.url,
-          state.webUrl,
-          state.accessFile,
-          core,
-          ...installedPlugins,
-        ],
-        ROOT,
-      ),
-    )
+    const ask = (...more) =>
+      JSON.parse(
+        run(
+          process.execPath,
+          [
+            join(ROOT, "scripts", "pack-check-plugins.mjs"),
+            state.url,
+            state.webUrl,
+            state.accessFile,
+            core,
+            ...installedPlugins,
+            ...more,
+          ],
+          ROOT,
+        ),
+      )
+    const { plugins: answered, stores, declared, catalog } = ask()
     const wrong = ids.flatMap((id) => {
       const plugin = answered.find((one) => one.id === id)
       if (plugin === undefined) return [`${id} is not there`]
@@ -605,6 +664,17 @@ const prove = async (packed, to) => {
         ? "no plugin's seed writes as the person; none wrote in the project's folder"
         : `${writers.join(", ")} wrote under the sandbox's home (${join(home, "authored")}), nothing in the project's folder`,
     )
+    // A seeded action launched as I would, from the installed layout, to its end.
+    for (const { name } of plugins) {
+      const proof = LAUNCHED_BY_PROOF[name]
+      if (proof === undefined) continue
+      const { launched } = ask("--launch", proof.action)
+      const failed = launchProblems(proof.action, launched)
+      if (failed.length > 0) throw new Error(`the sandbox's launch: ${failed.join("; ")}`)
+      said(
+        `${proof.action} launched as mine and ended succeeded with ${Object.keys(launched.outputs).join(", ")}: ${proof.proves}`,
+      )
+    }
   } finally {
     // Only what this script started, by the pid its run file gave (the command's own).
     if (pid !== null && isRunning(pid)) process.kill(pid, "SIGTERM")

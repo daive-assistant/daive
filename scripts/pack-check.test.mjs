@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { authoredProblems, catalogProblems, storeProblems } from "./pack-check.mjs"
+import {
+  authoredProblems,
+  catalogProblems,
+  isWebChunkOf,
+  launchProblems,
+  storeProblems,
+} from "./pack-check.mjs"
 
 const held = (owner, ...kinds) => ({
   owner,
@@ -99,5 +105,65 @@ describe("authoredProblems", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe("launchProblems", () => {
+  const key = "script:list-targets"
+  const launched = (more) => ({
+    subject: { kind: "script", name: "list-targets" },
+    status: "succeeded",
+    outputs: { kinds: 3 },
+    declared: ["kinds", "summary"],
+    error: null,
+    log: "",
+    ...more,
+  })
+
+  it("finds nothing when the run succeeded with outputs it declares", () => {
+    expect(launchProblems(key, launched({}))).toEqual([])
+  })
+
+  it("says a run that did not succeed, with its error and its log", () => {
+    expect(
+      launchProblems(
+        key,
+        launched({
+          status: "failed",
+          error: { literal: "The script threw." },
+          log: "Cannot find module daive:core\n",
+        }),
+      ),
+    ).toEqual([
+      'script:list-targets ended failed, not succeeded: {"literal":"The script threw."}\nCannot find module daive:core',
+    ])
+  })
+
+  it("says a run that set no output, or one it does not declare", () => {
+    expect(launchProblems(key, launched({ outputs: {} }))).toEqual([
+      "script:list-targets set no output",
+    ])
+    expect(launchProblems(key, launched({ outputs: { kinds: 3, extra: "x" } }))).toEqual([
+      "script:list-targets set the output extra, which it does not declare",
+    ])
+  })
+
+  it("says an action that was not launched", () => {
+    expect(launchProblems(key, undefined)).toEqual(["script:list-targets was not launched"])
+  })
+})
+
+describe("isWebChunkOf", () => {
+  it("takes the web side's chunk, whatever its hash holds", () => {
+    expect(isWebChunkOf("scripts", "plugin-scripts-CMbn-euG.js")).toBe(true)
+    expect(isWebChunkOf("agents", "plugin-agents-B23ifATF.js")).toBe(true)
+    expect(isWebChunkOf("agents", "plugin-agents-a_b-c_d-.js")).toBe(true)
+  })
+
+  it("does not take its messages, another plugin's chunk, or a stylesheet", () => {
+    expect(isWebChunkOf("scripts", "plugin-scripts-messages-oZSseE5C.js")).toBe(false)
+    expect(isWebChunkOf("git", "plugin-git-lab-CMJb8kGu.js")).toBe(false)
+    expect(isWebChunkOf("gitlab", "plugin-agents-B23ifATF.js")).toBe(false)
+    expect(isWebChunkOf("agents", "plugin-agents-B23ifATF.css")).toBe(false)
   })
 })
