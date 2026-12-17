@@ -1,5 +1,6 @@
 import type { Value } from "@daive/sdk/contracts"
 import { inertOf, nameableInText, textAboutFile } from "./inert.ts"
+import type { DiffPosition } from "./writes.ts"
 
 /**
  * `gitlab.post_review` (pure): which items of its `comments` leave, as what text, and where. One
@@ -100,22 +101,16 @@ export const reviewPreviewTextOf = (comments: ReadonlyArray<ReviewComment>): str
         )
         .join("\n\n---\n\n")
 
-/**
- * The body of `POST /projects/:id/merge_requests/:iid/discussions` for `comment`: a thread on the
- * merge request, or on its line of the diff, positioned against `refs`.
- */
-export const discussionBodyOf = (comment: ReviewComment, refs: DiffRefs | null) =>
+/** Where `comment` goes on the diff, positioned against `refs`; `null` on the merge request. */
+export const positionOf = (comment: ReviewComment, refs: DiffRefs | null): DiffPosition | null =>
   comment.position === null || refs === null
-    ? { body: comment.text }
+    ? null
     : {
-        body: comment.text,
-        position: {
-          position_type: "text",
-          base_sha: refs.baseSha,
-          start_sha: refs.startSha,
-          head_sha: refs.headSha,
-          old_path: comment.position.file,
-          new_path: comment.position.file,
-          new_line: comment.position.line,
-        },
+        position_type: "text",
+        base_sha: refs.baseSha,
+        start_sha: refs.startSha,
+        head_sha: refs.headSha,
+        old_path: comment.position.file,
+        new_path: comment.position.file,
+        new_line: comment.position.line,
       }

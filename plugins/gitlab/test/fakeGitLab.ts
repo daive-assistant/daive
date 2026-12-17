@@ -24,7 +24,7 @@ export interface Taken {
 
 /**
  * The sandbox's fake GitLab as the plugin's tests run it: a real HTTP server on 127.0.0.1, on a
- * port of its own, its world in memory. It answers the reads, and takes the one write the plugin
+ * port of its own, its world in memory. It answers the reads, and takes the writes the plugin
  * sends (`write`), which it keeps in `writes`. Never a real instance. Open until the scope closes.
  */
 export const fakeGitLab = Effect.gen(function* () {

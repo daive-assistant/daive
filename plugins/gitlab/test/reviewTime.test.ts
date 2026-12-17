@@ -18,7 +18,7 @@ import { mergeRequest } from "./fixtures.ts"
 const OPERATION_LIMIT = Duration.seconds(30)
 
 const ROW = {
-  mergeRequest: mergeRequest(),
+  mergeRequest: { ...mergeRequest(), url: "https://gitlab.example.com/x" },
   project: 1,
   iid: 42,
 } as unknown as MergeRequestRow
@@ -37,12 +37,12 @@ const slowGitLab = (diff: Duration.Input, post: Duration.Input) => {
   const posted: Array<unknown> = []
   const gitlab = {
     diffRefs: () => Effect.as(Effect.sleep(diff), { baseSha: "a", startSha: "b", headSha: "c" }),
-    postDiscussion: (_row: MergeRequestRow, body: unknown) =>
+    write: (_row: MergeRequestRow, what: unknown) =>
       Effect.sleep(post).pipe(
         Effect.andThen(
           Effect.sync(() => {
-            posted.push(body)
-            return { url: `https://gitlab.example.com/x#note_${posted.length}` }
+            posted.push(what)
+            return { id: `d${posted.length}`, notes: [{ id: posted.length }] }
           }),
         ),
       ),

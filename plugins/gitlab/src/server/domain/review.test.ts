@@ -2,8 +2,9 @@ import { describe, expect, it } from "@effect/vitest"
 import type { Discussion } from "../../shared/model.ts"
 import { inertOf, nameableInText, textAboutFile } from "./inert.ts"
 import { diffRefsOf } from "./rest.ts"
-import { discussionBodyOf, reviewPlanOf, reviewPreviewTextOf } from "./review.ts"
+import { positionOf, reviewPlanOf, reviewPreviewTextOf } from "./review.ts"
 import { diffRefsValueOf, threadValuesOf } from "./values.ts"
+import { requestOf } from "./writes.ts"
 
 describe("inertOf: what Daive posts acts with nobody's rights", () => {
   it("escapes quick actions, mentions and HTML blocks, and nothing else", () => {
@@ -84,7 +85,15 @@ describe("the plan of gitlab.post_review", () => {
     const plan = reviewPlanOf(comments)
     if (plan._tag !== "Plan") throw new Error("a plan")
     const refs = { baseSha: "b", startSha: "s", headSha: "h" }
-    const sent = plan.comments.map((comment) => discussionBodyOf(comment, refs).body)
+    const sent = plan.comments.map((comment) =>
+      String(
+        requestOf(1, 42, {
+          _tag: "Thread",
+          body: comment.text,
+          position: positionOf(comment, refs),
+        }).body.body,
+      ),
+    )
     const preview = reviewPreviewTextOf(plan.comments) ?? ""
     for (const body of sent) expect(preview).toContain(body)
     // A mention or a quick action never leaves as one.
@@ -127,11 +136,8 @@ describe("the plan of gitlab.post_review", () => {
 
   it("positions a line comment against the diff refs, the others on the merge request", () => {
     const refs = { baseSha: "b", startSha: "s", headSha: "h" }
-    expect(
-      discussionBodyOf({ id: "1", text: "Ok.", position: { file: "a.ts", line: 3 } }, refs),
-    ).toEqual({
-      body: "Ok.",
-      position: {
+    expect(positionOf({ id: "1", text: "Ok.", position: { file: "a.ts", line: 3 } }, refs)).toEqual(
+      {
         position_type: "text",
         base_sha: "b",
         start_sha: "s",
@@ -140,10 +146,11 @@ describe("the plan of gitlab.post_review", () => {
         new_path: "a.ts",
         new_line: 3,
       },
-    })
-    expect(discussionBodyOf({ id: "2", text: "Ok.", position: null }, refs)).toEqual({
-      body: "Ok.",
-    })
+    )
+    expect(positionOf({ id: "2", text: "Ok.", position: null }, refs)).toBeNull()
+    expect(
+      positionOf({ id: "3", text: "Ok.", position: { file: "a.ts", line: 3 } }, null),
+    ).toBeNull()
   })
 })
 
