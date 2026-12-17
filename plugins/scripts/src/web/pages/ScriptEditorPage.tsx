@@ -1236,7 +1236,17 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     { value: "io", label: t("editor.inputsAndOutputs"), icon: ArrowLeftRight },
     { value: "launch", label: t("editor.launchSection"), icon: Zap },
     { value: "writes", label: t("editor.writes"), icon: ShieldCheck },
-  ].map((item) => {
+  ].map((one) => {
+    // Narrow (Claude beside it, a small window), the other tabs keep their icon and badge only.
+    const item = {
+      ...one,
+      label:
+        one.value === section ? (
+          one.label
+        ) : (
+          <span className="sr-only @[600px]/editor:not-sr-only">{one.label}</span>
+        ),
+    }
     const count = item.value === "code" ? 0 : sectionCount(item.value as Section)
     return count === 0
       ? item
@@ -1263,7 +1273,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
                 aria-label={t("editor.sections")}
                 value={section}
                 onChange={(next) => setSection(next as Section)}
-                className="gap-0"
+                // Narrower than its tabs still, the row scrolls instead of hiding them.
+                className="min-w-0 gap-0"
                 items={tabs}
               />
             </div>
@@ -1319,7 +1330,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
 
 /** Beside Claude: the tabs, the notices and the section shown, one column. */
 const EditorBody = ({ children }: { readonly children: ReactNode }) => (
-  <div className="flex h-full min-h-0 min-w-0 flex-col">{children}</div>
+  <div className="@container/editor flex h-full min-h-0 min-w-0 flex-col">{children}</div>
 )
 
 /** A section's heading: its icon in a violet tile, its title and what it is about. */
@@ -1343,7 +1354,10 @@ const SectionHeading = ({
   </header>
 )
 
-/** The editor's bar: the way back, the script's title and state, and its actions. */
+/**
+ * The editor's bar: the way back, the script's title and state, and its actions, which go to a
+ * line of their own (and wrap) when the window is too narrow for one.
+ */
 const EditorBar = ({
   title,
   status,
@@ -1353,7 +1367,7 @@ const EditorBar = ({
   readonly status: ReactNode
   readonly actions: ReactNode
 }) => (
-  <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-subtle bg-surface px-4">
+  <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-subtle bg-surface px-4 py-2">
     <Breadcrumb steps={useBreadcrumb()} />
     <span aria-hidden className="text-disabled">
       /
@@ -1361,7 +1375,9 @@ const EditorBar = ({
     <h1 className="min-w-0 truncate font-semibold text-primary text-title">{title}</h1>
     {status}
     {actions === null ? null : (
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div>
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        {actions}
+      </div>
     )}
   </header>
 )
