@@ -38,7 +38,7 @@ import {
   RunArgs,
   RunWaitArgs,
   readArgs,
-  readsOutside,
+  readsOthers,
   refOfKey,
   rowsFit,
   runInfoOf,
@@ -134,11 +134,12 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  * - the plugins' stores are read through `RunScope.stores`, which marks the run itself;
  *   `SCRIPT_LIMITS.rowsBytes` of rows at most in one answer.
  *
- * What it adds is what a script reads: a call that gave it text written outside (a target's field,
- * a run that read some, a state key such a run set) marks the run (`RunScope.markOutside`), so
- * that the sessions and the children it opens next start marked; what it keeps (its state) and
- * what it passes on (a child's inputs, a function's inputs, a question to Claude) are scrubbed of
- * the vault's values, as every answer is. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
+ * What it adds is what a script reads: a call that gave it text others wrote (a target's field, a
+ * function's output, a run that read some, a state key such a run set) marks the run
+ * (`RunScope.markOutside`), a colleague's text as a stranger's, since the script's code keeps no
+ * trust on what it holds: the sessions and the children it opens next start marked. What it keeps
+ * (its state) and what it passes on (a child's inputs, a function's inputs, a question to Claude)
+ * are scrubbed of the vault's values, as every answer is. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
  * questions to Claude `SCRIPT_LIMITS.asksAtOnce`; it never launches a script that runs above it,
  * nor waits for its own run or one above it. No call writes the approvals. Its errors are English:
  * a script reads them as the message of what its `await` throws.
@@ -351,7 +352,7 @@ export class ScriptCalls extends Context.Service<
           if (problem !== null) return yield* fail(problem)
           const found = targetsOfQuery(yield* catalog.targets(args.kind), args)
           const kind = snapshot.targetKinds.find((one) => one.kind === args.kind)
-          if (readsOutside(kind, found)) yield* calling.scope.markOutside
+          if (readsOthers(kind, found)) yield* calling.scope.markOutside
           return found.map(targetOf)
         })
 
@@ -373,7 +374,7 @@ export class ScriptCalls extends Context.Service<
           const found =
             listed ?? (yield* catalog.resolve(ref).pipe(Effect.orElseSucceed(() => null)))
           if (found === null) return null
-          if (readsOutside(kind, [found])) yield* calling.scope.markOutside
+          if (readsOthers(kind, [found])) yield* calling.scope.markOutside
           return targetOf(found)
         })
 
@@ -402,6 +403,14 @@ export class ScriptCalls extends Context.Service<
                   : failure.reason,
               ),
             )
+          // The core marked what came from outside; a colleague's text loses its trust here too.
+          if (
+            Object.values(called.outputs).some(
+              (output) => output.trust !== "own" && output.value !== null,
+            )
+          ) {
+            yield* calling.scope.markOutside
+          }
           return Object.fromEntries(
             Object.entries(called.outputs).map(([name, output]) => [name, output.value]),
           )

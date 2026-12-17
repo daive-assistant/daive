@@ -111,7 +111,7 @@ A row is `{ id, data, fetchedAt }`. `data` holds the fields the plugin declares,
 
 `stores` of `daive:core` is the same by whole names, for any plugin: `stores.rows({ kind: "gitlab.merge_request", source: "gitlab.synced" })`. `stores.list()` gives the kinds, their fields and the data sources of every plugin. A kind, a field or a source nobody declares rejects with a sentence that names it.
 
-Rows hold text others wrote: reading them marks the run, as reading a target does.
+Rows hold text others wrote: reading them marks the run, as reading a target or a function's answer does.
 
 ## Asking Claude
 
