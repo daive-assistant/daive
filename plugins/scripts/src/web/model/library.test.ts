@@ -151,6 +151,34 @@ describe("outlineOf", () => {
     expect(group("things.parts")?.entries[0]?.signature).toBe("count(of: string): Promise<number>")
   })
 
+  it("keeps the doc of an export that follows an arrow written without braces", () => {
+    const generated = outlineOf(
+      "daive:forge",
+      `/** Read one. */
+export const read = (target: string): Promise<{
+  readonly title: string
+}> =>
+  __call("forge.read", target) as Promise<{ readonly title: string }>
+
+/** Label one. */
+export const label = (target: string): Promise<{}> =>
+  __call("forge.label", target) as Promise<{}>
+
+/** A row. */
+export interface Row {
+  readonly id: string
+}
+`,
+    )
+    expect(
+      generated.groups.flatMap((one) => one.entries.map((entry) => [entry.name, entry.doc.text])),
+    ).toEqual([
+      ["read", "Read one."],
+      ["label", "Label one."],
+      ["Row", "A row."],
+    ])
+  })
+
   it("lists a class's public members, as members of an object of it", () => {
     expect(group("Handle")?.entries.map((one) => [one.kind, one.signature])).toEqual([
       ["property", "id: string"],
@@ -224,6 +252,16 @@ describe("the rest", () => {
   it("says the first sentence", () => {
     expect(summaryOf("Finds merge requests. Then more.")).toBe("Finds merge requests.")
     expect(summaryOf("The runs:\n- a")).toBe("The runs.")
+    expect(summaryOf("The rows found, by id; 100 at most.")).toBe("The rows found, by id.")
+    expect(
+      summaryOf(
+        "Comment, or reply (`discussion`, its id from list_discussions; not another). More.",
+      ),
+    ).toBe("Comment, or reply (`discussion`, its id from list_discussions; not another).")
+    expect(summaryOf("Resolve it, or reopen it with `resolved: false`. More.")).toBe(
+      "Resolve it, or reopen it with `resolved: false`.",
+    )
+    expect(summaryOf("No end")).toBe("No end")
   })
 
   it("searches by name, owner and doc, accents aside", () => {
