@@ -44,8 +44,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "end.timedOut": (p: { seconds: number }) =>
       `The script ran past its ${p.seconds} s limit: Daive stopped it.`,
     /** `seconds`: its timeout plus the most its calls to Daive may hold, by the wall clock. */
-    "end.pastCeiling": (p: { seconds: number }) =>
-      `The script ran for ${p.seconds} s, the time its calls to Daive waited included: Daive stopped it.`,
+    "end.pastCeiling": (p: { seconds: number }, f: Formatters) =>
+      `The script ran for ${f.duration(p.seconds * 1000)}, the time its calls to Daive waited included: Daive stopped it.`,
     "end.spawnFailed": (p: { reason: string }) => `The script could not start: ${p.reason}`,
     "end.hasIssues": "This script has problems: fix them before launching it.",
     "end.resultTooLarge": (p: { bytes: number }, f: Formatters) =>
