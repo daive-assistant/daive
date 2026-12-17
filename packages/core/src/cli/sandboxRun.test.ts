@@ -222,4 +222,8 @@ describe("launcherOwnedRefusal", () => {
       expect(launcherOwnedRefusal(given)).toMatch(/DAIVE_SANDBOX_SERVER_PORT/)
     }
   })
+
+  it("refuses the pipe the launcher hands the access token on", () => {
+    expect(launcherOwnedRefusal(["--access-pipe"])).toMatch(/access token itself/)
+  })
 })

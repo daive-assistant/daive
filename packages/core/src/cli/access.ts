@@ -4,9 +4,10 @@ import { join } from "node:path"
 
 /**
  * The access token of a run of `daive` (the server's `AccessToken`): made once for the run and
- * handed to each server it starts (`DAIVE_ACCESS_TOKEN`, which the server takes out of its
- * environment), so that the page it opened stays in when the server starts again. The person gets
- * it by the link the command prints, and nobody else: the real app writes it in no file.
+ * handed to each server it starts over a pipe (`ACCESS_PIPE_FD`), so that the page it opened stays
+ * in when the server starts again. Never in a server's environment, which the system keeps as the
+ * process started, for any process of the same user to read. The person gets it by the link the
+ * command prints, and nobody else: the real app writes it in no file.
  */
 export const makeRunToken = (): string => randomBytes(32).toString("base64url")
 
@@ -30,3 +31,15 @@ export const writeAccessFile = (folder: string, token: string): string => {
   writeFileSync(file, `${token}\n`, { mode: 0o600 })
   return file
 }
+
+/**
+ * The argument that tells a server the token comes on `ACCESS_PIPE_FD`: the server's own
+ * `ACCESS_PIPE_FLAG` (`platform/Config.ts`), which reads that descriptor only when given it.
+ */
+export const ACCESS_PIPE_FLAG = "--access-pipe"
+
+/**
+ * The descriptor a server gets the token on: the fourth of its stdio, a pipe the command writes the
+ * token in once, then closes. The server's own `ACCESS_PIPE_FD`.
+ */
+export const ACCESS_PIPE_FD = 3

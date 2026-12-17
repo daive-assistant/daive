@@ -26,6 +26,7 @@ export {
   webFrom,
 } from "./app/index.ts"
 export {
+  ACCESS_PIPE_FLAG,
   AccessToken,
   AppInfo,
   AUTHORED_FOLDER,

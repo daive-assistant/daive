@@ -7,6 +7,7 @@ import {
   entryUrlOf,
   isServerSource,
   parse,
+  SERVER_VARIABLES,
   sandboxServerEnv,
   serverEnv,
   take,
@@ -126,16 +127,8 @@ describe("serverEnv", () => {
     })
   })
 
-  it("gives the server the run's access token, never one left in the shell", () => {
-    const ambient = { PATH: "/usr/bin", DAIVE_ACCESS_TOKEN: "stale-token-of-another-run" }
-    expect(serverEnv(ambient, {}).DAIVE_ACCESS_TOKEN).toBeUndefined()
-    expect(serverEnv(ambient, { DAIVE_ACCESS_TOKEN: "this-run" }).DAIVE_ACCESS_TOKEN).toBe(
-      "this-run",
-    )
-    expect(sandboxServerEnv(ambient, {}).DAIVE_ACCESS_TOKEN).toBeUndefined()
-    expect(sandboxServerEnv(ambient, { DAIVE_ACCESS_TOKEN: "this-run" }).DAIVE_ACCESS_TOKEN).toBe(
-      "this-run",
-    )
+  it("says nothing of the run's access token, which goes over a pipe", () => {
+    expect(SERVER_VARIABLES.filter((name) => /TOKEN|ACCESS/.test(name))).toEqual([])
   })
 })
 

@@ -12,6 +12,7 @@ import {
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
+import { Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { loadProject } from "../loadProject.ts"
 import {
@@ -21,13 +22,20 @@ import {
   ProjectRefused,
 } from "../project/index.ts"
 import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
-import { accessLinkOf, makeRunToken, writeAccessFile } from "./access.ts"
+import {
+  ACCESS_PIPE_FD,
+  ACCESS_PIPE_FLAG,
+  accessLinkOf,
+  makeRunToken,
+  writeAccessFile,
+} from "./access.ts"
 import {
   type Asked,
   ENTRIES,
   entryUrlOf,
   isServerSource,
   SANDBOX_DEVTOOLS,
+  type ServerVariables,
   sandboxServerEnv,
   serverEnv,
 } from "./commands.ts"
@@ -47,9 +55,9 @@ import {
 
 /**
  * What `daive` does: the server is a process of its own, started on an entry point the table
- * names (`commands.ts`) and told what to run by its variables, the run's access token among them;
- * the interface is Vite's, in this process. The token reaches the person by the link printed here
- * alone, never a run file.
+ * names (`commands.ts`) and told what to run by its variables; the run's access token goes over a
+ * pipe (`startServer`), never its environment. The interface is Vite's, in this process. The token
+ * reaches the person by the link printed here alone, never a run file.
  */
 
 /** What this run chose, for tools that need to reach it; removed when it stops. */
@@ -154,6 +162,46 @@ const claimSandboxFile = (file: string, content: string) => {
 const finished = (child: ChildProcess): Promise<number> =>
   new Promise((done) => child.on("exit", (code) => done(code ?? 1)))
 
+/** How a server of a run is started. */
+export interface ServerStart {
+  /** The module the server runs, then its arguments: `ACCESS_PIPE_FLAG` is added after them. */
+  readonly args: ReadonlyArray<string>
+  /** A sandbox's server keeps less of the command's environment (`sandboxServerEnv`). */
+  readonly sandbox: boolean
+  /** The command's environment. */
+  readonly ambient: Readonly<Record<string, string | undefined>>
+  /** What the command says of the server it starts. */
+  readonly said: ServerVariables
+  /** The run's access token. */
+  readonly token: string
+}
+
+/**
+ * Starts a server of the run: its environment carries no token, which goes over a pipe of its own
+ * (the fourth of its stdio, `ACCESS_PIPE_FD`), written once, then closed. The environment a process
+ * starts with stays readable by any process of the same user (`ps eww`), whatever the process
+ * deletes from it later; a pipe is read once, by the server alone. Each server of a run (a restart,
+ * a reload) is written the same token.
+ */
+export const startServer = (start: ServerStart): ChildProcess => {
+  const child = spawn(process.execPath, [...start.args, ACCESS_PIPE_FLAG], {
+    stdio: ["inherit", "inherit", "inherit", "pipe"],
+    env: start.sandbox
+      ? sandboxServerEnv(start.ambient, start.said)
+      : serverEnv(start.ambient, start.said),
+  })
+  const pipe = child.stdio[ACCESS_PIPE_FD]
+  if (pipe instanceof Writable) {
+    // A server that stopped at once closed its end: it got nothing, and the run sees it stop.
+    pipe.on("error", () => {})
+    pipe.end(start.token)
+  } else {
+    // Without its pipe, the server would make a token of its own that the link printed cannot open.
+    child.kill("SIGTERM")
+  }
+  return child
+}
+
 /** A server this run started, and the one started after it. */
 interface Server {
   readonly child: ChildProcess
@@ -214,6 +262,86 @@ const messageOf = (error: unknown): string =>
 const said = (mode: string, lines: ReadonlyArray<string>) =>
   console.log(`\nDaive (${mode}): ${lines.join("\n  ")}\n`)
 
+/**
+ * The folders of the server's own sources, when they are someone's rather than installed: the
+ * core's and the SDK's. Empty for an installed `daive`.
+ */
+const serverSources = (): ReadonlyArray<string> => {
+  const core = realpathSync(fileURLToPath(new URL("../", import.meta.url)))
+  if (isInstalled(core)) return []
+  try {
+    // `@daive/sdk/contracts` is `<sdk>/src/contracts/index.ts`: its folder's parent is the sources.
+    const contracts = createRequire(import.meta.url).resolve("@daive/sdk/contracts")
+    return [core, realpathSync(dirname(dirname(contracts)))]
+  } catch {
+    return [core]
+  }
+}
+
+/** A folder a watched server starts again for, with or without its subfolders. */
+interface Watched {
+  readonly folder: string
+  readonly recursive: boolean
+}
+
+/** The plugins `project` lists that are someone's sources rather than installed. */
+const ownPluginsOf = (project: ProjectDescriptor): ReadonlyArray<string> =>
+  project.plugins
+    .map(({ directory }) => realpathSync(directory))
+    .filter((folder) => !isInstalled(folder))
+
+/**
+ * The folders a watched sandbox of `project` starts again for: its folder, and each plugin it
+ * lists that lies outside it and is not installed. A sandbox writes nothing in the project.
+ */
+const sandboxWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> => {
+  const root = realpathSync(project.root)
+  return [
+    root,
+    ...ownPluginsOf(project).filter((folder) => !`${folder}${sep}`.startsWith(`${root}${sep}`)),
+  ].map((folder) => ({ folder, recursive: true }))
+}
+
+/**
+ * What `dev` starts its server again for: the files at the top of the project (its config), each
+ * plugin it lists that is not installed, and the server's own sources when they are someone's.
+ * Never the rest of the project, where the app itself writes what the person makes with a plugin
+ * (`<project>/<plugin id>/`): a save would start the server again.
+ */
+const devWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> => [
+  { folder: realpathSync(project.root), recursive: false },
+  ...[...ownPluginsOf(project), ...serverSources()].map((folder) => ({ folder, recursive: true })),
+]
+
+/**
+ * Starts the run's server again once a source of `watched` changes (`isServerSource`), a save at a
+ * time; a server that stopped is not started again. Gives what stops the watching.
+ */
+const watchSources = (
+  watched: ReadonlyArray<Watched>,
+  current: () => Server,
+  what: string,
+): (() => void) => {
+  let timer: NodeJS.Timeout | null = null
+  const watchers: Array<FSWatcher> = watched.map(({ folder, recursive }) =>
+    watch(folder, { recursive }, (_event, file) => {
+      if (file === null || !isServerSource(file)) return
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        const server = current()
+        if (server.child.exitCode !== null) return
+        console.log(`\n${what} starts again: ${join(folder, file)} changed.\n`)
+        server.reload()
+      }, WATCH_SETTLE_MS)
+    }),
+  )
+  return () => {
+    if (timer !== null) clearTimeout(timer)
+    for (const watcher of watchers) watcher.close()
+  }
+}
+
 /** `daive dev` and `daive start`: the real app, on the project's state. */
 const real = async (mode: "dev" | "start", root: string, launch: Launch): Promise<number> => {
   const project = await loadProject(root)
@@ -228,23 +356,38 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   if (mode === "start") await buildWeb(project, { outDir: launch.webDist })
   // One for the run: `dev` starts its server again as its sources change, the page stays in.
   const token = makeRunToken()
+  const variables: ServerVariables = {
+    DAIVE_PROJECT: project.root,
+    DAIVE_HOME: launch.home,
+    DAIVE_SERVER_PORT: String(serverPort),
+    ...(built ? { DAIVE_WEB_DIST: launch.webDist } : { DAIVE_WEB_PORT: String(webPort) }),
+  }
 
-  const child = spawn(
-    process.execPath,
-    [...(mode === "dev" ? ["--watch", "--watch-preserve-output"] : []), mainFile()],
-    {
-      stdio: "inherit",
-      env: serverEnv(env, {
-        DAIVE_PROJECT: project.root,
-        DAIVE_HOME: launch.home,
-        DAIVE_SERVER_PORT: String(serverPort),
-        ...(built ? { DAIVE_WEB_DIST: launch.webDist } : { DAIVE_WEB_PORT: String(webPort) }),
-        DAIVE_ACCESS_TOKEN: token,
-      }),
-    },
-  )
-  const run = hold({ child, restarted: finished(child).then(() => null), reload: () => {} })
+  // `dev` starts its server again itself, rather than with `node --watch`, whose new process
+  // would not get the pipe the token comes on.
+  const serve = (): Server => {
+    let reloading = false
+    const child = startServer({
+      args: [mainFile()],
+      sandbox: false,
+      ambient: env,
+      said: variables,
+      token,
+    })
+    return {
+      child,
+      restarted: finished(child).then(() => (reloading ? serve() : null)),
+      reload: () => {
+        reloading = true
+        child.kill("SIGTERM")
+      },
+    }
+  }
+  const run = hold(serve())
   if (watching !== null) run.closers.push(watching.close)
+  if (mode === "dev") {
+    run.closers.push(watchSources(devWatchedOf(project), run.current, "The server"))
+  }
 
   const url = `http://localhost:${webPort}`
   const runFile = join(launch.runFiles, RUN_FILE)
@@ -270,20 +413,6 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
     }
   }
   return run.code
-}
-
-/**
- * The folders a watched sandbox of `project` starts again for: its folder, and each plugin it
- * lists that lies outside it and is not installed.
- */
-const watchedOf = (project: ProjectDescriptor): ReadonlyArray<string> => {
-  const root = realpathSync(project.root)
-  return [
-    root,
-    ...project.plugins
-      .map(({ directory }) => realpathSync(directory))
-      .filter((folder) => !isInstalled(folder) && !`${folder}${sep}`.startsWith(`${root}${sep}`)),
-  ]
 }
 
 /**
@@ -350,9 +479,8 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   const serve = (start: SandboxStart): Server => {
     let reloading = false
     rmSync(restartFile, { force: true })
-    const child = spawn(
-      process.execPath,
-      [
+    const child = startServer({
+      args: [
         entry,
         "--port",
         String(serverPort),
@@ -361,11 +489,11 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         restartFile,
         ...startArgs(start),
       ],
-      {
-        stdio: "inherit",
-        env: sandboxServerEnv(env, { DAIVE_PROJECT: project.root, DAIVE_ACCESS_TOKEN: token }),
-      },
-    )
+      sandbox: true,
+      ambient: env,
+      said: { DAIVE_PROJECT: project.root },
+      token,
+    })
     const restarted = new Promise<Server | null>((next) =>
       child.on("exit", (code) => {
         const after = afterExit({ code, reloading, restart: readText(restartFile) })
@@ -400,24 +528,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   if (interfaceBuild !== null) run.closers.push(interfaceBuild.close)
 
   if (watching) {
-    let timer: NodeJS.Timeout | null = null
-    const watchers: Array<FSWatcher> = watchedOf(project).map((folder) =>
-      watch(folder, { recursive: true }, (_event, file) => {
-        if (file === null || !isServerSource(file)) return
-        if (timer !== null) clearTimeout(timer)
-        timer = setTimeout(() => {
-          timer = null
-          const server = run.current()
-          if (server.child.exitCode !== null) return
-          console.log(`\nThe sandbox's server starts again: ${join(folder, file)} changed.\n`)
-          server.reload()
-        }, WATCH_SETTLE_MS)
-      }),
-    )
-    run.closers.push(() => {
-      if (timer !== null) clearTimeout(timer)
-      for (const watcher of watchers) watcher.close()
-    })
+    run.closers.push(watchSources(sandboxWatchedOf(project), run.current, "The sandbox's server"))
   }
 
   said("sandbox", [

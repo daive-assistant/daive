@@ -1,3 +1,4 @@
+import { Socket } from "node:net"
 import { resolve } from "node:path"
 import { cwd } from "node:process"
 import { fileURLToPath } from "node:url"
@@ -58,14 +59,45 @@ export const DaiveConfig: Config.Config<DaiveConfig> = Config.all({
 )
 
 /**
- * `DAIVE_ACCESS_TOKEN`, the access token the `daive` command made for its run (`AccessToken`):
- * taken out of this process's environment as it is read, before anything else reads it, so that
- * no plugin and no child ever sees it. `null` when this process was given none: it makes its own.
- * Once per process; the command gives the same token to each server of its run, so that the page
- * it opened stays in when the server starts again.
+ * The argument that says this server's launcher hands it the run's access token on
+ * `ACCESS_PIPE_FD` (the `daive` command's `ACCESS_PIPE_FLAG`): without it, that descriptor is never
+ * read.
  */
-export const takeAccessToken = (): Redacted.Redacted<string> | null => {
-  const given = process.env.DAIVE_ACCESS_TOKEN
-  delete process.env.DAIVE_ACCESS_TOKEN
-  return given === undefined || given === "" ? null : Redacted.make(given)
+export const ACCESS_PIPE_FLAG = "--access-pipe"
+
+/**
+ * The descriptor the token comes on: the fourth of the process (after stdin, stdout and stderr), a
+ * pipe its launcher writes the token in once, then closes. Never the environment, which the system
+ * keeps as the process started, for any process of the same user to read (`ps eww`).
+ */
+export const ACCESS_PIPE_FD = 3
+
+/**
+ * The access token the `daive` command made for its run (`AccessToken`), read once from
+ * `ACCESS_PIPE_FD` when the process was started with `ACCESS_PIPE_FLAG`, and the descriptor closed.
+ * `null` when it was given none, or the pipe held nothing: the server then makes its own, which only
+ * the link it prints opens. Once per process, before anything else is started; the command writes
+ * the same token to each server of its run, so that the page it opened stays in when the server
+ * starts again.
+ */
+export const takeAccessToken = (
+  args: ReadonlyArray<string> = process.argv,
+): Promise<Redacted.Redacted<string> | null> => {
+  if (!args.includes(ACCESS_PIPE_FLAG)) return Promise.resolve(null)
+  return new Promise((done) => {
+    let pipe: Socket
+    try {
+      pipe = new Socket({ fd: ACCESS_PIPE_FD, readable: true, writable: false })
+    } catch {
+      return done(null)
+    }
+    const chunks: Array<Buffer> = []
+    const end = (token: string | null) => {
+      pipe.destroy()
+      done(token === null || token === "" ? null : Redacted.make(token))
+    }
+    pipe.on("data", (chunk: Buffer) => chunks.push(chunk))
+    pipe.on("end", () => end(Buffer.concat(chunks).toString("utf8").trim()))
+    pipe.on("error", () => end(null))
+  })
 }
