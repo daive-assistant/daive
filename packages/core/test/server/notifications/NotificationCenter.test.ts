@@ -91,6 +91,7 @@ describe("NotificationCenter", () => {
               `${CORE_SOURCE}/${sessionNoticeKind("finished")}`,
               `${CORE_SOURCE}/${sessionNoticeKind("failed")}`,
               ...Object.values(RUN_NOTICE_KIND).map((kind) => `${CORE_SOURCE}/${kind}`),
+              `${CORE_SOURCE}/automation.waiting`,
               "forge/pipelineFailed",
               "forge/mentioned",
             ],
