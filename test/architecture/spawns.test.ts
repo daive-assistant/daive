@@ -6,6 +6,7 @@ import {
   CHILD_ENV,
   CONFIG,
   LAUNCHER,
+  RUNTIME,
   scanned,
   spawnsJudged,
   spawnTopsJudged,
@@ -143,8 +144,46 @@ describe("the spawn rules reject", () => {
     assert.deepStrictEqual(check(SERVER, `// process.env\nconst a = "process.env"`), [])
   })
 
+  it("a process started or the environment read outside a plugin's runtime, and accepts both in it", () => {
+    for (const at of ["plugins/demo", "examples/demo/plugins/demo"]) {
+      const runtime = `${at}/src/runtime/core.ts`
+      assert.deepStrictEqual(
+        check(
+          runtime,
+          `import { spawn } from "node:child_process"\nconst home = process.env.HOME\nspawn("git", [])`,
+        ),
+        [],
+      )
+      for (const side of ["server", "web", "shared", "sandbox"]) {
+        const file = `${at}/src/${side}/runtime.ts`
+        assert.match(
+          check(file, `import { spawn } from "node:child_process"`)[0] ?? "",
+          /node:child_process/,
+          file,
+        )
+        assert.match(check(file, `const home = process.env.HOME`)[0] ?? "", /process\.env/, file)
+      }
+      // A plugin's tests are not its runtime either.
+      assert.match(
+        check(`${at}/test/runtime/a.ts`, `const home = process.env.HOME`)[0] ?? "",
+        /process\.env/,
+      )
+    }
+    // Nor is a folder named so in the core.
+    assert.match(
+      check(
+        "packages/core/src/server/runtime/a.ts",
+        `import { spawn } from "node:child_process"`,
+      )[0] ?? "",
+      /node:child_process/,
+    )
+  })
+
   it("a folder that does not exist, and a file they name that is gone", () => {
-    const tree = [CHILD_ENV, CONFIG, LAUNCHER].map((path) => ({ path, text: "" }))
+    const tree = [CHILD_ENV, CONFIG, LAUNCHER, "plugins/demo/src/runtime/core.ts"].map((path) => ({
+      path,
+      text: "",
+    }))
     const folders = ["packages/core/src"]
     assert.deepStrictEqual(idleRules(spawnsJudged(tree, folders)), [])
     const [message, ...others] = idleRules(spawnsJudged(tree, [...folders, "packages/core/lib"]))
@@ -161,6 +200,18 @@ describe("the spawn rules reject", () => {
         ),
       )[0] ?? "",
       /^child processes and the environment name: packages\/core\/src\/server\/platform\/ChildEnv\.ts/,
+    )
+    // The exception for a runtime fails the day no plugin has one.
+    assert.deepStrictEqual(
+      idleRules(
+        spawnsJudged(
+          tree.filter((one) => !one.path.includes("/runtime/")),
+          folders,
+        ),
+      ),
+      [
+        `child processes and the environment, a plugin's runtime: ${RUNTIME}: judged nothing. If what it names moved, name it where it is now`,
+      ],
     )
   })
 })

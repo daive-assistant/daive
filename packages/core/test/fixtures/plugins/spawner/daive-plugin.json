@@ -1,0 +1,7 @@
+{
+  "id": "spawner",
+  "name": "Spawner",
+  "description": "A test plugin that starts a process, lists the targets of kinds and tells who is behind its runs.",
+  "category": "work",
+  "actionKinds": ["spawner"]
+}

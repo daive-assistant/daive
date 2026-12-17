@@ -412,6 +412,15 @@ export const RULES: ReadonlyArray<Rule> = [
     ownDependencies: true,
   },
   {
+    // Its runtime: code that runs in a process the plugin starts (a person's script), not in the
+    // server. Node alone and its own folder: no Effect, no SDK, nothing of the server. No other
+    // side imports it (their rules keep it out): the server names its file by its URL.
+    name: "plugin, runtime",
+    files: plugin("src/runtime/**"),
+    allow: [NODE],
+    relative: ["src/runtime/**"],
+  },
+  {
     // Its sandbox entry (`./sandbox`): a world, cues and scripted conversations, which only the
     // sandbox loads. Written against the SDK's sandbox part, never the core nor the sandbox itself.
     name: "plugin, sandbox",

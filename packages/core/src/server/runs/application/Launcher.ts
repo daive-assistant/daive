@@ -50,6 +50,7 @@ import {
   type Operated,
   type OperateRequest,
   OperationCancelled,
+  type RunBehind,
   RunFailed,
   type RunScope,
   Sessions,
@@ -534,9 +535,24 @@ export class Launcher extends Context.Service<
             }
           })
 
+      /**
+       * Who is behind `run`, judged once: nobody when nobody launched its tree (a plugin's trigger,
+       * or a parent that is gone), a rule when one fired it alone, else me.
+       */
+      const behindOf = (run: Run): Effect.Effect<RunBehind> =>
+        Effect.gen(function* () {
+          if (yield* unattended(run)) return "nobody"
+          return (yield* launchedAlone(run)) ? "rule" : "me"
+        })
+
       /** What the kind gets for one run. */
-      const scopeOf = (run: Run, specs: ReadonlyArray<OutputSpec>): RunScope => ({
+      const scopeOf = (
+        run: Run,
+        specs: ReadonlyArray<OutputSpec>,
+        behind: RunBehind,
+      ): RunScope => ({
         run,
+        behind,
         inputs: run.inputs,
         cwd: run.placement.path,
         openSession: (spec) =>
@@ -714,7 +730,8 @@ export class Launcher extends Context.Service<
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
           // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
-          yield* Effect.scoped(enter(scopeOf(run, specs))).pipe(
+          const behind = yield* behindOf(run)
+          yield* Effect.scoped(enter(scopeOf(run, specs, behind))).pipe(
             Effect.provideService(RunBody, { run: run.id, bounds: boundsOf(run) }),
           )
         })
