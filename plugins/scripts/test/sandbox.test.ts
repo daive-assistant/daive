@@ -19,10 +19,6 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Path, Schema, Stream } from "effect"
 import sandbox, {
-  APPROVALS_FILE,
-  APPROVALS_VERSION,
-  digestOf,
-  fingerprintsOf,
   folderOf,
   LIST_TARGETS,
   REVIEW_AND_TELL,
@@ -30,13 +26,14 @@ import sandbox, {
   SUMMARY,
   seededScripts,
 } from "../src/sandbox/index.ts"
-import { folderDigestOf } from "../src/server/application/folderFiles.ts"
 import {
-  ApprovalsFile,
-  APPROVALS_FILE as PLUGIN_APPROVALS_FILE,
-  APPROVALS_VERSION as PLUGIN_APPROVALS_VERSION,
-} from "../src/server/domain/approvals.ts"
+  digestOfFingerprints,
+  folderDigestOf,
+  sha256,
+} from "../src/server/application/folderFiles.ts"
+import { APPROVALS_FILE, ApprovalsFile } from "../src/server/domain/approvals.ts"
 import { scriptJsonOf, scriptTsconfigOf } from "../src/server/domain/scriptFolder.ts"
+import { fingerprintsOfTexts } from "../src/shared/folderDigest.ts"
 import { scriptFileIssues } from "../src/shared/issues.ts"
 import { ScriptRpcs } from "../src/shared/rpcs.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
@@ -158,9 +155,6 @@ describe("the scripts plugin in the sandbox", () => {
     assert.include(REVIEW_AND_TELL.code, '{ kind: "agent", name: "review" }')
     assert.include(REVIEW_AND_TELL.code, "runs.wait(run.id")
     assert.include(REVIEW_AND_TELL.code, "notify(")
-    // The approvals are written as the plugin keeps them.
-    assert.strictEqual(APPROVALS_FILE, PLUGIN_APPROVALS_FILE)
-    assert.strictEqual(APPROVALS_VERSION, PLUGIN_APPROVALS_VERSION)
     // The question of « Summarize » is played by a conversation of its action, which answers it.
     const played = (sandbox.conversations ?? []).find(
       (one) => one.plays?.action === `script:${SUMMARIZE.name}`,
@@ -205,7 +199,9 @@ describe("the scripts plugin in the sandbox", () => {
             )
             const seeded = seededScripts().find((one) => one.name === script.name)
             assert.strictEqual(
-              digestOf(fingerprintsOf(seeded === undefined ? {} : folderOf(seeded))),
+              digestOfFingerprints(
+                fingerprintsOfTexts(seeded === undefined ? {} : folderOf(seeded), sha256),
+              ),
               script.digest,
             )
             const onDisk = yield* folderDigestOf(

@@ -4,6 +4,7 @@ import { ChildEnv, Redactor } from "@daive/sdk/server"
 import { Cause, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { ScriptMessages } from "../../messages.ts"
+import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import { outputsOfReturned } from "../../shared/output.ts"
 import { SCRIPT_LIMITS, SCRIPT_PROGRAM, type ScriptFile } from "../../shared/script.ts"
 import {
@@ -30,7 +31,6 @@ import {
   LOADER_SOURCE,
   modulesOf,
 } from "../domain/modules.ts"
-import type { FileFingerprint } from "../domain/scriptFolder.ts"
 import { type ToolAnswer, type ToolAsk, ToolServer } from "../ports/ToolServer.ts"
 import { pausableDeadline, runChild } from "./childRun.ts"
 

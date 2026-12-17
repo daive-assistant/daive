@@ -1,8 +1,13 @@
 import type { OperationPreview, Text } from "@daive/sdk/contracts"
 import type { RunBehind } from "@daive/sdk/server"
-import { Schema } from "effect"
 import { ScriptMessages } from "../../messages.ts"
-import { changedFiles, type FileFingerprint } from "./scriptFolder.ts"
+import {
+  APPROVALS_VERSION,
+  type Approval,
+  ApprovalsFile,
+  type FileFingerprint,
+} from "../../shared/folderDigest.ts"
+import { changedFiles } from "./scriptFolder.ts"
 
 /**
  * Which scripts I approved on this machine, and what that decides. A script lives in git: a
@@ -11,31 +16,13 @@ import { changedFiles, type FileFingerprint } from "./scriptFolder.ts"
  * Daive's editor, launched by me, or answered yes on the card that says it changed. Pure.
  */
 
-/** The file of the approvals, in the plugin's data folder: per machine, never in git. */
-export const APPROVALS_FILE = "approvals.json"
-
-/** The version of the approvals file this plugin reads and writes. */
-export const APPROVALS_VERSION = 1
-
-const Fingerprint = Schema.Struct({ path: Schema.String, hash: Schema.String })
-
-/** One script as I approved it: its folder's digest, each file's fingerprint, and when. */
-export const Approval = Schema.Struct({
-  /** The digest of every file of its folder (`digestOfFingerprints`): what would run. */
-  digest: Schema.String,
-  /** The fingerprint of each file then, to name the files that changed since. */
-  files: Schema.Array(Fingerprint),
-  /** Epoch milliseconds. */
-  at: Schema.Number,
-})
-export type Approval = typeof Approval.Type
-
-/** The approvals file: one approval per script, by name; the latest replaces the one before. */
-export const ApprovalsFile = Schema.Struct({
-  version: Schema.Literal(APPROVALS_VERSION),
-  scripts: Schema.Record(Schema.String, Approval),
-})
-export type ApprovalsFile = typeof ApprovalsFile.Type
+// The file and its schema are shared with the sandbox entry, which seeds approvals.
+export {
+  APPROVALS_FILE,
+  APPROVALS_VERSION,
+  Approval,
+  ApprovalsFile,
+} from "../../shared/folderDigest.ts"
 
 /** How the approvals file is kept (`PluginFiles`). */
 export const APPROVALS_SPEC = {

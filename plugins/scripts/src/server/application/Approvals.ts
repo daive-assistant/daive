@@ -1,5 +1,6 @@
 import { PluginFiles } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer } from "effect"
+import { approvalOfFolder, type FileFingerprint } from "../../shared/folderDigest.ts"
 import {
   APPROVALS_FILE,
   APPROVALS_SPEC,
@@ -9,8 +10,7 @@ import {
   isApproved,
   withApproval,
 } from "../domain/approvals.ts"
-import type { FileFingerprint } from "../domain/scriptFolder.ts"
-import { digestOfFingerprints } from "./folderFiles.ts"
+import { digestOfFingerprints, sha256 } from "./folderFiles.ts"
 
 /**
  * The scripts I approved on this machine, kept in `approvals.json` of the plugin's data folder
@@ -83,14 +83,8 @@ export class Approvals extends Context.Service<
           const held = yield* opened
           if (held === null) return
           const at = yield* Clock.currentTimeMillis
-          const digest = digestOfFingerprints(fingerprints)
-          yield* held.update((current) =>
-            withApproval(current, name, {
-              digest,
-              files: fingerprints.map(({ path, hash }) => ({ path, hash })),
-              at,
-            }),
-          )
+          const approval = approvalOfFolder(fingerprints, at, sha256)
+          yield* held.update((current) => withApproval(current, name, approval))
         }),
       })
     }),

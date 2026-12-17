@@ -11,6 +11,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { ScriptMessages } from "../../messages.ts"
+import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import type { ScriptSource } from "../../shared/rpcs.ts"
 import {
   emptyScriptFile,
@@ -22,7 +23,6 @@ import {
   TSCONFIG_FILE,
 } from "../../shared/script.ts"
 import {
-  type FileFingerprint,
   foreignEntriesOf,
   readScriptJson,
   scriptJsonOf,
