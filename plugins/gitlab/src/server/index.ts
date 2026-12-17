@@ -2,7 +2,7 @@ import type { NoticeKind } from "@daive/sdk/contracts"
 import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { GitLabMessages } from "../messages.ts"
-import { EVENT_NAMES, EVENTS } from "../shared/events.ts"
+import { EVENTS, NOTICE_NAMES, type NoticeName } from "../shared/events.ts"
 import { GitLabRpcs } from "../shared/index.ts"
 import { makeRest } from "./adapters/rest.ts"
 import { probe } from "./application/check.ts"
@@ -13,7 +13,7 @@ import { makeSources } from "./application/sources.ts"
 import { makeFilters, makeViews } from "./application/views.ts"
 import { GITLAB_STORE } from "./store.ts"
 
-/** The kinds of notification the plugin sends: one for each event, at its level. */
+/** The kinds of notification the plugin sends: one for each event that tells, at its level. */
 const LEVELS = {
   ready: "success",
   pipelineFailed: "error",
@@ -26,9 +26,9 @@ const LEVELS = {
   approved: "success",
   merged: "success",
   closed: "info",
-} as const satisfies Record<(typeof EVENT_NAMES)[number], NoticeKind["level"]>
+} as const satisfies Record<NoticeName, NoticeKind["level"]>
 
-export const NOTICES: ReadonlyArray<NoticeKind> = EVENT_NAMES.map((kind) => ({
+export const NOTICES: ReadonlyArray<NoticeKind> = NOTICE_NAMES.map((kind) => ({
   kind,
   label: GitLabMessages.text(`notice.${kind}`),
   help: GitLabMessages.text(`notice.${kind}.help`),

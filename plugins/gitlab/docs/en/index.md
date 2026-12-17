@@ -29,13 +29,14 @@ The merge requests I review are in **To review**, **Waiting for the author** (a 
 
 ## Events and notifications
 
-Each change is recorded as an event about the merge request, `gitlab.merge_request.<name>`, and told with a notification of the same kind. Both carry states and references (`team/api!42`), never a title or a comment a colleague wrote. What is told follows my role on the merge request, never the query that brought it: someone else's merge request that a broad query syncs tells nothing, until I am asked to review it. A change seen by the sync and by a merge request opened by its reference is told once, and a new list of sync queries is read once without telling anything.
+Each change is recorded as an event about the merge request, `gitlab.merge_request.<name>`, and told with a notification of the same kind (but `pipelineFinished`, which is only recorded). Both carry states and references (`team/api!42`), never a title or a comment a colleague wrote. What is told follows my role on the merge request, never the query that brought it: someone else's merge request that a broad query syncs tells nothing, until I am asked to review it. A change seen by the sync and by a merge request opened by its reference is told once, and a new list of sync queries is read once without telling anything.
 
 | Kind | When |
 |---|---|
 | `ready` | One of mine becomes ready to merge. |
 | `pipelineFailed` | The head pipeline of one of mine fails. |
 | `pipelinePassed` | The head pipeline passes again after a failure. |
+| `pipelineFinished` | The head pipeline of one of mine, or of one I review, finishes: another status or another run that passed, failed or was canceled (its `pipeline` field says which). Recorded only, with no notification of its own: what reacts to it can narrow it by that field. |
 | `conflicts` | One of mine starts to conflict with its target branch. |
 | `toReview` | I am asked to review a merge request. |
 | `newThreads` | Someone opens threads on one of mine (not me, nor a service account). |

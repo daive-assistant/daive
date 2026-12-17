@@ -128,12 +128,16 @@ describe("the GitLab plugin's data sources, on the store", () => {
         assert.deepStrictEqual(first.notices, [])
         assert.deepStrictEqual(first.events, [])
 
-        // A pipeline fails at GitLab: one notice, one event, about that merge request.
+        // A pipeline fails at GitLab: one notice, about that merge request, and two events: it
+        // failed, and it finished (recorded only, with no notice of its own).
         yield* fake.change(pipelineFails)
         yield* core.RefreshDataSource({ id: SYNCED })
         const after = yield* told
         assert.deepStrictEqual(noticeKinds(after.notices), ["pipelineFailed"])
-        assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.pipelineFailed"])
+        assert.deepStrictEqual(eventNames(after.events).sort(), [
+          "gitlab.merge_request.pipelineFailed",
+          "gitlab.merge_request.pipelineFinished",
+        ])
         const [notice] = after.notices
         const entity = { kind: "gitlab.merge_request", id: "1042" }
         assert.deepStrictEqual(notice?.title, {
@@ -143,9 +147,10 @@ describe("the GitLab plugin's data sources, on the store", () => {
         assert.strictEqual(notice?.href, "/p/gitlab/mr/team/api!42")
         assert.strictEqual(notice?.level, "error")
         assert.deepStrictEqual(notice?.entity, entity)
-        const [event] = after.events
-        assert.deepStrictEqual(event?.entity, entity)
-        assert.deepStrictEqual(event?.data, { pipeline: "failed" })
+        for (const event of after.events) {
+          assert.deepStrictEqual(event.entity, entity)
+          assert.deepStrictEqual(event.data, { pipeline: "failed" })
+        }
         // Never the title, which a colleague wrote.
         assert.notInclude(JSON.stringify(after), "Fix login redirect")
 
@@ -154,7 +159,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         yield* core.RefreshDataSource({})
         const again = yield* told
         assert.strictEqual(again.notices.length, 1)
-        assert.strictEqual(again.events.length, 1)
+        assert.strictEqual(again.events.length, 2)
 
         // Merged: it leaves my list, and that is told once.
         yield* fake.change(merged)

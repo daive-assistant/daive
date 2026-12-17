@@ -15,6 +15,7 @@ import type { Connection, GitLabRest } from "../adapters/rest.ts"
 import { linkOfInstance, mergeRequestUrlOf, projectSegment } from "../domain/links.ts"
 import {
   commitsOf,
+  diffRefsOf,
   diffStatsOf,
   discussionsOf,
   factsOf,
@@ -31,6 +32,7 @@ import {
   RestMergeRequest as RestMergeRequestSchema,
   RestMergeRequests,
   RestPipeline,
+  RestPostedDiscussion,
   RestProject,
   RestReviewers,
   RestToken,
@@ -38,6 +40,7 @@ import {
   RestVersion,
   threadFactsOf,
 } from "../domain/rest.ts"
+import type { DiffRefs } from "../domain/review.ts"
 
 /** How many merge requests are read at once. */
 const CONCURRENCY = 4
@@ -398,6 +401,37 @@ export const makeReader = (rest: GitLabRest) => {
       }),
     )
 
+  /** The SHAs of the diff of a merge request, read now; `null` while GitLab computes it. */
+  const diffRefs = (
+    connection: Connection,
+    projectId: number,
+    iid: number,
+  ): Effect.Effect<DiffRefs | null, RemoteError> =>
+    rest
+      .get(connection, mergeRequestPath(projectId, iid), RestMergeRequestSchema)
+      .pipe(Effect.map(diffRefsOf))
+
+  /**
+   * Starts a thread on a merge request (`body`: its text, and its `position` on a line of the
+   * diff): the id of its first note. The plugin's one write to GitLab, sent once and never tried
+   * again: an unanswered post may have been taken.
+   */
+  const postDiscussion = (
+    connection: Connection,
+    projectId: number,
+    iid: number,
+    body: unknown,
+  ): Effect.Effect<{ readonly noteId: number | null }, RemoteError> =>
+    rest
+      .write(
+        connection,
+        "POST",
+        `${mergeRequestPath(projectId, iid)}/discussions`,
+        body,
+        RestPostedDiscussion,
+      )
+      .pipe(Effect.map((posted) => ({ noteId: posted.notes[0]?.id ?? null })))
+
   return {
     user,
     version,
@@ -408,6 +442,8 @@ export const makeReader = (rest: GitLabRest) => {
     stateOf,
     pipeline,
     commits,
+    diffRefs,
+    postDiscussion,
   }
 }
 

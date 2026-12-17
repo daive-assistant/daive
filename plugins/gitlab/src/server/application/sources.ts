@@ -25,7 +25,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { GitLabMessages } from "../../messages.ts"
-import { type EventName, eventNameOf } from "../../shared/events.ts"
+import { eventNameOf, isNoticeName, type NoticeName } from "../../shared/events.ts"
 import { filterMatches, listScopeOf, parseFilter, subjectOf } from "../../shared/filter.ts"
 import { type Discussion, type MergeRequest, PLUGIN_ID, type SyncCut } from "../../shared/model.ts"
 import { mergeRequestRouteOf, originOf } from "../../shared/reference.ts"
@@ -295,7 +295,7 @@ export const makeSources = (input: {
 
     // ——— What a read tells ———
 
-    const titleOf = (change: Change) => {
+    const titleOf = (change: Change & { readonly name: NoticeName }) => {
       const reference = change.reference
       const countOf = (field: string) => {
         const value = change.state[field]
@@ -338,12 +338,14 @@ export const makeSources = (input: {
           data: change.state,
           key: `${change.id}:${change.name}:${occurrence}`,
         })
-        if (!recorded) return
+        // An event with no notice kind of its own is recorded only.
+        const name = change.name
+        if (!recorded || !isNoticeName(name)) return
         yield* notifications
           .notify(
             new NewNotification({
-              kind: change.name satisfies EventName,
-              title: titleOf(change),
+              kind: name,
+              title: titleOf({ ...change, name }),
               href: mergeRequestRouteOf(change.reference),
               key: `${change.id}:${change.name}`,
               entity,
