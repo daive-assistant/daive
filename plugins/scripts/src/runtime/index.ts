@@ -134,5 +134,10 @@ export const callTool = (tool: string, args: Readonly<Record<string, unknown>> =
       },
     )
     asked.on("error", (error) => reject(new ScriptToolError(tool, error.message)))
-    asked.end(body)
+    // The body, then the end once it is written: `end(body)` queues an empty write behind a body
+    // the socket takes in several turns, which fails (EPIPE) when the server has read it all,
+    // answered and closed in between, and the answer is lost.
+    asked.write(body, (error) => {
+      if (error === undefined || error === null) asked.end()
+    })
   })
