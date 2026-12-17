@@ -1,4 +1,4 @@
-import type { Firing } from "@daive/sdk/contracts"
+import { type Firing, targetKey } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Button, RelativeTime, Row, StatusBadge, toast } from "@daive/sdk/ui"
 import { causeTextOf, hrefOf, navigate } from "@daive/sdk/web"
@@ -13,6 +13,9 @@ import { firingStatusKey, isDismissable, isMine } from "../model/rules.ts"
 import { FIRING_LOOKS } from "./looks.ts"
 import type { AutomationWords } from "./useAutomationWords.ts"
 
+/** The `label` prop of a `TargetChip`, there only once the target's label is read. */
+const optionalLabel = (label: string | undefined) => (label === undefined ? {} : { label })
+
 /** The page of a run. */
 export const runRoute = (run: string) => `/runs/${encodeURIComponent(run)}`
 
@@ -24,9 +27,12 @@ export const runRoute = (run: string) => `/runs/${encodeURIComponent(run)}`
 export const FiringRow = ({
   firing,
   words,
+  labels,
 }: {
   readonly firing: Firing
   readonly words: AutomationWords
+  /** The labels of the targets read, by `targetKey` (`useTargetLabels`). */
+  readonly labels: ReadonlyMap<string, string>
 }) => {
   const t = useT(AutomationsWebMessages)
   const run = useAtomSet(runQueuedFiringAtom, { mode: "promiseExit" })
@@ -82,7 +88,15 @@ export const FiringRow = ({
             {t("firing.on", { event })}
           </span>
         ),
-        ...(firing.target === null ? [] : [<TargetChip key="target" target={firing.target} />]),
+        ...(firing.target === null
+          ? []
+          : [
+              <TargetChip
+                key="target"
+                target={firing.target}
+                {...optionalLabel(labels.get(targetKey(firing.target)))}
+              />,
+            ]),
         ...(isMine(firing)
           ? []
           : [<span key="by">{t("firing.by", { owner: words.owner(firing.owner) })}</span>]),

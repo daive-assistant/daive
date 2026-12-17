@@ -2,7 +2,16 @@ import { Check, CircleAlert, FilePen, GitCompareArrows, PenLine, Trash2 } from "
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { DraftSummary } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
-import { Banner, Button, Page, RelativeTime, Spinner, TwoStepButton } from "../ui/index.ts"
+import {
+  Banner,
+  Button,
+  ErrorState,
+  Page,
+  RelativeTime,
+  SkeletonText,
+  Spinner,
+  TwoStepButton,
+} from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import { hrefOf } from "./router.tsx"
 import { SessionDock, type SessionDockProps } from "./SessionDock.tsx"
@@ -52,11 +61,16 @@ export interface DraftsSectionProps {
   /** The icon of the thing (a bot); a pen without one. */
   readonly icon?: typeof FilePen | undefined
   readonly testId?: string | undefined
+  /** The drafts are being read for the first time: a skeleton instead of nothing. */
+  readonly loading?: boolean | undefined
+  /** Why the drafts could not be read, and never were: an error instead of "no drafts". */
+  readonly failure?: ReactNode | undefined
 }
 
 /**
  * "Drafts" on an editor's list page: what I started and did not save yet (Claude may still be
- * writing in it), the latest first, to resume or throw away. Nothing when there is none.
+ * writing in it), the latest first, to resume or throw away. Nothing when there is none; a
+ * skeleton while they are read, and the error when they could not be.
  */
 export const DraftsSection = ({
   drafts,
@@ -65,8 +79,28 @@ export const DraftsSection = ({
   originOf,
   icon: Icon = PenLine,
   testId,
+  loading = false,
+  failure,
 }: DraftsSectionProps) => {
   const t = useT(SdkWebMessages)
+  if (drafts.length === 0 && (loading || failure != null)) {
+    return (
+      <section
+        aria-labelledby="drafts-title"
+        data-testid={testId ?? "drafts"}
+        className="flex flex-col gap-2"
+      >
+        <h2 id="drafts-title" className="text-body font-semibold text-primary">
+          {t("drafts.title")}
+        </h2>
+        {failure != null ? (
+          <ErrorState title={t("drafts.loadFailed")} message={failure} />
+        ) : (
+          <SkeletonText lines={2} />
+        )}
+      </section>
+    )
+  }
   if (drafts.length === 0) return null
   return (
     <section

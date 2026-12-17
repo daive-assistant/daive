@@ -35,6 +35,7 @@ import { usePause } from "../components/AutomationLimits.tsx"
 import { FiringRow } from "../components/FiringRow.tsx"
 import { RuleItem, ruleRoute } from "../components/RuleItem.tsx"
 import { type AutomationWords, useAutomationWords } from "../components/useAutomationWords.ts"
+import { useTargetLabels } from "../components/useTargetLabels.ts"
 import { automationsAtom, dismissFiringsAtom } from "../data/automations.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import { NEW_RULE_ID } from "../model/editor.ts"
@@ -43,6 +44,7 @@ import {
   firingsOfRule,
   historyOf,
   isDismissable,
+  isUnknownRule,
   lastFiringsOf,
   rulesByOwner,
   waitingCountOf,
@@ -61,16 +63,18 @@ const FiringList = ({
   label,
   firings,
   words,
+  labels,
 }: {
   readonly label: string
   readonly firings: ReadonlyArray<Firing>
   readonly words: AutomationWords
+  readonly labels: ReadonlyMap<string, string>
 }) => (
   <Card padding="none">
     <ul aria-label={label} className="flex flex-col divide-y divide-subtle">
       {firings.map((firing) => (
         <li key={firing.id}>
-          <FiringRow firing={firing} words={words} />
+          <FiringRow firing={firing} words={words} labels={labels} />
         </li>
       ))}
     </ul>
@@ -81,9 +85,11 @@ const FiringList = ({
 const WaitingSection = ({
   firings,
   words,
+  labels,
 }: {
   readonly firings: ReadonlyArray<Firing>
   readonly words: AutomationWords
+  readonly labels: ReadonlyMap<string, string>
 }) => {
   const t = useT(AutomationsWebMessages)
   const dismiss = useAtomSet(dismissFiringsAtom, { mode: "promiseExit" })
@@ -115,7 +121,7 @@ const WaitingSection = ({
       {waiting.length === 0 ? (
         <EmptyState icon={Hand} title={t("waiting.empty")} size="inline" />
       ) : (
-        <FiringList label={t("waiting.title")} firings={waiting} words={words} />
+        <FiringList label={t("waiting.title")} firings={waiting} words={words} labels={labels} />
       )}
     </Section>
   )
@@ -191,16 +197,18 @@ const RulesSections = ({
 
 /** What came of the other firings, the latest first, with why each one did not launch. */
 const HistorySection = ({
-  firings,
+  history,
   words,
+  labels,
   filter,
 }: {
-  readonly firings: ReadonlyArray<Firing>
+  /** The history in order (`historyOf`). */
+  readonly history: ReadonlyArray<Firing>
   readonly words: AutomationWords
+  readonly labels: ReadonlyMap<string, string>
   readonly filter: ReactNode
 }) => {
   const t = useT(AutomationsWebMessages)
-  const history = historyOf(firings)
   return (
     <Section title={t("history.title")} count={history.length} description={t("history.help")}>
       <div className="flex flex-col gap-3">
@@ -213,6 +221,7 @@ const HistorySection = ({
               label={t("history.title")}
               firings={history.slice(0, HISTORY_SHOWN)}
               words={words}
+              labels={labels}
             />
             {history.length > HISTORY_SHOWN ? (
               <p className="text-small text-secondary">
@@ -223,6 +232,53 @@ const HistorySection = ({
         )}
       </div>
     </Section>
+  )
+}
+
+/**
+ * What the page shows once the automations are read: what waits, the rules, the history; or that
+ * the rule `?rule=` names is not known. The labels of the targets shown are read here, once for
+ * all the rows.
+ */
+const AutomationsBody = ({
+  view,
+  rule,
+  words,
+  filter,
+  onClear,
+}: {
+  readonly view: AutomationsView
+  readonly rule: string | null
+  readonly words: AutomationWords
+  readonly filter: ReactNode
+  readonly onClear: () => void
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const firings = firingsOfRule(view.firings, rule)
+  const waiting = waitingOf(firings)
+  const history = historyOf(firings)
+  const labels = useTargetLabels([...waiting, ...history.slice(0, HISTORY_SHOWN)])
+  if (rule !== null && isUnknownRule(rule, view.rules, view.firings)) {
+    return (
+      <EmptyState
+        icon={Zap}
+        title={t("rule.notFound")}
+        description={t("rule.notFoundHelp", { rule })}
+        size="section"
+        primary={
+          <Button variant="secondary" size="sm" icon={X} onClick={onClear}>
+            {t("history.clear")}
+          </Button>
+        }
+      />
+    )
+  }
+  return (
+    <div className="flex flex-col gap-10">
+      <WaitingSection firings={firings} words={words} labels={labels} />
+      <RulesSections view={view} words={words} />
+      <HistorySection history={history} words={words} labels={labels} filter={filter} />
+    </div>
   )
 }
 
@@ -336,7 +392,9 @@ const AutomationsPage = () => {
           state={loadableOf(automations)}
           skeleton={<ListSkeleton rows={4} />}
           errorTitle={t("page.readFailed")}
-          isEmpty={(value) => value.rules.length === 0 && value.firings.length === 0}
+          isEmpty={(value) =>
+            rule === null && value.rules.length === 0 && value.firings.length === 0
+          }
           empty={
             <EmptyState
               icon={Zap}
@@ -351,16 +409,15 @@ const AutomationsPage = () => {
             />
           }
         >
-          {(value) => {
-            const firings = firingsOfRule(value.firings, rule)
-            return (
-              <div className="flex flex-col gap-10">
-                <WaitingSection firings={firings} words={words} />
-                <RulesSections view={value} words={words} />
-                <HistorySection firings={firings} words={words} filter={filterOf(value.firings)} />
-              </div>
-            )
-          }}
+          {(value) => (
+            <AutomationsBody
+              view={value}
+              rule={rule}
+              words={words}
+              filter={filterOf(value.firings)}
+              onClear={() => withRule(null)}
+            />
+          )}
         </AsyncContent>
       </div>
     </Page>

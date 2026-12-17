@@ -19,7 +19,12 @@ export { TargetLinks } from "./components/TargetLinks.tsx"
 export { TargetName } from "./components/TargetName.tsx"
 export { parsedTargetsAtom } from "./data/catalog.ts"
 export { closeLaunch, launch, newSession } from "./data/launchStore.ts"
-export { useMenuContext, useWatchedTargets, watchedTargetsOf } from "./data/useCatalog.ts"
+export {
+  useMenuContext,
+  useTargets,
+  useWatchedTargets,
+  watchedTargetsOf,
+} from "./data/useCatalog.ts"
 export { CatalogWebMessages } from "./messages.ts"
 export {
   checkoutText,

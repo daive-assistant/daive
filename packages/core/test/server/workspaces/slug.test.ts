@@ -9,7 +9,7 @@ describe("workspace ids", () => {
   it("are slugs of the name: no accent, lower case, dashes", () => {
     assert.strictEqual(slugOf("api"), "api")
     assert.strictEqual(slugOf("My API (v2)"), "my-api-v2")
-    assert.strictEqual(slugOf("Été 2026 / Notes"), "ete-2026-notes")
+    assert.strictEqual(slugOf("Café 2026 / Notes"), "cafe-2026-notes")
     assert.strictEqual(slugOf("--x--"), "x")
   })
 
