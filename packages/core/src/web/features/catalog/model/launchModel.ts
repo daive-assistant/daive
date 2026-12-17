@@ -1,0 +1,364 @@
+import {
+  type ActionDef,
+  type CatalogSnapshot,
+  type Checkout,
+  type Choices,
+  effectiveBindings,
+  type Issue,
+  isDaivePage,
+  issueText,
+  type Launchable,
+  LaunchMessages,
+  type LaunchPlan,
+  literal,
+  type MenuContext,
+  type Need,
+  NO_CHOICES,
+  type PlannedPlacement,
+  type ReadRequest,
+  type ReadState,
+  readKeyOf,
+  type Subject,
+  subjectKey,
+  type Text,
+  type Value,
+  WORKSPACE_KIND,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import { CatalogWebMessages } from "../messages.ts"
+
+const text = CatalogWebMessages.text
+
+/** The core's own action kind that opens a session. */
+export const SESSION_ACTION_KIND = "session"
+
+/** "New session": the core's session in a workspace's own folder. */
+export const NEW_SESSION: Subject = { kind: SESSION_ACTION_KIND, name: "new" }
+
+/** Whether launching `subject` opens a session I go to at once. */
+export const opensSession = (subject: Subject): boolean => subject.kind === SESSION_ACTION_KIND
+
+/** Whether launching `subject` leads to a page of Daive its run gives (`ActionKindInfo.opensPage`). */
+export const opensPage = (catalog: CatalogSnapshot, subject: Subject): boolean =>
+  catalog.actionKinds.some((one) => one.kind === subject.kind && one.opensPage === true)
+
+/**
+ * The name a session takes when I give none: its folder's, as the server derives it. Only for a
+ * session that works in a folder already there; a new copy needs a name of its own.
+ */
+export const sessionNamePlaceholder = (
+  subject: Subject,
+  placement: LaunchPlan["placement"],
+): string | null => {
+  if (!opensSession(subject) || placement === null) return null
+  if (placement.checkout._tag !== "Main" && placement.checkout._tag !== "Existing") return null
+  const folder = placement.path
+    .split(/[\\/]/)
+    .filter((part) => part !== "")
+    .at(-1)
+  return folder ?? null
+}
+
+/** What the menus and the dialog read of the catalog and the workspaces. */
+export const menuContextOf = (
+  catalog: CatalogSnapshot,
+  workspaces: ReadonlyArray<Workspace>,
+): MenuContext => ({
+  kinds: catalog.targetKinds,
+  launchables: catalog.launchables,
+  workspaces,
+  actionKinds: catalog.actionKinds,
+})
+
+/** The launchable of a subject, or `null` when the catalog no longer has it. */
+export const launchableOf = (catalog: CatalogSnapshot, subject: Subject): Launchable | null =>
+  catalog.launchables.find((one) => subjectKey(one.subject) === subjectKey(subject)) ?? null
+
+/** What the dialog starts from: nothing, what a run confirmed ("Run again"), or what a plugin gives. */
+export const choicesOf = (
+  prefill:
+    | {
+        readonly inputs?: Readonly<Record<string, Value>> | undefined
+        readonly workspace?: string | null | undefined
+      }
+    | undefined,
+): Choices =>
+  prefill === undefined
+    ? NO_CHOICES
+    : { inputs: prefill.inputs ?? {}, workspace: prefill.workspace ?? null }
+
+/** The reads the plan asks for that nobody started yet. */
+export const readsToStart = (
+  plan: LaunchPlan,
+  reads: Readonly<Record<string, ReadState>>,
+): ReadonlyArray<ReadRequest> => plan.reads.filter((request) => !(readKeyOf(request) in reads))
+
+/** The value each field shows: what the plan resolved, typed or not. */
+export const valuesOf = (plan: LaunchPlan): Readonly<Record<string, Value>> =>
+  Object.fromEntries(plan.inputs.map((input) => [input.name, input.value]))
+
+/** What is wrong with a field: an invalid value, or a read that failed. */
+export const fieldIssuesOf = (plan: LaunchPlan): Readonly<Record<string, Text>> => {
+  const issues: Record<string, Text> = {}
+  for (const need of plan.needs) {
+    if (need._tag === "Input" && need.issue !== null) issues[need.name] = issueText(need.issue)
+  }
+  for (const input of plan.inputs) {
+    if (input.note !== null && !(input.name in issues)) issues[input.name] = input.note
+  }
+  return issues
+}
+
+const labelOfInput = (launchable: Launchable | null, name: string): Text =>
+  launchable?.inputs.find((one) => one.name === name)?.label ?? literal(name)
+
+const kindLabel = (catalog: CatalogSnapshot, kind: string): Text =>
+  catalog.targetKinds.find((one) => one.kind === kind)?.label ?? literal(kind)
+
+/**
+ * What still stops the launch, one sentence each, in the planner's order. The fields say the rest
+ * of an input's need, and `Workspace` is the picker: none of them repeats here.
+ */
+export const needTexts = (
+  needs: ReadonlyArray<Need>,
+  launchable: Launchable | null,
+  catalog: CatalogSnapshot,
+): ReadonlyArray<Text> => {
+  const sentencesOf = (need: Need): ReadonlyArray<Text> => {
+    switch (need._tag) {
+      case "Issues":
+        return need.issues.map(issueText)
+      case "NotOffered":
+        return [text("need.notOffered", { kind: kindLabel(catalog, need.kind) })]
+      case "Target":
+        return [text("need.target", { kind: kindLabel(catalog, need.kind) })]
+      case "TargetGone":
+        return [need.reason]
+      case "TooMany":
+        return [text("need.tooMany", { max: need.max })]
+      case "Workspace":
+        return [text("need.workspace")]
+      case "NoWorkspace":
+      case "Checkout":
+        return [need.reason]
+      case "Input":
+        return need.issue === null
+          ? [text("need.input", { input: labelOfInput(launchable, need.name) })]
+          : []
+      case "Reading":
+        return [text("need.reading", { input: labelOfInput(launchable, need.name) })]
+      case "Changed":
+        return [text("need.changed")]
+      case "Busy":
+        return [LaunchMessages.text("busy", { target: need.target.label })]
+    }
+  }
+  return needs.flatMap(sentencesOf)
+}
+
+/** Where it runs, in words: "new worktree fix-ci (from main)". */
+export const checkoutText = (checkout: Checkout): Text => {
+  switch (checkout._tag) {
+    case "Main":
+      return text("checkout.main")
+    case "Existing":
+      return text("checkout.existing", { branch: checkout.branch })
+    case "Isolated":
+      return checkout.base === null
+        ? text("checkout.isolated", { branch: checkout.branch })
+        : text("checkout.isolatedFrom", { branch: checkout.branch, base: checkout.base })
+    case "Branch":
+      return text("checkout.branch", { branch: checkout.branch })
+  }
+}
+
+/** The workspace's name, or its id while the list is not there. */
+export const workspaceName = (workspaces: ReadonlyArray<Workspace>, id: string): string =>
+  workspaces.find((one) => one.id === id)?.name ?? id
+
+/** The options of the workspace picker: the linked ones first. */
+export const workspaceOptions = (
+  need: Extract<Need, { readonly _tag: "Workspace" }>,
+  workspaces: ReadonlyArray<Workspace>,
+): ReadonlyArray<{ readonly value: string; readonly label: string; readonly linked: boolean }> => {
+  const linked = new Set(need.linked)
+  return need.options
+    .toSorted((a, b) => Number(linked.has(b)) - Number(linked.has(a)))
+    .map((id) => ({ value: id, label: workspaceName(workspaces, id), linked: linked.has(id) }))
+}
+
+/** The summary of a placement for the dialog. */
+export const placementOf = (
+  placement: PlannedPlacement | null,
+  workspaces: ReadonlyArray<Workspace>,
+): { readonly workspace: string; readonly checkout: Text; readonly path: string } | null =>
+  placement === null
+    ? null
+    : {
+        workspace: workspaceName(workspaces, placement.workspace),
+        checkout: checkoutText(placement.checkout),
+        path: placement.path,
+      }
+
+/**
+ * Whether a dialog opened on no target picks a workspace as its target ("New session" from the
+ * palette): the action launches from a workspace, by a binding of its own or the implicit one of
+ * no binding.
+ */
+export const picksWorkspace = (launchable: Launchable): boolean =>
+  effectiveBindings(launchable.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+
+/** The workspace such a dialog picks at first: the last one launched on, else the only one there. */
+export const firstWorkspaceOf = (
+  workspaces: ReadonlyArray<Workspace>,
+  last: string | null,
+): string | null => {
+  const available = workspaces.filter((one) => one.available)
+  if (last !== null && available.some((one) => one.id === last)) return last
+  return available.length === 1 ? (available[0]?.id ?? null) : null
+}
+
+/**
+ * The needs the dialog says in sentences above its footer: not the ones it asks with a control of
+ * its own, nor the values the footer names ("Missing: …"), nor a busy target (said with a link to
+ * the run that holds it, `busyOf`).
+ */
+export const shownNeeds = (needs: ReadonlyArray<Need>, picking: boolean): ReadonlyArray<Need> =>
+  needs.filter(
+    (need) =>
+      need._tag !== "Workspace" &&
+      need._tag !== "Input" &&
+      need._tag !== "Reading" &&
+      need._tag !== "Busy" &&
+      !(picking && need._tag === "Target" && need.kind === WORKSPACE_KIND),
+  )
+
+/** The definition a kind's `Preview` reads ("What will run"), rebuilt from what the catalog says. */
+export const actionDefOf = (launchable: Launchable): ActionDef => ({
+  name: launchable.subject.name,
+  label: launchable.label,
+  description: launchable.description,
+  ...(launchable.button === undefined ? {} : { button: launchable.button }),
+  inputs: launchable.inputs,
+  outputs: launchable.outputs,
+  ...(launchable.output === undefined ? {} : { output: launchable.output }),
+  bindings: launchable.bindings,
+  placement: launchable.placement,
+  effects: launchable.effects,
+  issues: launchable.issues,
+  digest: launchable.digest,
+  ...(launchable.exclusive === true ? { exclusive: true } : {}),
+  ...(launchable.tools === undefined ? {} : { tools: launchable.tools }),
+})
+
+/**
+ * What the dialog's footer says, and the disabled `Launch` with it: ready; what is missing, each
+ * in a few words ("Instructions · a workspace to pick"); or, when the launch is blocked by more
+ * than a missing value, the first reason.
+ */
+export type Readiness =
+  | { readonly _tag: "Ready" }
+  | { readonly _tag: "Missing"; readonly items: ReadonlyArray<Text> }
+  | { readonly _tag: "Blocked"; readonly reason: Text }
+
+/** The sentences above the footer, less the one the footer already says (said once). */
+export const besidesFooter = (
+  shown: ReadonlyArray<Text>,
+  readiness: Readiness,
+): ReadonlyArray<Text> =>
+  readiness._tag === "Blocked"
+    ? shown.filter((one) => JSON.stringify(one) !== JSON.stringify(readiness.reason))
+    : shown
+
+export const readinessOf = (
+  plan: LaunchPlan,
+  launchable: Launchable,
+  catalog: CatalogSnapshot,
+): Readiness => {
+  if (plan.request !== null) return { _tag: "Ready" }
+  const items: Array<Text> = []
+  for (const need of plan.needs) {
+    switch (need._tag) {
+      case "Input":
+        items.push(labelOfInput(launchable, need.name))
+        break
+      case "Reading":
+        items.push(text("missing.reading", { input: labelOfInput(launchable, need.name) }))
+        break
+      case "Workspace":
+        items.push(text("missing.workspace"))
+        break
+      case "Target":
+        if (need.kind !== WORKSPACE_KIND) {
+          return {
+            _tag: "Blocked",
+            reason: text("need.target", { kind: kindLabel(catalog, need.kind) }),
+          }
+        }
+        items.push(text("missing.workspace"))
+        break
+      default: {
+        const [reason] = needTexts([need], launchable, catalog)
+        if (reason !== undefined) return { _tag: "Blocked", reason }
+      }
+    }
+  }
+  const unique = items.filter(
+    (item, index) =>
+      items.findIndex((one) => JSON.stringify(one) === JSON.stringify(item)) === index,
+  )
+  return unique.length === 0
+    ? { _tag: "Blocked", reason: text("refused") }
+    : { _tag: "Missing", items: unique }
+}
+
+/** The runs that hold a target this launch would use, each with the target it holds. */
+export const busyOf = (
+  needs: ReadonlyArray<Need>,
+): ReadonlyArray<Extract<Need, { _tag: "Busy" }>> =>
+  needs.flatMap((need) => (need._tag === "Busy" ? [need] : []))
+
+/** The problems of the definition, when they keep it from launching (the `Issues` need). */
+export const definitionIssuesOf = (needs: ReadonlyArray<Need>): ReadonlyArray<Issue> =>
+  needs.flatMap((need) => (need._tag === "Issues" ? need.issues : []))
+
+/**
+ * The needs the dialog lists above its footer, in its amber box: a folder not there, a target
+ * gone… The inputs are said at their fields, the issues in a block of their own, the workspace to
+ * pick in "Where".
+ */
+export const actionableNeeds = (needs: ReadonlyArray<Need>, picking = false): ReadonlyArray<Need> =>
+  shownNeeds(needs, picking).filter((need) => need._tag !== "Issues")
+
+/**
+ * The name of what a subject launches: its action kind's label. Before the catalog is read
+ * (`null`), a session's word still, another kind as it is.
+ */
+export const kindLabelOf = (catalog: CatalogSnapshot | null, subject: Subject): Text =>
+  catalog?.actionKinds.find((one) => one.kind === subject.kind)?.label ??
+  (subject.kind === SESSION_ACTION_KIND ? text("kind.session") : literal(subject.kind))
+
+/**
+ * Where a launch leads once started: the session it opened, else the page of Daive it gave
+ * (`Run.page`), else its run; nowhere when the caller asked to `stay` (it shows the new session
+ * where it is).
+ */
+export const routeAfterLaunch = (
+  after: "open" | "stay" | undefined,
+  run: string,
+  session: string | null,
+  page: string | null = null,
+): string | null =>
+  after === "stay"
+    ? null
+    : session !== null
+      ? `/sessions/${session}`
+      : page !== null && isDaivePage(page)
+        ? page
+        : `/runs/${run}`
+
+/** The inputs whose value reads text written by others, for "Reads outside text". */
+export const outsideInputsOf = (plan: LaunchPlan, launchable: Launchable): ReadonlyArray<Text> =>
+  plan.inputs
+    .filter((input) => input.trust === "outside" || input.trust === "team")
+    .map((input) => labelOfInput(launchable, input.name))

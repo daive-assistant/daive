@@ -1,0 +1,395 @@
+import {
+  type CatalogSnapshot,
+  DEFAULT_WORKTREE_POLICY,
+  type Launchable,
+  LaunchMessages,
+  type LaunchPlan,
+  type LaunchRequest,
+  literal,
+  type Need,
+  NO_CHOICES,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import { describe, expect, it } from "vitest"
+import { CatalogWebMessages } from "../messages.ts"
+import {
+  actionableNeeds,
+  actionDefOf,
+  besidesFooter,
+  busyOf,
+  checkoutText,
+  choicesOf,
+  definitionIssuesOf,
+  fieldIssuesOf,
+  firstWorkspaceOf,
+  kindLabelOf,
+  launchableOf,
+  menuContextOf,
+  NEW_SESSION,
+  needTexts,
+  opensPage,
+  opensSession,
+  outsideInputsOf,
+  picksWorkspace,
+  placementOf,
+  readinessOf,
+  readsToStart,
+  routeAfterLaunch,
+  sessionNamePlaceholder,
+  shownNeeds,
+  valuesOf,
+  workspaceOptions,
+} from "./launchModel.ts"
+
+const text = CatalogWebMessages.text
+
+const launchable: Launchable = {
+  subject: { kind: "helper", name: "fix-ci" },
+  digest: "d",
+  label: literal("Fix CI"),
+  description: literal(""),
+  inputs: [
+    { name: "note", type: "string", label: literal("Note") },
+    { name: "log", type: "text", label: literal("Log") },
+  ],
+  outputs: [],
+  bindings: [{ kind: "forge.merge_request" }],
+  placement: { _tag: "Here" },
+  effects: "local",
+  issues: [],
+  exclusive: true,
+  tools: ["forge.read"],
+}
+
+const catalog: CatalogSnapshot = {
+  targetKinds: [],
+  actionKinds: [{ kind: "helper", plugin: "helpers", label: literal("Helper"), opensPage: true }],
+  operations: [],
+  tools: [],
+  launchables: [launchable],
+}
+
+const workspace = (id: string): Workspace => ({
+  id,
+  name: id.toUpperCase(),
+  path: `/tmp/${id}`,
+  kind: "git",
+  remote: null,
+  defaultBranch: "main",
+  available: true,
+  worktrees: DEFAULT_WORKTREE_POLICY,
+  addedAt: 0,
+})
+
+const emptyPlan: LaunchPlan = {
+  role: "target",
+  inputs: [],
+  placement: null,
+  needs: [],
+  reads: [],
+  readsOutside: false,
+  seen: null,
+  request: null,
+}
+
+const request: LaunchRequest = {
+  subject: launchable.subject,
+  targets: {},
+  inputs: { note: "x" },
+  workspace: "api",
+  seen: "s",
+}
+
+describe("launchModel", () => {
+  it("finds the launchable of a subject, or says it is gone", () => {
+    expect(launchableOf(catalog, launchable.subject)).toBe(launchable)
+    expect(launchableOf(catalog, { kind: "helper", name: "nope" })).toBeNull()
+  })
+
+  it("plans the menus with the catalog's kinds, actions and the workspaces", () => {
+    const context = menuContextOf(catalog, [workspace("api")])
+    expect(context.launchables).toBe(catalog.launchables)
+    expect(context.actionKinds).toBe(catalog.actionKinds)
+    expect(context.workspaces.map((one) => one.id)).toEqual(["api"])
+  })
+
+  it("starts from nothing, from what a run confirmed, or from what a plugin gives", () => {
+    expect(choicesOf(undefined)).toBe(NO_CHOICES)
+    expect(choicesOf(request)).toEqual({ inputs: { note: "x" }, workspace: "api" })
+    expect(choicesOf({ inputs: { name: "debug-f2" } })).toEqual({
+      inputs: { name: "debug-f2" },
+      workspace: null,
+    })
+    expect(choicesOf({})).toEqual(NO_CHOICES)
+  })
+
+  it("starts each read once", () => {
+    const read = { _tag: "Field" as const, target: { kind: "k", id: "1" }, field: "jobs" }
+    const plan = { ...emptyPlan, reads: [read] }
+    expect(readsToStart(plan, {})).toEqual([read])
+    expect(readsToStart(plan, { "f:k:1:jobs": { _tag: "Pending" } })).toEqual([])
+  })
+
+  it("says each need once, in the planner's order, with the input's label", () => {
+    expect(
+      needTexts(
+        [
+          { _tag: "Input", name: "note", issue: null },
+          { _tag: "Input", name: "note", issue: { code: "core.value.notUrl" } },
+          { _tag: "Reading", name: "note" },
+          { _tag: "TooMany", role: "target", max: 3 },
+          { _tag: "Changed" },
+          { _tag: "NoWorkspace", reason: literal("nowhere") },
+          { _tag: "Target", role: "target", kind: "forge.merge_request" },
+          {
+            _tag: "Busy",
+            run: "r1",
+            target: { kind: "forge.merge_request", id: "1", label: "team/api!1" },
+          },
+        ],
+        launchable,
+        catalog,
+      ),
+    ).toEqual([
+      text("need.input", { input: literal("Note") }),
+      text("need.reading", { input: literal("Note") }),
+      text("need.tooMany", { max: 3 }),
+      text("need.changed"),
+      literal("nowhere"),
+      text("need.target", { kind: literal("forge.merge_request") }),
+      LaunchMessages.text("busy", { target: "team/api!1" }),
+    ])
+  })
+
+  it("keeps a field's issue on the field", () => {
+    const plan: LaunchPlan = {
+      ...emptyPlan,
+      inputs: [
+        {
+          name: "note",
+          value: "",
+          source: "target",
+          state: "missing",
+          trust: "own",
+          note: literal("could not read"),
+        },
+      ],
+      needs: [{ _tag: "Input", name: "note", issue: null }],
+    }
+    expect(fieldIssuesOf(plan)).toEqual({ note: literal("could not read") })
+    expect(valuesOf(plan)).toEqual({ note: "" })
+  })
+
+  it("says where it runs", () => {
+    expect(checkoutText({ _tag: "Main" })).toEqual(text("checkout.main"))
+    expect(checkoutText({ _tag: "Isolated", name: "fix", branch: "fix", base: null })).toEqual(
+      text("checkout.isolated", { branch: "fix" }),
+    )
+    expect(checkoutText({ _tag: "Isolated", name: "fix", branch: "fix", base: "main" })).toEqual(
+      text("checkout.isolatedFrom", { branch: "fix", base: "main" }),
+    )
+    expect(
+      placementOf(
+        { workspace: "api", checkout: { _tag: "Branch", branch: "b" }, path: "/tmp/api" },
+        [workspace("api")],
+      ),
+    ).toEqual({
+      workspace: "API",
+      checkout: text("checkout.branch", { branch: "b" }),
+      path: "/tmp/api",
+    })
+    expect(placementOf(null, [])).toBeNull()
+  })
+
+  it("offers the linked workspaces first", () => {
+    expect(
+      workspaceOptions({ _tag: "Workspace", options: ["api", "web"], linked: ["web"] }, [
+        workspace("api"),
+      ]),
+    ).toEqual([
+      { value: "web", label: "web", linked: true },
+      { value: "api", label: "API", linked: false },
+    ])
+  })
+
+  it("picks a workspace as the target of an action that launches from one", () => {
+    expect(picksWorkspace(launchable)).toBe(false)
+    expect(
+      picksWorkspace({ ...launchable, bindings: [{ kind: "workspace" }, { kind: "*" }] }),
+    ).toBe(true)
+    // No binding is the implicit workspace one.
+    expect(picksWorkspace({ ...launchable, bindings: [] })).toBe(true)
+  })
+
+  it("picks the last workspace launched on, else the only one available", () => {
+    const gone = { ...workspace("old"), available: false }
+    expect(firstWorkspaceOf([workspace("api"), workspace("web")], "web")).toBe("web")
+    expect(firstWorkspaceOf([workspace("api"), workspace("web")], "nope")).toBeNull()
+    expect(firstWorkspaceOf([workspace("api"), gone], null)).toBe("api")
+    expect(firstWorkspaceOf([workspace("api"), gone], "old")).toBe("api")
+    expect(firstWorkspaceOf([], null)).toBeNull()
+  })
+
+  it("says the reason the footer gives once, not again above it", () => {
+    const target = text("need.target", { kind: literal("Merge request") })
+    const changed = text("need.changed")
+    expect(besidesFooter([target, changed], { _tag: "Blocked", reason: target })).toEqual([changed])
+    expect(besidesFooter([target], { _tag: "Ready" })).toEqual([target])
+  })
+
+  it("does not say in words the needs it asks with a control, nor a busy target", () => {
+    const needs: ReadonlyArray<Need> = [
+      { _tag: "Target", role: "target", kind: "workspace" },
+      { _tag: "Workspace", options: ["api"], linked: [] },
+      { _tag: "Input", name: "note", issue: null },
+      { _tag: "Reading", name: "note" },
+      { _tag: "Busy", run: "r1", target: { kind: "k", id: "1", label: "one" } },
+      { _tag: "Changed" },
+    ]
+    expect(shownNeeds(needs, true).map((need) => need._tag)).toEqual(["Changed"])
+    expect(shownNeeds(needs, false).map((need) => need._tag)).toEqual(["Target", "Changed"])
+  })
+
+  it("says it is ready, what is missing in a few words, or the first reason it is blocked", () => {
+    expect(readinessOf({ ...emptyPlan, request }, launchable, catalog)).toEqual({ _tag: "Ready" })
+    expect(
+      readinessOf(
+        {
+          ...emptyPlan,
+          needs: [
+            { _tag: "Input", name: "note", issue: null },
+            { _tag: "Reading", name: "log" },
+            { _tag: "Workspace", options: ["api"], linked: [] },
+            { _tag: "Target", role: "target", kind: "workspace" },
+          ],
+        },
+        launchable,
+        catalog,
+      ),
+    ).toEqual({
+      _tag: "Missing",
+      items: [
+        literal("Note"),
+        text("missing.reading", { input: literal("Log") }),
+        text("missing.workspace"),
+      ],
+    })
+    expect(
+      readinessOf(
+        {
+          ...emptyPlan,
+          needs: [
+            { _tag: "Input", name: "note", issue: null },
+            { _tag: "Checkout", reason: literal("No branch.") },
+          ],
+        },
+        launchable,
+        catalog,
+      ),
+    ).toEqual({ _tag: "Blocked", reason: literal("No branch.") })
+    expect(
+      readinessOf(
+        { ...emptyPlan, needs: [{ _tag: "Target", role: "target", kind: "forge.merge_request" }] },
+        launchable,
+        catalog,
+      ),
+    ).toEqual({
+      _tag: "Blocked",
+      reason: text("need.target", { kind: literal("forge.merge_request") }),
+    })
+    expect(readinessOf(emptyPlan, launchable, catalog)).toEqual({
+      _tag: "Blocked",
+      reason: text("refused"),
+    })
+  })
+
+  it("rebuilds the definition a kind's preview reads", () => {
+    const def = actionDefOf(launchable)
+    expect(def.name).toBe("fix-ci")
+    expect(def.inputs).toBe(launchable.inputs)
+    expect(def.exclusive).toBe(true)
+    expect(def.tools).toEqual(["forge.read"])
+    expect(Object.hasOwn(actionDefOf({ ...launchable, exclusive: false }), "exclusive")).toBe(false)
+  })
+
+  it("names the kind of what is launched, a session's before the catalog is read", () => {
+    expect(kindLabelOf(catalog, launchable.subject)).toEqual(literal("Helper"))
+    expect(kindLabelOf(null, NEW_SESSION)).toEqual(text("kind.session"))
+    expect(kindLabelOf(null, { kind: "other", name: "x" })).toEqual(literal("other"))
+  })
+
+  it("knows what opens a session and what leads to a page", () => {
+    expect(opensSession(NEW_SESSION)).toBe(true)
+    expect(opensSession(launchable.subject)).toBe(false)
+    expect(opensPage(catalog, launchable.subject)).toBe(true)
+    expect(opensPage(catalog, NEW_SESSION)).toBe(false)
+  })
+
+  it("names the inputs that read text written by others", () => {
+    const plan: LaunchPlan = {
+      ...emptyPlan,
+      readsOutside: true,
+      inputs: [
+        { name: "note", value: "x", source: "typed", state: "ready", trust: "own", note: null },
+        { name: "log", value: "y", source: "target", state: "ready", trust: "outside", note: null },
+      ],
+    }
+    expect(outsideInputsOf(plan, launchable)).toEqual([literal("Log")])
+  })
+})
+
+describe("sessionNamePlaceholder", () => {
+  it("names an unnamed session after its folder, never a new copy or another action", () => {
+    const main = { workspace: "api", checkout: { _tag: "Main" }, path: "/code/api" } as const
+    expect(sessionNamePlaceholder(NEW_SESSION, main)).toBe("api")
+    const existing = {
+      workspace: "api",
+      checkout: { _tag: "Existing", path: "/code/api/.claude/worktrees/AMP-12", branch: "amp-12" },
+      path: "/code/api/.claude/worktrees/AMP-12/",
+    } as const
+    expect(sessionNamePlaceholder(NEW_SESSION, existing)).toBe("AMP-12")
+    const copy = {
+      workspace: "api",
+      checkout: { _tag: "Isolated", name: "x", branch: "x", base: null },
+      path: "/code/api/.claude/worktrees/x",
+    } as const
+    expect(sessionNamePlaceholder(NEW_SESSION, copy)).toBeNull()
+    expect(sessionNamePlaceholder(NEW_SESSION, null)).toBeNull()
+    expect(sessionNamePlaceholder(launchable.subject, main)).toBeNull()
+  })
+})
+
+describe("definitionIssuesOf, actionableNeeds and busyOf", () => {
+  it("keeps the issues apart, the needs with something to do, and the runs that hold a target", () => {
+    const issue = { code: "core.binding.fieldUnknown" }
+    const busy: Need = { _tag: "Busy", run: "r1", target: { kind: "k", id: "1", label: "one" } }
+    const needs: ReadonlyArray<Need> = [
+      { _tag: "Issues", issues: [issue] },
+      { _tag: "Input", name: "iid", issue: null },
+      { _tag: "Workspace", options: [], linked: [] },
+      { _tag: "NoWorkspace", reason: literal("none") },
+      busy,
+    ]
+    expect(definitionIssuesOf(needs)).toEqual([issue])
+    expect(actionableNeeds(needs).map((need) => need._tag)).toEqual(["NoWorkspace"])
+    expect(busyOf(needs)).toEqual([busy])
+  })
+})
+
+describe("routeAfterLaunch", () => {
+  it("goes to the session the launch opened, else to its run", () => {
+    expect(routeAfterLaunch(undefined, "r1", "s1")).toBe("/sessions/s1")
+    expect(routeAfterLaunch("open", "r1", null)).toBe("/runs/r1")
+  })
+
+  it("goes to the page of Daive the run gave, never elsewhere", () => {
+    expect(routeAfterLaunch("open", "r1", null, "/p/x?folder=%2Fa")).toBe("/p/x?folder=%2Fa")
+    expect(routeAfterLaunch("open", "r1", null, "//elsewhere.example")).toBe("/runs/r1")
+    expect(routeAfterLaunch("open", "r1", null, "https://elsewhere.example")).toBe("/runs/r1")
+  })
+
+  it("goes nowhere when the caller asked to stay", () => {
+    expect(routeAfterLaunch("stay", "r1", "s1")).toBeNull()
+    expect(routeAfterLaunch("stay", "r1", null, "/p/x")).toBeNull()
+  })
+})
