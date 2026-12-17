@@ -3,7 +3,7 @@ import type { NewNotification, Notification, Refused } from "../contracts/index.
 
 /**
  * What Daive tells the person. A plugin's notifications are sent under its own id, each of a
- * kind it declared in `notices`; one of a kind the person muted is recorded and not shown.
+ * kind it declared in `notices`; one of a kind the person muted is neither kept nor shown.
  */
 export class Notifications extends Context.Service<
   Notifications,
