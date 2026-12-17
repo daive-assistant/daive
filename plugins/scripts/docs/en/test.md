@@ -1,6 +1,6 @@
 # Try it before saving
 
-**Test**, in the editor's bar beside **Launch**, runs the script as the editor shows it, saved or not, without saving it and without approving anything. It works on a saved script and on a draft alike.
+**Test**, in the editor's bar (beside **Launch** on a saved script, beside **Create the script** on a draft), runs the script as the editor shows it, saved or not, without saving it and without approving anything. It works on a saved script and on a draft alike.
 
 ## What it runs
 
