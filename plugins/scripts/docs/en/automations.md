@@ -1,37 +1,50 @@
 # Automations and what runs alone
 
-A script is launched by me, by an automation (a rule of the **Automations** page), or as a step of another run. Who is behind the run decides whether the script's program starts.
+A script is launched by me, by an automation (a rule of the **Automations** page), by a plugin, or as a step of another run. Who is behind the run, and whether the script's folder is as I approved it, decide two things: whether its program starts, and which of its writes leave without asking me.
 
-| Who launched the run | Does the script start? |
-|---|---|
-| Me, from the launch dialog, or a firing I released | Yes. The folder is recorded as I approved it. |
-| An automation that fired alone | Only if the folder is as I last approved it on this machine. Otherwise the run waits on a card (below). |
-| A plugin's trigger | Never. The run fails before anything starts. |
-| A step of another run (`scripts.run`, `actions.launch`) | As the run it is a step of. |
+| Who launched the run | The folder is as I approved it | It is not |
+|---|---|---|
+| Me, from the launch dialog, or a firing I released | It starts. The writes it declares do not ask. | When it declares writes, a card shows them and the files that changed: my yes approves the folder and starts it. When it declares none, it starts, and my launch approves the folder. |
+| A step of a run of mine (`scripts.run`, `actions.launch`) | It starts. The writes it declares do not ask. | It starts and approves nothing: every write asks. |
+| An automation or a plugin alone, or a step of its run | It starts. The writes it declares do not ask. | The run waits on a card until I say yes. The card names who started it. |
 
-## A rule alone starts only an approved folder
+The writes are those `script.json` declares in `writes`. Every other write asks, whoever launched the run.
 
-Scripts live in git: a colleague's change arrives by `git pull`, and an automation could then run code I never saw. So an automation that fires alone starts a script only when its whole folder is as I last approved it on this machine. I approve a folder in two ways: by **saving** the script in Daive's editor, or by **launching** it myself.
+## What I approve
 
-When the folder is not as I approved it, the run waits and tells me. Its card reads "The script `x` changed since I last ran or saved it", lists the files that changed, and links to the editor:
+Scripts live in git: a colleague's change arrives by `git pull`, and an automation could then run code I never saw. So I approve a **folder**: every file of it, as it is at that moment on this machine, with the writes its `script.json` declares. I do it in three ways:
 
-- **Run it** approves the folder as the card showed it, and starts the script.
-- **Do not run** ends the run with that sentence.
+- by **saving** the script in Daive's editor;
+- by **launching** it myself, when it declares no write;
+- by saying yes on the card below.
 
-A folder that changed again while the card waited is asked again: what I approve is what runs. A script I never ran or saved on this machine says so instead ("I never ran or saved the script"), and lists all its files.
+The approvals are a file of Daive's folder of the project, on this machine, never in git. Nothing a script or a session calls can write it.
 
-The approvals are a file of Daive's folder of the project, on this machine, never in git. Only my saving in the editor and my own launch write it: nothing a script or a session calls can.
+## The card
 
-## A plugin's trigger never starts a script
+When a folder has to be asked about, the run waits and tells me. The card reads "The script `x` changed since I last ran or saved it", or "I never ran or saved the script", and shows:
 
-A plugin may launch an action when something happens in it, with nobody behind. A script is never started this way: the run fails with a sentence that says a plugin launched it. To run a script on an event, I make an automation of my own, and my approval above applies.
+- who started it, when I did not: the name of my automation, or of the plugin's trigger or rule;
+- the files that changed;
+- each write the script would make without asking me, by what the function does, with its name;
+- a link to the script's editor.
 
-## Writes and agents under a rule alone
+**Run it** approves the folder as the card showed it, and starts the script. **Do not run** ends the run with that sentence. A folder that changed again while the card waited is asked again: what I approve is what runs.
 
-A write asks me, as everywhere: when a script run by an automation calls an operation that writes, the run waits and a notification tells me; the card shows exactly what will leave. An agent the script launches is attended in the same way as the script's run, and its session runs in my default permission mode at most.
+## The writes a run may make
+
+A run gets the writes its folder declared when the run was admitted, read with the very files that were judged. What `script.json` says later gives the run nothing, and neither does anything the script says. A run I start again is judged again.
+
+The log of the run keeps each write, with whether I confirmed it or approved it beforehand.
+
+**An approved script that read text written by others keeps its approved writes.** Reading a merge request's description does not make them ask again. My code decides what to write, within a list I saw, and the plugin makes the text it posts inert: it mentions nobody and runs no command of the service. The agents and the questions the script opens after that reading stay marked, as everywhere. So I declare a write only where I would let my code make it whatever it just read. A function whose text comes straight from Claude or from a thread is better left asking.
+
+## Writes and agents when nobody is watching
+
+A write the script does not declare asks me, as everywhere: the run waits, a notification tells me, and the card shows exactly what will leave. An agent the script launches is attended in the same way as the script's run, and its session runs in my default permission mode at most.
 
 The caps of automations hold: starts per day and per rule, depth, the same target, at once, and the global pause (Settings › Automations).
 
 ## A loop through a script
 
-What a script does itself toward a service is not an operation of Daive, so Daive does not mark it as its own: when its effect comes back, it comes back as someone's change, and an automation may fire on it. The caps above are what stops a loop. To keep a write from echoing into automations, route it through an operation.
+What a script does itself toward a service is not a function of a plugin, so Daive does not mark it as its own: when its effect comes back, it comes back as someone's change, and an automation may fire on it. The caps above are what stops a loop. To keep a write from echoing into automations, route it through a function.

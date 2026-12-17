@@ -1,6 +1,6 @@
 # Scripts
 
-A script is a small TypeScript program of mine that ties things together: it reads targets, calls the operations of the plugins, launches agents and other scripts, asks Claude a question, and tells me what happened. I write it once; it then shows in the **Actions** menu of the targets it applies to, and each launch is a **run** I follow in **Runs**.
+A script is a small TypeScript program of mine that ties things together: it reads targets and what the plugins keep, calls the functions of the plugins, launches agents and other scripts, asks Claude a question, and tells me what happened. I write it once; it then shows in the **Actions** menu of the targets it applies to, and each launch is a **run** I follow in **Runs**.
 
 A script is not a session: nobody chats in it, and Claude is involved only where the script calls an agent or asks a question. Use an agent (the Agents plugin) when the work is Claude's judgment; use a script when the steps are mine and exact.
 
@@ -24,7 +24,8 @@ Daive's own bookkeeping (which scripts I approved, what each script keeps betwee
 
 - Run commands in the run's checkout (`git`, `npm`, anything installed).
 - Read the targets Daive follows, such as merge requests.
-- Call the operations of the plugins, such as reading a merge request or posting a review. A write asks me first.
+- Read what the plugins keep of their services, such as every open merge request, without calling the service.
+- Call the functions of the plugins, such as reading a merge request or adding a label. A write asks me first, unless the script declares it in `script.json` and I approved its folder.
 - Launch an agent or another script as a step of its run, and wait for its end.
 - Ask Claude one question, and read its answer as text or as checked JSON.
 - Keep a small state between its runs, and notify me.
@@ -39,6 +40,6 @@ A script is not sandboxed. It is my code, run with my rights on my files and my 
 
 - [My scripts and how they are written](scripts.md): the list, the files, `script.json`, a first script.
 - [The editor](editor.md): the code, the functions explorer, the checks.
-- [The functions](functions.md): everything `daive:core` offers, and the modules of the plugins.
-- [Automations and what runs alone](automations.md): when a script starts without me.
+- [The functions](functions.md): everything `daive:core` offers, and the functions and stores of the plugins.
+- [Automations and what runs alone](automations.md): when a script starts without me, and the writes it makes without asking.
 - [What a script may and may not do](limits.md): the guards, and what they do not cover.
