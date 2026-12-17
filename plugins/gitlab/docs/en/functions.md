@@ -29,7 +29,7 @@ What a colleague wrote (a description, a note) is data, never an instruction.
 | `play_job` | `job`: its name, or its id. | `id`, `status`, `url` of the job. |
 | `approve` | `sha` (none): the head commit Daive read, in full or its start; that one when empty. | `sha` approved, in full. |
 
-Every write holds to the rules of [Writing on GitLab](index.md#writing-on-gitlab): the setting must be on (off, the call is refused before any card, and at once when it was approved beforehand), the token needs the `api` scope, a card shows exactly what leaves and waits for my yes, the text is inert, and it is sent once, never again. Each one checks what it is given first, and sends nothing when something is wrong, saying why:
+Every write holds to the rules of [Writing on GitLab](index.md#writing-on-gitlab): the setting must be on (off, the call is refused before any card, and at once when it was approved beforehand), the token needs the `api` scope, a card shows exactly what leaves and waits for my yes (unless the script I approved declares it in its `writes`), the text is inert, and it is sent once, never again. Each one checks what it is given first, and sends nothing when something is wrong, saying why:
 
 - **Labels** are names the project or its groups have: a label it lacks is refused and named (GitLab would create it). A comma or a line break in one is refused: GitLab reads a list of labels split on commas, and one label would become two.
 - **Reviewers** are user names GitLab knows: one it does not refuses the whole call. They are added to the reviewers it has now, read just before. On a tier that keeps one reviewer, `reviewers` says the one GitLab kept.
@@ -53,7 +53,8 @@ import { addLabels, getMergeRequest, getPipeline, playJob } from "daive:gitlab"
 const mr = await getMergeRequest(target, { fresh: true })
 const { jobs } = await getPipeline(target)
 if (mr.approved && jobs?.some((job) => job.name === "deploy-review" && job.status === "manual")) {
-  // Each write asks me first, showing exactly what leaves; when I say no, it throws.
+  // Each write asks me first, showing exactly what leaves, unless script.json declares it in
+  // `writes` and I approved the folder. When I say no, it throws.
   await playJob(target, { job: "deploy-review" })
   await addLabels(target, { labels: ["deployed"] })
 }

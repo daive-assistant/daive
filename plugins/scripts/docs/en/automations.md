@@ -8,7 +8,7 @@ A script is launched by me, by an automation (a rule of the **Automations** page
 | A step of a run of mine (`scripts.run`, `actions.launch`) | It starts. The writes it declares do not ask. | It starts and approves nothing: every write asks. |
 | An automation or a plugin alone, or a step of its run | It starts. The writes it declares do not ask. | The run waits on a card until I say yes. The card names who started it. |
 
-The writes are those `script.json` declares in `writes`. Every other write asks, whoever launched the run.
+The writes are those `script.json` declares in `writes`. Every other write asks, whoever launched the run. A test (**Test** in the editor) starts as I launch it and approves nothing: every write of it asks, declared or not (see [Try it before saving](test.md)).
 
 ## What I approve
 
@@ -35,7 +35,7 @@ When a folder has to be asked about, the run waits and tells me. The card reads 
 
 A run gets the writes its folder declared when the run was admitted, read with the very files that were judged. What `script.json` says later gives the run nothing, and neither does anything the script says. A run I start again is judged again.
 
-The log of the run keeps each write, with whether I confirmed it or approved it beforehand.
+The log of the run keeps each write, with whether I confirmed it or approved it beforehand, and one line more when it then failed.
 
 **An approved script that read text written by others keeps its approved writes.** Reading a merge request's description does not make them ask again. My code decides what to write, within a list I saw, and the plugin makes the text it posts inert: it mentions nobody and runs no command of the service. The agents and the questions the script opens after that reading stay marked, as everywhere. So I declare a write only where I would let my code make it whatever it just read. A function whose text comes straight from Claude or from a thread is better left asking.
 
@@ -43,7 +43,7 @@ The log of the run keeps each write, with whether I confirmed it or approved it 
 
 A write the script does not declare asks me, as everywhere: the run waits, a notification tells me, and the card shows exactly what will leave. An agent the script launches is attended in the same way as the script's run, and its session runs in my default permission mode at most.
 
-The caps of automations hold: starts per day and per rule, depth, the same target, at once, and the global pause (Settings › Automations).
+The caps of automations hold: starts per day and per rule, depth, the same target, at once, and the global pause (Settings › Automations). A plugin's trigger holds to the pause, to its own starts per day and to the runs at once: past them, its launch is refused to the plugin, which tells me or tries later.
 
 ## A loop through a script
 

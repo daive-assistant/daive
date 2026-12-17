@@ -1,6 +1,6 @@
 # GitLab
 
-The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It reads, and a token with the `read_api` scope is enough for that. It writes only once I allow it in its settings, and asks me each time: a review an agent posts, and what my scripts do through its [functions](functions.md) (a comment, labels, a job started, an approval…). See [Writing on GitLab](#writing-on-gitlab).
+The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It reads, and a token with the `read_api` scope is enough for that. It writes only once I allow it in its settings, and asks me each time, but for a write a script I approved declares: a review an agent posts, and what my scripts do through its [functions](functions.md) (a comment, labels, a job started, an approval…). See [Writing on GitLab](#writing-on-gitlab).
 
 ## What it does
 
