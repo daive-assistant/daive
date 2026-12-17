@@ -65,6 +65,33 @@ describe("sessions.json", () => {
     assert.strictEqual(saved?.session.lastWords, null)
   })
 
+  it("reads back the Claude Code tools a session was opened with, none as none", () => {
+    const decode = Schema.decodeUnknownSync(SessionsFile)
+    const encode = Schema.encodeSync(SessionsFile)
+    const [first] = V1.sessions
+    const withTools = (builtinTools: ReadonlyArray<string> | undefined) => ({
+      ...V1,
+      sessions: [
+        {
+          ...first,
+          spec: {
+            ...first?.spec,
+            ...(builtinTools === undefined ? {} : { builtinTools }),
+          },
+        },
+      ],
+    })
+    for (const builtinTools of [[], ["Read", "Grep"], undefined]) {
+      // Written as `sessions.json` keeps it, then read again as after a restart.
+      const again = decode(JSON.parse(JSON.stringify(encode(decode(withTools(builtinTools))))))
+      assert.deepStrictEqual(again.sessions[0]?.spec.builtinTools, builtinTools)
+      assert.strictEqual(
+        "builtinTools" in (again.sessions[0]?.spec ?? {}),
+        builtinTools !== undefined,
+      )
+    }
+  })
+
   it("refuses a version it does not know", () => {
     assert.throws(() => Schema.decodeUnknownSync(SessionsFile)({ ...V1, version: 2 }))
   })

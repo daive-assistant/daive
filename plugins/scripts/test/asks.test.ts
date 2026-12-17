@@ -17,7 +17,6 @@ import {
   Asks,
   askInstructions,
   askSessionOf,
-  BUILTIN_TOOLS,
   correctionOf,
 } from "../src/server/application/Asks.ts"
 import { askSecondsOf } from "../src/server/domain/calls.ts"
@@ -137,21 +136,26 @@ describe("the session of an ask", () => {
       instructions: askInstructions(undefined),
       tools: [],
       daiveTools: [],
-      disallowedTools: [...BUILTIN_TOOLS],
+      builtinTools: [],
       isolated: true,
     })
+    // An allow list of none, never a list of what to refuse, which a new tool would get past.
+    assert.notProperty(spec, "disallowedTools")
     assert.strictEqual(ASK_LIMITS.maxTurns, 3)
     // Whatever a script asks, the mode, the tools and the isolation are not its to choose.
     const asked = askSessionOf("triage", {
       prompt: "x",
-      ...({ permissionMode: "auto", tools: ["Bash"], isolated: false } as object),
+      ...({
+        permissionMode: "auto",
+        tools: ["Bash"],
+        builtinTools: ["Bash"],
+        isolated: false,
+      } as object),
     })
     assert.deepStrictEqual(
-      [asked.permissionMode, asked.tools, asked.daiveTools, asked.isolated],
-      ["default", [], [], true],
+      [asked.permissionMode, asked.tools, asked.daiveTools, asked.builtinTools, asked.isolated],
+      ["default", [], [], [], true],
     )
-    for (const tool of ["Bash", "Edit", "Write", "Read", "WebFetch", "WebSearch", "Task", "Agent"])
-      assert.include(BUILTIN_TOOLS, tool)
   })
 
   it("is told to answer alone, as text or as JSON of the schema", () => {

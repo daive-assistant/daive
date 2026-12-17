@@ -404,4 +404,35 @@ describe("optionsOf", () => {
     assert.deepStrictEqual(tooled.disallowedTools, ["WebFetch"])
     assert.deepStrictEqual(tooled.plugins, [{ type: "local", path: "/plugins/notes/claude" }])
   })
+
+  it("opens Claude Code's own tools as the session names them: all, none, or those listed", () => {
+    // Absent: Claude Code's default set, nothing passed.
+    const all = optionsOf(request(), { HOME: "/home" }, closing, serve)
+    assert.notProperty(all, "tools")
+    // Empty: none of them (the SDK passes it as `--tools=`).
+    const none = optionsOf({ ...request(), builtinTools: [] }, { HOME: "/home" }, closing, serve)
+    assert.deepStrictEqual(none.tools, [])
+    // Listed: those alone, Daive's own tools still served beside them, the refusals still applied.
+    const some = optionsOf(
+      {
+        ...request(),
+        builtinTools: ["Read", "Grep"],
+        disallowedTools: ["Grep"],
+        tools: [
+          {
+            name: "hello_greet",
+            description: "Greets.",
+            parameters: Schema.Struct({ name: Schema.String }),
+            call: () => Effect.succeed(null),
+          },
+        ],
+      },
+      { HOME: "/home" },
+      closing,
+      serve,
+    )
+    assert.deepStrictEqual(some.tools, ["Read", "Grep"])
+    assert.deepStrictEqual(some.disallowedTools, ["Grep"])
+    assert.deepStrictEqual(some.allowedTools, ["mcp__daive__hello_greet"])
+  })
 })

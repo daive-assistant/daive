@@ -87,6 +87,11 @@ export interface ConversationRequest {
    */
   readonly origin?: { readonly plugin: string; readonly kind: string } | undefined
   readonly tools: ReadonlyArray<BoundTool>
+  /**
+   * Claude Code's own tools it may use (`SessionSpec.builtinTools`): none when empty, all of them
+   * when absent.
+   */
+  readonly builtinTools?: ReadonlyArray<string> | undefined
   /** Claude Code's own tools it must not use (`SessionSpec.disallowedTools`). */
   readonly disallowedTools?: ReadonlyArray<string> | undefined
   /** Claude Code plugin folders: those the active plugins ship. */
