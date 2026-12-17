@@ -103,6 +103,12 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
               { source: "core", kind: "run.succeeded", level: "success", defaultOn: undefined },
               { source: "core", kind: "run.failed", level: "error", defaultOn: undefined },
               { source: "core", kind: "run.interrupted", level: "attention", defaultOn: undefined },
+              {
+                source: "core",
+                kind: "automation.waiting",
+                level: "attention",
+                defaultOn: undefined,
+              },
               { source: "tally", kind: "tickAdded", level: "info", defaultOn: undefined },
               { source: "tally", kind: "digest", level: "info", defaultOn: false },
             ],

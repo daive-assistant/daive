@@ -1,4 +1,4 @@
-import { type NoticeKind, NotificationsMessages } from "@daive/sdk/contracts"
+import { type NoticeKind, NotificationsMessages, TriggersMessages } from "@daive/sdk/contracts"
 
 /** What a notice about a session says: it waits for the person, its turn ended, or it failed. */
 export type SessionNoticeOf = "waiting" | "finished" | "failed"
@@ -65,6 +65,12 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     kind: RUN_NOTICE_KIND.interrupted,
     label: NotificationsMessages.text("runInterruptedLabel"),
     help: NotificationsMessages.text("runInterruptedHelp"),
+    level: "attention",
+  },
+  {
+    kind: "automation.waiting",
+    label: TriggersMessages.text("notice.waitingLabel"),
+    help: TriggersMessages.text("notice.waitingHelp"),
     level: "attention",
   },
 ]

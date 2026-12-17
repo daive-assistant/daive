@@ -28,6 +28,7 @@ import { StoreMessages } from "./store/messages.ts"
 import { StoreRpcs } from "./store/StoreRpcs.ts"
 import { TargetsMessages } from "./targets/messages.ts"
 import { TriggersMessages } from "./triggers/messages.ts"
+import { TriggerRpcs } from "./triggers/TriggerRpcs.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
 import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
@@ -129,6 +130,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   NotificationRpcs,
   CatalogRpcs,
   RunRpcs,
+  TriggerRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */

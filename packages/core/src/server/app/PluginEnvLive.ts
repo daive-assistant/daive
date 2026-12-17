@@ -20,8 +20,9 @@ import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
 import { Launcher, RunLog, Runs, runsFacetOf, triggersFacetOf } from "../runs/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
-import { PluginSettingsStore, Secrets, SettingsChecks } from "../settings/index.ts"
+import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
+import { Rules, rulesFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 
 /**
@@ -98,6 +99,8 @@ export const PluginEnvLive = Layer.effect(
     const catalog = yield* Catalog
     const launcher = yield* Launcher
     const runsFacet = runsFacetOf(yield* Runs, yield* RunLog, launcher)
+    const rules = yield* Rules
+    const preferences = yield* Preferences
     // A plugin's requests get a client span, and no trace header: what this machine traces is
     // not the outside service's business.
     const http = HttpClient.transformResponse(
@@ -328,6 +331,7 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.Catalog, catalogFacetOf(catalog, id)),
           Context.add(Sdk.Runs, runsFacet),
           Context.add(Sdk.Triggers, triggersFacetOf(launcher, id)),
+          Context.add(Sdk.Rules, rulesFacetOf(rules, preferences, id)),
         )
       }),
     })
