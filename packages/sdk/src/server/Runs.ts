@@ -142,10 +142,24 @@ export interface RunChildren {
   readonly log: (id: string, last: number) => Effect.Effect<string>
 }
 
+/**
+ * Who is behind a run, as the core judges it once from who launched its tree (a step is judged by
+ * the top of its parents; a parent that is gone counts as `nobody`):
+ * - `me`: I launched it, or released its firing, or it is a step of such a run.
+ * - `rule`: a rule I saved fired alone, with no go-ahead of mine, or it is a step of such a run.
+ * - `nobody`: a plugin's trigger, or a plugin's rule that fired alone, or a step of either.
+ */
+export type RunBehind = "me" | "rule" | "nobody"
+
 /** What the core gives an action kind for one run. Every call is recorded on the run at once. */
 export interface RunScope {
   /** The run as it is now (status `running`). */
   readonly run: Run
+  /**
+   * Who is behind it (`RunBehind`): judged by the core once, when the body is entered, so that a
+   * kind never reads `launchedBy` itself nor walks the parents.
+   */
+  readonly behind: RunBehind
   /** By name, with their trust: give them to `renderTemplate`. */
   readonly inputs: ReadonlyArray<ResolvedInput>
   /** The folder of its placement, made real. */

@@ -66,6 +66,7 @@ const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
   const calls: Array<Call> = []
   const scope: RunScope = {
     run,
+    behind: "me",
     inputs,
     cwd: "/w/api",
     openSession: (spec) =>
@@ -207,6 +208,7 @@ const fakeCatalog = Catalog.of({
   registerOperation: () => Effect.void,
   publish: () => Effect.void,
   snapshot: () => Effect.die("not used"),
+  targets: () => Effect.die("not used"),
   resolve: () => Effect.die("not used"),
   parse: (text) =>
     Effect.succeed<ReadonlyArray<TargetSummary>>(

@@ -325,6 +325,12 @@ export class Catalog extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>
     /** The snapshot of `entity` of a kind registered by this plugin (its name there), for its list RPCs. */
     readonly snapshot: (kind: string, entity: unknown) => Effect.Effect<TargetSnapshot>
+    /**
+     * The targets of `kind` (its whole name, `<plugin>.<kind>`, any plugin's) the catalog holds
+     * now, in its plugin's order: what is published, never a read of the source. Empty for a kind
+     * nobody registered.
+     */
+    readonly targets: (kind: string) => Effect.Effect<ReadonlyArray<TargetSnapshot>>
     /** Any target, read again through its kind. */
     readonly resolve: (
       ref: TargetRef,
