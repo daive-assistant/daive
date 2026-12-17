@@ -66,6 +66,7 @@ import { IdentityPane, RunPane } from "../components/editor/IdentityPane.tsx"
 import { IoPane } from "../components/editor/IoPane.tsx"
 import { LaunchPane } from "../components/editor/LaunchPane.tsx"
 import { NameDialog } from "../components/editor/NameDialog.tsx"
+import { SaveApprovalNote } from "../components/editor/SaveApprovalNote.tsx"
 import { IssueLines, type PaneProps } from "../components/editor/shared.tsx"
 import {
   issuesContextAtom,
@@ -632,6 +633,9 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
         >
           {t("menu.launch")}
         </Button>
+      )}
+      {savedName === null || info === undefined ? null : (
+        <SaveApprovalNote name={savedName} digest={info.digest} />
       )}
       <Button
         variant="primary"

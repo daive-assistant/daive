@@ -15,6 +15,7 @@ import {
   filesLine,
   isApproved,
   START_OPERATION,
+  saveApprovalOf,
   withApproval,
 } from "../src/server/domain/approvals.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
@@ -107,6 +108,47 @@ describe("the approvals, as data", () => {
     assert.deepStrictEqual(
       changeSince(approvalOf(approved, "ready"), [{ path: "script.ts", hash: "t1" }]).files,
       ["script.json"],
+    )
+  })
+
+  it("say what a save approves beyond what the editor shows, and what of it changed", () => {
+    const shown = ["script.json", "script.ts"]
+    const folder: ReadonlyArray<FileFingerprint> = [
+      { path: "lib/format.ts", hash: "f1" },
+      ...PULLED,
+    ]
+    const since = changeSince(approvalOf(approved, "ready"), folder)
+    assert.deepStrictEqual(saveApprovalOf("d", folder, since, shown), {
+      digest: "d",
+      unseen: false,
+      others: [
+        { path: "lib/format.ts", changed: true },
+        { path: "lib/helper.ts", changed: true },
+      ],
+    })
+    // Approved with them: none changed since.
+    const again = withApproval(approved, "ready", {
+      digest: digestOfFingerprints(folder),
+      files: [...folder],
+      at: 2,
+    })
+    assert.deepStrictEqual(
+      saveApprovalOf("d", folder, changeSince(approvalOf(again, "ready"), folder), shown).others,
+      [
+        { path: "lib/format.ts", changed: false },
+        { path: "lib/helper.ts", changed: false },
+      ],
+    )
+    // Never approved: every one is new to me.
+    assert.deepStrictEqual(saveApprovalOf("d", PULLED, changeSince(undefined, PULLED), shown), {
+      digest: "d",
+      unseen: true,
+      others: [{ path: "lib/helper.ts", changed: true }],
+    })
+    // Only what the editor shows: nothing more is approved.
+    assert.deepStrictEqual(
+      saveApprovalOf("d", SAVED, changeSince(approvalOf(approved, "ready"), SAVED), shown).others,
+      [],
     )
   })
 

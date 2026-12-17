@@ -7,6 +7,7 @@ import {
   ApprovalsFile,
   type FileFingerprint,
 } from "../../shared/folderDigest.ts"
+import type { SaveApproval } from "../../shared/rpcs.ts"
 import { changedFiles } from "./scriptFolder.ts"
 
 /**
@@ -100,6 +101,26 @@ export const changeSince = (
   approval === undefined
     ? { unseen: true, files: now.map((one) => one.path).toSorted() }
     : { unseen: false, files: changedFiles(approval.files, now) }
+
+/**
+ * What a save approves beyond the files its editor shows (`shown`): each other file of the folder
+ * read as `now`, and whether it changed since the approval `change` was measured against.
+ */
+export const saveApprovalOf = (
+  digest: string,
+  now: ReadonlyArray<FileFingerprint>,
+  change: Change,
+  shown: ReadonlyArray<string>,
+): SaveApproval => {
+  const changed = new Set(change.files)
+  return {
+    digest,
+    unseen: change.unseen,
+    others: now
+      .filter((one) => !shown.includes(one.path))
+      .map((one) => ({ path: one.path, changed: change.unseen || changed.has(one.path) })),
+  }
+}
 
 /** The id a confirm card of a changed script names as its operation. */
 export const START_OPERATION = "scripts.start"

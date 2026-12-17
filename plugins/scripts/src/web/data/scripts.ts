@@ -73,6 +73,15 @@ export const scriptTypesAtom = Atom.family((script: string | null) =>
   refreshedOnCatalog(ScriptClient.query("ListScriptTypes", { script })),
 )
 
+/**
+ * What saving the script `name` approves beyond what its editor shows. One reading per script
+ * (the client keeps one query per payload): its editor reads it again when its folder's digest
+ * changes and after each of my saves of it.
+ */
+export const saveApprovalAtom = Atom.family((name: string) =>
+  ScriptClient.query("ListSaveApproval", { name }),
+)
+
 /** The script the editor saved last and when: its row of the list glows for a moment. */
 export const savedScriptAtom = Atom.make<{ readonly name: string; readonly at: number } | null>(
   null,
