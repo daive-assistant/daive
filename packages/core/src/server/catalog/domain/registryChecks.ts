@@ -135,20 +135,27 @@ export const declaredActionKindsProblem = (
   return null
 }
 
+/** The effects an operation may declare: a read, or a write that asks at every call. */
+const OPERATION_EFFECTS: ReadonlyArray<unknown> = ["read", "write"]
+
 /**
- * Why `owner` may not register the operation `operation` (local id, local kind), given the whole
- * ids registered and the target kinds registered now (whole names). An operation is on a kind of
- * its own plugin, which it names by its local name.
+ * Why `owner` may not register the operation `operation` (local id, local kind, effect), given the
+ * whole ids registered and the target kinds registered now (whole names). An operation is on a kind
+ * of its own plugin, which it names by its local name. Its effect is checked here, whatever its
+ * type said: one that is neither a read nor a write would be taken for a read, which asks nothing.
  */
 export const operationProblem = (
   owner: string,
-  operation: { readonly id: string; readonly kind: string },
+  operation: { readonly id: string; readonly kind: string; readonly effect: unknown },
   registered: ReadonlySet<string>,
   kinds: ReadonlySet<string>,
 ): string | null => {
   const named = localNameProblem(owner, operation.id, "operation")
   if (named !== null) return named
   const whole = wholeName(owner, operation.id)
+  if (!OPERATION_EFFECTS.includes(operation.effect)) {
+    return `The operation "${whole}" declares the effect ${JSON.stringify(operation.effect) ?? "undefined"}: an operation is a "read" or a "write".`
+  }
   if (registered.has(whole)) return `The operation "${whole}" is registered twice.`
   if (operation.kind.includes(".")) {
     return `The operation "${whole}" works on "${operation.kind}": an operation is on a kind of its own plugin, named by its local name.`
