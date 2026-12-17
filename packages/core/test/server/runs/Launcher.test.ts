@@ -1013,11 +1013,17 @@ describe("the waits of a run", () => {
           waiting.waits.map((wait) => [wait._tag, wait.id]),
           [["Reply", `reply:${session}`]],
         )
-        yield* (yield* Sessions).send(session, "The first one")
+        const sessions = yield* Sessions
+        yield* sessions.send(session, "The first one")
         const back = yield* runWhen(run.id, (it) => it.waits.every((wait) => wait._tag !== "Reply"))
         assert.notStrictEqual(back.status, "failed")
         yield* Deferred.succeed(go, undefined)
         assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
+        // The run does not wait for the turn my reply started: that turn keeps its transcript in
+        // the home, and the home goes when the test ends, so the turn is let end first.
+        yield* first(sessions.watch(session), ({ event }) => event._tag === "TurnFinished").pipe(
+          Effect.timeout("10 seconds"),
+        )
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )

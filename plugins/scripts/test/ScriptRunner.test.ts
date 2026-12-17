@@ -29,7 +29,7 @@ import {
 import { keepTail, LOG_CUT, linesOf, splitLines } from "../src/server/domain/log.ts"
 import { coreModuleUrlOf, modulesOf } from "../src/server/domain/modules.ts"
 import type { ToolAsk } from "../src/server/ports/ToolServer.ts"
-import { SCRIPT_PROGRAM } from "../src/shared/script.ts"
+import { SCRIPT_LIMITS, SCRIPT_PROGRAM } from "../src/shared/script.ts"
 
 /** A variable of the server's own environment: no script may see it. */
 const LEAK = "SCRIPTS_RUNNER_TEST_SERVER_ONLY"
@@ -505,7 +505,17 @@ describe("ScriptRunner", () => {
         )
         assert.isTrue(Exit.isSuccess(exit))
         assert.strictEqual(lines[0], LOG_CUT.trimEnd())
-        assert.isAtMost(lines.join("\n").length, 1_048_576)
+        // The cap bounds what is held between two sends, not the sum of the sends: a tick that falls
+        // while the flood goes on sends the marker alone (once per cut), so the markers pile up in
+        // a log that is a sequence of sends. What is held at the last send is the marker and the
+        // one line after it: that is the block to measure, and it is the end of the output.
+        const markers = lines.filter((line) => line === LOG_CUT.trimEnd())
+        const rest = lines.filter((line) => line !== LOG_CUT.trimEnd())
+        assert.strictEqual(markers.length + rest.length, lines.length)
+        assert.strictEqual(rest.length, 1)
+        assert.match(rest[0] ?? "", /^x+$/)
+        assert.isAtMost(LOG_CUT.length + (rest[0] ?? "").length, SCRIPT_LIMITS.logBytes)
+        assert.isAbove((rest[0] ?? "").length, SCRIPT_LIMITS.logBytes / 2)
       }),
     ),
   )
