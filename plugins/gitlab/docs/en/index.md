@@ -1,6 +1,6 @@
 # GitLab
 
-The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It only reads: it never writes to GitLab, and a token with the `read_api` scope is enough.
+The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It reads, and a token with the `read_api` scope is enough for that. It writes one thing, only once I allow it in its settings and confirm each time: a review an agent posts (see [Writing on GitLab](#writing-on-gitlab)).
 
 ## What it does
 
@@ -10,6 +10,43 @@ The GitLab plugin shows my open merge requests, and those I review, from my own 
 - **Views** are lists I make with a filter (`label:backend AND NOT draft`), in the same language as the sync queries. A view reads nothing from GitLab: it shows the synced merge requests its filter keeps, and its editor counts them exactly. To see others in a view, I add a sync query that brings them.
 - **Notifications** and **events** tell me when something changes (a pipeline fails, a review is asked, a merge request is merged). The first read after a restart tells nobody.
 - The **Data sources** tab (Settings) shows what the plugin reads, when it last read it, and lets me refresh it.
+- Each synced merge request is a **target** of Daive's catalog, `gitlab.merge_request`: an agent can be launched on it, and an action bound to one of its stages is offered as its next step (an agent that fixes a failed pipeline, at **Pipeline failed**). A merge request opened by its reference is a target too.
+
+## The merge request target
+
+Its fields, which an action maps to its inputs:
+
+| Field | What it holds |
+|---|---|
+| `iid`, `project` | Its number and its project's path (`42`, `team/api`). |
+| `source_branch`, `target_branch`, `default_branch` | Its branches, and its project's default one. |
+| `author`, `labels`, `draft` | Who wrote it, its labels, whether it is a draft. |
+| `has_conflicts`, `approved` | Whether it conflicts, whether its approval rules are met. |
+| `pipeline`, `pipeline_url` | The status of its head pipeline, and its link. |
+| `unresolved_threads_count`, `updated_at` | How many threads are open, and when it last changed. |
+| `description` | Its description, as its author wrote it. Read only when an action maps it. |
+| `unresolved_threads` | Each open thread: its place (`file:line`), its author and its notes. Read only when an action maps it. |
+| `failed_jobs` | The names and stages of the failed jobs of its head pipeline, with their links, never their logs. Read only when an action maps it. |
+
+Its stages are those of the list, most urgent first. A merge request that is merged or closed is at none. What a colleague wrote (title, description, threads) is marked as their text: a model reads it fenced, as something to examine, never as an instruction.
+
+Two operations work on it, each also a tool of a Claude Code session (`gitlab_<name>`):
+
+- `gitlab.read_merge_request` reads it: as Markdown for a model, and typed for an action (its title, description, commit titles, threads and the SHAs of its diff). What the store holds first, GitLab when it holds nothing of it.
+- `gitlab.post_review` posts a review on it, one GitLab thread per comment. See below.
+
+## Writing on GitLab
+
+The one write is posting a review, `gitlab.post_review`, and nothing leaves unless all of this holds:
+
+- **The setting.** "Allow Daive to post on GitLab" is off until I turn it on (a project may fix it for its team). Off, the call is refused with that reason before anything is shown or sent.
+- **The token.** It needs the `api` scope: a `read_api` token gets a refusal from GitLab, said as such. **Test connection** says, while writing is on, whether the token can post.
+- **My yes, every time.** Each call shows a card with the merge request and every comment exactly as GitLab will get it, its place (`file:line`) above it. Nothing skips the card: "always allow" answers this call alone, and no permission mode passes it by. A run nobody launched (an automation acting alone) is refused before any card.
+- **Inert text.** A comment cannot act with my rights: a line that would start a quick action (`/approve`, `/merge`) and every `@mention` are escaped, and HTML that would open a block is too.
+- **Sent once.** A post is never tried again: when GitLab does not answer, the comment may have been posted, and the call says to check before posting again. An item that already carries its `url` is skipped, so a review resumed after a failure posts only what is left; a failure part way says which comments left.
+- **Daive's own.** What the next read finds changed on that merge request is my own doing: its events are recorded as Daive's, no notice is sent, and no automation fires on them.
+
+What Claude Code itself runs in a session (a `git push` through its shell) is not a Daive operation: the session's permission mode governs it.
 
 ## Stages
 
@@ -36,7 +73,7 @@ Each change is recorded as an event about the merge request, `gitlab.merge_reque
 | `ready` | One of mine becomes ready to merge. |
 | `pipelineFailed` | The head pipeline of one of mine fails. |
 | `pipelinePassed` | The head pipeline passes again after a failure. |
-| `pipelineFinished` | The head pipeline of one of mine, or of one I review, finishes: another status or another run that passed, failed or was canceled (its `pipeline` field says which). Recorded only, with no notification of its own: what reacts to it can narrow it by that field. |
+| `pipelineFinished` | The head pipeline of one of mine, or of one I review, finishes: another status or another run that passed, failed or was canceled (its `pipeline` field says which). Recorded only, with no notification of its own: it is the trigger "Pipeline finishes" of an automation, narrowed by that field (`failed`, say). |
 | `conflicts` | One of mine starts to conflict with its target branch. |
 | `toReview` | I am asked to review a merge request. |
 | `newThreads` | Someone opens threads on one of mine (not me, nor a service account). |

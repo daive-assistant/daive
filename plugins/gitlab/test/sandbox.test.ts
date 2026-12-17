@@ -3,12 +3,17 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
 import {
+  Allow,
   type DataSourceStatus,
+  Deny,
   dataSourceId,
   isTextKey,
   type Notification,
+  type Session,
+  type TargetLookup,
   type Text,
 } from "@daive/sdk/contracts"
+import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
@@ -190,6 +195,80 @@ describe("the sandbox of the GitLab plugin", () => {
           const all = yield* until(core.WatchNotifications(), () => true)
           assert.notInclude(JSON.stringify(all), "Fix login redirect")
           assert.notInclude(JSON.stringify(all), "Export the audit log")
+        }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    "lets `ready` post a review, each post asked, and records what its fake GitLab took",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          const sandbox = yield* sandboxClient
+          const core = yield* coreClient
+          const tabs = yield* until(core.WatchPluginSettings(), (all) =>
+            all.some((one) => one.plugin === "gitlab"),
+          )
+          assert.strictEqual(tabs.find((one) => one.plugin === "gitlab")?.values.allowWrites, true)
+
+          // `team/api!42` is a target, which works in the core's workspace `api`.
+          const ref = { kind: "gitlab.merge_request", id: "1042" }
+          const [found] = yield* until(
+            core.WatchTargets({ refs: [ref] }),
+            (all: ReadonlyArray<TargetLookup>) => all.every((one) => one._tag === "Found"),
+          )
+          assert.strictEqual(found?._tag === "Found" && found.snapshot.workspace._tag, "Found")
+
+          // A session of the sandbox works under its home: in the workspace's folder.
+          const { home } = yield* sandbox.ListSandboxInfo()
+          const { id } = yield* (yield* Sessions).create({
+            cwd: join(home, "repos", "api"),
+            permissionMode: "auto",
+          })
+          const call = `call gitlab_post_review ${JSON.stringify({
+            target: "team/api!42",
+            comments: [{ id: "1", body: "Looks good to me." }],
+          })}`
+          const waiting = until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === id && one.pending.length > 0),
+          ).pipe(Effect.map((all) => all.find((one) => one.id === id)?.pending[0]?.id ?? ""))
+          const turns = (count: number) => {
+            let finished = 0
+            return core.WatchSession({ id }).pipe(
+              Stream.takeUntil(
+                ({ event }) => event._tag === "TurnFinished" && ++finished === count,
+              ),
+              Stream.runDrain,
+              Effect.timeout("20 seconds"),
+            )
+          }
+
+          // Denied: the fake took nothing.
+          yield* core.SendToSession({ id, text: call })
+          const denied = yield* waiting
+          yield* core.AnswerPermission({
+            id,
+            requestId: denied,
+            decision: new Deny({ reason: "" }),
+          })
+          yield* turns(1)
+          assert.deepStrictEqual(yield* sandbox.ListFakeWrites({ plugin: "gitlab" }), [])
+
+          // Allowed: the one comment shown, recorded once.
+          yield* core.SendToSession({ id, text: call })
+          const allowed = yield* waiting
+          yield* core.AnswerPermission({
+            id,
+            requestId: allowed,
+            decision: new Allow({ always: false }),
+          })
+          yield* turns(2)
+          const writes = yield* sandbox.ListFakeWrites({ plugin: "gitlab" })
+          assert.deepStrictEqual(
+            writes.map((one) => [one.kind, one.entity, one.body]),
+            [["merge_request.discussion", ref, { body: "Looks good to me." }]],
+          )
         }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
