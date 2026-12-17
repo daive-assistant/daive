@@ -1,0 +1,204 @@
+import { literal, type RunResult } from "@daive/sdk/contracts"
+import { CatalogRegistry } from "@daive/sdk/i18n"
+import { conversation, defineSandboxPlugin, type SeedContext, step } from "@daive/sdk/sandbox"
+import { Effect, FileSystem, Path } from "effect"
+import { AgentMessages } from "../messages.ts"
+import {
+  type AgentDocument,
+  DOCUMENT_VERSION,
+  documentOfTemplate,
+  MERGE_REQUEST,
+  POST_REVIEW,
+  READ_MERGE_REQUEST,
+  templateOf,
+  textOf,
+} from "../shared/index.ts"
+
+/**
+ * « Fix the pipeline »: an agent on a merge request whose pipeline failed. It reads the merge
+ * request, finds the cause and proposes the fix as a review, which asks me before it leaves. It
+ * names the GitLab plugin's kind and operations as text: the agents plugin does not depend on it.
+ */
+export const FIX_THE_PIPELINE: AgentDocument = {
+  version: DOCUMENT_VERSION,
+  name: "fix-the-pipeline",
+  label: "Fix the pipeline",
+  description: "Finds why the pipeline of a merge request failed and proposes the fix as a review.",
+  instructions: [
+    "The pipeline of {{ mr }} failed on branch {{ branch }}.",
+    "",
+    "Read the merge request first with the tool that reads a merge request: its pipeline and its failed jobs. Find the cause in the code of this branch. Do not change any file.",
+    "Then post a review with the tool that posts a review: one comment that says what failed and how to fix it. I see the comment before it leaves and may refuse: if I do, give me the fix in your answer.",
+  ].join("\n"),
+  autonomy: "ask",
+  effort: "medium",
+  limits: { turns: 30 },
+  inputs: [
+    { name: "mr", type: { target: MERGE_REQUEST }, label: literal("Merge request") },
+    { name: "branch", type: "branch", label: literal("Branch") },
+  ],
+  bindings: [
+    {
+      kind: MERGE_REQUEST,
+      role: "mr",
+      inputs: { mr: { from: "target" }, branch: { from: "target", field: "source_branch" } },
+      recommendAt: ["pipelineFailed"],
+    },
+  ],
+  effects: "external",
+  tools: [READ_MERGE_REQUEST, POST_REVIEW],
+}
+
+/** The comment « Fix the pipeline » proposes, exactly as it asks to post it. */
+export const FIX_THE_PIPELINE_COMMENT =
+  "The `unit` job fails: the login test still expects the home page after signing in. Make it expect the `next` page this branch redirects to."
+
+/** The templates the `ready` profile copies as my own agents, beside « Fix the pipeline ». */
+const SEEDED_TEMPLATES = ["review"] as const
+
+/** The agents the `ready` profile writes, in English, as the person would have saved them. */
+export const seededAgents = (): ReadonlyArray<AgentDocument> => {
+  const registry = new CatalogRegistry()
+  registry.register(AgentMessages)
+  return [
+    FIX_THE_PIPELINE,
+    ...SEEDED_TEMPLATES.flatMap((id) => {
+      const template = templateOf(id)
+      return template === undefined
+        ? []
+        : [documentOfTemplate(template, (text) => registry.render(text, "en"))]
+    }),
+  ]
+}
+
+/** Writes the seeded agents where the plugin keeps them: one `<name>.json` each, in my agents. */
+const writeAgents = (seed: SeedContext) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(seed.authoredDirectory, { recursive: true })
+    for (const document of seededAgents()) {
+      yield* fs.writeFileString(
+        path.join(seed.authoredDirectory, `${document.name}.json`),
+        textOf(document),
+      )
+    }
+  })
+
+/** The result Claude declares at the end of an answer. */
+const verdict = (value: RunResult["verdict"], summary: string) =>
+  step.result({ verdict: value, summary, url: null })
+
+/**
+ * The tool the core derives from the GitLab plugin's operation, called for real: on the run's
+ * merge request, read from the fake GitLab. Without that plugin, or with GitLab down, the call
+ * fails as a real one would, and the conversation goes on.
+ */
+const readMergeRequest = step.callDaive("gitlab_read_merge_request", {})
+
+/**
+ * A review posted for real through the GitLab plugin's operation: it asks me first, with each
+ * comment as it leaves. Refused, the conversation goes on.
+ */
+const postReview = (comments: ReadonlyArray<{ readonly id: string; readonly body: string }>) =>
+  step.callDaive("gitlab_post_review", { comments })
+
+/**
+ * The Author that proposes (« Create with Claude »), as `/conversation agent-author` picks it: it
+ * reads my agents, then proposes one as a card, which saves nothing.
+ */
+export const AUTHOR_CONVERSATION = conversation("agent-author", {
+  turns: [
+    [
+      step.callDaive("agents_list_agents", {}),
+      step.say(
+        "I propose an agent that reviews the security of a merge request, changing nothing.",
+      ),
+      step.callDaive("agents_propose_agent", {
+        previous: null,
+        why: "Reads the merge request's changes and lists their security risks, without changing anything.",
+        document: {
+          version: DOCUMENT_VERSION,
+          name: "security-review",
+          label: "Security review",
+          description: "Lists the security risks of a merge request.",
+          instructions:
+            "Review the changes of {{ mr }} on branch {{ branch }} for security risks: injections, secrets, permissions. List each risk with its file and line. Change nothing.",
+          inputs: [
+            { name: "mr", type: { target: MERGE_REQUEST }, label: { literal: "Merge request" } },
+            { name: "branch", type: "branch", label: { literal: "Branch" } },
+          ],
+          bindings: [
+            {
+              kind: MERGE_REQUEST,
+              inputs: {
+                mr: { from: "target" },
+                branch: { from: "target", field: "source_branch" },
+              },
+            },
+          ],
+          effects: "read",
+        },
+      }),
+      step.say("It is ready: save it from the card, or open it in the editor."),
+    ],
+  ],
+})
+
+/**
+ * The agents in the sandbox: `ready` writes « Fix the pipeline » and « Review a merge request » in
+ * my agents (the sandbox's authored folder, never a project), and a scripted Claude Code plays
+ * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
+ * review, which asks me first. The Author plays `agent-author` once its first message is
+ * `/conversation agent-author`. `empty` writes nothing.
+ */
+export default defineSandboxPlugin({
+  seed: (seed) => (seed.profile === "ready" ? writeAgents(seed) : Effect.void),
+  conversations: [
+    conversation("fix-the-pipeline", {
+      plays: { action: `agent:${FIX_THE_PIPELINE.name}` },
+      turns: [
+        [
+          step.say("I read the merge request and its failed jobs."),
+          readMergeRequest,
+          step.think(
+            "The unit job fails on the login test, which still expects the home page after signing in.",
+          ),
+          step.say(
+            "The login test was not updated with the redirect. I propose the fix as a review comment: you see it before it leaves.",
+          ),
+          postReview([{ id: "1", body: FIX_THE_PIPELINE_COMMENT }]),
+          verdict(
+            "ok",
+            "The unit job fails on an outdated login test; proposed the fix as a review.",
+          ),
+        ],
+      ],
+    }),
+    conversation("review", {
+      plays: { action: "agent:review" },
+      turns: [
+        [
+          readMergeRequest,
+          step.tool({
+            tool: "Bash",
+            input: { command: "git diff origin/main...HEAD --stat" },
+            result:
+              " src/login.ts | 4 ++--\n src/login.test.ts | 9 +++++++++\n 2 files changed, 11 insertions(+), 2 deletions(-)",
+          }),
+          step.say(
+            "The change is small and clear. One thing is missing: a test of a `next` page that is not ours.",
+          ),
+          postReview([
+            {
+              id: "1",
+              body: "Add a test where `next` points to another site: the redirect should fall back to the home page.",
+            },
+          ]),
+          verdict("ok", "Small, clear change; asked for one more test of the redirect."),
+        ],
+      ],
+    }),
+    AUTHOR_CONVERSATION,
+  ],
+})
