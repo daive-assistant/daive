@@ -7,18 +7,22 @@ import { SCRIPT_PROGRAM } from "../../../shared/script.ts"
 import type { Draft } from "../../model/draft.ts"
 
 /**
- * The folder changed under my changes (an editor saved it, `git pull` brought another version):
- * whose version? "Take the version on disk" (it can be undone in the code), "Keep mine" (the next
- * save replaces theirs), and the differences of the code, from mine to theirs, to decide.
+ * The folder changed under my changes (an editor saved it, `git pull` brought another version,
+ * Claude wrote): whose version? "Take the version on disk" (it can be undone in the code), "Keep
+ * mine" (the next save replaces theirs), and the differences of the code, from mine to theirs, to
+ * decide. `draft`: the draft I am writing as I type, which Claude changed before my last changes
+ * were written in it ("Take its version").
  */
 export const ConflictBanner = ({
   mine,
   theirs,
+  of = "disk",
   onTakeTheirs,
   onKeepMine,
 }: {
   readonly mine: Draft
   readonly theirs: Draft
+  readonly of?: "disk" | "draft"
   readonly onTakeTheirs: () => void
   readonly onKeepMine: () => void
 }) => {
@@ -46,15 +50,17 @@ export const ConflictBanner = ({
               {t("conflict.mine")}
             </Button>
             <Button variant="primary" size="sm" onClick={onTakeTheirs}>
-              {t("conflict.theirs")}
+              {of === "draft" ? t("conflict.draftTheirs") : t("conflict.theirs")}
             </Button>
           </>
         }
       >
         <span className="flex flex-col">
-          <span className="font-medium text-primary">{t("conflict.title")}</span>
+          <span className="font-medium text-primary">
+            {of === "draft" ? t("conflict.draftTitle") : t("conflict.title")}
+          </span>
           <span>
-            {t("conflict.body")}
+            {of === "draft" ? t("conflict.draftBody") : t("conflict.body")}
             {definitionDiffers ? ` ${t("conflict.definition")}` : null}
           </span>
         </span>
@@ -62,7 +68,9 @@ export const ConflictBanner = ({
       {showDiff && hunks.length > 0 ? (
         <Diff
           hunks={hunks}
-          path={`${SCRIPT_PROGRAM} · ${t("conflict.mineFile")} → ${t("conflict.theirsFile")}`}
+          path={`${SCRIPT_PROGRAM} · ${t("conflict.mineFile")} → ${
+            of === "draft" ? t("conflict.draftTheirsFile") : t("conflict.theirsFile")
+          }`}
           language="ts"
           className="max-h-64 overflow-auto"
         />

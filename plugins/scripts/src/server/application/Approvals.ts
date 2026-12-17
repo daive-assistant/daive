@@ -1,5 +1,7 @@
-import { PluginFiles } from "@daive/sdk/server"
+import { Refused } from "@daive/sdk/contracts"
+import { PluginFiles, Sessions } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer } from "effect"
+import { ScriptMessages } from "../../messages.ts"
 import { approvalOfFolder, type FileFingerprint } from "../../shared/folderDigest.ts"
 import {
   APPROVALS_FILE,
@@ -10,6 +12,7 @@ import {
   isApproved,
   withApproval,
 } from "../domain/approvals.ts"
+import { authorWorking } from "./Author.ts"
 import { digestOfFingerprints, sha256 } from "./folderFiles.ts"
 
 /**
@@ -18,6 +21,10 @@ import { digestOfFingerprints, sha256 } from "./folderFiles.ts"
  * `approve` its one write. Two callers only: `SaveScript` (I saved it in Daive's editor) and the
  * `script` kind (I launched it, or said yes on the card of a script that changed). No call a
  * script or a session can make reaches it (`test/doors.test.ts`).
+ *
+ * Nothing is approved while Claude is in a turn in the script's folder (its Author, docked beside
+ * the editor): what it writes then, I have not seen. `approve` refuses, whichever gesture of mine
+ * asked, and says why.
  *
  * A file a newer Daive wrote is never overwritten: nothing is then approved, and nothing is
  * recorded, so that a rule alone asks me each time.
@@ -35,17 +42,21 @@ export class Approvals extends Context.Service<
       name: string,
       fingerprints: ReadonlyArray<FileFingerprint>,
     ) => Effect.Effect<Change>
-    /** Approves the script `name` as the folder that reads as `fingerprints`, now. */
+    /**
+     * Approves the script `name` as the folder that reads as `fingerprints`, now. Refused while
+     * one of its Author's conversations is in a turn.
+     */
     readonly approve: (
       name: string,
       fingerprints: ReadonlyArray<FileFingerprint>,
-    ) => Effect.Effect<void>
+    ) => Effect.Effect<void, Refused>
   }
 >()("@daive/plugin-scripts/Approvals") {
   static readonly layer = Layer.effect(
     Approvals,
     Effect.gen(function* () {
       const files = yield* PluginFiles
+      const sessions = yield* Sessions
       // Opened at its first use, not at start, so that a sandbox's seed can write it before.
       const opened = yield* Effect.cached(
         files.file(APPROVALS_FILE, APPROVALS_SPEC).pipe(
@@ -80,6 +91,9 @@ export class Approvals extends Context.Service<
           name: string,
           fingerprints: ReadonlyArray<FileFingerprint>,
         ) {
+          if (authorWorking(yield* sessions.list, name)) {
+            return yield* new Refused({ message: ScriptMessages.text("guard.authorWriting") })
+          }
           const held = yield* opened
           if (held === null) return
           const at = yield* Clock.currentTimeMillis

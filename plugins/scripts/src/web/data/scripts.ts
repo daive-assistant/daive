@@ -67,6 +67,31 @@ export const deleteScriptAtom = ScriptClient.mutation("DeleteScript")
 /** "Test": a frozen copy of what the editor shows, offered to the launch dialog by its subject. */
 export const testScriptAtom = ScriptClient.mutation("TestScript")
 
+/** My drafts of new scripts, followed live. */
+export const scriptDraftsAtom = watchAtom(ScriptClient, "WatchScriptDrafts", undefined).pipe(
+  Atom.keepAlive,
+)
+
+/** The draft `id` as its editor follows it: its two files, its issues, or gone. */
+export const scriptDraftAtom = Atom.family((id: string) =>
+  watchAtom(ScriptClient, "WatchScriptDraft", { id }),
+)
+
+export const createScriptDraftAtom = ScriptClient.mutation("CreateScriptDraft")
+/** The draft editor's autosave. */
+export const writeScriptDraftAtom = ScriptClient.mutation("WriteScriptDraft")
+export const discardScriptDraftAtom = ScriptClient.mutation("DiscardScriptDraft")
+/** "Create the script": the draft's first save, under its name. */
+export const saveScriptDraftAtom = ScriptClient.mutation("SaveScriptDraft")
+/** The session of Claude docked beside the editor, about the draft or the script it shows. */
+export const openScriptAuthorAtom = ScriptClient.mutation("OpenScriptAuthor")
+
+/**
+ * The draft this tab is saving as a script, or discarding: its page waits for where it leads
+ * instead of saying that the draft is gone.
+ */
+export const leavingDraftAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+
 /** Read again when the catalog changes: a plugin's functions, the actions, a script saved. */
 const refreshedOnCatalog = Atom.makeRefreshOnSignal(catalogAtom)
 
@@ -99,9 +124,14 @@ export const savedScriptAtom = Atom.make<{ readonly name: string; readonly at: n
 ).pipe(Atom.keepAlive)
 
 /**
- * The buffer of the editor of the script `name` while it holds changes I did not save: kept when
- * I go elsewhere (a test's run page, the list), taken up again when I come back.
+ * The buffer of an editor while it holds changes of mine (`bufferKey`): a script's I did not save,
+ * a draft's not written yet (held by a version of Claude's I did not settle, or a write that
+ * failed). Kept when I go elsewhere (a test's run page, the list), taken up again when I come back.
  */
-export const unsavedBufferAtom = Atom.family((_name: string) =>
+export const unsavedBufferAtom = Atom.family((_key: string) =>
   Atom.make<BufferState | null>(null).pipe(Atom.keepAlive),
 )
+
+/** The key of the editor of a script (`script:<name>`) or of a draft (`draft:<id>`). */
+export const bufferKey = (subject: { readonly script: string } | { readonly draft: string }) =>
+  "draft" in subject ? `draft:${subject.draft}` : `script:${subject.script}`
