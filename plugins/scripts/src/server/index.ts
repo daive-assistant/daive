@@ -1,14 +1,16 @@
+import type { Refused } from "@daive/sdk/contracts"
 import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { ScriptMessages } from "../messages.ts"
 import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
-import { SCRIPT_FILE, SCRIPT_PROGRAM } from "../shared/script.ts"
+import { SCRIPT_FILE, SCRIPT_PROGRAM, type ScriptInfo } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
 import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
+import { ScriptDrafts } from "./application/ScriptDrafts.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
 import { registerScriptKind } from "./application/scriptKind.ts"
@@ -22,21 +24,26 @@ const Handlers = ScriptRpcs.toLayer(
     const editorFiles = yield* EditorFiles
     const approvals = yield* Approvals
     const catalog = yield* Catalog
+    const drafts = yield* ScriptDrafts
+    /**
+     * A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that an
+     * automation may start the script alone, and the writes it declares leave without asking. A
+     * folder that changed again before it was read is not what I saved: it is left for the card to
+     * ask.
+     */
+    const approved = (save: Effect.Effect<ScriptInfo, Refused>) =>
+      Effect.gen(function* () {
+        const saved = yield* save
+        const { script, fingerprints } = yield* scripts.reading(saved.name)
+        if (script.digest === saved.digest) {
+          yield* approvals.approve(saved.name, fingerprints)
+        }
+        return saved
+      })
     return ScriptRpcs.of({
       WatchScripts: () => checkedScripts(scripts, catalog),
       ListScriptSource: ({ name }) => scripts.source(name),
-      // A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that
-      // an automation may start the script alone, and the writes it declares leave without asking. A folder that changed again before it was read
-      // is not what I saved: it is left for the card to ask.
-      SaveScript: (input) =>
-        Effect.gen(function* () {
-          const saved = yield* scripts.save(input)
-          const { script, fingerprints } = yield* scripts.reading(saved.name)
-          if (script.digest === saved.digest) {
-            yield* approvals.approve(saved.name, fingerprints)
-          }
-          return saved
-        }),
+      SaveScript: (input) => approved(scripts.save(input)),
       // What the editor shows is the folder's `script.json` and `script.ts`: a save approves the
       // rest as it is on disk, which the editor names beside its action, with the declared writes.
       ListSaveApproval: ({ name }) =>
@@ -54,6 +61,12 @@ const Handlers = ScriptRpcs.toLayer(
       DeleteScript: ({ name }) => scripts.remove(name),
       ListScriptModules: () => editorFiles.scriptModules,
       ListScriptTypes: ({ script }) => editorFiles.types(script),
+      WatchScriptDrafts: () => drafts.changes,
+      CreateScriptDraft: (input) => drafts.create(input),
+      WatchScriptDraft: ({ id }) => drafts.watch(id),
+      WriteScriptDraft: (input) => drafts.write(input),
+      DiscardScriptDraft: ({ id }) => drafts.discard(id),
+      SaveScriptDraft: (input) => approved(drafts.save(input)),
     })
   }),
 )
@@ -69,7 +82,7 @@ const Kind = Layer.effectDiscard(registerScriptKind)
 const Internal = ScriptCalls.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
   Layer.provideMerge(ToolSocketLive),
-  Layer.provideMerge(EditorFiles.layer),
+  Layer.provideMerge(Layer.mergeAll(EditorFiles.layer, ScriptDrafts.layer)),
   Layer.provideMerge(Scripts.layer),
 )
 

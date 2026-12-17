@@ -42,6 +42,12 @@ export interface SaveScriptInput {
   /** The digest the editor started from; a different one on disk refuses unless `force`. */
   readonly base: string | null
   readonly force: boolean
+  /**
+   * For a new script, a folder as it stands elsewhere (a draft's): moved whole to be the script's, its
+   * `script.json` and `script.ts` then written from `file` and `code`. `aside`: the names of its
+   * root that are not the script's, which go.
+   */
+  readonly from?: { readonly folder: string; readonly aside: ReadonlyArray<string> }
 }
 
 /**
@@ -60,11 +66,61 @@ export interface ScriptReading {
 }
 
 /** One script's folder, read. */
-interface Loaded extends ScriptReading {
+export interface ScriptFolder extends ScriptReading {
   readonly source: ScriptSource
   /** `script.json` as written, unknown keys included; `{}` when unreadable. */
   readonly raw: Readonly<Record<string, unknown>>
+  /** The texts `source` was read from, as they were; `null` for a file that could not be read. */
+  readonly texts: { readonly file: string | null; readonly code: string | null }
 }
+
+/**
+ * The folder `dir` read as the script `name`, in one reading: its `script.json` and `script.ts` as
+ * fingerprinted, its issues and its digest. A link is never followed for what is judged: it is an
+ * issue, and its text only shown. `aside`: names of its root that are not the script's (a draft's
+ * own files).
+ */
+export const readScriptFolder = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  name: string,
+  dir: string,
+  aside: ReadonlyArray<string> = [],
+): Effect.Effect<ScriptFolder> =>
+  Effect.gen(function* () {
+    const { readText, isFile } = folderFilesOf(fs)
+    const { fingerprints, texts } = yield* folderReadingOf(
+      fs,
+      path,
+      dir,
+      [SCRIPT_FILE, SCRIPT_PROGRAM],
+      aside,
+    )
+    const textOf = (file: string) =>
+      fingerprints.some((one) => one.path === file && one.hash === FOREIGN_HASH.link)
+        ? readText(path.join(dir, file))
+        : Effect.succeed(texts.get(file) ?? null)
+    const hasProgram = yield* isFile(path.join(dir, SCRIPT_PROGRAM))
+    const fileText = yield* textOf(SCRIPT_FILE)
+    const read =
+      fileText === null
+        ? ({ _tag: "Unreadable", reason: missingFileReason() } as const)
+        : readScriptJson(fileText)
+    const file = read._tag === "Read" ? read.file : emptyScriptFile()
+    const codeText = hasProgram ? yield* textOf(SCRIPT_PROGRAM) : null
+    const facts = { hasProgram, ...foreignEntriesOf(fingerprints) }
+    const issues =
+      read._tag === "Read" ? scriptIssues(name, file, facts) : unreadableIssues(read.reason, facts)
+    const digest = digestOfFingerprints(fingerprints)
+    const loaded: ScriptFolder = {
+      script: { name, file, digest, issues },
+      source: { name, file, code: codeText ?? "", digest },
+      raw: read._tag === "Read" ? read.raw : {},
+      texts: { file: fileText, code: codeText },
+      fingerprints,
+    }
+    return loaded
+  })
 
 const refused = (message: Text, issues?: ReadonlyArray<Issue>) =>
   new Refused(issues === undefined ? { message } : { message, issues })
@@ -117,46 +173,14 @@ export class Scripts extends Context.Service<
       const context = yield* PluginContext
       const root = context.authoredDirectory
       const writing = yield* Semaphore.make(1)
-      const { isFolder, isFile, readText, namesIn } = folderFilesOf(fs)
+      const { isFolder, readText, namesIn } = folderFilesOf(fs)
 
       /** Only a name of the pattern reaches a path: nothing leaves the scripts' folder. */
       const dirOf = (name: string) => path.join(root, name)
 
       // --- Reading -------------------------------------------------------------------------------
 
-      const load = (name: string, dir: string) =>
-        Effect.gen(function* () {
-          const { fingerprints, texts } = yield* folderReadingOf(fs, path, dir, [
-            SCRIPT_FILE,
-            SCRIPT_PROGRAM,
-          ])
-          // A link is never followed for what is judged: it is an issue, and its text only shown.
-          const textOf = (file: string) =>
-            fingerprints.some((one) => one.path === file && one.hash === FOREIGN_HASH.link)
-              ? readText(path.join(dir, file))
-              : Effect.succeed(texts.get(file) ?? null)
-          const hasProgram = yield* isFile(path.join(dir, SCRIPT_PROGRAM))
-          const fileText = yield* textOf(SCRIPT_FILE)
-          const read =
-            fileText === null
-              ? ({ _tag: "Unreadable", reason: missingFileReason() } as const)
-              : readScriptJson(fileText)
-          const file = read._tag === "Read" ? read.file : emptyScriptFile()
-          const code = hasProgram ? ((yield* textOf(SCRIPT_PROGRAM)) ?? "") : ""
-          const facts = { hasProgram, ...foreignEntriesOf(fingerprints) }
-          const issues =
-            read._tag === "Read"
-              ? scriptIssues(name, file, facts)
-              : unreadableIssues(read.reason, facts)
-          const digest = digestOfFingerprints(fingerprints)
-          const loaded: Loaded = {
-            script: { name, file, digest, issues },
-            source: { name, file, code, digest },
-            raw: read._tag === "Read" ? read.raw : {},
-            fingerprints,
-          }
-          return loaded
-        })
+      const load = (name: string, dir: string) => readScriptFolder(fs, path, name, dir)
 
       /** The script `name`, read now; `null` when there is no such folder. */
       const loadOne = (name: string) =>
@@ -241,6 +265,31 @@ export class Scripts extends Context.Service<
           if (next !== null) yield* writeText(tsconfig, next)
         }).pipe(Effect.mapError(writeFailed))
 
+      /**
+       * Moves the folder `from` to be the new script `name`'s, without what it sets aside: what its
+       * `script.json` holds that Daive does not know, which a save keeps.
+       */
+      const adopt = (name: string, from: NonNullable<SaveScriptInput["from"]>) =>
+        Effect.gen(function* () {
+          const text = yield* readText(path.join(from.folder, SCRIPT_FILE))
+          const read = text === null ? null : readScriptJson(text)
+          const dir = dirOf(name)
+          yield* fs.makeDirectory(root, { recursive: true })
+          yield* fs.rename(from.folder, dir).pipe(
+            // Another disk (a home elsewhere): copied, then it goes.
+            Effect.catch(() =>
+              Effect.andThen(
+                fs.copy(from.folder, dir),
+                fs.remove(from.folder, { recursive: true }),
+              ),
+            ),
+          )
+          for (const entry of from.aside) {
+            yield* fs.remove(path.join(dir, entry), { recursive: true, force: true })
+          }
+          return read?._tag === "Read" ? read.raw : {}
+        }).pipe(Effect.mapError(writeFailed))
+
       const save = Effect.fn("scripts.Scripts.save")(function* (input: SaveScriptInput) {
         return yield* writing.withPermits(1)(
           Effect.gen(function* () {
@@ -271,7 +320,9 @@ export class Scripts extends Context.Service<
             if (renamed && previous !== null) {
               yield* fs.rename(dirOf(previous), dirOf(name)).pipe(Effect.mapError(writeFailed))
             }
-            yield* writeScript(name, file, code, existing?.raw ?? {})
+            const raw =
+              input.from === undefined ? (existing?.raw ?? {}) : yield* adopt(name, input.from)
+            yield* writeScript(name, file, code, raw)
             yield* reread
             return (yield* loadedOrUnknown(name)).script
           }),
