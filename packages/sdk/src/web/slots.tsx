@@ -4,6 +4,7 @@ import { useT } from "../i18n/react.tsx"
 import { Banner, Button } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
 import {
+  type ActionLook,
   type CompletionSource,
   type MentionProvider,
   type NavigationEntry,
@@ -17,6 +18,7 @@ import {
   type SessionSide,
   type SettingsSectionProps,
   type ShortcutSpec,
+  type TargetLook,
   type ToolCardSpec,
   type WebPlugin,
 } from "./plugin.ts"
@@ -53,6 +55,13 @@ export interface PluginSlots {
   readonly toolCards: ReadonlyMap<string, Contributed<ToolCardSpec>>
   /** By `<plugin id>/<kind>`: a plugin draws only its own notifications. */
   readonly notificationCards: ReadonlyMap<string, Contributed<ComponentType<NotificationCardProps>>>
+  /**
+   * By full target kind (`<plugin>.<kind>`), each in its plugin's namespace (`lookSlotsOf`).
+   * Absent: no plugin's look is merged yet, and every kind looks the core's way.
+   */
+  readonly targetLooks?: ReadonlyMap<string, Contributed<TargetLook>> | undefined
+  /** By action kind, the first plugin that gives one keeping it (`lookSlotsOf`). */
+  readonly actionLooks?: ReadonlyMap<string, Contributed<ActionLook>> | undefined
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
@@ -85,6 +94,8 @@ export const NO_SLOTS: PluginSlots = {
   navigation: [],
   toolCards: new Map(),
   notificationCards: new Map(),
+  targetLooks: new Map(),
+  actionLooks: new Map(),
   sessionPanels: [],
   sessionSides: [],
   palette: [],
@@ -102,6 +113,53 @@ export const SlotsContext = createContext<PluginSlots>(NO_SLOTS)
 
 /** What the plugins that run contribute, as the app merged it. */
 export const useSlots = (): PluginSlots => useContext(SlotsContext)
+
+const NO_TARGET_LOOKS: ReadonlyMap<string, Contributed<TargetLook>> = new Map()
+const NO_ACTION_LOOKS: ReadonlyMap<string, Contributed<ActionLook>> = new Map()
+
+/** The looks of the kinds of target the plugins give, by full kind name; empty before any. */
+export const useTargetLooks = (): ReadonlyMap<string, Contributed<TargetLook>> =>
+  useSlots().targetLooks ?? NO_TARGET_LOOKS
+
+/** The looks of the action kinds the plugins give, by action kind; empty before any. */
+export const useActionLooks = (): ReadonlyMap<string, Contributed<ActionLook>> =>
+  useSlots().actionLooks ?? NO_ACTION_LOOKS
+
+/**
+ * The looks the plugins give, merged for `PluginSlots`: a target look keyed outside its plugin's
+ * namespace (`<id>` or `<id>.<x>`) is left out and told to `report`, and so is an action look
+ * another plugin gave first (an action kind's name is global: `agent`). Pure.
+ */
+export const lookSlotsOf = (
+  plugins: ReadonlyArray<LoadedPlugin>,
+  report: (message: string) => void,
+): {
+  readonly targetLooks: ReadonlyMap<string, Contributed<TargetLook>>
+  readonly actionLooks: ReadonlyMap<string, Contributed<ActionLook>>
+} => {
+  const targetLooks = new Map<string, Contributed<TargetLook>>()
+  const actionLooks = new Map<string, Contributed<ActionLook>>()
+  for (const { id, web } of plugins) {
+    for (const [kind, value] of Object.entries(web.targetLooks ?? {})) {
+      if (kind !== id && !kind.startsWith(`${id}.`)) {
+        report(`The plugin ${id} gives the target look "${kind}", outside its namespace: left out.`)
+        continue
+      }
+      targetLooks.set(kind, { plugin: id, value })
+    }
+    for (const [kind, value] of Object.entries(web.actionLooks ?? {})) {
+      const first = actionLooks.get(kind)
+      if (first !== undefined) {
+        report(
+          `The plugin ${id} gives a look for the action kind ${kind}, which ${first.plugin} gave first: left out.`,
+        )
+        continue
+      }
+      actionLooks.set(kind, { plugin: id, value })
+    }
+  }
+  return { targetLooks, actionLooks }
+}
 
 const PluginFailed = ({
   plugin,
