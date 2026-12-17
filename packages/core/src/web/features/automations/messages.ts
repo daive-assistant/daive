@@ -18,7 +18,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "page.readFailed": "The automations could not be read",
     "page.empty": "No automation yet",
     "page.emptyHelp":
-      "An automation watches for an event, a run that fails or a merge request that changes, and launches an action on what it happened to.",
+      "An automation watches for an event, such as a run that fails, and launches an action on what it happened to.",
 
     "waiting.title": "Waiting for my go-ahead",
     "waiting.help":
