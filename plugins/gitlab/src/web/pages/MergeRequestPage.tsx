@@ -21,29 +21,31 @@ import {
   useDocumentTitle,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { hrefOf, type PageProps, pluginRoute, usePageContext } from "@daive/sdk/web"
+import {
+  ActionsMenu,
+  ActivityBadge,
+  hrefOf,
+  NextStepButton,
+  type PageProps,
+  pluginRoute,
+  type TargetDetailProps,
+  usePageContext,
+} from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
   ArrowRight,
   ArrowUpRight,
-  BadgeCheck,
-  CircleX,
-  Eye,
   FileQuestion,
   GitBranch,
   GitCommitHorizontal,
-  GitCompareArrows,
   GitMerge,
   GitPullRequestArrow,
   GitPullRequestClosed,
-  Hourglass,
   ListChecks,
   type LucideIcon,
   MessageSquare,
-  MessageSquareWarning,
   MessagesSquare,
-  PenLine,
   PlugZap,
   RefreshCw,
 } from "lucide-react"
@@ -54,6 +56,7 @@ import type { LabelLook, MergeRequest, MergeRequestDetail, StageId } from "../..
 import { PLUGIN_ID } from "../../shared/model.ts"
 import { parseReference, parseRouteParam, referenceOf } from "../../shared/reference.ts"
 import { Discussions } from "../components/Discussions.tsx"
+import { STAGE_LOOKS, STAGE_TEXT } from "../components/looks.tsx"
 import { MergePanel, MergeSummary } from "../components/MergePanel.tsx"
 import { MergeRequestAside } from "../components/MergeRequestAside.tsx"
 import {
@@ -77,6 +80,7 @@ import {
   readFailureOf,
   withoutDraftPrefix,
 } from "../model/detail.ts"
+import { targetRefOf } from "../model/list.ts"
 import { type GitLabReference, referencesIn } from "../model/references.ts"
 
 /** The plugin's first page, where its list is: the way back from a merge request. */
@@ -84,21 +88,6 @@ const LIST_HREF = hrefOf(pluginRoute(PLUGIN_ID))
 
 /** The settings of the plugin, where GitLab is connected. */
 const SETTINGS_HREF = hrefOf(`/settings/plugins/${PLUGIN_ID}`)
-
-/** How each stage looks on the page: its icon, and its tone as text on a surface. */
-const STAGE_LOOKS: Readonly<Record<StageId, { readonly icon: LucideIcon; readonly text: string }>> =
-  {
-    conflicts: { icon: GitCompareArrows, text: "text-danger-dot" },
-    pipelineFailed: { icon: CircleX, text: "text-danger-dot" },
-    threads: { icon: MessageSquareWarning, text: "text-waiting-dot" },
-    ready: { icon: GitMerge, text: "text-success-dot" },
-    inProgress: { icon: PenLine, text: "text-tertiary" },
-    awaitingReview: { icon: Hourglass, text: "text-waiting-dot" },
-    inReview: { icon: MessagesSquare, text: "text-info-dot" },
-    toReview: { icon: Eye, text: "text-accent" },
-    reviewing: { icon: MessageSquare, text: "text-info-dot" },
-    approved: { icon: BadgeCheck, text: "text-success-dot" },
-  }
 
 /** Its lifecycle in a badge with its own shape. */
 const StateBadge = ({ state }: { readonly state: MergeRequest["state"] }) => {
@@ -117,7 +106,7 @@ const StageMark = ({ stage }: { readonly stage: StageId }) => {
   const t = useT(GitLabMessages)
   const look = STAGE_LOOKS[stage]
   return (
-    <span className={`inline-flex items-center gap-1.5 text-body ${look.text}`}>
+    <span className={`inline-flex items-center gap-1.5 text-body ${STAGE_TEXT[look.tone]}`}>
       <look.icon aria-hidden className="size-4" />
       <span className="text-primary">{t(`stage.${stage}`)}</span>
     </span>
@@ -202,6 +191,7 @@ const Header = ({
 }) => {
   const t = useT(GitLabMessages)
   const mr = detail.mergeRequest
+  const target = targetRefOf(mr)
   const title = withoutDraftPrefix(mr.title)
   useDocumentTitle(`${reference} · ${title}`)
   return (
@@ -217,6 +207,7 @@ const Header = ({
             <StateBadge state={mr.state} />
             {mr.state === "opened" ? <StageMark stage={detail.stage} /> : null}
             {mr.draft ? <Pill>{t("badge.draft")}</Pill> : null}
+            <ActivityBadge target={target} />
           </div>
           <h1 className="text-display text-primary">{title}</h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-secondary">
@@ -264,6 +255,8 @@ const Header = ({
             >
               {t("page.openOnGitLab")}
             </Button>
+            <NextStepButton target={target} />
+            <ActionsMenu targets={[target]} align="end" variant="outline" />
           </div>
           <span className="text-small text-tertiary">
             {t("page.readAt")} <RelativeTime at={detail.readAt} />
@@ -383,6 +376,7 @@ const Overview = ({
         facts={detail.facts}
         discussions={detail.discussions}
         workspace={detail.workspace}
+        target={targetRefOf(detail.mergeRequest)}
       />
     </aside>
   </div>
@@ -525,25 +519,16 @@ const Failed = ({
 }
 
 /**
- * One merge request: what Daive holds of it, read again as its data sources read, or from GitLab
- * at once with Refresh. Read-only: it is merged, approved and answered on GitLab.
+ * What Daive holds of a merge request, read again as its data sources read, or from GitLab at once
+ * with `refresh`: the newest of the two reads, why the first read failed, why a Refresh failed.
  */
-const MergeRequestView = ({
-  reference,
-  tab,
-}: {
-  readonly reference: string
-  readonly tab: DetailTab
-}) => {
-  const t = useT(GitLabMessages)
+const useDetail = (reference: string) => {
   const ask = parseReference(reference)
   const held = useAtomValue(detailAtom(reference))
   const refreshHeld = useAtomRefresh(detailAtom(reference))
   const [fresh, readFresh] = useAtom(freshDetailAtom(reference))
   const refreshPipeline = useAtomRefresh(pipelineAtom(reference))
   const refreshCommits = useAtomRefresh(commitsAtom(reference))
-  const [threads, setThreads] = useState(false)
-
   const detail = newestDetail(
     AsyncResult.isSuccess(held) ? held.value : null,
     AsyncResult.isSuccess(fresh) ? fresh.value : null,
@@ -553,34 +538,49 @@ const MergeRequestView = ({
     refreshPipeline()
     refreshCommits()
   }
+  return {
+    detail,
+    /** The first read failed: why, while nothing is shown. */
+    failure: detail === null && AsyncResult.isFailure(held) ? readFailureOf(held.cause) : null,
+    /** A Refresh that failed while an earlier read is shown. */
+    freshFailure: AsyncResult.isFailure(fresh) ? readFailureOf(fresh.cause) : null,
+    refreshing: fresh.waiting,
+    refresh,
+    retry: () => {
+      refreshHeld()
+      refresh()
+    },
+  }
+}
+
+/**
+ * One merge request: what Daive holds of it, read again as its data sources read, or from GitLab
+ * at once with Refresh. It is merged, approved and answered on GitLab; Daive's actions on it are
+ * launched from its header, and what ran on it is listed beside it.
+ */
+const MergeRequestView = ({
+  reference,
+  tab,
+}: {
+  readonly reference: string
+  readonly tab: DetailTab
+}) => {
+  const t = useT(GitLabMessages)
+  const { detail, failure, freshFailure, refreshing, refresh, retry } = useDetail(reference)
+  const [threads, setThreads] = useState(false)
 
   if (detail === null) {
-    if (AsyncResult.isFailure(held)) {
-      return (
-        <Failed
-          reference={reference}
-          failure={readFailureOf(held.cause)}
-          onRetry={() => {
-            refreshHeld()
-            refresh()
-          }}
-        />
-      )
-    }
-    return <Loading />
+    return failure === null ? (
+      <Loading />
+    ) : (
+      <Failed reference={reference} failure={failure} onRetry={retry} />
+    )
   }
 
   const mr = detail.mergeRequest
-  // A Refresh that failed while the page shows an earlier read: said above it, the read kept.
-  const freshFailure = AsyncResult.isFailure(fresh) ? readFailureOf(fresh.cause) : null
   return (
     <Page>
-      <Header
-        detail={detail}
-        reference={reference}
-        onRefresh={refresh}
-        refreshing={fresh.waiting}
-      />
+      <Header detail={detail} reference={reference} onRefresh={refresh} refreshing={refreshing} />
       {freshFailure === null ? null : (
         <Banner tone="waiting" variant="inline">
           {t("page.refreshFailed")} <TextView text={freshFailure.message} />
@@ -616,6 +616,119 @@ const MergeRequestView = ({
         <ThreadsDialog reference={reference} open={threads} onOpenChange={setThreads} />
       ) : null}
     </Page>
+  )
+}
+
+/**
+ * A merge request beside another page (`TargetLook.detail`: a session that works on it): its
+ * state, people and branches, what keeps it from being merged, its description, discussions and
+ * aside, read as its page reads them. The core's bar above it names it and leads to its page.
+ */
+export const MergeRequestBeside = ({ target }: TargetDetailProps) => {
+  const t = useT(GitLabMessages)
+  const text = useText()
+  const reference = target.label
+  const { detail, failure, freshFailure, refreshing, refresh, retry } = useDetail(reference)
+  const [threads, setThreads] = useState(false)
+
+  if (parseReference(reference) === null || failure?.reason === "missing") {
+    return (
+      <EmptyState
+        icon={FileQuestion}
+        title={t("page.notFound.title")}
+        description={t("page.notFound.body", { reference })}
+      />
+    )
+  }
+  if (detail === null) {
+    if (failure === null) {
+      return (
+        <div className="flex flex-col gap-3" aria-busy>
+          <span className="sr-only">{t("page.loading")}</span>
+          <SkeletonText />
+          <SkeletonRow />
+          <SkeletonRow />
+        </div>
+      )
+    }
+    return failure.reason === "notConfigured" ? (
+      <EmptyState
+        icon={PlugZap}
+        title={t("list.notConfigured.title")}
+        description={t("list.notConfigured.body")}
+        primary={
+          <Button variant="primary" href={SETTINGS_HREF}>
+            {t("list.notConfigured.action")}
+          </Button>
+        }
+      />
+    ) : (
+      <ErrorState
+        title={t("page.failed", { reference, reason: text(failure.message) })}
+        onRetry={retry}
+      />
+    )
+  }
+  const mr = detail.mergeRequest
+  return (
+    <div className="flex flex-col gap-6 @container">
+      <header className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <StateBadge state={mr.state} />
+          {mr.state === "opened" ? <StageMark stage={detail.stage} /> : null}
+          {mr.draft ? <Pill>{t("badge.draft")}</Pill> : null}
+          <ActivityBadge target={target.ref} />
+          <IconButton
+            size="sm"
+            icon={RefreshCw}
+            label={t("page.refresh")}
+            className="ml-auto"
+            onClick={refresh}
+            pending={refreshing}
+          />
+        </div>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-secondary">
+          <Avatar
+            name={mr.extras.author.name}
+            src={mr.extras.author.avatarUrl ?? undefined}
+            size="sm"
+            labelled={false}
+          />
+          <span>
+            <span className="font-medium text-primary">{mr.extras.author.name}</span>{" "}
+            {t("page.opened")} <RelativeTime at={Date.parse(mr.extras.createdAt)} />
+          </span>
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <GitBranch aria-hidden className="size-3.5 text-tertiary" />
+          <CopyChip value={mr.sourceBranch} label={t("page.copyBranch")} />
+          <ArrowRight aria-hidden className="size-3.5 text-tertiary" />
+          <CopyChip value={mr.targetBranch} label={t("page.copyBranch")} />
+        </div>
+        <Labels labels={mr.extras.labels} />
+        <div className="flex flex-wrap items-center gap-2">
+          <NextStepButton target={target.ref} />
+          <ActionsMenu targets={[target.ref]} variant="outline" />
+        </div>
+      </header>
+      {freshFailure === null ? null : (
+        <Banner tone="waiting" variant="inline">
+          {t("page.refreshFailed")} <TextView text={freshFailure.message} />
+        </Banner>
+      )}
+      <MergePanel
+        mergeRequest={mr}
+        facts={detail.facts}
+        reference={reference}
+        pipelineHref={hrefOf(detailRouteOf(reference, "pipeline"))}
+        onThreads={() => setThreads(true)}
+        onRefresh={refresh}
+      />
+      <Overview detail={detail} reference={reference} />
+      {threads ? (
+        <ThreadsDialog reference={reference} open={threads} onOpenChange={setThreads} />
+      ) : null}
+    </div>
   )
 }
 

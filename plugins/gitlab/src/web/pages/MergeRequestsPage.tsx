@@ -21,6 +21,7 @@ import {
   TargetListFrameView,
 } from "@daive/sdk/ui"
 import {
+  ActivityBadge,
   CustomFilters,
   hrefOf,
   loadableOf,
@@ -89,6 +90,7 @@ import {
   memoryKeyOf,
   SORTS,
   sortedViews,
+  targetRefOf,
   viewPhaseOf,
   viewRead,
 } from "../model/list.ts"
@@ -426,6 +428,11 @@ const ReadyList = ({
         read={shown === null ? false : viewRead(shown)}
       />
       <SyncCutBanner cut={state.cut} settingsHref={hrefOf(SETTINGS_ROUTE)} />
+      {/*
+       * The frame the host's `TargetListFrame` draws, fed by the plugin's views rather than by
+       * catalog snapshots (they carry what GitLab's own controls, sorts and views read); each row
+       * gets what the host's gives it: the activity badge, the next step and the actions menu.
+       */}
       <TargetListFrameView
         layout="sidebar"
         groups={model.groups.map((group) => ({
@@ -488,7 +495,12 @@ const ReadyList = ({
           items={model.rows}
           getKey={(item) => item.mergeRequest.id}
           renderRow={(item) => (
-            <MergeRequestRow item={item} readyLabel={state.readyLabel} shownLabels={query.labels} />
+            <MergeRequestRow
+              item={item}
+              readyLabel={state.readyLabel}
+              shownLabels={query.labels}
+              activity={<ActivityBadge target={targetRefOf(item.mergeRequest)} />}
+            />
           )}
         />
       </TargetListFrameView>

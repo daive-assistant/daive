@@ -1,4 +1,4 @@
-import type { DataSourceStatus, Text } from "@daive/sdk/contracts"
+import type { DataSourceStatus, TargetRef, TargetSummary, Text } from "@daive/sdk/contracts"
 import {
   listParam,
   oneOfParam,
@@ -9,6 +9,7 @@ import {
 } from "@daive/sdk/web"
 import {
   type LabelLook,
+  MERGE_REQUEST_KIND,
   type MergeRequest,
   type MergeRequestItem,
   type MergeRequestView,
@@ -22,7 +23,7 @@ import {
   VIEW_IDS,
   type ViewInfo,
 } from "../../shared/model.ts"
-import { referenceOf } from "../../shared/reference.ts"
+import { parseReference, referenceOf } from "../../shared/reference.ts"
 
 /**
  * What the list of merge requests shows, from the views the server sends and the route's query:
@@ -200,6 +201,33 @@ export const clearFilters = (query: ListQuery): ListQuery => ({
   block: null,
   filter: null,
   q: "",
+})
+
+/**
+ * "See all" from a workspace (`TargetLook.listPath`): the list narrowed to the projects of these
+ * merge requests, as their references say (`team/api!42`), in the first fixed view that holds
+ * them all; `null` when no reference names a project.
+ */
+export const listPathOf = (targets: ReadonlyArray<TargetSummary>): string | null => {
+  const projects = [
+    ...new Set(
+      targets.flatMap((target) => {
+        const ref = parseReference(target.label)
+        return ref === null ? [] : [ref.project]
+      }),
+    ),
+  ].sort()
+  if (projects.length === 0) return null
+  const view =
+    VIEW_IDS.find((one) => targets.every((target) => target.views?.includes(one) === true)) ??
+    DEFAULT_QUERY.view
+  return `/merge-requests${paramsOfQuery({ ...DEFAULT_QUERY, view, project: projects })}`
+}
+
+/** A merge request as the catalog names it: the target of an action, a run, a badge. */
+export const targetRefOf = (mr: Pick<MergeRequest, "id">): TargetRef => ({
+  kind: MERGE_REQUEST_KIND,
+  id: mr.id,
 })
 
 // ——— A merge request in the list ———
