@@ -1,8 +1,16 @@
-import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daive/sdk/sandbox"
+import { entityRefOf } from "@daive/sdk/contracts"
+import {
+  defineCue,
+  defineSandboxPlugin,
+  FakeStore,
+  FakeWrites,
+  SandboxControl,
+} from "@daive/sdk/sandbox"
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { GitLabMessages } from "../messages.ts"
 import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
+import { PLUGIN_ID } from "../shared/model.ts"
 import {
   approved,
   CUE_REFERENCE,
@@ -20,7 +28,7 @@ import {
   threadsAdded,
   up,
 } from "./cues.ts"
-import { answer, type FakeAnswer, tokenOf } from "./fake.ts"
+import { answer, type FakeAnswer, tokenOf, write } from "./fake.ts"
 import { FakeWorld, type FakeWorld as FakeWorldType, WORLD_KEY } from "./state.ts"
 import { FAKE_TOKEN, initialWorld } from "./world.ts"
 
@@ -51,23 +59,43 @@ const change = (f: (held: FakeWorldType, now: number) => FakeWorldType) =>
   })
 
 /**
- * The fake GitLab: one route that answers every API path from the world (`fake.ts`). It is only
- * read: whatever else is asked is refused, as the plugin never writes to GitLab.
+ * The fake GitLab: one route that answers every API path from the world (`fake.ts`). A write it
+ * takes (a thread started on a merge request, the one the plugin sends) changes the world, is
+ * recorded in `FakeWrites` for the Devtools, and has the plugin read GitLab again, as a cue does;
+ * one it refuses changes nothing and is not recorded.
  */
 const routes = Layer.unwrap(
   Effect.gen(function* () {
     const held = yield* world
+    const writes = yield* FakeWrites
+    const control = yield* SandboxControl
     return HttpRouter.add("*", "/api/v4/*", (request) =>
-      Effect.map(SubscriptionRef.get(held), (now) =>
-        respond(
-          answer(now, {
-            method: request.method,
-            url: request.url,
-            token: tokenOf(request.headers),
-            host: request.headers.host ?? "127.0.0.1",
-          }),
-        ),
-      ),
+      Effect.gen(function* () {
+        const asked = {
+          method: request.method,
+          url: request.url,
+          token: tokenOf(request.headers),
+          host: request.headers.host ?? "127.0.0.1",
+        }
+        if (request.method === "GET" || request.method === "HEAD") {
+          return respond(answer(yield* SubscriptionRef.get(held), asked))
+        }
+        const body = yield* request.json.pipe(Effect.orElseSucceed(() => null))
+        const now = new Date(yield* Clock.currentTimeMillis).toISOString()
+        const written = yield* SubscriptionRef.modify(held, (current) => {
+          const result = write(current, { ...asked, body }, now)
+          return [result, result.world ?? current]
+        })
+        if (written.write !== undefined) {
+          yield* writes.record({
+            kind: written.write.kind,
+            entity: entityRefOf(PLUGIN_ID, "merge_request", written.write.mr.id),
+            body: written.write.body,
+          })
+          yield* Effect.forkDetach(control.refreshSources(PLUGIN_ID))
+        }
+        return respond(written.answer)
+      }),
     )
   }),
 )
@@ -78,7 +106,9 @@ const ROUTES = ["/", "/merge-requests", "/mr/*"]
 /**
  * GitLab in the sandbox: a fake instance on 127.0.0.1, its world seeded with one merge request
  * per stage, and cues that move `team/api!42` or the merge request they name, or take GitLab down.
- * `ready` connects the plugin to it with a made-up token; `empty` leaves it to be connected.
+ * `ready` connects the plugin to it with a made-up token and allows it to post (each post still
+ * asks); the core's own `ready` workspace, `api`, has the fake's `team/api` as its remote, so that a
+ * merge request of it finds its workspace. `empty` leaves it to be connected.
  */
 export default defineSandboxPlugin({
   remote: { routes },
@@ -87,7 +117,11 @@ export default defineSandboxPlugin({
       yield* world
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
       // The sync queries written out, so the settings show what is synced.
-      yield* seed.settings.save({ url: seed.remoteUrl, syncQueries: [...DEFAULT_SYNC_QUERIES] })
+      yield* seed.settings.save({
+        url: seed.remoteUrl,
+        syncQueries: [...DEFAULT_SYNC_QUERIES],
+        allowWrites: true,
+      })
       yield* seed.settings.secret("token", FAKE_TOKEN)
     }),
   cues: [

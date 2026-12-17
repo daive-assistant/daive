@@ -7,6 +7,7 @@ import { GitLabRpcs } from "../shared/index.ts"
 import { makeRest } from "./adapters/rest.ts"
 import { probe } from "./application/check.ts"
 import { GitLab } from "./application/gitlab.ts"
+import { registerKind } from "./application/kind.ts"
 import { makeReader } from "./application/reader.ts"
 import { readConnection, SETTINGS } from "./application/settings.ts"
 import { makeSources } from "./application/sources.ts"
@@ -37,7 +38,8 @@ export const NOTICES: ReadonlyArray<NoticeKind> = NOTICE_NAMES.map((kind) => ({
 
 /**
  * The plugin's parts, built once: the reads of GitLab, the views and filters I make, the data
- * sources, and the service the RPCs hand over to.
+ * sources, the service the RPCs hand over to, and the merge request kind of the catalog with its
+ * two operations (a read, and the one write: posting a review).
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -68,7 +70,15 @@ const Live = Layer.unwrap(
         }
       }),
     )
-    return handlers.pipe(
+    const kind = Layer.effectDiscard(
+      registerKind({
+        sources,
+        views,
+        filters,
+        origin: Effect.map(connection.optional, (on) => (on === null ? null : on.url)),
+      }),
+    )
+    return Layer.merge(handlers, kind).pipe(
       Layer.provide(GitLab.make({ reader, connection, sources, views, filters })),
     )
   }),

@@ -1,4 +1,4 @@
-import type { Discussion, MergeRequest } from "../../shared/model.ts"
+import type { Discussion, MergeRequest, PipelineJob } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
 
 /**
@@ -84,4 +84,30 @@ export const readForModel = (input: {
   lines.push("", "## Unresolved threads", "")
   lines.push(open.length === 0 ? "None." : open.map(threadMarkdown).join("\n\n---\n\n"))
   return lines.join("\n")
+}
+
+/** `text` as inline code, on one line, whatever backticks it holds. */
+export const inlineCode = (text: string): string => {
+  const flat = text.replace(/[\r\n]+/g, " ")
+  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = "`".repeat(longest + 1)
+  return flat.startsWith("`") || flat.endsWith("`")
+    ? `${fence} ${flat} ${fence}`
+    : `${fence}${flat}${fence}`
+}
+
+/**
+ * The failed jobs of a pipeline, as Markdown for a model: names and stages as inline code, and
+ * their links (already kept on the instance only); no logs.
+ */
+export const failedJobsMarkdown = (jobs: ReadonlyArray<PipelineJob>): string => {
+  const failed = jobs.filter((job) => job.status === "failed")
+  if (failed.length === 0) return "No failed job."
+  return failed
+    .map((job) => {
+      const flag = job.allowFailure ? " (allowed to fail)" : ""
+      const link = job.url === null ? "" : ` ${job.url}`
+      return `- ${inlineCode(job.name)} (stage ${inlineCode(job.stage)})${flag}${link}`
+    })
+    .join("\n")
 }

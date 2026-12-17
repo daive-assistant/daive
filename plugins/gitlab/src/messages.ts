@@ -6,8 +6,26 @@ import { defineMessages, type Formatters } from "@daive/sdk/i18n"
  */
 export const GitLabMessages = defineMessages("gitlab", {
   en: {
+    "kind.mergeRequest": "Merge request",
+    "kind.mergeRequests": "Merge requests",
+    "kind.missing": "Daive no longer holds this merge request: open it again by its reference.",
+    "field.iid": "Number",
     "field.project": "Project",
+    "field.sourceBranch": "Source branch",
     "field.targetBranch": "Target branch",
+    "field.defaultBranch": "Default branch",
+    "field.author": "Author",
+    "field.labels": "Labels",
+    "field.draft": "Draft",
+    "field.hasConflicts": "In conflict",
+    "field.approved": "Approved",
+    "field.pipeline": "Pipeline",
+    "field.pipelineUrl": "Pipeline link",
+    "field.threadsCount": "Unresolved threads",
+    "field.updatedAt": "Updated",
+    "field.description": "Description",
+    "field.threads": "Unresolved threads",
+    "field.failedJobs": "Failed jobs",
 
     "stage.conflicts": "In conflict",
     "stage.conflicts.rule": "Conflicts with its target branch: it needs a rebase.",
@@ -66,7 +84,8 @@ export const GitLabMessages = defineMessages("gitlab", {
     "settings.url": "Instance address",
     "settings.url.help": "The address of my GitLab, with no path, e.g. https://gitlab.example.com.",
     "settings.token": "Token",
-    "settings.token.help": "A personal token with the read_api scope.",
+    "settings.token.help":
+      "A personal token with the read_api scope. Posting a review needs the api scope instead.",
     "settings.stages": "Stages",
     "settings.readyLabel": "Review label",
     "settings.readyLabel.help": "The label that says a merge request waits for its review.",
@@ -77,11 +96,19 @@ export const GitLabMessages = defineMessages("gitlab", {
     "settings.pollEverySeconds.help":
       "How often Daive reads GitLab while one of its pages is shown; less often otherwise.",
     "settings.pollEverySeconds.unit": "seconds",
+    "settings.writes": "Writes",
+    "settings.allowWrites": "Allow Daive to post on GitLab",
+    "settings.allowWrites.help":
+      "Off, Daive only reads GitLab. On, an agent may post a review, and each one waits for my yes, comment by comment, before it leaves.",
     "settings.syncQueries": "Merge requests to sync",
     "settings.syncQueries.help":
       "Each one a filter, e.g. project:team/api AND label:backend (me is my account): Daive reads the open merge requests any of them keeps, and my views filter those.",
 
     "check.readOnly": (p: { user: string }) => `Connected as ${p.user}, with a read-only token.`,
+    "check.readOnlyWrites": (p: { user: string }) =>
+      `Connected as ${p.user}, with a read-only token: a review cannot be posted until the token has the api scope.`,
+    "check.canWrite": (p: { user: string }) =>
+      `Connected as ${p.user}. The token can write: a review is posted only once I confirm it.`,
     "check.user": "User",
     "check.version": "Version",
     "check.scopes": "Scopes",
@@ -114,6 +141,8 @@ export const GitLabMessages = defineMessages("gitlab", {
     "review.noDiff": "GitLab has not computed the diff yet: no line to comment on.",
     "review.forbidden": "The token may not write: it needs the api scope.",
     "review.refusedPlace": "GitLab refuses the line of a comment.",
+    "review.refused": "GitLab refuses the token: nothing was posted.",
+    "review.failed": "GitLab answered with an error: the comment was not posted.",
     "review.unanswered":
       "GitLab did not answer: the comment may have been posted. I check the merge request before posting again.",
     "review.partly": (p: { posted: number; total: number }, f: Formatters) =>

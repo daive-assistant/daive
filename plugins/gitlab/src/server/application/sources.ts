@@ -327,9 +327,11 @@ export const makeSources = (input: {
 
     /**
      * Records the change, and tells it unless it was recorded already: two instances that see the
-     * same occurrence give it the same key (`occurrenceOf`), and the person is told once.
+     * same occurrence give it the same key (`occurrenceOf`), and the person is told once. A change
+     * of Daive's own doing (`mine`: a review it posted) is recorded only, which the core marks as
+     * Daive's own: no notice, and no rule fires on it.
      */
-    const tell = (change: Change, occurrence: string) =>
+    const tell = (change: Change, occurrence: string, mine: boolean) =>
       Effect.gen(function* () {
         const entity = entityRefOf(PLUGIN_ID, "merge_request", change.id)
         const recorded = yield* journal.append({
@@ -340,7 +342,7 @@ export const makeSources = (input: {
         })
         // An event with no notice kind of its own is recorded only.
         const name = change.name
-        if (!recorded || !isNoticeName(name)) return
+        if (!recorded || mine || !isNoticeName(name)) return
         yield* notifications
           .notify(
             new NewNotification({
@@ -375,7 +377,8 @@ export const makeSources = (input: {
      * Tells what a write changed: the changes of rows that stayed, those that were merged or
      * closed, and for `synced` the new ones (to review) and those that left it. What is told
      * follows my role on each merge request (`changesBetween`): someone else's that a query
-     * brings tells nothing. Never for a first read, nor for one by another account than the rows'.
+     * brings tells nothing. Never for a first read, nor for one by another account than the rows';
+     * what Daive changed itself is recorded and told to nobody.
      */
     const told = (
       applied: Applied<unknown>,
@@ -447,7 +450,9 @@ export const makeSources = (input: {
           news,
           (change) => {
             const row = found[change.id]
-            return row === undefined ? Effect.void : tell(change, occurrenceOf(change, row))
+            return row === undefined
+              ? Effect.void
+              : tell(change, occurrenceOf(change, row), applied.mine("merge_request", change.id))
           },
           { discard: true },
         )

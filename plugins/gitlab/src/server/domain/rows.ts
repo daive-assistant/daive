@@ -82,10 +82,10 @@ export interface ReadEntry {
   readonly summary: string
 }
 
-/** The row of a merge request read in full, its discussions and its pipeline under it. */
-export const rowOfRead = (read: ReadEntry, me: string): BatchRow => {
+/** What a merge request's row holds of a full read, by `me`. */
+export const mergeRequestRowOfRead = (read: ReadEntry, me: string): MergeRequestRow => {
   const mr = read.mergeRequest
-  const data: MergeRequestRow = {
+  return {
     project: mr.projectId,
     iid: mr.iid,
     reference: referenceOf(mr),
@@ -103,9 +103,14 @@ export const rowOfRead = (read: ReadEntry, me: string): BatchRow => {
     discussionsCut: read.discussionsCut,
     pipelineId: read.pipelineId,
   }
+}
+
+/** The row of a merge request read in full, its discussions and its pipeline under it. */
+export const rowOfRead = (read: ReadEntry, me: string): BatchRow => {
+  const mr = read.mergeRequest
   return {
     id: mr.id,
-    data,
+    data: mergeRequestRowOfRead(read, me),
     children: {
       discussion: read.discussions.map((discussion) => ({
         id: discussion.id,
