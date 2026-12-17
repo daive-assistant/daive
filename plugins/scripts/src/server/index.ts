@@ -14,6 +14,7 @@ import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptDrafts } from "./application/ScriptDrafts.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
+import { ScriptTests } from "./application/ScriptTests.ts"
 import { registerScriptKind } from "./application/scriptKind.ts"
 import { saveApprovalOf } from "./domain/approvals.ts"
 import { MESSAGE_NOTICE } from "./domain/calls.ts"
@@ -26,6 +27,7 @@ const Handlers = ScriptRpcs.toLayer(
     const approvals = yield* Approvals
     const catalog = yield* Catalog
     const drafts = yield* ScriptDrafts
+    const tests = yield* ScriptTests
     const openAuthor = yield* makeOpenAuthor
     const authors = yield* makeScriptAuthors
     /**
@@ -73,6 +75,7 @@ const Handlers = ScriptRpcs.toLayer(
       DiscardScriptDraft: ({ id }) => drafts.discard(id),
       SaveScriptDraft: (input) => approved(drafts.save(input)),
       OpenScriptAuthor: (input) => openAuthor(input),
+      TestScript: (input) => Effect.map(tests.make(input), (subject) => ({ subject })),
     })
   }),
 )
@@ -85,7 +88,7 @@ const Kind = Layer.effectDiscard(registerScriptKind)
  * out: a plugin that uses Scripts gets none of them (an approval, a process started past the
  * guard), only what the core gives every plugin.
  */
-const Internal = ScriptCalls.layer.pipe(
+const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
   Layer.provideMerge(ToolSocketLive),
   Layer.provideMerge(Layer.mergeAll(EditorFiles.layer, ScriptDrafts.layer)),

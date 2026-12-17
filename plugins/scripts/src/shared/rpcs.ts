@@ -6,6 +6,7 @@ import {
   literal,
   type OperationInfo,
   Refused,
+  Subject,
   Text,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
@@ -339,6 +340,25 @@ export class ScriptRpcs extends RpcGroup.make(
       digest: Schema.String,
     },
     success: ScriptInfo,
+    error: Refused,
+  }),
+  /**
+   * "Test", in the editor's bar: a frozen copy of what the editor shows (`file` and `code`, saved
+   * or not) with the other files of the folder as they are on disk, of my script `script` or of the
+   * draft `draft` (one of the two). It is judged as a saved script is, refused with its issues;
+   * otherwise it is offered as an action of its own that only I launch, by hand, whose `subject`
+   * the web opens the launch dialog on. Its run is a real run of the script, titled as a test: it
+   * approves nothing, every write it makes asks me, declared or not, and it reads the script's
+   * state without ever writing it.
+   */
+  Rpc.make("TestScript", {
+    payload: {
+      script: Schema.NullOr(ScriptName),
+      draft: Schema.NullOr(DraftId),
+      file: ScriptFile,
+      code: Schema.String,
+    },
+    success: Schema.Struct({ subject: Subject }),
     error: Refused,
   }),
   /**

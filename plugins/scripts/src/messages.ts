@@ -94,6 +94,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "refused.saveRefused": "The script is not saved: fix the problems shown.",
     "refused.writeFailed": (p: { reason: string }) =>
       `Daive could not write the script: ${p.reason}`,
+    "refused.testNothing": "A test is of a draft or of one of my scripts: open one first.",
+    "refused.testRefused": "This script has problems to fix before I can test it.",
     "refused.authorBusy":
       "Claude is still writing in this script: wait for its turn to end, or stop it, before saving it.",
     /** `path`: the link, from the script's folder, or the folder itself. */
@@ -370,6 +372,13 @@ export const ScriptMessages = defineMessages("scripts", {
 
     // Starting a new script.
     "starter.title": "Start from",
+
+    // A test: a copy of what the editor shows, launched as an action of its own.
+    /** `title`: the script's title, or its name. */
+    "guard.testByMe": "Only I launch a test of a script, by hand.",
+    "test.label": (p: { title: string }) => `Test of ${p.title}`,
+    "test.labelNew": "Test of a new script",
+    "test.gone": "This test’s copy was cleared: test the script again from its editor.",
 
     // Claude, docked beside the editor: it writes the script's folder, the editor follows.
     "author.create": "Create with Claude",
