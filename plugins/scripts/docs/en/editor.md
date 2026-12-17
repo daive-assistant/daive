@@ -1,0 +1,32 @@
+# The script editor
+
+The editor shows a script on one page: its code, and in numbered sections what `script.json` says. Beside them, an outline counts the problems of each section, and a state says whether the script is **Saved** or **Modified**. A script with problems does not save.
+
+## Save
+
+**Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes the script's folder: `script.json` and `script.ts`. My changes are kept while I go elsewhere, until I save them or **Discard my changes**.
+
+A save is also my gesture of approval: Daive records the folder as I saved it on this machine, which is what lets an automation start the script alone. See [Automations and what runs alone](automations.md).
+
+**Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
+
+## Code
+
+The code editor completes and checks the script as TypeScript, with the types of everything Daive gives it. Its errors are listed under it, with the line each one is on.
+
+The **Functions** panel (**Show the functions**) lists everything a script can call: the functions of `daive:core` and one group per plugin that offers operations. It searches by name, shows each function's documentation and an example, marks the ones that write (**asks me first**), and a click inserts the call at the caret, with its import. See [The functions](functions.md).
+
+## The sections
+
+| Section | What it sets |
+|---|---|
+| Identity | The name (its folder's), the title, the description. |
+| Inputs and outputs | What the launch asks for and what the script gives back, each with a type. |
+| Launch | The kinds of target it plugs onto, the value each target gives its inputs, the stages, views or filters at which its button is offered first, and where it runs. |
+| Running | Its effects, its time limit, and **Run it apart** (`isolated`). |
+
+**How it runs** sums up the rules beside the editor: where it runs, what it receives, what ends it, and that it is my code with my rights.
+
+## In VS Code
+
+The same script opens in any editor. The `tsconfig.json` of its folder extends `scripts/.types/<name>.json`, which Daive writes and keeps current: the types of `daive:core`, of the actions and of the plugins, and the global types of the script's inputs. Until Daive has started once in a fresh clone, the editor says the extended file is missing. The web editor does not depend on it.

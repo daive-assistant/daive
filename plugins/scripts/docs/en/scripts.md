@@ -1,0 +1,89 @@
+# Writing a script
+
+## The list
+
+The **Scripts** page lists the scripts of the project, with a search and two filters: **All** and **Problems**. A row shows the script's title and description, its inputs and outputs, and the kinds of target it launches from. From a row I can launch it, edit it, duplicate it or delete it (deleting removes its folder; its past runs stay in the history).
+
+A folder is a script whatever is in it. A `script.json` that cannot be read, or a missing `script.ts`, shows as the script's **problems** rather than hiding it. A script with problems neither saves from the editor nor launches.
+
+**New script** opens the editor on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended).
+
+## A name
+
+A script's name is its folder's name: lower case letters, digits and dashes, starting with a letter or a digit, 64 characters at most. `.types` is therefore never read as a script. Renaming in the editor renames the folder, not what calls it (an automation that names the script keeps the old name).
+
+## script.json
+
+```json
+{
+  "version": 1,
+  "title": "Review and tell",
+  "description": "Launches the review agent on a merge request and tells me how it ended.",
+  "inputs": [],
+  "outputs": [{ "name": "status", "type": "string", "description": "How the review ended" }],
+  "bindings": [{ "kind": "gitlab.merge_request" }],
+  "effects": "external",
+  "timeout": 1800
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `version` | `1`. |
+| `title` | Optional: what menus show. The name without it. |
+| `description` | One sentence: what it does. Required. |
+| `button` | Optional: a shorter label, an icon and a color for its next-step button. |
+| `inputs` | What a launch asks for. Each reaches the script by name, in the first argument of its default export. |
+| `outputs` | What the script returns, read as these. They become the run's outputs. |
+| `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
+| `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
+| `effects` | `read` (it changes nothing), `local` (it changes files here) or `external` (it reaches other services). Told to me before a launch. |
+| `timeout` | Seconds, 1 to 3,600; 120 without one. |
+| `isolated` | `true` gives it a `HOME` of its own and no SSH agent. It is not a sandbox: see [What a script may and may not do](limits.md). |
+
+Keys Daive does not know are kept when the editor saves.
+
+## script.ts
+
+The default export is called once, with the inputs and the functions of Daive:
+
+```ts
+import { actions, notify, runs, target } from "daive:core"
+
+export default async function () {
+  const run = await actions.launch({ kind: "agent", name: "review" }, { targets: [target!] })
+  const ended = await runs.wait(run.id, { timeout: 1800 })
+  await notify({ title: `Review ${ended.status}`, href: ended.href })
+  return { status: ended.status }
+}
+```
+
+What it returns ends its run: each declared output is read from the returned object. An output of type target may be returned as text (`team/api!42`): Daive resolves it. What the script prints goes to the run's log. An error it throws fails the run with its message.
+
+It runs in Daive's own Node, on the file where it is: TypeScript without a build, with erasable syntax only, and its relative imports and the project's `node_modules` work.
+
+## Where it runs
+
+In the run's checkout: the workspace's folder, or the worktree its placement asks for. Commands run there. The script's own files are beside its module (`import.meta.dirname`).
+
+## How a run ends
+
+| Outcome | Why |
+|---|---|
+| Succeeded | It returned, and what it returned reads as its outputs. |
+| Failed | It threw, exited with a code, was stopped by a signal, ran past its time limit, returned more than 1 MiB, returned what is not JSON, or returned an output that does not read. The run says which, in a sentence. |
+| Cancelled | I stopped it. Daive stops its process and everything it started. |
+| Interrupted | Daive restarted while it ran. A script's run cannot be resumed: start it again. |
+
+If the server itself crashed, the script's process may be left alive: Daive does not hunt for it after a restart.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Time | 120 s by default, 3,600 s at most (`timeout`). The time a call waits on Daive (a confirmation, a child run, a question to Claude) does not count. |
+| Log | 1 MiB. |
+| What it returns | 1 MiB. |
+| One call to Daive | 1 MiB. |
+| Its state | 64 KiB. |
+| Scripts launching scripts | 5 deep at most. A script may not launch itself. |

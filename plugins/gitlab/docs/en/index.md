@@ -48,6 +48,22 @@ The one write is posting a review, `gitlab.post_review`, and nothing leaves unle
 
 What Claude Code itself runs in a session (a `git push` through its shell) is not a Daive operation: the session's permission mode governs it.
 
+## From a script
+
+A script calls these two operations through the module `daive:gitlab`, as functions named after them:
+
+```ts
+import { target } from "daive:core"
+import { postReview, readMergeRequest } from "daive:gitlab"
+
+const mr = await readMergeRequest(target, {})
+await postReview(target, { /* the comments, as the operation's inputs list them */ })
+```
+
+`readMergeRequest` reads, and asks nothing. `postReview` is the same operation an agent calls, under the same rules as in [Writing on GitLab](#writing-on-gitlab): the setting must be on, and a card shows every comment exactly as GitLab will get it, at every call. When I say no, `postReview` throws in the script and nothing is posted. A script that an automation started alone and that nobody attends is refused before any card. The token never reaches the script: it stays with Daive, which makes the request.
+
+A script that runs `glab` or `curl` itself is not calling an operation: it is code with my rights, and nothing asks or marks it as Daive's. See the scripts docs, "What a script may and may not do".
+
 ## Stages
 
 A merge request of mine is in the first stage that fits:
