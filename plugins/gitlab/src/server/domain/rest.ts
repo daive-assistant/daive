@@ -18,6 +18,7 @@ import type {
 } from "../../shared/model.ts"
 import { REVIEW_STATES } from "../../shared/model.ts"
 import { parseReference, projectPathOf } from "../../shared/reference.ts"
+import type { DiffRefs } from "./review.ts"
 
 /**
  * What Daive reads of GitLab's REST answers (API v4), and how it folds them into a `MergeRequest`.
@@ -101,8 +102,35 @@ export const RestMergeRequest = Schema.Struct({
   sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
   upvotes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   downvotes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /** On a merge request read alone; `null` while GitLab has not computed its diff. */
+  diff_refs: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        base_sha: Schema.NullOr(Schema.String),
+        start_sha: Schema.NullOr(Schema.String),
+        head_sha: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
 })
 export type RestMergeRequest = typeof RestMergeRequest.Type
+
+/** The SHAs of its diff, which a comment on a line is positioned against; `null` until computed. */
+export const diffRefsOf = (raw: RestMergeRequest): DiffRefs | null => {
+  const refs = raw.diff_refs ?? null
+  if (refs === null) return null
+  const { base_sha, start_sha, head_sha } = refs
+  return base_sha === null || start_sha === null || head_sha === null
+    ? null
+    : { baseSha: base_sha, startSha: start_sha, headSha: head_sha }
+}
+
+/** What `POST /projects/:id/merge_requests/:iid/discussions` answers: the thread and its note. */
+export const RestPostedDiscussion = Schema.Struct({
+  id: Schema.String,
+  notes: Schema.Array(Schema.Struct({ id: Schema.Number })),
+})
+export type RestPostedDiscussion = typeof RestPostedDiscussion.Type
 
 export const RestMergeRequests = Schema.Array(RestMergeRequest)
 

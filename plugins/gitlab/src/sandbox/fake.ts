@@ -1,9 +1,9 @@
 import type { FakeDiscussion, FakeJob, FakeMergeRequest, FakeNote, FakeWorld } from "./state.ts"
 
 /**
- * The fake GitLab's answers (API v4), as a pure function of its world and a request: the routes
- * the plugin reads, with GitLab's shapes, statuses and paging headers. Anything else is a 404,
- * and anything but a read a 405: the plugin never writes to GitLab.
+ * The fake GitLab's answers (API v4), as pure functions of its world and a request: the routes the
+ * plugin reads, with GitLab's shapes, statuses and paging headers (`answer`), and the one write it
+ * sends, a thread on a merge request (`write`). Any other path is a 404, any other write a 405.
  */
 
 export interface FakeRequest {
@@ -517,6 +517,179 @@ export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
     }
   }
   return notFound
+}
+
+// ——— The one write the plugin sends ———
+
+/** A write the fake took or refused: its new world (`null` when unchanged), and what it recorded. */
+export interface FakeWritten {
+  readonly world: FakeWorld | null
+  readonly answer: FakeAnswer
+  /** What was written, and on which merge request: for the sandbox to record (`FakeWrites`). */
+  readonly write?: {
+    readonly kind: string
+    readonly mr: FakeMergeRequest
+    readonly body: unknown
+  }
+}
+
+const field = (body: unknown, name: string): unknown =>
+  typeof body === "object" && body !== null ? Reflect.get(body, name) : undefined
+
+interface Place {
+  readonly path: string
+  readonly line: number | null
+  readonly oldLine: number | null
+}
+
+/**
+ * Where a comment on the diff goes (`position`, as GitLab takes it): `null` on the merge request,
+ * or why GitLab answers 400: SHAs that are not its `diff_refs`, a file its diff does not change, no
+ * line.
+ */
+const placeOf = (
+  mr: FakeMergeRequest,
+  position: unknown,
+): { readonly place: Place | null } | { readonly bad: string } => {
+  if (position === undefined || position === null) return { place: null }
+  const refs = diffRefsOf(mr)
+  if (
+    field(position, "base_sha") !== refs.base_sha ||
+    field(position, "start_sha") !== refs.start_sha ||
+    field(position, "head_sha") !== refs.head_sha
+  ) {
+    return { bad: 'Note {:line_code=>["can\'t be blank", "must be a valid line code"]}' }
+  }
+  const path = field(position, "new_path") ?? field(position, "old_path")
+  const line = field(position, "new_line")
+  const oldLine = field(position, "old_line")
+  const isLine = (value: unknown) =>
+    value === undefined || value === null || (typeof value === "number" && value >= 1)
+  // A line of a file its diff does not change cannot be placed.
+  if (
+    typeof path !== "string" ||
+    !diffsOf(mr).some((file) => file.new_path === path) ||
+    !isLine(line) ||
+    !isLine(oldLine) ||
+    (typeof line !== "number" && typeof oldLine !== "number")
+  ) {
+    return { bad: 'Note {:line_code=>["must be a valid line code"]}' }
+  }
+  return {
+    place: {
+      path,
+      line: typeof line === "number" ? line : null,
+      oldLine: typeof oldLine === "number" ? oldLine : null,
+    },
+  }
+}
+
+const refused = (answer: FakeAnswer): FakeWritten => ({ world: null, answer })
+
+const badRequest = (message: string): FakeWritten =>
+  refused({ status: 400, body: { message: `400 Bad request - ${message}` } })
+
+/** A new thread of mine, its first note (id `id`) at `place`. */
+const threadOf = (
+  id: number,
+  author: string,
+  text: string,
+  place: Place | null,
+  now: string,
+): FakeDiscussion => ({
+  id: shaOf(`discussion:${id}`),
+  notes: [
+    {
+      id,
+      author,
+      body: text,
+      resolvable: true,
+      resolved: false,
+      createdAt: now,
+      path: place?.path ?? null,
+      line: place?.line ?? null,
+      ...(place?.oldLine == null ? {} : { oldLine: place.oldLine }),
+    },
+  ],
+})
+
+/**
+ * A thread started on `mr` (`POST …/discussions`), by me: on the merge request, or on a line of a
+ * file its diff changes, with a `position` whose SHAs are its `diff_refs` (GitLab answers 400
+ * otherwise). The answer is the discussion as GitLab gives it.
+ */
+const startDiscussion = (
+  world: FakeWorld,
+  mr: FakeMergeRequest,
+  body: unknown,
+  now: string,
+): FakeWritten => {
+  const text = field(body, "body")
+  if (typeof text !== "string" || text.trim() === "") return badRequest("body is missing")
+  const placed = placeOf(mr, field(body, "position"))
+  if ("bad" in placed) return badRequest(placed.bad)
+  const discussion = threadOf(world.nextId, world.me, text, placed.place, now)
+  const updated: FakeMergeRequest = {
+    ...mr,
+    discussions: [...mr.discussions, discussion],
+    updatedAt: now,
+  }
+  return {
+    world: {
+      ...world,
+      nextId: world.nextId + 1,
+      mergeRequests: world.mergeRequests.map((one) => (one === mr ? updated : one)),
+    },
+    answer: { status: 201, body: discussionOf(world, discussion) },
+    write: { kind: "merge_request.discussion", mr: updated, body },
+  }
+}
+
+/**
+ * What the fake does with a write (`request` and its JSON `body`) at `now`: 503 while it is down,
+ * 401 to any token but its own, 403 when its token may only read (no `api` scope), as GitLab
+ * answers. It takes one route, the one the plugin writes with: a thread started on a merge request
+ * (`POST /projects/:id/merge_requests/:iid/discussions`), which changes its world and is recorded.
+ * Any other write is refused (405), on a path it knows, and changes nothing.
+ */
+export const write = (
+  world: FakeWorld,
+  request: FakeRequest & { readonly body: unknown },
+  now: string,
+): FakeWritten => {
+  if (world.down) return refused({ status: 503, body: { message: "503 Service Unavailable" } })
+  if (request.token !== world.token) {
+    return refused({ status: 401, body: { message: "401 Unauthorized" } })
+  }
+  if (!world.scopes.includes("api")) {
+    return refused({
+      status: 403,
+      body: {
+        error: "insufficient_scope",
+        error_description:
+          "The request requires higher privileges than provided by the access token.",
+        scope: "api",
+      },
+    })
+  }
+  const { segments } = parse(request.url)
+  const route = segments.slice(2)
+  if (segments[0] !== "api" || segments[1] !== "v4" || route[0] !== "projects") {
+    return refused(notFound)
+  }
+  const project = findProject(world, route[1] ?? "")
+  if (project === undefined) return refused(notFound)
+  if (route[2] !== "merge_requests" || route[3] === undefined) {
+    return refused({ status: 405, body: { message: "405 Method Not Allowed" } })
+  }
+  const mr = world.mergeRequests.find(
+    (one) => one.projectId === project.id && String(one.iid) === route[3],
+  )
+  if (mr === undefined) return refused(notFound)
+  if (request.method === "POST" && route.length === 5 && route[4] === "discussions") {
+    return startDiscussion(world, mr, request.body, now)
+  }
+  return refused({ status: 405, body: { message: "405 Method Not Allowed" } })
 }
 
 /** The token of a request, from either header GitLab accepts. */

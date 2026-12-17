@@ -10,6 +10,7 @@ export const EVENT_NAMES = [
   "ready",
   "pipelineFailed",
   "pipelinePassed",
+  "pipelineFinished",
   "conflicts",
   "toReview",
   "newThreads",
@@ -21,11 +22,30 @@ export const EVENT_NAMES = [
 ] as const
 export type EventName = (typeof EVENT_NAMES)[number]
 
+/** The statuses of a head pipeline that finished. */
+export const FINISHED_PIPELINE_STATUSES = ["success", "failed", "canceled"] as const
+
+/**
+ * The events that tell nobody: recorded for what reacts to them, with no notice kind of their
+ * own. A finished pipeline is already told by `pipelineFailed` and `pipelinePassed`.
+ */
+const QUIET = ["pipelineFinished"] as const satisfies ReadonlyArray<EventName>
+
+/** An event that is also told, with a notice of its own kind. */
+export type NoticeName = Exclude<EventName, (typeof QUIET)[number]>
+
+export const isNoticeName = (name: EventName): name is NoticeName =>
+  !(QUIET as ReadonlyArray<EventName>).includes(name)
+
+/** The kinds of notice the plugin sends, one per event that tells. */
+export const NOTICE_NAMES: ReadonlyArray<NoticeName> = EVENT_NAMES.filter(isNoticeName)
+
 /** The fields of each event's data. */
 const FIELDS: Readonly<Record<EventName, Readonly<Record<string, RecordFieldType>>>> = {
   ready: {},
   pipelineFailed: { pipeline: { choice: [...PIPELINE_STATUSES] } },
   pipelinePassed: { pipeline: { choice: [...PIPELINE_STATUSES] } },
+  pipelineFinished: { pipeline: { choice: [...FINISHED_PIPELINE_STATUSES] } },
   conflicts: {},
   toReview: {},
   newThreads: { count: "number" },
@@ -46,6 +66,8 @@ const DESCRIPTIONS: Readonly<Record<EventName, string>> = {
   ready: "One of my merge requests became ready to merge.",
   pipelineFailed: "The head pipeline of one of my merge requests failed.",
   pipelinePassed: "The head pipeline of one of my merge requests passed after a failure.",
+  pipelineFinished:
+    "The head pipeline of one of my merge requests, or of one I review, finished: it passed, failed or was canceled (the field pipeline says which). Recorded only: no notification of its own.",
   conflicts: "One of my merge requests started to conflict with its target branch.",
   toReview: "I was asked to review a merge request.",
   newThreads: "A reviewer opened threads on one of my merge requests.",

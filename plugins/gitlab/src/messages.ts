@@ -52,6 +52,7 @@ export const GitLabMessages = defineMessages("gitlab", {
 
     "event.pipelineFailed": "Pipeline fails",
     "event.pipelinePassed": "Pipeline passes",
+    "event.pipelineFinished": "Pipeline finishes",
     "event.ready": "Ready to merge",
     "event.conflicts": "Has conflicts",
     "event.toReview": "To review",
@@ -90,6 +91,36 @@ export const GitLabMessages = defineMessages("gitlab", {
     "read.missing": "This merge request does not exist, or the token cannot see it.",
 
     "workspace.none": (p: { project: string }) => `No workspace follows ${p.project}.`,
+
+    // ——— The operations on a merge request ———
+    "operation.read": "Read the merge request",
+    "operation.read.output": "The merge request",
+    "operation.read.title": "Its title",
+    "operation.read.description": "Its description",
+    "operation.read.commitTitles": "The titles of its commits",
+    "operation.read.threads": "Its threads",
+    "operation.read.diffRefs": "The SHAs of its diff",
+    "operation.postReview": "Post the review",
+    "operation.postReview.comments": "Comments",
+    "operation.postReview.posted": "Posted comments",
+
+    // ——— Posting a review: the confirm card, and why nothing or part of it left ———
+    "review.allow": "Post",
+    "review.fact.count": "Comments to post",
+    "review.fact.alreadyPosted": "Posted already, left out",
+    "review.writesOff":
+      "Daive may not write on GitLab: writes are off in the GitLab settings. Nothing was posted.",
+    "review.invalid": "I cannot post this review as it is.",
+    "review.noDiff": "GitLab has not computed the diff yet: no line to comment on.",
+    "review.forbidden": "The token may not write: it needs the api scope.",
+    "review.refusedPlace": "GitLab refuses the line of a comment.",
+    "review.unanswered":
+      "GitLab did not answer: the comment may have been posted. I check the merge request before posting again.",
+    "review.partly": (p: { posted: number; total: number }, f: Formatters) =>
+      f.plural(p.total, {
+        one: `${f.number(p.posted)} of 1 comment posted, then posting stopped.`,
+        other: `${f.number(p.posted)} of ${f.number(p.total)} comments posted, then posting stopped.`,
+      }),
 
     "notice.ready": "Merge request ready",
     "notice.ready.help": "One of my merge requests can be merged.",
