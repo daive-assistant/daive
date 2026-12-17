@@ -281,6 +281,23 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.howTrust":
       "It is my code, run with my rights on my files and my network: an automation starts it alone only as I last saved or launched it.",
 
+    // What a save approves beyond script.json and script.ts, beside the save action.
+    "approval.others": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Also approves ${p.count} file`,
+        other: `Also approves ${p.count} files`,
+      }),
+    "approval.changedCount": (p: { count: number }) => `${p.count} changed`,
+    "approval.unseenShort": "Never approved",
+    "approval.title": "What saving approves",
+    "approval.body":
+      "The editor shows script.json and script.ts. Saving also approves the other files of this folder as they are on disk, so that an automation may run them alone:",
+    "approval.unseen": "I never ran or saved this script on this machine: every file is new to me.",
+    "approval.changed": "New or changed since I last approved the folder",
+    "approval.loading": "Reading the other files of this folder",
+    "approval.failed": "I could not read which other files saving approves.",
+    "approval.retry": "Try again",
+
     // The checks of the code.
     "editor.diagnosticsNone": "No errors",
     "editor.diagnosticsErrors": (p: { count: number }, f: Formatters) =>

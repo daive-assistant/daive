@@ -437,6 +437,68 @@ describe("the approvals of this machine", () => {
   )
 })
 
+describe("what a save approves", () => {
+  it.live("names the folder's other files, and which changed since I approved it", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const saved = yield* save(ctx, "noted", marking("v1"))
+        // The editor shows script.json and script.ts: a save of them alone approves nothing more.
+        assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
+          digest: saved.digest,
+          unseen: false,
+          others: [],
+        })
+
+        // A helper the editor never shows, and what an editor leaves, which does not count.
+        const folder = join(ctx.home, "authored", "scripts", "noted")
+        mkdirSync(join(folder, "lib"))
+        writeFileSync(join(folder, "lib", "helper.ts"), "export const helper = 1\n")
+        writeFileSync(join(folder, ".DS_Store"), "\0")
+        const changed = yield* first(ctx.scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+          all.some((one) => one.name === "noted" && one.digest !== saved.digest),
+        )
+        const now = changed.find((one) => one.name === "noted")?.digest
+        assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
+          digest: now ?? "",
+          unseen: false,
+          others: [{ path: "lib/helper.ts", changed: true }],
+        })
+
+        // Saved again: approved with it, and no longer changed since.
+        const again = yield* ctx.scripts.SaveScript({
+          previous: "noted",
+          name: "noted",
+          file: FILE,
+          code: marking("v2"),
+          base: now ?? null,
+          force: false,
+        })
+        assert.deepStrictEqual(yield* ctx.scripts.ListSaveApproval({ name: "noted" }), {
+          digest: again.digest,
+          unseen: false,
+          others: [{ path: "lib/helper.ts", changed: false }],
+        })
+
+        // A folder I never approved on this machine: every file is new to me.
+        const pulled = join(ctx.home, "authored", "scripts", "pulled")
+        mkdirSync(pulled, { recursive: true })
+        writeFileSync(join(pulled, "script.json"), JSON.stringify({ ...FILE }))
+        writeFileSync(join(pulled, "script.ts"), marking("p"))
+        writeFileSync(join(pulled, "util.ts"), "export {}\n")
+        yield* first(ctx.scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+          all.some((one) => one.name === "pulled"),
+        )
+        const unseen = yield* ctx.scripts.ListSaveApproval({ name: "pulled" })
+        assert.isTrue(unseen.unseen)
+        assert.deepStrictEqual(unseen.others, [{ path: "util.ts", changed: true }])
+
+        const gone = yield* Effect.flip(ctx.scripts.ListSaveApproval({ name: "nothing-here" }))
+        assert.isDefined(gone.message)
+      }),
+    ),
+  )
+})
+
 describe("a rule that fires alone", () => {
   it.live(
     "starts a script as I approved it; a changed one waits for my yes, and my no ends it",
