@@ -285,7 +285,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.howRuntime":
       "Daive's own Node runs it where it is: TypeScript without a build, which imports its neighbours.",
     "editor.howTrust":
-      "It is my code, run with my rights on my files and my network: an automation starts it alone only as I last saved or launched it.",
+      "It is my code, run with my rights on my files and my network: an automation or a plugin starts it alone only as I last approved it.",
 
     // What a save approves beyond script.json and script.ts, beside the save action.
     "approval.others": (p: { count: number }, f: Formatters) =>

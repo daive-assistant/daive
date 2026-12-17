@@ -4,7 +4,7 @@
 
 The **Scripts** page lists the scripts of the project, with a search and two filters: **All** and **Problems**. A row shows the script's title and description, its inputs and outputs, and the kinds of target it launches from. From a row I can launch it, edit it, duplicate it or delete it (deleting removes its folder; its past runs stay in the history).
 
-A folder is a script whatever is in it. A `script.json` that cannot be read, or a missing `script.ts`, shows as the script's **problems** rather than hiding it. A script with problems neither saves from the editor nor launches.
+A folder is a script whatever is in it. A `script.json` that cannot be read, or a missing `script.ts`, shows as the script's **problems** rather than hiding it. A script with problems does not launch, and the editor does not save one whose fields are wrong.
 
 **New script** opens the editor on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended).
 
@@ -37,11 +37,24 @@ A script's name is its folder's name: lower case letters, digits and dashes, sta
 | `outputs` | What the script returns, read as these. They become the run's outputs. |
 | `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
 | `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
+| `writes` | Optional: the functions that write it may call without asking me, once I approved its folder (`["gitlab.add_labels"]`). Every other write asks. See below. |
 | `effects` | `read` (it changes nothing), `local` (it changes files here) or `external` (it reaches other services). Told to me before a launch. |
 | `timeout` | Seconds, 1 to 3,600; 120 without one. |
 | `isolated` | `true` gives it a `HOME` of its own and no SSH agent. It is not a sandbox: see [What a script may and may not do](limits.md). |
 
 Keys Daive does not know are kept when the editor saves.
+
+### writes
+
+A function that writes asks me before each call, with exactly what it sends. A script that labels every merge request of the week would ask me fifty times, so `script.json` may name the functions that stop asking:
+
+```json
+{ "writes": ["gitlab.add_labels", "gitlab.remove_labels"] }
+```
+
+Each is a function's name as the catalog has it: the plugin, a dot, the name. The comment of the function in the editor gives it. They leave without asking only when I approved the folder that declares them, and the list is part of that folder: adding a name is a change I approve like a change of the code. See [Automations and what runs alone](automations.md).
+
+A name that is no function of this Daive, or a function that only reads, is a problem of the script: it saves, since another project may have that plugin, and does not launch here.
 
 ## script.ts
 
@@ -85,7 +98,8 @@ If the server itself crashed, the script's process may be left alive: Daive does
 | One wait for a run | 600 s at most (`runs.wait`, `scripts.run`): a longer wait waits again. Never on its own run, nor on a run it is a step of. |
 | Log | 1 MiB. |
 | What it returns | 1 MiB. |
-| One call to Daive | 1 MiB. |
+| One call to Daive | 1 MiB for what it sends. |
+| Rows of a store in one answer | 1,000 rows and 8 MiB. Past 8 MiB the call rejects: a smaller `limit` or a narrower `where` fits. |
 | Calls to Daive at once | 8, 2 of them questions to Claude. A call past them is refused. |
 | Its state | 64 KiB. |
 | Scripts launching scripts | 5 deep at most. A script may not launch itself, not even through another script. |
