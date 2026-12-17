@@ -1,10 +1,12 @@
 import { draftLabelOf, type Session } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import type { DockedPageProps } from "@daive/sdk/web"
-import { useAtomSet } from "@effect/atom-react"
+import { type DockedPageProps, heldSessionsAtom } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
 import { useCallback, useMemo } from "react"
 import { AgentMessages } from "../../messages.ts"
 import { openAuthorAtom, PLUGIN_ID } from "../data/atoms.ts"
+import { draftsBeingWritten } from "../model/author.ts"
 
 /** The kind of the author's sessions, as their origin says it. */
 const AUTHOR_KIND = "author"
@@ -15,6 +17,15 @@ export type AuthorSubject = { readonly draft: string } | { readonly agent: strin
 /** Its sessions' origin label: what ties a conversation to what the editor shows. */
 export const labelOfSubject = (subject: AuthorSubject): string =>
   "draft" in subject ? draftLabelOf(subject.draft) : subject.agent
+
+/** The drafts Claude is in a turn in, by id: the list says so on their rows. */
+export const useDraftsBeingWritten = (): ReadonlySet<string> => {
+  const sessions = useAtomValue(heldSessionsAtom)
+  return useMemo(
+    () => (AsyncResult.isSuccess(sessions) ? draftsBeingWritten(sessions.value) : new Set()),
+    [sessions],
+  )
+}
 
 /**
  * The dock of the editor: Claude beside the form, tied to the agent open there. It writes that

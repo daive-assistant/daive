@@ -57,6 +57,7 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { AgentMessages } from "../../messages.ts"
 import type { AgentEntry } from "../../shared/rpcs.ts"
+import { useDraftsBeingWritten } from "../components/AuthorDock.tsx"
 import { useTaglines, useWhereWords } from "../components/editor/Aside.tsx"
 import { FileIssues } from "../components/editor/parts.tsx"
 import { useEffortTag, useKindIcon, useKindLabel, useModelLabel } from "../components/labels.ts"
@@ -746,6 +747,7 @@ export const AgentsPage = () => {
   const catalog = useAtomValue(catalogAtom)
   const drafts = useAtomValue(agentDraftsAtom)
   const discardDraft = useAtomSet(discardAgentDraftAtom, { mode: "promiseExit" })
+  const writing = useDraftsBeingWritten()
   const [saved, setSaved] = useAtom(savedAgentAtom)
   const [filter, setFilter] = useRouteQuery(FILTER_CODEC)
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
@@ -814,6 +816,7 @@ export const AgentsPage = () => {
                 ? t("draft.copyOf", { name: origin.slice("copy:".length) })
                 : null
           }
+          writing={(id) => writing.has(id)}
           onDiscard={async (id) => {
             const exit = await discardDraft({ payload: { id } })
             if (Exit.isFailure(exit))
