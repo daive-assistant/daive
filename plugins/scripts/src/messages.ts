@@ -87,6 +87,8 @@ export const ScriptMessages = defineMessages("scripts", {
     // Refusals of ScriptRpcs.
     "refused.unknown": (p: { name: string }) => `The script ${p.name} does not exist.`,
     "refused.nameTaken": (p: { name: string }) => `A script is already called ${p.name}.`,
+    "refused.draftChanged":
+      "The draft changed since the editor showed it (Claude probably wrote in it): look at what changed, then save again.",
     "refused.changedOnDisk":
       "This script changed on disk since I started editing it: reload, or save anyway.",
     "refused.saveRefused": "The script is not saved: fix the problems shown.",

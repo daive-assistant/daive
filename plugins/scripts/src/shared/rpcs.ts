@@ -1,4 +1,13 @@
-import { DeclaredStore, literal, type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
+import {
+  DeclaredStore,
+  DraftId,
+  DraftSummary,
+  Issue,
+  literal,
+  type OperationInfo,
+  Refused,
+  Text,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf, writesOf } from "./script.ts"
@@ -185,6 +194,41 @@ export const ScriptTypes = Schema.Struct({
 })
 export type ScriptTypes = typeof ScriptTypes.Type
 
+/**
+ * A draft of a new script as its editor follows it (`WatchScriptDraft`): a folder of the plugin's
+ * data (`drafts/<id>/`) that Claude and the editor write, with no name until its first save. Or
+ * gone: saved as the script `savedAs`, or thrown away (`null`).
+ */
+export const ScriptDraftState = Schema.TaggedUnion({
+  Draft: {
+    id: Schema.String,
+    /** Its `script.json`; `emptyScriptFile` while it cannot be read (an issue says why). */
+    file: ScriptFile,
+    /** Its `script.ts`; `""` while there is none. */
+    code: Schema.String,
+    /**
+     * What a write of the editor names as its `base` (`WriteScriptDraft`): those two files as read
+     * here. The other files of the folder do not count: Claude may add one while I type.
+     */
+    base: Schema.String,
+    /**
+     * The digest of its whole folder as read here, Daive's own files aside: what `SaveScriptDraft`
+     * names, so that a save approves only the folder I was shown.
+     */
+    digest: Schema.String,
+    /**
+     * What keeps it from being saved or tested, as a saved script's: its fields, its folder's (a
+     * missing program, a link), and its declared writes against the functions of now. Never one of
+     * its name, which it does not have yet.
+     */
+    issues: Schema.Array(Issue),
+    /** Its other files, by path from the folder, in the order of their paths (helpers Claude wrote). */
+    others: Schema.Array(Schema.String),
+  },
+  Gone: { savedAs: Schema.NullOr(ScriptName) },
+})
+export type ScriptDraftState = typeof ScriptDraftState.Type
+
 /** What the scripts' pages ask the plugin's server side. Running a script is a launch of `script`. */
 export class ScriptRpcs extends RpcGroup.make(
   /** Every script, by name, at once and then on every change (a save, a file edited by hand). */
@@ -233,6 +277,68 @@ export class ScriptRpcs extends RpcGroup.make(
   Rpc.make("ListScriptTypes", {
     payload: { script: Schema.NullOr(ScriptName) },
     success: ScriptTypes,
+    error: Refused,
+  }),
+  /** My drafts of new scripts, the latest change first, at once and on every change. */
+  Rpc.make("WatchScriptDrafts", { success: Schema.Array(DraftSummary), stream: true }),
+  /**
+   * "New script", a starter, a copy, "Create with Claude": a draft on disk at once
+   * (`<data>/drafts/<id>/`) holding `file` and `code` (the web makes them). `from`: a script whose
+   * other files the draft starts with too (a copy). `origin` says what it was made from, for the
+   * list (`starter:blank`, `copy:<name>`, `claude`).
+   */
+  Rpc.make("CreateScriptDraft", {
+    payload: {
+      file: ScriptFile,
+      code: Schema.String,
+      from: Schema.NullOr(ScriptName),
+      origin: Schema.NullOr(Schema.String),
+    },
+    success: Schema.Struct({ id: DraftId }),
+    error: Refused,
+  }),
+  /** The draft `id`, at once and on every change (Claude writes in it); `Gone` last. */
+  Rpc.make("WatchScriptDraft", {
+    payload: { id: DraftId },
+    success: ScriptDraftState,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * Writes `file` and `code` in the draft `id` (the editor's autosave): its `script.json`, the keys
+   * Daive does not know kept, and its `script.ts`. `base`: the draft's `base` the editor read,
+   * refused when either file changed since (Claude wrote); `null` writes over them ("Keep mine").
+   */
+  Rpc.make("WriteScriptDraft", {
+    payload: {
+      id: DraftId,
+      file: ScriptFile,
+      code: Schema.String,
+      base: Schema.NullOr(Schema.String),
+    },
+    success: ScriptDraftState,
+    error: Refused,
+  }),
+  /** Throws the draft `id` away: its folder goes, and so does what Claude wrote in it. */
+  Rpc.make("DiscardScriptDraft", { payload: { id: DraftId }, error: Refused }),
+  /**
+   * The first save of the draft `id` as the script `name`, with `file` and `code` as the editor
+   * shows them: refused as `SaveScript` refuses a new script (its issues, a name taken), while
+   * Claude is in a turn in it, and when its folder is no longer the `digest` the editor last read
+   * (Claude wrote a file since: the editor shows it, then I save again). Its folder becomes
+   * `scripts/<name>/`, whole (the helpers Claude wrote with it), the draft goes, and its
+   * conversations with Claude follow the script. A save is my gesture: the folder is approved as
+   * saved, as `SaveScript` approves it.
+   */
+  Rpc.make("SaveScriptDraft", {
+    payload: {
+      id: DraftId,
+      name: ScriptName,
+      file: ScriptFile,
+      code: Schema.String,
+      digest: Schema.String,
+    },
+    success: ScriptInfo,
     error: Refused,
   }),
 ) {}
