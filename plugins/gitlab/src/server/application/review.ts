@@ -1,6 +1,6 @@
 import type { OperationPreview, RemoteFailed, Text, Value } from "@daive/sdk/contracts"
 import { OperationFailed, type OperationSpec, type RemoteError } from "@daive/sdk/server"
-import { Clock, Effect } from "effect"
+import { Clock, Duration, Effect, Option } from "effect"
 import { GitLabMessages } from "../../messages.ts"
 import { MERGE_REQUEST_KIND, PLUGIN_ID } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
@@ -17,10 +17,12 @@ import type { GitLab } from "./gitlab.ts"
 export const POST_REVIEW = "post_review"
 
 /**
- * How long a review starts new posts: past it, what is left is for another call. One post may take
- * up to 20 s, and an operation 30 s in all; a post that GitLab took is never lost from `partial`.
+ * How long a review starts new posts, from the start of its run, the read of the diff included:
+ * past it, what is left is for another call. One post may take up to 20 s, and an operation 30 s
+ * in all, so that the last post started ends before the operation's time limit, and a post that
+ * GitLab took is never lost from `partial`. The diff is read within it too, or nothing is posted.
  */
-const POSTING_BUDGET_MS = 8_000
+export const POSTING_BUDGET_MS = 8_000
 
 /** Why a review is refused before anything is shown or sent: writes are off in the settings. */
 const writesOff = () =>
@@ -169,13 +171,15 @@ export const postReview = (
     },
     run: (row, input) =>
       Effect.gen(function* () {
+        // The operation's time limit runs from here: every step below counts against the budget.
+        const started = yield* Clock.currentTimeMillis
         // Checked again: the setting may have been turned off while the card waited.
         yield* allowed
         const { comments } = yield* planOf(input)
         if (comments.length === 0) return { posted: [] }
         const mr = row.mergeRequest
         const onLines = comments.some((comment) => comment.position !== null)
-        const refs = onLines
+        const read = onLines
           ? yield* gitlab.diffRefs(row).pipe(
               Effect.mapError(
                 (failed) =>
@@ -184,15 +188,23 @@ export const postReview = (
                     reason: `The diff of ${referenceOf(mr)} could not be read (${failed.reason}). Nothing was posted.`,
                   }),
               ),
+              // A read tried again may take a minute: within the budget, or nothing is posted.
+              Effect.timeoutOption(Duration.millis(POSTING_BUDGET_MS)),
             )
-          : null
+          : Option.some(null)
+        if (Option.isNone(read)) {
+          return yield* new OperationFailed({
+            message: GitLabMessages.text("review.partly", { posted: 0, total: comments.length }),
+            reason: `GitLab took too long to give the diff of ${referenceOf(mr)}. Nothing was posted: call again.`,
+          })
+        }
+        const refs = read.value
         if (onLines && refs === null) {
           return yield* new OperationFailed({
             message: GitLabMessages.text("review.noDiff"),
             reason: `GitLab has not computed the diff of ${referenceOf(mr)} yet: no line to comment on. Nothing was posted. Try again later, or comment without a line.`,
           })
         }
-        const started = yield* Clock.currentTimeMillis
         const posted: Array<{ readonly id: string; readonly url: string }> = []
         const partial = () => ({ posted: posted.map((one) => ({ ...one })) })
         for (const comment of comments) {

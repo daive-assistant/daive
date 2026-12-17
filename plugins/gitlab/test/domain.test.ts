@@ -472,6 +472,38 @@ describe("the baseline", () => {
     ).toEqual(["merged"])
   })
 
+  it("tells nothing of threads I start, as a review Daive posts with my token", () => {
+    // Mine, ready: my two new threads are unresolved, so it is no longer ready. Nothing is news.
+    const ready = mr({ labels: ["RFR"], pipeline: "success", approved: true, pipelineUrl: "p1" })
+    const reviewed = mr({
+      labels: ["RFR"],
+      pipeline: "success",
+      approved: true,
+      pipelineUrl: "p1",
+      resolvableThreads: 2,
+      unresolvedThreads: 2,
+      humanThread: true,
+      othersThreads: 0,
+    })
+    expect(
+      changesBetween(baselineOf([ready], SETTINGS), baselineOf([reviewed], SETTINGS), {}),
+    ).toEqual([])
+    // One I review, to review: my thread makes it one I am reviewing. Nothing is news either.
+    const toReview = mr({ role: "review", pipelineUrl: "p1" })
+    const reviewing = mr({
+      role: "review",
+      pipelineUrl: "p1",
+      resolvableThreads: 1,
+      unresolvedThreads: 1,
+      humanThread: true,
+      myOpenThread: true,
+    })
+    expect(stageOf(reviewing, SETTINGS)).toBe("reviewing")
+    expect(
+      changesBetween(baselineOf([toReview], SETTINGS), baselineOf([reviewing], SETTINGS), {}),
+    ).toEqual([])
+  })
+
   it("keeps no title", () => {
     expect(JSON.stringify(before)).not.toContain("Fix login redirect")
   })

@@ -23,6 +23,7 @@ export { Links } from "./application/Links.ts"
 export {
   type AnyOperation,
   derivedTool,
+  isWrite,
   OPERATION_TIMEOUT,
   type OperationDeps,
   Operations,

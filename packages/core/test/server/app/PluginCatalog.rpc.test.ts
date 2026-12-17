@@ -151,6 +151,29 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
       }).pipe(Effect.scoped),
     )
 
+    it.effect("a write is not given to a session that does not name it", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* bumped(1)
+        yield* tickWhen("1", (one) => one._tag === "Found")
+        const { id } = yield* (yield* Sessions).create({
+          cwd: FIXTURE_PLUGINS,
+          permissionMode: "auto",
+        })
+        yield* client.SendToSession({ id, text: 'call tally_flip {"target":"tick#1"}' })
+        const said = yield* conversation(client.WatchSession({ id }))
+        assert.isTrue(
+          said.some(
+            (line) => line.startsWith("ToolResult:") && line.includes("No tool tally_flip"),
+          ),
+          said.join("\n"),
+        )
+        // Nothing was asked: there was nothing to call.
+        const sessions = yield* first(client.WatchSessions())
+        assert.deepStrictEqual(sessions.find((one) => one.id === id)?.pending, [])
+      }).pipe(Effect.scoped),
+    )
+
     it.effect("a write asks on the core's preview; denied it writes nothing, allowed it does", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
@@ -159,9 +182,11 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         yield* tickWhen("3", (one) => one._tag === "Found")
         const before = yield* storedParity(3)
         assert.strictEqual(before, "odd")
+        // A write is given to the sessions that name it, as an action's `tools` do.
         const { id } = yield* (yield* Sessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
+          tools: ["tally_flip"],
         })
 
         // Even in the auto mode, it asks, on what will be written.

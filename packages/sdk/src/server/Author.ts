@@ -37,7 +37,10 @@ export interface AuthorSpec {
    * the author needs to know of Daive: an author gets no tool but its own.
    */
   readonly instructions: string | (() => string)
-  /** The tools it may use, full names (`toolNameOf(plugin, name)`). */
+  /**
+   * The tools it may use, full names (`toolNameOf(plugin, name)`): the only Daive tools its
+   * sessions get (`daiveTools`).
+   */
   readonly tools: ReadonlyArray<string>
   /** Its plugin shows its sessions in a panel of their own (`SessionOrigin.panel`). */
   readonly panel?: boolean
@@ -122,7 +125,8 @@ export const authorSessions = (spec: AuthorSpec) =>
               : {}),
           instructions:
             typeof spec.instructions === "string" ? spec.instructions : spec.instructions(),
-          tools: [...new Set(spec.tools)],
+          // Its own tools and no other, not even those every session gets (an operation's read).
+          daiveTools: [...new Set(spec.tools)],
           disallowedTools: [
             ...(spec.writes === "cwd" ? WRITING_AUTHOR_DISALLOWED : PROPOSING_AUTHOR_DISALLOWED),
           ],

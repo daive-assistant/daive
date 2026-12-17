@@ -161,6 +161,12 @@ const isValue = Schema.is(Value)
 /** Whether `operation` works on a target. */
 export const takesTarget = (operation: AnyOperation): boolean => operation.targetless !== true
 
+/**
+ * Whether `operation` writes outside, and so asks at every call: anything but a read. The catalog
+ * refuses an effect that is neither at registration; this keeps a slip on the side that asks.
+ */
+export const isWrite = (operation: AnyOperation): boolean => operation.effect !== "read"
+
 const refused = (message: Text, reason: string) =>
   Effect.fail(new OperationFailed({ message, reason }))
 
@@ -298,7 +304,8 @@ const checkOutputs = (operation: AnyOperation, outputs: Readonly<Record<string, 
 
 /**
  * Runs a prepared call: 30 s at most; its outputs checked, and the `partial` ones of a write that
- * failed part way too (a wrong one dies).
+ * failed part way too (a wrong one dies). A write cut by the time limit may have been done, in
+ * part: the model is told to check before it calls again.
  */
 export const runCall = (
   call: PreparedCall,
@@ -314,7 +321,10 @@ export const runCall = (
       Effect.timeoutOption(OPERATION_TIMEOUT),
     )
     if (Option.isNone(ran)) {
-      return yield* refused(TargetsMessages.text("operationTimedOut"), OPERATION_TEXTS.timedOut)
+      return yield* refused(
+        TargetsMessages.text("operationTimedOut"),
+        isWrite(operation) ? OPERATION_TEXTS.timedOutWrite : OPERATION_TEXTS.timedOut,
+      )
     }
     return yield* checkOutputs(operation, ran.value)
   })
@@ -331,7 +341,7 @@ export const producedBy = (
   operation: AnyOperation,
   outputs: Readonly<Record<string, Value>>,
 ): ReadonlyArray<LabelledRef> => {
-  if (operation.effect !== "write") return []
+  if (!isWrite(operation)) return []
   return operation.outputs.flatMap((spec) => {
     const scalar = isListType(spec.type) ? spec.type.list : spec.type
     if (typeof scalar !== "object" || !("target" in scalar)) return []
@@ -352,7 +362,9 @@ const forModel = (value: unknown, trust: Trust) =>
  * sessions context enforces. A write always asks the person, at every call: on the operation's own
  * preview, or on the core's (`previewOf`) when it declares none. It refuses a write in a run nobody
  * launched before any preview (`refuse`), and links what a write created to the session's run.
- * Its name is the operation's local name: the registry gives it as `<plugin>_<name>`.
+ * Its name is the operation's local name: the registry gives it as `<plugin>_<name>`. A read is
+ * given to every session; a write only to a session that names it (its spec's `tools`, which an
+ * action's `tools` fill, or `daiveTools`): nobody is offered a write they did not choose.
  */
 export const derivedTool = (
   operation: AnyOperation,
@@ -361,7 +373,7 @@ export const derivedTool = (
   // biome-ignore lint/suspicious/noExplicitAny: parameters built from the operation's inputs
 ): SessionTool<any> => {
   const local = operation.id.slice(operation.id.lastIndexOf(".") + 1)
-  const writes = operation.effect === "write"
+  const writes = isWrite(operation)
 
   const factsOf = (call: SessionCall) => {
     const run = call.session.run
@@ -385,7 +397,7 @@ export const derivedTool = (
     description: operation.description,
     label: operation.label,
     parameters: parametersOf(operation.inputs, takesTarget(operation)),
-    everywhere: true,
+    everywhere: !writes,
     writes,
     trust: operation.trust,
     ...(writes
@@ -448,8 +460,9 @@ export const derivedTool = (
 }
 
 /**
- * The operations: one session tool derived per registered operation, given to every session while
- * its plugin is loaded; and the registered ones, for a run's body (`RunScope.operate`). The runs
+ * The operations: one session tool derived per registered operation while its plugin is loaded (a
+ * read given to every session, a write to those that name it); and the registered ones, for a
+ * run's body (`RunScope.operate`). The runs
  * context tells it what it knows of a run, so that a session a run opened on one target need not
  * name it, and so that a write is refused in a run nobody launched and what it made is linked.
  */

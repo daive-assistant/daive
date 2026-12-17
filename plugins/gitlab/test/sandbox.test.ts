@@ -225,6 +225,7 @@ describe("the sandbox of the GitLab plugin", () => {
           const { id } = yield* (yield* Sessions).create({
             cwd: join(home, "repos", "api"),
             permissionMode: "auto",
+            tools: ["gitlab_post_review"],
           })
           const call = `call gitlab_post_review ${JSON.stringify({
             target: "team/api!42",

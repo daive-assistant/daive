@@ -111,7 +111,7 @@ describe("declaredActionKindsProblem", () => {
 })
 
 describe("operationProblem", () => {
-  const operation = { id: "read_merge_request", kind: "merge_request" }
+  const operation = { id: "read_merge_request", kind: "merge_request", effect: "read" }
   const kinds = new Set(["forge.merge_request"])
 
   it("takes an operation on a kind of its own plugin", () => {
@@ -129,10 +129,26 @@ describe("operationProblem", () => {
     )
     assert.include(operationProblem("forge", operation, none, none), "did not register")
     assert.include(
-      operationProblem("tracker", { id: "read", kind: "forge.merge_request" }, none, kinds),
+      operationProblem(
+        "tracker",
+        { id: "read", kind: "forge.merge_request", effect: "read" },
+        none,
+        kinds,
+      ),
       "its own plugin",
     )
     assert.include(operationProblem("tracker", operation, none, kinds), "did not register")
+  })
+
+  it("takes a read or a write, and refuses any other effect, which would ask nothing", () => {
+    assert.isNull(operationProblem("forge", { ...operation, effect: "write" }, none, kinds))
+    for (const effect of ["Write", "delete", "", null, undefined, 1]) {
+      assert.include(
+        operationProblem("forge", { ...operation, effect }, none, kinds),
+        'an operation is a "read" or a "write"',
+        String(effect),
+      )
+    }
   })
 })
 

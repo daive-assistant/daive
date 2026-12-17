@@ -79,11 +79,11 @@ describe("authorSessions", () => {
     }),
   )
 
-  it.effect("gives an author its own tools and no other, on top of what every session gets", () =>
+  it.effect("gives an author its own tools and no other, not even those every session gets", () =>
     Effect.gen(function* () {
       const { created } = yield* opened({ ...SPEC, tools: ["demo_check", "demo_check", "demo_b"] })
-      assert.deepStrictEqual(created?.tools, ["demo_check", "demo_b"])
-      assert.isUndefined(created?.daiveTools)
+      assert.deepStrictEqual(created?.daiveTools, ["demo_check", "demo_b"])
+      assert.isUndefined(created?.tools)
     }),
   )
 
