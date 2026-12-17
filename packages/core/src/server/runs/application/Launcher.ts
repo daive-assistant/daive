@@ -74,7 +74,7 @@ import {
   runCall,
   unattendedWrite,
 } from "../../catalog/index.ts"
-import { Home, isWithin, PLUGINS_DATA_FOLDER, realPathOf } from "../../platform/index.ts"
+import { Home, isWithin, PLUGINS_DATA_FOLDER, Redactor, realPathOf } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
@@ -232,12 +232,17 @@ export class Launcher extends Context.Service<
       const runLog = yield* RunLog
       const preferences = yield* Preferences
       const home = yield* Home
+      const redactor = yield* Redactor
       const fs = yield* FileSystem.FileSystem
       const { halt, stop: stopNow } = stopRunWith(store, sessions)
       const layerScope = yield* Effect.scope
 
       const update = (id: string, f: (run: Run, now: number) => Run) =>
         Effect.orDie(store.update(id, f))
+
+      /** A body's cause as the log may keep it: scrubbed of the vault's secrets. */
+      const loggable = (cause: Cause.Cause<unknown>) =>
+        Effect.map(redactor.scrubber, (scrub) => scrub(Cause.pretty(cause)))
 
       /** The `Confirm` waits a body awaits now, by `<run>\u0000<wait>`: gone with a restart. */
       const answers = new Map<string, Deferred.Deferred<boolean>>()
@@ -690,8 +695,11 @@ export class Launcher extends Context.Service<
           if (Exit.isFailure(ended)) {
             if (Cause.hasInterruptsOnly(ended.cause)) return
             const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
-            // A defect: the record keeps its first line, the log its whole cause.
-            if (failure === undefined) yield* Effect.logError("A run died on a defect", ended.cause)
+            // A defect: the record keeps its first line, the log its whole cause; both scrubbed
+            // (the record by the store).
+            if (failure === undefined) {
+              yield* Effect.logError("A run died on a defect", yield* loggable(ended.cause))
+            }
             const reason =
               failure?.message ??
               RunMessages.text("unexpected", {
@@ -752,7 +760,11 @@ export class Launcher extends Context.Service<
               RunMessages.text("unexpected", {
                 reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
               })
-            yield* Effect.logWarning("The abandon path of a run failed", id, ended.cause)
+            yield* Effect.logWarning(
+              "The abandon path of a run failed",
+              id,
+              yield* loggable(ended.cause),
+            )
           }
           yield* update(id, (current, now) =>
             moved(current, "cancelled", now, { waits: [], error, abandoning: false }),

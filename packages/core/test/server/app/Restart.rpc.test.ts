@@ -295,6 +295,10 @@ describe("runs across a restart of Daive", () => {
           const id = yield* launch(workspace, "work")
           yield* runWhen(id, (it) => it.status === "running")
           yield* onDisk(home, id, (it) => it.status === "running")
+          // Its body has begun: a run is served `running` once it is on disk, before its body.
+          yield* first((yield* coreClient).WatchRunLog({ id, from: 0 }), (chunk) =>
+            chunk.text.includes("started"),
+          ).pipe(Effect.timeout("10 seconds"))
           return id
         }).pipe(Effect.provide(daive), Effect.scoped)
 
