@@ -46,7 +46,7 @@ export const COMMANDS = {
   dev: {
     entry: "main",
     state: true,
-    about: "the project, its server started again as its sources change",
+    about: "the project, its server started again as its sources change, even after it failed",
   },
   start: {
     entry: "main",
@@ -84,7 +84,7 @@ export const USAGE = [
   "daive sandbox [--home <folder>] [--keep] [--watch] [--seed <name>] [--pace <ms>]",
   "  --home     the sandbox's home (without it, a temporary folder, removed when it stops)",
   "  --keep     keep the temporary home when it stops",
-  "  --watch    start its server again as the project's sources change",
+  "  --watch    start its server again as the project's sources change, even after it failed",
   "  --seed     what a new home is seeded with: empty, ready, or a seed of the project",
   "  --pace     the milliseconds before each step of the scripted Claude Code",
   "",

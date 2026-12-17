@@ -39,9 +39,9 @@ import {
   sandboxServerEnv,
   serverEnv,
 } from "./commands.ts"
+import { hold, type Server, serverOf } from "./hold.ts"
 import { offsetOf, PORTS, portOf } from "./ports.ts"
 import {
-  afterExit,
   claimRunFile,
   firstStart,
   happenArgs,
@@ -202,60 +202,6 @@ export const startServer = (start: ServerStart): ChildProcess => {
   return child
 }
 
-/** A server this run started, and the one started after it. */
-interface Server {
-  readonly child: ChildProcess
-  /** The server started again once this one stopped, `null` when it just stopped. */
-  readonly restarted: Promise<Server | null>
-  /** Stops it to start it again as it was (a watched sandbox). */
-  readonly reload: () => void
-}
-
-/**
- * Holds a run until its server stops for good. `SIGTERM` stops everything this run started;
- * Ctrl-C reaches the whole process group, so the run waits for its server rather than leave first.
- */
-const hold = (first: Server) => {
-  let current = first
-  let stopping = false
-  let failure: number | null = null
-  const closers: Array<() => unknown> = []
-  const stop = () => {
-    stopping = true
-    current.child.kill("SIGTERM")
-  }
-  const code = new Promise<number>((done) => {
-    const follow = (server: Server) => {
-      server.child.on("exit", async (exit) => {
-        const next = await server.restarted
-        if (next !== null) {
-          current = next
-          follow(next)
-          if (stopping) next.child.kill("SIGTERM")
-          return
-        }
-        // What is left would keep this process alive once its server ended.
-        await Promise.allSettled(closers.map((close) => close()))
-        done(failure ?? exit ?? 1)
-      })
-    }
-    follow(first)
-  })
-  process.on("SIGINT", () => {})
-  process.on("SIGTERM", stop)
-  return {
-    code,
-    current: () => current,
-    closers,
-    /** Stops the run for something that went wrong beside its server. */
-    fail: (message: string) => {
-      console.error(message)
-      failure = 1
-      stop()
-    },
-  }
-}
-
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
@@ -314,13 +260,12 @@ const devWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> => [
 ]
 
 /**
- * Starts the run's server again once a source of `watched` changes (`isServerSource`), a save at a
- * time; a server that stopped is not started again. Gives what stops the watching.
+ * Tells `changed` once a source of `watched` changes (`isServerSource`), a save at a time. Gives
+ * what stops the watching.
  */
 const watchSources = (
   watched: ReadonlyArray<Watched>,
-  current: () => Server,
-  what: string,
+  changed: (path: string) => void,
 ): (() => void) => {
   let timer: NodeJS.Timeout | null = null
   const watchers: Array<FSWatcher> = watched.map(({ folder, recursive }) =>
@@ -329,10 +274,7 @@ const watchSources = (
       if (timer !== null) clearTimeout(timer)
       timer = setTimeout(() => {
         timer = null
-        const server = current()
-        if (server.child.exitCode !== null) return
-        console.log(`\n${what} starts again: ${join(folder, file)} changed.\n`)
-        server.reload()
+        changed(join(folder, file))
       }, WATCH_SETTLE_MS)
     }),
   )
@@ -365,29 +307,15 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
 
   // `dev` starts its server again itself, rather than with `node --watch`, whose new process
   // would not get the pipe the token comes on.
-  const serve = (): Server => {
-    let reloading = false
-    const child = startServer({
-      args: [mainFile()],
-      sandbox: false,
-      ambient: env,
-      said: variables,
-      token,
-    })
-    return {
-      child,
-      restarted: finished(child).then(() => (reloading ? serve() : null)),
-      reload: () => {
-        reloading = true
-        child.kill("SIGTERM")
-      },
-    }
-  }
-  const run = hold(serve())
-  if (watching !== null) run.closers.push(watching.close)
-  if (mode === "dev") {
-    run.closers.push(watchSources(devWatchedOf(project), run.current, "The server"))
-  }
+  const serve = (): Server =>
+    serverOf(
+      startServer({ args: [mainFile()], sandbox: false, ambient: env, said: variables, token }),
+      serve,
+    )
+  // `dev` outlives a server that fails while I edit: the next save starts it again.
+  const run = hold(serve(), { watching: mode === "dev", what: "The server" })
+  if (watching !== null) run.closing(watching.close)
+  if (mode === "dev") run.closing(watchSources(devWatchedOf(project), run.changed))
 
   const url = `http://localhost:${webPort}`
   const runFile = join(launch.runFiles, RUN_FILE)
@@ -407,7 +335,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
     // free stops the whole run with what was wrong.
     try {
       const web = await serveWeb(project, { serverPort, webPort })
-      run.closers.push(() => web.close())
+      run.closing(() => web.close())
     } catch (error) {
       run.fail(messageOf(error))
     }
@@ -473,11 +401,11 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
     webDist === null ? null : await watchWeb(project, { outDir: webDist, devtools })
 
   /**
-   * The sandbox's server for `start`: started again as it was when `--watch` stops it, and on a
-   * new home with the seed it asks for when it exits to restart.
+   * The sandbox's server for `start`: started again as it was when `--watch` stops it, or once it
+   * failed and a source changed, and on a new home with the seed it asks for when it exits to
+   * restart.
    */
   const serve = (start: SandboxStart): Server => {
-    let reloading = false
     rmSync(restartFile, { force: true })
     const child = startServer({
       args: [
@@ -494,42 +422,30 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
       said: { DAIVE_PROJECT: project.root },
       token,
     })
-    const restarted = new Promise<Server | null>((next) =>
-      child.on("exit", (code) => {
-        const after = afterExit({ code, reloading, restart: readText(restartFile) })
-        rmSync(restartFile, { force: true })
-        switch (after._tag) {
-          case "Stop":
-            return next(null)
-          case "Reload":
-            return next(serve(start))
-          case "Restart":
-            console.log(`\nThe sandbox starts again on a new home, seed ${after.seed}.\n`)
-            // A watched sandbox keeps its home across its reloads: it gets one of this run's.
-            return next(serve(restartOf(start, after.seed, watching ? freshHome() : null)))
-        }
-      }),
-    )
-    return {
+    return serverOf(
       child,
-      restarted,
-      reload: () => {
-        reloading = true
-        child.kill("SIGTERM")
+      (after) => {
+        if (after._tag === "Reload") return serve(start)
+        console.log(`\nThe sandbox starts again on a new home, seed ${after.seed}.\n`)
+        // A watched sandbox keeps its home across its reloads: it gets one of this run's.
+        return serve(restartOf(start, after.seed, watching ? freshHome() : null))
       },
-    }
+      () => {
+        const restart = readText(restartFile)
+        rmSync(restartFile, { force: true })
+        return restart
+      },
+    )
   }
 
   // A watched sandbox keeps its home across its restarts: one given no home gets one for its run.
   const first = firstStart(given)
   const run = hold(
     serve(watching && first.home === null ? { ...first, home: freshHome(), made: true } : first),
+    { watching, what: "The sandbox's server" },
   )
-  if (interfaceBuild !== null) run.closers.push(interfaceBuild.close)
-
-  if (watching) {
-    run.closers.push(watchSources(sandboxWatchedOf(project), run.current, "The sandbox's server"))
-  }
+  if (interfaceBuild !== null) run.closing(interfaceBuild.close)
+  if (watching) run.closing(watchSources(sandboxWatchedOf(project), run.changed))
 
   said("sandbox", [
     `open ${accessLinkOf(webUrl, token)}`,
@@ -539,7 +455,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   if (!built) {
     try {
       const web = await serveWeb(project, { serverPort, webPort, devtools })
-      run.closers.push(() => web.close())
+      run.closing(() => web.close())
     } catch (error) {
       run.fail(messageOf(error))
     }
