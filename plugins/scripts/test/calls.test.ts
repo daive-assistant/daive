@@ -31,7 +31,7 @@ import {
   needsEnglish,
   noticeOf,
   readArgs,
-  readsOutside,
+  readsOthers,
   refOfKey,
   runInfoOf,
   type StateFile,
@@ -168,21 +168,18 @@ describe("the calls a script makes, as text", () => {
     assert.strictEqual(noticeOf({ title: "   " }, "r")._tag, "Wrong")
   })
 
-  it("know a target read holds outside text by the trust of the fields it carries", () => {
+  it("know a target read holds text others wrote by the trust of the fields it carries", () => {
     const note = snapshotOf({ kind: "probe.note", id: "1", label: "note#1" }, { body: "hi" })
     const kind = kindOf("probe.note", { body: "outside", size: "own" })
-    assert.isTrue(readsOutside(kind, [note]))
+    assert.isTrue(readsOthers(kind, [note]))
     // A field the snapshot does not carry was not read.
-    assert.isFalse(readsOutside(kindOf("probe.note", { other: "outside" }), [note]))
-    assert.isFalse(readsOutside(kindOf("probe.note", { body: "own" }), [note]))
-    // Text of the team on a target where people outside write is outside text.
-    assert.isFalse(readsOutside(kindOf("probe.note", { body: "team" }), [note]))
-    assert.isTrue(
-      readsOutside(kindOf("probe.note", { body: "team" }), [{ ...note, outside: true }]),
-    )
+    assert.isFalse(readsOthers(kindOf("probe.note", { other: "outside" }), [note]))
+    assert.isFalse(readsOthers(kindOf("probe.note", { body: "own" }), [note]))
+    // A colleague's text too: the script's code would pass it on as mine.
+    assert.isTrue(readsOthers(kindOf("probe.note", { body: "team" }), [note]))
     // Nothing read, nothing marked; a kind nobody declared is not trusted.
-    assert.isFalse(readsOutside(kind, []))
-    assert.isTrue(readsOutside(undefined, [note]))
+    assert.isFalse(readsOthers(kind, []))
+    assert.isTrue(readsOthers(undefined, [note]))
   })
 
   it("list targets by view, filter and stage, 100 without a limit and 500 at most", () => {
@@ -884,6 +881,43 @@ describe("what answers a script's calls", () => {
             "•••": ["•••"],
           })
         }),
+      ),
+    )
+
+    it.effect("marks the run when what it gives holds text others wrote, a colleague's too", () =>
+      withCalls(
+        {
+          answers: {
+            call: (request) =>
+              Effect.succeed({
+                outputs: {
+                  state: { value: "opened", trust: "own" as const },
+                  ...(request.function === "probe.read_note"
+                    ? {
+                        title: {
+                          value: request.inputs.empty === true ? null : "Fix",
+                          trust: "team" as const,
+                        },
+                      }
+                    : {}),
+                },
+                preview: null,
+              }),
+          },
+        },
+        ({ call, scope }) =>
+          Effect.gen(function* () {
+            yield* call(CALLS.function, { id: "probe.post_note", target: "note#1", input: {} })
+            // Nothing written by others in it: an empty field holds none.
+            yield* call(CALLS.function, {
+              id: "probe.read_note",
+              target: "note#1",
+              input: { empty: true },
+            })
+            assert.strictEqual(marks(scope), 0)
+            yield* call(CALLS.function, { id: "probe.read_note", target: "note#1", input: {} })
+            assert.strictEqual(marks(scope), 1)
+          }),
       ),
     )
 

@@ -9,7 +9,6 @@ import {
   isRequired,
   issueText,
   type Launchable,
-  lowered,
   type Need,
   parseTargetKey,
   type Run,
@@ -283,11 +282,12 @@ export const kindInfoOf = (kind: TargetKindInfo, { englishOf }: English) => ({
 })
 
 /**
- * Whether what `targetOf` gives of `snapshots` holds text written outside: a field it carries (its
- * title, its branch, a value) whose trust is `outside`, or `team` on a target where people outside
- * write. A kind Daive does not know counts: what nobody declared is not trusted.
+ * Whether what `targetOf` gives of `snapshots` holds text others wrote: a field it carries (its
+ * title, its branch, a value) whose trust is not `own`. A script's code keeps no trust on what it
+ * holds, so a colleague's text counts as much as a stranger's. A kind Daive does not know counts:
+ * what nobody declared is not trusted.
  */
-export const readsOutside = (
+export const readsOthers = (
   kind: TargetKindInfo | undefined,
   snapshots: ReadonlyArray<TargetSnapshot>,
 ): boolean => {
@@ -296,11 +296,7 @@ export const readsOutside = (
   return snapshots.some((snapshot) =>
     kind.fields.some((field) => {
       const value = fieldValueOf(snapshot, field.name)
-      return (
-        value !== undefined &&
-        value !== null &&
-        lowered(field.trust, snapshot.outside) === "outside"
-      )
+      return value !== undefined && value !== null && field.trust !== "own"
     }),
   )
 }

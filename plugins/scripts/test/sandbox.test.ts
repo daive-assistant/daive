@@ -295,6 +295,8 @@ describe("the scripts plugin in the sandbox", () => {
           assert.strictEqual(done.status, "succeeded", JSON.stringify(done.error))
           assert.deepStrictEqual(done.launchedBy, { _tag: "Me" })
           assert.deepStrictEqual(done.outputs, { summary: SUMMARY })
+          // The function gave it what colleagues wrote: the run, and so its question, are marked.
+          assert.isTrue(done.readOutside)
           // The question was one session of the run, which answered and is gone.
           assert.strictEqual(done.sessions.length, 1)
           const sessions = yield* until(core.WatchSessions(), () => true)
