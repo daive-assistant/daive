@@ -1,4 +1,4 @@
-import { defineMessages } from "../../i18n/index.ts"
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
 import type { Text } from "../values/Text.ts"
 import type { NavCategory } from "./Manifest.ts"
 
@@ -7,6 +7,8 @@ export const PluginsMessages = defineMessages("core.plugins", {
   en: {
     needsFailed: (p: { needs: string }) =>
       `It needs the plugin ${p.needs}, which could not be loaded.`,
+    loadTimedOut: (p: { ms: number }, f: Formatters) =>
+      `It did not finish loading within ${f.duration(p.ms)}: its server side may wait for something that never comes.`,
     needsItself: (p: { through: string }) => `It needs itself, through ${p.through}.`,
     authoredReserved: (p: { id: string }) =>
       `Its id ${p.id} is the name of a folder a project keeps for itself: what I write with it would land there. Its author must give it another id.`,
