@@ -330,6 +330,30 @@ describe("the scripts", () => {
     ),
   )
 
+  it.live("takes a link or a node_modules as an issue under a name the digest leaves out", () =>
+    withScripts((folder) =>
+      Effect.gen(function* () {
+        const scripts = yield* Scripts
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* scripts.save(fresh("ready"))
+        yield* fs.symlink(path.dirname(folder), `${folder}/ready/.vscode`)
+        yield* fs.makeDirectory(`${folder}/ready/.idea/node_modules/x`, { recursive: true })
+        yield* fs.symlink(path.dirname(folder), `${folder}/ready/.idea/up`)
+        yield* fs.writeFileString(`${folder}/ready/.idea/workspace.xml`, "<x/>")
+        yield* fs.writeFileString(`${folder}/ready/.DS_Store`, "\0")
+        assert.deepStrictEqual(
+          (yield* scripts.fingerprints("ready")).map((one) => one.path),
+          [".idea/node_modules/", ".idea/up", ".vscode", "script.json", "script.ts"],
+        )
+        assert.deepStrictEqual(
+          (yield* scripts.get("ready")).issues.map((issue) => issue.code),
+          ["scripts.issue.link", "scripts.issue.link", "scripts.issue.packages"],
+        )
+      }),
+    ),
+  )
+
   it.live("reads a script written by hand, and one deleted by hand goes", () =>
     withScripts((folder) =>
       Effect.gen(function* () {
