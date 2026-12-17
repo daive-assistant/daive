@@ -1,8 +1,10 @@
-import { literal, type TargetKindInfo, type Text } from "@daive/sdk/contracts"
+import { ActionDef, literal, type TargetKindInfo, type Text } from "@daive/sdk/contracts"
 import { copyIssues } from "@daive/sdk/i18n"
 import { assert, describe, it } from "@effect/vitest"
 import { Result, Schema } from "effect"
 import { AgentMessages } from "../src/messages.ts"
+import { entryOf } from "../src/server/application/AgentStore.ts"
+import { actionDefOf, sessionSpecOf, titleOf } from "../src/server/domain/agent.ts"
 import {
   AgentDocument,
   type AgentTemplate,
@@ -24,6 +26,7 @@ import {
   templateOf,
   textOf,
 } from "../src/shared/index.ts"
+import { MR_42, runOf } from "./fixtures.ts"
 
 const fixCi: AgentDocument = {
   version: 1,
@@ -439,5 +442,147 @@ describe("the catalog of the plugin", () => {
     ]) {
       assert.isTrue(keys.has(issue.code.slice(`${AgentMessages.namespace}.`.length)), issue.code)
     }
+  })
+})
+
+describe("an agent file as the server reads it", () => {
+  const file = "/project/agents/fix-ci.json"
+
+  it("is its document and its problems, with the digest of its text", () => {
+    const entry = entryOf("fix-ci", textOf(fixCi), file, 7)
+    assert.deepStrictEqual(entry.document, fixCi)
+    assert.deepStrictEqual(entry.issues, [])
+    assert.strictEqual(entry.file, file)
+    assert.strictEqual(entry.updatedAt, 7)
+    assert.notStrictEqual(entry.digest, entryOf("fix-ci", JSON.stringify(fixCi), file, 7).digest)
+  })
+
+  it("says why a file is not an agent, rather than failing", () => {
+    for (const text of [
+      "{ not json",
+      JSON.stringify({ version: 1 }),
+      JSON.stringify({ ...fixCi, version: 2 }),
+    ]) {
+      const entry = entryOf("broken", text, file, 0)
+      assert.isNull(entry.document)
+      assert.deepStrictEqual(
+        entry.issues.map((issue) => issue.code),
+        [`${AgentMessages.namespace}.issue.unreadable`],
+      )
+    }
+  })
+
+  it("says when the file's name is not the agent's", () => {
+    const entry = entryOf("other", JSON.stringify(fixCi), "/project/agents/other.json", 0)
+    assert.deepStrictEqual(located(entry.issues), [["name", "fileName"]])
+  })
+})
+
+describe("the action definition of an agent", () => {
+  const defOf = (document: unknown) =>
+    actionDefOf(entryOf("fix-ci", JSON.stringify(document), "/project/agents/fix-ci.json", 0))
+
+  it("is a valid definition, its words as written, its problems listed", () => {
+    const def = defOf(fixCi)
+    assert.isTrue(Schema.is(ActionDef)(def))
+    assert.deepStrictEqual(def?.label, literal("Fix the CI"))
+    assert.deepStrictEqual(def?.placement, { _tag: "TargetBranch" })
+    assert.strictEqual(def?.effects, "external")
+    assert.deepStrictEqual(def?.issues, [])
+    assert.isUndefined(def?.button)
+    assert.isUndefined(def?.output)
+  })
+
+  it("is named by its key while its label is blank, and lists the problem", () => {
+    const def = defOf({ ...fixCi, label: " " })
+    assert.deepStrictEqual(def?.label, literal("fix-ci"))
+    assert.deepStrictEqual(located(def?.issues ?? []), [["label", "labelEmpty"]])
+  })
+
+  it("gives its next-step button: the label as written, the icon", () => {
+    const def = defOf({ ...fixCi, button: { label: " CI ", icon: "wrench" } })
+    assert.isTrue(Schema.is(ActionDef)(def))
+    assert.deepStrictEqual(def?.button, { label: literal("CI"), icon: "wrench" })
+  })
+
+  it("names the session tools it gives, and none when it has none", () => {
+    const def = defOf({ ...fixCi, tools: ["gitlab.read_merge_request", "gitlab.post_review"] })
+    assert.isTrue(Schema.is(ActionDef)(def))
+    assert.deepStrictEqual(def?.tools, ["gitlab.read_merge_request", "gitlab.post_review"])
+    assert.isFalse("tools" in (defOf({ ...fixCi, tools: [] }) ?? {}))
+  })
+
+  it("gives its output form, and the text field a text form needs", () => {
+    const def = defOf({ ...fixCi, output: { form: "text" } })
+    assert.isTrue(Schema.is(ActionDef)(def))
+    assert.deepStrictEqual(def?.output, { form: "text" })
+    assert.deepStrictEqual(
+      def?.outputs.map((one) => one.name),
+      ["text"],
+    )
+  })
+
+  it("takes the default effects, and nothing of what an agent no longer holds", () => {
+    const { effects: _, ...rest } = fixCi
+    const def = defOf({ ...rest, reactions: [], prepare: { script: "check" }, extensions: {} })
+    assert.strictEqual(def?.effects, "local")
+    for (const key of ["reactions", "prepare", "extensions"]) {
+      assert.isFalse(def !== null && key in def, key)
+    }
+  })
+
+  it("lists a file that does not decode, with why, and none whose name cannot be a key", () => {
+    const broken = actionDefOf(entryOf("broken", "{", "/project/agents/broken.json", 0))
+    assert.isTrue(Schema.is(ActionDef)(broken))
+    assert.deepStrictEqual(broken?.label, literal("broken"))
+    assert.deepStrictEqual(
+      broken?.issues.map((issue) => issue.code),
+      [`${AgentMessages.namespace}.issue.unreadable`],
+    )
+    assert.isNull(actionDefOf(entryOf("Not A Name", "{", "/project/agents/x.json", 0)))
+  })
+})
+
+describe("the session of a run of an agent", () => {
+  it("is named by keys, with the agent's model, autonomy, limit, result and tools", () => {
+    const spec = sessionSpecOf(
+      { ...fixCi, tools: ["gitlab.read_merge_request", "gitlab.post_review"] },
+      runOf("fix-ci", { mr: [MR_42] }),
+    )
+    assert.deepStrictEqual(spec, {
+      title: "fix-ci · team/api!42",
+      permissionMode: "default",
+      result: { verdict: true, outputs: [] },
+      model: "sonnet",
+      effort: "medium",
+      maxTurns: 60,
+      tools: ["gitlab_read_merge_request", "gitlab_post_review"],
+    })
+  })
+
+  it("takes Claude Code's defaults for what the agent leaves out", () => {
+    const { model: _m, effort: _e, limits: _l, autonomy: _a, ...rest } = fixCi
+    assert.deepStrictEqual(sessionSpecOf({ ...rest, model: "" }, runOf("fix-ci")), {
+      title: "fix-ci · api",
+      permissionMode: "default",
+      result: { verdict: true, outputs: [] },
+    })
+  })
+
+  it("asks for the output the agent shows, and runs in the mode of its autonomy", () => {
+    const spec = sessionSpecOf(
+      { ...fixCi, autonomy: "auto", output: { form: "text" } },
+      runOf("fix-ci"),
+    )
+    assert.strictEqual(spec.permissionMode, "auto")
+    assert.deepStrictEqual(spec.result?.form, { form: "text" })
+    assert.deepStrictEqual(
+      spec.result?.outputs.map((one) => one.name),
+      ["text"],
+    )
+  })
+
+  it("is named after its workspace when launched on none of the targets", () => {
+    assert.strictEqual(titleOf(fixCi, runOf("fix-ci")), "fix-ci · api")
   })
 })
