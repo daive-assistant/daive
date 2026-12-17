@@ -10,11 +10,13 @@ import { pathToFileURL } from "node:url"
  *    declared: [{ id, kinds }], catalog: { targetKinds, actionKinds } }`. For `pack-check.mjs`, which reads what an installed sandbox
  * answers.
  *
- *   node scripts/pack-check-plugins.mjs <server url> <origin> <installed @daive/core folder>
- *     [<installed plugin folder>…]
+ *   node scripts/pack-check-plugins.mjs <server url> <origin> <access file>
+ *     <installed @daive/core folder> [<installed plugin folder>…]
  *
  * `origin` is the sandbox's own interface's (its `webUrl`): the server answers its local interface
- * only (`LocalOnly`), and asking from anywhere else is refused, as it should be. The modules are
+ * only (`LocalOnly`), and asking from anywhere else is refused, as it should be. `access file` is
+ * where its launcher keeps the run's access token (the run file's `accessFile`): every RPC asks
+ * for it. The modules are
  * the installed ones, resolved from the installed core: what is proven is that its published
  * contracts and their dependencies talk to the server it runs. `declared` is what each plugin
  * folder given declares as its store (`defineServerPlugin({ store })`, read from its installed
@@ -22,13 +24,14 @@ import { pathToFileURL } from "node:url"
  * installed core, `node:sqlite` included. `catalog` is the kinds the first answer of `WatchCatalog`
  * names, of targets and of actions: what the installed plugins registered in the installed core.
  */
-const [url, origin, core, ...pluginFolders] = process.argv.slice(2)
-if (url === undefined || origin === undefined || core === undefined) {
+const [url, origin, accessFile, core, ...pluginFolders] = process.argv.slice(2)
+if (url === undefined || origin === undefined || accessFile === undefined || core === undefined) {
   console.error(
-    "Usage: pack-check-plugins.mjs <server url> <origin> <installed @daive/core folder> [<installed plugin folder>…]",
+    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…]",
   )
   process.exit(2)
 }
+const token = readFileSync(accessFile, "utf8").trim()
 
 const fromCore = createRequire(resolve(core, "package.json"))
 const fromSdk = createRequire(fromCore.resolve("@daive/sdk/contracts"))
@@ -53,7 +56,7 @@ for (const folder of pluginFolders) {
 const protocol = RpcClient.layerProtocolSocket().pipe(
   Layer.provide(
     NodeSocket.layerWebSocket(`${url.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
-      headers: { origin },
+      headers: { origin, authorization: `Bearer ${token}` },
     }),
   ),
   Layer.provide(RpcSerialization.layerJson),

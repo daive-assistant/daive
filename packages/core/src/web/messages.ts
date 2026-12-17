@@ -16,6 +16,11 @@ export const ShellMessages = defineMessages("core.shell", {
     connectionLostSince: (p: { time: string }) =>
       `The connection to the server is lost. Reconnecting. What shows dates from ${p.time}.`,
     reconnected: "Reconnected",
+    accessChecking: "Opening Daive",
+    lockedTitle: "Open Daive from its link",
+    lockedHelp:
+      "This page does not hold the key of the Daive that runs now. Open the link the daive command printed in my terminal when it started: it changes at each start.",
+    lockedCheckAgain: "Check again",
     sandbox: "Sandbox: nothing leaves this machine",
     search: "Search",
     collapseSidebar: "Collapse the sidebar",

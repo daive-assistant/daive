@@ -144,9 +144,12 @@ const daivePlugins = (
   }
 }
 
-/** The core's and plugins' RPCs (`/rpc`). */
+/**
+ * The core's and plugins' RPCs (`/rpc`): their WebSockets, and the page's check of its access
+ * token (`ACCESS_CHECK_PATH`), a plain request, hence an `http` target.
+ */
 const rpcProxy = (port: number) => ({
-  "/rpc": { target: `ws://127.0.0.1:${port}`, ws: true },
+  "/rpc": { target: `http://127.0.0.1:${port}`, ws: true },
 })
 
 /**

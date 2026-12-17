@@ -1,5 +1,5 @@
 import type { Sessions } from "@daive/sdk/server"
-import { Layer } from "effect"
+import { Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
 import {
@@ -16,6 +16,7 @@ import {
   NotificationsLive,
 } from "../notifications/index.ts"
 import {
+  AccessToken,
   Confinement,
   type Home,
   type HomeFileTooNew,
@@ -59,6 +60,7 @@ import {
   WorkspacesLive,
   type Worktrees,
 } from "../workspaces/index.ts"
+import { AccessCheckRoute } from "./AccessCheckRoute.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
@@ -75,6 +77,7 @@ import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 /** Every core service a composition root gets, beside the HTTP routes. */
 export type CoreServices =
   | CorePorts
+  | AccessToken
   | Home
   | Redactor
   | Confinement
@@ -119,6 +122,11 @@ export interface MakeAppOptions<E1, E2> {
   /** The plugins of the project, in the order it lists them: each is loaded when the app starts. */
   readonly plugins: ReadonlyArray<PluginSource>
   /**
+   * This run's access token (`AccessToken`, `makeAccessToken`): every RPC asks for it. Its
+   * composition root hands it to the web interface alone (the link it prints, a test's client).
+   */
+  readonly access: Redacted.Redacted<string>
+  /**
    * The port Vite serves the interface on when this server does not serve it itself: its pages
    * may call this server (`LocalOnly`). `null` or missing otherwise.
    */
@@ -140,7 +148,7 @@ export interface MakeAppOptions<E1, E2> {
  * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
  * the events (with the core's own kinds) and the notifications, the workspaces, the sessions, the
  * catalog, the runs, and the plugins last, when every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
- * behind `LocalOnly`.
+ * behind `LocalOnly`, which asks every RPC for the run's access token (`AccessToken`).
  *
  * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
  * they tell the person through the notifications (`SessionNoticesLive`, `RunNoticesLive`), a
@@ -182,11 +190,14 @@ export const makeApp = <E1, E2>(
     // The redactor knows every secret before anything is served.
     Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),
+    // The redactor knows the access token too: nothing the app keeps ever holds it.
+    Layer.provideMerge(AccessToken.layer(options.access)),
     Layer.provideMerge(Layer.merge(Redactor.layer, Confinement.layer)),
     Layer.provideMerge(options.adapters),
     Layer.provideMerge(options.home),
   )
   const Routes = Layer.mergeAll(
+    AccessCheckRoute,
     CoreRpcServer,
     PluginRpcRoute,
     LocalOnly(options.webPort ?? null),

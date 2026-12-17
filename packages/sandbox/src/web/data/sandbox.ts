@@ -1,5 +1,5 @@
 import { SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
-import { DaiveClient, retryReads, watchAtom } from "@daive/sdk/web"
+import { accessProtocols, DaiveClient, retryReads, watchAtom } from "@daive/sdk/web"
 import { Effect, Layer } from "effect"
 import { Atom, AtomRpc } from "effect/reactivity"
 import { RpcClient, RpcSerialization } from "effect/rpc"
@@ -7,8 +7,8 @@ import { Socket } from "effect/socket"
 
 /**
  * The sandbox's own RPCs (`SandboxRpcs`), on their WebSocket at `SANDBOX_RPC_PATH` of the page's
- * own origin, in JSON (in development, Vite forwards `/rpc` to the server). Beside them, the
- * Devtools only save the theme, as the person's preferences.
+ * own origin, in JSON, with the run's access token (in development, Vite forwards `/rpc` to the
+ * server). Beside them, the Devtools only save the theme, as the person's preferences.
  */
 export class SandboxClient extends AtomRpc.Service<SandboxClient>()("@daive/sandbox/web/Client", {
   group: SandboxRpcs,
@@ -18,6 +18,7 @@ export class SandboxClient extends AtomRpc.Service<SandboxClient>()("@daive/sand
         Effect.sync(() =>
           Socket.layerWebSocket(
             `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${SANDBOX_RPC_PATH}`,
+            { protocols: accessProtocols() },
           ),
         ),
       ),

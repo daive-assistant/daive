@@ -7,7 +7,7 @@ import { Effect, FileSystem, Layer, Logger, References } from "effect"
 import { HttpServer } from "effect/http"
 import { Home } from "../../../src/server/platform/index.ts"
 import { Plugins } from "../../../src/server/plugins/index.ts"
-import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
+import { accessHeaders, coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
 import { first, keyOf } from "../../helpers.ts"
 
@@ -35,8 +35,9 @@ const App = TestApp({
 const statusOf = (path: string) =>
   Effect.gen(function* () {
     const address = yield* HttpServer.addressFormattedWith((url) => Effect.succeed(url))
+    const access = yield* accessHeaders
     const response = yield* Effect.promise(() =>
-      fetch(`${address}${path}`, { headers: { origin: address } }),
+      fetch(`${address}${path}`, { headers: { origin: address, ...access } }),
     )
     return response.status
   })

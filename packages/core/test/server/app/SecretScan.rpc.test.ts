@@ -5,7 +5,7 @@ import { Effect, Layer, Redacted, Stream } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSchema, RpcSerialization } from "effect/rpc"
 import { Secrets } from "../../../src/server/settings/index.ts"
-import { TestApp } from "../../../src/testing/index.ts"
+import { accessHeaders, TestApp } from "../../../src/testing/index.ts"
 import { GREETER } from "../../helpers.ts"
 
 const PLUGIN_SECRET = "plugin-secret-7f3a9c21e5b8"
@@ -19,10 +19,11 @@ const CORE_SECRET = "core-secret-0d4e6b2a9f17"
 const recordingClient = (frames: Array<string>) =>
   Effect.gen(function* () {
     const address = yield* HttpServer.addressFormattedWith((it) => Effect.succeed(it))
+    const access = yield* accessHeaders
     const socket = RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
-          headers: { origin: address },
+          headers: { origin: address, ...access },
         }),
       ),
       Layer.provide(RpcSerialization.layerJson),

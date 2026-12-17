@@ -32,7 +32,7 @@ import {
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
 } from "../../../src/server/triggers/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -47,11 +47,12 @@ vi.setConfig({ testTimeout: 60_000 })
  */
 const triggersClient = Effect.gen(function* () {
   const address = yield* HttpServer.addressFormattedWith((it) => Effect.succeed(it))
+  const access = yield* accessHeaders
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
-          headers: { origin: address },
+          headers: { origin: address, ...access },
         }),
       ),
       Layer.provide(RpcSerialization.layerJson),

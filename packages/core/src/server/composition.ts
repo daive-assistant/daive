@@ -26,6 +26,7 @@ export {
   webFrom,
 } from "./app/index.ts"
 export {
+  AccessToken,
   AppInfo,
   AUTHORED_FOLDER,
   ChildEnvIsolated,
@@ -34,11 +35,14 @@ export {
   type HomeFileTooNew,
   isolatedUserHome,
   isWithin,
+  linkOf,
+  makeAccessToken,
   PID_FILE,
   PLUGINS_DATA_FOLDER,
   ProjectFolder,
   realPathOf,
   SANDBOX_MARKER_FILE,
+  takeAccessToken,
   useIsolatedUserHome,
 } from "./platform/index.ts"
 export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
