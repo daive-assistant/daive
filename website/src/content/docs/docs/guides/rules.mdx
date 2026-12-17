@@ -14,7 +14,7 @@ page for a plugin it could not load, in the server's log for a mistake at run ti
 | Rule | When it is broken |
 | --- | --- |
 | A project lists a plugin by the name of an installed package, or by the path of a folder, relative to the project. | The project is refused: `…/daive.config.ts lists the plugin "./plugins/trackr", but …/plugins/trackr is not a folder. A path is relative to …: correct it, or take it off "plugins".` |
-| `daive-plugin.json` holds an `id` (lower case, digits, dashes), a `name`, a `description` and one of the `category` values. | The project is refused: `The daive-plugin.json of …/plugins/tracker is not a manifest: Expected "claude" \| "automations" \| "work" \| "knowledge" \| "interfaces" \| "tooling" \| "contributing"` |
+| `daive-plugin.json` holds an `id` (lower case, digits, dashes), a `name`, a `description` and one of the `category` values. | The project is refused: `…/daive.config.ts lists "./plugins/tracker", which is refused. The daive-plugin.json of …/plugins/tracker is not a manifest: Expected "claude" \| "automations" \| "work" \| "knowledge" \| "interfaces" \| "tooling" \| "contributing" at ["category"]` |
 | A plugin imports `@daive/sdk/*`, `effect` and its own files; its server side also Node and its own dependencies; its web side `react`, `@effect/atom-react` and `lucide-react`; its sandbox entry never its server side. Never `@daive/core`. | In Daive's repository, its architecture tests fail. |
 | What it shares with Daive (`effect`, `react`, `@daive/sdk`) is one copy, the project's: a published plugin has them as peers. | The project is refused, naming the two copies and asking for one version in every `package.json`. |
 

@@ -37,15 +37,16 @@ With the sandbox of the last page, and its script:
 Two services of `@daive/sdk/server` let a plugin launch actions without you writing a rule. Use them
 only for what the person set up in the plugin itself.
 
-- `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of its own: it always asks first, whatever
-  mode it is given. Save one only for what the person saved in an editor of the plugin, never for
-  what a model proposed.
+- `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of
+  its own: it always asks first, whatever mode it is given. Save one only for what the person saved
+  in an editor of the plugin, never for what a model proposed.
 - `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Such a run is
   never attended: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it
   with the script. A script whose folder is not as you approved it waits for your yes before it
-  starts. The launch keeps to the limits of Settings › Automations, and fails with `LaunchRefused` (and why) when it needs what only
-  you can give, such as a workspace to pick: the plugin then asks you.
+  starts. The launch keeps to the limits of Settings › Automations, and fails with `LaunchRefused`
+  (and why) when it needs what only you can give, such as a workspace to pick: the plugin then asks
+  you.
 
 What you want to happen on an event is an automation you write, not a trigger.
 
