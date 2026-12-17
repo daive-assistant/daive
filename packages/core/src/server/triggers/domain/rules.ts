@@ -174,9 +174,23 @@ export const launchedFor = (firings: ReadonlyArray<Firing>, rule: Rule, root: st
   firings.filter((firing) => ofRule(firing, rule) && isLaunchAlone(firing) && firing.root === root)
     .length
 
+/** How many of `runs` the trigger `trigger` (`<plugin>/<trigger>`) launched on the day `day`. */
+export const triggeredOn = (
+  runs: Iterable<{ readonly launchedBy: LaunchedBy; readonly createdAt: number }>,
+  trigger: string,
+  day: string,
+  dayOf: (at: number) => string,
+): number => {
+  let count = 0
+  for (const { launchedBy: by, createdAt } of runs) {
+    if (by._tag === "Trigger" && by.trigger === trigger && dayOf(createdAt) === day) count += 1
+  }
+  return count
+}
+
 /**
- * How many of `runs` a rule launched alone are under way: what the cap of the runs launched alone
- * at once counts. `alone` says whether a run was launched alone (the runs' own `isLaunchedAlone`).
+ * How many of `runs` launched alone are under way: what the cap of the runs launched alone at once
+ * counts. `alone` says whether a run was launched alone (the runs' own `isLaunchedAlone`).
  */
 export const launchedAlone = (
   runs: Iterable<{ readonly status: RunStatus; readonly launchedBy: LaunchedBy }>,

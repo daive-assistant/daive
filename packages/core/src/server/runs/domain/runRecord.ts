@@ -180,13 +180,16 @@ export const attendedOf = (by: LaunchedBy, parent: Pick<Run, "attended"> | undef
   }
 }
 
+/** The trigger `trigger` of the plugin `plugin`, as its runs name it (`LaunchedBy.Trigger`). */
+export const triggerKeyOf = (plugin: string, trigger: string): string => `${plugin}/${trigger}`
+
 /**
- * Whether a rule launched it alone: the engine fired it with no go-ahead of mine (`released`
- * absent). Such a run opens its sessions in my default permission mode at most, and counts among
- * the runs launched alone at once.
+ * Whether it was launched alone: a rule the engine fired with no go-ahead of mine (`released`
+ * absent), or a plugin's trigger. Such a run opens its sessions in my default permission mode at
+ * most, and counts among the runs launched alone at once.
  */
 export const isLaunchedAlone = (by: LaunchedBy): boolean =>
-  by._tag === "Rule" && by.released !== true
+  by._tag === "Trigger" || (by._tag === "Rule" && by.released !== true)
 
 /** The characters of a target's label that the line of a write keeps. */
 const WRITE_LABEL_MAX = 200
