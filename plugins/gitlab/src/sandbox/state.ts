@@ -47,6 +47,16 @@ export const FakeApprovalRule = Schema.Struct({
 })
 export type FakeApprovalRule = typeof FakeApprovalRule.Type
 
+/** A draft note of my review on a merge request, at its place on the diff or on the whole. */
+export const FakeDraftNote = Schema.Struct({
+  id: Schema.Number,
+  author: Schema.String,
+  note: Schema.String,
+  path: Schema.NullOr(Schema.String),
+  line: Schema.NullOr(Schema.Number),
+})
+export type FakeDraftNote = typeof FakeDraftNote.Type
+
 /** A job of a project's pipelines, before it runs. */
 export const FakeJobSpec = Schema.Struct({ name: Schema.String, stage: Schema.String })
 export type FakeJobSpec = typeof FakeJobSpec.Type
@@ -99,6 +109,8 @@ export const FakeMergeRequest = Schema.Struct({
     ),
   ),
   milestone: Schema.optionalKey(Schema.Struct({ title: Schema.String, dueDate: Schema.String })),
+  /** The draft notes of my review, which I publish myself: shown in no discussion. */
+  drafts: Schema.optionalKey(Schema.Array(FakeDraftNote)),
   squash: Schema.optionalKey(Schema.Boolean),
   removeSourceBranch: Schema.optionalKey(Schema.Boolean),
   divergedCommits: Schema.optionalKey(Schema.Number),
@@ -115,8 +127,10 @@ export const FakeWorld = Schema.Struct({
   scopes: Schema.Array(Schema.String),
   expiresAt: Schema.NullOr(Schema.String),
   users: Schema.Record(Schema.String, Schema.String),
-  /** The colors of the labels, by name (`#rrggbb`). */
+  /** The labels every project has, by name, with their colors (`#rrggbb`). */
   labelColors: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** A merge request keeps one reviewer, as on GitLab's Free tier: the first it is given. */
+  singleReviewer: Schema.optionalKey(Schema.Boolean),
   projects: Schema.Array(
     Schema.Struct({
       id: Schema.Number,

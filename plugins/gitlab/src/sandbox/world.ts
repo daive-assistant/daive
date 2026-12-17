@@ -126,7 +126,7 @@ export const thread = (input: {
 /**
  * The world of a new sandbox: one merge request per stage of the rule table, `team/api!42` (my
  * merge request in progress, its branch on the `api` remote, the one the cues move), and merge
- * requests of `team/web`, a project no workspace has.
+ * requests of `team/web`, a project no workspace has. `team/api!38` has manual jobs to start.
  */
 export const initialWorld = (now: number): FakeWorld => {
   const ago = (hours: number) => new Date(now - hours * HOUR).toISOString()
@@ -180,6 +180,13 @@ export const initialWorld = (now: number): FakeWorld => {
       labels: ["RFR", "backend"],
       reviewers: ["alice"],
       pipeline: success(5002),
+      // Its deploys wait for someone to start them; two jobs share a name.
+      jobs: [
+        job(6201, "build", "build", "success"),
+        job(6202, "smoke", "test", "success"),
+        job(6203, "deploy-review", "deploy", "manual"),
+        job(6204, "smoke", "deploy", "manual"),
+      ],
       approvedBy: ["alice"],
       changes: 7,
       lines: { additions: 120, deletions: 30 },

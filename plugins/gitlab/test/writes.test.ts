@@ -4,13 +4,16 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "@effect/vitest"
 
 /**
- * One door to write on GitLab: the REST adapter's `write` is called by `reader.postDiscussion`
- * only, which `GitLab.postDiscussion` alone calls, which only the review calls. A new write is a
- * decision, never a line slipped in elsewhere.
+ * One door to write on GitLab: the REST adapter's `write` is called by `reader.write` only, which
+ * `GitLab.write` alone calls, marked as Daive's own, which only the plugin's writes call. What it
+ * can send is the closed list of `domain/writes.ts`: a method and a path each, nothing else. Every
+ * write is made by `writeFunction`, which declares it a write and checks that writes are on, before
+ * its card and when it runs; none is tried again. A new write is a decision, never a line slipped
+ * in elsewhere.
  *
- * Judged on the code, its comments left out: every mention of the names of that door (`write`,
- * `postDiscussion`) wherever it is (a call, a destructuring, an alias, an import), and every way
- * to send a request that is not the adapter's own.
+ * Judged on the code, its comments left out: every mention of the name of that door (`write`)
+ * wherever it is (a call, a destructuring, an alias, an import), and every way to send a request
+ * that is not the adapter's own.
  */
 
 const SERVER = fileURLToPath(new URL("../src/server", import.meta.url))
@@ -120,63 +123,187 @@ const codeAt = (path: string) => SOURCES.find((one) => one.path === path)?.code 
 
 /** The name `write`, whatever reaches it: `.write(`, `{ write }`, `["write"]`, `effect: "write"`. */
 const WRITE = /\bwrite\b/
-const POST_DISCUSSION = /\bpostDiscussion\b/
+
+/** The writes GitLab may get from Daive: method and path under `/projects/:project`. */
+const CLOSED = [
+  "POST /merge_requests/:iid/discussions",
+  "POST /merge_requests/:iid/notes",
+  "POST /merge_requests/:iid/discussions/:discussion/notes",
+  "POST /merge_requests/:iid/draft_notes",
+  "PUT /merge_requests/:iid/discussions/:discussion",
+  "PUT /merge_requests/:iid",
+  "POST /merge_requests/:iid/approve",
+  "POST /jobs/:job/play",
+]
+
+/** The routes a source declares: each `method: "…", path: "…"` of its code. */
+const routesOf = (source: Source): ReadonlyArray<string> =>
+  [...source.code.matchAll(/method:\s*"([A-Z]+)",\s*path:\s*"([^"]*)"/g)].map(
+    ([, method, path]) => `${method} ${path}`,
+  )
+
+/** The routes of `source` that are not of the closed list. */
+const outsideOf = (source: Source) => routesOf(source).filter((route) => !CLOSED.includes(route))
+
+/**
+ * What, in the list's module, makes a request other than from its route: a `return` of `requestOf`
+ * that is not a call of `request`, a `path` set anywhere but by `request` (from `pathOf`, which
+ * fills the route's own) and the routes' declarations, or `request` itself made otherwise.
+ */
+const madeOutsideOf = (source: Source): ReadonlyArray<string> => {
+  const code = source.code
+  const found: Array<string> = []
+  const of = code.slice(code.indexOf("export const requestOf"))
+  if ([...of.matchAll(/\breturn\b(?!\s+request\()/g)].length > 0) {
+    found.push("a return of requestOf that is not request(…)")
+  }
+  const paths = [...code.matchAll(/\bpath\b\s*[:,}]/g)].filter(
+    (at) =>
+      !(
+        /^path\s*:\s*(string\b|pathOf\(route, projectId, values\))/.test(code.slice(at.index)) ||
+        // A route of the list: `method: "…", path: "…"`.
+        (/^path\s*:\s*"/.test(code.slice(at.index)) &&
+          /method:\s*"[A-Z]+",\s*$/.test(code.slice(0, at.index)))
+      ),
+  )
+  if (paths.length > 0) found.push("a path set outside request")
+  if (
+    !/const request = \([^)]*\): WriteRequest => \(\{\s*route,\s*method: WRITE_ROUTES\[route\]\.method,\s*path: pathOf\(route, projectId, values\),\s*body,\s*\}\)/.test(
+      code,
+    ) ||
+    !/`\/projects\/\$\{projectId\}\$\{WRITE_ROUTES\[route\]\.path\.replace\(/.test(code)
+  ) {
+    found.push("request or pathOf made otherwise")
+  }
+  return found
+}
+
+/** The write functions, by the module that makes them, with how many each makes. */
+const WRITERS = { "application/functions.ts": 8, "application/review.ts": 2 }
 
 describe("the plugin's writes to GitLab", () => {
   it("are judged on the code: no comment or sentence counts, every way of naming does", () => {
     const files = [
-      planted("comment.ts", "// rest.write(x)\n/* reader.postDiscussion() */ ok()"),
+      planted("comment.ts", "// rest.write(x)\n/* reader.write() */ ok()"),
       planted("sentence.ts", 'fail("The token may not write on GitLab.")'),
       planted("alias.ts", "const { write: send } = rest\nsend(a)"),
       planted("spaced.ts", "rest . write\n(a)"),
       planted("indexed.ts", 'rest["write"](a)'),
       // A template literal whose expression calls it: `to ${rest.write(a)} write`.
       planted("template.ts", "const u = `to $" + "{rest.write(a)} write`"),
-      planted("imported.ts", 'import { postDiscussion as p } from "./reader.ts"'),
+      planted("imported.ts", 'import { write as w } from "./reader.ts"'),
     ]
     expect(occurrences(files, WRITE)).toEqual({
       "alias.ts": 1,
       "spaced.ts": 1,
       "indexed.ts": 1,
       "template.ts": 1,
+      "imported.ts": 1,
     })
-    expect(occurrences(files, POST_DISCUSSION)).toEqual({ "imported.ts": 1 })
   })
 
-  it("name the adapter's write in the adapter, once in reader.postDiscussion, and as the review's effect", () => {
-    expect(occurrences(SOURCES, WRITE)).toEqual({
-      // Declared, typed, defined and returned.
-      "adapters/rest.ts": 4,
-      // Called once, by postDiscussion.
-      "application/reader.ts": 1,
-      // `effect: "write"`: the operation's own declaration.
-      "application/review.ts": 1,
-    })
+  it("name the door only on its way: the adapter, the reader, GitLab, and the writes", () => {
+    expect(Object.keys(occurrences(SOURCES, WRITE)).sort()).toEqual([
+      "adapters/rest.ts",
+      "application/functions.ts",
+      "application/gitlab.ts",
+      "application/reader.ts",
+      "application/review.ts",
+      "application/writes.ts",
+    ])
+    // The adapter's write: called once, by the reader's.
+    expect(occurrences(SOURCES, /\brest\s*\.\s*write\b/)).toEqual({ "application/reader.ts": 1 })
     const reader = codeAt("application/reader.ts")
-    const post = reader.indexOf("const postDiscussion")
-    const write = reader.search(/\.\s*write\s*\(/)
-    const next = reader.indexOf("\n  const ", post + 1)
-    expect(post).toBeGreaterThan(0)
-    expect(write).toBeGreaterThan(post)
-    expect(next === -1 || write < next).toBe(true)
-    expect(codeAt("application/review.ts")).toMatch(/\beffect:\s*"write"/)
+    const start = reader.indexOf("const write =")
+    const end = reader.indexOf("\n  const ", start + 1)
+    const call = reader.search(/\brest\s*\.\s*write\s*\(/)
+    expect(start).toBeGreaterThan(0)
+    expect(call > start && (end === -1 || call < end)).toBe(true)
+    // What it sends is a request of the closed list, and nothing else.
+    expect(reader.slice(start, end === -1 ? undefined : end)).toMatch(
+      /const request = requestOf\(projectId, iid, what\)\s*return rest\.write\(connection, request\.method, request\.path, request\.body, answer\)/,
+    )
+    // The reader's: called once, by GitLab's, marked as Daive's own around it.
+    expect(occurrences(SOURCES, /\breader\s*\.\s*write\b/)).toEqual({ "application/gitlab.ts": 1 })
+    expect(codeAt("application/gitlab.ts")).toMatch(
+      /\.writing\(\s*"merge_request",\s*id,\s*reader\.write\(/,
+    )
+    // GitLab's: called by the writes alone.
+    expect(Object.keys(occurrences(SOURCES, /\bgitlab\s*\.\s*write\b/)).sort()).toEqual(
+      Object.keys(WRITERS).sort(),
+    )
   })
 
-  it("are posted by the review alone, through GitLab.postDiscussion", () => {
-    expect(occurrences(SOURCES, POST_DISCUSSION)).toEqual({
-      // Defined, returned.
-      "application/reader.ts": 2,
-      // Declared, defined, calling the reader's, returned.
-      "application/gitlab.ts": 4,
-      // Called once.
-      "application/review.ts": 1,
+  it("are the closed list of domain/writes.ts: a route added there, or a path beside it, is seen", () => {
+    const declared = SOURCES.filter((one) => routesOf(one).length > 0)
+    expect(declared.map((one) => one.path)).toEqual(["domain/writes.ts"])
+    expect([...routesOf(declared[0] as Source)].sort()).toEqual([...CLOSED].sort())
+    expect(outsideOf(declared[0] as Source)).toEqual([])
+    // A write that merges, planted among them, is outside the list.
+    const merge = planted(
+      "domain/writes.ts",
+      `${(declared[0] as Source).code.replace(
+        "export const WRITE_ROUTES = {",
+        'export const WRITE_ROUTES = {\n  merge: { method: "PUT", path: "/merge_requests/:iid/merge" },',
+      )}`,
+    )
+    expect(outsideOf(merge)).toEqual(["PUT /merge_requests/:iid/merge"])
+    // Each request is made from its route by `request`, its path filled from the route's alone:
+    // `requestOf` returns nothing else, and nothing else sets a path.
+    expect(madeOutsideOf(declared[0] as Source)).toEqual([])
+    // A request whose path is written beside the list, planted in `requestOf`, is seen.
+    const beside = planted(
+      "domain/writes.ts",
+      (declared[0] as Source).code.replace(
+        'return request("update", projectId, on, { description: what.description })',
+        'return { route: "update", method: WRITE_ROUTES.update.method, path: "/projects/3/merge_requests/7/merge", body: { description: what.description } }',
+      ),
+    )
+    expect(madeOutsideOf(beside)).toEqual([
+      "a return of requestOf that is not request(…)",
+      "a path set outside request",
+    ])
+    // A method that writes: named in the adapter's type, in the list and its request's type,
+    // nowhere else.
+    expect(occurrences(SOURCES, /["'](POST|PUT|PATCH|DELETE)["']/, "code")).toEqual({
+      "adapters/rest.ts": 2,
+      "domain/writes.ts": CLOSED.length + 2,
     })
-    expect(occurrences(SOURCES, /\breader\s*\.\s*postDiscussion\s*\(/)).toEqual({
-      "application/gitlab.ts": 1,
+  })
+
+  it("are each made by writeFunction, which declares a write and checks that writes are on", () => {
+    // The one `effect: "write"`: the helper's.
+    expect(occurrences(SOURCES, /\beffect:\s*"write"/, "code")).toEqual({
+      "application/writes.ts": 1,
     })
-    expect(occurrences(SOURCES, /\bgitlab\s*\.\s*postDiscussion\s*\(/)).toEqual({
-      "application/review.ts": 1,
-    })
+    expect(occurrences(SOURCES, /\bwriteFunction\s*\(/, "code")).toEqual(WRITERS)
+    // Before its card and when it runs, before anything else.
+    const helper = codeAt("application/writes.ts")
+    expect(helper).toMatch(
+      /preview: \(row, input\) =>\s*Effect\.gen\(function\* \(\) \{\s*yield\* allowed\b/,
+    )
+    expect(helper).toMatch(
+      /run: \(row, input\) => Effect\.andThen\(allowed, spec\.run\(row, input\)\)/,
+    )
+    expect(helper).toMatch(/const allowed = Effect\.flatMap\(writesAllowed,/)
+  })
+
+  it("are never tried again", () => {
+    // The adapter tries a read again, never its write.
+    const rest = codeAt("adapters/rest.ts")
+    const write = rest.slice(rest.indexOf("const write:"))
+    expect(write).not.toMatch(/retry|repeat|Schedule/)
+    for (const path of [
+      "application/writes.ts",
+      "application/functions.ts",
+      "application/review.ts",
+      "domain/writes.ts",
+    ]) {
+      expect(codeAt(path), path).not.toMatch(/\bretry|\brepeat|\bSchedule\b/)
+    }
+    const gitlab = codeAt("application/gitlab.ts")
+    const door = gitlab.slice(gitlab.indexOf("const write = Effect.fn"))
+    expect(door.slice(0, door.indexOf("\n        })"))).not.toMatch(/retry|repeat|Schedule/)
   })
 
   it("send requests through the adapter alone, whose one request that is not a read is the write", () => {
@@ -201,17 +328,6 @@ describe("the plugin's writes to GitLab", () => {
     ).toEqual({ "adapters/rest.ts": 1 })
     expect(codeAt("adapters/rest.ts")).toMatch(
       /const write: GitLabRest\["write"\][^;]*HttpClientRequest\.make\(method\)/,
-    )
-    // A method that writes: named in the write's type and where it is called, nowhere else.
-    expect(occurrences(SOURCES, /["'](POST|PUT|PATCH|DELETE)["']/, "code")).toEqual({
-      "adapters/rest.ts": 2,
-      "application/reader.ts": 1,
-    })
-  })
-
-  it("are marked as Daive's own, around the one post", () => {
-    expect(codeAt("application/gitlab.ts")).toMatch(
-      /\.writing\(\s*"merge_request",\s*id,\s*reader\.postDiscussion\(/,
     )
   })
 })

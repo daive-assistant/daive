@@ -34,7 +34,12 @@ import { referenceOf } from "../../shared/reference.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
 import { isPipelineGoing } from "../domain/freshness.ts"
 import { failedJobsMarkdown, readForModel } from "../domain/markdown.ts"
-import { pipelineOf } from "../domain/rest.ts"
+import {
+  headPipelineIdOf,
+  pipelineOf,
+  type RestDiscussion,
+  type RestMergeRequest,
+} from "../domain/rest.ts"
 import type { DiffRefs } from "../domain/review.ts"
 import {
   byActivity,
@@ -48,6 +53,7 @@ import {
 } from "../domain/rows.ts"
 import { blocksOf, stageInfos, stageOf, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { workspaceFor } from "../domain/workspace.ts"
+import type { GitLabWrite } from "../domain/writes.ts"
 import { SYNCED_KEY } from "../store.ts"
 import type { FullRead, Reader } from "./reader.ts"
 import { type GitLabSettings, readSettings } from "./settings.ts"
@@ -77,8 +83,8 @@ export interface ForOperation {
 /**
  * What the plugin's pages and its target kind read: the views and their merge requests from the
  * store, a merge request by its reference or by its id, its pipeline, its commits, its threads,
- * the store first. One write: a thread started on a merge request (`postDiscussion`), the one
- * door `application/review.ts` posts a review through.
+ * the store first; what a write checks just before it leaves. One door to write: `write`, which
+ * the plugin's functions and its review send through.
  */
 export class GitLab extends Context.Service<
   GitLab,
@@ -119,14 +125,41 @@ export class GitLab extends Context.Service<
     /** The SHAs of its diff, read now: a comment on a line is positioned against them. */
     readonly diffRefs: (mr: MergeRequestRow) => Effect.Effect<DiffRefs | null, RemoteFailed>
     /**
-     * Starts a thread on it (`body` as GitLab takes it), sent once, never again, and gives the link
-     * of its note. Marked as Daive's own doing (`DataSourceHandle.writing`): what the next read
-     * finds changed on it tells nobody. Its error is GitLab's own, for the review to say.
+     * It read from GitLab now, as its row would hold it: what a function gives when asked `fresh`.
+     * The store is left as it is.
      */
-    readonly postDiscussion: (
+    readonly readAgain: (mr: MergeRequestRow) => Effect.Effect<MergeRequestRow, RemoteFailed>
+    /** Its head pipeline and its jobs, read now: what a job is played from. */
+    readonly pipelineNow: (
       mr: MergeRequestRow,
-      body: unknown,
-    ) => Effect.Effect<{ readonly url: string }, RemoteError | RemoteFailed>
+    ) => Effect.Effect<MergeRequestPipeline, RemoteError | RemoteFailed>
+    /** It, as GitLab says it now: what a write checks just before it leaves. */
+    readonly current: (
+      mr: MergeRequestRow,
+    ) => Effect.Effect<RestMergeRequest, RemoteError | RemoteFailed>
+    /** Its discussion `id`; `missing` when it is not one of its own. */
+    readonly discussion: (
+      mr: MergeRequestRow,
+      id: string,
+    ) => Effect.Effect<RestDiscussion, RemoteError | RemoteFailed>
+    /** Whether its project, or one of its groups, has the label `name` as it is written. */
+    readonly hasLabel: (
+      mr: MergeRequestRow,
+      name: string,
+    ) => Effect.Effect<boolean, RemoteError | RemoteFailed>
+    /** The id of the user `username`, `null` when GitLab knows none. */
+    readonly userId: (username: string) => Effect.Effect<number | null, RemoteError | RemoteFailed>
+    /**
+     * The one door to write on GitLab: sends `what` on it once, never again, its answer decoded
+     * with `answer`. Marked as Daive's own doing (`DataSourceHandle.writing`): the sync's next
+     * read reads the row again, and what it finds changed on it tells nobody. Its error is
+     * GitLab's own, for the function to say.
+     */
+    readonly write: <A, I>(
+      mr: MergeRequestRow,
+      what: GitLabWrite,
+      answer: Schema.Codec<A, I>,
+    ) => Effect.Effect<A, RemoteError | RemoteFailed>
   }
 >()("@daive/plugin-gitlab/GitLab") {
   static readonly make = (input: {
@@ -486,20 +519,57 @@ export class GitLab extends Context.Service<
           } satisfies ForOperation
         })
 
-        const postDiscussion = Effect.fn("gitlab.GitLab.postDiscussion")(function* (
+        const readAgain = Effect.fn("gitlab.GitLab.readAgain")(function* (mr: MergeRequestRow) {
+          const { found, me } = yield* readNow(askOf(mr))
+          return mergeRequestRowOfRead({ ...found, summary: "" }, me)
+        })
+
+        const current = Effect.fn("gitlab.GitLab.current")(function* (mr: MergeRequestRow) {
+          const gitlab = yield* connection.current
+          return yield* reader.current(gitlab, mr.project, mr.iid)
+        })
+
+        const pipelineNow = Effect.fn("gitlab.GitLab.pipelineNow")(function* (mr: MergeRequestRow) {
+          const gitlab = yield* connection.current
+          // Its head pipeline now: a new push may have started another since its row was read.
+          const head = headPipelineIdOf(yield* reader.current(gitlab, mr.project, mr.iid))
+          return yield* reader.pipeline(gitlab, mr.project, head)
+        })
+
+        const discussion = Effect.fn("gitlab.GitLab.discussion")(function* (
           mr: MergeRequestRow,
-          body: unknown,
+          id: string,
+        ) {
+          const gitlab = yield* connection.current
+          return yield* reader.discussion(gitlab, mr.project, mr.iid, id)
+        })
+
+        const hasLabel = Effect.fn("gitlab.GitLab.hasLabel")(function* (
+          mr: MergeRequestRow,
+          name: string,
+        ) {
+          const gitlab = yield* connection.current
+          return yield* reader.hasLabel(gitlab, mr.project, name)
+        })
+
+        const userId = Effect.fn("gitlab.GitLab.userId")(function* (username: string) {
+          const gitlab = yield* connection.current
+          return yield* reader.userId(gitlab, username)
+        })
+
+        const write = Effect.fn("gitlab.GitLab.write")(function* <A, I>(
+          mr: MergeRequestRow,
+          what: GitLabWrite,
+          answer: Schema.Codec<A, I>,
         ) {
           const gitlab = yield* connection.current
           const id = mr.mergeRequest.id
-          // Sent once: an unanswered post may have been taken, and is never tried again.
-          const posted = yield* sources.synced.writing(
+          // Sent once: an unanswered write may have been taken, and is never tried again.
+          return yield* sources.synced.writing(
             "merge_request",
             id,
-            reader.postDiscussion(gitlab, mr.project, mr.iid, body),
+            reader.write(gitlab, mr.project, mr.iid, what, answer),
           )
-          const url = mr.mergeRequest.url
-          return { url: posted.noteId === null ? url : `${url}#note_${posted.noteId}` }
         })
 
         const matches = Effect.fn("gitlab.GitLab.matches")(function* (query: string) {
@@ -617,7 +687,13 @@ export class GitLab extends Context.Service<
           commitsOf,
           forOperation,
           diffRefs,
-          postDiscussion,
+          readAgain,
+          pipelineNow,
+          current,
+          discussion,
+          hasLabel,
+          userId,
+          write,
         })
       }),
     )

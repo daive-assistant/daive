@@ -9,7 +9,6 @@ import {
 import {
   Catalog,
   filterInfoOf,
-  OperationFailed,
   type OperationSpec,
   PluginSettings,
   type TargetKind,
@@ -36,8 +35,9 @@ import { type StageSettings, stageInfos, stagesOf, VIEWS, viewOf } from "../doma
 import { diffRefsValueOf, threadValuesOf } from "../domain/values.ts"
 import { workspaceFor } from "../domain/workspace.ts"
 import { SYNCED_KEY } from "../store.ts"
+import { functionsOf, readFailedOf } from "./functions.ts"
 import { GitLab } from "./gitlab.ts"
-import { postReview } from "./review.ts"
+import { draftReview, postReview } from "./review.ts"
 import { readSettings } from "./settings.ts"
 import type { Sources } from "./sources.ts"
 import { type Filters, idsOf, type Views, viewInfoOf } from "./views.ts"
@@ -410,27 +410,12 @@ export const readMergeRequest = (gitlab: GitLab["Service"]): OperationSpec<Merge
         threads: threadValuesOf(found.discussions),
         diff_refs: diffRefsValueOf(found.diffRefs),
       })),
-      Effect.mapError(
-        (failed) =>
-          new OperationFailed({
-            message: failed.message,
-            reason:
-              failed.reason === "missing"
-                ? "GitLab does not know this merge request, or the token cannot see it."
-                : failed.reason === "refused"
-                  ? "GitLab refuses the token."
-                  : failed.reason === "notConfigured"
-                    ? "GitLab is not configured in Daive."
-                    : failed.reason === "unreachable"
-                      ? "GitLab did not answer. Try again later."
-                      : "GitLab answered with an error.",
-          }),
-      ),
+      Effect.mapError(readFailedOf),
     ),
 })
 
 /**
- * Registers the merge request kind and its two operations, each a function of the scripts too, for
+ * Registers the merge request kind, its two operations and the functions of the code I write, for
  * as long as the plugin is loaded; the settings and my username they read are kept current here.
  */
 export const registerKind = (input: {
@@ -462,13 +447,22 @@ export const registerKind = (input: {
       me: () => SubscriptionRef.getUnsafe(input.sources.me),
     }
     yield* catalog.registerTargetKind(mergeRequestKind({ gitlab, context, ...input }))
-    const read = readMergeRequest(gitlab)
-    yield* catalog.registerOperation(read)
-    yield* catalog.registerFunction(read)
-    const review = postReview(
-      gitlab,
-      withSettings(readSettings).pipe(Effect.map((settings) => settings.allowWrites)),
+    const writesAllowed = withSettings(readSettings).pipe(
+      Effect.map((settings) => settings.allowWrites),
     )
+    const read = readMergeRequest(gitlab)
+    const review = postReview(gitlab, writesAllowed)
+    // What Claude may call in a session: the read and the review, as they always were.
+    yield* catalog.registerOperation(read)
     yield* catalog.registerOperation(review)
-    yield* catalog.registerFunction(review)
+    // What the code I write may call. `read_merge_request` stays one until the scripts that call it
+    // read with `get_merge_request`.
+    for (const fn of [
+      read,
+      review,
+      draftReview(gitlab, writesAllowed),
+      ...functionsOf(gitlab, writesAllowed),
+    ]) {
+      yield* catalog.registerFunction(fn)
+    }
   })

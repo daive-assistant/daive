@@ -1,20 +1,24 @@
-import type { OperationPreview, RemoteFailed, Text, Value } from "@daive/sdk/contracts"
-import { OperationFailed, type OperationSpec, type RemoteError } from "@daive/sdk/server"
+import type { FieldType, Value } from "@daive/sdk/contracts"
+import { OperationFailed, type OperationSpec } from "@daive/sdk/server"
 import { Clock, Duration, Effect, Option } from "effect"
 import { GitLabMessages } from "../../messages.ts"
-import { MERGE_REQUEST_KIND, PLUGIN_ID } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
+import { RestCreated, RestPostedDiscussion } from "../domain/rest.ts"
 import {
-  discussionBodyOf,
+  positionOf,
   type ReviewComment,
   reviewPlanOf,
   reviewPreviewTextOf,
 } from "../domain/review.ts"
 import type { MergeRequestRow } from "../domain/rows.ts"
 import type { GitLab } from "./gitlab.ts"
+import { writeFailedOf, writeFunction } from "./writes.ts"
 
 /** `gitlab.post_review`, by its name in the plugin. */
 export const POST_REVIEW = "post_review"
+
+/** `gitlab.draft_review`, by its name in the plugin. */
+export const DRAFT_REVIEW = "draft_review"
 
 /**
  * How long a review starts new posts, from the start of its run, the read of the diff included:
@@ -23,56 +27,6 @@ export const POST_REVIEW = "post_review"
  * GitLab took is never lost from `partial`. The diff is read within it too, or nothing is posted.
  */
 export const POSTING_BUDGET_MS = 8_000
-
-/** Why a review is refused before anything is shown or sent: writes are off in the settings. */
-const writesOff = () =>
-  new OperationFailed({
-    message: GitLabMessages.text("review.writesOff"),
-    reason:
-      "Daive may not write on GitLab: the person turned writes off in the GitLab settings. Nothing was posted. Give them the review in your answer instead.",
-  })
-
-/** A post GitLab did not take, in my words and in the model's. Never the token, never a header. */
-const postFailedOf = (error: RemoteError | RemoteFailed): { message: Text; reason: string } => {
-  if (error._tag === "RemoteFailed") {
-    return { message: error.message, reason: "GitLab is not configured in Daive." }
-  }
-  switch (error.reason) {
-    case "unreachable":
-    case "limited":
-      return {
-        message: GitLabMessages.text("review.unanswered"),
-        reason:
-          "GitLab did not answer: the comment may have been posted. Check the merge request before calling again.",
-      }
-    case "refused":
-      return {
-        message: GitLabMessages.text("review.refused"),
-        reason: "GitLab refuses the token.",
-      }
-    case "forbidden":
-      return {
-        message: GitLabMessages.text("review.forbidden"),
-        reason: "The token may not write on GitLab: it needs the `api` scope.",
-      }
-    case "missing":
-      return {
-        message: GitLabMessages.text("read.missing"),
-        reason: "GitLab does not know this merge request, or the token cannot see it.",
-      }
-    default:
-      return error.status === 400
-        ? {
-            message: GitLabMessages.text("review.refusedPlace"),
-            reason:
-              "GitLab refused the comment (400): its line is likely not in the diff. Give a line the diff shows, or comment without a line.",
-          }
-        : {
-            message: GitLabMessages.text("review.failed"),
-            reason: `GitLab answered with an error${error.status === null ? "" : ` ${error.status}`}.`,
-          }
-  }
-}
 
 /** The comments `input` asks to post, or why none may leave. */
 const planOf = (input: Readonly<Record<string, Value>>) => {
@@ -90,153 +44,252 @@ const planOf = (input: Readonly<Record<string, Value>>) => {
 const placeOf = (comment: ReviewComment) =>
   comment.position === null ? "" : ` (${comment.position.file}:${comment.position.line})`
 
+/** What a review sends per comment, and what it keeps of each sent. */
+interface Mode {
+  /** The output of what was sent, and the key of its item besides `id`. */
+  readonly output: string
+  readonly key: string
+  /** Sends one comment, on its line when it has one: what the output keeps of it. */
+  readonly send: (
+    gitlab: GitLab["Service"],
+    row: MergeRequestRow,
+    comment: ReviewComment,
+    refs: Parameters<typeof positionOf>[1],
+  ) => Effect.Effect<string | number, OperationFailed, never>
+  /** Some of them were sent, then it stopped. */
+  readonly partly: (sent: number, total: number) => ReturnType<typeof GitLabMessages.text>
+  /** In English: what was sent. */
+  readonly noun: string
+}
+
+const refusedPlace = {
+  message: GitLabMessages.text("review.refusedPlace"),
+  reason:
+    "GitLab refused the comment (400): its line is likely not in the diff. Give a line the diff shows, or comment without a line.",
+}
+
+/**
+ * The comments of a review, one at a time within `POSTING_BUDGET_MS`: what was sent before a
+ * failure, or before the budget ran out, is given as `partial`, so that a second call sends only
+ * the others.
+ */
+const runReview = (
+  gitlab: GitLab["Service"],
+  mode: Mode,
+  row: MergeRequestRow,
+  input: Readonly<Record<string, Value>>,
+) =>
+  Effect.gen(function* () {
+    // The operation's time limit runs from here: every step below counts against the budget.
+    const started = yield* Clock.currentTimeMillis
+    const { comments } = yield* planOf(input)
+    if (comments.length === 0) return { [mode.output]: [] }
+    const mr = row.mergeRequest
+    const onLines = comments.some((comment) => comment.position !== null)
+    const read = onLines
+      ? yield* gitlab.diffRefs(row).pipe(
+          Effect.mapError(
+            (failed) =>
+              new OperationFailed({
+                message: failed.message,
+                reason: `The diff of ${referenceOf(mr)} could not be read (${failed.reason}). Nothing was sent.`,
+              }),
+          ),
+          // A read tried again may take a minute: within the budget, or nothing is sent.
+          Effect.timeoutOption(Duration.millis(POSTING_BUDGET_MS)),
+        )
+      : Option.some(null)
+    if (Option.isNone(read)) {
+      return yield* new OperationFailed({
+        message: mode.partly(0, comments.length),
+        reason: `GitLab took too long to give the diff of ${referenceOf(mr)}. Nothing was posted: call again.`,
+      })
+    }
+    const refs = read.value
+    if (onLines && refs === null) {
+      return yield* new OperationFailed({
+        message: GitLabMessages.text("review.noDiff"),
+        reason: `GitLab has not computed the diff of ${referenceOf(mr)} yet: no line to comment on. Nothing was sent. Try again later, or comment without a line.`,
+      })
+    }
+    const sent: Array<Record<string, string | number>> = []
+    const partial = () => ({ [mode.output]: sent.map((one) => ({ ...one })) })
+    for (const comment of comments) {
+      if ((yield* Clock.currentTimeMillis) - started > POSTING_BUDGET_MS) {
+        return yield* new OperationFailed({
+          message: mode.partly(sent.length, comments.length),
+          reason: `Posted ${sent.length} of ${comments.length} ${mode.noun} in the time a call has. Call again with the others only.`,
+          partial: partial(),
+        })
+      }
+      const kept = yield* mode.send(gitlab, row, comment, refs).pipe(
+        Effect.mapError(
+          (failed) =>
+            new OperationFailed({
+              message:
+                sent.length === 0 ? failed.message : mode.partly(sent.length, comments.length),
+              reason: `Comment ${comment.id}${placeOf(comment)} was not sent: ${failed.reason} ${sent.length} of ${comments.length} ${mode.noun} were sent before it.`,
+              partial: partial(),
+            }),
+        ),
+      )
+      sent.push({ id: comment.id, [mode.key]: kept })
+    }
+    return partial()
+  })
+
+/** One comment posted as a thread: the link of its note. */
+const posting: Mode = {
+  output: "posted",
+  key: "url",
+  noun: "comments",
+  partly: (posted, total) => GitLabMessages.text("review.partly", { posted, total }),
+  send: (gitlab, row, comment, refs) =>
+    gitlab
+      .write(
+        row,
+        { _tag: "Thread", body: comment.text, position: positionOf(comment, refs) },
+        RestPostedDiscussion,
+      )
+      .pipe(
+        Effect.map((posted) => {
+          const url = row.mergeRequest.url
+          const note = posted.notes[0]?.id
+          return note === undefined ? url : `${url}#note_${note}`
+        }),
+        Effect.mapError((error) => {
+          const failed = writeFailedOf(error, "the comment may have been posted", refusedPlace)
+          return new OperationFailed(failed)
+        }),
+      ),
+}
+
+/** One comment kept as a draft note: its id. */
+const drafting: Mode = {
+  output: "drafted",
+  key: "draft",
+  noun: "draft comments",
+  partly: (drafted, total) => GitLabMessages.text("review.draftedPartly", { drafted, total }),
+  send: (gitlab, row, comment, refs) =>
+    gitlab
+      .write(
+        row,
+        { _tag: "DraftNote", body: comment.text, position: positionOf(comment, refs) },
+        RestCreated,
+      )
+      .pipe(
+        Effect.map((draft) => draft.id),
+        Effect.mapError(
+          (error) =>
+            new OperationFailed(
+              writeFailedOf(error, "the draft comment may have been kept", refusedPlace),
+            ),
+        ),
+      ),
+}
+
+/** The confirmation of a review: each comment exactly as it leaves. */
+const previewOf = (input: Readonly<Record<string, Value>>) =>
+  Effect.map(planOf(input), (plan) => ({
+    text: reviewPreviewTextOf(plan.comments),
+    facts: [
+      {
+        label: GitLabMessages.text("review.fact.count"),
+        value: String(plan.comments.length),
+      },
+      ...(plan.alreadyPosted === 0
+        ? []
+        : [
+            {
+              label: GitLabMessages.text("review.fact.alreadyPosted"),
+              value: String(plan.alreadyPosted),
+            },
+          ]),
+    ],
+  }))
+
+/** The comments of a review: one record each, and `more` fields. */
+const commentType = (more: Readonly<Record<string, "string">>): FieldType => ({
+  list: {
+    record: { id: "string", body: "markdown", file: "path", line: "number", ...more },
+    required: ["id", "body"],
+  },
+})
+
 /**
  * `gitlab.post_review`: a write on a merge request that posts a review, one GitLab thread per
  * comment, after one confirmation that shows each comment exactly as it leaves (the same plan
- * builds the card and the bodies sent). Refused before any preview while writes are off
- * (`allowWrites`). Each post is sent once and never again, marked as Daive's own doing. It skips
- * the items that have a `url` (posted already), so that a review resumed after a failure posts
- * only what is left; a post that fails part way gives what did leave as `partial`.
+ * builds the card and the bodies sent). It skips the items that have a `url` (posted already), so
+ * that a review resumed after a failure posts only what is left; a post that fails part way gives
+ * what did leave as `partial`.
  */
 export const postReview = (
   gitlab: GitLab["Service"],
   writesAllowed: Effect.Effect<boolean>,
-): OperationSpec<MergeRequestRow> => {
-  const allowed = Effect.flatMap(writesAllowed, (on) =>
-    on ? Effect.void : Effect.fail(writesOff()),
-  )
-  return {
-    id: POST_REVIEW,
-    kind: "merge_request",
-    label: GitLabMessages.text("operation.postReview"),
-    description:
-      "Post a review on a merge request, after the person confirms it: one GitLab thread per comment. A comment with `file` and `line` goes on that line of the diff (a line of the file as the merge request leaves it); with `file` alone, on the merge request, the file named first; with neither, on the merge request. Items that have a `url` were posted already and are skipped: give back the `url` of each posted item to resume a review that failed part way. Mentions and quick actions are escaped: nobody is notified, nothing runs. Refused while the person has not allowed writes to GitLab.",
-    inputs: [
-      {
-        name: "comments",
-        type: {
-          list: {
-            record: {
-              id: "string",
-              body: "markdown",
-              file: "path",
-              line: "number",
-              url: "string",
-            },
-            required: ["id", "body"],
-          },
+): OperationSpec<MergeRequestRow> =>
+  writeFunction(
+    {
+      id: POST_REVIEW,
+      label: GitLabMessages.text("operation.postReview"),
+      description:
+        "Post a review on a merge request, after the person confirms it: one GitLab thread per comment. A comment with `file` and `line` goes on that line of the diff (a line of the file as the merge request leaves it); with `file` alone, on the merge request, the file named first; with neither, on the merge request. Items that have a `url` were posted already and are skipped: give back the `url` of each posted item to resume a review that failed part way. Mentions and quick actions are escaped: nobody is notified, nothing runs. Refused while the person has not allowed writes to GitLab.",
+      inputs: [
+        {
+          name: "comments",
+          type: commentType({ url: "string" }),
+          label: GitLabMessages.text("operation.postReview.comments"),
         },
-        label: GitLabMessages.text("operation.postReview.comments"),
-      },
-    ],
-    outputs: [
-      {
-        name: "posted",
-        type: { list: { record: { id: "string", url: "url" }, required: ["id", "url"] } },
-        label: GitLabMessages.text("operation.postReview.posted"),
-        description:
-          "Each comment posted now: the id of its item and the link of its note on GitLab.",
-      },
-    ],
-    effect: "write",
-    trust: "own",
-    confirm: {
-      preview: (row, input) =>
-        Effect.gen(function* () {
-          yield* allowed
-          const plan = yield* planOf(input)
-          const mr = row.mergeRequest
-          return {
-            operation: `${PLUGIN_ID}.${POST_REVIEW}`,
-            label: GitLabMessages.text("operation.postReview"),
-            target: { kind: MERGE_REQUEST_KIND, id: mr.id, label: referenceOf(mr) },
-            text: reviewPreviewTextOf(plan.comments),
-            facts: [
-              {
-                label: GitLabMessages.text("review.fact.count"),
-                value: String(plan.comments.length),
-              },
-              ...(plan.alreadyPosted === 0
-                ? []
-                : [
-                    {
-                      label: GitLabMessages.text("review.fact.alreadyPosted"),
-                      value: String(plan.alreadyPosted),
-                    },
-                  ]),
-            ],
-          } satisfies OperationPreview
-        }),
+      ],
+      outputs: [
+        {
+          name: "posted",
+          type: { list: { record: { id: "string", url: "url" }, required: ["id", "url"] } },
+          label: GitLabMessages.text("operation.postReview.posted"),
+          description:
+            "Each comment posted now: the id of its item and the link of its note on GitLab.",
+        },
+      ],
+      preview: (_row, input) => previewOf(input),
       allow: GitLabMessages.text("review.allow"),
+      run: (row, input) => runReview(gitlab, posting, row, input),
     },
-    run: (row, input) =>
-      Effect.gen(function* () {
-        // The operation's time limit runs from here: every step below counts against the budget.
-        const started = yield* Clock.currentTimeMillis
-        // Checked again: the setting may have been turned off while the card waited.
-        yield* allowed
-        const { comments } = yield* planOf(input)
-        if (comments.length === 0) return { posted: [] }
-        const mr = row.mergeRequest
-        const onLines = comments.some((comment) => comment.position !== null)
-        const read = onLines
-          ? yield* gitlab.diffRefs(row).pipe(
-              Effect.mapError(
-                (failed) =>
-                  new OperationFailed({
-                    message: failed.message,
-                    reason: `The diff of ${referenceOf(mr)} could not be read (${failed.reason}). Nothing was posted.`,
-                  }),
-              ),
-              // A read tried again may take a minute: within the budget, or nothing is posted.
-              Effect.timeoutOption(Duration.millis(POSTING_BUDGET_MS)),
-            )
-          : Option.some(null)
-        if (Option.isNone(read)) {
-          return yield* new OperationFailed({
-            message: GitLabMessages.text("review.partly", { posted: 0, total: comments.length }),
-            reason: `GitLab took too long to give the diff of ${referenceOf(mr)}. Nothing was posted: call again.`,
-          })
-        }
-        const refs = read.value
-        if (onLines && refs === null) {
-          return yield* new OperationFailed({
-            message: GitLabMessages.text("review.noDiff"),
-            reason: `GitLab has not computed the diff of ${referenceOf(mr)} yet: no line to comment on. Nothing was posted. Try again later, or comment without a line.`,
-          })
-        }
-        const posted: Array<{ readonly id: string; readonly url: string }> = []
-        const partial = () => ({ posted: posted.map((one) => ({ ...one })) })
-        for (const comment of comments) {
-          if ((yield* Clock.currentTimeMillis) - started > POSTING_BUDGET_MS) {
-            return yield* new OperationFailed({
-              message: GitLabMessages.text("review.partly", {
-                posted: posted.length,
-                total: comments.length,
-              }),
-              reason: `Posted ${posted.length} of ${comments.length} comments in the time an operation has. Call again with the url of each posted item: the others will be posted.`,
-              partial: partial(),
-            })
-          }
-          const sent = yield* gitlab.postDiscussion(row, discussionBodyOf(comment, refs)).pipe(
-            Effect.mapError((error) => {
-              const failed = postFailedOf(error)
-              return new OperationFailed({
-                message:
-                  posted.length === 0
-                    ? failed.message
-                    : GitLabMessages.text("review.partly", {
-                        posted: posted.length,
-                        total: comments.length,
-                      }),
-                reason: `Comment ${comment.id}${placeOf(comment)} was not posted: ${failed.reason} ${posted.length} of ${comments.length} comments were posted before it.`,
-                partial: partial(),
-              })
-            }),
-          )
-          posted.push({ id: comment.id, url: sent.url })
-        }
-        return { posted: partial().posted }
-      }),
-  }
-}
+    writesAllowed,
+  )
+
+/**
+ * `gitlab.draft_review`: the same comments as `post_review`, each kept as a draft note of my
+ * review on GitLab, which I publish myself there: Daive never publishes them. A draft that fails
+ * part way gives the drafts kept as `partial`.
+ */
+export const draftReview = (
+  gitlab: GitLab["Service"],
+  writesAllowed: Effect.Effect<boolean>,
+): OperationSpec<MergeRequestRow> =>
+  writeFunction(
+    {
+      id: DRAFT_REVIEW,
+      label: GitLabMessages.text("operation.draftReview"),
+      description:
+        "Keep a review on a merge request as draft comments, one GitLab draft note per comment, that the person reads and publishes themselves on GitLab: nobody sees them before, and Daive never publishes them. A comment with `file` and `line` goes on that line of the diff (a line of the file as the merge request leaves it); with `file` alone, on the merge request, the file named first; with neither, on the merge request. Mentions and quick actions are escaped: nobody is notified, nothing runs. When it fails part way, `drafted` says which were kept: call again with the others only.",
+      inputs: [
+        {
+          name: "comments",
+          type: commentType({}),
+          label: GitLabMessages.text("operation.draftReview.comments"),
+        },
+      ],
+      outputs: [
+        {
+          name: "drafted",
+          type: { list: { record: { id: "string", draft: "number" }, required: ["id", "draft"] } },
+          label: GitLabMessages.text("operation.draftReview.drafted"),
+          description:
+            "Each comment kept as a draft now: the id of its item and of its draft note.",
+        },
+      ],
+      preview: (_row, input) => previewOf(input),
+      allow: GitLabMessages.text("review.draftAllow"),
+      run: (row, input) => runReview(gitlab, drafting, row, input),
+    },
+    writesAllowed,
+  )

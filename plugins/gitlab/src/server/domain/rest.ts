@@ -27,6 +27,7 @@ import type { DiffRefs } from "./review.ts"
  */
 
 const User = Schema.Struct({
+  id: Schema.optionalKey(Schema.Number),
   username: Schema.String,
   name: Schema.optionalKey(Schema.String),
   avatar_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -132,6 +133,27 @@ export const RestPostedDiscussion = Schema.Struct({
 })
 export type RestPostedDiscussion = typeof RestPostedDiscussion.Type
 
+/** What a note posted alone, a reply, a draft note answer: its id. */
+export const RestCreated = Schema.Struct({ id: Schema.Number })
+export type RestCreated = typeof RestCreated.Type
+
+/** What a write whose answer Daive does not read gives: an object. */
+export const RestWritten = Schema.Struct({})
+
+/** What `POST /projects/:id/jobs/:job/play` answers: the job, started. */
+export const RestPlayedJob = Schema.Struct({
+  id: Schema.Number,
+  status: Schema.String,
+  web_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type RestPlayedJob = typeof RestPlayedJob.Type
+
+/** `GET /projects/:id/labels`: the labels of a project and of its groups. */
+export const RestLabels = Schema.Array(Schema.Struct({ name: Schema.String }))
+
+/** `GET /users?username=`: the user of that name, or none. */
+export const RestUsers = Schema.Array(Schema.Struct({ id: Schema.Number, username: Schema.String }))
+
 export const RestMergeRequests = Schema.Array(RestMergeRequest)
 
 /** `/projects/:id`, for its default branch (`null` in a project without a commit). */
@@ -231,14 +253,16 @@ const Note = Schema.Struct({
   position: Schema.optionalKey(Schema.NullOr(Position)),
 })
 
+/** `GET /projects/:id/merge_requests/:iid/discussions/:discussion`. */
+export const RestDiscussion = Schema.Struct({
+  id: Schema.String,
+  individual_note: Schema.optionalKey(Schema.Boolean),
+  notes: Schema.Array(Note),
+})
+export type RestDiscussion = typeof RestDiscussion.Type
+
 /** `GET /projects/:id/merge_requests/:iid/discussions`. */
-export const RestDiscussions = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    individual_note: Schema.optionalKey(Schema.Boolean),
-    notes: Schema.Array(Note),
-  }),
-)
+export const RestDiscussions = Schema.Array(RestDiscussion)
 export type RestDiscussions = typeof RestDiscussions.Type
 
 /** `GET /user`. */
@@ -351,7 +375,8 @@ export const personOf = (user: User): Person => ({
   avatarUrl: user.avatar_url ?? null,
 })
 
-const labelNamesOf = (raw: RestMergeRequest): ReadonlyArray<string> =>
+/** The names of its labels, whether GitLab gave their details or not. */
+export const labelNamesOf = (raw: RestMergeRequest): ReadonlyArray<string> =>
   (raw.labels ?? []).map((label) => (typeof label === "string" ? label : label.name))
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/
@@ -591,13 +616,14 @@ export interface ThreadFacts {
   readonly mineOpen: boolean
 }
 
-const firstNote = (discussion: RestDiscussions[number]) =>
+const firstNote = (discussion: RestDiscussion) =>
   discussion.notes.find((note) => note.system !== true)
 
-const isResolvable = (discussion: RestDiscussions[number]) =>
+/** Whether a thread can be resolved: one of its notes can. */
+export const isResolvable = (discussion: RestDiscussion) =>
   discussion.notes.some((note) => note.resolvable === true)
 
-const isResolved = (discussion: RestDiscussions[number]) =>
+const isResolved = (discussion: RestDiscussion) =>
   discussion.notes.every((note) => note.resolvable !== true || note.resolved === true)
 
 export const threadFactsOf = (
