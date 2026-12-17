@@ -1,0 +1,171 @@
+// What the Automations page reads of the rules and their firings: mine and the plugins', the last
+// firing of each, what waits for my go-ahead, the history, and the conditions in words. Every
+// function here is pure: the words come in.
+
+import {
+  CORE_RULES_OWNER,
+  type Firing,
+  type FiringStatus,
+  isFiringWaiting,
+  type Rule,
+  type RuleMode,
+  type RuleScalar,
+  ruleKeyOf,
+} from "@daive/sdk/contracts"
+
+/** The key of a firing's status in the feature's catalog. */
+export const firingStatusKey = (status: FiringStatus) => `firing.${status}` as const
+
+/** The key of a rule's mode in the feature's catalog. */
+export const ruleModeKey = (mode: RuleMode) => `mode.${mode}` as const
+
+/** Whether `rule` is one of mine, written on the Automations page (owner `core`). */
+export const isMine = (rule: { readonly owner: string }): boolean => rule.owner === CORE_RULES_OWNER
+
+/** A rule's name as shown: its id when it has none. */
+export const ruleNameOf = (rule: Rule): string => (rule.name.trim() === "" ? rule.id : rule.name)
+
+/** The rules in the order the page lists them: by name, then by id. */
+export const rulesInOrder = (rules: ReadonlyArray<Rule>): ReadonlyArray<Rule> =>
+  rules.toSorted((a, b) => ruleNameOf(a).localeCompare(ruleNameOf(b)) || a.id.localeCompare(b.id))
+
+/** My rules, then the plugins' rules, each in order. */
+export const rulesByOwner = (
+  rules: ReadonlyArray<Rule>,
+): { readonly mine: ReadonlyArray<Rule>; readonly plugins: ReadonlyArray<Rule> } => ({
+  mine: rulesInOrder(rules.filter(isMine)),
+  plugins: rulesInOrder(rules.filter((rule) => !isMine(rule))),
+})
+
+/** The key of the rule a firing came of (`ruleKeyOf`). */
+export const ruleKeyOfFiring = (firing: Firing): string =>
+  ruleKeyOf({ owner: firing.owner, id: firing.rule })
+
+/**
+ * The latest firing of each rule kept, by `<owner>/<id>`: the one that fired last, the one settled
+ * last when two fired at once.
+ */
+export const lastFiringsOf = (firings: ReadonlyArray<Firing>): ReadonlyMap<string, Firing> => {
+  const last = new Map<string, Firing>()
+  for (const firing of firings) {
+    const key = ruleKeyOfFiring(firing)
+    const held = last.get(key)
+    if (
+      held === undefined ||
+      firing.at > held.at ||
+      (firing.at === held.at && firing.settledAt > held.settledAt)
+    )
+      last.set(key, firing)
+  }
+  return last
+}
+
+/** What waits for my go-ahead, the oldest first: the order I give it in. */
+export const waitingOf = (firings: ReadonlyArray<Firing>): ReadonlyArray<Firing> =>
+  firings.filter(isFiringWaiting).toSorted((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+
+/** How many firings wait for my go-ahead. */
+export const waitingCountOf = (firings: ReadonlyArray<Firing>): number =>
+  firings.filter(isFiringWaiting).length
+
+/** What came of the other firings, the latest settled first. */
+export const historyOf = (firings: ReadonlyArray<Firing>): ReadonlyArray<Firing> =>
+  firings
+    .filter((firing) => !isFiringWaiting(firing))
+    .toSorted((a, b) => b.settledAt - a.settledAt || b.at - a.at)
+
+/** The firings of one rule (`<owner>/<id>`), or all of them for `null`. */
+export const firingsOfRule = (
+  firings: ReadonlyArray<Firing>,
+  rule: string | null,
+): ReadonlyArray<Firing> =>
+  rule === null ? firings : firings.filter((firing) => ruleKeyOfFiring(firing) === rule)
+
+/**
+ * The rules the firings came of, each once, in the order they first come: its key and the name it
+ * had then (a deleted rule keeps it).
+ */
+export const firingRulesOf = (
+  firings: ReadonlyArray<Firing>,
+): ReadonlyArray<{ readonly key: string; readonly name: string }> => {
+  const seen = new Map<string, string>()
+  for (const firing of firings) {
+    const key = ruleKeyOfFiring(firing)
+    if (!seen.has(key)) seen.set(key, firing.ruleName)
+  }
+  return [...seen].map(([key, name]) => ({ key, name }))
+}
+
+/**
+ * Whether I may dismiss `firing` here: it waits, and its rule is mine. A plugin's rule's firing is
+ * dismissed where that plugin offers it.
+ */
+export const isDismissable = (firing: Firing): boolean => isFiringWaiting(firing) && isMine(firing)
+
+// ——— Conditions in words ———
+
+/** A field of an event's data held to a value. */
+export interface Condition {
+  readonly field: string
+  readonly value: RuleScalar
+}
+
+/** Conditions that hold for one event (`event`, its name), or for every event (`null`). */
+export interface ConditionGroup {
+  readonly event: string | null
+  readonly conditions: ReadonlyArray<Condition>
+}
+
+const conditionsOf = (where: Readonly<Record<string, RuleScalar>>): ReadonlyArray<Condition> =>
+  Object.entries(where).map(([field, value]) => ({ field, value }))
+
+/**
+ * The conditions of `rule`: `where` first (every event), then those of each of its events in the
+ * order of `on`. One on an event it does not fire on never applies, and is left out; so is an
+ * empty group.
+ */
+export const ruleConditionsOf = (rule: Rule): ReadonlyArray<ConditionGroup> =>
+  [
+    { event: null, conditions: conditionsOf(rule.where) },
+    ...rule.on.map((event) => ({ event, conditions: conditionsOf(rule.whereOn?.[event] ?? {}) })),
+  ].filter((group) => group.conditions.length > 0)
+
+/** How the page says conditions: what `conditionLinesOf` composes. */
+export interface ConditionWording {
+  /** A value: a text quoted, a number, yes or no. */
+  readonly value: (value: RuleScalar) => string
+  /** One condition: "targetBranch is “main”". */
+  readonly condition: (field: string, value: string) => string
+  /** Several, joined: "a, b and c". */
+  readonly all: (parts: ReadonlyArray<string>) => string
+  /** The conditions on every event. */
+  readonly always: (conditions: string) => string
+  /** The conditions on one event, by its words. */
+  readonly on: (event: string, conditions: string) => string
+  /** An event's words: its kind's label, or its name when Daive does not know it. */
+  readonly event: (name: string) => string
+}
+
+/** The conditions in words, one line per group, in their order. */
+export const conditionLinesOf = (
+  groups: ReadonlyArray<ConditionGroup>,
+  words: ConditionWording,
+): ReadonlyArray<string> =>
+  groups.map((group) => {
+    const conditions = words.all(
+      group.conditions.map((one) => words.condition(one.field, words.value(one.value))),
+    )
+    return group.event === null
+      ? words.always(conditions)
+      : words.on(words.event(group.event), conditions)
+  })
+
+/**
+ * Whether the rules of a plugin open in their editor now: only while that plugin is active
+ * (`active`, the ids of the active plugins), its pages not found otherwise; `null` while the
+ * plugins are read.
+ */
+export const pluginEditorOf = (
+  rule: Rule,
+  active: ReadonlySet<string> | null,
+): string | undefined => (active?.has(rule.owner) === true ? rule.editor : undefined)

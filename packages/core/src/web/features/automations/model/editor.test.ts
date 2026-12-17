@@ -1,0 +1,264 @@
+import {
+  type EventKind,
+  type InputSpec,
+  type Launchable,
+  literal,
+  type Rule,
+} from "@daive/sdk/contracts"
+import { describe, expect, it } from "vitest"
+import {
+  type Editing,
+  type EditorContext,
+  editingOf,
+  editorIssues,
+  entityKindsOf,
+  fixedControlOf,
+  inputOriginOf,
+  isDirty,
+  NEW_RULE_ID,
+  newEditing,
+  newRuleId,
+  offeredLaunchables,
+  specOf,
+  specOfRule,
+  startValueOf,
+  watchesUntargeted,
+  withEventNames,
+  withEventWhere,
+  withInput,
+  withoutInput,
+  withSubject,
+} from "./editor.ts"
+
+const MR = "forge.merge_request"
+const FAILED = "forge.merge_request.pipelineFailed"
+const RUN_FAILED = "core.run.failed"
+
+const kind = (name: string, entity?: string): EventKind => ({
+  name,
+  owner: name.split(".")[0] ?? name,
+  label: literal(name),
+  description: name,
+  data: { record: { pipeline: { choice: ["failed", "success"] }, mine: "boolean" } },
+  ...(entity === undefined ? {} : { entity }),
+  version: 1,
+})
+
+const kinds: ReadonlyArray<EventKind> = [kind(FAILED, MR), kind(RUN_FAILED)]
+
+const input = (name: string, more: Partial<InputSpec> = {}): InputSpec => ({
+  name,
+  type: "string",
+  label: literal(name),
+  ...more,
+})
+
+const launchable = (
+  name: string,
+  bindings: Launchable["bindings"],
+  inputs: ReadonlyArray<InputSpec> = [],
+): Launchable => ({
+  subject: { kind: "agent", name },
+  digest: name,
+  label: literal(name),
+  description: literal(name),
+  inputs,
+  outputs: [],
+  bindings,
+  placement: { _tag: "Here" },
+  effects: "read",
+  issues: [],
+})
+
+const fixCi = launchable(
+  "fix-ci",
+  [{ kind: MR, inputs: { branch: { from: "target", field: "branch" } } }],
+  [input("branch"), input("tone", { type: { choice: ["calm", "short"] }, default: "short" })],
+)
+const onWorkspace = launchable("tidy", [])
+const anywhere = launchable("ask", [{ kind: "*" }])
+
+const rule = (more: Partial<Rule> = {}): Rule => ({
+  id: "fix-ci",
+  name: "Fix CI",
+  enabled: true,
+  on: [FAILED],
+  where: { mine: true },
+  whereOn: { [FAILED]: { pipeline: "failed" } },
+  subject: fixCi.subject,
+  inputs: {},
+  mode: "queue",
+  owner: "core",
+  since: 1,
+  createdAt: 1,
+  updatedAt: 1,
+  ...more,
+})
+
+describe("the editor of an automation", () => {
+  it("starts a new one enabled, asking me first, with nothing picked", () => {
+    expect(newEditing()).toMatchObject({ enabled: true, mode: "queue", subject: null, events: [] })
+  })
+
+  it("joins a rule's conditions on every event to each event's own, and saves them per event", () => {
+    const editing = editingOf(rule())
+    expect(editing.events).toEqual([{ name: FAILED, where: { mine: true, pipeline: "failed" } }])
+    const spec = specOf("fix-ci", { ...editing, name: "  Fix CI " }, fixCi.subject)
+    expect(spec).toEqual({
+      id: "fix-ci",
+      name: "Fix CI",
+      enabled: true,
+      on: [FAILED],
+      where: {},
+      whereOn: { [FAILED]: { mine: true, pipeline: "failed" } },
+      subject: fixCi.subject,
+      inputs: {},
+      mode: "queue",
+    })
+  })
+
+  it("leaves out conditions and a workspace it does not have", () => {
+    const editing: Editing = {
+      ...newEditing(),
+      name: "a",
+      events: [{ name: RUN_FAILED, where: {} }],
+    }
+    const spec = specOf("a", editing, onWorkspace.subject)
+    expect("whereOn" in spec).toBe(false)
+    expect("workspace" in spec).toBe(false)
+    expect(specOf("a", { ...editing, workspace: "api" }, onWorkspace.subject).workspace).toBe("api")
+  })
+
+  it("gives a saved rule back as what SaveRule takes", () => {
+    const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, ...spec } = rule()
+    expect(specOfRule(rule())).toEqual(spec)
+  })
+
+  it("tells a change from what it started with", () => {
+    const start = editingOf(rule())
+    expect(isDirty(start, start)).toBe(false)
+    expect(isDirty({ ...start, mode: "auto" }, start)).toBe(true)
+  })
+
+  it("makes a new id of the name, never one taken nor the editor's route", () => {
+    expect(newRuleId("Fix the pipeline!", [])).toBe("fix-the-pipeline")
+    expect(newRuleId("Révision rapide", [])).toBe("revision-rapide")
+    expect(newRuleId("Fix", ["fix"])).toBe("fix-2")
+    expect(newRuleId("Fix", ["fix", "fix-2"])).toBe("fix-3")
+    expect(newRuleId("New", [])).toBe(`${NEW_RULE_ID}-2`)
+    expect(newRuleId("   ", [])).toBe("automation")
+    expect(newRuleId("a".repeat(80), []).length).toBeLessThanOrEqual(64)
+  })
+
+  it("keeps the conditions of the events kept, and drops those of the events dropped", () => {
+    const editing = withEventWhere(withEventNames(newEditing(), [FAILED, RUN_FAILED]), FAILED, {
+      pipeline: "failed",
+    })
+    expect(withEventNames(editing, [FAILED]).events).toEqual([
+      { name: FAILED, where: { pipeline: "failed" } },
+    ])
+    expect(withEventNames(editing, [RUN_FAILED]).events).toEqual([{ name: RUN_FAILED, where: {} }])
+  })
+})
+
+describe("what it launches", () => {
+  it("knows what its events happen to, and when one happens to nothing", () => {
+    const events = [
+      { name: FAILED, where: {} },
+      { name: RUN_FAILED, where: {} },
+      { name: "gone.event", where: {} },
+    ]
+    const entities = entityKindsOf(events, kinds)
+    expect(entities).toEqual([MR, null])
+    expect(watchesUntargeted(entities)).toBe(true)
+    expect(watchesUntargeted([MR])).toBe(false)
+  })
+
+  it("offers the actions that plug onto every event's target, a workspace for none", () => {
+    const all = [fixCi, onWorkspace, anywhere]
+    expect(offeredLaunchables(all, []).map((one) => one.subject.name)).toEqual([
+      "fix-ci",
+      "tidy",
+      "ask",
+    ])
+    expect(offeredLaunchables(all, [MR]).map((one) => one.subject.name)).toEqual(["fix-ci", "ask"])
+    expect(offeredLaunchables(all, [null]).map((one) => one.subject.name)).toEqual(["tidy", "ask"])
+    expect(offeredLaunchables(all, [MR, null]).map((one) => one.subject.name)).toEqual(["ask"])
+  })
+
+  it("drops the fixed inputs the action picked does not take", () => {
+    const editing = withInput(withInput(newEditing(), "tone", "calm"), "other", 1)
+    expect(withSubject(editing, fixCi.subject, fixCi).inputs).toEqual({ tone: "calm" })
+    expect(withSubject(editing, fixCi.subject, undefined).inputs).toEqual({})
+  })
+
+  it("fixes an input of a scalar type, starting from its default", () => {
+    const tone = fixCi.inputs[1] as InputSpec
+    const control = fixedControlOf(tone)
+    expect(control).toEqual({ _tag: "Choice", choices: ["calm", "short"] })
+    expect(control === null ? null : startValueOf(tone, control)).toBe("short")
+    expect(fixedControlOf(input("notes", { type: "markdown" }))).toEqual({
+      _tag: "Text",
+      multiline: true,
+    })
+    expect(fixedControlOf(input("count", { type: "number" }))).toEqual({ _tag: "Number" })
+    expect(fixedControlOf(input("files", { type: { list: "string" } }))).toBeNull()
+    expect(withoutInput(withInput(newEditing(), "tone", "calm"), "tone").inputs).toEqual({})
+  })
+
+  it("says where an input comes from at a firing", () => {
+    const [branch, tone] = fixCi.inputs as [InputSpec, InputSpec]
+    expect(inputOriginOf(branch, fixCi, [MR], {})).toBe("target")
+    expect(inputOriginOf(branch, fixCi, [MR], { branch: "main" })).toBe("fixed")
+    expect(inputOriginOf(tone, fixCi, [MR], {})).toBe("default")
+    expect(inputOriginOf(input("other"), fixCi, [MR], {})).toBe("open")
+    expect(inputOriginOf(branch, fixCi, [], {})).toBe("open")
+  })
+})
+
+describe("what it lacks to be saved", () => {
+  const context = { kinds, launchables: [fixCi, onWorkspace] }
+  const keys = (editing: Editing, given: EditorContext = context) =>
+    editorIssues(editing, given).map(
+      (issue) => `${issue.section}:${"key" in issue.text ? issue.text.key : ""}`,
+    )
+
+  it("asks for a name, an event and an action, section by section", () => {
+    expect(keys(newEditing())).toEqual([
+      "identity:web.automations.issue.name",
+      "events:web.automations.issue.events",
+      "action:web.automations.issue.action",
+    ])
+  })
+
+  it("says an unknown event, a condition with no value, an action gone or not offered", () => {
+    const editing: Editing = {
+      ...newEditing(),
+      name: "A",
+      events: [
+        { name: FAILED, where: { pipeline: " " } },
+        { name: "gone.event", where: {} },
+      ],
+      subject: onWorkspace.subject,
+    }
+    expect(keys(editing)).toEqual([
+      "events:web.automations.issue.unknownEvent",
+      "events:web.automations.issue.emptyValue",
+      "action:web.automations.issue.actionNotOffered",
+    ])
+    expect(keys({ ...editing, events: [], subject: { kind: "agent", name: "gone" } })).toEqual([
+      "events:web.automations.issue.events",
+      "action:web.automations.issue.actionGone",
+    ])
+  })
+
+  it("says nothing that depends on what is still read", () => {
+    const editing: Editing = {
+      ...newEditing(),
+      name: "A",
+      events: [{ name: "gone.event", where: {} }],
+      subject: { kind: "agent", name: "gone" },
+    }
+    expect(keys(editing, { kinds: null, launchables: null })).toEqual([])
+  })
+})
