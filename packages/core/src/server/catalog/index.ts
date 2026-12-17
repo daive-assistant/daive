@@ -43,6 +43,7 @@ export { Planner, type Prepared, READ_ROUNDS } from "./application/Planner.ts"
 export { type ProducedBy, type PublishedTarget, worktreeRef } from "./domain/linkIndex.ts"
 export {
   CORE_OWNER,
+  declaredActionKindsProblem,
   LOCAL_NAME,
   relationAllowed,
   wholeName,

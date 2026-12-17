@@ -2,5 +2,6 @@
   "id": "agents",
   "name": "Agents",
   "description": "The agents I write: what each does, on what, with which tools, launched by me or by an automation.",
-  "category": "claude"
+  "category": "claude",
+  "actionKinds": ["agent"]
 }

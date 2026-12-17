@@ -60,6 +60,12 @@ export const categoryOf = (manifest: {
 }): NavCategory => manifest.category ?? FALLBACK_CATEGORY
 
 /**
+ * An action kind's name: the local name a plugin registers it under (`Catalog.registerActionKind`),
+ * with no dot, because an action kind is global and takes no plugin's prefix.
+ */
+export const ActionKindName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,39}$/))
+
+/**
  * What a plugin says of itself, in `daive-plugin.json` at its root: enough to list it and to load
  * it in order, without running any of its code.
  */
@@ -82,6 +88,13 @@ export class PluginManifest extends Schema.Class<PluginManifest>("PluginManifest
   uses: Schema.optionalKey(Schema.Array(PluginId)),
   /** Its category (`NAV_CATEGORIES`); without it, `FALLBACK_CATEGORY`, and the server warns. */
   category: Schema.optionalKey(NavCategory),
+  /**
+   * The action kinds it registers through the `Catalog` facet. An action kind is one global name,
+   * so each is declared here and by this plugin alone: the core refuses a registration of a kind
+   * that is not listed, and two plugins that list the same one. The web side names them in
+   * `actionLooks`, which the architecture rules check against this list.
+   */
+  actionKinds: Schema.optionalKey(Schema.Array(ActionKindName)),
   /** Whether it is experimental: Daive says so wherever the person meets it. */
   experimental: Schema.optionalKey(Schema.Boolean),
 }) {}

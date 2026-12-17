@@ -1,0 +1,7 @@
+{
+  "id": "kind-twin",
+  "name": "Kind twin",
+  "description": "A test plugin that declares the action kind probe, which another plugin declares too.",
+  "category": "work",
+  "actionKinds": ["probe"]
+}

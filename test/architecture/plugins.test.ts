@@ -12,6 +12,7 @@ import {
 } from "../../packages/sdk/src/contracts/index.ts"
 import { idleRules } from "./idle.ts"
 import {
+  actionKindsOf,
   declaredOf,
   folderName,
   packageJsonOf,
@@ -141,7 +142,12 @@ describe("the plugins of this repository", () => {
     (folder) => {
       const sources = sourcesOf(`${folder}/src`, `${folder}/test`)
       assert.deepStrictEqual(
-        sourceViolations(folder, declaredOf(rawManifestOf(folder)), sources),
+        sourceViolations(
+          folder,
+          declaredOf(rawManifestOf(folder)),
+          sources,
+          actionKindsOf(rawManifestOf(folder)),
+        ),
         [],
       )
     },
@@ -168,7 +174,8 @@ describe("the plugin rules reject", () => {
     text: string,
     dependencies: ReadonlyArray<string> = [],
     path = `${FOLDER}/src/server/a.ts`,
-  ) => sourceViolations(FOLDER, dependencies, [{ path, text }])
+    actionKinds: ReadonlyArray<string> = [],
+  ) => sourceViolations(FOLDER, dependencies, [{ path, text }], actionKinds)
 
   it("an import of the core, or of the sandbox outside a test", () => {
     assert.match(check(`import { x } from "@daive/core"`)[0] ?? "", /does not import the core/)
@@ -244,18 +251,50 @@ describe("the plugin rules reject", () => {
     assert.match(idleRules(pluginsJudged([], tree))[0] ?? "", /^the plugins \(/)
   })
 
-  it("a kind outside the plugin's namespace", () => {
+  it("a target kind outside the plugin's namespace", () => {
     assert.match(
       check(`export default { targetLooks: { "other.thing": { icon: 1 } } }`)[0] ?? "",
       /targetLooks: the kind other\.thing is not under demo/,
     )
     assert.match(
-      check(`export default { actionLooks: { demo: {}, otherdemo: {} } }`)[0] ?? "",
-      /actionLooks: the kind otherdemo/,
+      check(`export default { targetLooks: { demo: {}, otherdemo: {} } }`)[0] ?? "",
+      /targetLooks: the kind otherdemo/,
+    )
+    assert.deepStrictEqual(
+      check(`export default { targetLooks: { "demo.thing": {}, demo: {} } }`),
+      [],
+    )
+  })
+
+  it("an action look of a kind the plugin's manifest does not declare", () => {
+    assert.match(
+      check(`export default { actionLooks: { agent: {} } }`)[0] ?? "",
+      /actionLooks: the kind agent is not in the actionKinds of demo's manifest/,
+    )
+    // Under its namespace is no longer enough: an action kind is global, and declared.
+    assert.match(
+      check(`export default { actionLooks: { "demo.run": {} } }`, [], undefined, ["run"])[0] ?? "",
+      /actionLooks: the kind demo\.run is not in the actionKinds/,
+    )
+    assert.match(
+      check(`export default { actionLooks: { agent: {}, other: {} } }`, [], undefined, [
+        "agent",
+      ])[0] ?? "",
+      /actionLooks: the kind other is not in the actionKinds/,
+    )
+  })
+
+  it("passes an action look of a declared kind, whatever its name", () => {
+    assert.deepStrictEqual(
+      check(`export default { actionLooks: { agent: {} } }`, [], undefined, ["agent"]),
+      [],
     )
     assert.deepStrictEqual(
       check(
-        `export default { targetLooks: { "demo.thing": {}, demo: {} }, actionLooks: { "demo.run": {} } }`,
+        `export default { targetLooks: { "demo.thing": {} }, actionLooks: { agent: {}, run: {} } }`,
+        [],
+        undefined,
+        ["agent", "run"],
       ),
       [],
     )

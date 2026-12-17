@@ -1,11 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   actionKindProblem,
+  declaredActionKindsProblem,
   localNameProblem,
   operationProblem,
   publishProblem,
   relationAllowed,
   targetKindProblem,
+  undeclaredActionKindProblem,
   wholeName,
 } from "../../../src/server/catalog/domain/registryChecks.ts"
 
@@ -78,6 +80,33 @@ describe("actionKindProblem", () => {
     )
     assert.include(actionKindProblem("other", "session", new Map([["session", "core"]])), "core")
     assert.include(actionKindProblem("reviews", "reviews.review", new Map()), "local name")
+  })
+})
+
+describe("undeclaredActionKindProblem", () => {
+  it("takes a kind its manifest declares, and refuses any other", () => {
+    assert.isNull(undeclaredActionKindProblem("reviews", "review", ["review"]))
+    assert.include(undeclaredActionKindProblem("reviews", "review", []), "does not declare")
+    assert.include(undeclaredActionKindProblem("reviews", "review", ["other"]), "actionKinds")
+  })
+})
+
+describe("declaredActionKindsProblem", () => {
+  it("takes kinds nobody else declares", () => {
+    assert.isNull(declaredActionKindsProblem("reviews", [], new Map()))
+    assert.isNull(declaredActionKindsProblem("reviews", ["review"], new Map([["other", "x"]])))
+  })
+
+  it("refuses a kind declared by another plugin, twice, or badly named", () => {
+    assert.include(
+      declaredActionKindsProblem("reviews", ["review"], new Map([["review", "other"]])),
+      "one owner",
+    )
+    assert.include(declaredActionKindsProblem("reviews", ["review", "review"], new Map()), "twice")
+    assert.include(
+      declaredActionKindsProblem("reviews", ["reviews.review"], new Map()),
+      "local name",
+    )
   })
 })
 

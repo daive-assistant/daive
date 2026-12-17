@@ -11,9 +11,20 @@ import {
   SettingsMessages,
 } from "@daive/sdk/contracts"
 import * as Sdk from "@daive/sdk/server"
-import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from "effect"
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Ref,
+  Schema,
+  Scope,
+  Stream,
+} from "effect"
 import { HttpClient } from "effect/http"
-import { Catalog, catalogFacetOf } from "../catalog/index.ts"
+import { Catalog, catalogFacetOf, declaredActionKindsProblem } from "../catalog/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
@@ -67,8 +78,8 @@ const strayEntityOf = (
  * SDK's come as `Sdk.*`.
  *
  * What a plugin declares as data is put in place before its layer is built, until its scope
- * closes: its settings tab, its notice kinds, its event kinds (named whole, `<id>.<name>`), then
- * its store. Before anything, its folder for what the person writes with it (`authoredOf`): an
+ * closes: its settings tab, its action kinds (the manifest's `actionKinds`, one owner each), its
+ * notice kinds, its event kinds (named whole, `<id>.<name>`), then its store. Before anything, its folder for what the person writes with it (`authoredOf`): an
  * id that would be a folder the project keeps for itself fails its load.
  *
  * An event it records about a row of its store, while the read that changed that row is told
@@ -107,6 +118,33 @@ export const PluginEnvLive = Layer.effect(
       yield* HttpClient.HttpClient,
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     )
+
+    // The action kinds the loaded plugins declare in their manifests, by kind, with the plugin.
+    const declaredKinds = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
+    /**
+     * Holds the action kinds `plugin` declares until `scope` closes: a kind another plugin holds, or
+     * a name that is none, is a defect of the plugin, which fails its load with why.
+     */
+    const claimActionKinds = (plugin: PluginIdentity, scope: Scope.Scope) => {
+      const { id } = plugin.manifest
+      const kinds = plugin.manifest.actionKinds ?? []
+      const release = Ref.update(declaredKinds, (held) => {
+        const next = new Map(held)
+        for (const kind of kinds) if (next.get(kind) === id) next.delete(kind)
+        return next
+      })
+      return Effect.gen(function* () {
+        const problem = yield* Ref.modify(declaredKinds, (held) => {
+          const found = declaredActionKindsProblem(id, kinds, held)
+          if (found !== null) return [found, held] as const
+          const next = new Map(held)
+          for (const kind of kinds) next.set(kind, id)
+          return [null, next] as const
+        })
+        if (problem !== null) return yield* Effect.die(new Error(problem))
+        yield* Scope.addFinalizer(scope, release)
+      })
+    }
 
     /** What every plugin is given as it is. */
     const shared = Context.make(FileSystem.FileSystem, fs).pipe(
@@ -243,6 +281,7 @@ export const PluginEnvLive = Layer.effect(
         yield* settingsStore
           .declare(plugin.manifest.id, [], plugin.options)
           .pipe(Effect.provideService(Scope.Scope, scope))
+        yield* claimActionKinds(plugin, scope)
       }),
       make: Effect.fn("app.PluginEnvFactory.make")(function* (
         plugin: PluginIdentity,
@@ -270,6 +309,7 @@ export const PluginEnvLive = Layer.effect(
             ),
           )
         }
+        yield* claimActionKinds(plugin, scope)
         yield* eventKinds
           .declare(
             id,
@@ -328,7 +368,7 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.Notifications, {
             notify: (notification) => center.notify(id, notification),
           }),
-          Context.add(Sdk.Catalog, catalogFacetOf(catalog, id)),
+          Context.add(Sdk.Catalog, catalogFacetOf(catalog, id, plugin.manifest.actionKinds ?? [])),
           Context.add(Sdk.Runs, runsFacet),
           Context.add(Sdk.Triggers, triggersFacetOf(launcher, id)),
           Context.add(Sdk.Rules, rulesFacetOf(rules, preferences, id)),
