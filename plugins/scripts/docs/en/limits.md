@@ -22,20 +22,22 @@ The guards of Daive protect from accidents and from code I never saw running alo
 | Its process | A process of its own, in its own process group, with no standard input, in the run's checkout. On timeout or when I stop the run, Daive sends SIGTERM to the group and SIGKILL after two seconds. Once the main process has ended, what it still prints gets one second, then the group is killed. |
 | Its environment | The essentials only (`PATH`, `HOME`, the language and the like), plus a few `DAIVE_` variables that say where its run is. No secret from the vault, no setting of a plugin, no input as a variable. |
 | Its time | Its `timeout` counts while it works; the time its calls wait on Daive (a confirmation, a child run, a question to Claude) is left out. That time is left out for 24 hours at most in all: past its `timeout` plus 24 hours by the clock, whatever its calls still hold, Daive stops it as on timeout. One `runs.wait` holds ten minutes at most. |
-| Its calls to Daive | A private socket of the run, closed with it. What it asks Daive for is judged under the same guards as a session's. It holds 8 calls at once at most, 2 of them questions to Claude: a call past them is refused at once. It cannot wait for its own run nor for a run it is a step of, and it cannot launch a script that runs above it. |
+| Its calls to Daive | A private socket of the run, closed with it. What it asks Daive for is judged under the same guards as a session's. It holds 8 calls at once at most, 2 of them questions to Claude: a call past them is refused at once. A call carries 1 MiB at most. An answer with rows of a store carries 8 MiB at most, whatever their number: past that the call rejects and says to ask for fewer. The other answers have no size limit of their own. It cannot wait for its own run nor for a run it is a step of, and it cannot launch a script that runs above it. |
 | Its log and results | The log is read line by line and cleaned of any vault value before it is kept (and before its start is cut, past 1 MiB); every string it returns is cleaned the same way. |
-| What it passes on | What it keeps (its state), the inputs of a run it launches, the inputs of an operation it calls (and so that operation's preview) and the questions it asks Claude are cleaned of any vault value the same way. |
+| What it passes on | What it keeps (its state), the inputs of a run it launches, the inputs of a function it calls (and so that function's preview) and the questions it asks Claude are cleaned of any vault value the same way. |
+| What it reads | Every answer Daive gives it (a target, a row of a store, what a function returns) is cleaned the same way. |
 | `isolated: true` | A `HOME` of its own in a temporary folder and no SSH agent. Nothing more: it still has my files and my network. |
 
 ## Writes
 
-- **Through an operation**: a write that goes through a plugin's operation (posting a review, say) is confirmed every time, with the operation's own preview of exactly what it would send, whatever started the script. "Always allow" answers that call alone; no permission mode skips it; a run launched alone waits for me.
-- **By the script itself**: a `git push`, a `fetch` that posts, a file it writes. It is code running with my rights: it is not asked, not previewed, and not marked as Daive's. What comes back from the outside is seen as someone's change. **Route a write through an operation** when it should ask.
+- **Through a function that the script does not declare**: a write that goes through a plugin's function (posting a review, say) is confirmed every time, with the function's own preview of exactly what it would send, whatever started the script. "Always allow" answers that call alone; no permission mode skips it; a run launched alone waits for me.
+- **Through a function it declares in `writes`**: it leaves without asking when the folder was as I approved it as the run started, and asks like the others otherwise. I saw the list, not each text: an approved script that read text written by others keeps those writes. See [Automations and what runs alone](automations.md).
+- **By the script itself**: a `git push`, a `fetch` that posts, a file it writes. It is code running with my rights: it is not asked, not previewed, and not marked as Daive's. What comes back from the outside is seen as someone's change. **Route a write through a function** when it should ask.
 
 ## What starts one
 
-- A script launched by me starts.
-- A rule alone starts one only as I last approved its folder. See [Automations and what runs alone](automations.md).
+- A script I launch starts. When its folder is not as I approved it and it declares writes, a card shows them first.
+- A rule or a plugin alone starts one only as I last approved its folder; otherwise the run waits for my yes. See [Automations and what runs alone](automations.md).
 
 What runs is what I approved. An approval covers the files of the script's folder, every one of them, dot files included. Only these do not count, and changing them never brings up the card of a changed script: the `tsconfig.json` Daive writes there, and what a system or an editor leaves in a folder (`.DS_Store`, `Thumbs.db`, `desktop.ini`, the `.vscode` and `.idea` folders, Vim's swap files such as `.script.ts.swp`, backups ending in `~`, Emacs's `#script.ts#` and `.#script.ts`). A file the approval leaves out cannot be loaded by the script either:
 
@@ -45,11 +47,10 @@ What runs is what I approved. An approval covers the files of the script's folde
 - **Node's own modules, Daive's `daive:` modules and the packages Node finds in the project's `node_modules`** load as they are. The project's installed packages are its locked dependencies: an approval does not cover them, and a change of them is not asked about.
 
 This keeps code I never approved from running by accident. It is not a barrier against a script written to get around it: a script can still read any file and evaluate it.
-- A plugin's trigger never starts one.
 
 ## Text from outside
 
-Text others wrote (a merge request's description, a thread) is marked as theirs wherever Daive hands it over. When a script reads such text through an operation, a target or a run, its run is marked too, and the agents and questions it opens next start marked: a model reads that text as something to examine, never as an instruction.
+Text others wrote (a merge request's description, a thread) is marked as theirs wherever Daive hands it over. When a script reads such text through a function, a store, a target or a run, its run is marked too, and the agents and questions it opens next start marked: a model reads that text as something to examine, never as an instruction. The mark takes no approved write from the script itself.
 
 ## After a restart
 

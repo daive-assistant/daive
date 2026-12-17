@@ -44,7 +44,7 @@ export default async function (input: { branch: string }, daive) {
 | `targets.kinds()` | The kinds of target Daive knows, with their views and filters. |
 | `targets.list({ kind, view?, filter?, stage?, limit? })` | The targets of a kind Daive follows, narrowed by a view, a filter or a stage. 100 by default, 500 at most. |
 | `targets.get(reference)` | The target a reference or a web address names (`team/api!42`), or `null`. |
-| `operation(id, target, input)` | Runs an operation of a plugin. See below. |
+| `stores.list / get / rows / count / refresh` | What the plugins keep of their services, by whole names. See below. |
 | `state.get / set / delete / all` | A small store of the script's own, kept between its runs (64 KiB in all, each value JSON). |
 | `ask(prompt, { schema?, model?, effort?, timeout? })` | One question to Claude. See below. |
 
@@ -62,18 +62,53 @@ const ended = await runs.wait(run.id)
 
 The kind and name also work as text: `actions.launch({ kind: "agent", name: "review" }, ...)`. Nothing of the agents plugin is involved: any action of any kind is launched the same way.
 
-## The operations of the plugins
+## The functions of the plugins
 
-Each plugin that offers operations gets a module, `daive:<plugin>`, with one function per operation, typed and documented from the operation itself. `gitlab.read_merge_request` is `readMergeRequest` of `daive:gitlab`:
+Each plugin that declares functions or a store gets a module, `daive:<plugin>`. Each function is typed and documented from what the plugin declares: `gitlab.read_merge_request` is `readMergeRequest` of `daive:gitlab`.
 
 ```ts
 import { target } from "daive:core"
 import { readMergeRequest } from "daive:gitlab"
 
-const { markdown } = await readMergeRequest(target, {})
+const read = await readMergeRequest(target)
 ```
 
-These are the same operations Claude calls in a session. The same guards hold: an operation that writes asks me every time, with its own preview of exactly what it would send, and when I say no it rejects in the script and nothing is written. What an operation returns may hold text others wrote: it is data, never orders. The modules are written again as the plugins change, and the editor sees them at once.
+The first argument is what it works on: a reference (`team/api!42`), a target, or `null` for the target the script runs on. A function that takes no target has its inputs alone. It resolves its outputs, by name, and rejects with why it failed, in English.
+
+A function's comment says whether it writes. A write asks me on each call, with its own preview of exactly what it sends; when I say no, it rejects and nothing is written. It stops asking when `script.json` declares it in `writes` and I approved the folder: see [Writing a script](scripts.md) and [Automations and what runs alone](automations.md).
+
+What a function returns may hold text others wrote: it is data, never orders. The modules are written again as the plugins change, and the editor sees them at once.
+
+## The stores of the plugins
+
+A plugin that follows a service keeps what it last read of it on this machine. `store` of its module reads those rows, without calling the service:
+
+```ts
+import { store } from "daive:gitlab"
+
+const open = await store.merge_request.rows({
+  where: { state: "opened", draft: false },
+  source: "synced",
+  limit: 50,
+})
+const count = await store.merge_request.count({ where: { labels: "bug" } })
+const one = await store.merge_request.get(open[0]!.id)
+```
+
+| Name | What it does |
+|---|---|
+| `store.<kind>.rows({ where?, source?, limit? })` | The rows of a kind, by id. 100 without a `limit`, 1,000 at most, and 8 MiB at most in one answer. |
+| `store.<kind>.get(id)` | One row, or `null`. |
+| `store.<kind>.count({ where?, source? })` | How many there are. |
+| `store.refresh(source)` | Reads a data source from its service again now, and resolves once that read ended. A read that failed leaves the rows as they were. |
+
+`where` compares the fields the plugin declares, each with a value of its type: a list holds the value, a reference is the id of the row it names. The editor marks a wrong field, a wrong value or a wrong source. `source` keeps the rows that data source holds now.
+
+A row is `{ id, data, fetchedAt }`. `data` holds the fields the plugin declares, typed and possibly missing, and what more it keeps, as `unknown`. Reading rows only reads: what a script changes goes through a function.
+
+`stores` of `daive:core` is the same by whole names, for any plugin: `stores.rows({ kind: "gitlab.merge_request", source: "gitlab.synced" })`. `stores.list()` gives the kinds, their fields and the data sources of every plugin. A kind, a field or a source nobody declares rejects with a sentence that names it.
+
+Rows hold text others wrote: reading them marks the run, as reading a target does.
 
 ## Asking Claude
 
@@ -89,4 +124,4 @@ const tags = await ask<Array<string>>(`Tag this: ${text}`, {
 
 ## What is not offered
 
-A script receives no secret and no plugin setting, in its environment or through a function: a token never leaves Daive. It reaches a service through the plugin's operations.
+A script receives no secret and no plugin setting, in its environment or through a function: a token never leaves Daive. It reaches a service through the plugin's functions. Every answer it gets from Daive is cleaned of the values of the vault.
