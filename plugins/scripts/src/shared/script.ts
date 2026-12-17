@@ -80,9 +80,10 @@ export const SCRIPT_LIMITS = {
   maxDepth: 5,
   /**
    * The time its calls wait on Daive is left out of its timeout, up to this much in all: past
-   * `timeout` plus this, by the wall clock, its process group is stopped as on timeout.
+   * `timeout` plus this, by the wall clock, its process group is stopped as on timeout. A day: a
+   * confirmation I answer the next morning still finds the run.
    */
-  heldSecondsAtMost: 3_600,
+  heldSecondsAtMost: 86_400,
   /** The calls to Daive it may have held at once; a call past them is refused. */
   callsAtOnce: 8,
   /** Among them, its questions to Claude. */

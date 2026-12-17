@@ -6,6 +6,7 @@ import {
   emptyScriptFile,
   isScriptName,
   SCRIPT_KIND,
+  SCRIPT_LIMITS,
   ScriptFile,
   type ScriptInfo,
   scriptModuleOf,
@@ -100,5 +101,15 @@ describe("scriptModuleOf", () => {
   it("names a module by its id", () => {
     assert.strictEqual(scriptModuleOf("core"), "daive:core")
     assert.strictEqual(scriptModuleOf("gitlab"), "daive:gitlab")
+  })
+})
+
+describe("the time a script's calls may hold", () => {
+  it("is a day, and its longest run still fits in one timer of Node", () => {
+    assert.strictEqual(SCRIPT_LIMITS.heldSecondsAtMost, 24 * 3_600)
+    // `setTimeout` takes 2^31 - 1 ms at most: a longer delay fires at once.
+    const longestCeilingMs =
+      (SCRIPT_LIMITS.maxTimeoutSeconds + SCRIPT_LIMITS.heldSecondsAtMost) * 1000
+    assert.isBelow(longestCeilingMs, 2 ** 31 - 1)
   })
 })

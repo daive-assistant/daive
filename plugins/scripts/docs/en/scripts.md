@@ -81,7 +81,7 @@ If the server itself crashed, the script's process may be left alive: Daive does
 
 | What | Limit |
 |---|---|
-| Time | 120 s by default, 3,600 s at most (`timeout`). The time a call waits on Daive (a confirmation, a child run, a question to Claude) does not count, for one hour at most in all: by the clock, a run never lasts more than its `timeout` plus one hour. |
+| Time | 120 s by default, 3,600 s at most (`timeout`). The time a call waits on Daive (a confirmation, a child run, a question to Claude) does not count, for 24 hours at most in all: by the clock, a run never lasts more than its `timeout` plus 24 hours. A confirmation I answer the next morning still finds the run. |
 | One wait for a run | 600 s at most (`runs.wait`, `scripts.run`): a longer wait waits again. Never on its own run, nor on a run it is a step of. |
 | Log | 1 MiB. |
 | What it returns | 1 MiB. |
