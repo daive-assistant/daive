@@ -31,6 +31,8 @@ export const ScriptMessages = defineMessages("scripts", {
     /** A `{ target }` output whose text names no target Daive knows. */
     "output.unparsed": (p: { name: string }) =>
       `The output “${p.name}” names no target Daive knows.`,
+    "output.tooLarge": (p: { bytes: number }, f: Formatters) =>
+      `The outputs of the script are larger than ${f.bytes(p.bytes)}.`,
 
     // How a run of a script ended.
     "end.exited": (p: { code: number }) => `The script ended with code ${p.code}.`,
@@ -52,10 +54,22 @@ export const ScriptMessages = defineMessages("scripts", {
     /** `files`: the names of the files that changed, joined. */
     "guard.changed": (p: { name: string; files: string }) =>
       `The script ${p.name} changed since I last ran or saved it (${p.files}).`,
+    /** `files`: the names of its files, joined. */
+    "guard.unseen": (p: { name: string; files: string }) =>
+      `I never ran or saved the script ${p.name} on this machine (${p.files}).`,
     "guard.changedRefused": "Not started: the script changed since I last ran or saved it.",
+    "guard.unseenRefused": "Not started: I never ran or saved this script on this machine.",
+    "guard.files": "Files",
+    "guard.run": "Run it",
+    "guard.skip": "Do not run",
     "guard.launchesItself": "A script does not launch itself.",
     "guard.tooDeep": (p: { depth: number }) =>
       `Scripts launch one another ${p.depth} deep at most.`,
+
+    // What a script tells me (`notify` of daive:core).
+    "notice.message": "Message from a script",
+    "notice.messageHelp": "What one of my scripts tells me while it runs.",
+    "notice.title": (p: { script: string; title: string }) => `${p.script}: ${p.title}`,
 
     // Refusals of ScriptRpcs.
     "refused.unknown": (p: { name: string }) => `The script ${p.name} does not exist.`,
@@ -72,6 +86,251 @@ export const ScriptMessages = defineMessages("scripts", {
     "starter.launch": "Launch an action",
     "starter.launchDescription":
       "Launches an action on its target, waits for its run and tells me how it ended.",
+
+    // The pages: the sidebar, the list's header, the editor's titles.
+    nav: "Scripts",
+    "page.title": "Scripts",
+    "page.description":
+      "Small programs that tie things together: I launch them by hand, on a target or on a workspace.",
+    "page.new": "New script",
+    "page.editor": "Script editor",
+
+    // The list.
+    "list.label": "My scripts",
+    "list.search": "Name, description, input",
+    "list.searchLabel": "Search scripts",
+    "list.filters": "Filter scripts",
+    "list.all": "All",
+    "list.problems": "Problems",
+    "list.byHand": "By hand, on a workspace",
+    "list.workspace": "Workspace",
+    "list.issues": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} problem`, other: `${p.count} problems` }),
+    "list.fixFirst": "Its problems are to fix before it is launched.",
+    /** `kinds`: the kinds of target it launches from, joined. */
+    "list.fromTargetOnly": (p: { kinds: string }) =>
+      `It launches from a target (${p.kinds}): I open it from the target's menu.`,
+    "list.moreActions": (p: { name: string }) => `More actions on ${p.name}`,
+    "list.editOf": (p: { name: string }) => `Edit ${p.name}`,
+    "list.launchOf": (p: { name: string }) => `Launch ${p.name}`,
+    "list.count": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} script`, other: `${p.count} scripts` }),
+    "list.countOf": (p: { shown: number; total: number }, f: Formatters) =>
+      p.shown === 0
+        ? `no script of ${p.total}`
+        : f.plural(p.total, {
+            one: `${p.shown} of ${p.total} script`,
+            other: `${p.shown} of ${p.total} scripts`,
+          }),
+    "list.noMatch": "No script matches my search.",
+    "list.noMatchDescription":
+      "The search reads the name, the title, the description, the inputs, the outputs and the kinds of target.",
+    "list.showAll": "Show all",
+    "list.errorTitle": "The scripts could not be read",
+    "empty.title": "No script yet",
+    "empty.description":
+      "A script ties things together: it reads targets, calls the plugins' operations and launches agents.",
+
+    "menu.edit": "Edit",
+    "menu.launch": "Launch",
+    "menu.duplicate": "Duplicate",
+    "menu.delete": "Delete",
+    "delete.title": (p: { name: string }) => `Delete the script ${p.name}?`,
+    "delete.description": "Its folder and its code are deleted. Its past runs stay in the history.",
+    "delete.confirm": "Delete",
+    "delete.done": (p: { name: string }) => `Script ${p.name} deleted`,
+
+    // How a field type reads.
+    "type.string": "text",
+    "type.text": "long text",
+    "type.markdown": "markdown",
+    "type.number": "number",
+    "type.boolean": "yes or no",
+    "type.url": "URL",
+    "type.branch": "branch",
+    "type.path": "path",
+    "type.date": "date",
+    "type.choice": "choice",
+    "type.target": "target",
+    "type.list": "list",
+    "type.record": "record",
+    /** `name (type)`, in a row of the list. */
+    "type.field": (p: { name: string; type: string }) => `${p.name} (${p.type})`,
+
+    // The editor: its states and its bar.
+    "editor.newTitle": "New script",
+    "editor.save": "Save",
+    "editor.create": "Create the script",
+    "editor.saved": (p: { name: string }) => `Script ${p.name} saved`,
+    "editor.launchNeedsSave": "Save it without problems before launching it.",
+    "editor.reload": "Reload",
+    "editor.saveAnyway": "Save anyway",
+    "editor.stateSaved": "Saved",
+    "editor.stateModified": "Modified",
+    "editor.discardChanges": "Discard my changes",
+    "editor.moreActions": "More actions",
+    "editor.copyPath": "Copy the folder's path",
+    "editor.pathCopied": "Path copied",
+    "editor.renameNote": "Saving renames its folder, not what calls it:",
+    "editor.notFoundTitle": "Script not found",
+    "editor.notFoundDescription": (p: { name: string }) =>
+      `The script ${p.name} does not exist, or no longer does.`,
+    "editor.scriptGone": "This script no longer exists: its folder was deleted.",
+    "editor.backToScripts": "See scripts",
+    "editor.loadFailed": "This script could not be read.",
+    "editor.issuesTitle": "To fix before saving",
+    "editor.unreadableJson":
+      "script.json does not read as a script: the editor keeps the last version that did.",
+    "editor.shortcutsGroup": "Script editor",
+    "editor.shortcutSave": "Save the script",
+    "editor.sections": "Parts of the editor",
+
+    // The editor's sections.
+    "editor.code": "Code",
+    "editor.codeEditor": "The script's code, in TypeScript",
+    "editor.identity": "Identity",
+    "editor.identityDescription": "The name of its folder, and what it does.",
+    "editor.inputsAndOutputs": "Inputs and outputs",
+    "editor.ioDescription": "What it asks for at launch, and what it gives back.",
+    "editor.launchSection": "Launch",
+    "editor.runSection": "Running",
+    "editor.runDescription": "What it touches, and the time it has.",
+    "editor.files": "Files",
+
+    // Identity and running.
+    "editor.name": "Name",
+    "editor.nameHelp": "The name of its folder: lower case letters, digits and dashes.",
+    "editor.titleLabel": "Title",
+    "editor.titleHelp": "Optional: what menus show.",
+    "editor.descriptionLabel": "Description",
+    "editor.descriptionHelp": "One sentence: what it does.",
+    "editor.effects": "Effects",
+    "editor.timeout": "Time limit",
+    "editor.timeoutHelp": (p: { seconds: number }) =>
+      `Past it, Daive stops it. ${p.seconds} s by default.`,
+    "editor.seconds": "s",
+    "editor.isolated": "Run it apart",
+    "editor.isolatedHelp":
+      "A home folder of its own, in a temporary folder, and no SSH agent. Not a sandbox: it keeps my rights on my files and my network.",
+
+    // Inputs and outputs.
+    "editor.inputs": "Inputs",
+    "editor.addInput": "Add an input",
+    "editor.noInputs": "No inputs: it needs nothing.",
+    "editor.inputName": "Name",
+    "editor.inputLabel": "Label",
+    "editor.required": "Required",
+    "editor.removeInput": (p: { name: string }) => `Remove the input ${p.name}`,
+    "editor.outputs": "Outputs",
+    "editor.addOutput": "Add an output",
+    "editor.noOutputs": "No outputs: it gives nothing back.",
+    "editor.outputDescription": "What it is (in English, for a model)",
+    "editor.removeOutput": (p: { name: string }) => `Remove the output ${p.name}`,
+    "editor.typeInFile": (p: { type: string }) => `${p.type}, set in script.json`,
+    "editor.typeOf": (p: { name: string }) => `Type of ${p.name}`,
+    "editor.labelOf": (p: { name: string }) => `Label of ${p.name}`,
+    "editor.descriptionOf": (p: { name: string }) => `What ${p.name} is, in English`,
+    "editor.nameOfInputInvalid":
+      "A name takes lower case letters, digits and _, and starts with a letter.",
+    "editor.kindMissing": "Pick a kind of target.",
+
+    // Launch: where it launches from, where it runs.
+    "editor.launchesFromTitle": "Launches from",
+    "editor.launchesFromHelp":
+      "Where it launches from, the value each target gives its inputs, and at which stage to offer it first.",
+    "editor.targetsHeading": "Targets",
+    "editor.targetSentence": (p: { kind: string }) =>
+      `Every ${p.kind} offers the script in its menu, and the launch prefills its inputs.`,
+    "editor.noTargets": "No target: it launches by hand, on a workspace picked at launch.",
+    "editor.noInputsToFill": "No input to fill: it launches as it is.",
+    "editor.recommendHeading": "Recommendation",
+    "editor.recommendHint":
+      "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",
+    "editor.placementHeading": "Location",
+    "editor.placeHere": "Main folder",
+    "editor.placeHereHelp": "The workspace's folder, as it is.",
+    "editor.placeIsolated": "Isolated copy",
+    "editor.placeIsolatedHelp": "A worktree of its own, named after an input.",
+    "editor.placeIsolatedName": "Named after",
+    "editor.placeIsolatedNameNone": "The script's name",
+    "editor.placeTargetBranch": "Target's branch",
+    "editor.placeTargetBranchHelp": "A worktree on the target's branch.",
+    "editor.placeTargetBranchNone": "None of its targets has a branch.",
+    "editor.placementHint": "The workspace is picked at launch, or follows the target.",
+
+    // How a script runs, told beside the editor.
+    "editor.howItRuns": "How it runs",
+    "editor.howCwd": "It runs in the folder of the workspace, or of its worktree when it has one.",
+    "editor.howInputs":
+      "Its default export receives its inputs (input) and daive, the functions of daive:core.",
+    "editor.howOutputs":
+      "What it returns ends its run: its declared outputs are read from it, and what it prints goes to the run's log.",
+    "editor.howEnv":
+      "It sees only the essentials of the environment (PATH, HOME, the language) and the DAIVE_ variables: never a secret nor a plugin's setting. It reaches a plugin through its operations, and a write asks me first.",
+    "editor.howEnd":
+      "Past its time limit, Daive stops it with everything it started. An error it throws is a failure.",
+    "editor.howRuntime":
+      "Daive's own Node runs it where it is: TypeScript without a build, which imports its neighbours.",
+    "editor.howTrust":
+      "It is my code, run with my rights on my files and my network: an automation starts it alone only as I last saved or launched it.",
+
+    // The checks of the code.
+    "editor.diagnosticsNone": "No errors",
+    "editor.diagnosticsErrors": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} error`, other: `${p.count} errors` }),
+    "editor.diagnosticsWarnings": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} warning`, other: `${p.count} warnings` }),
+    "editor.diagnosticsChecking": "Checking",
+    "editor.diagnosticsList": "TypeScript errors",
+    "editor.diagnosticAt": (p: { line: number; column: number }) =>
+      `Line ${p.line}, column ${p.column}`,
+    "editor.diagnosticGo": (p: { line: number }) => `Go to line ${p.line}`,
+
+    // The functions explorer.
+    "functions.show": "Show the functions",
+    "functions.hide": "Hide the functions",
+    "functions.title": "Functions",
+    "functions.search": "Search a function",
+    "functions.searchPlaceholder": "notify, launch, postReview",
+    "functions.count": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} function`, other: `${p.count} functions` }),
+    "functions.empty": "No function matches.",
+    "functions.failed": "The functions could not be read.",
+    "functions.hint": "A click inserts the call at the caret, with its import.",
+    "functions.insert": (p: { name: string }) => `Insert ${p.name} at the caret`,
+    "functions.docs": (p: { name: string }) => `Documentation of ${p.name}`,
+    "functions.more": (p: { name: string }) => `Details of ${p.name}`,
+    "functions.types": "Types",
+    "functions.object": "object",
+    "functions.example": "Example",
+    "functions.params": "Parameters",
+    "functions.deprecated": "deprecated",
+    "functions.writes": "asks me first",
+    "functions.writesHelp": "It writes: every call shows me what leaves and waits for my yes.",
+
+    // The file changed on disk while I edit it.
+    "conflict.title": "The file changed",
+    "conflict.body": "My changes are not saved, and the version on disk is different.",
+    "conflict.theirs": "Take the version on disk",
+    "conflict.mine": "Keep mine",
+    "conflict.showDiff": "Show the differences",
+    "conflict.hideDiff": "Hide the differences",
+    "conflict.definition": "script.json differs too.",
+    "conflict.mineFile": "my version",
+    "conflict.theirsFile": "on disk",
+
+    // Naming a new script.
+    "name.title": "Name the script",
+    "name.description": "Its name is its folder's, scripts/<name>, and its runs'.",
+    "name.suggested": "Suggested from the title",
+    "name.taken": (p: { name: string }) => `A script is already named ${p.name}.`,
+    "name.invalid": "Lower case letters, digits and dashes, starting with a letter or a digit.",
+    "name.ok": "This name is free.",
+    "name.save": "Save under this name",
+    "name.cancel": "Cancel",
+
+    // Starting a new script.
+    "starter.title": "Start from",
   },
 })
 

@@ -1,0 +1,435 @@
+import {
+  isEnded,
+  literal,
+  NewNotification,
+  type Run,
+  type Subject,
+  type TargetRef,
+  type Trust,
+  type Value,
+} from "@daive/sdk/contracts"
+import {
+  Catalog,
+  Notifications,
+  PluginFiles,
+  Redactor,
+  type RunScope,
+  Runs,
+} from "@daive/sdk/server"
+import { Context, Duration, Effect, Layer, Option, Ref, type Schema, Stream } from "effect"
+import { ScriptMessages } from "../../messages.ts"
+import { SCRIPT_KIND } from "../../shared/script.ts"
+import {
+  AskArgs,
+  actionInfoOf,
+  CALLS,
+  englishReader,
+  isScript,
+  kindInfoOf,
+  LaunchArgs,
+  MESSAGE_NOTICE,
+  NotifyArgs,
+  needsEnglish,
+  noticeOf,
+  OperationArgs,
+  RunArgs,
+  RunWaitArgs,
+  readArgs,
+  readsOutside,
+  refOfKey,
+  runInfoOf,
+  STATE_FULL,
+  STATE_SPEC,
+  StateKeyArgs,
+  StateSetArgs,
+  stateFileOf,
+  stateFits,
+  stateKeyProblem,
+  TargetArgs,
+  TargetsArgs,
+  targetOf,
+  targetsOfQuery,
+  targetsQueryProblem,
+  waitSecondsOf,
+  withStateKey,
+} from "../domain/calls.ts"
+import { mapStrings, stringsIn } from "../domain/harness.ts"
+import type { ToolAsk } from "../ports/ToolServer.ts"
+import { Asks } from "./Asks.ts"
+import type { ScriptCall } from "./ScriptRunner.ts"
+
+/** One run of a script, as its calls are answered. */
+interface Calling {
+  readonly scope: RunScope
+  /** The script's name. */
+  readonly script: string
+  /** How many runs it launched so far: its steps are `script#<n>`. */
+  readonly steps: Ref.Ref<number>
+}
+
+const fail = (message: string) => Effect.fail(message)
+
+/**
+ * What answers the calls a script makes to Daive (`daive:core`, the generated modules), for one
+ * run: each call is closed over the run's `RunScope`, so that everything it does is the run's, under
+ * the core's guards. Nothing here decides what a script may do toward the outside:
+ *
+ * - an operation goes to `RunScope.operate`, here and nowhere else (`test/doors.test.ts`): the core
+ *   asks me before every write, on the operation's own preview, and refuses one in a run nobody is
+ *   behind before any preview;
+ * - a launch goes to `RunScope.children.launch`: a step of this run, attended and marked as it is;
+ * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`.
+ *
+ * What it adds is what a script reads: a call that gave it text written outside (a target's field,
+ * a run that read some, a state key such a run set) marks the run (`RunScope.markOutside`), so
+ * that the sessions and the children it opens next start marked; what it keeps (its state) is
+ * scrubbed of the vault's values. No call writes the approvals. Its errors are English: a script
+ * reads them as the message of what its `await` throws.
+ */
+export class ScriptCalls extends Context.Service<
+  ScriptCalls,
+  {
+    /** How the calls of the run of `scope`, a run of the script `script`, are answered. */
+    readonly open: (scope: RunScope, script: string) => Effect.Effect<ScriptCall>
+  }
+>()("@daive/plugin-scripts/ScriptCalls") {
+  static readonly layer = Layer.effect(
+    ScriptCalls,
+    Effect.gen(function* () {
+      const notifications = yield* Notifications
+      const catalog = yield* Catalog
+      const runs = yield* Runs
+      const files = yield* PluginFiles
+      const redactor = yield* Redactor
+      const asks = yield* Asks
+      const english = englishReader()
+
+      const snapshotNow = Effect.flatMap(Stream.runHead(catalog.changes), (found) =>
+        Option.isNone(found)
+          ? fail("Daive's catalog is not ready yet: try again.")
+          : Effect.succeed(found.value),
+      )
+
+      /** The run as it stands now: what it read since it started counts. */
+      const current = (calling: Calling) =>
+        runs.get(calling.scope.run.id).pipe(Effect.orElseSucceed(() => calling.scope.run))
+
+      /**
+       * The target `text` names: one of the run's own by its label, what a kind reads it as (one of
+       * `kind` first, when the caller wants one), a `<kind>:<id>` key, or a target Daive lists
+       * under that label.
+       */
+      const refOf = (run: Run, text: string, kind?: string) =>
+        Effect.gen(function* () {
+          const wanted = (one: { readonly kind: string }) => kind === undefined || one.kind === kind
+          const own = Object.values(run.targets)
+            .flat()
+            .find((one) => one.label === text && wanted(one))
+          if (own !== undefined) return { kind: own.kind, id: own.id } satisfies TargetRef
+          const parsed = yield* catalog.parse(text)
+          const read = parsed.find((one) => wanted(one.ref)) ?? parsed[0]
+          if (read !== undefined) return read.ref
+          const kinds = (yield* snapshotNow).targetKinds.map((one) => one.kind)
+          const key = refOfKey(text, kinds)
+          if (key !== null) return key
+          for (const one of kinds.filter((name) => kind === undefined || name === kind)) {
+            const listed = (yield* catalog.targets(one)).find((target) => target.label === text)
+            if (listed !== undefined) return listed.ref
+          }
+          return yield* fail(`${text} names no target Daive knows.`)
+        })
+
+      // --- notify -------------------------------------------------------------------------------
+
+      const notify = (calling: Calling, args: NotifyArgs) =>
+        Effect.gen(function* () {
+          const notice = noticeOf(args, calling.scope.run.id)
+          if (notice._tag === "Wrong") return yield* fail(notice.error)
+          yield* notifications
+            .notify(
+              new NewNotification({
+                kind: MESSAGE_NOTICE,
+                title: ScriptMessages.text("notice.title", {
+                  script: calling.script,
+                  title: notice.title,
+                }),
+                ...(notice.body === null ? {} : { body: literal(notice.body) }),
+                ...(notice.level === undefined ? {} : { level: notice.level }),
+                href: notice.href,
+              }),
+            )
+            .pipe(Effect.mapError(() => "Daive could not send the notification."))
+          return null
+        })
+
+      // --- actions, scripts, runs ---------------------------------------------------------------
+
+      const actions = Effect.map(snapshotNow, (snapshot) =>
+        snapshot.launchables.map((one) => actionInfoOf(one, english)),
+      )
+
+      const launch = (calling: Calling, args: LaunchArgs) =>
+        Effect.gen(function* () {
+          const subject: Subject | null =
+            args.script !== undefined
+              ? { kind: SCRIPT_KIND, name: args.script }
+              : args.action !== undefined
+                ? { kind: args.action.kind, name: args.action.name }
+                : null
+          if (subject === null) return yield* fail("Say what to launch: a script or an action.")
+          if (isScript(subject, calling.script)) {
+            return yield* fail(`The script ${calling.script} cannot run itself.`)
+          }
+          const run = yield* current(calling)
+          const targets: Array<TargetRef> = []
+          for (const text of args.targets) targets.push(yield* refOf(run, text))
+          // What a run that read outside text gives is outside text.
+          const trust: Trust = run.readOutside ? "outside" : "own"
+          const step = `script#${yield* Ref.updateAndGet(calling.steps, (count) => count + 1)}`
+          const child = yield* calling.scope.children
+            .launch({
+              subject,
+              targets,
+              inputs: Object.fromEntries(
+                Object.entries(args.inputs).map(([name, value]) => [name, { value, trust }]),
+              ),
+              // An action where its own placement says (an agent's worktree, a target's branch);
+              // another script in this run's folder, as a step of it.
+              place: args.script !== undefined ? "parent" : "own",
+              step,
+            })
+            .pipe(
+              Effect.mapError((refused) => needsEnglish(refused.needs, refused.message, english)),
+            )
+          return runInfoOf(child, english)
+        })
+
+      /** A run, as a script reads it: one that read outside text marks the run that reads it. */
+      const readRun = (calling: Calling, id: string) =>
+        Effect.gen(function* () {
+          const run = yield* runs.get(id).pipe(Effect.mapError(() => `Daive keeps no run ${id}.`))
+          if (run.readOutside && id !== calling.scope.run.id) yield* calling.scope.markOutside
+          return runInfoOf(run, english)
+        })
+
+      /** Held until the run `id` ended, `timeout` seconds at most: one call, never a poll. */
+      const waitRun = (calling: Calling, id: string, timeout: number) =>
+        Effect.gen(function* () {
+          const gone = () => `Daive keeps no run ${id}.`
+          const first = yield* runs.get(id).pipe(Effect.mapError(gone))
+          if (!isEnded(first.status)) {
+            const seconds = waitSecondsOf(timeout)
+            const followed: Stream.Stream<Run, string> =
+              first.parent === calling.scope.run.id
+                ? calling.scope.children.follow(id)
+                : runs.changes.pipe(
+                    Stream.mapEffect(() => runs.get(id).pipe(Effect.mapError(gone))),
+                  )
+            yield* followed.pipe(
+              Stream.filter((run) => isEnded(run.status)),
+              Stream.runHead,
+              Effect.timeoutOption(Duration.seconds(seconds)),
+            )
+            // Read again rather than trusted: the time ran out, or what was followed stopped.
+            const last = yield* runs.get(id).pipe(Effect.mapError(gone))
+            if (!isEnded(last.status)) {
+              return yield* fail(`The run ${id} did not end in ${seconds} s: it goes on.`)
+            }
+          }
+          return yield* readRun(calling, id)
+        })
+
+      // --- targets ------------------------------------------------------------------------------
+
+      const kinds = Effect.map(snapshotNow, (snapshot) =>
+        snapshot.targetKinds.map((kind) => kindInfoOf(kind, english)),
+      )
+
+      const listTargets = (calling: Calling, args: TargetsArgs) =>
+        Effect.gen(function* () {
+          const snapshot = yield* snapshotNow
+          const problem = targetsQueryProblem(snapshot, args)
+          if (problem !== null) return yield* fail(problem)
+          const found = targetsOfQuery(yield* catalog.targets(args.kind), args)
+          const kind = snapshot.targetKinds.find((one) => one.kind === args.kind)
+          if (readsOutside(kind, found)) yield* calling.scope.markOutside
+          return found.map(targetOf)
+        })
+
+      /** The target a reference names: as Daive lists it, else read again by its kind; or `null`. */
+      const findTarget = (calling: Calling, args: TargetArgs) =>
+        Effect.gen(function* () {
+          const ref: TargetRef | null =
+            args.kind !== undefined && args.id !== undefined
+              ? { kind: args.kind, id: args.id }
+              : yield* refOf(yield* current(calling), args.reference).pipe(
+                  Effect.orElseSucceed(() => null),
+                )
+          if (ref === null) return null
+          const kind = (yield* snapshotNow).targetKinds.find((one) => one.kind === ref.kind)
+          if (kind === undefined) return null
+          const listed = (yield* catalog.targets(ref.kind)).find(
+            (target) => target.ref.id === ref.id,
+          )
+          const found =
+            listed ?? (yield* catalog.resolve(ref).pipe(Effect.orElseSucceed(() => null)))
+          if (found === null) return null
+          if (readsOutside(kind, [found])) yield* calling.scope.markOutside
+          return targetOf(found)
+        })
+
+      // --- operations ---------------------------------------------------------------------------
+
+      const operation = (calling: Calling, args: OperationArgs) =>
+        Effect.gen(function* () {
+          const info = (yield* snapshotNow).operations.find((one) => one.id === args.id)
+          const target =
+            args.target === null || info?.targetless === true
+              ? undefined
+              : yield* refOf(yield* current(calling), args.target, info?.kind)
+          // The one door: the core checks it, asks me before a write, marks what it read.
+          const operated = yield* calling.scope
+            .operate({
+              operation: args.id,
+              ...(target === undefined ? {} : { target }),
+              inputs: args.input,
+            })
+            .pipe(
+              Effect.mapError((failure) =>
+                failure._tag === "OperationCancelled"
+                  ? `I said no to ${args.id}: nothing was written.`
+                  : failure.reason,
+              ),
+            )
+          return Object.fromEntries(
+            Object.entries(operated.outputs).map(([name, output]) => [name, output.value]),
+          )
+        })
+
+      // --- state --------------------------------------------------------------------------------
+
+      const stateOf = (calling: Calling) =>
+        files
+          .file(stateFileOf(calling.script), STATE_SPEC)
+          .pipe(Effect.mapError(() => "This script's state was written by a newer Daive."))
+
+      /** `value` with every string of it, keys included, scrubbed of the vault's values. */
+      const scrubbed = (value: Value) =>
+        Effect.gen(function* () {
+          const strings = stringsIn(value)
+          const clean = yield* Effect.forEach(strings, (text) => redactor.scrub(text))
+          const map = new Map(strings.map((text, index) => [text, clean[index] ?? text]))
+          return mapStrings(value, (text) => map.get(text) ?? text) as Value
+        })
+
+      /** `key` as it is kept: checked, and scrubbed as every string a script keeps. */
+      const keptKey = (key: string) => {
+        const problem = stateKeyProblem(key)
+        return problem === null ? redactor.scrub(key) : fail(problem)
+      }
+
+      const stateGet = (calling: Calling, asked: string) =>
+        Effect.gen(function* () {
+          const key = yield* keptKey(asked)
+          const { values, outside } = yield* (yield* stateOf(calling)).read
+          if (!Object.hasOwn(values, key)) return null
+          if (outside?.includes(key) === true) yield* calling.scope.markOutside
+          return { value: values[key] ?? null }
+        })
+
+      const stateSet = (calling: Calling, asked: string, value: Value) =>
+        Effect.gen(function* () {
+          const key = yield* keptKey(asked)
+          const file = yield* stateOf(calling)
+          const kept = yield* scrubbed(value)
+          // What a run that read outside text keeps is outside text.
+          const outside = (yield* current(calling)).readOutside
+          let fits = true
+          yield* file.update((held) => {
+            const next = withStateKey(held, key, kept, outside)
+            fits = stateFits(next.values)
+            return fits ? next : held
+          })
+          if (!fits) return yield* fail(STATE_FULL)
+          return null
+        })
+
+      const stateDelete = (calling: Calling, asked: string) =>
+        Effect.gen(function* () {
+          const key = yield* keptKey(asked)
+          const file = yield* stateOf(calling)
+          yield* file.update((held) => withStateKey(held, key, undefined, false))
+          return null
+        })
+
+      const stateAll = (calling: Calling) =>
+        Effect.gen(function* () {
+          const { values, outside } = yield* (yield* stateOf(calling)).read
+          if ((outside ?? []).length > 0) yield* calling.scope.markOutside
+          return values
+        })
+
+      // --- The calls, by name -------------------------------------------------------------------
+
+      /** The call `ask`, its arguments read as `schema`, answered by `answer`. */
+      const reading = <S extends Schema.Top & { readonly DecodingServices: never }, A>(
+        schema: S,
+        ask: ToolAsk,
+        answer: (args: S["Type"]) => Effect.Effect<A, string>,
+      ): Effect.Effect<A, string> => {
+        const read = readArgs(schema, ask.tool, ask.args)
+        return read._tag === "Wrong" ? fail(read.error) : answer(read.args)
+      }
+
+      const answer = (calling: Calling, ask: ToolAsk): Effect.Effect<unknown, string> => {
+        switch (ask.tool) {
+          case CALLS.notify:
+            return reading(NotifyArgs, ask, (args) => notify(calling, args))
+          case CALLS.actions:
+            return actions
+          case CALLS.launch:
+            return reading(LaunchArgs, ask, (args) => launch(calling, args))
+          case CALLS.run:
+            return reading(RunArgs, ask, (args) => readRun(calling, args.id))
+          case CALLS.runWait:
+            return reading(RunWaitArgs, ask, (args) => waitRun(calling, args.id, args.timeout))
+          case CALLS.kinds:
+            return kinds
+          case CALLS.targets:
+            return reading(TargetsArgs, ask, (args) => listTargets(calling, args))
+          case CALLS.target:
+            return reading(TargetArgs, ask, (args) => findTarget(calling, args))
+          case CALLS.stateGet:
+            return reading(StateKeyArgs, ask, (args) => stateGet(calling, args.key))
+          case CALLS.stateSet:
+            return reading(StateSetArgs, ask, (args) => stateSet(calling, args.key, args.value))
+          case CALLS.stateDelete:
+            return reading(StateKeyArgs, ask, (args) => stateDelete(calling, args.key))
+          case CALLS.stateAll:
+            return stateAll(calling)
+          case CALLS.ask:
+            return reading(AskArgs, ask, (args) => asks.ask(calling.scope, calling.script, args))
+          case CALLS.operation:
+            return reading(OperationArgs, ask, (args) => operation(calling, args))
+          default:
+            return fail(`Daive has no call ${ask.tool}.`)
+        }
+      }
+
+      const open = Effect.fn("scripts.ScriptCalls.open")(function* (
+        scope: RunScope,
+        script: string,
+      ) {
+        const calling: Calling = { scope, script, steps: yield* Ref.make(0) }
+        const call: ScriptCall = (ask) =>
+          answer(calling, ask).pipe(
+            // The call's span: its name, never its arguments nor its answer.
+            Effect.withSpan("scripts.ScriptCalls.call", { attributes: { "call.tool": ask.tool } }),
+          )
+        return call
+      })
+
+      return ScriptCalls.of({ open })
+    }),
+  )
+}
