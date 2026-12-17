@@ -7,6 +7,7 @@ import {
   LaunchMessages,
   LaunchRefused,
   labelOn,
+  launchableIn,
   type MenuContext,
   pageField,
   plan as planLaunch,
@@ -96,7 +97,6 @@ import {
   fieldIssuesOf,
   firstWorkspaceOf,
   kindLabelOf,
-  launchableOf,
   needTexts,
   opensPage,
   opensSession,
@@ -782,7 +782,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
   const [subject, setSubject] = useState<Subject | null>(input.subject ?? null)
   const [choices, setChoices] = useState<Choices>(() => choicesOf(input.prefill))
   const [picked, setPicked] = useState<string | null>(null)
-  const early = catalog === null || subject === null ? null : launchableOf(catalog.catalog, subject)
+  const early = catalog === null || subject === null ? null : launchableIn(catalog.catalog, subject)
   // Opened on no target, an action that launches from a workspace takes the one I pick here.
   const picking = input.targets.length === 0 && early !== null && picksWorkspace(early)
   const workspace = picking
@@ -807,7 +807,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       </LaunchState>
     )
   }
-  const launchable = subject === null ? null : launchableOf(catalog.catalog, subject)
+  const launchable = subject === null ? null : launchableIn(catalog.catalog, subject)
   if (subject !== null && launchable === null) {
     return (
       <LaunchState>

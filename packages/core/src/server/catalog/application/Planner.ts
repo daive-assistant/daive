@@ -5,12 +5,12 @@ import {
   LaunchMessages,
   type LaunchPlan,
   type LaunchRequest,
+  launchableIn,
   type Need,
   type PlanInput,
   type PlanRun,
   plan,
   type ReadState,
-  subjectKey,
   type TargetSnapshot,
 } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Option, Stream } from "effect"
@@ -42,6 +42,8 @@ export interface Prepared {
   readonly plan: LaunchPlan
   /** `null` when the subject is unknown. */
   readonly launchable: Launchable | null
+  /** Its kind does not list it (`CatalogSnapshot.unlisted`): I alone launch it. */
+  readonly unlisted: boolean
   /** The targets, read again. */
   readonly targets: ReadonlyArray<TargetSnapshot>
 }
@@ -80,16 +82,17 @@ export class Planner extends Context.Service<
         runs: ReadonlyArray<PlanRun> = [],
       ) {
         const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
-        const wanted = subjectKey(request.subject)
         const launchable =
-          given ?? snapshot?.launchables.find((it) => subjectKey(it.subject) === wanted)
-        if (snapshot === undefined || launchable === undefined) {
+          given ?? (snapshot === undefined ? null : launchableIn(snapshot, request.subject))
+        if (snapshot === undefined || launchable === null) {
           return {
             plan: refusedPlan([issuesNeed([issueOf(LaunchMessages.text("unknownAction"))])]),
             launchable: null,
+            unlisted: false,
             targets: [],
           } satisfies Prepared
         }
+        const unlisted = snapshot.unlisted.includes(launchable)
         const lookups = yield* Effect.forEach(
           Object.values(request.targets).flat(),
           (ref) => Effect.map(catalog.lookup([ref]), ([found]) => found),
@@ -101,7 +104,7 @@ export class Planner extends Context.Service<
         )
         const targets = lookups.flatMap((it) => (it?._tag === "Found" ? [it.snapshot] : []))
         if (gone.length > 0) {
-          return { plan: refusedPlan(gone), launchable, targets } satisfies Prepared
+          return { plan: refusedPlan(gone), launchable, unlisted, targets } satisfies Prepared
         }
 
         const known = yield* workspaces.list
@@ -121,7 +124,7 @@ export class Planner extends Context.Service<
           reads = { ...reads, ...Object.fromEntries(results.map((it) => [it.key, it.state])) }
           planned = plan(input(reads))
         }
-        return { plan: planned, launchable, targets } satisfies Prepared
+        return { plan: planned, launchable, unlisted, targets } satisfies Prepared
       })
 
       return Planner.of({

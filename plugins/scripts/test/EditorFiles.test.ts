@@ -63,6 +63,7 @@ const snapshotOf = (
   stores: [],
   tools: [],
   launchables,
+  unlisted: [],
 })
 
 const pluginOf = (id: string, name: string) =>

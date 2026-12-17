@@ -260,6 +260,15 @@ export interface ActionKind {
   /** Its definitions, at once and then on every change. */
   readonly definitions: Stream.Stream<ReadonlyArray<ActionDef>>
   /**
+   * Definitions only I may launch, by hand, at once and then on every change: one I am still
+   * writing, which I try. No menu, palette, automation nor list shows them
+   * (`CatalogSnapshot.unlisted`): they are launched by their subject, from a page of the plugin
+   * that opens the launch dialog on it, and a rule, a trigger or a step of another run is refused.
+   * A run of one lives as any other, after its definition is gone too. A name `definitions` also
+   * gives is the listed one.
+   */
+  readonly unlisted?: Stream.Stream<ReadonlyArray<ActionDef>>
+  /**
    * The body of a run: from `running` until the run ends. Success ends it `succeeded`; `RunFailed`
    * ends it `failed`; `RunInterrupted` ends it `interrupted` (it may be resumed). Stop interrupts
    * it, which closes its Scope. It runs in the core's fiber.

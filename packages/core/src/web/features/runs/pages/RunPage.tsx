@@ -1,6 +1,7 @@
 import {
   isDaivePage,
   isRunUnderWay,
+  launchableIn,
   outputFormKey,
   pageField,
   type Run,
@@ -181,9 +182,7 @@ const Moves = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
   const catalog = useAtomValue(catalogValueAtom)
   const kind = catalog?.actionKinds.find((one) => one.kind === run.subject.kind)
-  const editor = catalog?.launchables.find(
-    (one) => subjectKey(one.subject) === subjectKey(run.subject),
-  )?.editor
+  const editor = catalog === null ? undefined : launchableIn(catalog, run.subject)?.editor
   const moves = movesOf(run, kind ?? {})
   const launch = useLaunch()
   const [confirmStop, setConfirmStop] = useState(false)

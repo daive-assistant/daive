@@ -205,11 +205,14 @@ describe("the runs list", () => {
 describe("a run", () => {
   it("names its inputs as its action declares them, and falls back to the name", () => {
     const subject = { kind: "agent", name: "fix-ci" }
+    const draft = { kind: "agent", name: "draft" }
     const catalog = {
       launchables: [{ subject, inputs: [{ name: "failed_jobs", label: literal("Failed jobs") }] }],
+      unlisted: [{ subject: draft, inputs: [{ name: "branch", label: literal("Branch") }] }],
     }
     expect(inputLabelOf(catalog, subject, "failed_jobs")).toEqual(literal("Failed jobs"))
     expect(inputLabelOf(catalog, subject, "branch")).toBeNull()
+    expect(inputLabelOf(catalog, draft, "branch")).toEqual(literal("Branch"))
     expect(inputLabelOf(null, subject, "failed_jobs")).toBeNull()
   })
 
