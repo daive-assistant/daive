@@ -1,6 +1,7 @@
 import {
   type Contributed,
   type LoadedPlugin,
+  lookSlotsOf,
   MENTION_PREFIX,
   type MentionProvider,
   type NotificationCardProps,
@@ -82,6 +83,7 @@ export const mergeSlots = (
 
   return {
     plugins,
+    ...lookSlotsOf(plugins, report),
     pages: all(({ web }) => web.pages),
     navigation: all(({ web }) => web.navigation),
     toolCards,

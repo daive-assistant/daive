@@ -1,6 +1,30 @@
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect } from "react"
-import type { Text } from "../contracts/index.ts"
+import type { Subject, TargetRef, Text, Value } from "../contracts/index.ts"
 import type { ShortcutSpec } from "./plugin.ts"
+
+/**
+ * What a launch dialog starts from: values of its inputs by name, and a workspace. A value given
+ * here wins over the one a target's field would give; the person can still change it. A whole
+ * `LaunchRequest` fits, as "Run again" gives one.
+ */
+export interface LaunchPrefill {
+  readonly inputs?: Readonly<Record<string, Value>>
+  readonly workspace?: string | null
+}
+
+/** What `Host.launch` opens the launch dialog with. */
+export interface LaunchInput {
+  readonly targets: ReadonlyArray<TargetRef>
+  /** The action to launch; without one, the dialog lets the person pick. */
+  readonly subject?: Subject
+  /** Values to start from, as "Run again" does with what a run confirmed. */
+  readonly prefill?: LaunchPrefill
+  /**
+   * Once launched: `open` (default) goes to the session it opened, or to its run; `stay` only
+   * closes the dialog, for a surface that shows the new session where it is.
+   */
+  readonly after?: "open" | "stay"
+}
 
 /** A toast: references and states only, never what someone wrote. */
 export interface HostToast {
@@ -77,9 +101,43 @@ export interface CloseSessionDialogProps {
 
 /**
  * The core UI a plugin needs and only the app can build, since it needs core data. The SDK
- * declares it; the app gives the implementations, from its features.
+ * declares it; the app gives the implementations, from its features. The members about targets
+ * and runs are given once the shell mounts the catalog and runs features: until then their
+ * components draw nothing and `useLaunch` opens nothing.
  */
 export interface Host {
+  /** The core's menu of the actions that apply to `targets`. */
+  readonly ActionsMenu?: ComponentType<{
+    readonly targets: ReadonlyArray<TargetRef>
+    readonly align?: "start" | "end"
+    /** `outline`: a bordered button, beside other bordered ones (a page's header). */
+    readonly variant?: "quiet" | "outline"
+  }>
+  /** The one recommended action of `target`, as a button. */
+  readonly NextStepButton?: ComponentType<{ readonly target: TargetRef }>
+  /** A target as a chip: its kind's icon, its reference, a link to its page. */
+  readonly TargetChip?: ComponentType<{ readonly target: TargetRef; readonly label?: string }>
+  /** The runs launched on `target`. */
+  readonly WhatRanHere?: ComponentType<{ readonly target: TargetRef }>
+  /** What Daive does on `target` now: "Running" or "Waiting for me" from runs; nothing when idle. */
+  readonly ActivityBadge?: ComponentType<{ readonly target: TargetRef }>
+  /**
+   * The links of a target as chips, a guess marked as one. `except`: targets not to show (the
+   * workspace a worktree row already sits in); `exceptKinds`: kinds not to show (a row shows only
+   * the work other kinds link to it).
+   */
+  readonly TargetLinks?: ComponentType<{
+    readonly target: TargetRef
+    readonly except?: ReadonlyArray<TargetRef>
+    readonly exceptKinds?: ReadonlyArray<string>
+  }>
+  /**
+   * "Recent runs" under a list page: the last runs of one action kind as the runs list shows
+   * them, and the way to all of them. Nothing until one ran.
+   */
+  readonly RecentRuns?: ComponentType<{ readonly kind: string }>
+  /** Opens the launch dialog; never launches by itself. */
+  readonly launch?: (input: LaunchInput) => void
   /** A link to a session, by its name. */
   readonly SessionLink: ComponentType<{ readonly session: string }>
   /**
@@ -114,6 +172,53 @@ export const useHost = (): Host => {
   if (host === null) throw new Error("useHost is read outside the app: no HostContext above.")
   return host
 }
+
+/** The core's menu of the actions that apply to `targets`. */
+export const ActionsMenu: NonNullable<Host["ActionsMenu"]> = (props) => {
+  const { ActionsMenu: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** The one recommended action of `target`, as a button. */
+export const NextStepButton: NonNullable<Host["NextStepButton"]> = (props) => {
+  const { NextStepButton: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** A target as a chip: its kind's icon, its reference, a link to its page. */
+export const TargetChip: NonNullable<Host["TargetChip"]> = (props) => {
+  const { TargetChip: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** The runs launched on `target`. */
+export const WhatRanHere: NonNullable<Host["WhatRanHere"]> = (props) => {
+  const { WhatRanHere: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** What Daive does on `target` now: runs, or waits for me; nothing when idle. */
+export const ActivityBadge: NonNullable<Host["ActivityBadge"]> = (props) => {
+  const { ActivityBadge: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** The targets linked to `target`. */
+export const TargetLinks: NonNullable<Host["TargetLinks"]> = (props) => {
+  const { TargetLinks: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+/** The last runs of one action kind, and the way to all of them. */
+export const RecentRuns: NonNullable<Host["RecentRuns"]> = (props) => {
+  const { RecentRuns: Component } = useHost()
+  return Component === undefined ? null : <Component {...props} />
+}
+
+const LAUNCHES_NOTHING = (_input: LaunchInput): void => {}
+
+/** Opens the launch dialog: `useLaunch()({ targets, subject })`. Never launches by itself. */
+export const useLaunch = (): ((input: LaunchInput) => void) => useHost().launch ?? LAUNCHES_NOTHING
 
 /** A link to a session, by its name. */
 export const SessionLink: Host["SessionLink"] = (props) => {
