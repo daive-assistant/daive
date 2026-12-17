@@ -1,8 +1,16 @@
 import { literal, Session, UNTRUSTED_NOTICE } from "@daive/sdk/contracts"
 import type { OperationSpec, SessionCall } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Cause, Effect, Exit, Schema, Stream } from "effect"
-import { Catalog, Operations, parametersOf } from "../../../src/server/catalog/index.ts"
+import { Cause, Effect, Exit, Fiber, Schema, Stream } from "effect"
+import { TestClock } from "effect/testing"
+import {
+  Catalog,
+  OPERATION_TIMEOUT,
+  Operations,
+  type PreparedCall,
+  parametersOf,
+  runCall,
+} from "../../../src/server/catalog/index.ts"
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { keyOf } from "../../helpers.ts"
 import { type Item, itemKind, withCatalog } from "./catalogKit.ts"
@@ -58,10 +66,10 @@ const callOf = (run: string | null = null): SessionCall => ({
 const defectOf = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) && Cause.hasDies(exit.cause) ? Cause.pretty(exit.cause) : null
 
-/** The tool given to every session under `name`. */
+/** The tool given under `name` to a session that names it. */
 const toolNamed = (name: string) =>
   Effect.gen(function* () {
-    const tools = yield* (yield* ToolRegistry).toolsFor([])
+    const tools = yield* (yield* ToolRegistry).toolsFor([name])
     const found = tools.find((tool) => tool.name === name)
     assert.isDefined(found)
     if (found === undefined) throw new Error(name)
@@ -107,6 +115,80 @@ describe("the operations", () => {
           assert.isNull(yield* (yield* Operations).find("forge.read_merge_request"))
         }).pipe(Effect.scoped),
       ),
+  )
+
+  it.live("gives a read to every session, and a write only to one that names it", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* withForge
+        const registry = yield* ToolRegistry
+        yield* catalog.registerOperation("forge", readMr())
+        yield* catalog.registerOperation(
+          "forge",
+          readMr({ id: "add_label", effect: "write", trust: "own", outputs: [] }),
+        )
+        const names = (tools: ReadonlyArray<{ readonly name: string }>) =>
+          tools.map((tool) => tool.name).toSorted()
+        // Named by nobody: the read only.
+        assert.deepStrictEqual(names(yield* registry.toolsFor([])), ["forge_read_merge_request"])
+        assert.deepStrictEqual(names(yield* registry.toolsFor(["other_tool"])), [
+          "forge_read_merge_request",
+        ])
+        // Named by the session's spec (an action's `tools`): the write too.
+        assert.deepStrictEqual(names(yield* registry.toolsFor(["forge_add_label"])), [
+          "forge_add_label",
+          "forge_read_merge_request",
+        ])
+        // A session given only some Daive tools gets those and no other, a read included.
+        assert.deepStrictEqual(names(yield* registry.toolsFor([], ["forge_add_label"])), [
+          "forge_add_label",
+        ])
+        assert.deepStrictEqual(names(yield* registry.toolsFor(["forge_add_label"], ["x_y"])), [])
+        const write = (yield* registry.registered).find((one) => one.name === "forge_add_label")
+        assert.strictEqual(write?.tool.everywhere, false)
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("refuses an operation whose effect is neither a read nor a write", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* withForge
+        const exit = yield* Effect.exit(
+          catalog.registerOperation(
+            "forge",
+            readMr({ id: "drop", effect: "delete" as unknown as "write" }),
+          ),
+        )
+        assert.include(defectOf(exit) ?? "", 'an operation is a "read" or a "write"')
+        assert.isNull(yield* (yield* Operations).find("forge.drop"))
+        assert.deepStrictEqual(yield* (yield* ToolRegistry).names, [])
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.effect("tells the model that a write cut by the time limit may have been done", () =>
+    Effect.gen(function* () {
+      const callOn = (effect: "read" | "write"): PreparedCall => ({
+        operation: readMr({ effect, run: () => Effect.never }),
+        entity: null,
+        target: null,
+        input: {},
+        outside: false,
+      })
+      const cut = (effect: "read" | "write") =>
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(Effect.flip(runCall(callOn(effect))))
+          yield* TestClock.adjust(OPERATION_TIMEOUT)
+          return yield* Fiber.join(fiber)
+        })
+      const write = yield* cut("write")
+      assert.strictEqual(keyOf(write.message), "core.targets.operationTimedOut")
+      assert.match(write.reason, /may have been done, in part/)
+      assert.match(write.reason, /Check its target before calling it again/)
+      const read = yield* cut("read")
+      assert.notMatch(read.reason, /may have been done/)
+    }),
   )
 
   it.live("resolves its target, checks inputs and outputs, and fences a team result", () =>

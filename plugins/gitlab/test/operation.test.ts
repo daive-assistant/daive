@@ -78,9 +78,16 @@ const connect = (url: string, allowWrites: boolean) =>
     )
   })
 
-/** A scripted session in the plugin's folder, in the mode that allows the most. */
+/**
+ * A scripted session in the plugin's folder, in the mode that allows the most, that names the
+ * write (as an action's tools do): a read is given to every session, a write only when named.
+ */
 const session = Effect.gen(function* () {
-  const { id } = yield* (yield* Sessions).create({ cwd: PLUGIN, permissionMode: "auto" })
+  const { id } = yield* (yield* Sessions).create({
+    cwd: PLUGIN,
+    permissionMode: "auto",
+    tools: ["gitlab_post_review"],
+  })
   return id
 })
 

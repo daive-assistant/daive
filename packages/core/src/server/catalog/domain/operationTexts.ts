@@ -15,6 +15,8 @@ export const OPERATION_TEXTS = {
   inputMissing: (name: string) => `The input "${name}" is required.`,
   inputInvalid: (name: string) => `The input "${name}" does not have the expected type.`,
   timedOut: "The operation did not answer within 30 seconds.",
+  timedOutWrite:
+    "The operation did not answer within 30 seconds. It writes outside: it may have been done, in part. Check its target before calling it again.",
   unknownOperation: (id: string) => `No plugin of this project offers the operation ${id}.`,
   partial: "Part of it was done before it failed; what it did:",
   noTarget: "This operation takes no target: name none.",
