@@ -63,14 +63,24 @@ describe("the doors of the scripts plugin", () => {
     assert.deepStrictEqual(using(/\.execute\(/), ["server/application/scriptKind.ts"])
   })
 
-  it("runs an operation through the run's scope, in one file", () => {
-    assert.deepStrictEqual(using(/\.operate\(/), ["server/application/ScriptCalls.ts"])
-    assert.strictEqual(count("server/application/ScriptCalls.ts", /\.operate\(/g), 1)
-    // Never the catalog's operations directly, nor a preview of its own for one.
-    assert.deepStrictEqual(using(/registerOperation|\.confirm\(/), [
+  it("calls a plugin's function through the run's scope, in one file", () => {
+    // `.call(` is also how the runner hands a script's call to `ScriptCalls`.
+    assert.deepStrictEqual(using(/\.call\(/), [
+      "server/application/ScriptCalls.ts",
+      "server/application/ScriptRunner.ts",
+    ])
+    assert.deepStrictEqual(using(/\bscope\s*\.call\(/), ["server/application/ScriptCalls.ts"])
+    assert.strictEqual(count("server/application/ScriptCalls.ts", /\.call\(/g), 1)
+    assert.strictEqual(count("server/application/ScriptRunner.ts", /\bexecution\.call\(/g), 1)
+    assert.strictEqual(count("server/application/ScriptRunner.ts", /\.call\(/g), 1)
+    // It offers none itself, and shows no preview of its own for one.
+    assert.deepStrictEqual(using(/registerOperation|registerFunction|\.confirm\(/), [
       "server/application/scriptKind.ts",
     ])
-    assert.strictEqual(count("server/application/scriptKind.ts", /registerOperation/g), 0)
+    assert.strictEqual(
+      count("server/application/scriptKind.ts", /registerOperation|registerFunction/g),
+      0,
+    )
   })
 
   it("writes the approvals in one service, called by a save and by the kind alone", () => {

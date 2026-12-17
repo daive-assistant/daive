@@ -135,7 +135,7 @@ export const declaredActionKindsProblem = (
   return null
 }
 
-/** The effects an operation may declare: a read, or a write that asks at every call. */
+/** The effects an operation or a function may declare: a read, or a write, which asks. */
 const OPERATION_EFFECTS: ReadonlyArray<unknown> = ["read", "write"]
 
 /**
@@ -143,26 +143,29 @@ const OPERATION_EFFECTS: ReadonlyArray<unknown> = ["read", "write"]
  * whole ids registered and the target kinds registered now (whole names). An operation is on a kind
  * of its own plugin, which it names by its local name. Its effect is checked here, whatever its
  * type said: one that is neither a read nor a write would be taken for a read, which asks nothing.
+ * A function is held to the same, `registered` being then the functions' own ids: one of each may
+ * have the same name.
  */
 export const operationProblem = (
   owner: string,
   operation: { readonly id: string; readonly kind: string; readonly effect: unknown },
   registered: ReadonlySet<string>,
   kinds: ReadonlySet<string>,
+  what: "operation" | "function" = "operation",
 ): string | null => {
-  const named = localNameProblem(owner, operation.id, "operation")
+  const named = localNameProblem(owner, operation.id, what)
   if (named !== null) return named
   const whole = wholeName(owner, operation.id)
   if (!OPERATION_EFFECTS.includes(operation.effect)) {
-    return `The operation "${whole}" declares the effect ${JSON.stringify(operation.effect) ?? "undefined"}: an operation is a "read" or a "write".`
+    return `The ${what} "${whole}" declares the effect ${JSON.stringify(operation.effect) ?? "undefined"}: its effect is "read" or "write".`
   }
-  if (registered.has(whole)) return `The operation "${whole}" is registered twice.`
+  if (registered.has(whole)) return `The ${what} "${whole}" is registered twice.`
   if (operation.kind.includes(".")) {
-    return `The operation "${whole}" works on "${operation.kind}": an operation is on a kind of its own plugin, named by its local name.`
+    return `The ${what} "${whole}" works on "${operation.kind}": it is on a kind of its own plugin, named by its local name.`
   }
   return kinds.has(wholeName(owner, operation.kind))
     ? null
-    : `The operation "${whole}" works on "${operation.kind}", a target kind ${owner} did not register.`
+    : `The ${what} "${whole}" works on "${operation.kind}", a target kind ${owner} did not register.`
 }
 
 /**

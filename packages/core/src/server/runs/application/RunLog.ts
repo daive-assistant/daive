@@ -2,27 +2,49 @@ import { join } from "node:path"
 import { type LogChunk, Refused, RunMessages } from "@daive/sdk/contracts"
 import { Context, Effect, FileSystem, Layer, PubSub, Semaphore, Stream } from "effect"
 import { Home, Redactor } from "../../platform/index.ts"
+import { bodyTextOf, noteTextOf } from "../domain/logLines.ts"
 import { RUNS_FOLDER } from "./RunStore.ts"
 
-/** A run's log stops growing past this many bytes , with a marker line. */
+/** What a run prints stops growing its log past this many bytes , with a marker line. */
 export const LOG_CAP = 1024 * 1024
-/** The last line of a log that reached `LOG_CAP`. Plain ASCII. */
+/** The last line of what a run printed once its log reached `LOG_CAP`. Plain ASCII. */
 export const LOG_CUT_MARK = "\n[log cut at 1 MiB]\n"
+/** The room past `LOG_CAP` that Daive's own lines (`RunLog.note`) still have: 64 KiB. */
+export const NOTES_ROOM = 64 * 1024
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
+/** What is known of a log while the server runs, read once from its file. */
+interface LogState {
+  size: number
+  /** It ends a line (or is empty). */
+  atLineStart: boolean
+  /** What the run prints no longer reaches it. */
+  cut: boolean
+}
+
 /**
- * The logs of runs: `runs/<id>.log`, scrubbed of secrets, capped at `LOG_CAP` bytes. Read from a
- * byte offset, then followed as it grows.
+ * The logs of runs: `runs/<id>.log`, scrubbed of secrets. What a run prints is capped at
+ * `LOG_CAP` bytes; Daive's own lines go on `NOTES_ROOM` past it, and no printed line reads as one
+ * of them. Read from a byte offset, then followed as it grows.
  */
 export class RunLog extends Context.Service<
   RunLog,
   {
+    /** What the run printed; dropped once the log reached `LOG_CAP`. */
     readonly append: (run: string, chunk: string) => Effect.Effect<void>
+    /**
+     * A line of Daive's own (`[daive] <line>`), kept past `LOG_CAP` too: `false` when the log has
+     * no room left for it at all, and nothing is written.
+     */
+    readonly note: (run: string, line: string) => Effect.Effect<boolean>
     /** The log from `from` (a byte offset), then each chunk as it comes. */
     readonly watch: (run: string, from: number) => Stream.Stream<LogChunk, Refused>
-    /** The whole log as it is now (scrubbed, at most `LOG_CAP` bytes); empty when there is none. */
+    /**
+     * The whole log as it is now (scrubbed, at most `LOG_CAP` + `NOTES_ROOM` bytes); empty when
+     * there is none.
+     */
     readonly read: (run: string) => Effect.Effect<string>
     /** Its last `last` characters at most; `""` without a log. */
     readonly tail: (run: string, last: number) => Effect.Effect<string>
@@ -39,39 +61,55 @@ export class RunLog extends Context.Service<
       const folder = yield* home.folder(RUNS_FOLDER)
       const pathOf = (run: string) => join(folder, `${run}.log`)
       const appended = yield* PubSub.unbounded<{ readonly run: string; readonly chunk: LogChunk }>()
-      /** Each log's size, read once, then kept. */
-      const sizes = new Map<string, number>()
-      const sizeOf = (run: string) =>
+      /** Each log's state, read once, then kept. */
+      const states = new Map<string, LogState>()
+      const stateOf = (run: string) =>
         Effect.gen(function* () {
-          const known = sizes.get(run)
+          const known = states.get(run)
           if (known !== undefined) return known
-          const size = yield* fs.stat(pathOf(run)).pipe(
-            Effect.map((info) => Number(info.size)),
-            Effect.orElseSucceed(() => 0),
-          )
-          sizes.set(run, size)
-          return size
+          const bytes = yield* fs
+            .readFile(pathOf(run))
+            .pipe(Effect.orElseSucceed(() => new Uint8Array()))
+          const state: LogState = {
+            size: bytes.length,
+            atLineStart: bytes.length === 0 || bytes[bytes.length - 1] === 10,
+            cut: bytes.length >= LOG_CAP,
+          }
+          states.set(run, state)
+          return state
         })
       const lock = yield* Semaphore.make(1)
 
-      const append = Effect.fn("runs.RunLog.append")(function* (run: string, chunk: string) {
-        const size = yield* sizeOf(run)
-        if (size >= LOG_CAP || chunk === "") return
-        const scrubbed = encoder.encode(yield* redactor.scrub(chunk))
-        const room = LOG_CAP - size
-        const bytes =
-          scrubbed.length <= room
-            ? scrubbed
-            : new Uint8Array([
-                ...scrubbed.slice(0, Math.max(0, room - LOG_CUT_MARK.length)),
-                ...encoder.encode(LOG_CUT_MARK),
-              ])
-        yield* fs.writeFile(pathOf(run), bytes, { flag: "a" }).pipe(Effect.orDie)
-        sizes.set(run, size + bytes.length)
-        yield* PubSub.publish(appended, {
-          run,
-          chunk: { offset: size, text: decoder.decode(bytes) },
+      /** `bytes` at the end of the log of `run`, told to those who follow it. */
+      const write = (run: string, state: LogState, bytes: Uint8Array) =>
+        Effect.gen(function* () {
+          yield* fs.writeFile(pathOf(run), bytes, { flag: "a" }).pipe(Effect.orDie)
+          const offset = state.size
+          state.size += bytes.length
+          if (bytes.length > 0) state.atLineStart = bytes[bytes.length - 1] === 10
+          yield* PubSub.publish(appended, { run, chunk: { offset, text: decoder.decode(bytes) } })
         })
+
+      const append = Effect.fn("runs.RunLog.append")(function* (run: string, chunk: string) {
+        const state = yield* stateOf(run)
+        if (state.cut || chunk === "") return
+        const scrubbed = encoder.encode(bodyTextOf(yield* redactor.scrub(chunk), state.atLineStart))
+        const room = LOG_CAP - state.size
+        if (scrubbed.length <= room) return yield* write(run, state, scrubbed)
+        // Daive's own lines may have taken the room: the mark still says where the printing stops.
+        state.cut = true
+        const kept = scrubbed.slice(0, Math.max(0, room - LOG_CUT_MARK.length))
+        yield* write(run, state, new Uint8Array([...kept, ...encoder.encode(LOG_CUT_MARK)]))
+      }, lock.withPermits(1))
+
+      const note = Effect.fn("runs.RunLog.note")(function* (run: string, line: string) {
+        const state = yield* stateOf(run)
+        const bytes = encoder.encode(noteTextOf(yield* redactor.scrub(line), state.atLineStart))
+        // The room of the mark that may still cut what the run prints stays its own.
+        const end = LOG_CAP + NOTES_ROOM - (state.cut ? 0 : LOG_CUT_MARK.length)
+        if (state.size + bytes.length > end) return false
+        yield* write(run, state, bytes)
+        return true
       }, lock.withPermits(1))
 
       const watch = (run: string, from: number): Stream.Stream<LogChunk, Refused> =>
@@ -122,7 +160,7 @@ export class RunLog extends Context.Service<
       })
 
       const forget = Effect.fn("runs.RunLog.forget")(function* (run: string) {
-        sizes.delete(run)
+        states.delete(run)
         yield* fs
           .remove(pathOf(run), { force: true })
           .pipe(
@@ -132,7 +170,7 @@ export class RunLog extends Context.Service<
           )
       }, lock.withPermits(1))
 
-      return RunLog.of({ append, watch, read, tail, forget })
+      return RunLog.of({ append, note, watch, read, tail, forget })
     }),
   )
 }

@@ -36,7 +36,7 @@ export type LaunchRequest = typeof LaunchRequest.Type
  * - `Me`: the person, from a launch dialog.
  * - `Run`: a step of another run: `step` names it (`agent#1`, a name of the kind's own).
  * - `Trigger`: a plugin launched it alone (`Triggers` facet, always `approved: false`): `trigger`
- *   is `<plugin>/<id>`. Never attended: a write toward the outside is refused before any preview.
+ *   is `<plugin>/<id>`. Never attended: its sessions may not write toward the outside.
  * - `Rule`: the firing engine launched it for a rule the person saved.
  */
 export const LaunchedBy = Schema.TaggedUnion({

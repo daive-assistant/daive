@@ -24,6 +24,7 @@ export const catalogFacetOf = (
       : Effect.die(new Error(problem))
   },
   registerOperation: (operation) => catalog.registerOperation(owner, operation),
+  registerFunction: (fn) => catalog.registerFunction(owner, fn),
   publish: (kind, entities) => catalog.publish(owner, kind, entities),
   snapshot: (kind, entity) => catalog.snapshotOf(wholeName(owner, kind), entity),
   targets: (kind) => catalog.publishedOf(kind),

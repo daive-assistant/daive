@@ -95,8 +95,8 @@ const definition = (name: string): ActionDef => ({
   issues: [],
 })
 
-/** A write of `probe` on a thing: asked every time, whoever launched the run. */
-const postOperation: OperationSpec<{ readonly id: string }> = {
+/** A write of `probe` on a thing, a function: asked of me, whoever launched the run. */
+const postFunction: OperationSpec<{ readonly id: string }> = {
   id: "post",
   kind: "thing",
   label: literal("Post"),
@@ -126,7 +126,7 @@ const probeKind: ActionKind = {
       case "hold":
         return Effect.never
       case "post":
-        return Effect.ignore(scope.operate({ operation: "probe.post", inputs: {} }))
+        return Effect.ignore(scope.call({ function: "probe.post", inputs: {} }))
       default:
         return Effect.void
     }
@@ -138,7 +138,7 @@ const registerProbe = (workspace: string) =>
     const catalog = yield* Catalog
     yield* catalog.registerTargetKind("probe", thingKind(workspace))
     yield* catalog.registerActionKind("probe", probeKind)
-    yield* catalog.registerOperation("probe", postOperation)
+    yield* catalog.registerFunction("probe", postFunction)
   })
 
 /** A fresh `<root>/home`, with the repository `api` in the person's home folder. */

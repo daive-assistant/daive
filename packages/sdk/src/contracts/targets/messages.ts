@@ -3,7 +3,7 @@ import { defineMessages } from "../../i18n/index.ts"
 /**
  * Words of targets every kind shares, namespace `core.targets`: the labels of the built-in fields
  * and of the core kinds `workspace` and `worktree` (`coreKinds.ts`), why a target could not be
- * read, and why an operation on one is refused.
+ * read, and why an operation or a function on one is refused.
  */
 export const TargetsMessages = defineMessages("core.targets", {
   en: {
@@ -29,21 +29,20 @@ export const TargetsMessages = defineMessages("core.targets", {
     "field.owned": "Created by Daive",
     unknownKind: "No plugin of this project knows this kind of target.",
     timedOut: "Its source did not answer within 15 seconds.",
-    operationUnknown: (p: { id: string }) =>
-      `No plugin of this project offers the operation ${p.id}.`,
-    operationTargetNeeded: (p: { kind: string }) =>
-      `This operation needs a target of kind ${p.kind}.`,
+    functionUnknown: (p: { id: string }) =>
+      `No plugin of this project offers the function ${p.id}.`,
+    operationTargetNeeded: (p: { kind: string }) => `A target of kind ${p.kind} is needed.`,
     operationTargetUnknown: (p: { kind: string }) =>
       `This target is not a target of kind ${p.kind}.`,
-    operationNoTarget: "This operation takes no target.",
+    operationNoTarget: "No target is expected here.",
     operationTargetGone: (p: { id: string }) =>
       `The target ${p.id} could not be read: it may be gone, or its source did not answer.`,
     operationInputMissing: (p: { name: string }) => `The input ${p.name} is required.`,
     operationInputInvalid: (p: { name: string }) =>
       `The input ${p.name} does not have the expected type.`,
-    operationTimedOut: "The operation did not answer within 30 seconds.",
-    operationUnattended: "A write never leaves a run without me.",
+    operationTimedOut: "It did not answer within 30 seconds.",
     operationCancelled: "Cancelled by me.",
+    writeNotLogged: "Not sent: the run's log has no room left to say so.",
     operationUnprepared:
       "Daive could not prepare this operation: its target or its values do not fit.",
   },

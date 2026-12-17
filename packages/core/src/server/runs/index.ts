@@ -21,7 +21,7 @@ export {
   type RunBodyContext,
   type SessionBounds,
 } from "./application/Launcher.ts"
-export { LOG_CAP, LOG_CUT_MARK, RunLog } from "./application/RunLog.ts"
+export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.ts"
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"
 export { Runs } from "./application/Runs.ts"

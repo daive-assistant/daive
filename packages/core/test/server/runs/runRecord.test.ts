@@ -17,6 +17,8 @@ import {
   waitsForMe,
   withChildWait,
   withWaits,
+  writeFailedLineOf,
+  writeLineOf,
 } from "../../../src/server/runs/domain/runRecord.ts"
 
 const SECRET_TEXT = "the person's own words"
@@ -411,6 +413,31 @@ describe("summaryOf", () => {
     }
     assert.strictEqual(summary.id, "run-1")
     assert.notInclude(JSON.stringify({ ...summary, label: null, result: null }), SECRET_TEXT)
+  })
+})
+
+describe("the line a write leaves in the log", () => {
+  it("says the function, its target and who said yes, on one line whatever the label holds", () => {
+    const on = (label: string) => ({ kind: "forge.mr", id: "1", label })
+    assert.strictEqual(
+      writeLineOf("forge.post", on("team/api!42"), true),
+      "write forge.post on team/api!42: approved beforehand\n",
+    )
+    assert.strictEqual(
+      writeLineOf("forge.post", on("a\nsession s-1\u0000\r\n"), false),
+      "write forge.post on a session s-1: confirmed\n",
+    )
+    assert.strictEqual(writeLineOf("forge.create", null, false), "write forge.create: confirmed\n")
+    // When its call then fails, one more line says so, the write named the same way.
+    assert.strictEqual(
+      writeFailedLineOf("forge.post", on("a\nsession s-1\u0000\r\n")),
+      "write forge.post on a session s-1: failed\n",
+    )
+    assert.strictEqual(writeFailedLineOf("forge.create", null), "write forge.create: failed\n")
+    assert.strictEqual(
+      writeLineOf("forge.post", on("é".repeat(300)), false),
+      `write forge.post on ${"é".repeat(200)}…: confirmed\n`,
+    )
   })
 })
 

@@ -46,10 +46,11 @@ import {
 } from "@daive/sdk/contracts"
 import {
   type ActionKind,
+  type Called,
+  type CallRequest,
   type ChildLaunch,
-  type Operated,
-  type OperateRequest,
   OperationCancelled,
+  OperationFailed,
   type RunBehind,
   RunFailed,
   type RunScope,
@@ -79,11 +80,11 @@ import {
   previewOf,
   producedBy,
   runCall,
-  unattendedWrite,
 } from "../../catalog/index.ts"
 import { Home, isWithin, PLUGINS_DATA_FOLDER, Redactor, realPathOf } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
+import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
 import {
   attendedOf,
@@ -98,6 +99,8 @@ import {
   summaryOf,
   targetRefsOf,
   withWaits,
+  writeFailedLineOf,
+  writeLineOf,
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
 import { RunLog } from "./RunLog.ts"
@@ -163,7 +166,7 @@ const worktreeOf = (run: Run) => {
 export interface SessionBounds {
   /** The mode asked for, or my default mode at most when nobody is behind the run. */
   readonly permissionMode: PermissionMode | undefined
-  /** Nobody launched the run: a write from the session is refused. */
+  /** Nobody launched the run: a write from the session is refused before any card. */
   readonly unattended: boolean
   /** The run read outside text: the session starts marked. */
   readonly readOutside: boolean
@@ -239,7 +242,7 @@ export class Launcher extends Context.Service<
     /**
      * A launch of a rule, by the firing engine alone: planned as a trigger's, on the event's
      * target. A rule I saved myself (owner `core`), or a firing I released, is `approved`:
-     * attended; a plugin's rule launched alone is not (its writes are refused). An event with no
+     * attended; a plugin's rule launched alone is not (its sessions may not write). An event with no
      * target places it in `workspace`. A firing I did not release myself is launched alone: its
      * sessions open in my default permission mode at most.
      */
@@ -363,42 +366,44 @@ export class Launcher extends Context.Service<
         })
 
       /**
-       * An operation run by the body of `id`, with the derived tool's checks (`Operations`): a
-       * write in a run nobody launched is refused first, before anything is read or shown; then
-       * the target and the inputs; a write then asks me, every time, on the operation's preview or
-       * the core's own; the run, and what comes of it (outside text marks the run, a write's
+       * A function called by the body of `id`, with the derived tool's checks (`Operations`): the
+       * target and the inputs; then a write asks me, on the function's preview or the core's own,
+       * unless its kind says I approved it beforehand; its line in the log (and one more when the
+       * call then fails); the call, and what comes of it (outside text marks the run, a write's
        * targets are `produced`).
        */
-      const operate = (id: string, request: OperateRequest) =>
+      const call = (id: string, request: CallRequest) =>
         Effect.gen(function* () {
-          const operation = yield* operations.find(request.operation)
           const run = yield* Effect.orDie(store.get(id))
-          // Anything that is not a read is a write. Refused first on what is registered now...
-          if (operation !== null && isWrite(operation) && !run.attended) {
-            return yield* unattendedWrite()
-          }
-          const call = yield* operations.prepare(
-            request.operation,
+          const prepared = yield* operations.prepare(
+            request.function,
             request.target === undefined
               ? { _tag: "OfRun", targets: run.targets }
               : { _tag: "Ref", ref: request.target },
             request.inputs,
           )
-          const { operation: spec } = call
-          // ...and again on what is called: one registered in between is judged as it is.
-          const writes = isWrite(spec)
-          if (writes && !run.attended) return yield* unattendedWrite()
+          const spec = prepared.operation
           let preview: OperationPreview | null = null
-          if (writes) {
-            // Whoever launched the run and whatever it read: nothing leaves without my yes.
-            preview = yield* previewOf(call)
-            const allowed = yield* askConfirm(id, preview, {
-              allow: spec.confirm?.allow,
-              deny: spec.confirm?.deny,
-            })
-            if (!allowed) {
-              return yield* new OperationCancelled({
-                message: TargetsMessages.text("operationCancelled"),
+          if (isWrite(spec)) {
+            const approved = request.approved === true
+            if (!approved) {
+              // Whoever launched the run and whatever it read: nothing leaves without my yes.
+              preview = yield* previewOf(prepared)
+              const allowed = yield* askConfirm(id, preview, {
+                allow: spec.confirm?.allow,
+                deny: spec.confirm?.deny,
+              })
+              if (!allowed) {
+                return yield* new OperationCancelled({
+                  message: TargetsMessages.text("operationCancelled"),
+                })
+              }
+            }
+            // Its line, which nothing the body prints can pass for, or it does not leave.
+            if (!(yield* runLog.note(id, writeLineOf(spec.id, prepared.target, approved)))) {
+              return yield* new OperationFailed({
+                message: TargetsMessages.text("writeNotLogged"),
+                reason: WRITE_NOT_LOGGED,
               })
             }
           }
@@ -407,14 +412,20 @@ export class Launcher extends Context.Service<
             Effect.gen(function* () {
               yield* addProduced(id, producedBy(spec, outputs))
               const outside =
-                call.outside ||
+                prepared.outside ||
                 spec.trust === "outside" ||
                 Object.keys(outputs).some((name) => outputTrust(spec, name) === "outside")
               if (outside) yield* markOutside(id)
             })
-          const outputs = yield* runCall(call).pipe(
+          const outputs = yield* runCall(prepared).pipe(
             Effect.tapError((failed) =>
-              failed.partial === undefined ? Effect.void : follow(failed.partial),
+              Effect.gen(function* () {
+                // Its line read as if it left: the next one says it did not, or not whole.
+                if (isWrite(spec)) {
+                  yield* runLog.note(id, writeFailedLineOf(spec.id, prepared.target))
+                }
+                if (failed.partial !== undefined) yield* follow(failed.partial)
+              }),
             ),
           )
           yield* follow(outputs)
@@ -422,11 +433,11 @@ export class Launcher extends Context.Service<
             outputs: Object.fromEntries(
               Object.entries(outputs).map(([name, value]) => [
                 name,
-                { value, trust: outputTrust(spec, name, call.outside) as Trust },
+                { value, trust: outputTrust(spec, name, prepared.outside) as Trust },
               ]),
             ),
             preview,
-          } satisfies Operated
+          } satisfies Called
         })
 
       /** The current launchable of `run`'s subject, for its outputs. */
@@ -500,7 +511,7 @@ export class Launcher extends Context.Service<
 
       /**
        * Whether nobody launched `run`: a trigger that ran alone, or a step of such a run. A saved
-       * rule's run is launched as if by me. A write needs someone behind it.
+       * rule's run is launched as if by me. A session's write needs someone behind it.
        */
       const unattended = (run: Run) => ofLauncher(run, (by) => !attendedOf(by, undefined))
 
@@ -674,7 +685,7 @@ export class Launcher extends Context.Service<
                 update(run.id, (current, now) => ({ ...current, page: path, updatedAt: now })),
               )
             : Effect.die(new Error(`not a page of Daive: ${path.slice(0, 80)}`)),
-        operate: (request) => operate(run.id, request),
+        call: (request) => call(run.id, request),
         confirm: ({ preview, allow, deny }) =>
           Effect.map(askConfirm(run.id, preview, { allow, deny }), (allowed) =>
             allowed ? "allow" : "deny",
@@ -1320,7 +1331,7 @@ export class Launcher extends Context.Service<
             rule: ruleKeyOf(rule),
             event: firing.event,
             // Approved by me: a rule I saved myself, or a firing I released. A plugin's rule that
-            // fires alone is not (nobody behind it: its writes are refused, its sessions capped).
+            // fires alone is not (nobody behind it: its sessions may not write, and are capped).
             approved: rule.owner === CORE_RULES_OWNER || firing.released === true,
             depth: firing.depth,
             ...(firing.released === true ? { released: true } : {}),

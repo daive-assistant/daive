@@ -430,7 +430,7 @@ export const readMergeRequest = (gitlab: GitLab["Service"]): OperationSpec<Merge
 })
 
 /**
- * Registers the merge request kind and its two operations for as long as the plugin is loaded;
+ * Registers the merge request kind and its two operations, each a function of the scripts too, for as long as the plugin is loaded;
  * the settings and my username they read are kept current here.
  */
 export const registerKind = (input: {
@@ -462,8 +462,13 @@ export const registerKind = (input: {
       me: () => SubscriptionRef.getUnsafe(input.sources.me),
     }
     yield* catalog.registerTargetKind(mergeRequestKind({ gitlab, context, ...input }))
-    yield* catalog.registerOperation(readMergeRequest(gitlab))
-    yield* catalog.registerOperation(
-      postReview(gitlab, withSettings(readSettings).pipe(Effect.map((read) => read.allowWrites))),
+    const read = readMergeRequest(gitlab)
+    yield* catalog.registerOperation(read)
+    yield* catalog.registerFunction(read)
+    const review = postReview(
+      gitlab,
+      withSettings(readSettings).pipe(Effect.map((settings) => settings.allowWrites)),
     )
+    yield* catalog.registerOperation(review)
+    yield* catalog.registerFunction(review)
   })

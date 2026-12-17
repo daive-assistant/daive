@@ -35,9 +35,9 @@ export type RunStatus = typeof RunStatus.Type
  *   stays `running`); `until`, when the kind expects it to end by itself (a delay), else `null`.
  * - `Child`: a child run (`run`) waits for me. Set and cleared by the core as the child's waits
  *   change, always for me: a child never says it waits for me itself, its parent does.
- * - `Confirm`: a write toward the outside waits for my yes: an operation the body runs
- *   (`RunScope.operate`), or a step of the kind's own (`RunScope.confirm`). Shows `preview`, with
- *   the operation's `allow` / `deny` labels (the core's own when `null`); answered by
+ * - `Confirm`: a write toward the outside waits for my yes: a function the body calls
+ *   (`RunScope.call`), or a step of the kind's own (`RunScope.confirm`). Shows `preview`, with
+ *   the function's `allow` / `deny` labels (the core's own when `null`); answered by
  *   `AnswerWait`. Always for me. Not kept across a restart: the body that asked is gone, and asks
  *   again when its kind follows the run again.
  */
@@ -71,7 +71,7 @@ export type Wait = typeof Wait.Type
 /** A wait an action kind owns (`RunScope.wait`). */
 export type KindWait = Extract<Wait, { readonly _tag: "Kind" }>
 
-/** A write that waits for my yes (`RunScope.operate`, `RunScope.confirm`). */
+/** A write that waits for my yes (`RunScope.call`, `RunScope.confirm`). */
 export type ConfirmWait = Extract<Wait, { readonly _tag: "Confirm" }>
 
 /** Whether `wait` asks something of me: a session's request and a reply always do, a kind's when it says so. */
@@ -116,8 +116,9 @@ const RunSummaryFields = {
   parent: Schema.NullOr(Schema.String),
   /**
    * Someone launched it, or a run someone launched: `Me` and `Rule` are, `Trigger` is not, a child
-   * is as its parent. Writes toward the outside read this, never `launchedBy`: a run that is not
-   * attended is refused one before any preview.
+   * is as its parent. The sessions of a run that is not attended may not write toward the outside:
+   * refused before any preview. A write of the run's own body asks me all the same
+   * (`RunScope.call`): its card waits for my yes.
    */
   attended: Schema.Boolean,
   sessions: Schema.Array(Schema.String),

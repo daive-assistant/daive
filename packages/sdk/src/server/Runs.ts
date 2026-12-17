@@ -54,7 +54,7 @@ export class RunInterrupted extends Schema.TaggedError<RunInterrupted>()("RunInt
 }) {}
 
 /**
- * I answered "Cancel" to a write's confirmation (`RunScope.operate`): nothing left. A kind maps
+ * I answered "Cancel" to a write's confirmation (`RunScope.call`): nothing left. A kind maps
  * it to its `cancelled` exit.
  */
 export class OperationCancelled extends Schema.TaggedError<OperationCancelled>()(
@@ -62,24 +62,32 @@ export class OperationCancelled extends Schema.TaggedError<OperationCancelled>()
   { message: Text },
 ) {}
 
-/** An operation a body runs (`RunScope.operate`). */
-export interface OperateRequest {
-  /** Its whole id, `<plugin>.<name>`, as `OperationInfo.id`: any plugin's. */
-  readonly operation: string
+/** A function a body calls (`RunScope.call`). */
+export interface CallRequest {
+  /** Its whole id, `<plugin>.<name>`, as in `CatalogSnapshot.functions`: any plugin's. */
+  readonly function: string
   /**
-   * The target it works on, of the operation's kind. Left out: the run's one target of that kind;
-   * always left out for an operation that takes none.
+   * The target it works on, of the function's kind. Left out: the run's one target of that kind;
+   * always left out for a function that takes none.
    */
   readonly target?: TargetRef
-  /** By name: checked against the operation's `inputs` (a missing required one fails the call). */
+  /** By name: checked against the function's `inputs` (a missing required one fails the call). */
   readonly inputs: Readonly<Record<string, Value>>
+  /**
+   * The person approved this write beforehand, for this very action: it leaves without asking. Only
+   * the action kind can say so, of what the person saw and approved with the action (the writes a
+   * script they approved declares), never because the body's code, a target or a model asks for
+   * it. The core does not check it: it trusts the kind with it, and writes in the run's log that
+   * the write was approved beforehand. Nothing on a read.
+   */
+  readonly approved?: boolean
 }
 
-/** What an operation gave a body: each output with its trust, and the preview I confirmed. */
-export interface Operated {
-  /** By name; each one's trust is its `OutputSpec.trust`, else the operation's. */
+/** What a function gave a body: each output with its trust, and the preview I confirmed. */
+export interface Called {
+  /** By name; each one's trust is its `OutputSpec.trust`, else the function's. */
   readonly outputs: Readonly<Record<string, { readonly value: Value; readonly trust: Trust }>>
-  /** What I said yes to, as it was shown; `null` when nothing was asked (a read). */
+  /** What I said yes to, as it was shown; `null` when nothing was asked (a read, an approved write). */
   readonly preview: OperationPreview | null
 }
 
@@ -182,7 +190,10 @@ export interface RunScope {
   readonly addUsage: (usage: Usage) => Effect.Effect<void>
   /** A limit stopped it: its badge, and its line among what waits for me. */
   readonly limitReached: (limit: RunLimit) => Effect.Effect<void>
-  /** A line of its log (no secret, no text written by others). */
+  /**
+   * A line of its log (no secret, no text written by others). One that starts as Daive's own
+   * (`[daive] `) is kept escaped, with a backslash.
+   */
   readonly log: (line: string) => Effect.Effect<void>
   readonly produced: (target: LabelledRef) => Effect.Effect<void>
   /**
@@ -192,17 +203,24 @@ export interface RunScope {
    */
   readonly page: (path: string) => Effect.Effect<void>
   /**
-   * Runs an operation of any plugin for this run, outside any session, with the derived tool's
-   * checks: its target resolved (the run's one target of its kind when left out), its inputs and
-   * outputs checked, 30 s. A write asks me first, every time: a `Confirm` wait on the run, with
-   * the operation's preview (the core's own, its label, its target and its inputs, when it has no
-   * `confirm`). "Cancel" fails it with `OperationCancelled`. A write in a run nobody launched
-   * (`attended` false) fails before any preview. An output of trust `outside` marks the run
-   * `readOutside`; a `{ target }` output of a write is `produced`.
+   * Runs a function of any plugin for this run: its target resolved (the run's one target of its
+   * kind when left out), its inputs and outputs checked, 30 s. A read runs, and so does a write the
+   * kind says was approved beforehand (`CallRequest.approved`). Any other write asks me first: a
+   * `Confirm` wait on the run, with the function's preview (the core's own, its label, its target
+   * and its inputs, when it has no `confirm`), also in a run nobody launched, where the card waits
+   * for my yes. "Cancel" fails it with `OperationCancelled`. Each write leaves a line in the run's
+   * log, before it is sent: `[daive] write <function> on <target>: approved beforehand` (or
+   * `confirmed`), never what it sends, and one more when the call then fails (`: failed`). No
+   * line the body prints reads as one (the core escapes
+   * them), and the line is kept past the cap of what the run prints; a log with no room left even
+   * for it fails the write with `OperationFailed`, unsent. An output of trust `outside` marks the
+   * run `readOutside`; a `{ target }` output of a write is `produced`.
+   *
+   * An operation has no such path: a session's write always asks.
    */
-  readonly operate: (
-    request: OperateRequest,
-  ) => Effect.Effect<Operated, OperationFailed | OperationCancelled>
+  readonly call: (
+    request: CallRequest,
+  ) => Effect.Effect<Called, OperationFailed | OperationCancelled>
   /**
    * The same `Confirm` wait for a step of the kind's own that writes toward the outside:
    * `"allow"` once I said yes, `"deny"` when I said no.
@@ -226,8 +244,9 @@ export class Runs extends Context.Service<
     readonly list: (filter: RunFilter) => Effect.Effect<ReadonlyArray<RunSummary>>
     readonly changes: Stream.Stream<ReadonlyArray<RunSummary>>
     /**
-     * A run's log as it is now: scrubbed of the vault's values, at most 1 MiB, empty when it has
-     * none. It may hold repository content: others' text.
+     * A run's log as it is now: scrubbed of the vault's values, 1 MiB at most of what it printed
+     * and 64 KiB more of Daive's own lines (`[daive] …`), empty when it has none. It may hold
+     * repository content: others' text.
      */
     readonly log: (id: string) => Effect.Effect<string, Refused>
     /**
