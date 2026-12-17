@@ -1,7 +1,9 @@
 import { dirname, isAbsolute, join, normalize, sep } from "node:path"
 import {
+  type EntityRef,
   type EventDeclaration,
   eventKindOf,
+  PluginsMessages,
   Refused,
   SessionOrigin,
   SessionSpec,
@@ -17,7 +19,7 @@ import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Secrets, SettingsChecks } from "../settings/index.ts"
-import { DataSources, Stores } from "../store/index.ts"
+import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 
 /**
@@ -60,7 +62,13 @@ const strayEntityOf = (
  *
  * What a plugin declares as data is put in place before its layer is built, until its scope
  * closes: its settings tab, its notice kinds, its event kinds (named whole, `<id>.<name>`), then
- * its store.
+ * its store. Before anything, its folder for what the person writes with it (`authoredOf`): an
+ * id that would be a folder the project keeps for itself fails its load.
+ *
+ * An event it records about a row of its store, while the read that changed that row is told
+ * (`applied`), is marked as Daive's own (`scope.byDaive`) when the row changed by its own write
+ * (`DataSourceHandle.writing`): the core marks it, whether it records through `Journal` or
+ * `Events`.
  */
 export const PluginEnvLive = Layer.effect(
   PluginEnvFactory,
@@ -155,6 +163,16 @@ export const PluginEnvLive = Layer.effect(
       registerCheck: (check) => checks.register(id, check),
     })
 
+    /**
+     * The scope of an event the plugin `id` records about `entity`: Daive's own (`byDaive`) when
+     * the read it tells now found that row changed by the plugin's own write (`writing`). The
+     * core marks it, so that a plugin cannot forget to; outside a read's `applied`, nothing is.
+     */
+    const scopeOf = (id: string, entity: EntityRef | undefined) =>
+      Effect.map(isOwnWrite(id, entity), (byDaive) =>
+        byDaive ? ({ byDaive: true } as const) : undefined,
+      )
+
     /** The events, as the plugin `id` records them: under its own id, never another's. */
     const eventsOf = (id: string): Sdk.Events["Service"] => ({
       dispatch: Effect.fn("app.Events.dispatch")(function* (event: Sdk.NewPluginEvent) {
@@ -165,6 +183,7 @@ export const PluginEnvLive = Layer.effect(
           trust: event.trust ?? "own",
           key: event.key,
           entity: event.entity,
+          scope: yield* scopeOf(id, event.entity),
         })
       }),
       view: events.view,
@@ -184,6 +203,7 @@ export const PluginEnvLive = Layer.effect(
             trust: "own",
             key: entry.key,
             entity: entry.entity,
+            scope: yield* scopeOf(id, entry.entity),
           })
           .pipe(
             Effect.map((dispatched) => !dispatched.duplicate),
@@ -220,6 +240,14 @@ export const PluginEnvLive = Layer.effect(
       ) {
         const { id } = plugin.manifest
         const untilUnloaded = Effect.provideService(Scope.Scope, scope)
+        // First: an id that is a folder the project keeps for itself puts nothing in place.
+        const authoredDirectory = yield* home
+          .authoredOf(id)
+          .pipe(
+            Effect.mapError(
+              () => new Refused({ message: PluginsMessages.text("authoredReserved", { id }) }),
+            ),
+          )
         // Its tab, with what its project fixes: refused, the plugin is not loaded, and says why.
         yield* settingsStore.declare(id, declarations.settings, plugin.options).pipe(untilUnloaded)
         yield* noticeKinds.declare(id, declarations.notices).pipe(untilUnloaded)
@@ -270,6 +298,7 @@ export const PluginEnvLive = Layer.effect(
             manifest: plugin.manifest,
             directory: plugin.directory,
             dataDirectory,
+            authoredDirectory,
             mode: info.mode,
           }),
           Context.add(Sdk.PluginFiles, files),

@@ -1,8 +1,12 @@
+import { dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Layer, Logger, References } from "effect"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
-import { first, TALLY } from "../../helpers.ts"
+import { eventually, first, TALLY } from "../../helpers.ts"
+
+/** The one instance of Tally's data source, as the core names it. */
+const TICKS = dataSourceId("tally", "ticks", "all")
 
 /** Every line the app logs, with the plugin and the event its annotations name. */
 const logged: Array<{
@@ -79,6 +83,45 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
         // Another occurrence of the same event, by its key.
         assert.isTrue(yield* tally.Record({ ...entry, key: "30:t2" }))
         assert.strictEqual((yield* tally.History({ id: 30 })).length, 2)
+      }),
+    )
+  })
+
+  describe("an entry about a row the plugin changed itself", () => {
+    it.effect("is Daive's own while the read that found its write is told, and only then", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const tally = yield* pluginClient("tally", TallyRpcs)
+        // After the first read of the instance, which tells nobody.
+        yield* first(client.WatchDataSources(), (all) =>
+          all.some((one) => one.id === TICKS && one.readAt !== null),
+        )
+        const id = yield* tally.Bump()
+        yield* client.RefreshDataSource({ id: TICKS })
+        yield* eventually(tally.History({ id }), (history) => history.length === 1)
+
+        // The plugin writes the row itself (`writing`): the read that finds it is no news.
+        yield* tally.Flip({ id, own: true })
+        yield* client.RefreshDataSource({ id: TICKS })
+        const own = yield* eventually(tally.History({ id }), (history) => history.length === 2)
+        assert.strictEqual(own[0]?.name, "tally.tick.flipped")
+        assert.deepStrictEqual(own[0]?.scope, { byDaive: true })
+        // What it recorded about the row before its write is not marked.
+        assert.strictEqual(own[1]?.name, "tally.tick.added")
+        assert.isUndefined(own[1]?.scope)
+
+        // Someone else changes the same row later: news again.
+        yield* tally.Flip({ id, own: false })
+        yield* client.RefreshDataSource({ id: TICKS })
+        const theirs = yield* eventually(tally.History({ id }), (history) => history.length === 3)
+        assert.strictEqual(theirs[0]?.name, "tally.tick.flipped")
+        assert.isUndefined(theirs[0]?.scope)
+
+        // Outside a read, an entry about the row is never marked, the plugin's own write or not.
+        yield* tally.Record({ name: "tick.flipped", id, data: { parity: "odd" } })
+        const recorded = yield* tally.History({ id })
+        assert.strictEqual(recorded.length, 4)
+        assert.isUndefined(recorded[0]?.scope)
       }),
     )
   })

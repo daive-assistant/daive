@@ -1,7 +1,13 @@
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, FileSystem, Layer, Logger, Schema } from "effect"
-import { Home, PID_FILE, PLUGINS_DATA_FOLDER } from "../../../src/server/platform/index.ts"
+import {
+  AUTHORED_FOLDER,
+  Home,
+  isReservedFolder,
+  PID_FILE,
+  PLUGINS_DATA_FOLDER,
+} from "../../../src/server/platform/index.ts"
 
 /** A file of version 2 whose version 1 held a name only. */
 const Spec = {
@@ -205,6 +211,60 @@ describe("Home.layerAt", () => {
       assert.isFalse(yield* fs.exists(`${directory}/sessions.json`))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+})
+
+/** The folder of what the person writes with the plugin `id`, in the home given. */
+const authoredOf = (id: string) =>
+  Effect.gen(function* () {
+    return yield* (yield* Home).authoredOf(id)
+  })
+
+describe("Home.authoredOf", () => {
+  it.live(
+    "is <project>/<id> when given the project, <home>/authored/<id> without, never made",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-home-" })
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: "daive-project-" })
+        const inHome = yield* authoredOf("agents").pipe(homeAt(directory))
+        assert.strictEqual(inHome, `${directory}/${AUTHORED_FOLDER}/agents`)
+        const inProject = yield* authoredOf("agents").pipe(
+          Effect.provide(Home.layerAt(directory, { authored: project })),
+        )
+        assert.strictEqual(inProject, `${project}/agents`)
+        // Made by the plugin when it writes there: a plugin that writes nothing leaves no folder.
+        assert.isFalse(yield* fs.exists(inHome))
+        assert.isFalse(yield* fs.exists(inProject))
+        assert.deepStrictEqual(yield* fs.readDirectory(project), [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("refuses an id that is a folder a project keeps for itself, wherever it would go", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-home-" })
+      for (const authored of [undefined, directory]) {
+        const layer = Home.layerAt(directory, authored === undefined ? {} : { authored })
+        for (const id of ["node_modules", "plugins", "fixtures", "src", ".git", ".daive"]) {
+          const refused = yield* Effect.flip(authoredOf(id).pipe(Effect.provide(layer)))
+          assert.strictEqual(refused._tag, "AuthoredFolderReserved", id)
+          assert.strictEqual(refused.pluginId, id)
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe("isReservedFolder", () => {
+  it("refuses the reserved folders, a dot folder and what is no single folder", () => {
+    for (const id of ["node_modules", "plugins", "fixtures", "src", ".", "..", ".git", "", "a/b"]) {
+      assert.isTrue(isReservedFolder(id), id)
+    }
+    for (const id of ["agents", "gitlab", "sources", "plugin", "fixture"]) {
+      assert.isFalse(isReservedFolder(id), id)
+    }
+  })
 })
 
 describe("Home.exclusive", () => {

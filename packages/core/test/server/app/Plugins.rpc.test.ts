@@ -11,7 +11,10 @@ import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts
 import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
 import { first, keyOf } from "../../helpers.ts"
 
-/** The test plugins: one with RPCs and a file, one that cannot load, one that needs it, one bare. */
+/**
+ * The test plugins: one with RPCs and a file, one that cannot load, one that needs it, one bare,
+ * and one whose id is a folder a project keeps for itself.
+ */
 const PLUGINS = fileURLToPath(new URL("../../fixtures/plugins", import.meta.url))
 /** Every line the app logs, with the plugin its annotations name. */
 const logged: Array<{ readonly message: unknown; readonly plugin: unknown }> = []
@@ -23,7 +26,9 @@ const Collected = Logger.layer([
 ])
 
 const App = TestApp({
-  plugins: ["greeter", "broken", "needs-broken", "quiet"].map((id) => join(PLUGINS, id)),
+  plugins: ["greeter", "broken", "needs-broken", "quiet", "reserved"].map((id) =>
+    join(PLUGINS, id),
+  ),
 }).pipe(Layer.provide(Collected))
 
 /** The status the test server answers a GET of `path` from the local web UI with. */
@@ -54,6 +59,7 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
             { id: "greeter", state: "active", server: true, web: false },
             { id: "needs-broken", state: "failed", server: false, web: false },
             { id: "quiet", state: "active", server: false, web: false },
+            { id: "fixtures", state: "failed", server: true, web: false },
           ],
         )
         const errorOf = (id: string) => plugins.find((one) => one.manifest.id === id)?.error
@@ -68,6 +74,11 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
         assert.deepStrictEqual(errorOf("needs-broken"), {
           key: "core.plugins.needsFailed",
           params: { needs: "broken" },
+        })
+        // What the person would write with it would land in the project's seeds: refused first.
+        assert.deepStrictEqual(errorOf("fixtures"), {
+          key: "core.plugins.authoredReserved",
+          params: { id: "fixtures" },
         })
         assert.isNull(errorOf("greeter"))
         assert.isNull(errorOf("quiet"))
@@ -89,12 +100,15 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
           id: "greeter",
           mode: "test",
           dataDirectory: join(home.directory, "data", "greeter"),
-          plugins: ["broken", "greeter", "needs-broken", "quiet"],
+          // Under the test's home, never in a project; made only once the plugin writes there.
+          authoredDirectory: join(home.directory, "authored", "greeter"),
+          plugins: ["broken", "greeter", "needs-broken", "quiet", "fixtures"],
         })
         // Its file is in its data folder, as the core keeps its own.
         const fs = yield* FileSystem.FileSystem
         const kept = yield* fs.readFileString(join(about.dataDirectory, "greetings", "count.json"))
         assert.deepStrictEqual(JSON.parse(kept), { version: 1, count: 2 })
+        assert.isFalse(yield* fs.exists(about.authoredDirectory))
       }).pipe(Effect.provide(NodeServices.layer)),
     )
 

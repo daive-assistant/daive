@@ -9,7 +9,8 @@ import { checkStateRoot, DaiveConfig, Home } from "./platform/index.ts"
 
 /**
  * The real Daive: the project `DAIVE_PROJECT` names (the folder it is started in without it), its
- * home (`DAIVE_HOME`, the project's `.daive` without it) held by this process alone, the real
+ * home (`DAIVE_HOME`, the project's `.daive` without it) held by this process alone, what the
+ * person writes with each plugin in a folder of the project (`<project>/<id>/`), the real
  * adapters, and the built web interface when `DAIVE_WEB_DIST` names it (one process, one port).
  * Without it, a launcher serves the interface and forwards the RPCs here, on the
  * `DAIVE_SERVER_PORT` both are given.
@@ -29,7 +30,8 @@ const Main = Layer.unwrap(
     return HttpRouter.serve(
       Layer.mergeAll(
         makeApp({
-          home: Home.exclusive(config.home),
+          // What the person writes with a plugin goes in the project, in git (`authoredOf`).
+          home: Home.exclusive(config.home, { authored: project.root }),
           adapters: RealAdapters(config, project),
           plugins: project.plugins,
           webPort: Option.getOrNull(config.webPort),

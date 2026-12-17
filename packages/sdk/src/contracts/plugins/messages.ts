@@ -8,6 +8,8 @@ export const PluginsMessages = defineMessages("core.plugins", {
     needsFailed: (p: { needs: string }) =>
       `It needs the plugin ${p.needs}, which could not be loaded.`,
     needsItself: (p: { through: string }) => `It needs itself, through ${p.through}.`,
+    authoredReserved: (p: { id: string }) =>
+      `Its id ${p.id} is the name of a folder a project keeps for itself: what I write with it would land there. Its author must give it another id.`,
     "category.claude": "Claude",
     "category.automations": "Automations",
     "category.work": "Work",

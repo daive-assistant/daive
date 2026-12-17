@@ -13,8 +13,28 @@ export class HomeFileTooNew extends Schema.TaggedError<HomeFileTooNew>()("HomeFi
 }) {}
 
 /**
+ * A plugin whose id is the name of a folder a project keeps for itself (`RESERVED_PROJECT_FOLDERS`,
+ * or a dot folder): what the person writes with it would land in that folder (`authoredOf`).
+ */
+export class AuthoredFolderReserved extends Schema.TaggedError<AuthoredFolderReserved>()(
+  "AuthoredFolderReserved",
+  { pluginId: Schema.String },
+) {}
+
+/** How a home is laid out beyond its own folder. */
+export interface HomeOptions {
+  /**
+   * The folder that holds a folder per plugin for what the person writes with it (`authoredOf`):
+   * the project's own folder in the real app, so that it goes in git with the project. Without
+   * it, `<home>/authored`: a sandbox or a test never writes in a project.
+   */
+  readonly authored?: string
+}
+
+/**
  * Daive's state folder on this machine, for one project: what the core keeps (versioned JSON
- * files, folders) and a folder per plugin for what each keeps.
+ * files, folders) and a folder per plugin for what each keeps; and where what the person writes
+ * with a plugin goes (`authoredOf`).
  */
 export class Home extends Context.Service<
   Home,
@@ -35,10 +55,19 @@ export class Home extends Context.Service<
     readonly folder: (name: string) => Effect.Effect<string>
     /** The folder of the plugin `pluginId`'s own files (`data/<id>`), created on first use. */
     readonly dataOf: (pluginId: string) => Effect.Effect<string>
+    /**
+     * The folder of what the person writes with the plugin `pluginId` (`<authored>/<id>`, see
+     * `HomeOptions`), never created here: a plugin that writes nothing leaves no folder behind.
+     * Refused for an id that is a folder a project keeps for itself.
+     */
+    readonly authoredOf: (pluginId: string) => Effect.Effect<string, AuthoredFolderReserved>
   }
 >()("@daive/core/server/platform/Home") {
   /** The home at `directory`, created when missing. */
-  static readonly layerAt = (directory: string): Layer.Layer<Home, never, FileSystem.FileSystem> =>
+  static readonly layerAt = (
+    directory: string,
+    options: HomeOptions = {},
+  ): Layer.Layer<Home, never, FileSystem.FileSystem> =>
     Layer.effect(
       Home,
       Effect.gen(function* () {
@@ -91,6 +120,10 @@ export class Home extends Context.Service<
           dataOf: Effect.fn("platform.Home.dataOf")(function* (pluginId: string) {
             return yield* folderAt(join(directory, PLUGINS_DATA_FOLDER, pluginId))
           }),
+          authoredOf: Effect.fn("platform.Home.authoredOf")(function* (pluginId: string) {
+            if (isReservedFolder(pluginId)) return yield* new AuthoredFolderReserved({ pluginId })
+            return join(options.authored ?? join(directory, AUTHORED_FOLDER), pluginId)
+          }),
         })
       }),
     )
@@ -102,6 +135,7 @@ export class Home extends Context.Service<
    */
   static readonly exclusive = (
     directory: string,
+    options: HomeOptions = {},
   ): Layer.Layer<Home, never, FileSystem.FileSystem> =>
     Layer.effectDiscard(
       Effect.gen(function* () {
@@ -122,7 +156,7 @@ export class Home extends Context.Service<
           () => Effect.ignore(fs.remove(lock)),
         )
       }),
-    ).pipe(Layer.provideMerge(Home.layerAt(directory)))
+    ).pipe(Layer.provideMerge(Home.layerAt(directory, options)))
 }
 
 /** The lock of a home: the id of the process that holds it. */
@@ -130,6 +164,34 @@ export const PID_FILE = "server.pid"
 
 /** The folder of the home that holds a folder per plugin, for what each keeps (`dataOf`). */
 export const PLUGINS_DATA_FOLDER = "data"
+
+/**
+ * The folder of a home that holds a folder per plugin for what the person writes with it, when
+ * the home is not given the project's (`HomeOptions.authored`): a sandbox's, a test's.
+ */
+export const AUTHORED_FOLDER = "authored"
+
+/**
+ * The folders of a project that a plugin's folder there may not be (`authoredOf`): its packages,
+ * its own plugins, its seeds, its code. A dot folder (git's, Daive's state) is refused too.
+ */
+export const RESERVED_PROJECT_FOLDERS: ReadonlyArray<string> = [
+  "node_modules",
+  "plugins",
+  "fixtures",
+  "src",
+]
+
+/**
+ * Whether `pluginId` may not name a folder of a project: a reserved one, a dot folder, or a name
+ * that is no single folder at all. Pure.
+ */
+export const isReservedFolder = (pluginId: string): boolean =>
+  pluginId === "" ||
+  pluginId.startsWith(".") ||
+  pluginId.includes("/") ||
+  pluginId.includes("\\") ||
+  RESERVED_PROJECT_FOLDERS.includes(pluginId)
 
 /** Whether the process `pid` runs: signal 0 only asks. */
 const isRunning = (pid: number): boolean => {

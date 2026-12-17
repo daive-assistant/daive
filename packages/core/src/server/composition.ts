@@ -27,6 +27,7 @@ export {
 } from "./app/index.ts"
 export {
   AppInfo,
+  AUTHORED_FOLDER,
   ChildEnvIsolated,
   checkNotSandboxHome,
   Home,

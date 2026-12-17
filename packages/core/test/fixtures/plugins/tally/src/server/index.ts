@@ -31,12 +31,14 @@ const TALLY_STORE = defineStore({
 /**
  * The counter, which stands for an outside service: it goes up when a test says so, and the store
  * sees it at its next read. Each new tick is recorded in the journal and told to the person,
- * unless the read is the first of its instance.
+ * unless the read is the first of its instance; each flipped one is recorded.
  */
 class Counter extends Context.Service<
   Counter,
   {
     readonly bump: Effect.Effect<number>
+    /** Flips the parity of the tick `id`, by the plugin itself (`own`) or by someone else. */
+    readonly flip: (id: number, own: boolean) => Effect.Effect<void>
     readonly setBroken: (broken: boolean) => Effect.Effect<void>
     /** The names of the events its listener read, in order. */
     readonly followed: Effect.Effect<ReadonlyArray<string>>
@@ -51,6 +53,9 @@ class Counter extends Context.Service<
       const events = yield* Events
       let count = 0
       let broken = false
+      /** The ticks whose parity was flipped at the source. */
+      const flipped = new Set<number>()
+      const parityOf = (id: number) => ((id % 2 === 0) !== flipped.has(id) ? "even" : "odd")
       const followed: Array<string> = []
 
       const source = yield* store.source<Record<string, never>>("ticks", {
@@ -68,7 +73,7 @@ class Counter extends Context.Service<
                   rows: {
                     tick: Array.from({ length: count }, (_, index) => ({
                       id: index + 1,
-                      data: { parity: (index + 1) % 2 === 0 ? "even" : "odd" },
+                      data: { parity: parityOf(index + 1) },
                     })),
                   },
                 }),
@@ -100,6 +105,20 @@ class Counter extends Context.Service<
                     )
                   }),
                 { discard: true },
+              ).pipe(
+                // A flip is recorded whoever made it: the core marks the plugin's own.
+                Effect.andThen(
+                  Effect.forEach(
+                    kinds.tick?.changed ?? [],
+                    ({ after }) =>
+                      journal.append({
+                        name: "tick.flipped",
+                        entity: entityRefOf(ID, "tick", after.id),
+                        data: { parity: String(after.data.parity) },
+                      }),
+                    { discard: true },
+                  ),
+                ),
               ),
       })
       yield* source.open(INSTANCE, {})
@@ -114,6 +133,12 @@ class Counter extends Context.Service<
 
       return Counter.of({
         bump: Effect.sync(() => ++count),
+        flip: (id, own) => {
+          const flip = Effect.sync(() => {
+            if (!flipped.delete(id)) flipped.add(id)
+          })
+          return own ? source.writing("tick", id, flip) : flip
+        },
         setBroken: (value) =>
           Effect.sync(() => {
             broken = value
@@ -134,6 +159,7 @@ const Handlers = TallyRpcs.toLayer(
     const http = yield* HttpClient.HttpClient
     return TallyRpcs.of({
       Bump: () => counter.bump,
+      Flip: ({ id, own }) => counter.flip(id, own),
       Break: ({ broken }) => counter.setBroken(broken),
       Ticks: ({ parity }) =>
         store
@@ -181,6 +207,14 @@ export default defineServerPlugin({
       name: "tick.added",
       label: TallyMessages.text("tickAddedEvent"),
       description: "The counter went up: a tick was added.",
+      fields: { parity: "string" },
+      required: ["parity"],
+      entity: "tick",
+    },
+    {
+      name: "tick.flipped",
+      label: literal("Tick flipped"),
+      description: "A tick's parity was flipped at the counter.",
       fields: { parity: "string" },
       required: ["parity"],
       entity: "tick",
