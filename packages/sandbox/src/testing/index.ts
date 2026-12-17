@@ -4,12 +4,14 @@
  * (`SandboxTestApp`), with a client of its own RPCs (`sandboxClient`), to try a plugin's seed,
  * cues and scripted conversations.
  */
+
 import {
   type CoreServices,
   DynamicImportLoader,
   loadProject,
   type ScriptedHub,
 } from "@daive/core/composition"
+import { type AccessToken, accessHeaders } from "@daive/core/testing"
 import { SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
 import { Context, Effect, FileSystem, Layer, type Scope } from "effect"
@@ -24,6 +26,8 @@ import {
 } from "../server/index.ts"
 
 export {
+  AccessToken,
+  accessHeaders,
   coreClient,
   pluginClient,
   TestApp,
@@ -87,27 +91,24 @@ export const SandboxTestApp = (
 
 /**
  * A client of `SandboxRpcs` on the sandbox under test, as its Devtools hold it: WebSocket + JSON,
- * from the server's own origin (`LocalOnly` lets nothing else in). Open until the scope closes.
+ * from the server's own origin, with its access token (`LocalOnly` lets nothing else in). Open
+ * until the scope closes.
  */
 export const sandboxClient: Effect.Effect<
   RpcClient.FromGroup<typeof SandboxRpcs, RpcClientError.RpcClientError>,
   never,
-  Scope.Scope | HttpServer.HttpServer
+  Scope.Scope | HttpServer.HttpServer | AccessToken
 > = Effect.gen(function* () {
+  const address = yield* HttpServer.addressFormattedWith((url) => Effect.succeed(url))
+  const access = yield* accessHeaders
   const protocol = yield* Layer.build(
-    Layer.unwrap(
-      HttpServer.addressFormattedWith((address) =>
-        Effect.succeed(
-          RpcClient.layerProtocolSocket().pipe(
-            Layer.provide(
-              NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${SANDBOX_RPC_PATH}`, {
-                headers: { origin: address },
-              }),
-            ),
-            Layer.provide(RpcSerialization.layerJson),
-          ),
-        ),
+    RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(
+        NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${SANDBOX_RPC_PATH}`, {
+          headers: { origin: address, ...access },
+        }),
       ),
+      Layer.provide(RpcSerialization.layerJson),
     ),
   )
   return yield* RpcClient.make(SandboxRpcs).pipe(Effect.provide(protocol))

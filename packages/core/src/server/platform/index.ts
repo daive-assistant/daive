@@ -4,6 +4,15 @@
  * scrubs secrets out of text, what a model is told (`MODEL_TEXTS`), and the checks the real entry
  * runs on its state root before it makes anything.
  */
+export {
+  type AccessHeaders,
+  AccessToken,
+  linkOf,
+  makeAccessToken,
+  needsAccess,
+  sameToken,
+  tokenOf,
+} from "./AccessToken.ts"
 export { AppInfo } from "./AppInfo.ts"
 export {
   ChildEnvFromProcess,
@@ -11,7 +20,7 @@ export {
   isolatedUserHome,
   useIsolatedUserHome,
 } from "./ChildEnv.ts"
-export { CORE_PACKAGE, DaiveConfig, ProjectFolder } from "./Config.ts"
+export { CORE_PACKAGE, DaiveConfig, ProjectFolder, takeAccessToken } from "./Config.ts"
 export { Confinement } from "./Confinement.ts"
 export {
   BASE_ALLOW,

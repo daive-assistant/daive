@@ -13,6 +13,7 @@ import {
 } from "../contracts/index.ts"
 import { literal, Text } from "../i18n/index.ts"
 import { useText } from "../i18n/react.tsx"
+import { accessProtocols } from "./access.ts"
 
 /**
  * Whether `error` is the WebSocket to the server dropping, e.g. as Daive restarts. The client
@@ -51,8 +52,9 @@ export const reconnecting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
 
 /**
  * The WebSocket at `path` on the page's own origin, in JSON, as the server serves it
- * (`RpcServer.layerHttp` with `protocol: "websocket"` and `RpcSerialization.layerJson`). In
- * development, Vite proxies it.
+ * (`RpcServer.layerHttp` with `protocol: "websocket"` and `RpcSerialization.layerJson`), offering
+ * the run's access token (`accessProtocols`) each time it connects. In development, Vite proxies
+ * it.
  */
 const socketProtocol = (path: string) =>
   RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
@@ -61,6 +63,7 @@ const socketProtocol = (path: string) =>
         Effect.sync(() =>
           Socket.layerWebSocket(
             `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${path}`,
+            { protocols: accessProtocols() },
           ),
         ),
       ),

@@ -8,6 +8,7 @@
  */
 
 export * from "./AuthorPanel.tsx"
+export * from "./access.ts"
 export * from "./BindingsEditor.tsx"
 export * from "./ButtonLookField.tsx"
 export * from "./CustomFilters.tsx"

@@ -1,7 +1,7 @@
 import { resolve } from "node:path"
 import { cwd } from "node:process"
 import { fileURLToPath } from "node:url"
-import { Config, Option } from "effect"
+import { Config, Option, Redacted } from "effect"
 import { PROJECT_STATE_FOLDER } from "../../project/index.ts"
 
 /**
@@ -56,3 +56,16 @@ export const DaiveConfig: Config.Config<DaiveConfig> = Config.all({
     }),
   ),
 )
+
+/**
+ * `DAIVE_ACCESS_TOKEN`, the access token the `daive` command made for its run (`AccessToken`):
+ * taken out of this process's environment as it is read, before anything else reads it, so that
+ * no plugin and no child ever sees it. `null` when this process was given none: it makes its own.
+ * Once per process; the command gives the same token to each server of its run, so that the page
+ * it opened stays in when the server starts again.
+ */
+export const takeAccessToken = (): Redacted.Redacted<string> | null => {
+  const given = process.env.DAIVE_ACCESS_TOKEN
+  delete process.env.DAIVE_ACCESS_TOKEN
+  return given === undefined || given === "" ? null : Redacted.make(given)
+}

@@ -59,13 +59,39 @@ describe("parseSandboxCommand", () => {
   it("sends a cue, to the sandbox at an address or to the one a launcher wrote down", () => {
     assert.deepStrictEqual(parseSandboxCommand(["happen", "visitor", "--args", '{"name":"Ada"}']), {
       _tag: "Happen",
-      options: { cue: "visitor", args: '{"name":"Ada"}', url: null, state: null },
+      options: { cue: "visitor", args: '{"name":"Ada"}', url: null, state: null, accessFile: null },
     })
     assert.deepStrictEqual(
       parseSandboxCommand(["happen", "--state", ".daive-sandbox.json", "greeter/visitor"]),
       {
         _tag: "Happen",
-        options: { cue: "greeter/visitor", args: null, url: null, state: ".daive-sandbox.json" },
+        options: {
+          cue: "greeter/visitor",
+          args: null,
+          url: null,
+          state: ".daive-sandbox.json",
+          accessFile: null,
+        },
+      },
+    )
+    assert.deepStrictEqual(
+      parseSandboxCommand([
+        "happen",
+        "a",
+        "--url",
+        "http://localhost:1",
+        "--access-file",
+        "/run/access",
+      ]),
+      {
+        _tag: "Happen",
+        options: {
+          cue: "a",
+          args: null,
+          url: "http://localhost:1",
+          state: null,
+          accessFile: "/run/access",
+        },
       },
     )
   })
@@ -85,6 +111,8 @@ describe("parseSandboxCommand", () => {
       ["happen"],
       ["happen", "a", "b"],
       ["happen", "a", "--url", "http://localhost:1", "--state", "f"],
+      ["happen", "a", "--state", "f", "--access-file", "/run/access"],
+      ["--access-file", "/run/access"],
     ]) {
       assert.throws(() => parseSandboxCommand(args), SandboxUsageError, undefined, args.join(" "))
     }

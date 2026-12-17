@@ -536,8 +536,8 @@ const prove = async (packed, to) => {
     )
     if (!page.includes("<title>Daive</title>"))
       throw new Error(`${state.webUrl} is not Daive's interface`)
-    // Asked as the sandbox's own interface asks, from its origin: `LocalOnly` lets nothing else
-    // in. The modules it is asked with are the installed ones, resolved from the installed core
+    // Asked as the sandbox's own interface asks, from its origin and with its run's access
+    // token: `LocalOnly` lets nothing else in. The modules it is asked with are the installed ones, resolved from the installed core
     // and from each installed plugin.
     const installedPlugins = plugins.map(({ name }) =>
       realpathSync(join(site, "node_modules", ...name.split("/"))),
@@ -554,6 +554,7 @@ const prove = async (packed, to) => {
           join(ROOT, "scripts", "pack-check-plugins.mjs"),
           state.url,
           state.webUrl,
+          state.accessFile,
           core,
           ...installedPlugins,
         ],

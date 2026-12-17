@@ -35,6 +35,7 @@ import {
   SandboxWorld,
 } from "../../src/server/index.ts"
 import {
+  accessHeaders,
   coreClient,
   SandboxScripted,
   SandboxTestApp,
@@ -89,11 +90,13 @@ const visitorsOf = (home: string) =>
 
 /**
  * A WebSocket handshake at `path`, as a browser makes it from the page at `origin` (the server's
- * own when absent): the open connection once switched (101), or the status it was refused with.
+ * own when absent), with the sandbox's access token unless `withAccess` is false: the open
+ * connection once switched (101), or the status it was refused with.
  */
-const upgrade = (path: string, origin?: string) =>
+const upgrade = (path: string, origin?: string, withAccess = true) =>
   Effect.gen(function* () {
     const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address))
+    const access = withAccess ? yield* accessHeaders : {}
     return yield* Effect.callback<
       { readonly status: 101; readonly socket: Duplex } | { readonly status: number }
     >((resume) => {
@@ -104,6 +107,7 @@ const upgrade = (path: string, origin?: string) =>
           origin: origin ?? url,
           "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
           "sec-websocket-version": "13",
+          ...access,
         },
       })
       asked.once("upgrade", (_response, socket) => resume(Effect.succeed({ status: 101, socket })))
@@ -365,9 +369,10 @@ describe("the sandbox", () => {
     Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address))
+        const access = yield* accessHeaders
         const status = (path: string) =>
           Effect.promise(() =>
-            fetch(`${url}${path}`, { headers: { origin: url } }).then(
+            fetch(`${url}${path}`, { headers: { origin: url, ...access } }).then(
               (response) => response.status,
             ),
           )
@@ -378,6 +383,8 @@ describe("the sandbox", () => {
 
       yield* Effect.gen(function* () {
         assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH)).status, 101)
+        // Its own page without the run's access token: refused too.
+        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, undefined, false)).status, 401)
         // Another site's page, or a page of the right host on another port: `LocalOnly` refuses.
         assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, "http://example.test")).status, 403)
         assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, "http://localhost:1")).status, 403)

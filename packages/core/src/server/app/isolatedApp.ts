@@ -1,7 +1,13 @@
-import { Layer } from "effect"
+import { Layer, type Redacted } from "effect"
 import { FetchHttpClient, type HttpRouter } from "effect/http"
 import type { ProjectDescriptor } from "../../project/index.ts"
-import { AppInfo, ChildEnvIsolated, Home, type HomeFileTooNew } from "../platform/index.ts"
+import {
+  AppInfo,
+  ChildEnvIsolated,
+  Home,
+  type HomeFileTooNew,
+  makeAccessToken,
+} from "../platform/index.ts"
 import { DynamicImportLoader } from "../plugins/index.ts"
 import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
 import { FileVault, MemoryVault } from "../settings/index.ts"
@@ -17,6 +23,11 @@ export interface IsolatedAppOptions {
   readonly mode: "sandbox" | "test"
   /** The project it runs: its name and folder, as `ListAppInfo` says them, and its plugins. */
   readonly project: ProjectDescriptor
+  /**
+   * Its access token (`AccessToken`): the one its launcher made, or the test's; a new one when
+   * missing.
+   */
+  readonly access?: Redacted.Redacted<string>
   /** The port it listens on, as `ListAppInfo` says it; `null` (the default) when chosen later. */
   readonly port?: number | null
   /** The port its interface is served on by another server (Vite), whose pages may call it. */
@@ -64,6 +75,7 @@ export const isolatedApp = (
       }),
     ).pipe(Layer.provideMerge(NodeGit.layer), Layer.provideMerge(ChildEnvIsolated(options.home))),
     plugins: options.project.plugins,
+    access: options.access ?? makeAccessToken(),
     ...(options.extraRoutes === undefined ? {} : { extraRoutes: options.extraRoutes }),
     webPort: options.webPort ?? null,
   })

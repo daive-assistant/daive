@@ -1,15 +1,28 @@
 import { createServer } from "node:http"
 import {
   DynamicImportLoader,
+  linkOf,
   loadProject,
+  makeAccessToken,
   ProjectFolder,
+  takeAccessToken,
   useIsolatedUserHome,
   WebDist,
 } from "@daive/core/composition"
 import { coreCatalogs, SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { NodeHttpServer, NodeRuntime, NodeServices, NodeSocket } from "@effect/platform-node"
-import { Console, Context, Deferred, Effect, FileSystem, Layer, Option, Schema } from "effect"
+import {
+  Console,
+  Context,
+  Deferred,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { resolveHome } from "./home.ts"
@@ -31,7 +44,12 @@ import {
  * it) on a home of its own, with a scripted Claude Code, the plugins' sandbox entries (seeds,
  * cues, conversations) and its faults, on `127.0.0.1` only. `daive sandbox` starts it beside the
  * web interface. With `--json`, one line says where it is once it listens:
- * `{"url","port","home","pid"}`. `happen <cue>` sends a cue to one that runs.
+ * `{"url","port","home","pid"}`, and `access`, its access token, when it made its own.
+ * `happen <cue>` sends a cue to one that runs.
+ *
+ * Its access token (`AccessToken`) is the one its launcher made for the run (`DAIVE_ACCESS_TOKEN`,
+ * taken out of the environment before anything else is read), so that a page it opened stays in
+ * across a restart; without one, it makes its own and says the link that opens it.
  *
  * Options: `--port <n>` (0, the default, takes a free one), `--home <folder>` (checked: never the
  * person's own folders, a project nor a real Daive's state), `--keep` (the home stays when it
@@ -51,8 +69,12 @@ const commandOf = (args: ReadonlyArray<string>) =>
         : new SandboxUsageError({ message: String(error) }),
   })
 
+/** The launcher's token, taken out of the environment once, before anything else reads it. */
+const given = takeAccessToken()
+
 const serve = (options: SandboxOptions) =>
   Effect.gen(function* () {
+    const access = given ?? makeAccessToken()
     // The home first, checked against the person's own folders while this process still knows
     // them; then it is this process's home too, before the project and its plugins are loaded.
     const home = yield* resolveHome({ given: options.home, keep: options.keep }).pipe(
@@ -82,6 +104,7 @@ const serve = (options: SandboxOptions) =>
       seeds,
       port: options.port === 0 ? null : options.port,
       webPort: options.webPort,
+      access,
       restart:
         restartFile === null
           ? null
@@ -111,10 +134,16 @@ const serve = (options: SandboxOptions) =>
       home: home.directory,
       pid: process.pid,
     }
+    // Its launcher has the token and says the link; a sandbox started alone says it here.
+    const own = given === null
     if (options.json) {
-      yield* Console.log(JSON.stringify(started))
+      yield* Console.log(
+        JSON.stringify(own ? { ...started, access: Redacted.value(access) } : started),
+      )
     } else {
-      yield* Console.log(`Sandbox on ${started.url}, home ${started.home}`)
+      yield* Console.log(
+        `Sandbox on ${own ? linkOf(started.url, access) : started.url}, home ${started.home}`,
+      )
       if (home.temporary && !options.keep) {
         yield* Console.log("  the home goes when the sandbox stops (--keep keeps it)")
       }
@@ -125,11 +154,14 @@ const serve = (options: SandboxOptions) =>
     return "restart" as const
   }).pipe(Effect.scoped)
 
-/** What a launcher's run file says (`.daive-sandbox.json` of `daive sandbox`): where it listens. */
-const RunFile = Schema.Struct({ url: Schema.String })
+/**
+ * What a launcher's run file says (`.daive-sandbox.json` of `daive sandbox`): where it listens, and
+ * the file that holds its access token.
+ */
+const RunFile = Schema.Struct({ url: Schema.String, accessFile: Schema.optional(Schema.String) })
 
-/** The address of the sandbox whose launcher wrote `state`. */
-const runningUrl = (state: string | null) =>
+/** The address of the sandbox whose launcher wrote `state`, and where its token is. */
+const runningOf = (state: string | null) =>
   Effect.gen(function* () {
     if (state === null) {
       return yield* new SandboxUsageError({
@@ -149,7 +181,29 @@ const runningUrl = (state: string | null) =>
     const read = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunFile))(text).pipe(
       Effect.mapError(() => new SandboxUsageError({ message: `${state} cannot be read.` })),
     )
-    return read.url
+    return { url: read.url, accessFile: read.accessFile ?? null }
+  })
+
+/** The token in `file`, which the sandbox's launcher wrote for its run. */
+const tokenIn = (file: string | null) =>
+  Effect.gen(function* () {
+    if (file === null) {
+      return yield* new SandboxUsageError({
+        message:
+          "happen needs the sandbox's access token: --state with its launcher's file, or --access-file with --url.",
+      })
+    }
+    const fs = yield* FileSystem.FileSystem
+    const token = yield* fs.readFileString(file).pipe(
+      Effect.map((text) => text.trim()),
+      Effect.mapError(
+        () =>
+          new SandboxUsageError({
+            message: `The sandbox's access token cannot be read in ${file}: is it still running?`,
+          }),
+      ),
+    )
+    return Redacted.make(token)
   })
 
 /** How long `happen` waits for the sandbox, the cue's own work included. */
@@ -157,7 +211,12 @@ const HAPPEN_TIMEOUT = "30 seconds"
 
 const happen = (options: HappenOptions) =>
   Effect.gen(function* () {
-    const url = (options.url ?? (yield* runningUrl(options.state))).replace(/\/+$/, "")
+    const running =
+      options.url === null
+        ? yield* runningOf(options.state)
+        : { url: options.url, accessFile: options.accessFile }
+    const url = running.url.replace(/\/+$/, "")
+    const token = yield* tokenIn(running.accessFile)
     const args =
       options.args === null
         ? undefined
@@ -166,11 +225,12 @@ const happen = (options: HappenOptions) =>
             catch: () =>
               new SandboxUsageError({ message: `--args takes JSON, not ${options.args}.` }),
           })
-    // From the sandbox's own origin, as its pages call it: `LocalOnly` lets nothing else in.
+    // From the sandbox's own origin, as its pages call it, with its run's token: `LocalOnly`
+    // lets nothing else in.
     const protocol = RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         NodeSocket.layerWebSocket(`${url.replace(/^http/, "ws")}${SANDBOX_RPC_PATH}`, {
-          headers: { origin: url },
+          headers: { origin: url, authorization: `Bearer ${Redacted.value(token)}` },
         }),
       ),
       Layer.provide(RpcSerialization.layerJson),
