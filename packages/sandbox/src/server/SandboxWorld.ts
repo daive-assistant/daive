@@ -8,18 +8,29 @@ import {
 import {
   type CueInfo,
   cueArgsOf,
+  type FakeWrite,
   Refused,
   type SandboxInfo,
   SandboxMessages,
   type SeedInfo,
 } from "@daive/sdk/contracts"
 import { literal, type Text } from "@daive/sdk/i18n"
-import { type Cue, FakeStore, SandboxControl, type SandboxEnv } from "@daive/sdk/sandbox"
+import {
+  type Cue,
+  FakeStore,
+  FakeWrites,
+  SandboxControl,
+  type SandboxEnv,
+} from "@daive/sdk/sandbox"
 import { Cause, Context, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import {
   askedPortOf,
+  FAKE_WRITES_KEY,
+  FAKES_FOLDER,
   fakeStoreOf,
+  fakeWritesOf,
   followedRemote,
+  pluginFakeStoreOf,
   REMOTES_FILE,
   REMOTES_FILE_SPEC,
   remoteAddressOf,
@@ -76,8 +87,8 @@ export const cuesOf = (
   )
 
 /**
- * The world of a sandbox: each plugin's fake remote on a port of its own and its fake world
- * (`FakeStore`), what a cue may ask of the sandbox, the cues of the plugins' sandbox entries
+ * The world of a sandbox: each plugin's fake remote on a port of its own, its fake world
+ * (`FakeStore`) and the writes it took (`FakeWrites`), what a cue may ask of the sandbox, the cues of the plugins' sandbox entries
  * (`Happen`), the pace of its scripted Claude Code, what the next session plays, and a restart on
  * another seed. Built under the app's extra routes, where every core service exists.
  */
@@ -91,6 +102,8 @@ export class SandboxWorld extends Context.Service<
      * a cue runs, then whatever session waits for its name goes on.
      */
     readonly happen: (cue: string, args: unknown) => Effect.Effect<void, Refused>
+    /** The writes the fake remotes took, of `plugin` alone when given, the latest first. */
+    readonly writes: (plugin?: string) => Effect.Effect<ReadonlyArray<FakeWrite>>
     /** The pace of the scripted Claude Code from its next step. */
     readonly setPace: (pace: number) => Effect.Effect<void>
     /** Starts the sandbox again on a new home seeded with `seed`, after answering. */
@@ -161,7 +174,12 @@ export class SandboxWorld extends Context.Service<
         const envOf = (plugin: string): Context.Context<SandboxEnv> => {
           const known = envs.get(plugin)
           if (known !== undefined) return known
-          const env = Context.make(FakeStore, fakeStoreOf(home, plugin, scope)).pipe(
+          const store = fakeStoreOf(home, plugin, scope)
+          const kept = fs
+            .exists(path.join(home.directory, FAKES_FOLDER, plugin, `${FAKE_WRITES_KEY}.json`))
+            .pipe(Effect.orElseSucceed(() => false))
+          const env = Context.make(FakeStore, pluginFakeStoreOf(store)).pipe(
+            Context.add(FakeWrites, fakeWritesOf(store, plugin, kept)),
             Context.add(SandboxControl, control),
             Context.add(FileSystem.FileSystem, fs),
             Context.add(Path.Path, path),
@@ -267,6 +285,14 @@ export class SandboxWorld extends Context.Service<
           yield* options.hub.happen(shortName)
         })
 
+        const writes = Effect.fn("sandbox.SandboxWorld.writes")(function* (plugin?: string) {
+          const ids = options.plugins
+            .map(({ id }) => id)
+            .filter((id) => plugin === undefined || id === plugin)
+          const each = yield* Effect.forEach(ids, (id) => Context.get(envOf(id), FakeWrites).list)
+          return each.flat().sort((a, b) => b.at - a.at)
+        })
+
         return SandboxWorld.of({
           info: Effect.map(seededFile.read, (seeded) => ({
             home: home.directory,
@@ -279,6 +305,7 @@ export class SandboxWorld extends Context.Service<
           })),
           cues: cues.map(({ info }) => info),
           happen,
+          writes,
           setPace: Effect.fn("sandbox.SandboxWorld.setPace")(function* (pace: number) {
             yield* Effect.sync(() => {
               options.hub.pace = pace

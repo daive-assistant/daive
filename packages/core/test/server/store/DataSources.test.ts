@@ -1,4 +1,11 @@
-import { type DataSourceStatus, isTextKey, literal, Refused, type Text } from "@daive/sdk/contracts"
+import {
+  type DataSourceStatus,
+  type EntityRef,
+  isTextKey,
+  literal,
+  Refused,
+  type Text,
+} from "@daive/sdk/contracts"
 import {
   type Applied,
   type Batch,
@@ -28,7 +35,13 @@ import {
   Stream,
 } from "effect"
 import { Home, REDACTED_MARK, Redactor } from "../../../src/server/platform/index.ts"
-import { DataSources, NodeSqlite, Stores } from "../../../src/server/store/index.ts"
+import {
+  AppliedOwnWrites,
+  DataSources,
+  isOwnWrite,
+  NodeSqlite,
+  Stores,
+} from "../../../src/server/store/index.ts"
 
 const MINUTE = 60_000
 
@@ -790,5 +803,210 @@ describe("DataSources", () => {
           )
         }),
       ),
+  )
+})
+
+describe("DataSources, the plugin's own writes", () => {
+  const A: EntityRef = { kind: "forge.merge_request", id: "a" }
+
+  /** What one told read said: what changed, whether `a` was the plugin's own, and its event. */
+  interface Told {
+    readonly changed: ReadonlyArray<Row["id"]>
+    readonly mine: boolean
+    readonly byDaive: boolean
+  }
+
+  /**
+   * A reader of what `world` holds, that runs `hold` before each read (counted from 1) and
+   * records what each told read said of the merge request `a`.
+   */
+  const ownReader = (
+    world: Ref.Ref<Batch>,
+    hold: (read: number) => Effect.Effect<void> = () => Effect.void,
+  ) =>
+    Effect.gen(function* () {
+      const told = yield* Ref.make<ReadonlyArray<Told>>([])
+      let reads = 0
+      const reader: DataSourceReader<Params> = {
+        read: () =>
+          Effect.gen(function* () {
+            reads += 1
+            yield* hold(reads)
+            return yield* Ref.get(world)
+          }),
+        applied: (applied) =>
+          Effect.gen(function* () {
+            // As the core's journal asks it of an event recorded now about `a`.
+            const byDaive = yield* isOwnWrite("forge", A)
+            yield* Ref.update(told, (all) => [
+              ...all,
+              {
+                changed: applied.kinds.merge_request?.changed.map((pair) => pair.after.id) ?? [],
+                mine: applied.mine("merge_request", "a"),
+                byDaive,
+              },
+            ])
+          }),
+      }
+      return { reader, told: Ref.get(told) }
+    })
+
+  it.live(
+    "marks what the plugin wrote as its own until a read after the write saw it; then news again",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const store = yield* (yield* DataSources).facetOf("forge")
+          const world = yield* Ref.make(rowsOf(["a", "opened"], ["b", "opened"]))
+          const { reader, told } = yield* ownReader(world)
+          const handle = yield* store.source("mine", reader)
+          yield* handle.open("me", ME, EVERY)
+          yield* until("forge.mine:me", (status) => status.state === "ok")
+
+          // The plugin posts on `a`: the service changes it, and the write gives its answer.
+          const answer = yield* handle.writing(
+            "merge_request",
+            "a",
+            Effect.as(Ref.set(world, rowsOf(["a", "reviewed"], ["b", "opened"])), "posted"),
+          )
+          assert.strictEqual(answer, "posted")
+          // Outside a read being told, nothing is Daive's own.
+          assert.isFalse(yield* isOwnWrite("forge", A))
+          yield* handle.refresh("me")
+          // Someone else changes it afterwards: that is news.
+          yield* Ref.set(world, rowsOf(["a", "merged"], ["b", "opened"]))
+          yield* handle.refresh("me")
+          assert.deepStrictEqual(yield* told, [
+            { changed: [], mine: false, byDaive: false },
+            { changed: ["a"], mine: true, byDaive: true },
+            { changed: ["a"], mine: false, byDaive: false },
+          ])
+        }),
+      ),
+  )
+
+  it.live("keeps the mark through a read that was in flight while the plugin wrote", () =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* (yield* DataSources).facetOf("forge")
+        const world = yield* Ref.make(rowsOf(["a", "opened"]))
+        const started = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const { reader, told } = yield* ownReader(world, (read) =>
+          read === 2
+            ? Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release))
+            : Effect.void,
+        )
+        const handle = yield* store.source("mine", reader)
+        yield* handle.open("me", ME, EVERY)
+        yield* until("forge.mine:me", (status) => status.state === "ok")
+
+        const inFlight = yield* Effect.forkChild(handle.refresh("me"))
+        yield* Deferred.await(started)
+        yield* handle.writing("merge_request", "a", Ref.set(world, rowsOf(["a", "reviewed"])))
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(inFlight)
+        // It may have read before the write: only a read that started after it clears the mark.
+        yield* handle.refresh("me")
+        yield* Ref.set(world, rowsOf(["a", "merged"]))
+        yield* handle.refresh("me")
+        assert.deepStrictEqual(yield* told, [
+          { changed: [], mine: false, byDaive: false },
+          { changed: ["a"], mine: true, byDaive: true },
+          { changed: [], mine: true, byDaive: true },
+          { changed: ["a"], mine: false, byDaive: false },
+        ])
+      }),
+    ),
+  )
+
+  it.live(
+    "keeps the mark through a failed write, until a read of an instance that holds the row",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const store = yield* (yield* DataSources).facetOf("forge")
+          const mineWorld = yield* Ref.make(rowsOf(["a", "opened"]))
+          const viewWorld = yield* Ref.make(rowsOf(["b", "opened"]))
+          const mine = yield* ownReader(mineWorld)
+          const view = yield* ownReader(viewWorld)
+          const handle = yield* store.source("mine", mine.reader)
+          const other = yield* store.source("view", view.reader)
+          yield* handle.open("me", ME, EVERY)
+          yield* other.open("all", ME, EVERY)
+          yield* until("forge.mine:me", (status) => status.state === "ok")
+          yield* until("forge.view:all", (status) => status.state === "ok")
+
+          // Unanswered: it may have reached the service all the same.
+          const failure = yield* Effect.flip(
+            handle.writing("merge_request", "a", Effect.fail("unanswered" as const)),
+          )
+          assert.strictEqual(failure, "unanswered")
+          // An instance that does not hold `a` hears it as Daive's own, and leaves the mark.
+          yield* other.refresh("all")
+          yield* Ref.set(mineWorld, rowsOf(["a", "reviewed"]))
+          yield* handle.refresh("me")
+          yield* Ref.set(mineWorld, rowsOf(["a", "merged"]))
+          yield* handle.refresh("me")
+          assert.deepStrictEqual(
+            (yield* view.told).map((one) => one.mine),
+            [false, true],
+          )
+          assert.deepStrictEqual(yield* mine.told, [
+            { changed: [], mine: false, byDaive: false },
+            { changed: ["a"], mine: true, byDaive: true },
+            { changed: ["a"], mine: false, byDaive: false },
+          ])
+        }),
+      ),
+  )
+
+  it.live("dies for a kind the plugin did not declare, before its write runs", () =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* (yield* DataSources).facetOf("forge")
+        const { reader } = yield* recording(() => Effect.succeed(rowsOf()))
+        const handle = yield* store.source("mine", reader)
+        let ran = false
+        const exit = yield* Effect.exit(
+          handle.writing(
+            "nope",
+            "a",
+            Effect.sync(() => {
+              ran = true
+            }),
+          ),
+        )
+        assert.isTrue(Exit.isFailure(exit))
+        if (Exit.isFailure(exit)) {
+          const defect = Cause.squash(exit.cause)
+          assert.strictEqual(
+            Schema.is(Refused)(defect) ? keyOf(defect.message) : String(defect),
+            "core.store.undeclaredKind",
+          )
+        }
+        assert.isFalse(ran)
+      }),
+    ),
+  )
+
+  it.effect(
+    "says an entity is the plugin's own only for its own kinds, as the read told says",
+    () =>
+      Effect.gen(function* () {
+        const told: AppliedOwnWrites = {
+          owner: "forge",
+          mine: (kind, id) => kind === "merge_request" && String(id) === "a",
+        }
+        const inRead = (owner: string, entity: EntityRef | undefined) =>
+          isOwnWrite(owner, entity).pipe(Effect.provideService(AppliedOwnWrites, told))
+        assert.isTrue(yield* inRead("forge", A))
+        assert.isFalse(yield* inRead("forge", { kind: "forge.merge_request", id: "b" }))
+        assert.isFalse(yield* inRead("forge", { kind: "forge.pipeline", id: "a" }))
+        assert.isFalse(yield* inRead("forge", { kind: "other.merge_request", id: "a" }))
+        assert.isFalse(yield* inRead("other", { kind: "other.merge_request", id: "a" }))
+        assert.isFalse(yield* inRead("forge", undefined))
+        assert.isFalse(yield* isOwnWrite("forge", A))
+      }),
   )
 })
