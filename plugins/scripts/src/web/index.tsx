@@ -1,0 +1,34 @@
+import { type ActionLook, defineWebPlugin } from "@daive/sdk/web"
+import { FileTerminal, ScrollText } from "lucide-react"
+import { ScriptMessages } from "../messages.ts"
+import { scriptsBadgeAtom } from "./data/scripts.ts"
+import { ScriptEditorPage } from "./pages/ScriptEditorPage.tsx"
+import { ScriptsPage } from "./pages/ScriptsPage.tsx"
+
+/**
+ * How the actions of the kind `script` look where the core draws them: a terminal's file. Keyed by
+ * the action kind, which is global and this plugin's to register.
+ */
+const scriptActionLook: ActionLook = { icon: FileTerminal, tint: "violet" }
+
+export default defineWebPlugin({
+  actionLooks: { script: scriptActionLook },
+  pages: [
+    { path: "/", component: ScriptsPage, title: ScriptMessages.text("page.title") },
+    {
+      path: "/new",
+      component: ScriptEditorPage,
+      title: ScriptMessages.text("editor.newTitle"),
+      layout: "fill",
+    },
+    {
+      path: "/s/:name",
+      component: ScriptEditorPage,
+      title: ScriptMessages.text("page.editor"),
+      layout: "fill",
+    },
+  ],
+  navigation: [
+    { label: ScriptMessages.text("nav"), icon: ScrollText, order: 40, badge: scriptsBadgeAtom },
+  ],
+})
