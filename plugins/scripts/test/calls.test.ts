@@ -353,6 +353,8 @@ interface World {
   readonly script?: string
   /** The writes that leave without asking me, as the run was admitted. */
   readonly writes?: ReadonlyArray<string>
+  /** Whose state the run keeps: the script's own by default. */
+  readonly state?: "own" | "copy"
   /** How a question to Claude is answered once it was recorded: at once by default. */
   readonly ask?: () => Effect.Effect<unknown, string>
 }
@@ -398,7 +400,11 @@ const withCalls = <A, E>(
     )
     return yield* Effect.gen(function* () {
       const calls = yield* ScriptCalls
-      const answer = yield* calls.open(scope.scope, name, world.writes ?? [])
+      const answer = yield* calls.open(scope.scope, {
+        script: name,
+        writes: world.writes ?? [],
+        state: world.state ?? "own",
+      })
       return yield* body({
         call: (tool, args = {}) => answer({ tool, args }),
         scope,
@@ -740,7 +746,7 @@ describe("what answers a script's calls", () => {
       })
       return Effect.gen(function* () {
         const calls = yield* ScriptCalls
-        const answer = yield* calls.open(scope.scope, "ready", [])
+        const answer = yield* calls.open(scope.scope, { script: "ready", writes: [], state: "own" })
         const waited = (yield* answer({
           tool: CALLS.runWait,
           args: { id: "c-1", timeout: 30 },
@@ -1039,6 +1045,36 @@ describe("what answers a script's calls", () => {
           assert.deepStrictEqual(yield* call(CALLS.stateAll), { kept: 1 })
         }),
       ),
+    )
+
+    it.effect(
+      "keeps a test's state in a copy of its own, read once, the script's untouched",
+      () => {
+        const files = memoryFiles()
+        return Effect.gen(function* () {
+          yield* withCalls({ files }, ({ call }) =>
+            call(CALLS.stateSet, { key: "count", value: 1 }),
+          )
+          yield* withCalls({ files, state: "copy" }, ({ call }) =>
+            Effect.gen(function* () {
+              assert.deepStrictEqual(yield* call(CALLS.stateGet, { key: "count" }), { value: 1 })
+              yield* call(CALLS.stateSet, { key: "count", value: 2 })
+              yield* call(CALLS.stateSet, { key: "tested", value: true })
+              assert.deepStrictEqual(yield* call(CALLS.stateAll), { count: 2, tested: true })
+              yield* call(CALLS.stateDelete, { key: "count" })
+              assert.isNull(yield* call(CALLS.stateGet, { key: "count" }))
+            }),
+          )
+          assert.deepStrictEqual(files.held.get("state/ready.json"), {
+            version: 1,
+            values: { count: 1 },
+          })
+          // Another test starts again from the script's state.
+          yield* withCalls({ files, state: "copy" }, ({ call }) =>
+            Effect.map(call(CALLS.stateAll), (all) => assert.deepStrictEqual(all, { count: 1 })),
+          )
+        })
+      },
     )
 
     it.effect("marks the run that reads a key a run that had read outside text set", () => {

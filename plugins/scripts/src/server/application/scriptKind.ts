@@ -15,7 +15,7 @@ import {
   Runs,
   Workspaces,
 } from "@daive/sdk/server"
-import { Effect, Stream } from "effect"
+import { Effect, Path, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
 import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import { declaredWritesOf } from "../../shared/rpcs.ts"
@@ -23,20 +23,23 @@ import {
   actionDefOfScript,
   SCRIPT_KIND,
   SCRIPT_LIMITS,
+  type ScriptFile,
   timeoutOf,
   writesOf,
 } from "../../shared/script.ts"
 import { admissionOf, startPreview } from "../domain/approvals.ts"
 import { chainProblem } from "../domain/calls.ts"
 import { scriptEditorRoute } from "../domain/routes.ts"
+import { testIdOf } from "../domain/tests.ts"
 import { Approvals } from "./Approvals.ts"
 import { ancestorsOf } from "./ancestors.ts"
 import { checkedScripts, functionsNow, withWritesIssues } from "./declaredWrites.ts"
 import { EditorFiles } from "./EditorFiles.ts"
 import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
-import { ScriptRunner } from "./ScriptRunner.ts"
+import { type ScriptCall, ScriptRunner } from "./ScriptRunner.ts"
 import { Scripts } from "./Scripts.ts"
+import { ScriptTests } from "./ScriptTests.ts"
 
 /** The most of what a script returned beside its outputs that its log keeps, in characters. */
 const RETURNED_LOGGED = 16_384
@@ -91,6 +94,8 @@ export const makeScriptKind = Effect.gen(function* () {
   const catalog = yield* Catalog
   const runs = yield* Runs
   const workspaces = yield* Workspaces
+  const tests = yield* ScriptTests
+  const path = yield* Path.Path
 
   /** The script as its folder is now, in one reading, checked against the functions of now. */
   const read = (name: string) =>
@@ -183,56 +188,107 @@ export const makeScriptKind = Effect.gen(function* () {
       return resolved
     })
 
-  const start = (scope: RunScope) =>
+  /** One execution of a script's folder, as judged, and the outputs its run then gives. */
+  const execute = (
+    scope: RunScope,
+    judged: {
+      readonly name: string
+      readonly file: ScriptFile
+      readonly folder: string
+      readonly fingerprints: ReadonlyArray<FileFingerprint>
+      readonly packagesFrom?: string
+      readonly call: ScriptCall
+    },
+  ) =>
     Effect.gen(function* () {
-      // As judged: the only files the script's process loads, the only writes that do not ask.
-      const { script, fingerprints, writes } = yield* admitted(scope)
       const run = scope.run
-      const folder = yield* scripts
-        .folderOf(script.name)
-        .pipe(Effect.mapError((refused) => failed(refused.message)))
       const workspaceDir = yield* workspaces.get(run.placement.workspace).pipe(
         Effect.map((workspace) => workspace.path),
         Effect.orElseSucceed(() => scope.cwd),
       )
       const result = yield* runner
         .execute({
-          name: script.name,
-          file: script.file,
-          folder,
-          files: fingerprints,
+          name: judged.name,
+          file: judged.file,
+          folder: judged.folder,
+          files: judged.fingerprints,
+          ...(judged.packagesFrom === undefined ? {} : { packagesFrom: judged.packagesFrom }),
           cwd: scope.cwd,
           place: { runId: run.id, workspaceDir, checkoutDir: scope.cwd },
           inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
           target: Object.values(run.targets).flat()[0] ?? null,
           modules: yield* editorFiles.modules,
-          call: yield* calls.open(scope, script.name, writes),
+          call: judged.call,
           onLog: scope.log,
-          timeout: timeoutOf(script.file),
+          timeout: timeoutOf(judged.file),
         })
         .pipe(Effect.mapError((ended) => failed(ended.message)))
 
       const outputs: Readonly<Record<string, Value>> = {
         ...result.outputs,
-        ...(yield* resolveTargets(script.file.outputs, result.unparsed)),
+        ...(yield* resolveTargets(judged.file.outputs, result.unparsed)),
       }
       // Said here with a sentence: past its limit the core takes an output for a bug of the kind.
       if (outputsSize(outputs) > OUTPUT_LIMITS.json) {
         return yield* failed(ScriptMessages.text("output.tooLarge", { bytes: OUTPUT_LIMITS.json }))
       }
-      const rest = returnedLine(result.returned, script.file.outputs)
+      const rest = returnedLine(result.returned, judged.file.outputs)
       if (rest !== null) yield* scope.log(rest)
       for (const [name, value] of Object.entries(outputs)) yield* scope.output(name, value)
     })
+
+  const startScript = (scope: RunScope) =>
+    Effect.gen(function* () {
+      // As judged: the only files the script's process loads, the only writes that do not ask.
+      const { script, fingerprints, writes } = yield* admitted(scope)
+      const folder = yield* scripts
+        .folderOf(script.name)
+        .pipe(Effect.mapError((refused) => failed(refused.message)))
+      yield* execute(scope, {
+        name: script.name,
+        file: script.file,
+        folder,
+        fingerprints,
+        call: yield* calls.open(scope, { script: script.name, writes, state: "own" }),
+      })
+    })
+
+  /**
+   * A test (`ScriptTests`): its copy as it was made, run as the script would be, from the script's
+   * place in the project for its packages. I alone launch it (the core refuses any other launch of
+   * an unlisted action; said again here, where the process starts). It approves nothing and is
+   * approved by nothing: every write it makes asks me, declared or not, and it keeps the script's
+   * state in a copy of its own, which it reads as the script's is and never writes back.
+   */
+  const startTest = (scope: RunScope) =>
+    Effect.gen(function* () {
+      if (scope.behind !== "me") return yield* failed(ScriptMessages.text("guard.testByMe"))
+      const test = yield* tests.get(scope.run.subject.name)
+      if (test === null) return yield* failed(ScriptMessages.text("test.gone"))
+      const owner = test.script ?? test.name
+      yield* execute(scope, {
+        name: test.name,
+        file: test.file,
+        folder: test.folder,
+        fingerprints: test.fingerprints,
+        packagesFrom: path.join(scripts.folder, owner),
+        call: yield* calls.open(scope, { script: owner, writes: [], state: "copy" }),
+      })
+    })
+
+  const start = (scope: RunScope) =>
+    testIdOf(scope.run.subject.name) === null ? startScript(scope) : startTest(scope)
 
   const kind: ActionKind = {
     kind: SCRIPT_KIND,
     label: ScriptMessages.text("kind"),
     plural: ScriptMessages.text("kindPlural"),
-    editorOf: (def) => scriptEditorRoute(def.name),
+    editorOf: (def) =>
+      testIdOf(def.name) === null ? scriptEditorRoute(def.name) : tests.editorOf(def.name),
     definitions: checkedScripts(scripts, catalog).pipe(
       Stream.map((all) => all.map(actionDefOfScript)),
     ),
+    unlisted: tests.unlisted,
     start,
   }
   return kind

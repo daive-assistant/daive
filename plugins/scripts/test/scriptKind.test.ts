@@ -19,7 +19,7 @@ import {
   Workspaces,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Stream } from "effect"
+import { Effect, Exit, Layer, Option, Path, Stream } from "effect"
 import { ScriptMessages } from "../src/messages.ts"
 import { Approvals } from "../src/server/application/Approvals.ts"
 import { EditorFiles } from "../src/server/application/EditorFiles.ts"
@@ -32,6 +32,7 @@ import {
   ScriptRunner,
 } from "../src/server/application/ScriptRunner.ts"
 import { Scripts } from "../src/server/application/Scripts.ts"
+import { type ScriptTest, ScriptTests, testDefOf } from "../src/server/application/ScriptTests.ts"
 import { makeScriptKind, returnedLine } from "../src/server/application/scriptKind.ts"
 import {
   APPROVALS_FILE,
@@ -152,6 +153,8 @@ interface World {
   /** The runs Daive keeps: the parents of the run under test. */
   readonly runs?: ReadonlyArray<Run>
   readonly result?: Effect.Effect<ScriptResult, ScriptFailed>
+  /** The tests made of what an editor showed, by name. */
+  readonly tests?: Readonly<Record<string, ScriptTest>>
 }
 
 /** The kind over fakes: the process is a counter, the approvals a file in memory. */
@@ -164,6 +167,8 @@ const withKind = <A, E>(
     readonly executions: Array<ScriptExecution>
     /** The writes each of them may make without asking me, in the same order. */
     readonly granted: Array<ReadonlyArray<string>>
+    /** Whose state each of them keeps, and as which script, in the same order. */
+    readonly kept: Array<string>
     readonly files: ReturnType<typeof memoryFiles>
     readonly approvedDigest: (name: string) => string | undefined
   }) => Effect.Effect<A, E>,
@@ -172,6 +177,7 @@ const withKind = <A, E>(
     const disk: Disk = { folders: { ready: SAVED }, issues: [], writes: [], ...world.disk }
     const executions: Array<ScriptExecution> = []
     const granted: Array<ReadonlyArray<string>> = []
+    const kept: Array<string> = []
     const files = memoryFiles(
       world.approved === undefined
         ? {}
@@ -211,9 +217,10 @@ const withKind = <A, E>(
       Layer.succeed(
         ScriptCalls,
         ScriptCalls.of({
-          open: (_scope, _script, writes) =>
+          open: (_scope, { script, writes, state }) =>
             Effect.sync(() => {
               granted.push(writes)
+              kept.push(`${state} of ${script}`)
               return () => Effect.succeed(null)
             }),
         }),
@@ -243,6 +250,18 @@ const withKind = <A, E>(
         }),
       ),
       Approvals.layer.pipe(Layer.provide(Layer.succeed(PluginFiles, files.service))),
+      Layer.succeed(
+        ScriptTests,
+        ScriptTests.of({
+          make: () => Effect.die("not used"),
+          unlisted: Stream.make(Object.values(world.tests ?? {}).map(testDefOf)),
+          get: (name) => Effect.succeed(world.tests?.[name] ?? null),
+          editorOf: (name) =>
+            world.tests?.[name] === undefined ? null : `/editor-of/${world.tests[name].script}`,
+          sweep: Effect.void,
+        }),
+      ),
+      Path.layer,
     )
     const kind = yield* makeScriptKind.pipe(Effect.provide(layer))
     return yield* body({
@@ -250,6 +269,7 @@ const withKind = <A, E>(
       disk,
       executions,
       granted,
+      kept,
       files,
       approvedDigest: (name) =>
         (files.held.get(APPROVALS_FILE) as ApprovalsFile | undefined)?.scripts[name]?.digest,
@@ -368,6 +388,82 @@ describe("a run I launched", () => {
           assert.strictEqual(files.writes.size, 0)
           assert.isFalse(files.held.has(APPROVALS_FILE))
         }),
+    ),
+  )
+})
+
+describe("a test of what the editor shows", () => {
+  const TEST: ScriptTest = {
+    name: "~test-abc123",
+    script: "ready",
+    draft: null,
+    folder: "/data/scripts/tests/abc123",
+    fingerprints: PULLED,
+    file: { ...FILE, title: "Ready", writes: ["probe.post_note"] },
+    madeAt: 0,
+  }
+
+  it.effect("is an action only I launch, titled as a test, whose editor is the script's", () =>
+    withKind({ tests: { [TEST.name]: TEST } }, ({ kind }) =>
+      Effect.gen(function* () {
+        const listed = Option.getOrElse(yield* Stream.runHead(kind.definitions), () => [])
+        assert.notInclude(
+          listed.map((def) => def.name),
+          TEST.name,
+        )
+        const [def] = Option.getOrElse(
+          yield* Stream.runHead(kind.unlisted ?? Stream.empty),
+          () => [],
+        )
+        assert.deepStrictEqual(
+          [def?.name, def?.label, def?.digest, def?.issues],
+          [
+            TEST.name,
+            ScriptMessages.text("test.label", { title: "Ready" }),
+            digestOfFingerprints(PULLED),
+            [],
+          ],
+        )
+        assert.strictEqual(def === undefined ? null : kind.editorOf?.(def), "/editor-of/ready")
+      }),
+    ),
+  )
+
+  it.effect("runs its copy, approves nothing, grants no write, and keeps a copy of the state", () =>
+    withKind(
+      { tests: { [TEST.name]: TEST }, disk: { writes: ["probe.post_note"] } },
+      ({ kind, executions, granted, kept, files }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched(TEST.name, {})
+          yield* start(kind, scope)
+          const [execution] = executions
+          assert.deepStrictEqual(
+            [execution?.folder, execution?.files, execution?.packagesFrom],
+            [TEST.folder, PULLED, "/project/scripts/ready"],
+          )
+          assert.deepStrictEqual(granted, [[]])
+          assert.deepStrictEqual(kept, ["copy of ready"])
+          assert.deepStrictEqual(of("confirm"), [])
+          assert.strictEqual(files.writes.size, 0, "nothing approved")
+        }),
+    ),
+  )
+
+  it.effect("is refused to a rule or a plugin, and once its copy was cleared", () =>
+    withKind({ tests: { [TEST.name]: TEST } }, ({ kind, executions }) =>
+      Effect.gen(function* () {
+        const alone = launched(TEST.name, { behind: "rule" })
+        assert.strictEqual(
+          failure(yield* Effect.exit(start(kind, alone.scope))),
+          "scripts.guard.testByMe",
+        )
+        const gone = launched("~test-gone99", {})
+        assert.strictEqual(
+          failure(yield* Effect.exit(start(kind, gone.scope))),
+          "scripts.test.gone",
+        )
+        assert.strictEqual(executions.length, 0)
+      }),
     ),
   )
 })
