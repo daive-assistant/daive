@@ -1,6 +1,9 @@
 import { defineMessages } from "../../i18n/index.ts"
 
-/** What the events say, namespace `core.events`: why one is refused. */
+/**
+ * What the events say, namespace `core.events`: why one is refused, and the names of the core's
+ * own kinds (its runs and its sessions).
+ */
 export const EventsMessages = defineMessages("core.events", {
   en: {
     "refused.name": (p: { name: string }) =>
@@ -14,5 +17,31 @@ export const EventsMessages = defineMessages("core.events", {
       `The data of the event “${p.name}” does not follow its declaration.`,
     "refused.entity": (p: { name: string }) =>
       `The event “${p.name}” is not about the kind of entity it was recorded with.`,
+    "kind.run.queued": "Run queued",
+    "kind.run.started": "Run started",
+    "kind.run.waiting": "Run waiting",
+    "kind.run.waitingForMe": "Run waiting for me",
+    "kind.run.resumed": "Run resumed",
+    "kind.run.succeeded": "Run succeeded",
+    "kind.run.failed": "Run failed",
+    "kind.run.cancelled": "Run cancelled",
+    "kind.run.interrupted": "Run interrupted",
+    "kind.run.paused": "Run paused",
+    "kind.run.abandoned": "Run abandoned",
+    "kind.run.childLaunched": "Step launched",
+    "kind.run.returned": "Step ended",
+    "kind.session.started": "Session opened",
+    "kind.session.prompted": "Message sent to Claude",
+    "kind.session.toolUsed": "Tool called by Claude",
+    "kind.session.toolAnswered": "Tool answered",
+    "kind.session.permissionAsked": "Permission asked by Claude",
+    "kind.session.askUserQuestion": "Question from Claude",
+    "kind.session.planProposed": "Plan proposed by Claude",
+    "kind.session.permissionAnswered": "Request of Claude answered",
+    "kind.session.turnFinished": "Answer of Claude finished",
+    "kind.session.waiting": "Session waiting",
+    "kind.session.failed": "Session failed",
+    "kind.session.interrupted": "Session interrupted",
+    "kind.session.closed": "Session closed",
   },
 })

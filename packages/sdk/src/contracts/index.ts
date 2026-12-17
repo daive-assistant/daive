@@ -5,6 +5,7 @@
 import type { AnyCatalog } from "../i18n/index.ts"
 import { ActionsCatalogs } from "./actions/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
+import { DraftMessages } from "./drafts/messages.ts"
 import { EventRpcs } from "./events/EventRpcs.ts"
 import { EventsMessages } from "./events/messages.ts"
 import { FiltersMessages } from "./filters/messages.ts"
@@ -24,6 +25,7 @@ import { SettingsRpcs } from "./settings/SettingsRpcs.ts"
 import { StoreMessages } from "./store/messages.ts"
 import { StoreRpcs } from "./store/StoreRpcs.ts"
 import { TargetsMessages } from "./targets/messages.ts"
+import { TriggersMessages } from "./triggers/messages.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
 import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
@@ -42,6 +44,9 @@ export * from "./actions/sessionKind.messages.ts"
 export * from "./actions/template.ts"
 export * from "./connections/messages.ts"
 export * from "./connections/Remote.ts"
+export * from "./drafts/Draft.ts"
+export * from "./drafts/messages.ts"
+export * from "./events/coreKinds.ts"
 export * from "./events/Event.ts"
 export * from "./events/EventRpcs.ts"
 export * from "./events/messages.ts"
@@ -92,6 +97,9 @@ export * from "./targets/coreKinds.ts"
 export * from "./targets/Link.ts"
 export * from "./targets/messages.ts"
 export * from "./targets/Target.ts"
+export * from "./triggers/messages.ts"
+export * from "./triggers/Rule.ts"
+export * from "./triggers/TriggerRpcs.ts"
 export * from "./values/FieldType.ts"
 export * from "./values/fingerprint.ts"
 export * from "./values/Issue.ts"
@@ -137,4 +145,6 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   ...ActionsCatalogs,
   LaunchMessages,
   RunMessages,
+  DraftMessages,
+  TriggersMessages,
 ]
