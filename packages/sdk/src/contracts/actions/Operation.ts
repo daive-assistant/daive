@@ -4,14 +4,15 @@ import { Trust } from "../values/Trust.ts"
 import { InputSpec, OutputSpec } from "./Specs.ts"
 
 /**
- * An operation is a read or a write that a target kind offers on its targets, for any action to
- * use. It is declared once, typed, in the core's registry; nobody launches it. A session tool is
- * one way to reach it (derived by the core), a run's body another (`RunScope.operate`).
+ * An operation is a read or a write that a target kind offers on its targets to the sessions,
+ * through the tool the core derives from it: a write asks me at every call. A function has the same
+ * shape and the same checks, for the code I write: a run's body calls it (`RunScope.call`), a
+ * session never does. Each is declared once, typed, in a registry of its own; nobody launches them.
  */
 export const OperationEffect = Schema.Literals(["read", "write"])
 export type OperationEffect = typeof OperationEffect.Type
 
-/** What the web and the editors know of an operation. */
+/** What the web and the editors know of an operation, or of a function. */
 export const OperationInfo = Schema.Struct({
   /** `<plugin>.<name>` (`forge.post_comment`); `name` matches `^[a-z][a-z0-9_]{0,39}$`. */
   id: Schema.String,
@@ -24,7 +25,7 @@ export const OperationInfo = Schema.Struct({
   /** It runs on no target of `kind`: it makes one. Its tool has no `target` parameter. */
   targetless: Schema.optionalKey(Schema.Boolean),
   label: Text,
-  /** In English, for models: the tool's description. */
+  /** In English: the tool's description, for models; what a function does, for the code's author. */
   description: Schema.String,
   /** The same specs as actions. The target itself is not an input. */
   inputs: Schema.Array(InputSpec),
@@ -35,9 +36,10 @@ export const OperationInfo = Schema.Struct({
   outputs: Schema.Array(OutputSpec),
   effect: OperationEffect,
   /**
-   * The person confirms each call before it leaves, on a preview of exactly what it does. Every
-   * write does, whatever the session's mode and whoever launched the run: nothing allows one in
-   * advance.
+   * The person confirms the call before it leaves, on a preview of exactly what it does. Every
+   * write of an operation does, whatever the session's mode and whoever launched the run: nothing
+   * allows one in advance. A function's write does too, unless the action that calls it is one the
+   * person approved for that very write (`CallRequest.approved`).
    */
   confirm: Schema.Boolean,
   /** Who wrote what it returns: `team` / `outside` results reach a model fenced. */

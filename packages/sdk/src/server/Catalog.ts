@@ -170,8 +170,10 @@ export interface TargetKind<E> {
 export const targetKind = <E>(kind: TargetKind<E>): TargetKind<E> => kind
 
 /**
- * A read or a write a kind of target offers on its targets, declared once; the core derives its
- * session tool (`operationToolName` of its whole id).
+ * A read or a write a kind of target offers on its targets, declared once. Registered as an
+ * operation (`Catalog.registerOperation`), the core derives its session tool (`operationToolName`
+ * of its whole id); as a function (`Catalog.registerFunction`), a run's body calls it
+ * (`RunScope.call`). One spec may be both.
  */
 export interface OperationSpec<E> {
   /** Its name in the plugin (`post_review`); the core says `<plugin>.<id>` (`OperationInfo.id`). */
@@ -184,26 +186,28 @@ export interface OperationSpec<E> {
   /**
    * It runs on no target, it makes one. `run` and `confirm.preview` get `null` for the entity
    * (type it `OperationSpec<null>`), its tool has no `target` parameter, its preview names none,
-   * and `RunScope.operate` names none. `kind` is still the kind it belongs to.
+   * and `RunScope.call` names none. `kind` is still the kind it belongs to.
    */
   readonly targetless?: boolean
   readonly label: Text
-  /** English, model-facing. */
+  /** English: read by the models an operation is for, by the author of the code a function is for. */
   readonly description: string
   readonly inputs: ReadonlyArray<InputSpec>
   /**
    * Each with its `trust` (else the operation's). A `{ target }` output of a write names a target
-   * it created, which the core links `produced` to the run it ran for (`operate`, or the run of
-   * the session that called its tool).
+   * it created, which the core links `produced` to the run it ran for (the one whose body called
+   * it, or the run of the session that called its tool).
    */
   readonly outputs: ReadonlyArray<OutputSpec>
   readonly effect: OperationEffect
   /** Of the result. */
   readonly trust: Trust
   /**
-   * Writes only. A write always asks the person, at every call, whatever the session's mode and
-   * whoever launched the run: on this preview of exactly what leaves, or, without `confirm`, on
-   * the core's own (its label, its target, its inputs).
+   * Writes only. An operation's write always asks the person, at every call, whatever the
+   * session's mode and whoever launched the run; a function's does unless it was approved
+   * beforehand (`CallRequest.approved`). It asks on this preview of exactly what leaves, or,
+   * without `confirm`, on the core's own (its label, its target, its inputs). What must hold before
+   * anything is sent is checked by `run` too: an approved write shows no preview.
    */
   readonly confirm?: {
     readonly preview: (
@@ -217,8 +221,8 @@ export interface OperationSpec<E> {
   }
   /**
    * Inputs checked against `inputs` first; outputs checked against `outputs` after (a wrong one
-   * dies), `partial` ones too. 30 s timeout. The core never runs a write for a run nobody
-   * launched (`Run.attended` false), nor asks its preview.
+   * dies), `partial` ones too. 30 s timeout. In a run nobody launched (`Run.attended` false), the
+   * core never runs an operation's write, nor asks its preview; a function's waits for my yes.
    */
   readonly run: (
     entity: E,
@@ -226,7 +230,7 @@ export interface OperationSpec<E> {
   ) => Effect.Effect<Readonly<Record<string, Value>>, OperationFailed>
 }
 
-/** `operation`, checked. */
+/** `operation`, checked: an operation's spec, or a function's. */
 export const operation = <E>(operation: OperationSpec<E>): OperationSpec<E> => operation
 
 /**
@@ -297,11 +301,12 @@ export interface ActionKind {
 }
 
 /**
- * The registry of target kinds, action kinds and operations. A plugin's instance is bound to its
- * id: a target kind or an operation is registered by its name in the plugin and leaves it as
- * `<plugin>.<name>`. A name that is not one, one registered twice, an action kind another owner
- * holds, a field named like a built-in, or an operation on a kind the plugin did not register
- * dies with a message. Each registration lasts until the scope closes.
+ * The registry of target kinds, action kinds, operations and functions. A plugin's instance is
+ * bound to its id: a target kind, an operation or a function is registered by its name in the
+ * plugin and leaves it as `<plugin>.<name>`. A name that is not one, one registered twice, an
+ * action kind another owner holds, a field named like a built-in, or an operation or a function on
+ * a kind the plugin did not register dies with a message. Each registration lasts until the scope
+ * closes.
  */
 export class Catalog extends Context.Service<
   Catalog,
@@ -313,6 +318,16 @@ export class Catalog extends Context.Service<
     readonly registerOperation: (
       // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
       operation: OperationSpec<any>,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * The same declaration, for the code the person writes: a run's body calls it
+     * (`RunScope.call`). It is never a session tool, never offered to an agent, never a button on
+     * a target. It may have the name of an operation: what a plugin offers both ways is registered
+     * twice, once each.
+     */
+    readonly registerFunction: (
+      // biome-ignore lint/suspicious/noExplicitAny: functions on entities of any kind
+      fn: OperationSpec<any>,
     ) => Effect.Effect<void, never, Scope.Scope>
     /**
      * The targets of `kind` (its name in the plugin) this plugin holds now, replaced on every
@@ -341,7 +356,7 @@ export class Catalog extends Context.Service<
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
     /**
      * The whole catalog, as the web reads it: target kinds with their fields and events, action
-     * kinds, operations and launchables with their issues. At once and then on every change. A
+     * kinds, operations, functions and launchables with their issues. At once and then on every change. A
      * plugin of actions checks its definitions against it (a missing kind, a wrong input type)
      * and gives its author the palette.
      */

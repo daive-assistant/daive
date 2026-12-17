@@ -4,6 +4,7 @@ import {
   isEnded,
   isLiteral,
   isWaitForMe,
+  type LabelledRef,
   type Launchable,
   type LaunchedBy,
   type PermissionMode,
@@ -186,6 +187,40 @@ export const attendedOf = (by: LaunchedBy, parent: Pick<Run, "attended"> | undef
  */
 export const isLaunchedAlone = (by: LaunchedBy): boolean =>
   by._tag === "Rule" && by.released !== true
+
+/** The characters of a target's label that the line of a write keeps. */
+const WRITE_LABEL_MAX = 200
+
+/**
+ * How the lines of a write name it: the function, and its target by its label (on one line,
+ * whatever its source put in it: a label never writes a line of its own; its first
+ * `WRITE_LABEL_MAX` characters).
+ */
+const writeNamed = (id: string, target: LabelledRef | null): string => {
+  const label = Array.from(target?.label.replace(/[\s\p{Cc}]+/gu, " ").trim() ?? "")
+  const shown =
+    label.length > WRITE_LABEL_MAX ? `${label.slice(0, WRITE_LABEL_MAX).join("")}…` : label.join("")
+  return target === null ? `write ${id}` : `write ${id} on ${shown}`
+}
+
+/**
+ * The line a write a body made leaves in its run's log before it is sent: the write, and who said
+ * yes. Never what it sent.
+ */
+export const writeLineOf = (
+  id: string,
+  target: LabelledRef | null,
+  approvedBeforehand: boolean,
+): string =>
+  `${writeNamed(id, target)}: ${approvedBeforehand ? "approved beforehand" : "confirmed"}\n`
+
+/**
+ * The line that follows it when the call then fails (the service or its plugin refused it, or it
+ * broke off): the write was not made, or not whole. Never what it sent, nor why: the run's error,
+ * or what the body does with the failure, says that.
+ */
+export const writeFailedLineOf = (id: string, target: LabelledRef | null): string =>
+  `${writeNamed(id, target)}: failed\n`
 
 /** The permission modes, from the one that does the least without me to the one that does the most. */
 const MODE_ORDER: ReadonlyArray<PermissionMode> = ["plan", "default", "acceptEdits", "auto"]

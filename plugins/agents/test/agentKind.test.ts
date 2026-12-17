@@ -87,7 +87,7 @@ const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
     log: () => Effect.void,
     produced: (target) => Effect.sync(() => void calls.push({ _tag: "produced", id: target.id })),
     page: () => Effect.void,
-    operate: () => Effect.die(new Error("an agent runs no operation outside its sessions")),
+    call: () => Effect.die(new Error("an agent calls no function outside its sessions")),
     confirm: () => Effect.succeed("deny"),
     markOutside: Effect.void,
     children: {
@@ -206,6 +206,7 @@ const fakeCatalog = Catalog.of({
   registerTargetKind: () => Effect.void,
   registerActionKind: () => Effect.void,
   registerOperation: () => Effect.void,
+  registerFunction: () => Effect.void,
   publish: () => Effect.void,
   snapshot: () => Effect.die("not used"),
   targets: () => Effect.die("not used"),

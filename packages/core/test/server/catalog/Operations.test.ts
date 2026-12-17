@@ -107,12 +107,10 @@ describe("the operations", () => {
               )
               // An operation's tool is not listed again among the plugins' own tools.
               assert.deepStrictEqual(snapshot._tag === "Some" ? snapshot.value.tools : null, [])
-              assert.isNotNull(yield* (yield* Operations).find("forge.read_merge_request"))
             }),
           )
           assert.deepStrictEqual(yield* registry.toolsFor([]), [])
           assert.deepStrictEqual(yield* registry.names, [])
-          assert.isNull(yield* (yield* Operations).find("forge.read_merge_request"))
         }).pipe(Effect.scoped),
       ),
   )
@@ -160,8 +158,7 @@ describe("the operations", () => {
             readMr({ id: "drop", effect: "delete" as unknown as "write" }),
           ),
         )
-        assert.include(defectOf(exit) ?? "", 'an operation is a "read" or a "write"')
-        assert.isNull(yield* (yield* Operations).find("forge.drop"))
+        assert.include(defectOf(exit) ?? "", 'its effect is "read" or "write"')
         assert.deepStrictEqual(yield* (yield* ToolRegistry).names, [])
       }).pipe(Effect.scoped),
     ),
@@ -424,11 +421,12 @@ describe("the operations", () => {
     ),
   )
 
-  it.live("prepares a call of a registered operation for a run's body, by its whole id", () =>
+  it.live("prepares a call of a function for a run's body, by its whole id, and no operation", () =>
     withCatalog(() =>
       Effect.gen(function* () {
         const catalog = yield* withForge
-        yield* catalog.registerOperation("forge", readMr())
+        yield* catalog.registerFunction("forge", readMr())
+        yield* catalog.registerOperation("forge", { ...readMr(), id: "only_a_tool" })
         const operations = yield* Operations
         const call = yield* operations.prepare(
           "forge.read_merge_request",
@@ -437,10 +435,13 @@ describe("the operations", () => {
         )
         assert.deepStrictEqual(call.target, { kind: MR, id: "4", label: `${MR}:4` })
         assert.deepStrictEqual(call.input, { depth: 1, note: null })
-        const unknown = yield* Effect.flip(
-          operations.prepare("forge.nothing", { _tag: "OfRun", targets: null }, {}),
-        )
-        assert.strictEqual(keyOf(unknown.message), "core.targets.operationUnknown")
+        for (const id of ["forge.nothing", "forge.only_a_tool"]) {
+          const unknown = yield* Effect.flip(
+            operations.prepare(id, { _tag: "OfRun", targets: null }, {}),
+          )
+          assert.strictEqual(keyOf(unknown.message), "core.targets.functionUnknown")
+          assert.include(unknown.reason, id)
+        }
       }).pipe(Effect.scoped),
     ),
   )

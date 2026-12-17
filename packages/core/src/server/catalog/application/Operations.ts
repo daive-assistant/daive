@@ -33,12 +33,12 @@ import { Context, Effect, Layer, Option, Schema, type Scope, SubscriptionRef } f
 import { ToolRegistry } from "../../sessions/index.ts"
 import { OPERATION_TEXTS } from "../domain/operationTexts.ts"
 
-/** How long an operation may take. */
+/** How long an operation or a function may take. */
 export const OPERATION_TIMEOUT = "30 seconds"
 
 /**
- * An operation as the core holds it: its `id` and its `kind` are whole names (`<plugin>.<name>`),
- * the catalog having prefixed the local names its plugin registered it with.
+ * An operation, or a function, as the core holds it: its `id` and its `kind` are whole names
+ * (`<plugin>.<name>`), the catalog having prefixed the local names its plugin registered it with.
  */
 // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
 export type AnyOperation = OperationSpec<any>
@@ -46,7 +46,7 @@ export type AnyOperation = OperationSpec<any>
 /** What the runs context tells the operations of a run: its targets by role, and whether someone launched it. */
 export interface RunFacts {
   readonly targets: Readonly<Record<string, ReadonlyArray<LabelledRef>>>
-  /** `Run.attended`: a write is refused when it is `false`. */
+  /** `Run.attended`: a session's write is refused when it is `false`. */
   readonly attended: boolean
 }
 
@@ -82,7 +82,7 @@ export interface OperationDeps {
 export type TargetChoice =
   /** A reference or a URL (the tool's `target` parameter). */
   | { readonly _tag: "Named"; readonly text: string }
-  /** A ref (`RunScope.operate`). */
+  /** A ref (`RunScope.call`). */
   | { readonly _tag: "Ref"; readonly ref: TargetRef }
   /** None named: the one target of the operation's kind among `targets` (a run's), if any. */
   | {
@@ -90,7 +90,10 @@ export type TargetChoice =
       readonly targets: Readonly<Record<string, ReadonlyArray<LabelledRef>>> | null
     }
 
-/** A call ready to run: its operation, its target (`null` when it takes none) and its checked inputs. */
+/**
+ * A call ready to run: its operation, or its function, its target (`null` when it takes none) and
+ * its checked inputs.
+ */
 export interface PreparedCall {
   readonly operation: AnyOperation
   readonly entity: unknown
@@ -170,15 +173,8 @@ export const isWrite = (operation: AnyOperation): boolean => operation.effect !=
 const refused = (message: Text, reason: string) =>
   Effect.fail(new OperationFailed({ message, reason }))
 
-/** The refusal of a write in a run nobody launched. */
-export const unattendedWrite = () =>
-  new OperationFailed({
-    message: TargetsMessages.text("operationUnattended"),
-    reason: OPERATION_TEXTS.unattended,
-  })
-
 /**
- * The target and the checked inputs of a call, shared by the derived tool and `RunScope.operate`:
+ * The target and the checked inputs of a call, shared by the derived tool and `RunScope.call`:
  * the target named, or the one of the operation's kind among the run's; its entity read again
  * (15 s, by the kind); each input checked against its spec, a missing optional one given its
  * default.
@@ -271,7 +267,7 @@ export const prepareCall = (
 
 /**
  * What a yes to `call` does: the operation's own preview, else the core's (its label, its target,
- * each input given as it will leave). Every write asks, so a write without `confirm` asks on this.
+ * each input given as it will leave), for a write that asks and has no `confirm` of its own.
  */
 export const previewOf = (call: PreparedCall): Effect.Effect<OperationPreview, OperationFailed> => {
   const { operation } = call
@@ -294,9 +290,7 @@ const checkOutputs = (operation: AnyOperation, outputs: Readonly<Record<string, 
     for (const [name, value] of Object.entries(outputs)) {
       const spec = operation.outputs.find((it) => it.name === name)
       if (spec === undefined || checkValue(spec.type, value) !== null) {
-        return yield* Effect.die(
-          new Error(`The operation ${operation.id} gave a wrong output "${name}".`),
-        )
+        return yield* Effect.die(new Error(`${operation.id} gave a wrong output "${name}".`))
       }
     }
     return outputs
@@ -461,18 +455,17 @@ export const derivedTool = (
 
 /**
  * The operations: one session tool derived per registered operation while its plugin is loaded (a
- * read given to every session, a write to those that name it); and the registered ones, for a
- * run's body (`RunScope.operate`). The runs
- * context tells it what it knows of a run, so that a session a run opened on one target need not
- * name it, and so that a write is refused in a run nobody launched and what it made is linked.
+ * read given to every session, a write to those that name it). The runs context tells it what it
+ * knows of a run, so that a session a run opened on one target need not name it, and so that a
+ * session's write is refused in a run nobody launched and what it made is linked.
+ *
+ * The functions, which the same engine runs: offered to a run's body alone (`RunScope.call`), by
+ * ids of their own, never a tool.
  */
 export class Operations extends Context.Service<
   Operations,
   {
-    /**
-     * Registers the tool of `operation` (whole names) for `owner`, and the operation, until the
-     * scope closes.
-     */
+    /** Registers the tool of `operation` (whole names) for `owner`, until the scope closes. */
     readonly derive: (
       owner: string,
       operation: AnyOperation,
@@ -480,11 +473,14 @@ export class Operations extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>
     /** The runs context's: how to read a run, and link what a write created to it. */
     readonly useRuns: (hook: RunsHook) => Effect.Effect<void>
-    /** The registered operation `id` (whole), `null` when no plugin of the project offers it. */
-    readonly find: (id: string) => Effect.Effect<AnyOperation | null>
     /** The targets of the run `run`, each once, in the order of its inputs; none for an unknown run. */
     readonly runTargets: (run: string) => Effect.Effect<ReadonlyArray<LabelledRef>>
-    /** `prepareCall` for the registered operation `id` (whole); an unknown one fails. */
+    /** Offers the function `fn` (whole names) to the runs' bodies, until the scope closes. */
+    readonly offer: (
+      fn: AnyOperation,
+      deps: OperationDeps,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /** `prepareCall` for the function `id` (whole) offered now; an unknown one fails. */
     readonly prepare: (
       id: string,
       choice: TargetChoice,
@@ -497,27 +493,26 @@ export class Operations extends Context.Service<
     Effect.gen(function* () {
       const tools = yield* ToolRegistry
       const hook = yield* SubscriptionRef.make<RunsHook>(NO_RUNS)
-      const registered = new Map<
+      const functions = new Map<
         string,
-        { readonly operation: AnyOperation; readonly deps: OperationDeps }
+        { readonly fn: AnyOperation; readonly deps: OperationDeps }
       >()
       return Operations.of({
         derive: Effect.fn("catalog.Operations.derive")((owner, operation, deps) =>
-          Effect.gen(function* () {
-            yield* Effect.acquireRelease(
-              Effect.sync(() => registered.set(operation.id, { operation, deps })),
-              () => Effect.sync(() => registered.delete(operation.id)),
-            )
-            yield* tools.register(
-              owner,
-              derivedTool(operation, deps, () => SubscriptionRef.get(hook)),
-            )
-          }),
+          tools.register(
+            owner,
+            derivedTool(operation, deps, () => SubscriptionRef.get(hook)),
+          ),
+        ),
+        offer: Effect.fn("catalog.Operations.offer")((fn, deps) =>
+          Effect.asVoid(
+            Effect.acquireRelease(
+              Effect.sync(() => functions.set(fn.id, { fn, deps })),
+              () => Effect.sync(() => functions.delete(fn.id)),
+            ),
+          ),
         ),
         useRuns: Effect.fn("catalog.Operations.useRuns")((next) => SubscriptionRef.set(hook, next)),
-        find: Effect.fn("catalog.Operations.find")((id) =>
-          Effect.sync(() => registered.get(id)?.operation ?? null),
-        ),
         runTargets: Effect.fn("catalog.Operations.runTargets")(function* (run) {
           const facts = yield* (yield* SubscriptionRef.get(hook)).factsOf(run)
           const all: Array<LabelledRef> = []
@@ -528,13 +523,13 @@ export class Operations extends Context.Service<
         }),
         prepare: Effect.fn("catalog.Operations.prepare")((id, choice, args) =>
           Effect.suspend(() => {
-            const found = registered.get(id)
+            const found = functions.get(id)
             return found === undefined
               ? refused(
-                  TargetsMessages.text("operationUnknown", { id }),
-                  OPERATION_TEXTS.unknownOperation(id),
+                  TargetsMessages.text("functionUnknown", { id }),
+                  OPERATION_TEXTS.unknownFunction(id),
                 )
-              : prepareCall(found.operation, found.deps, choice, args)
+              : prepareCall(found.fn, found.deps, choice, args)
           }),
         ),
       })

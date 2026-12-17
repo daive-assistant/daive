@@ -189,8 +189,8 @@ const Registered = Layer.effectDiscard(
     yield* catalog.registerTargetKind(boxKind)
     yield* catalog.publish("note", Stream.concat(Stream.make(NOTES), Stream.never))
     yield* catalog.publish("box", Stream.concat(Stream.make(BOXES), Stream.never))
-    yield* catalog.registerOperation(readNote)
-    yield* catalog.registerOperation(postNote(board))
+    yield* catalog.registerFunction(readNote)
+    yield* catalog.registerFunction(postNote(board))
     yield* catalog.registerActionKind({
       kind: "probe",
       label: literal("Probe"),

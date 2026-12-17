@@ -302,7 +302,7 @@ const CATALOG: Partial<CatalogSnapshot> = {
     kindOf("probe.note", { body: "outside" }),
     kindOf("probe.box", {}, { views: [{ id: "mine", label: literal("Mine"), stages: [] }] }),
   ],
-  operations: [
+  functions: [
     operationInfo("probe.read_note"),
     operationInfo("probe.post_note", { effect: "write", confirm: true }),
   ],
@@ -779,8 +779,8 @@ describe("what answers a script's calls", () => {
     ),
   )
 
-  describe("an operation", () => {
-    const operated = (outputs: Readonly<Record<string, Value>>) =>
+  describe("a plugin's function", () => {
+    const answered = (outputs: Readonly<Record<string, Value>>) =>
       Effect.succeed({
         outputs: Object.fromEntries(
           Object.entries(outputs).map(([name, value]) => [name, { value, trust: "own" as const }]),
@@ -789,7 +789,7 @@ describe("what answers a script's calls", () => {
       })
 
     it.effect("goes to the run's scope and nowhere else, on the target its reference names", () =>
-      withCalls({ answers: { operate: () => operated({ count: 1 }) } }, ({ call, scope }) =>
+      withCalls({ answers: { call: () => answered({ count: 1 }) } }, ({ call, scope }) =>
         Effect.gen(function* () {
           const outputs = yield* call(CALLS.operation, {
             id: "probe.post_note",
@@ -800,31 +800,31 @@ describe("what answers a script's calls", () => {
           // The run's own target: left to the core to find.
           yield* call(CALLS.operation, { id: "probe.read_note", target: null, input: {} })
           assert.deepStrictEqual(
-            scope.of("operate").map((one) => one.request),
+            scope.of("call").map((one) => one.request),
             [
               {
-                operation: "probe.post_note",
+                function: "probe.post_note",
                 target: { kind: "probe.note", id: "1" },
                 inputs: { body: "Looks good." },
               },
-              { operation: "probe.read_note", inputs: {} },
+              { function: "probe.read_note", inputs: {} },
             ],
           )
-          // It asks nothing itself: the confirmation is the core's, inside `operate`.
+          // It asks nothing itself: the confirmation is the core's, inside `RunScope.call`.
           assert.deepStrictEqual(scope.of("confirm"), [])
         }),
       ),
     )
 
     it.effect("hands its inputs on scrubbed of the vault's values: its preview shows none", () =>
-      withCalls({ answers: { operate: () => operated({ count: 1 }) } }, ({ call, scope }) =>
+      withCalls({ answers: { call: () => answered({ count: 1 }) } }, ({ call, scope }) =>
         Effect.gen(function* () {
           yield* call(CALLS.operation, {
             id: "probe.post_note",
             target: "note#1",
             input: { body: `token ${SECRET}`, [SECRET]: [SECRET] },
           })
-          assert.deepStrictEqual(scope.of("operate")[0]?.request.inputs, {
+          assert.deepStrictEqual(scope.of("call")[0]?.request.inputs, {
             body: "token •••",
             "•••": ["•••"],
           })
@@ -832,12 +832,12 @@ describe("what answers a script's calls", () => {
       ),
     )
 
-    it.effect("throws in the script when I say no, and when the operation fails", () =>
+    it.effect("throws in the script when I say no, and when the function fails", () =>
       withCalls(
         {
           answers: {
-            operate: (request) =>
-              request.operation === "probe.post_note"
+            call: (request) =>
+              request.function === "probe.post_note"
                 ? Effect.fail(new OperationCancelled({ message: literal("Cancelled.") }))
                 : Effect.fail(
                     new OperationFailed({
@@ -984,7 +984,7 @@ describe("what answers a script's calls", () => {
 
   it.live("holds 8 calls at once at most, 2 of them questions to Claude, refusing the rest", () =>
     withCalls(
-      { answers: { operate: () => Effect.never }, ask: () => Effect.never },
+      { answers: { call: () => Effect.never }, ask: () => Effect.never },
       ({ call, scope }) =>
         Effect.gen(function* () {
           const operation = call(CALLS.operation, {
@@ -1002,7 +1002,7 @@ describe("what answers a script's calls", () => {
             Effect.forkChild(operation),
           )
           yield* Effect.sleep("50 millis")
-          assert.strictEqual(scope.of("operate").length, 6)
+          assert.strictEqual(scope.of("call").length, 6)
           // Eight are held: any other call is refused at once, and asks nothing of the core.
           for (const refused of [operation, call(CALLS.kinds)]) {
             assert.strictEqual(
@@ -1010,7 +1010,7 @@ describe("what answers a script's calls", () => {
               "A script makes 8 calls to Daive at once at most: await one before making another.",
             )
           }
-          assert.strictEqual(scope.of("operate").length, 6)
+          assert.strictEqual(scope.of("call").length, 6)
           // One ends: another call may go.
           yield* Fiber.interrupt(operating[0] as Fiber.Fiber<unknown, string>)
           assert.isArray(yield* call(CALLS.kinds))
@@ -1025,8 +1025,7 @@ describe("what answers a script's calls", () => {
     withCalls(
       {
         answers: {
-          operate: () =>
-            Effect.succeed({ outputs: {}, preview: previewOf("probe.post_note", "x") }),
+          call: () => Effect.succeed({ outputs: {}, preview: previewOf("probe.post_note", "x") }),
           launch: () => Effect.succeed(runOf("other", { id: "c" })),
         },
       },

@@ -39,7 +39,7 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "limitHint.steps": "The run stopped at the number of steps allowed.",
     readOutside: "Read outside text",
     readOutsideHint:
-      "An input or a tool of this run came from people outside. Every write to the outside asks for my consent.",
+      "An input or a tool of this run came from people outside. Every write to the outside asks for my consent, unless the action as I approved it declares it.",
     notFoundTitle: "Run not found",
     notFoundDescription: "Daive keeps no run with this ID.",
     backToRuns: "See runs",

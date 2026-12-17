@@ -10,6 +10,7 @@ import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Scope, Stream, SubscriptionRef } from "effect"
 import { Catalog, CORE_OWNER, catalogFacetOf, Planner } from "../../../src/server/catalog/index.ts"
+import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { defectOf, setRows, withCatalog } from "./catalogKit.ts"
 
@@ -224,6 +225,49 @@ describe("Catalog", () => {
           [operation?.id, operation?.plugin, operation?.kind, operation?.confirm],
           ["hello.read", "hello", THING, false],
         )
+        yield* Scope.close(scope, Exit.void)
+      }),
+    ),
+  )
+
+  it.live("keeps the functions apart from the operations: one name may be both, never a tool", () =>
+    withCatalog(() =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        const scope = yield* Scope.make()
+        yield* Scope.provide(scope)(catalog.registerTargetKind("hello", thingKind()))
+        yield* Scope.provide(scope)(catalog.registerOperation("hello", readOperation()))
+        const before = yield* currentSnapshot(catalog)
+        assert.deepStrictEqual(before.functions, [])
+
+        const one = yield* Scope.make()
+        yield* Scope.provide(one)(catalog.registerFunction("hello", readOperation()))
+        yield* Scope.provide(one)(catalog.registerFunction("hello", readOperation("count")))
+        const both = yield* currentSnapshot(catalog)
+        assert.deepStrictEqual(
+          both.functions.map((fn) => [fn.id, fn.plugin, fn.kind]),
+          [
+            ["hello.read", "hello", THING],
+            ["hello.count", "hello", THING],
+          ],
+        )
+        assert.deepStrictEqual(both.operations, before.operations)
+        // No session is given one: the only derived tool is the operation's.
+        const tools = yield* (yield* ToolRegistry).registered
+        assert.deepStrictEqual(
+          tools.filter((it) => it.owner === "hello").map((it) => it.name),
+          ["hello_read"],
+        )
+
+        // The same checks as an operation's.
+        const twice = yield* tryRegister(catalog.registerFunction("hello", readOperation()))
+        assert.include(defectOf(twice), "registered twice")
+        const foreign = yield* tryRegister(catalog.registerFunction("other", readOperation()))
+        assert.include(defectOf(foreign), "did not register")
+
+        yield* Scope.close(one, Exit.void)
+        const after = yield* currentSnapshot(catalog)
+        assert.deepStrictEqual([after.functions, after.operations], [[], before.operations])
         yield* Scope.close(scope, Exit.void)
       }),
     ),

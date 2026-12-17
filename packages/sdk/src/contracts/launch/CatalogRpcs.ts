@@ -21,6 +21,8 @@ export const CatalogSnapshot = Schema.Struct({
   actionKinds: Schema.Array(ActionKindInfo),
   /** Every registered operation. */
   operations: Schema.Array(OperationInfo),
+  /** Every registered function: what the code I write may call, never a session. */
+  functions: Schema.Array(OperationInfo),
   /**
    * The plugins' own session tools that have a label or that an action may name; the operations'
    * tools are `operations`.

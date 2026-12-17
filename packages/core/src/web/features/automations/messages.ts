@@ -59,7 +59,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
       "Each launch waits for my go-ahead, on this page and in my notifications, until I run or dismiss it.",
     "mode.auto": "Alone",
     "mode.autoHelp":
-      "It launches by itself, as if I had, within the limits of Settings › Automations; beyond them, the launch waits for me. A write outside Daive still asks me, each time.",
+      "It launches by itself, as if I had, within the limits of Settings › Automations; beyond them, the launch waits for me. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
 
     "firing.launching": "Launching",
     "firing.launched": "Launched",

@@ -11,6 +11,7 @@ import {
 } from "@daive/sdk/contracts"
 import {
   type ActionKind,
+  OperationFailed,
   type OperationSpec,
   RunFailed,
   type RunScope,
@@ -21,7 +22,14 @@ import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Stream, SubscriptionRef } from "effect"
 import { Catalog, Operations } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { Launcher, RunStore, Runs } from "../../../src/server/runs/index.ts"
+import {
+  Launcher,
+  LOG_CAP,
+  NOTES_ROOM,
+  RunLog,
+  RunStore,
+  Runs,
+} from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import {
@@ -645,7 +653,7 @@ describe("launches with no dialog", () => {
 })
 
 /** The issue's one write, and what it wrote. */
-const moveOperation = (written: Array<string>): OperationSpec<{ readonly id: string }> => ({
+const moveFunction = (written: Array<string>): OperationSpec<{ readonly id: string }> => ({
   id: "move",
   kind: "issue",
   label: literal("Move"),
@@ -661,12 +669,23 @@ const moveOperation = (written: Array<string>): OperationSpec<{ readonly id: str
     }),
 })
 
-describe("an operation a run's body runs", () => {
+/** The run `id` once it waits for my yes, and its card. */
+const asking = (id: string) =>
+  Effect.map(
+    runWhen(id, (it) => it.waits.some((wait) => wait._tag === "Confirm")),
+    (run) => {
+      const wait = run.waits.find((it) => it._tag === "Confirm")
+      if (wait?._tag !== "Confirm") throw new Error("no confirmation")
+      return { run, wait }
+    },
+  )
+
+describe("a function a run's body calls", () => {
   /** A kind whose body moves its issue, and says how that went. */
   const mover = (said: Array<string>) =>
     acmeKind([onIssue("move", { effects: "external" })], {
       move: (scope) =>
-        scope.operate({ operation: "acme.move", inputs: { state: "started" } }).pipe(
+        scope.call({ function: "acme.move", inputs: { state: "started" } }).pipe(
           Effect.match({
             onSuccess: (done) => void said.push(`done:${done.preview?.operation}`),
             onFailure: (failed) => void said.push(`${failed._tag}:${keyOf(failed.message)}`),
@@ -674,7 +693,7 @@ describe("an operation a run's body runs", () => {
         ),
     })
 
-  it.live("asks me before a write leaves, every time, and writes nothing on my no", () =>
+  it.live("asks me before a write leaves, each time, and writes nothing on my no", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       const kept = seen()
@@ -682,19 +701,10 @@ describe("an operation a run's body runs", () => {
         const written: Array<string> = []
         const said: Array<string> = []
         yield* registerAcme(mover(said))
-        // An operation with no preview of its own: the core's is shown.
-        yield* (yield* Catalog).registerOperation("acme", moveOperation(written))
+        // A function with no preview of its own: the core's is shown.
+        yield* (yield* Catalog).registerFunction("acme", moveFunction(written))
         const launcher = yield* Launcher
         const request = yield* requestFor({ kind: "acme", name: "move" }, [ISSUE], workspaces)
-        const asking = (id: string) =>
-          Effect.map(
-            runWhen(id, (it) => it.waits.some((wait) => wait._tag === "Confirm")),
-            (run) => {
-              const wait = run.waits.find((it) => it._tag === "Confirm")
-              if (wait?._tag !== "Confirm") throw new Error("no confirmation")
-              return { run, wait }
-            },
-          )
 
         const yes = yield* launcher.launch(request, ME)
         const first = yield* asking(yes.id)
@@ -732,16 +742,69 @@ describe("an operation a run's body runs", () => {
     }),
   )
 
-  it.live("is refused before any preview when it writes and nobody launched the run", () =>
+  it.live("asks me too when nobody launched the run: the card waits for my yes", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const written: Array<string> = []
+        const said: Array<string> = []
+        yield* registerAcme(mover(said))
+        yield* (yield* Catalog).registerFunction("acme", moveFunction(written))
+        const launcher = yield* Launcher
+        const run = yield* launcher.launchByTrigger("acme", {
+          trigger: "nightly",
+          subject: { kind: "acme", name: "move" },
+          targets: [ISSUE],
+        })
+        assert.isFalse(run.attended)
+        const asked = yield* asking(run.id)
+        assert.isTrue(asked.run.waitingForMe)
+        assert.deepStrictEqual(written, [])
+        yield* launcher.answerWait(run.id, asked.wait.id, true)
+        assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
+        assert.deepStrictEqual([written, said], [["7:started"], ["done:acme.move"]])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("asks nothing for a write approved beforehand, and logs who said yes to each", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
         const written: Array<string> = []
         const said: Array<string> = []
         const previewed: Array<string> = []
-        yield* registerAcme(mover(said))
-        yield* (yield* Catalog).registerOperation("acme", {
-          ...moveOperation(written),
+        const write = moveFunction(written)
+        const move = (scope: RunScope, fn: string, approved?: boolean) =>
+          scope
+            .call({
+              function: fn,
+              inputs: { state: "started" },
+              ...(approved === undefined ? {} : { approved }),
+            })
+            .pipe(
+              Effect.match({
+                onSuccess: (done) => void said.push(`done:${done.preview?.operation ?? "unasked"}`),
+                onFailure: (failed) => void said.push(`${failed._tag}:${keyOf(failed.message)}`),
+              }),
+            )
+        yield* registerAcme(
+          acmeKind([onIssue("move", { effects: "external" })], {
+            move: (scope) =>
+              Effect.gen(function* () {
+                yield* move(scope, "acme.peek", true)
+                yield* move(scope, "acme.move", true)
+                // Not approved is asked, as one the kind says nothing of.
+                yield* move(scope, "acme.move", false)
+                yield* move(scope, "acme.move")
+                // What a session may be offered is nothing a body reaches, approved or not.
+                yield* move(scope, "acme.tool", true)
+              }),
+          }),
+        )
+        const catalog = yield* Catalog
+        yield* catalog.registerFunction("acme", {
+          ...write,
           confirm: {
             preview: (issue) =>
               Effect.sync(() => {
@@ -750,69 +813,128 @@ describe("an operation a run's body runs", () => {
                   operation: "acme.move",
                   label: literal("Move"),
                   target: null,
-                  text: null,
+                  text: "the words it sends",
                   facts: [],
                 }
               }),
           },
         })
-        const run = yield* (yield* Launcher).launchByTrigger("acme", {
+        yield* catalog.registerFunction("acme", { ...write, id: "peek", effect: "read" })
+        yield* catalog.registerOperation("acme", { ...write, id: "tool" })
+        const launcher = yield* Launcher
+        const run = yield* launcher.launchByTrigger("acme", {
           trigger: "nightly",
           subject: { kind: "acme", name: "move" },
           targets: [ISSUE],
         })
-        const done = yield* runEnded(run.id)
-        assert.strictEqual(done.status, "succeeded")
-        assert.deepStrictEqual(said, ["OperationFailed:core.targets.operationUnattended"])
-        assert.deepStrictEqual([written, previewed], [[], []])
-        // It never waited: nothing was asked of anybody.
-        const events = yield* eventsOf(run.id, 3)
-        assert.deepStrictEqual(
-          events.map((event) => event.name),
-          ["core.run.queued", "core.run.started", "core.run.succeeded"],
+        const second = yield* asking(run.id)
+        // The read and the approved write went without me, and without a preview.
+        assert.deepStrictEqual([written.length, previewed.length], [2, 1])
+        yield* launcher.answerWait(run.id, second.wait.id, true)
+        const third = yield* eventually(asking(run.id), (it) => it.wait.id !== second.wait.id)
+        yield* launcher.answerWait(run.id, third.wait.id, false)
+        yield* runEnded(run.id)
+        assert.strictEqual(written.length, 3)
+        assert.deepStrictEqual(said, [
+          "done:unasked",
+          "done:unasked",
+          "done:acme.move",
+          "OperationCancelled:core.targets.operationCancelled",
+          "OperationFailed:core.targets.functionUnknown",
+        ])
+        // One line per write that left, on its target: never what it sent, nothing for a no.
+        assert.strictEqual(
+          yield* (yield* RunLog).read(run.id),
+          "[daive] write acme.move on #7: approved beforehand\n[daive] write acme.move on #7: confirmed\n",
         )
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
-})
 
-describe("an operation registered between its look-up and its call", () => {
-  it.live("is judged as it is called: a write in a run nobody launched is refused", () =>
+  it.live("sends no write when the run's log has no room left to say so", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
         const written: Array<string> = []
         const said: Array<string> = []
+        const logs = yield* RunLog
         yield* registerAcme(
           acmeKind([onIssue("move", { effects: "external" })], {
             move: (scope) =>
-              scope.operate({ operation: "acme.move", inputs: { state: "started" } }).pipe(
-                Effect.match({
-                  onSuccess: () => void said.push("done"),
-                  onFailure: (failed) => void said.push(`${failed._tag}:${keyOf(failed.message)}`),
-                }),
-              ),
+              Effect.gen(function* () {
+                // What it printed, then Daive's own lines, fill the log to the last byte.
+                yield* scope.log("x".repeat(LOG_CAP))
+                yield* logs.note(scope.run.id, "y".repeat(NOTES_ROOM - 9))
+                yield* scope
+                  .call({ function: "acme.move", inputs: { state: "started" }, approved: true })
+                  .pipe(
+                    Effect.match({
+                      onSuccess: () => void said.push("done"),
+                      onFailure: (failed) =>
+                        void said.push(`${failed._tag}:${keyOf(failed.message)}`),
+                    }),
+                  )
+              }),
           }),
         )
-        yield* (yield* Catalog).registerOperation("acme", moveOperation(written))
-        const run = yield* (yield* Launcher).launchByTrigger("acme", {
-          trigger: "nightly",
-          subject: { kind: "acme", name: "move" },
-          targets: [ISSUE],
-        })
+        yield* (yield* Catalog).registerFunction("acme", moveFunction(written))
+        const launcher = yield* Launcher
+        const request = yield* requestFor({ kind: "acme", name: "move" }, [ISSUE], workspaces)
+        const run = yield* launcher.launch(request, ME)
         yield* runEnded(run.id)
-        assert.deepStrictEqual(said, ["OperationFailed:core.targets.operationUnattended"])
-        assert.deepStrictEqual(written, [])
-      }).pipe(
-        Effect.provide(
-          // Not there yet when the launcher looks it up; there when it is called.
-          runsApp(home, workspaces, "at once", seen(), (real) =>
-            Operations.of({ ...real, find: () => Effect.succeed(null) }),
-          ),
-        ),
-        Effect.scoped,
-      )
+        assert.deepStrictEqual(
+          [written, said],
+          [[], ["OperationFailed:core.targets.writeNotLogged"]],
+        )
+        assert.notInclude(yield* logs.read(run.id), "write acme.move")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
+  )
+
+  it.live(
+    "marks the run by what it returns, and links what a write that failed part way made",
+    () =>
+      withHome((home, folder) => {
+        const workspaces = [workspaceAt("api", folder)]
+        return Effect.gen(function* () {
+          const made = { kind: "acme.issue", id: "8", label: "#8" }
+          yield* registerAcme(
+            acmeKind([onIssue("move", { effects: "external" })], {
+              move: (scope) =>
+                Effect.ignore(scope.call({ function: "acme.split", inputs: {}, approved: true })),
+            }),
+          )
+          yield* (yield* Catalog).registerFunction("acme", {
+            ...moveFunction([]),
+            id: "split",
+            inputs: [],
+            outputs: [
+              {
+                name: "made",
+                type: { target: "acme.issue" },
+                label: literal("Made"),
+                description: "What it made.",
+                trust: "outside",
+              },
+            ],
+            run: () =>
+              Effect.fail(
+                new OperationFailed({ message: literal("no"), reason: "no", partial: { made } }),
+              ),
+          })
+          const run = yield* (yield* Launcher).launch(
+            yield* requestFor({ kind: "acme", name: "move" }, [ISSUE], workspaces),
+            ME,
+          )
+          const done = yield* runEnded(run.id)
+          assert.deepStrictEqual([done.produced, done.readOutside], [[made], true])
+          // Its line was kept before it was sent; the next says it failed, never why nor what.
+          assert.strictEqual(
+            yield* (yield* RunLog).read(run.id),
+            "[daive] write acme.split on #7: approved beforehand\n[daive] write acme.split on #7: failed\n",
+          )
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      }),
   )
 })
 

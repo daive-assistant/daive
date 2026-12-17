@@ -13,14 +13,14 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import {
+  type Called,
+  type CallRequest,
   Catalog,
   type ChildLaunch,
   type ConfirmRequest,
   type FileSpec,
   type JsonFile,
   Notifications,
-  type Operated,
-  type OperateRequest,
   type OperationCancelled,
   type OperationFailed,
   PluginFiles,
@@ -91,7 +91,7 @@ export type ScopeCall =
   | { readonly _tag: "open"; readonly spec: RunSessionSpec }
   | { readonly _tag: "output"; readonly name: string; readonly value: unknown }
   | { readonly _tag: "log"; readonly line: string }
-  | { readonly _tag: "operate"; readonly request: OperateRequest }
+  | { readonly _tag: "call"; readonly request: CallRequest }
   | { readonly _tag: "confirm"; readonly request: ConfirmRequest }
   | { readonly _tag: "markOutside" }
   | { readonly _tag: "launch"; readonly child: ChildLaunch }
@@ -101,9 +101,9 @@ export interface ScopeAnswers {
   readonly behind?: RunBehind
   /** My answers to the confirm cards, in order; "deny" once they ran out. */
   readonly confirms?: ReadonlyArray<"allow" | "deny" | (() => "allow" | "deny")>
-  readonly operate?: (
-    request: OperateRequest,
-  ) => Effect.Effect<Operated, OperationFailed | OperationCancelled>
+  readonly call?: (
+    request: CallRequest,
+  ) => Effect.Effect<Called, OperationFailed | OperationCancelled>
   readonly launch?: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
   readonly follow?: (id: string) => Stream.Stream<Run>
   readonly openSession?: RunScope["openSession"]
@@ -133,9 +133,9 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
     log: (line) => Effect.sync(() => void calls.push({ _tag: "log", line })),
     produced: () => Effect.void,
     page: () => Effect.void,
-    operate: (request) => {
-      calls.push({ _tag: "operate", request })
-      return answers.operate?.(request) ?? unused("operate")
+    call: (request) => {
+      calls.push({ _tag: "call", request })
+      return answers.call?.(request) ?? unused("call")
     },
     confirm: (request) =>
       Effect.sync(() => {
@@ -286,6 +286,7 @@ export const fakeCatalog = (
     targetKinds: [],
     actionKinds: [],
     operations: [],
+    functions: [],
     tools: [],
     launchables: [],
     ...snapshot,
@@ -294,6 +295,7 @@ export const fakeCatalog = (
     registerTargetKind: () => Effect.void,
     registerActionKind: () => Effect.void,
     registerOperation: () => Effect.void,
+    registerFunction: () => Effect.void,
     publish: () => Effect.void,
     snapshot: () => Effect.die("not used"),
     targets: (kind) => Effect.succeed(targets.filter((one) => one.ref.kind === kind)),
