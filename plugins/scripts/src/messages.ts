@@ -392,6 +392,13 @@ export const ScriptMessages = defineMessages("scripts", {
     "functions.params": "Parameters",
     "functions.deprecated": "deprecated",
     "functions.writes": "asks me first",
+    "functions.declared": "declared, does not ask",
+    "functions.declaredHelp":
+      "It writes, and this script declares it: once I save or launch the script, each call goes without asking me. A test still asks.",
+    "functions.storeFields": "Fields",
+    "functions.storeNoFields": "No field to narrow a read by.",
+    "functions.storeSources": "Sources",
+    "functions.storeInsert": (p: { kind: string }) => `Insert a read of ${p.kind}`,
     "functions.writesHelp":
       "It writes: each call shows me what leaves and waits for my yes, unless script.json declares it and I approved the folder.",
 
