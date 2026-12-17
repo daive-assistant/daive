@@ -235,12 +235,12 @@ const Handlers = ProbeRpcs.toLayer(
         events
           .dispatch({ name: "custom.ping", data: {} })
           .pipe(Effect.map((dispatched) => dispatched.event.id)),
-      Trigger: ({ script, workspace }) =>
+      Trigger: ({ script, target }) =>
         triggers
           .launch({
             trigger: "alone",
             subject: { kind: "script", name: script },
-            targets: [{ kind: WORKSPACE_KIND, id: workspace }],
+            targets: [target],
           })
           .pipe(
             Effect.map((run) => run.id),

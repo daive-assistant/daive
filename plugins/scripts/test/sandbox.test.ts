@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
@@ -6,6 +6,7 @@ import {
   type AutomationsView,
   type CatalogSnapshot,
   CORE_SOURCE,
+  type ConfirmWait,
   type Firing,
   isEnded,
   NO_CHOICES,
@@ -14,6 +15,7 @@ import {
   type SessionEntry,
   subjectKey,
   type TargetLookup,
+  type Value,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
@@ -23,6 +25,7 @@ import sandbox, {
   COUNT_OPEN,
   folderOf,
   LIST_TARGETS,
+  READY_FOR_REVIEW,
   REVIEW_AND_TELL,
   SUMMARIZE,
   SUMMARY,
@@ -39,12 +42,16 @@ import { fingerprintsOfTexts } from "../src/shared/folderDigest.ts"
 import { scriptFileIssues } from "../src/shared/issues.ts"
 import { type ScriptDraftState, ScriptRpcs } from "../src/shared/rpcs.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
+import { ProbeRpcs } from "./fixtures/probe/src/shared/rpcs.ts"
 
 // The real app and real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
 
 /** The team's project: the agents, GitLab and Scripts plugins, whose sandbox these tests run. */
 const PROJECT = fileURLToPath(new URL("../../../examples/team", import.meta.url))
+
+/** The same plugins, and Probe, whose trigger launches a script alone. */
+const WITH_PROBE = fileURLToPath(new URL("./fixtures/team", import.meta.url))
 
 /** `team/api!42` of the GitLab sandbox's fake, as the catalog names it. */
 const MERGE_REQUEST = { kind: "gitlab.merge_request", id: "1042" } as const
@@ -58,10 +65,10 @@ const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean)
     Effect.timeout("30 seconds"),
   )
 
-/** The test `body` on the sandbox of the project, seeded `ready`, on a home of its own. */
-const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+/** The test `body` on the sandbox of `project`, seeded `ready`, on a home of its own. */
+const onReady = <A, E, R>(body: Effect.Effect<A, E, R>, project = PROJECT) =>
   body.pipe(
-    Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })),
+    Effect.provide(SandboxTestApp({ project, seed: "ready" })),
     Effect.scoped,
     Effect.scoped,
     Effect.provide(NodeServices.layer),
@@ -95,10 +102,14 @@ const workspaceRead = Effect.gen(function* () {
 })
 
 /**
- * Launches the script `name` on the targets `found` reads (`team/api!42`, or a workspace), as the
- * launch dialog does: its run's id.
+ * Launches the script `name` on the targets `found` reads (`team/api!42`, or a workspace), with
+ * `inputs`, as the launch dialog does: its run's id.
  */
-const launch = <E, R>(name: string, found: Effect.Effect<ReadonlyArray<TargetLookup>, E, R>) =>
+const launch = <E, R>(
+  name: string,
+  found: Effect.Effect<ReadonlyArray<TargetLookup>, E, R>,
+  inputs: Readonly<Record<string, Value>> = {},
+) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     const snapshot = yield* offered(name)
@@ -113,7 +124,7 @@ const launch = <E, R>(name: string, found: Effect.Effect<ReadonlyArray<TargetLoo
       kinds: snapshot.targetKinds,
       workspaces: yield* until(core.WatchWorkspaces(), (all) => all.length > 0),
       reads: {},
-      choices: NO_CHOICES,
+      choices: { ...NO_CHOICES, inputs },
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
     return (yield* core.Launch({ request: planned.request })).run.id
@@ -126,6 +137,44 @@ const ended = (id: string) =>
     return yield* until(core.WatchRun({ id }), (run: Run) => isEnded(run.status))
   })
 
+/** The card the run `id` waits on, once it does. */
+const cardOf = (id: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const isCard = (wait: Run["waits"][number]): wait is ConfirmWait => wait._tag === "Confirm"
+    const run = yield* until(
+      core.WatchRun({ id }),
+      (it: Run) => it.waits.some(isCard) || isEnded(it.status),
+    )
+    const card = run.waits.find(isCard)
+    if (card === undefined) return yield* Effect.die(`The run ended ${run.status} without asking.`)
+    return card
+  })
+
+const answer = (run: string, card: ConfirmWait, allow: boolean) =>
+  Effect.flatMap(coreClient, (core) => core.AnswerWait({ run, wait: card.id, allow }))
+
+/** What the run `id` logged. */
+const logOf = (id: string) =>
+  Effect.flatMap(coreClient, (core) =>
+    core.WatchRunLog({ id, from: 0 }).pipe(
+      Stream.runHead,
+      Effect.timeoutOption("3 seconds"),
+      Effect.map((chunk) => Option.getOrUndefined(Option.flatten(chunk))?.text ?? ""),
+    ),
+  )
+
+/** The lines Daive wrote itself in the log of the run `id`: one per write. */
+const daiveLinesOf = (id: string) =>
+  Effect.map(logOf(id), (log) => log.split("\n").filter((line) => line.startsWith("[daive] write")))
+
+/** What the fake GitLab took, the latest first, as `[kind, body]`. */
+const gitlabWrites = Effect.gen(function* () {
+  const sandbox = yield* sandboxClient
+  const writes = yield* sandbox.ListFakeWrites({ plugin: "gitlab" })
+  return writes.map((one) => [one.kind, one.body] as const)
+})
+
 /** The approvals file of the plugin, under `home`, as it is on disk now. */
 const approvalsOn = (home: string) =>
   Schema.decodeUnknownSync(ApprovalsFile)(
@@ -133,11 +182,11 @@ const approvalsOn = (home: string) =>
   )
 
 describe("the scripts plugin in the sandbox", () => {
-  it("seeds three scripts with no problem, as Daive's editor saves them, and plays the question", () => {
+  it("seeds four scripts with no problem, as Daive's editor saves them, and plays the question", () => {
     const scripts = seededScripts()
     assert.deepStrictEqual(
       scripts.map((one) => one.name),
-      ["review-and-tell", "summarize", "list-targets"],
+      ["review-and-tell", "summarize", "list-targets", "ready-for-review"],
     )
     for (const script of scripts) {
       assert.deepStrictEqual(scriptFileIssues(script.name, script.file), [], script.name)
@@ -146,11 +195,21 @@ describe("the scripts plugin in the sandbox", () => {
       assert.strictEqual(folder["tsconfig.json"], scriptTsconfigOf(script.name), script.name)
       assert.strictEqual(folder["script.ts"], script.code, script.name)
     }
-    // Two bind to a merge request: launched on one, or by a rule on one. The third is launched on
-    // a workspace, and needs neither Claude nor GitLab.
+    // Three bind to a merge request: launched on one, or by a rule on one. The third is launched
+    // on a workspace, and needs neither Claude nor GitLab.
     assert.deepStrictEqual(
       scripts.map((one) => one.file.bindings),
-      [[{ kind: MERGE_REQUEST.kind }], [{ kind: MERGE_REQUEST.kind }], []],
+      [
+        [{ kind: MERGE_REQUEST.kind }],
+        [{ kind: MERGE_REQUEST.kind }],
+        [],
+        [{ kind: MERGE_REQUEST.kind }],
+      ],
+    )
+    // One declares the writes it makes without asking once approved; the others declare none.
+    assert.deepStrictEqual(
+      scripts.map((one) => one.file.writes ?? []),
+      [[], [], [], ["gitlab.add_labels", "gitlab.post_comment"]],
     )
     // The program of section « a script calls an agent »: the agent, its wait, the notice.
     assert.include(REVIEW_AND_TELL.code, 'from "daive:gitlab"')
@@ -173,12 +232,13 @@ describe("the scripts plugin in the sandbox", () => {
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           const listed = yield* until(
             scripts.WatchScripts(),
-            (all: ReadonlyArray<ScriptInfo>) => all.length === 3,
+            (all: ReadonlyArray<ScriptInfo>) => all.length === 4,
           )
           assert.deepStrictEqual(
             listed.map((one) => [one.name, one.issues.length]),
             [
               ["list-targets", 0],
+              ["ready-for-review", 0],
               ["review-and-tell", 0],
               ["summarize", 0],
             ],
@@ -220,6 +280,7 @@ describe("the scripts plugin in the sandbox", () => {
           yield* offered(REVIEW_AND_TELL.name)
           yield* offered(SUMMARIZE.name)
           yield* offered(LIST_TARGETS.name)
+          yield* offered(READY_FOR_REVIEW.name)
         }),
       ),
   )
@@ -238,12 +299,7 @@ describe("the scripts plugin in the sandbox", () => {
           assert.strictEqual(done.sessions.length, 1)
           const sessions = yield* until(core.WatchSessions(), () => true)
           assert.isFalse(sessions.some((one) => one.id === done.sessions[0]))
-          const log = yield* core.WatchRunLog({ id: done.id, from: 0 }).pipe(
-            Stream.runHead,
-            Effect.timeoutOption("3 seconds"),
-            Effect.map((chunk) => Option.getOrUndefined(Option.flatten(chunk))?.text ?? ""),
-          )
-          assert.include(log, SUMMARY)
+          assert.include(yield* logOf(done.id), SUMMARY)
         }),
       ),
   )
@@ -316,6 +372,7 @@ describe("the scripts plugin in the sandbox", () => {
         const seeded = approvalsOn(home)
         assert.deepStrictEqual(Object.keys(seeded.scripts).toSorted(), [
           "list-targets",
+          "ready-for-review",
           "review-and-tell",
           "summarize",
         ])
@@ -346,7 +403,7 @@ describe("the scripts plugin in the sandbox", () => {
             script.name,
           )
         }
-        assert.strictEqual(Object.keys(after.scripts).length, 4)
+        assert.strictEqual(Object.keys(after.scripts).length, 5)
       }),
     ),
   )
@@ -441,5 +498,133 @@ describe("the scripts plugin in the sandbox", () => {
           assert.strictEqual(approvalsOn(home).scripts[COUNT_OPEN.name]?.digest, saved.digest)
         }),
       ),
+  )
+})
+
+describe("« Ready for review », the scripts' milestone in the team's sandbox", () => {
+  /** What it says of `team/api!42`: the others of `team/api` that wait for a review, synced. */
+  const COMMENT =
+    "Ready for review. Also waiting on this project, among those I follow: team/api!35, team/api!38, team/api!40, team/api!41, team/api!43."
+
+  /** The two writes it declares, as the fake GitLab took them, the latest first. */
+  const DECLARED: ReadonlyArray<readonly [string, unknown]> = [
+    ["merge_request.note", { body: COMMENT }],
+    ["merge_request.update", { add_labels: "RFR" }],
+  ]
+
+  /** The lines its run's log keeps of them: one per write, never what it sent. */
+  const approvedLines = [
+    "[daive] write gitlab.add_labels on team/api!42: approved beforehand",
+    "[daive] write gitlab.post_comment on team/api!42: approved beforehand",
+  ]
+
+  it.live(
+    "reads the store, labels the merge request and comments without a card, as I approved it",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          yield* mergeRequestRead
+          const done = yield* ended(yield* launch(READY_FOR_REVIEW.name, mergeRequestRead))
+          assert.strictEqual(done.status, "succeeded", JSON.stringify(done.error))
+          assert.deepStrictEqual(done.waits, [])
+          assert.deepStrictEqual(done.outputs, { waiting: 5 })
+          // Read in the store: what others wrote marks the run, and takes none of its writes.
+          assert.isTrue(done.readOutside)
+          assert.deepStrictEqual(yield* gitlabWrites, DECLARED)
+          assert.deepStrictEqual(yield* daiveLinesOf(done.id), approvedLines)
+          // The fake GitLab holds the label: the plugin read it again.
+          yield* until(core.WatchTargets({ refs: [MERGE_REQUEST] }), (all) =>
+            all.some(
+              (one) =>
+                one._tag === "Found" &&
+                (one.snapshot.values.labels as ReadonlyArray<string>).includes("RFR"),
+            ),
+          )
+        }),
+      ),
+  )
+
+  it.live(
+    "asks before the write it does not declare, and my no stops it before anything leaves",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          yield* mergeRequestRead
+          const id = yield* launch(READY_FOR_REVIEW.name, mergeRequestRead, { reviewer: "alice" })
+          const card = yield* cardOf(id)
+          assert.strictEqual(card.preview.operation, "gitlab.add_reviewers")
+          assert.strictEqual(card.preview.target?.label, "team/api!42")
+          assert.deepStrictEqual(yield* gitlabWrites, [])
+          yield* answer(id, card, false)
+          const done = yield* ended(id)
+          assert.strictEqual(done.status, "failed")
+          assert.include(JSON.stringify(done.error), "I said no to gitlab.add_reviewers")
+          assert.deepStrictEqual(yield* gitlabWrites, [])
+          assert.deepStrictEqual(yield* daiveLinesOf(id), [])
+        }),
+      ),
+  )
+
+  it.live(
+    "starts alone from a plugin's trigger as approved; changed on disk, it waits for my yes",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const probe = yield* pluginClient("probe", ProbeRpcs)
+          const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          yield* mergeRequestRead
+          yield* offered(READY_FOR_REVIEW.name)
+          const trigger = probe.Trigger({ script: READY_FOR_REVIEW.name, target: MERGE_REQUEST })
+
+          const alone = yield* ended(yield* trigger)
+          assert.strictEqual(alone.status, "succeeded", JSON.stringify(alone.error))
+          assert.deepStrictEqual(alone.launchedBy, {
+            _tag: "Trigger",
+            trigger: "probe/alone",
+            approved: false,
+          })
+          assert.deepStrictEqual(alone.waits, [])
+          assert.deepStrictEqual(yield* daiveLinesOf(alone.id), approvedLines)
+          assert.lengthOf(yield* gitlabWrites, 2)
+
+          // Changed on disk since (a pull): nothing starts before my yes.
+          const program = join(home, "authored", "scripts", READY_FOR_REVIEW.name, "script.ts")
+          writeFileSync(program, `${READY_FOR_REVIEW.code}// Changed by a pull.\n`)
+          const id = yield* trigger
+          const card = yield* cardOf(id)
+          assert.strictEqual(card.preview.operation, "scripts.start")
+          assert.deepStrictEqual(
+            card.preview.facts.map((fact) => fact.value),
+            ["probe/alone", "script.ts", "gitlab.add_labels", "gitlab.post_comment"],
+          )
+          assert.lengthOf(yield* gitlabWrites, 2)
+          yield* answer(id, card, true)
+          const allowed = yield* ended(id)
+          assert.strictEqual(allowed.status, "succeeded", JSON.stringify(allowed.error))
+          assert.lengthOf(yield* gitlabWrites, 4)
+        }),
+        WITH_PROBE,
+      ),
+  )
+
+  it.live("with writes off on GitLab, is refused its declared writes too: nothing leaves", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        yield* mergeRequestRead
+        yield* core.SetPluginSettings({ plugin: "gitlab", values: { allowWrites: false } })
+        const done = yield* ended(yield* launch(READY_FOR_REVIEW.name, mergeRequestRead))
+        assert.strictEqual(done.status, "failed")
+        assert.deepStrictEqual(done.waits, [])
+        assert.include(JSON.stringify(done.error), "turned writes off")
+        assert.deepStrictEqual(yield* gitlabWrites, [])
+        // Its line was kept before it was sent; the next says it failed: none reads as made.
+        assert.deepStrictEqual(yield* daiveLinesOf(done.id), [
+          "[daive] write gitlab.add_labels on team/api!42: approved beforehand",
+          "[daive] write gitlab.add_labels on team/api!42: failed",
+        ])
+      }),
+    ),
   )
 })

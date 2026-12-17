@@ -680,7 +680,10 @@ describe("a run a plugin launched alone", () => {
     withApp((ctx) =>
       Effect.gen(function* () {
         yield* save(ctx, "alone", marking("v1"))
-        const trigger = ctx.probe.Trigger({ script: "alone", workspace: ctx.workspace })
+        const trigger = ctx.probe.Trigger({
+          script: "alone",
+          target: { kind: WORKSPACE_KIND, id: ctx.workspace },
+        })
         const run = yield* succeeded(ctx, yield* trigger)
         assert.strictEqual(run.launchedBy._tag, "Trigger")
         assert.isFalse(run.attended)
@@ -730,7 +733,10 @@ describe("the writes a script declares", () => {
         yield* succeeded(ctx, yield* fire(ctx, "poster"))
         yield* succeeded(
           ctx,
-          yield* ctx.probe.Trigger({ script: "poster", workspace: ctx.workspace }),
+          yield* ctx.probe.Trigger({
+            script: "poster",
+            target: { kind: WORKSPACE_KIND, id: ctx.workspace },
+          }),
         )
         assert.deepStrictEqual(
           (yield* ctx.probe.Posted()).map((one) => one.body),
