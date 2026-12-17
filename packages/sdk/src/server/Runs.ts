@@ -1,0 +1,224 @@
+import { Context, type Effect, Schema, type Stream } from "effect"
+import type {
+  LabelledRef,
+  LaunchRefused,
+  OperationPreview,
+  Refused,
+  ResolvedInput,
+  Run,
+  RunFilter,
+  RunLimit,
+  RunResult,
+  RunSummary,
+  Session,
+  SessionSpec,
+  Subject,
+  TargetRef,
+  Trust,
+  Usage,
+  Value,
+} from "../contracts/index.ts"
+import { Text } from "../contracts/index.ts"
+import type { OperationFailed } from "./OperationFailed.ts"
+
+/**
+ * A session opened for a run. The core sets the rest itself, so that no kind can forget it: `cwd`
+ * (the placement), `run`, `action`, `origin`, `workspace` and `worktree`; `readOutside`,
+ * `unattended` and `silent`, from the run and who launched it; and what a parent gives its
+ * child's sessions (`ChildLaunch.sessions`). `permissionMode` is what the kind asks for: a run a
+ * rule launched alone gets my default mode at most.
+ */
+export type RunSessionSpec = Omit<
+  SessionSpec,
+  | "cwd"
+  | "run"
+  | "action"
+  | "origin"
+  | "workspace"
+  | "worktree"
+  | "readOutside"
+  | "unattended"
+  | "silent"
+>
+
+/** Ends a run `failed`, with why. */
+export class RunFailed extends Schema.TaggedError<RunFailed>()("RunFailed", { message: Text }) {}
+
+/**
+ * Ends a run `interrupted`, with why: it can no longer be followed (a `reattach` that finds what it
+ * waited on gone) but may be resumed or stopped.
+ */
+export class RunInterrupted extends Schema.TaggedError<RunInterrupted>()("RunInterrupted", {
+  message: Text,
+}) {}
+
+/**
+ * I answered "Cancel" to a write's confirmation (`RunScope.operate`): nothing left. A kind maps
+ * it to its `cancelled` exit.
+ */
+export class OperationCancelled extends Schema.TaggedError<OperationCancelled>()(
+  "OperationCancelled",
+  { message: Text },
+) {}
+
+/** An operation a body runs (`RunScope.operate`). */
+export interface OperateRequest {
+  /** Its whole id, `<plugin>.<name>`, as `OperationInfo.id`: any plugin's. */
+  readonly operation: string
+  /**
+   * The target it works on, of the operation's kind. Left out: the run's one target of that kind;
+   * always left out for an operation that takes none.
+   */
+  readonly target?: TargetRef
+  /** By name: checked against the operation's `inputs` (a missing required one fails the call). */
+  readonly inputs: Readonly<Record<string, Value>>
+}
+
+/** What an operation gave a body: each output with its trust, and the preview I confirmed. */
+export interface Operated {
+  /** By name; each one's trust is its `OutputSpec.trust`, else the operation's. */
+  readonly outputs: Readonly<Record<string, { readonly value: Value; readonly trust: Trust }>>
+  /** What I said yes to, as it was shown; `null` when nothing was asked (a read). */
+  readonly preview: OperationPreview | null
+}
+
+/** A confirmation of a kind's own write toward the outside (`RunScope.confirm`). */
+export interface ConfirmRequest {
+  readonly preview: OperationPreview
+  /** Default "Send". */
+  readonly allow?: Text
+  /** Default "Cancel". */
+  readonly deny?: Text
+}
+
+/** A wait the kind owns (`RunScope.wait`). */
+export interface RunWait {
+  /** Its id in the run: setting the same id again replaces it, keeping since when it waits. */
+  readonly id: string
+  readonly reason: Text
+  /** Whether it asks something of me: only then does the run say it waits for me. */
+  readonly forMe: boolean
+  /** Epoch ms when it should end by itself (a delay); `null` or left out otherwise. */
+  readonly until?: number | null
+}
+
+/** A run launched by a run's body (`RunScope.children.launch`): a step of it, no dialog. */
+export interface ChildLaunch {
+  /** The action it launches, by its kind and its name within it. */
+  readonly subject: Subject
+  /** Its targets besides the workspace, which is the parent's. `[]`: launched on that workspace. */
+  readonly targets: ReadonlyArray<TargetRef>
+  /** By name, as typed values carrying their trust. */
+  readonly inputs: Readonly<Record<string, { readonly value: Value; readonly trust: Trust }>>
+  /**
+   * `parent`: in the parent's folder (`RunScope.cwd`), with no new checkout; `own`: where the
+   * child's placement rule puts it. Never in a plugin's data.
+   */
+  readonly place: "parent" | "own"
+  /** A name of the kind's own for this step (`review#1`): recorded as `LaunchedBy.Run { run, step }`. */
+  readonly step: string
+  /**
+   * Given to every session the child opens through `RunScope.openSession`: `tools` (full names, as
+   * `SessionSpec.tools` takes them: `toolNameOf(plugin, name)`) appended to the kind's own, and
+   * `instructions` appended to its instructions.
+   */
+  readonly sessions?: { readonly tools: ReadonlyArray<string>; readonly instructions: string }
+}
+
+/** The children of a run: launched by its body, followed, stopped and resumed by it. */
+export interface RunChildren {
+  /**
+   * Plans it without a dialog (the parent's launch was the person's confirmation) and launches it
+   * with `LaunchedBy.Run`. A plan with needs fails with them (`LaunchRefused`). It starts marked
+   * `readOutside` when the parent is, and `attended` as the parent.
+   */
+  readonly launch: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
+  /** The child, live: at once, then on every change; ends after it ended (`isEnded`). Empty for a run that is not its child. */
+  readonly follow: (id: string) => Stream.Stream<Run>
+  readonly stop: (id: string) => Effect.Effect<void, Refused>
+  readonly resume: (id: string) => Effect.Effect<void, Refused>
+  /** The tail of its log, at most `last` characters. */
+  readonly log: (id: string, last: number) => Effect.Effect<string>
+}
+
+/** What the core gives an action kind for one run. Every call is recorded on the run at once. */
+export interface RunScope {
+  /** The run as it is now (status `running`). */
+  readonly run: Run
+  /** By name, with their trust: give them to `renderTemplate`. */
+  readonly inputs: ReadonlyArray<ResolvedInput>
+  /** The folder of its placement, made real. */
+  readonly cwd: string
+  /** Opens a session linked to this run, in its folder. */
+  readonly openSession: (spec: RunSessionSpec) => Effect.Effect<Session, Refused>
+  /** Sets the declared output `name`; checked against its `OutputSpec` (a wrong one dies: a bug of the kind). */
+  readonly output: (name: string, value: Value) => Effect.Effect<void>
+  readonly result: (result: RunResult) => Effect.Effect<void>
+  /** Puts the run in "waiting for me" until the person writes in `session`. */
+  readonly waitForReply: (session: string, reason: Text) => Effect.Effect<void>
+  /**
+   * Sets (or replaces, by id) a wait of the kind: the run is `waiting` while it has one, and
+   * "waiting for me" when one is `forMe`. It stays until `unwait` (or the run ends).
+   */
+  readonly wait: (wait: RunWait) => Effect.Effect<void>
+  /** Takes the kind's wait `id` away: the run is `running` again when none is left. */
+  readonly unwait: (id: string) => Effect.Effect<void>
+  /** Adds to the run's usage. */
+  readonly addUsage: (usage: Usage) => Effect.Effect<void>
+  /** A limit stopped it: its badge, and its line among what waits for me. */
+  readonly limitReached: (limit: RunLimit) => Effect.Effect<void>
+  /** A line of its log (no secret, no text written by others). */
+  readonly log: (line: string) => Effect.Effect<void>
+  readonly produced: (target: LabelledRef) => Effect.Effect<void>
+  /**
+   * The page of Daive this run leads to: the launch dialog of a kind that `opensPage` goes there
+   * once the run has it, and the run's page links to it. A path of Daive only (`isDaivePage`);
+   * anything else dies, a bug of the kind.
+   */
+  readonly page: (path: string) => Effect.Effect<void>
+  /**
+   * Runs an operation of any plugin for this run, outside any session, with the derived tool's
+   * checks: its target resolved (the run's one target of its kind when left out), its inputs and
+   * outputs checked, 30 s. A write asks me first, every time: a `Confirm` wait on the run, with
+   * the operation's preview (the core's own, its label, its target and its inputs, when it has no
+   * `confirm`). "Cancel" fails it with `OperationCancelled`. A write in a run nobody launched
+   * (`attended` false) fails before any preview. An output of trust `outside` marks the run
+   * `readOutside`; a `{ target }` output of a write is `produced`.
+   */
+  readonly operate: (
+    request: OperateRequest,
+  ) => Effect.Effect<Operated, OperationFailed | OperationCancelled>
+  /**
+   * The same `Confirm` wait for a step of the kind's own that writes toward the outside:
+   * `"allow"` once I said yes, `"deny"` when I said no.
+   */
+  readonly confirm: (request: ConfirmRequest) => Effect.Effect<"allow" | "deny">
+  /**
+   * The body read text written outside on its own (a child that read some, a target's field, an
+   * event): marks the run `readOutside` until it ends, so that the sessions and the children it
+   * opens next start marked. A child's mark never reaches its parent otherwise.
+   */
+  readonly markOutside: Effect.Effect<void>
+  /** Runs it launches as its steps (child runs). */
+  readonly children: RunChildren
+}
+
+/** Reading runs, for plugins (an action's stats, "what ran here" on a target's page). */
+export class Runs extends Context.Service<
+  Runs,
+  {
+    readonly get: (id: string) => Effect.Effect<Run, Refused>
+    readonly list: (filter: RunFilter) => Effect.Effect<ReadonlyArray<RunSummary>>
+    readonly changes: Stream.Stream<ReadonlyArray<RunSummary>>
+    /**
+     * A run's log as it is now: scrubbed of the vault's values, at most 1 MiB, empty when it has
+     * none. It may hold repository content: others' text.
+     */
+    readonly log: (id: string) => Effect.Effect<string, Refused>
+    /**
+     * The core's Resume of a run, `interrupted` or `failed`, by its kind's `resume`: for a plugin
+     * that offers its own way to go on (a cap raised for one run), checked as `ResumeRun`.
+     */
+    readonly resume: (id: string) => Effect.Effect<RunSummary, Refused>
+  }
+>()("@daive/sdk/server/Runs") {}
