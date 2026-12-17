@@ -7,6 +7,7 @@ import {
   entryJudged,
   entryViolations,
   GUARD_TEST,
+  JUDGED_CONTEXTS,
   REAL_ADAPTERS,
   REAL_CLAUDE,
   REAL_ENTRY,
@@ -199,5 +200,15 @@ describe("the real entry's rules reject", () => {
       ]),
     )
     assert.isTrue(unnamed.some((m) => /names it as ENTRIES\.main: judged nothing/.test(m)))
+  })
+
+  it("a context that opens sessions whose folder is no longer scanned", () => {
+    const scanned = JUDGED_CONTEXTS.filter((context) => context !== "runs").map((context) => ({
+      path: `${SERVER_SRC}/${context}/index.ts`,
+      text: "",
+    }))
+    const judged = idleRules(entryJudged(scanned)).filter((m) => /the sources of /.test(m))
+    assert.deepStrictEqual(judged.length, 1)
+    assert.match(judged[0] ?? "", /server\/runs\/: judged nothing/)
   })
 })
