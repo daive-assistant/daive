@@ -50,6 +50,11 @@ export interface ScriptExecution {
   /** Its folder, where its `script.ts` is. */
   readonly folder: string
   /**
+   * Where its modules find the project's packages from: its place in the project
+   * (`scripts/<name>/`) when `folder` is a copy kept elsewhere (a test); `folder` without it.
+   */
+  readonly packagesFrom?: string
+  /**
    * The files of its folder as approved (or as read for my own launch): the only files of the
    * folder it may load, each with that content (`domain/modules.ts`).
    */
@@ -208,6 +213,7 @@ export class ScriptRunner extends Context.Service<
                 modules,
                 folder: scriptFolder,
                 files: Object.fromEntries(execution.files.map((one) => [one.path, one.hash])),
+                packagesFrom: execution.packagesFrom ?? scriptFolder,
               }),
             ),
           ],
