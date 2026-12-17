@@ -1,0 +1,272 @@
+import type { Firing, Rule } from "@daive/sdk/contracts"
+import { TextView, useT } from "@daive/sdk/i18n/react"
+import {
+  Badge,
+  Button,
+  Chip,
+  RelativeTime,
+  StatusBadge,
+  Switch,
+  TwoStepButton,
+  toast,
+} from "@daive/sdk/ui"
+import { causeTextOf, hrefOf } from "@daive/sdk/web"
+import { useAtomSet } from "@effect/atom-react"
+import { Exit } from "effect"
+import { CircleCheck, CircleOff, History, Pencil, Trash2, Zap, ZapOff } from "lucide-react"
+import { type ReactNode, useId, useState } from "react"
+import { deleteRuleAtom, saveRuleAtom } from "../data/automations.ts"
+import { AutomationsWebMessages } from "../messages.ts"
+import { specOfRule } from "../model/editor.ts"
+import {
+  conditionLinesOf,
+  firingStatusKey,
+  isMine,
+  pluginEditorOf,
+  ruleConditionsOf,
+  ruleModeKey,
+  ruleNameOf,
+} from "../model/rules.ts"
+import { runRoute } from "./FiringRow.tsx"
+import { FIRING_LOOKS, MODE_ICONS } from "./looks.ts"
+import type { AutomationWords } from "./useAutomationWords.ts"
+
+/** The page where a rule of mine is edited. */
+export const ruleRoute = (id: string) => `/automations/${encodeURIComponent(id)}`
+
+/** The Automations page with the history of one rule (`<owner>/<id>`) only. */
+export const ruleHistoryRoute = (key: string) => `/automations?rule=${encodeURIComponent(key)}`
+
+/** Facts as a two-column list: what each is, then its value. */
+const Facts = ({ children }: { readonly children: ReactNode }) => (
+  <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-small">
+    {children}
+  </dl>
+)
+
+const Fact = ({ term, children }: { readonly term: ReactNode; readonly children: ReactNode }) => (
+  <div className="contents">
+    <dt className="text-tertiary">{term}</dt>
+    <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-secondary">{children}</dd>
+  </div>
+)
+
+/** Its events, each by its label, its name in mono when Daive does not know its kind. */
+const EventChips = ({
+  on,
+  words,
+}: {
+  readonly on: ReadonlyArray<string>
+  readonly words: AutomationWords
+}) => (
+  <>
+    {on.map((name) => {
+      const label = words.event(name)
+      return label === null ? (
+        <Chip key={name} mono>
+          {name}
+        </Chip>
+      ) : (
+        <Chip key={name} title={name}>
+          {label}
+        </Chip>
+      )
+    })}
+  </>
+)
+
+/** What a rule launches: the action by its label and its kind, its name in mono when it is gone. */
+const SubjectWords = ({
+  rule,
+  words,
+}: {
+  readonly rule: Rule
+  readonly words: AutomationWords
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const label = words.subject(rule.subject)
+  return label === null ? (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="font-mono text-mono-sm text-primary">{`${rule.subject.kind}:${rule.subject.name}`}</span>
+      <span className="text-tertiary">{t("rule.actionGone")}</span>
+    </span>
+  ) : (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="text-primary">{label}</span>
+      <Badge>{words.kind(rule.subject.kind)}</Badge>
+    </span>
+  )
+}
+
+/** Its last firing: what came of it, when, and its run. */
+const LastFiring = ({ last }: { readonly last: Firing | undefined }) => {
+  const t = useT(AutomationsWebMessages)
+  if (last === undefined) return <>{t("rule.neverFired")}</>
+  const look = FIRING_LOOKS[last.status]
+  return (
+    <>
+      <StatusBadge
+        tone={look.tone}
+        icon={look.icon}
+        label={t(firingStatusKey(last.status))}
+        spinning={last.status === "launching"}
+      />
+      <RelativeTime at={last.at} />
+      {last.run === null ? null : (
+        <a href={hrefOf(runRoute(last.run))} className="text-link hover:underline">
+          {t("firing.seeRun")}
+        </a>
+      )}
+    </>
+  )
+}
+
+/** On or off, at once: a rule of mine saved again with `enabled` flipped. */
+const EnabledSwitch = ({ rule }: { readonly rule: Rule }) => {
+  const t = useT(AutomationsWebMessages)
+  const save = useAtomSet(saveRuleAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState<boolean | null>(null)
+  const toggle = async (enabled: boolean) => {
+    setPending(enabled)
+    const exit = await save({ payload: { rule: { ...specOfRule(rule), enabled } } })
+    setPending(null)
+    if (Exit.isFailure(exit))
+      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+  }
+  return (
+    <Switch
+      checked={pending ?? rule.enabled}
+      pending={pending !== null}
+      onChange={(enabled) => void toggle(enabled)}
+      label={t("rule.enabledNamed", { name: ruleNameOf(rule) })}
+      labelHidden
+    />
+  )
+}
+
+/** "Delete", asked twice: the rule goes, its firings that wait are dismissed with it. */
+const DeleteButton = ({ rule }: { readonly rule: Rule }) => {
+  const t = useT(AutomationsWebMessages)
+  const remove = useAtomSet(deleteRuleAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const onConfirm = async () => {
+    setPending(true)
+    const exit = await remove({ payload: { id: rule.id } })
+    setPending(false)
+    if (Exit.isSuccess(exit))
+      toast({ tone: "success", title: t("rule.deleted", { name: ruleNameOf(rule) }) })
+    else toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+  }
+  return (
+    <TwoStepButton
+      label={t("rule.delete")}
+      confirmLabel={t("rule.confirmDelete")}
+      icon={Trash2}
+      iconOnly
+      size="sm"
+      pending={pending}
+      onConfirm={() => void onConfirm()}
+    />
+  )
+}
+
+/**
+ * One rule: on or off, how it starts, its events, its conditions, what it launches, its last
+ * firing. Mine are switched, edited and deleted here; a plugin's is read here and edited in its
+ * plugin, while that plugin is active.
+ */
+export const RuleItem = ({
+  rule,
+  last,
+  words,
+}: {
+  readonly rule: Rule
+  readonly last: Firing | undefined
+  readonly words: AutomationWords
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const titleId = useId()
+  const name = ruleNameOf(rule)
+  const mine = isMine(rule)
+  const conditions = conditionLinesOf(ruleConditionsOf(rule), words.conditions)
+  const editor = mine ? ruleRoute(rule.id) : pluginEditorOf(rule, words.activePlugins)
+  const Icon = rule.enabled ? Zap : ZapOff
+  const ModeIcon = MODE_ICONS[rule.mode]
+  return (
+    <li
+      data-testid="automation-rule"
+      aria-labelledby={titleId}
+      className="flex min-w-0 items-start gap-3 px-4 py-3"
+    >
+      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-tertiary" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 id={titleId} className="min-w-0 truncate text-body font-medium text-primary">
+            {editor === undefined ? (
+              name
+            ) : (
+              <a href={hrefOf(editor)} className="hover:underline">
+                {name}
+              </a>
+            )}
+          </h3>
+          <StatusBadge
+            tone={rule.enabled ? "success" : "neutral"}
+            icon={rule.enabled ? CircleCheck : CircleOff}
+            label={t(rule.enabled ? "rule.enabled" : "rule.disabled")}
+          />
+          <Badge icon={ModeIcon}>{t(ruleModeKey(rule.mode))}</Badge>
+          {mine ? null : <Badge>{t("rule.ofPlugin", { owner: words.owner(rule.owner) })}</Badge>}
+        </div>
+        <Facts>
+          <Fact term={t("rule.on")}>
+            <EventChips on={rule.on} words={words} />
+          </Fact>
+          {conditions.length === 0 ? null : (
+            <Fact term={t("rule.conditions")}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                {conditions.map((line, index) => (
+                  <span key={index} className="text-primary">
+                    {line}
+                  </span>
+                ))}
+              </span>
+            </Fact>
+          )}
+          <Fact term={t("rule.launches")}>
+            <SubjectWords rule={rule} words={words} />
+          </Fact>
+          <Fact term={t("rule.lastFiring")}>
+            <LastFiring last={last} />
+          </Fact>
+        </Facts>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {mine ? <EnabledSwitch rule={rule} /> : null}
+        {last === undefined ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={History}
+            href={hrefOf(ruleHistoryRoute(`${rule.owner}/${rule.id}`))}
+            aria-label={t("rule.historyNamed", { name })}
+          >
+            {t("rule.history")}
+          </Button>
+        )}
+        {editor === undefined ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={Pencil}
+            href={hrefOf(editor)}
+            aria-label={t("rule.editNamed", { name })}
+          >
+            {t("rule.edit")}
+          </Button>
+        )}
+        {mine ? <DeleteButton rule={rule} /> : null}
+      </div>
+    </li>
+  )
+}
