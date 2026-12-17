@@ -18,6 +18,7 @@ import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
 import { RunMessages } from "./runs/messages.ts"
+import { RunRpcs } from "./runs/RunRpcs.ts"
 import { SandboxMessages } from "./sandbox/messages.ts"
 import { SessionsMessages } from "./sessions/messages.ts"
 import { SessionRpcs } from "./sessions/SessionRpcs.ts"
@@ -127,6 +128,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   EventRpcs,
   NotificationRpcs,
   CatalogRpcs,
+  RunRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */

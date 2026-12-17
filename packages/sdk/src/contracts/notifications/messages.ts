@@ -2,7 +2,7 @@ import { defineMessages } from "../../i18n/index.ts"
 
 /**
  * What the notifications context says, namespace `core.notifications`: the labels and help lines
- * of the core's notice kinds (Settings › Notifications), and the refusal of an undeclared kind.
+ * of the core's notice kinds (Settings › Notifications), its sessions' and its runs', and the refusal of an undeclared kind.
  */
 export const NotificationsMessages = defineMessages("core.notifications", {
   en: {
@@ -15,5 +15,13 @@ export const NotificationsMessages = defineMessages("core.notifications", {
     sessionFinishedHelp: "A session finished its answer.",
     sessionFailedLabel: "Session failed",
     sessionFailedHelp: "A session's answer stopped on an error.",
+    runWaitingLabel: "Run waiting",
+    runWaitingHelp: "A run waits for my answer.",
+    runSucceededLabel: "Run done",
+    runSucceededHelp: "A run ended without an error.",
+    runFailedLabel: "Run failed",
+    runFailedHelp: "A run stopped on an error.",
+    runInterruptedLabel: "Run interrupted",
+    runInterruptedHelp: "A restart of Daive cut a run, which waits for me to resume it.",
   },
 })

@@ -46,6 +46,11 @@ export {
 } from "./application/ToolRegistry.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export {
+  type SessionCoreEvent,
+  sessionEventOf,
+  sessionStatusEventsOf,
+} from "./domain/sessionEvents.ts"
+export {
   SavedSession,
   SESSIONS_FILE_NAME,
   SESSIONS_FILE_SPEC,

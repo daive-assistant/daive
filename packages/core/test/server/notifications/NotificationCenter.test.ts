@@ -16,6 +16,7 @@ import {
   NoticeKinds,
   NotificationCenter,
   NotificationsLive,
+  RUN_NOTICE_KIND,
   sessionNoticeKey,
   sessionNoticeKind,
 } from "../../../src/server/notifications/index.ts"
@@ -72,7 +73,7 @@ const kept = Effect.flatMap(NotificationCenter, (center) =>
 )
 
 describe("NotificationCenter", () => {
-  it.live("lists the core's session kinds beside a plugin's", () =>
+  it.live("lists the core's session and run kinds beside a plugin's", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "daive-notices-" })
@@ -89,6 +90,7 @@ describe("NotificationCenter", () => {
               `${CORE_SOURCE}/${sessionNoticeKind("waiting")}`,
               `${CORE_SOURCE}/${sessionNoticeKind("finished")}`,
               `${CORE_SOURCE}/${sessionNoticeKind("failed")}`,
+              ...Object.values(RUN_NOTICE_KIND).map((kind) => `${CORE_SOURCE}/${kind}`),
               "forge/pipelineFailed",
               "forge/mentioned",
             ],
