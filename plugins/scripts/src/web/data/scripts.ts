@@ -10,6 +10,7 @@ import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { ScriptMessages } from "../../messages.ts"
 import { ScriptRpcs } from "../../shared/rpcs.ts"
+import type { BufferState } from "../model/buffer.ts"
 
 /** The plugin's id: its pages are under `/p/scripts`. */
 export const PLUGIN_ID = "scripts"
@@ -63,6 +64,8 @@ export const functionsAtom = Atom.make((get) =>
 export const scriptSourceAtom = ScriptClient.mutation("ListScriptSource")
 export const saveScriptAtom = ScriptClient.mutation("SaveScript")
 export const deleteScriptAtom = ScriptClient.mutation("DeleteScript")
+/** "Test": a frozen copy of what the editor shows, offered to the launch dialog by its subject. */
+export const testScriptAtom = ScriptClient.mutation("TestScript")
 
 /** Read again when the catalog changes: a plugin's functions, the actions, a script saved. */
 const refreshedOnCatalog = Atom.makeRefreshOnSignal(catalogAtom)
@@ -94,3 +97,11 @@ export const saveApprovalAtom = Atom.family((name: string) =>
 export const savedScriptAtom = Atom.make<{ readonly name: string; readonly at: number } | null>(
   null,
 ).pipe(Atom.keepAlive)
+
+/**
+ * The buffer of the editor of the script `name` while it holds changes I did not save: kept when
+ * I go elsewhere (a test's run page, the list), taken up again when I come back.
+ */
+export const unsavedBufferAtom = Atom.family((_name: string) =>
+  Atom.make<BufferState | null>(null).pipe(Atom.keepAlive),
+)
