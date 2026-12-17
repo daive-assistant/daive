@@ -1,5 +1,6 @@
 import { createServer } from "node:http"
 import {
+  ACCESS_PIPE_FLAG,
   DynamicImportLoader,
   linkOf,
   loadProject,
@@ -47,9 +48,10 @@ import {
  * `{"url","port","home","pid"}`, and `access`, its access token, when it made its own.
  * `happen <cue>` sends a cue to one that runs.
  *
- * Its access token (`AccessToken`) is the one its launcher made for the run (`DAIVE_ACCESS_TOKEN`,
- * taken out of the environment before anything else is read), so that a page it opened stays in
- * across a restart; without one, it makes its own and says the link that opens it.
+ * Its access token (`AccessToken`) is the one its launcher made for the run, read from the pipe
+ * the launcher handed it (`takeAccessToken`, with `ACCESS_PIPE_FLAG`) before anything else is
+ * done, so that a page it opened stays in across a restart; without one, it makes its own and says
+ * the link that opens it.
  *
  * Options: `--port <n>` (0, the default, takes a free one), `--home <folder>` (checked: never the
  * person's own folders, a project nor a real Daive's state), `--keep` (the home stays when it
@@ -69,8 +71,8 @@ const commandOf = (args: ReadonlyArray<string>) =>
         : new SandboxUsageError({ message: String(error) }),
   })
 
-/** The launcher's token, taken out of the environment once, before anything else reads it. */
-const given = takeAccessToken()
+/** The launcher's token, read once from the pipe it handed this process, before anything else. */
+const given = await takeAccessToken()
 
 const serve = (options: SandboxOptions) =>
   Effect.gen(function* () {
@@ -268,7 +270,8 @@ const happen = (options: HappenOptions) =>
   }).pipe(Effect.scoped)
 
 const program = Effect.gen(function* () {
-  const command = yield* commandOf(process.argv.slice(2))
+  // The launcher's flag was for `takeAccessToken`: the person's options are the rest.
+  const command = yield* commandOf(process.argv.slice(2).filter((arg) => arg !== ACCESS_PIPE_FLAG))
   if (command._tag === "Happen") return yield* happen(command.options)
   // It serves until it is stopped, or until a restart is asked, once its home is gone.
   const ended = yield* serve(command.options)
