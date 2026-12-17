@@ -8,7 +8,9 @@
     "node": ">=22.18"
   },
   "exports": {
-    "./server": "./src/server/index.ts"
+    "./shared": "./src/shared/index.ts",
+    "./server": "./src/server/index.ts",
+    "./messages": "./src/messages.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
