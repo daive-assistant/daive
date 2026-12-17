@@ -70,6 +70,9 @@ export const AgentMessages = defineMessages("agents", {
     "list.brokenTile": "Unreadable file",
 
     "menu.edit": "Edit",
+    "menu.launch": "Launch",
+    "menu.launchOf": (p: { name: string }) => `Launch ${p.name}`,
+    "menu.cannotLaunch": "Its problems are to fix before it is launched.",
     "menu.duplicate": "Duplicate",
     "menu.delete": "Delete",
     "menu.runs": "See runs",
@@ -106,6 +109,10 @@ export const AgentMessages = defineMessages("agents", {
     "templates.appliesTo": "Applies to",
     "templates.recommendedAt": "Recommended at",
     "templates.gallery": "Templates",
+    "templates.none": "No template fits this project",
+    "templates.noneDescription":
+      "Each template needs the kinds of target of a plugin this project does not list.",
+    "templates.errorTitle": "The templates could not be matched to this project",
 
     "autonomy.ask": "Ask me",
     "autonomy.askHelp": "Claude asks me before it edits a file or runs a command.",
@@ -562,6 +569,7 @@ export const AgentMessages = defineMessages("agents", {
     "draft.fromTemplate": (p: { id: string }) => `Template ${p.id}`,
     "draft.copyOf": (p: { name: string }) => `Copy of ${p.name}`,
     "draft.discarded": "Draft discarded",
+    "draft.discardFailed": "The draft could not be discarded",
 
     "mention.label": "Launch one of my agents",
   },
