@@ -10,14 +10,14 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 | Merge requests to sync | The queries that say which open merge requests Daive reads, one per item of the list (Enter adds one). | `author:@me`, `assignee:@me`, `reviewer:@me` |
 | Review label | The label that says a merge request waits for its review. | `RFR` |
 | Service accounts | How the names of service accounts (review bots) start: their threads do not count as a review. | `sa_` |
-| Allow Daive to write on GitLab | Off, Daive only reads. On, an agent may post a review and my scripts may write through the [functions](functions.md), each write waiting for my yes, showing what leaves. The token then needs the `api` scope. | off |
+| Allow Daive to write on GitLab | Off, Daive only reads. On, an agent may post a review and my scripts may write through the [functions](functions.md), each write waiting for my yes, showing what leaves, unless a script I approved declares it. The token then needs the `api` scope. | off |
 
 ## Allow Daive to write on GitLab {#allow-writes}
 
 `allowWrites` is the switch of every write the plugin has: a review an agent posts, and the writes of the [functions](functions.md) (labels, reviewers, a comment, a draft review, a thread resolved, a description, a manual job started, an approval). See [Writing on GitLab](index.md#writing-on-gitlab). It is off until I turn it on, and the token's scope follows it:
 
 - **Off**: Daive only reads, with `read_api`. A write is refused with that reason before any card is shown, and one approved beforehand is refused all the same.
-- **On**: an agent or a script may write, which needs a token with `api`. Each write still shows exactly what leaves and waits for my yes, whatever the permission mode and whatever launched it: an agent in a run launched alone by an automation is refused, a script there waits for my yes. Only a write that an action I approved beforehand declares leaves without the card (see [Writing on GitLab](index.md#writing-on-gitlab)).
+- **On**: an agent or a script may write, which needs a token with `api`. Each write still shows exactly what leaves and waits for my yes, whatever the permission mode and whatever launched it: an agent in a run launched alone by an automation is refused, a script there waits for my yes. Only a write that a script I approved declares in its `writes` leaves without the card (see [Writing on GitLab](index.md#writing-on-gitlab)).
 
 A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each write still asks, as above.
 

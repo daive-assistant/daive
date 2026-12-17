@@ -6,7 +6,7 @@ The **Scripts** page lists the scripts of the project, with a search and two fil
 
 A folder is a script whatever is in it. A `script.json` that cannot be read, or a missing `script.ts`, shows as the script's **problems** rather than hiding it. A script with problems does not launch, and the editor does not save one whose fields are wrong.
 
-**New script** opens the editor on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended).
+**New script** opens a new draft in the editor, on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended). A draft is not in the project until I save it: see [Create with Claude](with-claude.md#drafts).
 
 ## A name
 
@@ -14,16 +14,33 @@ A script's name is its folder's name: lower case letters, digits and dashes, sta
 
 ## script.json
 
+This one labels a merge request for review and says in a comment which others of its project wait for one, among those Daive keeps of GitLab (mine and those I review, unless its sync queries say more); the reviewer it asks for is optional:
+
 ```json
 {
   "version": 1,
-  "title": "Review and tell",
-  "description": "Launches the review agent on a merge request and tells me how it ended.",
-  "inputs": [],
-  "outputs": [{ "name": "status", "type": "string", "description": "How the review ended" }],
+  "title": "Ready for review",
+  "description": "Labels a merge request for review and says in a comment which others of its project, among those Daive keeps, wait for one.",
+  "inputs": [
+    {
+      "name": "reviewer",
+      "type": "string",
+      "label": { "literal": "Reviewer" },
+      "help": { "literal": "A user name to add as its reviewer. Asks me first." },
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "waiting",
+      "type": "number",
+      "label": { "literal": "Others waiting" },
+      "description": "How many other merge requests of its project, among those Daive keeps, wait for a review."
+    }
+  ],
   "bindings": [{ "kind": "gitlab.merge_request" }],
   "effects": "external",
-  "timeout": 1800
+  "writes": ["gitlab.add_labels", "gitlab.post_comment"]
 }
 ```
 
@@ -33,8 +50,8 @@ A script's name is its folder's name: lower case letters, digits and dashes, sta
 | `title` | Optional: what menus show. The name without it. |
 | `description` | One sentence: what it does. Required. |
 | `button` | Optional: a shorter label, an icon and a color for its next-step button. |
-| `inputs` | What a launch asks for. Each reaches the script by name, in the first argument of its default export. |
-| `outputs` | What the script returns, read as these. They become the run's outputs. |
+| `inputs` | What a launch asks for: each a `name`, a `type`, a `label` (`{ "literal": "…" }`), and optionally `help`, `required` (`true` without it) and `default`. Each reaches the script by name, in the first argument of its default export. |
+| `outputs` | What the script returns, read as these: each a `name`, a `type`, a `label` and a `description`, required unless `"required": false`. They become the run's outputs. |
 | `bindings` | The kinds of target it plugs onto, with the value each target gives its inputs. None: it launches on a workspace. |
 | `placement` | Where it runs: the main folder (the default), an isolated copy, or the target's branch. |
 | `writes` | Optional: the functions that write it may call without asking me, once I approved its folder (`["gitlab.add_labels"]`). Every other write asks. See below. |
@@ -58,18 +75,48 @@ A name that is no function of this Daive, or a function that only reads, is a pr
 
 ## script.ts
 
-The default export is called once, with the inputs and the functions of Daive:
+The default export is called once, with the inputs and the functions of Daive. The program of « Ready for review »:
 
 ```ts
-import { actions, notify, runs, target } from "daive:core"
+import { log, target } from "daive:core"
+import { addLabels, addReviewers, postComment, store } from "daive:gitlab"
 
-export default async function () {
-  const run = await actions.launch({ kind: "agent", name: "review" }, { targets: [target!] })
-  const ended = await runs.wait(run.id)
-  await notify({ title: `Review ${ended.status}`, href: ended.href })
-  return { status: ended.status }
+/** The label that puts a merge request in review. */
+const REVIEW = "RFR"
+
+export default async function (input: { reviewer?: string }) {
+  if (target === null) throw new Error("Launch me on a merge request.")
+  // What Daive keeps of GitLab: no request leaves for it.
+  const mine = await store.merge_request.get(target.id)
+  if (mine === null || mine.data.project == null) {
+    throw new Error("Daive keeps nothing of " + target.label + " yet.")
+  }
+  const waiting = await store.merge_request.rows({
+    where: { project: mine.data.project, state: "opened", labels: REVIEW, draft: false },
+  })
+  const others = waiting.filter((one) => one.id !== mine.id).map((one) => one.data.reference)
+  // Not in my script.json's writes: it asks me first, and my no stops here.
+  if (input.reviewer) await addReviewers(target, { reviewers: [input.reviewer] })
+  await addLabels(target, { labels: [REVIEW] })
+  await postComment(target, {
+    body:
+      others.length === 0
+        ? "Ready for review."
+        : "Ready for review. Also waiting on this project, among those I follow: " + others.join(", ") + ".",
+  })
+  log(target.label + " is in review, beside " + others.length + " others")
+  return { waiting: others.length }
 }
 ```
+
+Once I saved it (or launched it myself and said yes to its card), its folder is approved, with its two writes. Launched on `team/api!42`, by me, by an automation or by a plugin, it reads the store, adds the label and posts the comment without a card; its log says so of each:
+
+```text
+[daive] write gitlab.add_labels on team/api!42: approved beforehand
+[daive] write gitlab.post_comment on team/api!42: approved beforehand
+```
+
+Given a reviewer, `addReviewers` asks me first with what it sends: it is not in `writes`. My no rejects the call, the script throws, and nothing of it leaves, the label and the comment included. With GitLab's writes off in its settings, every write is refused, the declared ones too. Once someone changes the folder (a `git pull`, an edit), an automation or a plugin that starts it waits for my yes first; see [Automations and what runs alone](automations.md).
 
 What it returns ends its run: each declared output is read from the returned object. An output of type target may be returned as text (`team/api!42`): Daive resolves it. What the script prints goes to the run's log. An error it throws fails the run with its message.
 

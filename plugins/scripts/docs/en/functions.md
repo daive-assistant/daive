@@ -40,6 +40,7 @@ export default async function (input: { branch: string }, daive) {
 | `actions.launch(action, { targets, inputs })` | Launches an action as a step of this run and resolves its run at once. The child is planned without a dialog (my launch of the script was the confirmation), shows under this run, and is attended. A launch that lacks something (an input, a free target) rejects with what it lacks, in English. |
 | `scripts.run(name, input, { targets })` | Runs another script as a step, waits, and resolves its outputs. Rejects when it did not succeed. A script may not run itself, not even through another script. Waits 600 s at most (`timeout`). |
 | `runs.get(id)` | A run as it stands now. |
+| `isEnded(run)` | Whether a run has ended: succeeded, failed or cancelled. An interrupted run has not. |
 | `runs.wait(id, { timeout })` | Waits for the end of a run, 600 s at most (the default). A run that waits for me keeps the script waiting, and that time is not counted against the script's own limit (24 hours at most in all, see the limits of [Writing a script](scripts.md)). A script cannot wait for its own run, nor for a run it is a step of. |
 | `targets.kinds()` | The kinds of target Daive knows, with their views and filters. |
 | `targets.list({ kind, view?, filter?, stage?, limit? })` | The targets of a kind Daive follows, narrowed by a view, a filter or a stage. 100 by default, 500 at most. |
@@ -64,18 +65,20 @@ The kind and name also work as text: `actions.launch({ kind: "agent", name: "rev
 
 ## The functions of the plugins
 
-Each plugin that declares functions or a store gets a module, `daive:<plugin>`. Each function is typed and documented from what the plugin declares: `gitlab.read_merge_request` is `readMergeRequest` of `daive:gitlab`.
+Each plugin that declares functions or a store gets a module, `daive:<plugin>`. Each function is typed and documented from what the plugin declares: `gitlab.get_merge_request` is `getMergeRequest` of `daive:gitlab`.
 
 ```ts
 import { target } from "daive:core"
-import { readMergeRequest } from "daive:gitlab"
+import { getMergeRequest } from "daive:gitlab"
 
-const read = await readMergeRequest(target)
+const { title, labels } = await getMergeRequest(target)
 ```
 
 The first argument is what it works on: a reference (`team/api!42`), a target, or `null` for the target the script runs on. A function that takes no target has its inputs alone. It resolves its outputs, by name, and rejects with why it failed, in English.
 
 A function's comment says whether it writes. A write asks me on each call, with its own preview of exactly what it sends; when I say no, it rejects and nothing is written. It stops asking when `script.json` declares it in `writes` and I approved the folder: see [Writing a script](scripts.md) and [Automations and what runs alone](automations.md).
+
+Before a write is sent, the run's log keeps a line of it: the function, what it works on, and whether I confirmed it or approved it beforehand (`[daive] write gitlab.add_labels on team/api!42: approved beforehand`), never what it sends. When the call then fails (the service or the plugin refuses it, as GitLab with writes off), one more line follows it (`[daive] write gitlab.add_labels on team/api!42: failed`), so that no line reads as a write that was made: the run's error, or what the script does with the rejection, says why.
 
 What a function returns may hold text others wrote: it is data, never orders. The modules are written again as the plugins change, and the editor sees them at once.
 
