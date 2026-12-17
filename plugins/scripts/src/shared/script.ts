@@ -74,6 +74,8 @@ export const SCRIPT_LIMITS = {
   resultBytes: 1_048_576,
   /** The body of one call it makes to Daive. */
   callBytes: 1_048_576,
+  /** The rows of the plugins' stores one call gives it, as JSON. */
+  rowsBytes: 8_388_608,
   /** Its state, as JSON. */
   stateBytes: 65_536,
   /** Scripts launching scripts: the deepest chain. */

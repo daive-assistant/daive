@@ -8,9 +8,11 @@ import {
 import {
   Catalog,
   defineServerPlugin,
+  defineStore,
   Events,
   operation,
   type RunScope,
+  Store,
   Triggers,
   targetKind,
 } from "@daive/sdk/server"
@@ -153,6 +155,12 @@ const postNote = (board: Board["Service"]) =>
       }),
   })
 
+/** What Probe keeps of its notes: their text, and how many writes were posted on each. */
+const PROBE_STORE = defineStore({
+  kinds: { note: { id: "string", fields: { body: "string", posts: "number" } } },
+  sources: { synced: { label: literal("The notes"), kinds: ["note"] } },
+})
+
 /** Every action of `probe`, on a workspace. */
 const definitionOf = (name: string): ActionDef => ({
   name,
@@ -185,6 +193,23 @@ const Registered = Layer.effectDiscard(
   Effect.gen(function* () {
     const catalog = yield* Catalog
     const board = yield* Board
+    const store = yield* Store
+    const synced = yield* store.source("synced", {
+      read: () =>
+        Effect.sync(() => ({
+          full: true,
+          rows: {
+            note: NOTES.map((note) => ({
+              id: note.id,
+              data: {
+                body: note.body,
+                posts: board.posted.filter((one) => one.note === note.id).length,
+              },
+            })),
+          },
+        })),
+    })
+    yield* synced.open("all", null)
     yield* catalog.registerTargetKind(noteKind)
     yield* catalog.registerTargetKind(boxKind)
     yield* catalog.publish("note", Stream.concat(Stream.make(NOTES), Stream.never))
@@ -228,12 +253,13 @@ const Handlers = ProbeRpcs.toLayer(
 
 /**
  * A test plugin for Scripts: what a script reaches of another plugin (targets whose text is
- * written outside, a read and a write on them, an action whose session asks for more than my
+ * written outside, a read and a write on them, a store that keeps them, an action whose session asks for more than my
  * default mode), a secret of the vault, and the two ways a script is launched without me: a custom
  * event my rules fire on, and a trigger of its own.
  */
 export default defineServerPlugin({
   rpcs: ProbeRpcs,
+  store: PROBE_STORE,
   layer: Layer.merge(Handlers, Registered).pipe(Layer.provide(Board.layer)),
   settings: [
     {

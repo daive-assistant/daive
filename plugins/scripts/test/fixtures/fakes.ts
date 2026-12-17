@@ -95,6 +95,7 @@ export type ScopeCall =
   | { readonly _tag: "confirm"; readonly request: ConfirmRequest }
   | { readonly _tag: "markOutside" }
   | { readonly _tag: "launch"; readonly child: ChildLaunch }
+  | { readonly _tag: "store"; readonly read: string; readonly args: ReadonlyArray<unknown> }
 
 /** How a recording scope answers what the code under test asks of it. */
 export interface ScopeAnswers {
@@ -107,6 +108,7 @@ export interface ScopeAnswers {
   readonly launch?: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
   readonly follow?: (id: string) => Stream.Stream<Run>
   readonly openSession?: RunScope["openSession"]
+  readonly stores?: Partial<RunScope["stores"]>
 }
 
 /** A scope that records what is asked of it, for the run `run`. */
@@ -138,10 +140,22 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
       return answers.call?.(request) ?? unused("call")
     },
     stores: {
-      get: () => unused("stores.get"),
-      rows: () => unused("stores.rows"),
-      count: () => unused("stores.count"),
-      refresh: () => unused("stores.refresh"),
+      get: (kind, id) => {
+        calls.push({ _tag: "store", read: "get", args: [kind, id] })
+        return answers.stores?.get?.(kind, id) ?? unused("stores.get")
+      },
+      rows: (query) => {
+        calls.push({ _tag: "store", read: "rows", args: [query] })
+        return answers.stores?.rows?.(query) ?? unused("stores.rows")
+      },
+      count: (query) => {
+        calls.push({ _tag: "store", read: "count", args: [query] })
+        return answers.stores?.count?.(query) ?? unused("stores.count")
+      },
+      refresh: (source) => {
+        calls.push({ _tag: "store", read: "refresh", args: [source] })
+        return answers.stores?.refresh?.(source) ?? unused("stores.refresh")
+      },
     },
     confirm: (request) =>
       Effect.sync(() => {

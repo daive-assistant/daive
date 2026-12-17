@@ -281,6 +281,7 @@ describe("daive:core", () => {
         "runs",
         "scripts",
         "state",
+        "stores",
         "target",
         "targets",
       ].sort(),
@@ -393,6 +394,28 @@ describe("daive:core", () => {
       return { text: JSON.stringify({ ok: true, value }) }
     }
     await expect(core.scripts.run("broken")).rejects.toThrow("The script broken failed: It threw.")
+  })
+
+  it("reads the plugins' stores by whole names", async () => {
+    answering(null)
+    expect(await core.stores.get("gitlab.merge_request", "7")).toBeNull()
+    await core.stores.list()
+    await core.stores.rows({ kind: "gitlab.merge_request", where: { draft: false }, limit: 5 })
+    await core.stores.count({ kind: "gitlab.merge_request", source: "gitlab.synced" })
+    expect(await core.stores.refresh("gitlab.synced")).toBeUndefined()
+    expect(calls()).toEqual([
+      { tool: "core.store_get", args: { kind: "gitlab.merge_request", id: "7" } },
+      { tool: "core.stores", args: {} },
+      {
+        tool: "core.store_rows",
+        args: { kind: "gitlab.merge_request", where: { draft: false }, limit: 5 },
+      },
+      {
+        tool: "core.store_count",
+        args: { kind: "gitlab.merge_request", source: "gitlab.synced" },
+      },
+      { tool: "core.store_refresh", args: { source: "gitlab.synced" } },
+    ])
   })
 
   it("reads targets by query, by reference and by target", async () => {

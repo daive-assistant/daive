@@ -15,6 +15,7 @@ import {
   Redactor,
   type RunScope,
   Runs,
+  type StoreRefused,
 } from "@daive/sdk/server"
 import { Context, Duration, Effect, Layer, Option, Ref, type Schema, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
@@ -32,19 +33,25 @@ import {
   NotifyArgs,
   needsEnglish,
   noticeOf,
+  ROWS_TOO_LARGE,
   RunArgs,
   RunWaitArgs,
   readArgs,
   readsOutside,
   refOfKey,
+  rowsFit,
   runInfoOf,
   STATE_FULL,
   STATE_SPEC,
   StateKeyArgs,
   StateSetArgs,
+  StoreGetArgs,
+  StoreQueryArgs,
+  StoreRefreshArgs,
   stateFileOf,
   stateFits,
   stateKeyProblem,
+  storeInfoOf,
   TargetArgs,
   TargetsArgs,
   targetOf,
@@ -94,13 +101,15 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  *   for the writes the kind hands over with the run (`writes`): those the folder declared when I
  *   approved it. Nothing the script says, nor its `script.json` since, adds one;
  * - a launch goes to `RunScope.children.launch`: a step of this run, attended and marked as it is;
- * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`.
+ * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`;
+ * - the plugins' stores are read through `RunScope.stores`, which marks the run itself;
+ *   `SCRIPT_LIMITS.rowsBytes` of rows at most in one answer.
  *
  * What it adds is what a script reads: a call that gave it text written outside (a target's field,
  * a run that read some, a state key such a run set) marks the run (`RunScope.markOutside`), so
  * that the sessions and the children it opens next start marked; what it keeps (its state) and
  * what it passes on (a child's inputs, a function's inputs, a question to Claude) are scrubbed of
- * the vault's values. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
+ * the vault's values, as every answer is. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
  * questions to Claude `SCRIPT_LIMITS.asksAtOnce`; it never launches a script that runs above it,
  * nor waits for its own run or one above it. No call writes the approvals. Its errors are English:
  * a script reads them as the message of what its `await` throws.
@@ -138,10 +147,10 @@ export class ScriptCalls extends Context.Service<
 
       /**
        * `value` with every string of it, keys included, scrubbed of the vault's values: what a
-       * script keeps (its state) and what it passes on (a child's inputs, a function's inputs, a
-       * question to Claude) never carries one.
+       * script reads, what it keeps (its state) and what it passes on (a child's inputs, a
+       * function's inputs, a question to Claude) never carries one.
        */
-      const scrubbed = <A extends Value>(value: A) =>
+      const scrubbed = <A>(value: A) =>
         Effect.gen(function* () {
           const strings = stringsIn(value)
           const clean = yield* Effect.forEach(strings, (text) => redactor.scrub(text))
@@ -376,6 +385,19 @@ export class ScriptCalls extends Context.Service<
           )
         })
 
+      // --- the plugins' stores ------------------------------------------------------------------
+
+      const stores = Effect.map(snapshotNow, (snapshot) =>
+        snapshot.stores.map((one) => storeInfoOf(one, english)),
+      )
+
+      /** The answer of a read of a store: the core marked the run itself; its refusal in English. */
+      const storeRead = <A>(read: Effect.Effect<A, StoreRefused>) =>
+        Effect.gen(function* () {
+          const found = yield* Effect.mapError(read, (refused) => refused.reason)
+          return rowsFit(found) ? found : yield* fail(ROWS_TOO_LARGE)
+        })
+
       // --- state --------------------------------------------------------------------------------
 
       const stateOf = (calling: Calling) =>
@@ -482,6 +504,24 @@ export class ScriptCalls extends Context.Service<
                 })
               }),
             )
+          case CALLS.stores:
+            return stores
+          case CALLS.storeGet:
+            return reading(StoreGetArgs, ask, ({ kind, id }) =>
+              storeRead(Effect.map(calling.scope.stores.get(kind, id), Option.getOrNull)),
+            )
+          case CALLS.storeRows:
+            return reading(StoreQueryArgs, ask, (query) =>
+              storeRead(calling.scope.stores.rows(query)),
+            )
+          case CALLS.storeCount:
+            return reading(StoreQueryArgs, ask, (query) =>
+              storeRead(calling.scope.stores.count(query)),
+            )
+          case CALLS.storeRefresh:
+            return reading(StoreRefreshArgs, ask, ({ source }) =>
+              storeRead(Effect.as(calling.scope.stores.refresh(source), null)),
+            )
           case CALLS.function:
             return reading(FunctionArgs, ask, (args) => callFunction(calling, args))
           default:
@@ -517,7 +557,8 @@ export class ScriptCalls extends Context.Service<
         const call: ScriptCall = (ask) =>
           Effect.acquireUseRelease(
             admit(ask),
-            (refused) => (refused === null ? answer(calling, ask) : fail(refused)),
+            (refused) =>
+              refused === null ? Effect.flatMap(answer(calling, ask), scrubbed) : fail(refused),
             (refused) => (refused === null ? release(ask) : Effect.void),
           ).pipe(
             // The call's span: its name, never its arguments nor its answer.
