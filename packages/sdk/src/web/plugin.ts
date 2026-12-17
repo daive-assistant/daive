@@ -4,6 +4,7 @@ import type {
   NavCategory,
   Notification,
   Session,
+  TargetRef,
   Text,
   ToolResult,
   ToolUse,
@@ -384,4 +385,59 @@ export const usePluginScope = (): PluginScope => {
   const scope = useContext(PluginScopeContext)
   if (scope === null) throw new Error("usePluginScope is read outside a plugin's component.")
   return scope
+}
+
+/** The look of a stage: an icon whose shape tells it apart, and its tone. */
+export interface StageLook {
+  readonly icon: IconComponent
+  readonly tone?: "ok" | "warn" | "danger" | "neutral" | "info" | "accent"
+}
+
+/**
+ * The targets of a kind a text may link to (`TargetLook.link`): the word that leads to them after
+ * `@`, and how they are searched as the person types.
+ */
+export interface LinkSource {
+  /**
+   * What follows `@`, before `/`: lower case letters, digits and `-`, a letter first
+   * (`merge-request`). The first plugin that gives a prefix keeps it.
+   */
+  readonly prefix: string
+  /** Other words that lead to it (`mr`), never listed; a word already taken is left out. */
+  readonly aliases?: ReadonlyArray<string>
+  /**
+   * One atom per query (what follows `/`, maybe empty: the most recent first): the editor
+   * unmounts the atom of an old query, which interrupts its read.
+   */
+  readonly search: (
+    query: string,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<LinkChoice>, unknown>>
+}
+
+/** One target a link source found. */
+export interface LinkChoice {
+  readonly target: TargetRef
+  /** Its reference, what the text keeps after the prefix (`ENG-7`, `team/api!42`): one word. */
+  readonly label: string
+  readonly title: string
+  /** What tells it apart beside its title, in the code font: a merge request's source branch. */
+  readonly detail?: string
+  /** Its stages now, most urgent first: the first one's look is shown. */
+  readonly stages?: ReadonlyArray<string>
+}
+
+/** How the targets of a kind look where the core draws them. */
+export interface TargetLook {
+  readonly icon: IconComponent
+  /**
+   * How each stage of the kind looks where the core draws it: its icon, and a tone finer than the
+   * contract's. A stage without one gets a dot in its contract tone.
+   */
+  readonly stages?: Readonly<Record<string, StageLook>>
+  /**
+   * How a text of another plugin links to one of its targets: `@<prefix>/` lists them, what
+   * follows searching, and the one chosen is written `@<prefix>/<label>`. Without it, the kind is
+   * not offered there.
+   */
+  readonly link?: LinkSource
 }
