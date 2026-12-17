@@ -40,7 +40,7 @@ export default async function (input: { branch: string }, daive) {
 | `actions.launch(action, { targets, inputs })` | Launches an action as a step of this run and resolves its run at once. The child is planned without a dialog (my launch of the script was the confirmation), shows under this run, and is attended. A launch that lacks something (an input, a free target) rejects with what it lacks, in English. |
 | `scripts.run(name, input, { targets })` | Runs another script as a step, waits, and resolves its outputs. Rejects when it did not succeed. A script may not run itself, not even through another script. Waits 600 s at most (`timeout`). |
 | `runs.get(id)` | A run as it stands now. |
-| `runs.wait(id, { timeout })` | Waits for the end of a run, 600 s at most (the default). A run that waits for me keeps the script waiting, and that time is not counted against the script's own limit (one hour at most in all, see the limits of [Writing a script](scripts.md)). A script cannot wait for its own run, nor for a run it is a step of. |
+| `runs.wait(id, { timeout })` | Waits for the end of a run, 600 s at most (the default). A run that waits for me keeps the script waiting, and that time is not counted against the script's own limit (24 hours at most in all, see the limits of [Writing a script](scripts.md)). A script cannot wait for its own run, nor for a run it is a step of. |
 | `targets.kinds()` | The kinds of target Daive knows, with their views and filters. |
 | `targets.list({ kind, view?, filter?, stage?, limit? })` | The targets of a kind Daive follows, narrowed by a view, a filter or a stage. 100 by default, 500 at most. |
 | `targets.get(reference)` | The target a reference or a web address names (`team/api!42`), or `null`. |
