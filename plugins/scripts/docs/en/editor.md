@@ -1,33 +1,43 @@
 # The script editor
 
-The editor shows a script on one page: its code, and in numbered sections what `script.json` says. Beside them, an outline counts the problems of each section, and a state says whether the script is **Saved** or **Modified**. A script with problems does not save, but for a write it declares that no plugin of this project offers: that one only keeps it from launching.
+The editor shows a script on one page, in tabs: its code, and what `script.json` says. Each tab counts its problems, and a state beside the title says whether the script is **Saved**, **Modified**, or **Saved, not approved** when its folder changed on disk since I last approved it. A script with problems does not save, but for a write it declares that no plugin of this project offers, or one that does not write: that one only keeps it from launching.
 
 ## Save
 
-**Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes the script's folder: `script.json` and `script.ts`. My changes are kept while I go elsewhere, until I save them or **Discard my changes**.
+**Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes the script's folder: `script.json` and `script.ts`. My changes are kept while I go elsewhere (a test's run, the list), until I save them or **Discard my changes**.
 
 A save is also my gesture of approval: Daive records the folder as I saved it on this machine, which is what lets an automation or a plugin start the script alone, and lets the script make the writes `script.json` declares without asking me. See [Automations and what runs alone](automations.md).
 
-The approval covers the whole folder, not only the two files the editor shows. When the folder holds other files (a helper, a data file), **Also approves N files** beside **Save** lists them by path and marks each one that is new or changed since I last approved the folder (**N changed**), or says **Never approved** when I never ran or saved the script on this machine. What a system or an editor leaves in the folder (`.DS_Store`, `.vscode`, swap files) does not count, and is not listed. See [What a script may and may not do](limits.md).
+The approval covers the whole folder, not only the two files the editor shows, and the writes the **Writes** tab ticks. Beside **Save**, a note says what saving approves (**Approves 2 writes and 1 file**): open it to see each write the script would make without asking me, as the editor shows them before I save, marked **New** when I never approved it, and the other files of the folder (a helper, a data file) by path, each one that is new or changed since I last approved the folder marked (**N changed**). It says **Never approved** when I never ran or saved the script on this machine. What a system or an editor leaves in the folder (`.DS_Store`, `.vscode`, swap files) does not count, and is not listed. See [What a script may and may not do](limits.md).
 
-**Test** runs what the editor shows without saving it, every write asking me (see [Try it before saving](test.md)). **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
+When the folder changed on disk since I last approved it (a `git pull`, another editor), the state says **Saved, not approved**, the note **Not approved as it is**, and it names the files that changed. **Save** then works with nothing edited: it approves the folder as it is.
+
+**Test**, beside **Launch**, runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing (see [Try it before saving](test.md)). **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
 
 ## Code
 
 The code editor completes and checks the script as TypeScript, with the types of everything Daive gives it. Its errors are listed under it, with the line each one is on.
 
-The **Functions** panel (**Show the functions**) lists everything a script can call: the functions of `daive:core` and one group per plugin that offers functions or a store. It searches by name, shows each function's documentation and an example, marks the ones that write (**asks me first**), and a click inserts the call at the caret, with its import. See [The functions](functions.md).
+The **Functions** panel (**Show the functions**) lists everything a script can call: the functions of `daive:core` and one group per plugin that offers functions or a store. It searches by name, shows each function's documentation and an example, and a click inserts the call at the caret, with its import. Each function that writes says what a call does: **asks me first**, or **declared, does not ask** when the **Writes** tab ticks it (a test still asks).
+
+Each kind of row a plugin keeps (`store.merge_request`) lists its fields with their types, the sources that hold it, and the import and read that narrows it by a field; **Insert a read of merge_request** puts that read at the caret, the field then its value to change. The code editor completes the fields of `where` and underlines one the kind does not have. See [The functions](functions.md).
 
 ## The sections
 
-| Section | What it sets |
+| Tab | What it sets |
 |---|---|
-| Identity | The name (its folder's), the title, the description. |
+| Identity | The name (its folder's), the title, the description; under **Running**, its effects, its time limit, and **Run it apart** (`isolated`). |
 | Inputs and outputs | What the launch asks for and what the script gives back, each with a type. |
 | Launch | The kinds of target it plugs onto, the value each target gives its inputs, the stages, views or filters at which its button is offered first, and where it runs. |
-| Running | Its effects, its time limit, and **Run it apart** (`isolated`). |
+| Writes | The functions that write it may call without asking me, once I approved it (`writes` of `script.json`). |
 
-**How it runs** sums up the rules beside the editor: where it runs, what it receives, what ends it, and that it is my code with my rights.
+**How it runs**, under **Running**, sums up the rules: where it runs, what it receives, what ends it, that it is my code with my rights, and what a test is.
+
+## Writes
+
+The **Writes** tab lists every function that writes, grouped by plugin, each with what it does and its id. Ticking one adds it to `writes` of `script.json`: once I save or launch the script, its calls go without asking me, also when an automation or a plugin starts it. A change of the folder afterwards waits for my yes before the script runs alone, and a test asks for every write all the same. A function left unticked asks me before each call, with what it sends.
+
+A name in `writes` that no plugin of this project offers, or that does not write, is listed apart with why: **Take it out** removes it. When the code imports a function that writes and is not ticked, the tab says so: each of its calls will ask me.
 
 ## In VS Code
 
