@@ -1,0 +1,236 @@
+import {
+  checkValue,
+  literal,
+  type OutputSpec,
+  renderTemplate,
+  type Text,
+  type Value,
+} from "@daive/sdk/contracts"
+import { type ActionKind, Catalog, RunFailed, type RunScope, Sessions } from "@daive/sdk/server"
+import { Clock, Effect, Stream } from "effect"
+import { AgentMessages } from "../../messages.ts"
+import type { AgentDocument } from "../../shared/document.ts"
+import {
+  AGENT_KIND,
+  actionDefOf,
+  agentRoute,
+  CONTINUE,
+  correctionOf,
+  MAX_CORRECTIONS,
+  outputProblemsOf,
+  outputsOf,
+  sessionSpecOf,
+} from "../domain/agent.ts"
+import { advance, type Ended, type FollowState, followFrom, linkOf } from "../domain/turns.ts"
+import { AgentStore } from "./AgentStore.ts"
+
+const failed = (message: Text) => new RunFailed({ message })
+
+/**
+ * The `agent` kind of action: its definitions are the agent files; a run opens one session with
+ * the agent's instructions, its inputs rendered in (text written by others fenced, by
+ * `renderTemplate`), then follows its answers until one ends with a verdict other than "blocked",
+ * a failure or the turn limit.
+ */
+export const makeAgentKind = Effect.gen(function* () {
+  const store = yield* AgentStore
+  const sessions = yield* Sessions
+  const catalog = yield* Catalog
+
+  /** The agent a run is of, as it is now: refused when it is gone or has problems. */
+  const agentOf = (scope: RunScope) =>
+    Effect.gen(function* () {
+      const name = scope.run.subject.name
+      const entry = yield* store.get(name)
+      if (entry === undefined || entry.document === null) {
+        return yield* failed(AgentMessages.text("run.missing", { name }))
+      }
+      if (entry.issues.length > 0) {
+        return yield* failed(AgentMessages.text("run.invalid", { name }))
+      }
+      return entry.document
+    })
+
+  /** Fails the run when `value`, declared by Claude, does not fit the output `spec`. */
+  const checkOutput = (spec: OutputSpec, value: Value) =>
+    Effect.gen(function* () {
+      let checked: Value = value
+      if (typeof spec.type === "object" && "target" in spec.type && typeof value === "string") {
+        const [found] = yield* catalog.parse(value)
+        if (found === undefined) {
+          return yield* failed(AgentMessages.text("run.outputNoTarget", { name: spec.name }))
+        }
+        checked = { kind: found.ref.kind, id: found.ref.id, label: found.label }
+      }
+      if (checkValue(spec.type, checked) !== null) {
+        return yield* failed(AgentMessages.text("run.outputInvalid", { name: spec.name }))
+      }
+      return checked
+    })
+
+  /** What the run does when an answer ended: true to follow the next one. */
+  const onEnded = (
+    scope: RunScope,
+    session: string,
+    document: AgentDocument | null,
+    ended: Ended,
+    tries: { corrections: number },
+  ) =>
+    Effect.gen(function* () {
+      yield* scope.addUsage(ended.usage)
+      const end = ended.end
+      switch (end._tag) {
+        case "Failed":
+          return yield* failed(AgentMessages.text("run.failed", { reason: literal(end.error) }))
+        case "Limit":
+          yield* scope.limitReached("turns")
+          return yield* failed(AgentMessages.text("run.limit"))
+        case "Silent":
+          return false
+        case "Declared": {
+          const outputs = document === null ? [] : outputsOf(document)
+          // An output asked and an `ok` that does not give it: Claude is told, twice at most.
+          if (document?.output !== undefined && (end.verdict?.verdict ?? "ok") === "ok") {
+            const problems = outputProblemsOf(outputs, end.data)
+            if (problems.length > 0 && tries.corrections < MAX_CORRECTIONS) {
+              tries.corrections += 1
+              yield* scope.log(`correction ${tries.corrections}`)
+              yield* sessions
+                .send(session, correctionOf(problems))
+                .pipe(Effect.mapError((refused) => failed(refused.message)))
+              return true
+            }
+          }
+          if (end.verdict !== null) yield* scope.result(end.verdict)
+          for (const [name, value] of Object.entries(end.data)) {
+            const spec = outputs.find((one) => one.name === name)
+            if (spec === undefined) continue
+            // Written by the model: checked here, so that a wrong value fails the run with a
+            // sentence of its own instead of reaching the core as a bug of the kind.
+            const checked = yield* checkOutput(spec, value as Value)
+            yield* scope.output(name, checked)
+          }
+          const link = linkOf(end.verdict)
+          if (link !== null) {
+            const found = yield* catalog.parse(link)
+            for (const target of found) {
+              yield* scope.produced({
+                kind: target.ref.kind,
+                id: target.ref.id,
+                label: target.label,
+              })
+            }
+          }
+          if (end.verdict?.verdict === "blocked") {
+            yield* scope.waitForReply(session, AgentMessages.text("run.blocked"))
+            return true
+          }
+          return false
+        }
+      }
+    })
+
+  /**
+   * Follows `session` from `start` until an answer ends the run. Entries at or before
+   * `start.since` were followed already (or happened before this run): they only feed the state.
+   */
+  const follow = (
+    scope: RunScope,
+    session: string,
+    document: AgentDocument | null,
+    start: FollowState,
+  ) =>
+    Effect.gen(function* () {
+      let state = start
+      let done = false
+      const tries = { corrections: 0 }
+      yield* sessions.watch(session).pipe(
+        Stream.mapError(() => failed(AgentMessages.text("run.sessionLost"))),
+        Stream.runForEachWhile((entry) =>
+          Effect.gen(function* () {
+            const [next, ended] = advance(state, entry)
+            state = next
+            if (ended === null) return true
+            const goOn = yield* onEnded(scope, session, document, ended, tries)
+            done = !goOn
+            return goOn
+          }),
+        ),
+      )
+      // The conversation ended before an answer did: its session was removed.
+      if (!done) return yield* failed(AgentMessages.text("run.sessionLost"))
+    })
+
+  /**
+   * Where a follower starts on a session that already exists: after its history, which the core
+   * replays (and dates anew) when it loads the session after a restart. Loads it first, so that
+   * `since` is after the replay.
+   */
+  const resumeFrom = (session: string) =>
+    Effect.gen(function* () {
+      const loaded = yield* sessions
+        .get(session)
+        .pipe(Effect.mapError(() => failed(AgentMessages.text("run.sessionLost"))))
+      yield* sessions.watch(session).pipe(Stream.runHead, Effect.ignore)
+      const now = yield* Clock.currentTimeMillis
+      return followFrom(now, loaded.costUsd)
+    })
+
+  const sessionOf = (scope: RunScope) => {
+    const id = scope.run.sessions[0]
+    return id === undefined
+      ? Effect.fail(failed(AgentMessages.text("run.noSession")))
+      : Effect.succeed(id)
+  }
+
+  const documentOrNull = (scope: RunScope) =>
+    agentOf(scope).pipe(Effect.orElseSucceed((): AgentDocument | null => null))
+
+  const kind: ActionKind = {
+    kind: AGENT_KIND,
+    label: AgentMessages.text("kind"),
+    plural: AgentMessages.text("kindPlural"),
+    editorOf: (def) => agentRoute(def.name),
+    definitions: store.entries.pipe(
+      Stream.map((entries) => entries.flatMap((entry) => actionDefOf(entry) ?? [])),
+    ),
+    start: (scope) =>
+      Effect.gen(function* () {
+        const document = yield* agentOf(scope)
+        const prompt = renderTemplate(document.instructions, scope.inputs).text
+        const since = yield* Clock.currentTimeMillis
+        const session = yield* scope
+          .openSession(sessionSpecOf(document, scope.run))
+          .pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* scope.log(`session ${session.id}`)
+        yield* sessions
+          .send(session.id, prompt)
+          .pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* follow(scope, session.id, document, followFrom(since - 1, 0))
+      }),
+    reattach: (scope) =>
+      Effect.gen(function* () {
+        const session = yield* sessionOf(scope)
+        const document = yield* documentOrNull(scope)
+        yield* follow(scope, session, document, yield* resumeFrom(session))
+      }),
+    resume: (scope) =>
+      Effect.gen(function* () {
+        const session = yield* sessionOf(scope)
+        const document = yield* documentOrNull(scope)
+        const from = yield* resumeFrom(session)
+        yield* sessions
+          .send(session, CONTINUE)
+          .pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* follow(scope, session, document, from)
+      }),
+  }
+  return kind
+})
+
+/** Registers the `agent` kind for as long as the plugin is loaded. */
+export const registerAgentKind = Effect.gen(function* () {
+  const catalog = yield* Catalog
+  const kind = yield* makeAgentKind
+  yield* catalog.registerActionKind(kind)
+})
