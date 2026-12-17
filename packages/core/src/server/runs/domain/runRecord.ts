@@ -2,6 +2,7 @@ import {
   canMove,
   type DrawnOutput,
   isEnded,
+  isLiteral,
   isWaitForMe,
   type Launchable,
   type LaunchedBy,
@@ -15,6 +16,7 @@ import {
   subjectKey,
   type TargetRef,
   type Text,
+  type TextParam,
   type Value,
   type Wait,
 } from "@daive/sdk/contracts"
@@ -336,4 +338,92 @@ export const followingSessions = (
   const next = withWaits(run, [...fromSessions, ...kept], at)
   const readOutside = run.readOutside || sessionsRead
   return next.readOutside === readOutside ? next : { ...next, readOutside, updatedAt: at }
+}
+
+/** What scrubs a text of the secrets the `Redactor` knows (`Redactor.scrubber`). */
+export type Scrub = (text: string) => string
+
+const scrubbedParam = (param: TextParam, scrub: Scrub): TextParam =>
+  typeof param === "string"
+    ? scrub(param)
+    : typeof param === "number"
+      ? param
+      : scrubbedText(param, scrub)
+
+/** `text` with its literal, or every text among its params, through `scrub`; itself when none changed. */
+export const scrubbedText = (text: Text, scrub: Scrub): Text => {
+  if (isLiteral(text)) {
+    const literal = scrub(text.literal)
+    return literal === text.literal ? text : { literal }
+  }
+  if (text.params === undefined) return text
+  let changed = false
+  const params = Object.fromEntries(
+    Object.entries(text.params).map(([name, param]) => {
+      const scrubbed = scrubbedParam(param, scrub)
+      if (scrubbed !== param) changed = true
+      return [name, scrubbed]
+    }),
+  )
+  return changed ? { key: text.key, params } : text
+}
+
+/** Every string of `value`, however deep, through `scrub`; itself when none changed. */
+export const scrubbedValue = (value: Value, scrub: Scrub): Value => {
+  if (typeof value === "string") return scrub(value)
+  if (value === null || typeof value !== "object") return value
+  if (Array.isArray(value)) {
+    const items = value.map((one: Value) => scrubbedValue(one, scrub))
+    return items.every((one, i) => one === value[i]) ? value : items
+  }
+  let changed = false
+  const fields = Object.fromEntries(
+    Object.entries(value).map(([name, one]) => {
+      const scrubbed = scrubbedValue(one as Value, scrub)
+      if (scrubbed !== one) changed = true
+      return [name, scrubbed]
+    }),
+  )
+  return changed ? fields : value
+}
+
+/** `wait` with the text it shows through `scrub`; a confirmation as it is: it shows what leaves. */
+const scrubbedWait = (wait: Wait, scrub: Scrub): Wait => {
+  switch (wait._tag) {
+    case "Kind":
+    case "Reply":
+    case "Child": {
+      const reason = scrubbedText(wait.reason, scrub)
+      return reason === wait.reason ? wait : { ...wait, reason }
+    }
+    case "Session":
+    case "Confirm":
+      return wait
+  }
+}
+
+/**
+ * `after` as the store keeps and serves it: every text it carries that may come from outside (its
+ * error, its outputs, the reasons of its waits) through `scrub`, so that no secret of the vault is
+ * kept in its file nor shown. What did not change since `before` was scrubbed when it was stored
+ * and is kept as it is; `after` itself when nothing changed. A confirmation's preview is kept as
+ * it is: it shows the text that will leave, as it will leave, for me to say yes or no to.
+ */
+export const scrubbedRun = (before: Run | undefined, after: Run, scrub: Scrub): Run => {
+  const error =
+    after.error === null || after.error === before?.error
+      ? after.error
+      : scrubbedText(after.error, scrub)
+  const outputs =
+    after.outputs === before?.outputs
+      ? after.outputs
+      : (scrubbedValue(after.outputs, scrub) as Run["outputs"])
+  let waits = after.waits
+  if (after.waits !== before?.waits) {
+    const scrubbed = after.waits.map((wait) => scrubbedWait(wait, scrub))
+    if (scrubbed.some((wait, i) => wait !== after.waits[i])) waits = scrubbed
+  }
+  return error === after.error && outputs === after.outputs && waits === after.waits
+    ? after
+    : { ...after, error, outputs, waits }
 }
