@@ -146,6 +146,83 @@ const ruleOf = (patch: Partial<Rule> = {}): Rule => ({
 })
 
 describe("Launcher.launch", () => {
+  it.live("two launches at once on a target an exclusive action holds: one starts", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        // A body that never ends: the first run holds the target.
+        yield* registerAcme(
+          acmeKind([onIssue("hold", { exclusive: true })], { hold: () => Effect.never }),
+        )
+        const request = yield* requestFor({ kind: "acme", name: "hold" }, [ISSUE], workspaces)
+        const launcher = yield* Launcher
+        const both = yield* Effect.all(
+          [
+            Effect.result(launcher.launch(request, ME)),
+            Effect.result(launcher.launch(request, ME)),
+          ],
+          { concurrency: "unbounded" },
+        )
+        const started = both.flatMap((one) => (one._tag === "Success" ? [one.success] : []))
+        const refused = both.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []))
+        assert.strictEqual(started.length, 1)
+        assert.deepStrictEqual(
+          refused.map((one) =>
+            one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)),
+          ),
+          [[started[0]?.id]],
+        )
+        assert.strictEqual(keyOf(refused[0]?.message), "core.launch.busy")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("a rule's launch is refused where its action already runs, checked with the launch", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        // Not exclusive: only a rule's launch alone is held by a run already there.
+        yield* registerAcme(acmeKind([onIssue("watch")], { watch: () => Effect.never }))
+        const subject = { kind: "acme", name: "watch" }
+        const launcher = yield* Launcher
+        const rule = ruleOf({ subject })
+        const firing = { event: "ev-1", depth: 1, target: ISSUE, notTwice: true }
+
+        // A launch of mine there first: the rule's is refused, naming my run.
+        const mine = yield* launcher.launch(yield* requestFor(subject, [ISSUE], workspaces), ME)
+        const refused = yield* Effect.flip(launcher.launchByRule(rule, firing))
+        assert.deepStrictEqual(
+          refused.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)),
+          [mine.id],
+        )
+        // My go-ahead is not held by it.
+        const released = yield* launcher.launchByRule(rule, {
+          ...firing,
+          released: true,
+          notTwice: false,
+        })
+        assert.notStrictEqual(released.id, mine.id)
+
+        // Two firings at once on another target: one launches, the other finds it there.
+        const other = { ...firing, target: { kind: "acme.issue", id: "8" } }
+        const both = yield* Effect.all(
+          [
+            Effect.result(launcher.launchByRule(rule, { ...other, event: "ev-2" })),
+            Effect.result(launcher.launchByRule(rule, { ...other, event: "ev-3" })),
+          ],
+          { concurrency: "unbounded" },
+        )
+        const started = both.flatMap((one) => (one._tag === "Success" ? [one.success] : []))
+        const held = both.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []))
+        assert.strictEqual(started.length, 1)
+        assert.deepStrictEqual(
+          held.map((one) => one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag))),
+          [[started[0]?.id]],
+        )
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
   it.live("refuses with Changed when what would run differs from what was seen", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
@@ -442,6 +519,58 @@ describe("the sessions a run opens", () => {
       }),
   )
 
+  it.live("get my default mode at most in a plugin's trigger's run, which nobody launched", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(triage("auto"))
+        const run = yield* (yield* Launcher).launchByTrigger("acme", {
+          trigger: "nightly",
+          subject: { kind: "acme", name: "triage" },
+          targets: [ISSUE],
+        })
+        assert.isFalse(run.attended)
+        const session = yield* sessionOf(run.id)
+        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", true])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("of a plugin's rule launched alone are capped and unattended: only I approve", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(triage("auto"))
+        const launcher = yield* Launcher
+        const theirs = ruleOf({ owner: "acme" })
+        const firing = { event: "ev-1", depth: 1, target: ISSUE }
+
+        // A plugin's rule that fired alone (one kept in `auto` before it had to ask first).
+        const alone = yield* launcher.launchByRule(theirs, firing)
+        assert.deepStrictEqual(alone.launchedBy, {
+          _tag: "Rule",
+          rule: "acme/r-1",
+          event: "ev-1",
+          approved: false,
+          depth: 1,
+        })
+        assert.isFalse(alone.attended)
+        const session = yield* sessionOf(alone.id)
+        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", true])
+
+        // My go-ahead approves it: attended, the kind's own mode.
+        const released = yield* launcher.launchByRule(theirs, {
+          ...firing,
+          event: "ev-2",
+          released: true,
+        })
+        assert.isTrue(released.launchedBy._tag === "Rule" && released.launchedBy.approved)
+        assert.isTrue(released.attended)
+        assert.strictEqual((yield* sessionOf(released.id)).permissionMode, "auto")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
   it.live("of the core's own action are capped as any other, when a rule launched it alone", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
@@ -643,6 +772,46 @@ describe("an operation a run's body runs", () => {
           ["core.run.queued", "core.run.started", "core.run.succeeded"],
         )
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("an operation registered between its look-up and its call", () => {
+  it.live("is judged as it is called: a write in a run nobody launched is refused", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const written: Array<string> = []
+        const said: Array<string> = []
+        yield* registerAcme(
+          acmeKind([onIssue("move", { effects: "external" })], {
+            move: (scope) =>
+              scope.operate({ operation: "acme.move", inputs: { state: "started" } }).pipe(
+                Effect.match({
+                  onSuccess: () => void said.push("done"),
+                  onFailure: (failed) => void said.push(`${failed._tag}:${keyOf(failed.message)}`),
+                }),
+              ),
+          }),
+        )
+        yield* (yield* Catalog).registerOperation("acme", moveOperation(written))
+        const run = yield* (yield* Launcher).launchByTrigger("acme", {
+          trigger: "nightly",
+          subject: { kind: "acme", name: "move" },
+          targets: [ISSUE],
+        })
+        yield* runEnded(run.id)
+        assert.deepStrictEqual(said, ["OperationFailed:core.targets.operationUnattended"])
+        assert.deepStrictEqual(written, [])
+      }).pipe(
+        Effect.provide(
+          // Not there yet when the launcher looks it up; there when it is called.
+          runsApp(home, workspaces, "at once", seen(), (real) =>
+            Operations.of({ ...real, find: () => Effect.succeed(null) }),
+          ),
+        ),
+        Effect.scoped,
+      )
     }),
   )
 })

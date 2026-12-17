@@ -29,7 +29,7 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
-import { Launcher, RunLog, Runs, runsFacetOf, triggersFacetOf } from "../runs/index.ts"
+import { Launcher, RunBody, RunLog, Runs, runsFacetOf, triggersFacetOf } from "../runs/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
@@ -164,17 +164,28 @@ export const PluginEnvLive = Layer.effect(
     const sessionsOf = (id: string): Sdk.Sessions["Service"] => ({
       ...sessions,
       // A session a plugin opens is its own: `origin.plugin` is its id, whatever it says. The run
-      // of a session is the core's to set, never a plugin's.
+      // of a session is the core's to set, never a plugin's. Opened from a run's body, it gets
+      // the run's bounds, as one the body opens through `openSession`: a body cannot open one
+      // in a mode, or a trust, the run may not have.
       create: ({ run: _run, action: _action, ...spec }) =>
-        sessions.create(
-          new SessionSpec({
-            ...spec,
-            origin: new SessionOrigin({
-              ...(spec.origin ?? { kind: "session" }),
-              plugin: id,
+        Effect.gen(function* () {
+          const body = yield* RunBody
+          const bounds = body === null ? null : yield* body.bounds(spec.permissionMode)
+          return yield* sessions.create(
+            new SessionSpec({
+              ...spec,
+              ...(bounds?.permissionMode === undefined
+                ? {}
+                : { permissionMode: bounds.permissionMode }),
+              ...(bounds?.unattended === true ? { unattended: true } : {}),
+              ...(bounds?.readOutside === true ? { readOutside: true } : {}),
+              origin: new SessionOrigin({
+                ...(spec.origin ?? { kind: "session" }),
+                plugin: id,
+              }),
             }),
-          }),
-        ),
+          )
+        }),
       // It moves only the sessions it opened: another's is as unknown to it as no session.
       relocate: (session, cwd, origin) =>
         Effect.flatMap(sessions.get(session), (found) =>

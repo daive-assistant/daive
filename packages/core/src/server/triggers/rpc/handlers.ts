@@ -4,8 +4,9 @@ import { Rules } from "../application/Rules.ts"
 import { TriggerEngine } from "../application/TriggerEngine.ts"
 
 /**
- * `TriggerRpcs`: the rules and the latest firings, as `Rules` holds them; my go-ahead; the rules I
- * write myself, owner `core` (a plugin's are its own to change).
+ * `TriggerRpcs`: the rules and the latest firings, as `Rules` holds them; my go-ahead and my
+ * dismissal of any firing that waits; the rules I write myself, owner `core` (a plugin's are its
+ * own to change).
  */
 export const TriggerHandlers = TriggerRpcs.toLayer(
   Effect.gen(function* () {
@@ -16,7 +17,8 @@ export const TriggerHandlers = TriggerRpcs.toLayer(
       RunQueuedFiring: ({ id }) => engine.release(id),
       SaveRule: ({ rule }) => rules.save(CORE_RULES_OWNER, rule),
       DeleteRule: ({ id }) => rules.remove(CORE_RULES_OWNER, id),
-      DismissFirings: ({ ids }) => rules.dismiss(CORE_RULES_OWNER, ids),
+      // I dismiss what waits for me, whoever's rule it came of: the page drains every queue.
+      DismissFirings: ({ ids }) => rules.dismiss(null, ids),
     })
   }),
 )

@@ -217,17 +217,20 @@ export const recoveredFirings = (
   })
 
 /**
- * The firings `ids` of `owner` that still wait for my go-ahead, dismissed: skipped, with why (I
- * dismissed them, or deleted what they were for). The others are left as they are.
+ * The firings `ids` of `owner` (`null`: of any owner, as I see them all) that still wait for my
+ * go-ahead, dismissed: skipped, with why (I dismissed them, or deleted what they were for). The
+ * others are left as they are.
  */
 export const dismissedFirings = (
   firings: ReadonlyArray<Firing>,
-  owner: string,
+  owner: string | null,
   ids: ReadonlyArray<string>,
   now: number,
 ): ReadonlyArray<Firing> =>
   firings.map((firing) =>
-    firing.owner === owner && firing.status === "queued" && ids.includes(firing.id)
+    (owner === null || firing.owner === owner) &&
+    firing.status === "queued" &&
+    ids.includes(firing.id)
       ? settledFiring(firing, "skipped", now, { note: TriggersMessages.text("note.dismissed") })
       : firing,
   )

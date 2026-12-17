@@ -22,7 +22,11 @@ export class Sessions extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<Session>>
     /** The session `id`, if it is held. */
     readonly get: (id: string) => Effect.Effect<Session, Refused>
-    /** Holds a new session; it starts with its first message. */
+    /**
+     * Holds a new session; it starts with its first message. Opened by a plugin from a run's body,
+     * it gets the run's bounds as `RunScope.openSession` gives them: my default mode at most when
+     * nobody is behind the run, unattended, marked.
+     */
     readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
     /** Sends `text` to the session `id`, which starts a turn or waits for the one under way. */
     readonly send: (id: string, text: string) => Effect.Effect<void, Refused>
