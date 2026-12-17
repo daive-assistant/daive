@@ -24,8 +24,9 @@ const stored = (): string | null => {
 
 /**
  * Takes the token out of the page's address, where the link put it, and keeps it: the address is
- * left with the route alone (`#/`), so that the token shows nowhere on the page. Call it before
- * the router reads the hash. Gives whether the address held one.
+ * left with the home route (`#/`), so that the token shows nowhere on the page. Call it before
+ * the router reads the hash; `onAccessChange` calls it again when the link is opened in a tab
+ * already on the app, whose page does not load again. Gives whether the address held one.
  */
 export const adoptAccessLink = (): boolean => {
   const prefix = `#${ACCESS_LINK_KEY}=`
@@ -36,6 +37,8 @@ export const adoptAccessLink = (): boolean => {
     if (token !== "") localStorage.setItem(STORAGE_KEY, token)
   } catch {}
   window.history.replaceState(null, "", `${pathname}${search}#/`)
+  // `replaceState` tells nobody: a router that already read the link's hash reads the route again.
+  window.dispatchEvent(new Event("hashchange"))
   return true
 }
 
@@ -66,11 +69,22 @@ export const checkAccess = async (): Promise<AccessState> => {
   }
 }
 
-/** Calls `changed` when another tab of this origin keeps a new token (the person opened a link). */
+/**
+ * Calls `changed` when the token this page holds may have changed: another tab of this origin kept
+ * a new one, or the person opened the link in this tab, already on the app, where only the hash
+ * changes: that link is adopted (`adoptAccessLink`), which leaves the home route.
+ */
 export const onAccessChange = (changed: () => void): (() => void) => {
-  const listener = (event: StorageEvent) => {
+  const kept = (event: StorageEvent) => {
     if (event.key === STORAGE_KEY) changed()
   }
-  window.addEventListener("storage", listener)
-  return () => window.removeEventListener("storage", listener)
+  const linked = () => {
+    if (adoptAccessLink()) changed()
+  }
+  window.addEventListener("storage", kept)
+  window.addEventListener("hashchange", linked)
+  return () => {
+    window.removeEventListener("storage", kept)
+    window.removeEventListener("hashchange", linked)
+  }
 }
