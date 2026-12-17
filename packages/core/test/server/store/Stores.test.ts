@@ -495,6 +495,32 @@ describe("Stores, writing", () => {
     ),
   )
 
+  it.live("says whether an instance holds a row, an owned one through its owner", () =>
+    withForge((stores) =>
+      Effect.gen(function* () {
+        yield* stores.open("forge", "view", "other", {})
+        yield* write(stores, {
+          full: true,
+          rows: {
+            merge_request: [
+              { ...mr("a"), children: { pipeline: [{ id: 1, data: { status: "failed" } }] } },
+            ],
+          },
+        })
+        yield* write(stores, { full: true, rows: { merge_request: [mr("b")] } }, "view", "other")
+        const holds = (key: string, kind: string, id: string | number, source = "mine") =>
+          stores.holds("forge", source, key, kind, id)
+        assert.isTrue(yield* holds("me", "merge_request", "a"))
+        assert.isTrue(yield* holds("me", "pipeline", 1))
+        assert.isFalse(yield* holds("me", "merge_request", "b"))
+        assert.isTrue(yield* holds("other", "merge_request", "b", "view"))
+        assert.isFalse(yield* holds("other", "pipeline", 1, "view"))
+        assert.isFalse(yield* holds("me", "pipeline", 2))
+        assert.strictEqual(yield* diedWith(holds("me", "nope", "a")), "core.store.undeclaredKind")
+      }),
+    ),
+  )
+
   it.live("writes nothing of a batch the source may not give, and says why", () =>
     withForge((stores) =>
       Effect.gen(function* () {

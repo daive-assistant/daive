@@ -30,12 +30,22 @@ export class SandboxClient extends AtomRpc.Service<SandboxClient>()("@daive/sand
 /** What the sandbox's info is read again after: a pace. */
 export const INFO_KEYS = ["devtools.info"]
 
+/** What the fake writes are read again after: a cue, which may have a plugin write. */
+export const WRITES_KEYS = ["devtools.fakeWrites"]
+
 /** The sandbox: its home, base, pace, the seeds it can start again on. */
 export const sandboxInfoAtom = SandboxClient.query("ListSandboxInfo", undefined, {
   reactivityKeys: INFO_KEYS,
 })
 
 export const cuesAtom = SandboxClient.query("ListCues", undefined)
+
+/** Every write the fake remotes took, the latest first; read again after a cue and on a poll. */
+export const fakeWritesAtom = SandboxClient.query(
+  "ListFakeWrites",
+  {},
+  { reactivityKeys: WRITES_KEYS },
+)
 
 /** The faults that hold, followed live: the button's badge reads it on every page. */
 export const faultsAtom = watchAtom(SandboxClient, "WatchFaults", undefined).pipe(Atom.keepAlive)

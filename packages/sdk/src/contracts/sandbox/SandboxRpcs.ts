@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { EntityRef } from "../store/Entity.ts"
 import { Refused } from "../values/Refused.ts"
 import { Text } from "../values/Text.ts"
 import { CueArg } from "./cueArgs.ts"
@@ -61,12 +62,34 @@ export const CueInfo = Schema.Struct({
 })
 export type CueInfo = typeof CueInfo.Type
 
+/**
+ * A write a plugin's fake remote took in place of its real service (`FakeWrites.record`): what the
+ * plugin would have sent, recorded so that I can see it.
+ */
+export const FakeWrite = Schema.Struct({
+  plugin: Schema.String,
+  /** What it is, in the plugin's words (`discussion.create`). */
+  kind: Schema.String,
+  /** The row of the plugin's store it is about. */
+  entity: Schema.optionalKey(EntityRef),
+  /** What the plugin sent, as plain JSON. */
+  body: Schema.Unknown,
+  /** When the fake took it, epoch milliseconds. */
+  at: Schema.Number,
+})
+export type FakeWrite = typeof FakeWrite.Type
+
 export class SandboxRpcs extends RpcGroup.make(
   Rpc.make("ListSandboxInfo", { success: SandboxInfo }),
   Rpc.make("ListCues", { success: Schema.Array(CueInfo) }),
   Rpc.make("Happen", {
     payload: { cue: Schema.String, args: Schema.optionalKey(Schema.Unknown) },
     error: Refused,
+  }),
+  /** The writes the fake remotes took, of `plugin` alone when given, the latest first. */
+  Rpc.make("ListFakeWrites", {
+    payload: { plugin: Schema.optionalKey(Schema.String) },
+    success: Schema.Array(FakeWrite),
   }),
   /** The faults that hold now. */
   Rpc.make("ListFaults", { success: Schema.Array(SandboxFault) }),

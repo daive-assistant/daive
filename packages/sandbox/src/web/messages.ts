@@ -40,6 +40,12 @@ export const DevtoolsWebMessages = defineMessages("web.devtools", {
     notANumber: "A number here.",
     notAnInteger: "A whole number here.",
     notJson: "That is not JSON.",
+    writes: "Fake writes",
+    writesHelp:
+      "What the plugins sent to their fake remote, which a real service would have taken.",
+    writesEmpty: "No plugin has written anything yet.",
+    writesFailed: "I can't read the fake writes.",
+    writeBody: "Body sent",
     unset: "Not set",
     yes: "Yes",
     no: "No",

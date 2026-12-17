@@ -196,6 +196,17 @@ export class Stores extends Context.Service<
       kind: string,
     ) => Effect.Effect<ReadonlyArray<Row>>
     /**
+     * Whether the instance holds the row `id` of `kind` now; for an owned kind, through the row
+     * that owns it. A kind `owner` did not declare dies.
+     */
+    readonly holds: (
+      owner: string,
+      source: string,
+      key: string,
+      kind: string,
+      id: RowId,
+    ) => Effect.Effect<boolean>
+    /**
      * Writes what a read of the instance gave, all of it or nothing, and says what it changed.
      * None, and nothing written, when `current` says the read is no longer the instance's (it
      * was closed, opened again or emptied meanwhile). Refused when the batch is not one the
@@ -592,6 +603,23 @@ export class Stores extends Context.Service<
         return yield* Effect.sync(() => rowsNow(owner, { kind, source: { name, key } }))
       })
 
+      const holds = Effect.fn("store.Stores.holds")(function* (
+        owner: string,
+        name: string,
+        key: string,
+        kind: string,
+        id: RowId,
+      ) {
+        return yield* Effect.sync(() => {
+          const schema = kindOf(owner, kind)
+          const held =
+            schema.owner === null
+              ? database.get(SQL.member, [owner, name, key, kind, String(id)])
+              : database.get(SQL.ownedMember, [owner, kind, String(id), name, key])
+          return held !== undefined
+        })
+      })
+
       const apply = Effect.fn("store.Stores.apply")(function* (
         owner: string,
         name: string,
@@ -707,6 +735,7 @@ export class Stores extends Context.Service<
         instance,
         instances,
         known,
+        holds,
         apply,
         failed,
         empty,
