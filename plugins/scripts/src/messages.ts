@@ -185,6 +185,9 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.create": "Create the script",
     "editor.saved": (p: { name: string }) => `Script ${p.name} saved`,
     "editor.launchNeedsSave": "Save it without problems before launching it.",
+    "editor.test": "Test",
+    "editor.testHelp":
+      "Test runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing.",
     "editor.reload": "Reload",
     "editor.saveAnyway": "Save anyway",
     "editor.stateSaved": "Saved",

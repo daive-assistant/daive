@@ -12,6 +12,7 @@ import {
   Page,
   PageNotFound,
   Tabs,
+  Tooltip,
   type TsDiagnostic,
   type TsEditorCommand,
   type TsEditorHandle,
@@ -28,9 +29,9 @@ import {
   useQuery,
   useShortcut,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -38,6 +39,7 @@ import {
   Copy,
   Ellipsis,
   FileQuestion,
+  FlaskConical,
   History,
   Play,
   RotateCcw,
@@ -80,6 +82,8 @@ import {
   scriptSourceAtom,
   scriptsAtom,
   scriptTypesAtom,
+  testScriptAtom,
+  unsavedBufferAtom,
 } from "../data/scripts.ts"
 import {
   type BufferEvent,
@@ -340,6 +344,11 @@ interface EditorProps {
   readonly reload: (() => Promise<Disk | null>) | undefined
 }
 
+/** The buffer of the editor of a saved script, kept while it holds what I did not save. */
+const keptBufferAtom = (savedName: string | null) =>
+  savedName === null ? noKeptBuffer : unsavedBufferAtom(savedName)
+const noKeptBuffer = Atom.make<BufferState | null>(null)
+
 const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps) => {
   const t = useT(ScriptMessages)
   const text = useText()
@@ -348,11 +357,19 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
   const isNew = savedName === null
 
   // The buffer, against the folder as it is read.
-  const [state, dispatch] = useReducer(reduceBuffer, initial, initialBuffer)
+  // What I did not save when I left this script's editor is taken up again, against the folder
+  // as it was read now: a change on disk since is a conflict for me to settle.
+  const [kept, keep] = useAtom(keptBufferAtom(savedName))
+  const [state, dispatch] = useReducer(reduceBuffer, initial, (disk) =>
+    kept === null ? initialBuffer(disk) : reduceBuffer(kept, { _tag: "Disk", disk }),
+  )
   const stateRef = useRef<BufferState>(state)
   stateRef.current = state
   const buffer = state.buffer
   const dirty = isDirty(state)
+  useEffect(() => {
+    if (savedName !== null) keep(dirty ? state : null)
+  }, [savedName, dirty, state, keep])
 
   // The folder changed on disk (an editor, `git pull`, another tab): read it again, and again
   // while the list says newer than what was read; a read that brings nothing new stops.
@@ -527,6 +544,33 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
   const saveRef = useRef(submit)
   saveRef.current = submit
 
+  // "Test": what the editor shows, saved or not, copied and offered to the launch dialog. Its
+  // problems are shown as a save's.
+  const makeTest = useAtomSet(testScriptAtom, { mode: "promiseExit" })
+  const [testing, setTesting] = useState(false)
+  const test = async () => {
+    if (savedName === null) return
+    const current = stateRef.current.buffer
+    setAttempted(true)
+    if (hasShapeIssues(current) || localIssues.length > 0) {
+      showFirstIssue(localIssues)
+      return
+    }
+    setTesting(true)
+    const exit = await makeTest({
+      payload: { script: savedName, draft: null, file: current.file, code: current.code },
+    })
+    setTesting(false)
+    if (Exit.isSuccess(exit)) {
+      launch({ targets: [], subject: exit.value.subject })
+      return
+    }
+    const issues = refusedIssues(exit)
+    setServerIssues(issues)
+    if (issues.length > 0) showFirstIssue(issues)
+    host.toast({ tone: "danger", title: failureOf(exit) })
+  }
+
   // Reads the folder again and takes it, over my changes.
   const takeDisk = async () => {
     if (reload === undefined) return
@@ -645,6 +689,19 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
 
   const actions = (
     <>
+      {savedName === null ? null : (
+        <Tooltip content={t("editor.testHelp")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={FlaskConical}
+            pending={testing}
+            onClick={() => void test()}
+          >
+            {t("editor.test")}
+          </Button>
+        </Tooltip>
+      )}
       {isNew ? null : (
         <Button
           variant="secondary"
@@ -981,6 +1038,7 @@ const HowItRuns = () => {
           t("editor.howEnv"),
           t("editor.howEnd"),
           t("editor.howTrust"),
+          t("editor.testHelp"),
         ].map((sentence) => (
           <li key={sentence}>{sentence}</li>
         ))}
