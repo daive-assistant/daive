@@ -98,6 +98,7 @@ describe("the sandbox of the GitLab plugin", () => {
               .sort(),
             [
               "approved",
+              "commits-pushed",
               "gitlab-down",
               "gitlab-up",
               "merged",
@@ -105,6 +106,7 @@ describe("the sandbox of the GitLab plugin", () => {
               "pipeline-passes",
               "pipeline-runs",
               "review-requested",
+              "thread-replied",
               "threads-added",
             ],
           )
@@ -147,6 +149,14 @@ describe("the sandbox of the GitLab plugin", () => {
             reference: "team/api!42",
             count: 2,
           })
+
+          // A colleague replies in a thread of one of mine (Bob's open thread on !41).
+          yield* sandbox.Happen({ cue: "thread-replied" })
+          yield* noticeOf("threadReplied", "team/api!41")
+
+          // Bob pushes to the one of his I review: I may look again.
+          yield* sandbox.Happen({ cue: "commits-pushed", args: { reference: "team/api!35" } })
+          yield* noticeOf("commitsPushed", "team/api!35")
 
           // Someone approves one of mine that waited for it: approved, then ready.
           yield* sandbox.Happen({ cue: "approved", args: { reference: "team/api!40", by: "bob" } })

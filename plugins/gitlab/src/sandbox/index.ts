@@ -6,14 +6,17 @@ import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
 import {
   approved,
   CUE_REFERENCE,
+  commitsPushed,
   down,
   merged,
   pipelineFails,
   pipelinePasses,
   pipelineRuns,
+  REPLY_REFERENCE,
   REVIEW_REFERENCE,
   reviewRequested,
   reviewRequestedWith,
+  threadReplied,
   threadsAdded,
   up,
 } from "./cues.ts"
@@ -167,6 +170,43 @@ export default defineSandboxPlugin({
         ),
       }),
       run: (args) => change((held, now) => threadsAdded(held, now, args)),
+    }),
+    defineCue({
+      name: "thread-replied",
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.threadReplied", { reference: REPLY_REFERENCE }),
+      args: Schema.Struct({
+        reference: Schema.optional(
+          Schema.String.annotate({
+            description: `A merge request's reference, \`group/project!iid\`; ${REPLY_REFERENCE} when absent.`,
+          }),
+        ),
+        discussion: Schema.optional(
+          Schema.String.annotate({
+            description: "The discussion's id; the newest unresolved thread when absent.",
+          }),
+        ),
+        author: Schema.optional(
+          Schema.String.annotate({ description: "Who replies; bob when absent." }),
+        ),
+        body: Schema.optional(Schema.String),
+      }),
+      run: (args) => change((held, now) => threadReplied(held, now, args)),
+    }),
+    defineCue({
+      name: "commits-pushed",
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.commitsPushed", { reference: CUE_REFERENCE }),
+      args: Schema.Struct({
+        reference: Schema.optional(Reference),
+        author: Schema.optional(
+          Schema.String.annotate({ description: "Who pushes; bob when absent." }),
+        ),
+        count: Schema.optional(
+          Schema.Int.annotate({ description: "How many commits, 1 to 20; 1 when absent." }),
+        ),
+      }),
+      run: (args) => change((held, now) => commitsPushed(held, now, args)),
     }),
     defineCue({
       name: "gitlab-down",
