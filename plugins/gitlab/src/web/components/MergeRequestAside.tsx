@@ -1,7 +1,7 @@
-import type { WorkspaceChoice } from "@daive/sdk/contracts"
+import type { TargetRef, WorkspaceChoice } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Avatar, AvatarStack, CopyButton, ProgressBar, RelativeTime } from "@daive/sdk/ui"
-import { hrefOf, workspacesAtom } from "@daive/sdk/web"
+import { hrefOf, TargetLinks, WhatRanHere, workspacesAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
@@ -271,6 +271,20 @@ const Workspace = ({ choice }: { readonly choice: WorkspaceChoice }) => {
   )
 }
 
+/**
+ * "Linked to": the targets tied to it (the worktree a run made for it, an issue it closes), its
+ * workspaces aside, which have their own part; hidden while it has none.
+ */
+const Links = ({ target }: { readonly target: TargetRef }) => {
+  const t = useT(GitLabMessages)
+  return (
+    <section className="hidden flex-col gap-2.5 has-[li]:flex">
+      <h2 className="text-body font-semibold text-primary">{t("aside.links")}</h2>
+      <TargetLinks target={target} exceptKinds={["workspace"]} />
+    </section>
+  )
+}
+
 /** A milestone's due date in days, "due in 3 days", the date in its tooltip. */
 const DueDate = ({ at }: { readonly at: number }) => {
   const t = useT(GitLabMessages)
@@ -424,23 +438,30 @@ const Details = ({
   )
 }
 
-/** The aside of the overview: who reviews, approvals, assignees, its workspace, details. */
+/**
+ * The aside of the overview: who reviews, approvals, assignees, its workspace, what it is linked
+ * to, what ran on it, details.
+ */
 export const MergeRequestAside = ({
   mergeRequest,
   facts,
   discussions,
   workspace,
+  target,
 }: {
   readonly mergeRequest: MergeRequest
   readonly facts: MergeRequestFacts
   readonly discussions: ReadonlyArray<Discussion>
   readonly workspace: WorkspaceChoice
+  readonly target: TargetRef
 }) => (
   <>
     <Reviewers mergeRequest={mergeRequest} />
     <Approvals mergeRequest={mergeRequest} facts={facts} />
     <Assignees people={mergeRequest.extras.assignees} />
     <Workspace choice={workspace} />
+    <Links target={target} />
+    <WhatRanHere target={target} />
     <Details mergeRequest={mergeRequest} facts={facts} discussions={discussions} />
   </>
 )
