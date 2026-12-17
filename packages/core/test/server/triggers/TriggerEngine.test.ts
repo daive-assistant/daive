@@ -197,6 +197,7 @@ describe("the firing engine", () => {
           event,
           approved: true,
           depth: 1,
+          name: "Ping",
         })
         assert.isTrue(run.attended)
         assert.deepStrictEqual(
@@ -437,6 +438,7 @@ describe("the firing engine", () => {
             approved: true,
             depth: 1,
             released: true,
+            name: "Ping",
           })
           assert.isTrue(ran.attended)
           const released = (yield* rules.firings).find((one) => one.id === waits.id)

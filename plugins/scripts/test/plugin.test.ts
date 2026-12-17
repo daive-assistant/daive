@@ -563,7 +563,7 @@ describe("a rule that fires alone", () => {
           assert.deepStrictEqual(
             card.preview.facts.map((fact) => [keyOf(fact.label), fact.value]),
             [
-              ["scripts.guard.byAutomation", "r-ruled"],
+              ["scripts.guard.byAutomation", "Ping ruled"],
               ["scripts.guard.files", "script.ts"],
             ],
           )

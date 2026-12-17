@@ -59,6 +59,11 @@ export const LaunchedBy = Schema.TaggedUnion({
      * mode at most, and counts among the runs launched alone at once.
      */
     released: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The rule's name as it was when it fired: how what the run shows says who started it. Runs
+     * kept without it are named by `rule`.
+     */
+    name: Schema.optionalKey(Schema.String),
   },
 })
 export type LaunchedBy = typeof LaunchedBy.Type
