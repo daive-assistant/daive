@@ -2,6 +2,7 @@ import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { ScriptMessages } from "../messages.ts"
 import { ScriptRpcs } from "../shared/rpcs.ts"
+import { SCRIPT_FILE, SCRIPT_PROGRAM } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
@@ -11,6 +12,7 @@ import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
 import { registerScriptKind } from "./application/scriptKind.ts"
+import { saveApprovalOf } from "./domain/approvals.ts"
 import { MESSAGE_NOTICE } from "./domain/calls.ts"
 
 /** The scripts' RPCs: a hand over to the scripts' folders, the editors' files and the approvals. */
@@ -33,6 +35,17 @@ const Handlers = ScriptRpcs.toLayer(
             yield* approvals.approve(saved.name, fingerprints)
           }
           return saved
+        }),
+      // What the editor shows is the folder's `script.json` and `script.ts`: a save approves the
+      // rest as it is on disk, which the editor names beside its action.
+      ListSaveApproval: ({ name }) =>
+        Effect.gen(function* () {
+          const fingerprints = yield* scripts.fingerprints(name)
+          const change = yield* approvals.changeOf(name, fingerprints)
+          return saveApprovalOf(digestOfFingerprints(fingerprints), fingerprints, change, [
+            SCRIPT_FILE,
+            SCRIPT_PROGRAM,
+          ])
         }),
       DeleteScript: ({ name }) => scripts.remove(name),
       ListScriptModules: () => editorFiles.scriptModules,

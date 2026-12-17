@@ -14,6 +14,27 @@ export const ScriptSource = Schema.Struct({
 export type ScriptSource = typeof ScriptSource.Type
 
 /**
+ * What a save in the editor approves beyond what the editor shows (`script.json`, `script.ts`):
+ * the other files of the folder that count in its digest, as they are on disk, and which of them
+ * changed since I last approved the folder on this machine.
+ */
+export const SaveApproval = Schema.Struct({
+  /** The digest of the folder they were read in (`ScriptInfo.digest`). */
+  digest: Schema.String,
+  /** I never approved this folder on this machine: every file is new to me. */
+  unseen: Schema.Boolean,
+  /** By path, in the order of their paths; none when the folder holds only what the editor shows. */
+  others: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      /** Changed or added since I last approved the folder (every one when `unseen`). */
+      changed: Schema.Boolean,
+    }),
+  ),
+})
+export type SaveApproval = typeof SaveApproval.Type
+
+/**
  * A function of a plugin's module (`daive:<plugin>`): one operation of the catalog, called with
  * `(target, input)`, or `(input)` for an operation that takes no target.
  */
@@ -130,6 +151,15 @@ export class ScriptRpcs extends RpcGroup.make(
       force: Schema.Boolean,
     },
     success: ScriptInfo,
+    error: Refused,
+  }),
+  /**
+   * What saving the script `name` would approve beyond `script.json` and `script.ts`: its other
+   * files, and which changed since I last approved its folder.
+   */
+  Rpc.make("ListSaveApproval", {
+    payload: { name: ScriptName },
+    success: SaveApproval,
     error: Refused,
   }),
   /** Deletes the script's folder; its past runs stay. */

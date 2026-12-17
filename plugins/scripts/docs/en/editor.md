@@ -8,6 +8,8 @@ The editor shows a script on one page: its code, and in numbered sections what `
 
 A save is also my gesture of approval: Daive records the folder as I saved it on this machine, which is what lets an automation start the script alone. See [Automations and what runs alone](automations.md).
 
+The approval covers the whole folder, not only the two files the editor shows. When the folder holds other files (a helper, a data file), **Also approves N files** beside **Save** lists them by path and marks each one that is new or changed since I last approved the folder (**N changed**), or says **Never approved** when I never ran or saved the script on this machine. What a system or an editor leaves in the folder (`.DS_Store`, `.vscode`, swap files) does not count, and is not listed. See [What a script may and may not do](limits.md).
+
 **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
 
 ## Code
