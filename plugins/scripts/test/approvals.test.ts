@@ -162,6 +162,8 @@ describe("the approvals, as data", () => {
     assert.deepStrictEqual(saveApprovalOf("d", folder, since, shown, [LABELS]), {
       digest: "d",
       unseen: false,
+      approved: false,
+      shownChanged: ["script.ts"],
       others: [
         { path: "lib/format.ts", changed: true },
         { path: "lib/helper.ts", changed: true },
@@ -174,18 +176,25 @@ describe("the approvals, as data", () => {
       files: [...folder],
       at: 2,
     })
-    assert.deepStrictEqual(
-      saveApprovalOf("d", folder, changeSince(approvalOf(again, "ready"), folder), shown, [])
-        .others,
-      [
-        { path: "lib/format.ts", changed: false },
-        { path: "lib/helper.ts", changed: false },
-      ],
+    const asApproved = saveApprovalOf(
+      "d",
+      folder,
+      changeSince(approvalOf(again, "ready"), folder),
+      shown,
+      [],
     )
+    assert.deepStrictEqual(asApproved.others, [
+      { path: "lib/format.ts", changed: false },
+      { path: "lib/helper.ts", changed: false },
+    ])
+    assert.isTrue(asApproved.approved)
+    assert.deepStrictEqual(asApproved.shownChanged, [])
     // Never approved: every one is new to me.
     assert.deepStrictEqual(saveApprovalOf("d", PULLED, changeSince(undefined, PULLED), shown, []), {
       digest: "d",
       unseen: true,
+      approved: false,
+      shownChanged: ["script.json", "script.ts"],
       others: [{ path: "lib/helper.ts", changed: true }],
       writes: [],
     })
@@ -195,6 +204,17 @@ describe("the approvals, as data", () => {
         .others,
       [],
     )
+    // A file that went: the folder is no longer as approved, though nothing shown changed.
+    const went = [{ path: "script.ts", hash: "t1" }]
+    const after = saveApprovalOf(
+      "d",
+      went,
+      changeSince(approvalOf(approved, "ready"), went),
+      shown,
+      [],
+    )
+    assert.isFalse(after.approved)
+    assert.deepStrictEqual(after.shownChanged, [])
   })
 
   it("list a long change in one line that says how many more there are", () => {
@@ -214,9 +234,9 @@ describe("the approvals, as data", () => {
     assert.strictEqual(changed.operation, START_OPERATION)
     assert.deepStrictEqual(changed.label, {
       key: "scripts.guard.changed",
-      params: { name: "ready", files: "lib/helper.ts, script.ts" },
+      params: { name: "ready" },
     })
-    assert.strictEqual(changed.text, "[ready](/p/scripts/s/ready)")
+    assert.strictEqual(changed.text, "[ready](#/p/scripts/s/ready)")
     assert.isNull(changed.target)
     assert.deepStrictEqual(changed.facts, [
       { label: { key: "scripts.guard.byPlugin" }, value: "gitlab/pushed" },
