@@ -1,0 +1,156 @@
+---
+title: Share it
+description: Keep the plugin in the project's repository, or make it a package that other projects install.
+sidebar:
+  order: 9
+---
+
+## In the project's repository
+
+The plugin is a folder of the project, listed by its path: it is in git with the project, and
+everyone who clones the project runs it. There is nothing to publish, and its scripts, seeds and
+tests travel with it. Start there.
+
+## As a package
+
+A plugin other projects install is a package, listed in their `daive.config.ts` by its name. Two
+things change.
+
+**It holds JavaScript.** Node runs TypeScript from your folders, but refuses to strip types under
+`node_modules`: an installed plugin must hold JavaScript and its declarations. `exports` names each
+part by its source, for the repository; `publishConfig.exports` names what is built, and pnpm puts
+it in place of `exports` when it packs. `prepack` builds `dist/` with `tsc`, and `files` keeps
+`dist/` and the manifest.
+
+**What it shares with Daive are peers.** A plugin's `effect`, `react` or `@daive/sdk` must be the
+very module Daive loaded, or a service of one is unknown to the other. So they are
+`peerDependencies`, which the project installs once, and `devDependencies` for the plugin's own
+typecheck. A project where two copies are installed is refused when it loads, with the file of
+each.
+
+```json title="plugins/tracker/package.json"
+{
+  "name": "daive-plugin-tracker",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./server": "./src/server/index.ts",
+    "./web": "./src/web/index.tsx",
+    "./messages": "./src/messages.ts",
+    "./sandbox": "./src/sandbox/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "daive-plugin.json"
+  ],
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}
+```
+
+```json title="plugins/tracker/tsconfig.build.json"
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "noEmitOnError": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src"]
+}
+```
+
+Put a `LICENSE` of your own in the plugin's folder: without one, pnpm packs the one at the root of
+the repository, which is Daive's.
+
+With a `package.json`, the folder is a package of the repository's workspace (its
+`pnpm-workspace.yaml` lists `examples/*/plugins/*`). Run `pnpm install` at the root of the
+repository first: until then, `pnpm pack` fails with "Cannot resolve workspace protocol of
+dependency "@daive/sdk" because this dependency is not installed".
+
+From the plugin's folder, `pnpm pack` then builds it and writes `daive-plugin-tracker-0.1.0.tgz`
+there: the manifest, your `LICENSE`, `dist/` and a `package.json` whose `exports` name `dist/`, and
+whose `workspace:*` and `catalog:` became the versions they stood for (`"effect": "4.2.0"`).
+
+To try it, make a second project beside the first, `examples/tracker-installed/`, that depends on
+the archive instead of the folder:
+
+```json title="package.json"
+{
+  "name": "tracker-installed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sandbox": "daive sandbox"
+  },
+  "dependencies": {
+    "@daive/core": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "daive-plugin-tracker": "file:../tracker/plugins/tracker/daive-plugin-tracker-0.1.0.tgz",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  }
+}
+```
+
+It lists the plugin by its name:
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "tracker-installed",
+  plugins: [["daive-plugin-tracker", { project: "web" }]],
+})
+```
+
+Run `pnpm install` at the root again, then `pnpm sandbox --seed ready` from
+`examples/tracker-installed/`: **Issues** lists the two open issues of the fake, read by the
+installed JavaScript.
+
+Publishing it is `npm publish` from the plugin's folder, once you are ready: these pages publish
+nothing.
+
+## What Daive checks of its own packages
+
+`pnpm pack-check`, at the root of the repository, packs every package Daive publishes as a release
+would, and reads each archive: no `workspace:` or `catalog:` left, every entry of `exports` there as
+JavaScript with its declarations, no test and no compiler config packed, a plugin's manifest and
+docs there. Then it writes a project outside the repository that installs the archives without the
+network, typechecks it, builds it and runs it as a sandbox, with the scripted Claude Code: every
+plugin must be active and its store held, its kinds in the catalog, its seeded actions launched to
+the end. It publishes nothing. It covers Daive's packages; for your own, `pnpm pack` and a project
+that installs the archive, as above, try the same thing by hand.
+
+Next: [The rules a plugin follows](/daive/docs/guides/rules/).

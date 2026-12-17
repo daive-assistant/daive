@@ -9,8 +9,8 @@ sidebar:
 Code** in place of the real one. Nothing there touches your own Daive, your folders or your Claude
 Code. It needs `@daive/sandbox`.
 
-A plugin brings its part of the sandbox in `src/sandbox/index.ts`, exported as `./sandbox` by its
-`package.json`:
+A plugin brings its part of the sandbox in `src/sandbox/index.ts`, or the file its `package.json`
+exports as `./sandbox`:
 
 ```ts title="src/sandbox/index.ts"
 import { conversation, defineCue, defineSandboxPlugin, step } from "@daive/sdk/sandbox"
@@ -79,3 +79,5 @@ a process of their own.
 ```ts
 const layer = SandboxTestApp({ project: PROJECT, seed: "greeted" })
 ```
+
+[Try it and test it](/daive/docs/guides/test/) builds a sandbox entry and its tests for one plugin.

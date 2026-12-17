@@ -21,6 +21,7 @@ export default defineConfig({
             { label: "Getting started", slug: "docs/getting-started" },
           ],
         },
+        { label: "Write a plugin", items: [{ autogenerate: { directory: "docs/guides" } }] },
         { label: "Concepts", items: [{ autogenerate: { directory: "docs/concepts" } }] },
         { label: "Reference", items: [{ autogenerate: { directory: "docs/reference" } }] },
       ],

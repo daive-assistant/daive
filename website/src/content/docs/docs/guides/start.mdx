@@ -1,0 +1,249 @@
+---
+title: Start a plugin
+description: A project, a plugin folder, a page and one typed call, running in the sandbox.
+sidebar:
+  order: 1
+---
+
+These pages build one plugin, step by step: **Tracker**, which shows the open issues of a team's
+issue tracker, tells you what changed, and lets Claude and your scripts act on an issue. Each page
+ends with a project that runs. This one gives the plugin a page that lists issues it holds in
+memory.
+
+## Where the project lives
+
+Daive has no release yet, so a project lives in a clone of the
+[repository](https://github.com/daive-assistant/daive), in a folder of `examples/`. There,
+`workspace:*` and `catalog:` in a `package.json` resolve to the repository's own packages and
+versions. Make `examples/tracker/`, with three files.
+
+```json title="package.json"
+{
+  "name": "tracker-project",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sandbox": "daive sandbox",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@daive/core": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  }
+}
+```
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["daive.config.ts", "plugins"]
+}
+```
+
+A **project** is a folder with a `daive.config.ts`: its name and the plugins it lists. A plugin it
+lists is active; there is nothing to switch on. See [Projects](/daive/docs/concepts/projects/).
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "tracker",
+  plugins: ["./plugins/tracker"],
+})
+```
+
+Then run `pnpm install` at the root of the repository.
+
+The repository's own tests (`pnpm test` at its root) hold every plugin folder under `examples/` to
+the layout of Daive's plugins, a `package.json` named `@daive/plugin-<folder>`: they fail on this
+project, which is yours and not part of Daive. Its own tests, on the page
+[Try it and test it](/daive/docs/guides/test/), run from its folder.
+
+## The plugin's folder
+
+A plugin listed by a path is a folder of the project. Its `daive-plugin.json` (the **manifest**)
+says who it is: an `id` (lower case, digits and dashes), a `name`, one sentence of `description`,
+and a `category` of the sidebar: `claude`, `automations`, `work`, `knowledge`, `interfaces`,
+`tooling` or `contributing`.
+
+```json title="plugins/tracker/daive-plugin.json"
+{
+  "id": "tracker",
+  "name": "Tracker",
+  "description": "The issues of my team's tracker, and what Claude may do with them.",
+  "category": "work"
+}
+```
+
+A folder without a `package.json` has its parts where Daive looks for them: `src/server/index.ts`,
+`src/web/index.tsx`, `src/messages.ts` and, for the sandbox, `src/sandbox/index.ts`. The plugin
+imports the project's packages, from the project's `node_modules`.
+
+## Its words
+
+Daive's server and plugins never send a sentence to the page: they send a **Text**, a key of a
+message catalog with its values, and the page writes it. Every sentence of the plugin is in
+`src/messages.ts`, in English.
+
+```ts title="plugins/tracker/src/messages.ts"
+import { defineMessages } from "@daive/sdk/i18n"
+
+export const TrackerMessages = defineMessages("tracker", {
+  en: {
+    title: "Issues",
+    empty: "No issue is open.",
+    unassigned: "Unassigned",
+    unreadable: "The issues could not be read",
+  },
+})
+
+export default [TrackerMessages]
+```
+
+## One typed call
+
+A call between the page and the server is an RPC of an `RpcGroup` from `effect/rpc`, in a file both
+sides import. Its schemas type both ends.
+
+```ts title="plugins/tracker/src/shared/rpcs.ts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+
+export const Issue = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  state: Schema.Literals(["open", "closed"]),
+  assignee: Schema.NullOr(Schema.String),
+})
+export type Issue = typeof Issue.Type
+
+export class TrackerRpcs extends RpcGroup.make(
+  Rpc.make("ListIssues", { success: Schema.Array(Issue) }),
+) {}
+```
+
+The server side answers it. `defineServerPlugin` takes the group and a layer of its handlers; the
+issues are made up for now.
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { defineServerPlugin } from "@daive/sdk/server"
+import { Effect } from "effect"
+import { type Issue, TrackerRpcs } from "../shared/rpcs.ts"
+
+const SAMPLE: ReadonlyArray<Issue> = [
+  { id: 1, title: "The login page forgets me", state: "open", assignee: "ada" },
+  { id: 2, title: "Export to CSV", state: "open", assignee: null },
+]
+
+const Handlers = TrackerRpcs.toLayer(
+  Effect.succeed(TrackerRpcs.of({ ListIssues: () => Effect.succeed(SAMPLE) })),
+)
+
+export default defineServerPlugin({ rpcs: TrackerRpcs, layer: Handlers })
+```
+
+## A page
+
+The web side declares its pages and its entry in the sidebar.
+
+```tsx title="plugins/tracker/src/web/index.tsx"
+import { defineWebPlugin } from "@daive/sdk/web"
+import { ListTodo } from "lucide-react"
+import { TrackerMessages } from "../messages.ts"
+import { IssuesPage } from "./IssuesPage.tsx"
+
+export default defineWebPlugin({
+  pages: [{ path: "/", component: IssuesPage, title: TrackerMessages.text("title") }],
+  navigation: [{ label: TrackerMessages.text("title"), icon: ListTodo }],
+})
+```
+
+The page asks the server through `pluginClient`, which knows the plugin's id and its group. It is
+built with the components of `@daive/sdk/ui` and says what it shows while it loads, when the list
+is empty and when the call fails.
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+import { useT } from "@daive/sdk/i18n/react"
+import { AsyncContent, EmptyState, List, ListSkeleton, Page, PageHeader, Row } from "@daive/sdk/ui"
+import { loadableOf, pluginClient } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
+import type { ReactNode } from "react"
+import { TrackerMessages } from "../messages.ts"
+import { TrackerRpcs } from "../shared/rpcs.ts"
+
+const TrackerClient = pluginClient("tracker", TrackerRpcs)
+
+const issuesAtom = TrackerClient.query("ListIssues", undefined)
+
+export const IssuesPage = (): ReactNode => {
+  const t = useT(TrackerMessages)
+  const issues = useAtomValue(issuesAtom)
+  return (
+    <Page header={<PageHeader title={t("title")} documentTitle={t("title")} />}>
+      <AsyncContent
+        state={loadableOf(issues)}
+        skeleton={<ListSkeleton />}
+        isEmpty={(list) => list.length === 0}
+        empty={<EmptyState title={t("empty")} />}
+        errorTitle={t("unreadable")}
+      >
+        {(list) => (
+          <List
+            aria-label={t("title")}
+            items={list}
+            getKey={(issue) => String(issue.id)}
+            renderRow={(issue) => (
+              <Row title={issue.title} meta={[`#${issue.id}`, issue.assignee ?? t("unassigned")]} />
+            )}
+          />
+        )}
+      </AsyncContent>
+    </Page>
+  )
+}
+```
+
+## Try it
+
+From `examples/tracker/`:
+
+```sh
+pnpm sandbox
+```
+
+The **sandbox** is your project on a temporary home and ports of its own, with a scripted Claude
+Code: nothing you do there touches your own Daive or your folders. See
+[The sandbox](/daive/docs/concepts/sandbox/). It prints a link:
+
+```
+Daive (sandbox): open http://localhost:<port>/#access=<token>
+```
+
+Open it, then **Issues** in the sidebar: two issues. Stop the sandbox with Ctrl-C; its home goes
+with it.
+
+Next: [Keep what I choose](/daive/docs/guides/keep/).

@@ -1,0 +1,425 @@
+---
+title: Read an outside service
+description: Reach the tracker through the HttpClient, keep its issues in the store, and show how the reads go.
+sidebar:
+  order: 3
+---
+
+The issues now come from the tracker's API. The plugin reads them on Daive's cadence into the
+**store**, and the page shows what the store holds, with the state of the reads.
+
+## What the tracker sends
+
+The page's `Issue` is what the page needs; the tracker sends something else. Its schema lives in
+`src/shared/` because the fake tracker of the sandbox uses it too.
+
+```ts title="plugins/tracker/src/shared/remote.ts"
+import { Schema } from "effect"
+
+/** An issue as the tracker's API gives it. */
+export const RemoteIssue = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  state: Schema.Literals(["open", "closed"]),
+  assignee: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+})
+export type RemoteIssue = typeof RemoteIssue.Type
+```
+
+## Calling the tracker
+
+A plugin reaches a remote service through the `HttpClient` its layer receives, whose requests
+carry no trace header. The helpers of `@daive/sdk/server` turn what goes wrong into a `RemoteError`,
+which names a reason and a status, never the address, a header or what the service answered:
+`sendRemote` sends within 20 seconds, `failOnStatus` fails on a status of 400 and above,
+`decodeRemote` checks the body against a schema, and `retryRemote` tries a read twice more after a
+failure that may pass. The token goes from the vault to the request's header and nowhere else.
+
+```ts title="plugins/tracker/src/server/tracker.ts"
+import {
+  decodeRemote,
+  failOnStatus,
+  PluginSettings,
+  type RemoteError,
+  retryRemote,
+  sendRemote,
+} from "@daive/sdk/server"
+import { Effect, type Redacted, Schema } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { RemoteIssue } from "../shared/remote.ts"
+
+/** Where the tracker answers, and with what token. */
+export interface Endpoint {
+  readonly url: string
+  readonly token: Redacted.Redacted<string>
+}
+
+const Me = Schema.Struct({ username: Schema.String })
+
+/** The settings as saved: a field never saved is absent. */
+const Saved = Schema.Struct({
+  url: Schema.optionalKey(Schema.String),
+  project: Schema.optionalKey(Schema.String),
+})
+
+/** The project the settings name, or `null` while none is. */
+export const readProject = Effect.gen(function* () {
+  const saved = yield* (yield* PluginSettings)
+    .read(Saved)
+    .pipe(Effect.orElseSucceed((): typeof Saved.Type => ({})))
+  return saved.project ?? null
+})
+
+/** The endpoint the settings say, or `null` while the address or the token is missing. */
+export const readEndpoint = Effect.gen(function* () {
+  const settings = yield* PluginSettings
+  const saved = yield* settings
+    .read(Saved)
+    .pipe(Effect.orElseSucceed((): typeof Saved.Type => ({})))
+  const token = yield* settings.secret("token")
+  if (saved.url === undefined || token === null) return null
+  return { url: saved.url.replace(/\/+$/, ""), token } satisfies Endpoint
+})
+
+/** The tracker's API, through the `HttpClient` the core gives the plugin. */
+export const makeTracker = Effect.gen(function* () {
+  const client = yield* HttpClient.HttpClient
+
+  const get = <A, I>(
+    endpoint: Endpoint,
+    path: string,
+    schema: Schema.Codec<A, I>,
+  ): Effect.Effect<A, RemoteError> =>
+    retryRemote(
+      sendRemote(
+        client,
+        HttpClientRequest.get(`${endpoint.url}/api${path}`, { acceptJson: true }).pipe(
+          HttpClientRequest.bearerToken(endpoint.token),
+        ),
+      ).pipe(Effect.flatMap(failOnStatus), Effect.flatMap(decodeRemote(schema))),
+    )
+
+  return {
+    me: (endpoint: Endpoint) => get(endpoint, "/me", Me),
+    issues: (endpoint: Endpoint, project: string) =>
+      get(endpoint, `/projects/${encodeURIComponent(project)}/issues`, Schema.Array(RemoteIssue)),
+  }
+})
+
+export type Tracker = Effect.Success<typeof makeTracker>
+```
+
+## The store
+
+A plugin does not keep what it reads in a database of its own: it declares a store, and Daive keeps
+it. A **kind** is a sort of row (here, `issue`), with the few fields the store matches on; a **data
+source** is what reads rows of some kinds. See [The store](/daive/docs/concepts/store/).
+
+```ts title="plugins/tracker/src/server/store.ts"
+import { defineStore } from "@daive/sdk/server"
+import { TrackerMessages } from "../messages.ts"
+
+export const TRACKER_STORE = defineStore({
+  kinds: {
+    issue: { id: "number", fields: { state: "string" }, indexes: ["state"] },
+  },
+  sources: {
+    project: { label: TrackerMessages.text("source"), kinds: ["issue"] },
+  },
+})
+
+/** The one instance of the source `project`. */
+export const PROJECT_KEY = "main"
+```
+
+`syncIssues` gives the source its reader and opens one **instance** of it, on the project the
+settings name. Daive calls `read` on its own cadence (more often while a page of Daive is shown);
+a read that returns `full: true` holds every row of the instance, and a row it no longer returns is
+gone. A read that fails keeps what the store held.
+
+```ts title="plugins/tracker/src/server/issues.ts"
+import { type Connection, SourceFailed, Store } from "@daive/sdk/server"
+import { Effect, Option, Schema, Stream } from "effect"
+import { RemoteIssue } from "../shared/remote.ts"
+import { PROJECT_KEY } from "./store.ts"
+import { type Endpoint, readProject, type Tracker } from "./tracker.ts"
+
+/**
+ * Gives the source `project` its reader and opens its one instance on the project the settings
+ * name, again whenever the settings change. Returns the open issues, at once and on every change.
+ */
+export const syncIssues = (tracker: Tracker, connection: Connection<Endpoint>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const source = yield* store.source<{ readonly project: string }>("project", {
+      read: ({ project }) =>
+        Effect.gen(function* () {
+          const endpoint = yield* connection.current.pipe(
+            Effect.mapError(
+              (failed) => new SourceFailed({ message: failed.message, transport: false }),
+            ),
+          )
+          const issues = yield* tracker
+            .issues(endpoint, project)
+            .pipe(Effect.mapError(connection.sourceFailedOf))
+          return {
+            full: true,
+            rows: { issue: issues.map((issue) => ({ id: issue.id, data: issue })) },
+          }
+        }),
+    })
+
+    const follow = Effect.gen(function* () {
+      const project = yield* readProject
+      if (project === null) return yield* source.close(PROJECT_KEY)
+      yield* source.open(PROJECT_KEY, { project })
+    })
+    yield* follow
+    yield* connection.changes.pipe(
+      Stream.runForEach(() => Effect.andThen(follow, source.refresh(PROJECT_KEY))),
+      Effect.forkScoped,
+    )
+
+    const decode = Schema.decodeUnknownOption(RemoteIssue)
+    return store
+      .watch({
+        kind: "issue",
+        source: { name: "project", key: PROJECT_KEY },
+        where: { state: "open" },
+      })
+      .pipe(Stream.map((rows) => rows.flatMap((row) => Option.toArray(decode(row.data)))))
+  })
+```
+
+`makeConnection` ties the settings to the reads: `current` is the endpoint or why there is none,
+`changes` follows the settings, and `probe` is what **Test connection** runs in the settings tab.
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
+import { Effect, Layer, Stream } from "effect"
+import { TrackerRpcs } from "../shared/rpcs.ts"
+import { syncIssues } from "./issues.ts"
+import { Pins } from "./pins.ts"
+import { SETTINGS } from "./settings.ts"
+import { TRACKER_STORE } from "./store.ts"
+import { makeTracker, readEndpoint } from "./tracker.ts"
+
+const Live = Layer.unwrap(
+  Effect.gen(function* () {
+    const tracker = yield* makeTracker
+    const connection = yield* makeConnection({
+      service: "Tracker",
+      read: readEndpoint,
+      where: (endpoint) => new URL(endpoint.url).host,
+      probe: (endpoint) =>
+        tracker
+          .me(endpoint)
+          .pipe(Effect.map((me) => ({ user: me.username, facts: [], readOnly: false }))),
+    })
+    const issues = yield* syncIssues(tracker, connection)
+
+    return TrackerRpcs.toLayer(
+      Effect.gen(function* () {
+        const pins = yield* Pins
+        return TrackerRpcs.of({
+          WatchIssues: () =>
+            Stream.zipLatest(issues, pins.changes).pipe(
+              Stream.map(([open, pinned]) =>
+                open.map((issue) => ({
+                  id: issue.id,
+                  title: issue.title,
+                  state: issue.state,
+                  assignee: issue.assignee,
+                  pinned: pinned.includes(issue.id),
+                })),
+              ),
+            ),
+          TogglePin: ({ id }) => pins.toggle(id),
+        })
+      }),
+    )
+  }),
+)
+
+export default defineServerPlugin({
+  rpcs: TrackerRpcs,
+  layer: Live.pipe(Layer.provide(Pins.layer)),
+  settings: SETTINGS,
+  store: TRACKER_STORE,
+})
+```
+
+## How the reads go
+
+Every data source shows in **Settings › Data sources**. The page shows its own, from the core's
+`WatchDataSources`, with a button that reads now.
+
+```tsx title="plugins/tracker/src/web/Sync.tsx"
+import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import { SyncStatus, useNow } from "@daive/sdk/ui"
+import { DaiveClient, watchAtom } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import type { ReactNode } from "react"
+import { TrackerMessages } from "../messages.ts"
+
+const sourcesAtom = watchAtom(DaiveClient, "WatchDataSources", undefined)
+const refreshAtom = DaiveClient.mutation("RefreshDataSource")
+
+/** How the reads of the tracker go: "Read 2 minutes ago", with a button that reads now. */
+export const Sync = (): ReactNode => {
+  const t = useT(TrackerMessages)
+  const formatters = useFormatters()
+  const now = useNow()
+  const sources = useAtomValue(sourcesAtom)
+  const refresh = useAtomSet(refreshAtom)
+  if (!AsyncResult.isSuccess(sources)) return null
+  const status = sources.value.find((one) => one.owner === "tracker")
+  if (status === undefined) return null
+  const onRefresh = () => refresh({ payload: { id: status.id } })
+  if (status.state === "reading") return <SyncStatus tone="working" label={t("reading")} />
+  if (status.state === "failing") {
+    return (
+      <SyncStatus
+        tone="waiting"
+        label={t("failing")}
+        onRefresh={onRefresh}
+        detail={status.message === null ? undefined : <TextView text={status.message} />}
+      />
+    )
+  }
+  return (
+    <SyncStatus
+      tone={status.readAt === null ? "neutral" : "success"}
+      label={
+        status.readAt === null
+          ? t("neverRead")
+          : t("readAt", { when: formatters.relativeTime(status.readAt, now) })
+      }
+      onRefresh={onRefresh}
+    />
+  )
+}
+```
+
+In `IssuesPage.tsx`, import it beside the other imports, and put it in the header:
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+import { Sync } from "./Sync.tsx"
+```
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+    <Page header={<PageHeader title={t("title")} documentTitle={t("title")} actions={<Sync />} />}>
+```
+
+And add its words to `src/messages.ts`:
+
+```ts title="plugins/tracker/src/messages.ts"
+    source: "Open issues",
+    reading: "Reading the tracker",
+    readAt: (p: { when: string }) => `Read ${p.when}`,
+    neverRead: "Not read yet",
+    failing: "The tracker cannot be read",
+```
+
+## A fake tracker to try it on
+
+The sandbox never reaches a real service. A plugin's **sandbox entry** may bring a `remote`, a fake
+of the service on a port of its own, and a `seed` that points the plugin at it. The seed `ready`
+saves the fake's address and a made-up token.
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+import { defineSandboxPlugin, FakeStore } from "@daive/sdk/sandbox"
+import { Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { RemoteIssue } from "../shared/remote.ts"
+
+/** The made-up token the seed saves, and the one the fake accepts. */
+const FAKE_TOKEN = "sandbox-token"
+
+/** The fake tracker's world, kept in the sandbox's home. */
+const World = Schema.Struct({ issues: Schema.Array(RemoteIssue) })
+type World = typeof World.Type
+
+const FIRST: World = {
+  issues: [
+    {
+      id: 1,
+      title: "The login page forgets me",
+      state: "open",
+      assignee: "ada",
+      updatedAt: "2026-12-01T09:00:00Z",
+    },
+    {
+      id: 2,
+      title: "Export to CSV",
+      state: "open",
+      assignee: null,
+      updatedAt: "2026-12-02T09:00:00Z",
+    },
+    {
+      id: 3,
+      title: "Dark mode",
+      state: "closed",
+      assignee: "grace",
+      updatedAt: "2026-11-20T09:00:00Z",
+    },
+  ],
+}
+
+const world = Effect.gen(function* () {
+  return yield* (yield* FakeStore).ref("world", World, () => FIRST)
+})
+
+/** Every route answers 401 without the fake's token. */
+const authorized = <E, R>(answer: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    return request.headers.authorization === `Bearer ${FAKE_TOKEN}`
+      ? yield* answer
+      : HttpServerResponse.jsonUnsafe({ message: "401 Unauthorized" }, { status: 401 })
+  })
+
+const routes = Layer.unwrap(
+  Effect.gen(function* () {
+    const held = yield* world
+    return Layer.mergeAll(
+      HttpRouter.add(
+        "GET",
+        "/api/me",
+        authorized(Effect.succeed(HttpServerResponse.jsonUnsafe({ username: "ada" }))),
+      ),
+      HttpRouter.add(
+        "GET",
+        "/api/projects/:project/issues",
+        authorized(
+          Effect.map(SubscriptionRef.get(held), (now) => HttpServerResponse.jsonUnsafe(now.issues)),
+        ),
+      ),
+    )
+  }),
+)
+
+export default defineSandboxPlugin({
+  remote: { routes },
+  seed: (seed) =>
+    Effect.gen(function* () {
+      if (seed.profile !== "ready" || seed.remoteUrl === null) return
+      yield* seed.settings.save({ url: seed.remoteUrl })
+      yield* seed.settings.secret("token", FAKE_TOKEN)
+    }),
+})
+```
+
+## Try it
+
+```sh
+pnpm sandbox --seed ready
+```
+
+The page lists the two open issues of the fake, and its header says "Read just now". **Test
+connection**, in the plugin's settings, says "Connected as ada.". The page on
+[testing](/daive/docs/guides/test/) says more about the fake and its seeds.
+
+Next: [Tell what happened](/daive/docs/guides/tell/).
