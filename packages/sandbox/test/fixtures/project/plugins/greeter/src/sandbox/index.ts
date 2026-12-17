@@ -10,6 +10,9 @@ import { Effect, FileSystem, Path, Schema } from "effect"
 /** Where the visitors the cue lets in are written, in the sandbox's own user home. */
 export const VISITORS_FILE = "visitors.txt"
 
+/** What its seed writes in its folder for what the person writes with it. */
+export const AUTHORED_SEED_FILE = "seeded.json"
+
 /** Writes `name` at the end of the visitors' file. */
 const visit = (name: string) =>
   Effect.gen(function* () {
@@ -29,6 +32,9 @@ export default defineSandboxPlugin({
       yield* seed.settings.save({ greeting: "Welcome" })
       yield* seed.settings.secret("apiKey", "sandbox-only-key")
       yield* fs.writeFileString(path.join(seed.dataDirectory, "seeded.txt"), seed.profile)
+      // What the person would have written with it, made where the plugin keeps it.
+      yield* fs.makeDirectory(seed.authoredDirectory, { recursive: true })
+      yield* fs.writeFileString(path.join(seed.authoredDirectory, AUTHORED_SEED_FILE), seed.profile)
       if (seed.profile === "ready") {
         yield* seed.sessions.create({ workspace: "api", title: "Greet the visitors" })
       }

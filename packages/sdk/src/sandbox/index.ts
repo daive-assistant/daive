@@ -133,6 +133,12 @@ export interface SeedContext {
    */
   readonly dataDirectory: string
   /**
+   * The plugin's folder for what the person writes with it (`PluginContext.authoredDirectory`),
+   * under the sandbox's home: what its seed writes as the person would have (an agent). Not
+   * created: the seed makes it when it writes there.
+   */
+  readonly authoredDirectory: string
+  /**
    * The `HOME` of every process the sandbox starts, Claude Code's included: its Claude folder is
    * `<userHome>/.claude`. Under the sandbox's own home, never the person's.
    */

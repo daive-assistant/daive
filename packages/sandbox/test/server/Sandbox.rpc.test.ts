@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { Duplex } from "node:stream"
 import {
   AppInfo,
+  AUTHORED_FOLDER,
   isolatedUserHome,
   PluginSettingsStore,
   Secrets,
@@ -41,7 +42,11 @@ import {
   sandboxClient,
   TestApp,
 } from "../../src/testing/index.ts"
-import { VISITORS_FILE } from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
+import {
+  AUTHORED_SEED_FILE,
+  VISITORS_FILE,
+} from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
+import { AUTHORED_FILE } from "../fixtures/project/plugins/greeter/src/server/index.ts"
 
 /** The project of the sandbox's tests: the plugin `greeter`, and the seed `visited`. */
 const PROJECT = join(import.meta.dirname, "..", "fixtures", "project")
@@ -299,7 +304,7 @@ describe("the sandbox", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live("never lists, adds nor places a folder outside its home", () =>
+  it.live("never lists, adds nor places a folder outside its home, nor writes outside it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.realPath(
@@ -308,6 +313,14 @@ describe("the sandbox", () => {
       const elsewhere = yield* fs.realPath(
         yield* fs.makeTempDirectoryScoped({ prefix: "daive-elsewhere-" }),
       )
+      /** Every path under the project, and the size of each file: what a write would change. */
+      const projectTree = Effect.gen(function* () {
+        const paths = (yield* fs.readDirectory(PROJECT, { recursive: true })).toSorted()
+        return yield* Effect.forEach(paths, (path) =>
+          Effect.map(fs.stat(join(PROJECT, path)), (info) => `${path} ${info.size}`),
+        )
+      })
+      const before = yield* projectTree
       yield* Effect.gen(function* () {
         const client = yield* coreClient
         const keyOf = (error: { readonly _tag: string; readonly message: unknown }) =>
@@ -334,7 +347,17 @@ describe("the sandbox", () => {
           }),
         )
         assert.strictEqual(keyOf(root), "core.platform.outsideSandbox")
+
+        // What the person writes with a plugin goes under the sandbox's home, never in the
+        // project: what its server wrote at load, and what its seed wrote.
+        const authored = join(home, AUTHORED_FOLDER, "greeter")
+        assert.deepStrictEqual((yield* fs.readDirectory(authored)).toSorted(), [
+          AUTHORED_FILE,
+          AUTHORED_SEED_FILE,
+        ])
       }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
+      assert.deepStrictEqual(yield* projectTree, before)
+      assert.isFalse(yield* fs.exists(join(PROJECT, "greeter")))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -1,0 +1,6 @@
+{
+  "id": "fixtures",
+  "name": "Reserved",
+  "description": "A test plugin whose id is a folder a project keeps for itself: it cannot be loaded.",
+  "category": "work"
+}
