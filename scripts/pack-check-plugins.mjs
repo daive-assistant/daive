@@ -23,11 +23,30 @@ import { pathToFileURL } from "node:url"
  * `./server` entry, as the host reads it): a store whose rows are counted was opened by the
  * installed core, `node:sqlite` included. `catalog` is the kinds the first answer of `WatchCatalog`
  * names, of targets and of actions: what the installed plugins registered in the installed core.
+ *
+ *   … --launch <kind>:<name> …   also launches that action as I would from its dialog
+ *
+ * With `--launch`, the answer also holds `launched: { subject, status, outputs, declared, error,
+ * log }`: the action is found in the catalog, planned on the sandbox's first workspace as the
+ * launch dialog plans it (`plan` of the installed contracts), launched (`Launch`, as me), and
+ * followed until its run ended (`WatchRun`); `declared` is the names of the outputs it declares,
+ * `log` its run's log. A plan that still needs something is said with its needs, and nothing is
+ * launched.
  */
-const [url, origin, accessFile, core, ...pluginFolders] = process.argv.slice(2)
-if (url === undefined || origin === undefined || accessFile === undefined || core === undefined) {
+const args = process.argv.slice(2)
+const launchAt = args.indexOf("--launch")
+const launchKey = launchAt === -1 ? null : (args[launchAt + 1] ?? "")
+const [url, origin, accessFile, core, ...pluginFolders] =
+  launchAt === -1 ? args : [...args.slice(0, launchAt), ...args.slice(launchAt + 2)]
+if (
+  url === undefined ||
+  origin === undefined ||
+  accessFile === undefined ||
+  core === undefined ||
+  (launchKey !== null && !/^[^:]+:.+$/.test(launchKey))
+) {
   console.error(
-    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…]",
+    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…] [--launch <kind>:<name>]",
   )
   process.exit(2)
 }
@@ -37,7 +56,10 @@ const fromCore = createRequire(resolve(core, "package.json"))
 const fromSdk = createRequire(fromCore.resolve("@daive/sdk/contracts"))
 const load = (require, specifier) => import(pathToFileURL(require.resolve(specifier)).href)
 
-const { CORE_RPC_PATH, CoreRpcs } = await load(fromCore, "@daive/sdk/contracts")
+const { CORE_RPC_PATH, CoreRpcs, isEnded, plan, subjectKey, WORKSPACE_KIND } = await load(
+  fromCore,
+  "@daive/sdk/contracts",
+)
 const { NodeSocket } = await load(fromCore, "@effect/platform-node")
 const { Effect, Layer, Option, Stream } = await load(fromSdk, "effect")
 const { RpcClient, RpcSerialization } = await load(fromSdk, "effect/rpc")
@@ -61,6 +83,77 @@ const protocol = RpcClient.layerProtocolSocket().pipe(
   ),
   Layer.provide(RpcSerialization.layerJson),
 )
+/** The first answer of `stream` that `keep` keeps. */
+const firstKept = (stream, keep) => stream.pipe(Stream.filter(keep), Stream.runHead)
+
+/**
+ * Launches the action `key` (`<kind>:<name>`) as I would from its dialog, on the sandbox's first
+ * workspace, and follows its run until it ended: what `--launch` answers.
+ */
+const launch = (client, key) =>
+  Effect.gen(function* () {
+    const listed = (it) => it.launchables.some((one) => subjectKey(one.subject) === key)
+    // A plugin lists what its seed wrote once it read it: a little after the server answers.
+    const snapshot = Option.flatten(
+      yield* firstKept(client.WatchCatalog(), listed).pipe(Effect.timeoutOption("30 seconds")),
+    ).pipe(Option.getOrNull)
+    const launchable = snapshot?.launchables.find((one) => subjectKey(one.subject) === key)
+    if (snapshot === null || launchable === undefined) {
+      const now = Option.getOrNull(yield* client.WatchCatalog().pipe(Stream.runHead))
+      const kind = key.slice(0, key.indexOf(":") + 1)
+      const offered = (now?.launchables ?? [])
+        .map((one) => subjectKey(one.subject))
+        .filter((one) => one.startsWith(kind))
+      return yield* Effect.fail(
+        new Error(
+          `the catalog offers no ${key} after 30 s (of its kind: ${offered.join(", ") || "none"})`,
+        ),
+      )
+    }
+    const subject = launchable.subject
+    const declared = launchable.outputs.map(({ name }) => name)
+    const workspaces = Option.getOrElse(
+      yield* firstKept(client.WatchWorkspaces(), (all) => all.length > 0),
+      () => [],
+    )
+    const [workspace] = workspaces
+    if (workspace === undefined)
+      return yield* Effect.fail(new Error("the sandbox has no workspace"))
+    const found = yield* client.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: workspace.id }] })
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((it) => (it._tag === "Found" ? [it.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces,
+      reads: {},
+      choices: { inputs: {}, workspace: null },
+    })
+    if (planned.request === null) {
+      return yield* Effect.fail(
+        new Error(`${key} cannot launch on ${workspace.id}: ${JSON.stringify(planned.needs)}`),
+      )
+    }
+    const { run } = yield* client.Launch({ request: planned.request })
+    const ended = Option.getOrNull(
+      yield* firstKept(client.WatchRun({ id: run.id }), (it) => isEnded(it.status)),
+    )
+    // The log so far comes first, as one chunk: it is all there once the run ended.
+    const log = yield* client.WatchRunLog({ id: run.id, from: 0 }).pipe(
+      Stream.runHead,
+      Effect.map((chunk) => Option.getOrNull(chunk)?.text ?? ""),
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => ""),
+    )
+    return {
+      subject,
+      status: ended?.status ?? null,
+      outputs: ended?.outputs ?? {},
+      declared,
+      error: ended?.error ?? null,
+      log,
+    }
+  })
+
 const program = Effect.gen(function* () {
   const client = yield* RpcClient.make(CoreRpcs).pipe(Effect.provide(yield* Layer.build(protocol)))
   const first = yield* client.WatchPlugins().pipe(Stream.runHead)
@@ -78,8 +171,9 @@ const program = Effect.gen(function* () {
       actionKinds: actionKinds.map(({ kind }) => kind),
     }),
   })
-  return { plugins, stores, declared, catalog }
-}).pipe(Effect.scoped, Effect.timeout("30 seconds"))
+  const launched = launchKey === null ? undefined : yield* launch(client, launchKey)
+  return { plugins, stores, declared, catalog, ...(launched === undefined ? {} : { launched }) }
+}).pipe(Effect.scoped, Effect.timeout(launchKey === null ? "30 seconds" : "150 seconds"))
 
 Effect.runPromise(program).then(
   (answer) => {
