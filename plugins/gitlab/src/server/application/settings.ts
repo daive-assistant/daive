@@ -67,6 +67,14 @@ export const SETTINGS: ReadonlyArray<SettingsField> = [
     default: [...DEFAULT_SERVICE_ACCOUNTS],
     section: GitLabMessages.text("settings.stages"),
   },
+  {
+    type: "toggle",
+    name: "allowWrites",
+    label: GitLabMessages.text("settings.allowWrites"),
+    help: GitLabMessages.text("settings.allowWrites.help"),
+    default: false,
+    section: GitLabMessages.text("settings.writes"),
+  },
 ]
 
 /** The settings as the plugin reads them: every field may be missing from an older file. */
@@ -76,6 +84,7 @@ const SavedSettings = Schema.Struct({
   serviceAccounts: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   pollEverySeconds: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   syncQueries: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  allowWrites: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 
 export interface GitLabSettings {
@@ -89,6 +98,11 @@ export interface GitLabSettings {
    * the order written, each once; none syncs nothing.
    */
   readonly syncQueries: ReadonlyArray<string>
+  /**
+   * Whether Daive may write on GitLab (post a review), each write still confirmed by me. Off unless
+   * I turn it on, or the project fixes it.
+   */
+  readonly allowWrites: boolean
 }
 
 /** The settings of `saved`, the defaults filled; a value out of its bounds is brought within. */
@@ -112,6 +126,7 @@ export const settingsOf = (saved: typeof SavedSettings.Type): GitLabSettings => 
           .filter((query) => query !== ""),
       ),
     ],
+    allowWrites: saved.allowWrites === true,
   }
 }
 

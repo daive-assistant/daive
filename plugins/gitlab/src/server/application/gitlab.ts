@@ -2,6 +2,7 @@ import { RemoteFailed } from "@daive/sdk/contracts"
 import {
   type Connection,
   PluginSettings,
+  type RemoteError,
   type Row,
   SourceFailed,
   Store,
@@ -21,6 +22,7 @@ import {
 import { GitLabMessages } from "../../messages.ts"
 import { filterMatches, subjectOf } from "../../shared/filter.ts"
 import {
+  type Discussion,
   type GitLabState,
   MergeRequestCommits,
   type MergeRequestDetail,
@@ -31,13 +33,16 @@ import {
 import { referenceOf } from "../../shared/reference.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
 import { isPipelineGoing } from "../domain/freshness.ts"
+import { failedJobsMarkdown, readForModel } from "../domain/markdown.ts"
 import { pipelineOf } from "../domain/rest.ts"
+import type { DiffRefs } from "../domain/review.ts"
 import {
   byActivity,
   discussionOf,
   itemOf,
   type MergeRequestRow,
   mergeRequestRowOf,
+  mergeRequestRowOfRead,
   pipelineRowIdOf,
   pipelineRowOf,
 } from "../domain/rows.ts"
@@ -58,9 +63,22 @@ export interface MergeRequestAsk {
   readonly iid: number
 }
 
+/** Everything a model or a workflow reads of a merge request (`gitlab.read_merge_request`). */
+export interface ForOperation {
+  /** The merge request as Markdown for a model. */
+  readonly markdown: string
+  readonly discussions: ReadonlyArray<Discussion>
+  /** Its commits' titles, newest first; none when the token may not read them. */
+  readonly commitTitles: ReadonlyArray<string>
+  /** `null` while GitLab computes its diff. */
+  readonly diffRefs: DiffRefs | null
+}
+
 /**
- * What the plugin's pages read: the views and their merge requests from the store, a merge
- * request by its reference, its pipeline and its commits. Only reads GitLab.
+ * What the plugin's pages and its target kind read: the views and their merge requests from the
+ * store, a merge request by its reference or by its id, its pipeline, its commits, its threads,
+ * the store first. One write: a thread started on a merge request (`postDiscussion`), the one
+ * door `application/review.ts` posts a review through.
  */
 export class GitLab extends Context.Service<
   GitLab,
@@ -77,6 +95,38 @@ export class GitLab extends Context.Service<
       ask: MergeRequestAsk,
     ) => Effect.Effect<MergeRequestCommits, RemoteFailed>
     readonly matches: (query: string) => Effect.Effect<ReadonlyArray<MergeRequestItem>>
+    /**
+     * The merge request of GitLab's global id `id`, as the catalog holds it: the store's row, or,
+     * for one opened by its reference that the store does not hold yet, read now. `null` when
+     * neither knows it: GitLab reads no merge request by its global id.
+     */
+    readonly entity: (id: string) => Effect.Effect<MergeRequestRow | null, RemoteFailed>
+    /**
+     * The global id of the merge request of a reference: the store's, or read now (and followed,
+     * as its page would). `null` when GitLab knows none, or while it is not configured.
+     */
+    readonly idOf: (ask: MergeRequestAsk) => Effect.Effect<string | null, RemoteFailed>
+    /** Its discussions in GitLab's order: the store's when it holds the merge request, else read now. */
+    readonly discussionsOf: (
+      mr: MergeRequestRow,
+    ) => Effect.Effect<ReadonlyArray<Discussion>, RemoteFailed>
+    /** Its head pipeline and its jobs: the store's while it is over, else read now. */
+    readonly pipelineOf: (mr: MergeRequestRow) => Effect.Effect<MergeRequestPipeline, RemoteFailed>
+    /** Its commits, newest first: the store's, else read now. */
+    readonly commitsOf: (mr: MergeRequestRow) => Effect.Effect<MergeRequestCommits, RemoteFailed>
+    /** Everything a model or a workflow needs of it, the store first. */
+    readonly forOperation: (mr: MergeRequestRow) => Effect.Effect<ForOperation, RemoteFailed>
+    /** The SHAs of its diff, read now: a comment on a line is positioned against them. */
+    readonly diffRefs: (mr: MergeRequestRow) => Effect.Effect<DiffRefs | null, RemoteFailed>
+    /**
+     * Starts a thread on it (`body` as GitLab takes it), sent once, never again, and gives the link
+     * of its note. Marked as Daive's own doing (`DataSourceHandle.writing`): what the next read
+     * finds changed on it tells nobody. Its error is GitLab's own, for the review to say.
+     */
+    readonly postDiscussion: (
+      mr: MergeRequestRow,
+      body: unknown,
+    ) => Effect.Effect<{ readonly url: string }, RemoteError | RemoteFailed>
   }
 >()("@daive/plugin-gitlab/GitLab") {
   static readonly make = (input: {
@@ -161,6 +211,12 @@ export class GitLab extends Context.Service<
 
         const missing = GitLabMessages.text("read.missing")
 
+        /**
+         * The merge requests read by their reference since the plugin started, by id: GitLab
+         * reads none by its global id, so the catalog finds one the store does not hold yet here.
+         */
+        const met = new Map<string, MergeRequestAsk>()
+
         const rowByReference = (ask: MergeRequestAsk) =>
           store.rows({ kind: "merge_request", where: { reference: referenceOf(ask) } }).pipe(
             Effect.map((rows) => {
@@ -218,7 +274,8 @@ export class GitLab extends Context.Service<
             if (found === null) {
               return yield* new RemoteFailed({ message: missing, reason: "missing" })
             }
-            return { found, now }
+            met.set(found.mergeRequest.id, { project: ask.project, iid: ask.iid })
+            return { found, now, me }
           })
 
         const byReference = Effect.fn("gitlab.GitLab.byReference")(function* (
@@ -231,10 +288,7 @@ export class GitLab extends Context.Service<
           if (held !== null) {
             yield* follow
             const now = yield* read(readSettings)
-            const owner = { kind: "merge_request", id: held.row.id }
-            const discussions = (yield* store.rows({ kind: "discussion", owner }))
-              .map(discussionOf)
-              .filter((one) => one !== null)
+            const discussions = yield* heldDiscussions(String(held.row.id))
             return yield* detailOf(
               {
                 mergeRequest: held.found.mergeRequest,
@@ -242,10 +296,7 @@ export class GitLab extends Context.Service<
                 descriptionCut: held.found.descriptionCut,
                 facts: held.found.facts,
                 discussionsCut: held.found.discussionsCut,
-                // The store keeps no order: GitLab's is by their first note.
-                discussions: [...discussions].sort((a, b) =>
-                  (a.notes[0]?.createdAt ?? "").localeCompare(b.notes[0]?.createdAt ?? ""),
-                ),
+                discussions,
               },
               held.row.fetchedAt,
               now,
@@ -257,54 +308,198 @@ export class GitLab extends Context.Service<
           return yield* detailOf(found, yield* Clock.currentTimeMillis, now)
         })
 
+        /** The head pipeline of a merge request the store holds or that was read now. */
+        const pipelineOfRow = (found: MergeRequestRow) =>
+          Effect.gen(function* () {
+            const pipelineId = found.pipelineId
+            // No head pipeline: nothing to read.
+            if (pipelineId === null) return pipelineOf(null, null)
+            const readDirect = Effect.gen(function* () {
+              const gitlab = yield* connection.current
+              return yield* reader
+                .pipeline(gitlab, found.project, pipelineId)
+                .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+            })
+            // A pipeline that runs is read now: its jobs move without its row.
+            if (isPipelineGoing(found.mergeRequest.pipeline)) return yield* readDirect
+            const lazy = yield* store
+              .lazy("pipeline", pipelineRowIdOf(found.mergeRequest.id, pipelineId), "jobs")
+              .pipe(Effect.mapError((error) => failedOfSource(error)))
+            const value = Option.flatMap(lazy, Schema.decodeUnknownOption(MergeRequestPipeline))
+            return Option.isSome(value) ? value.value : yield* readDirect
+          })
+
+        /** The commits of a merge request the store holds or that was read now. */
+        const commitsOfRow = (found: MergeRequestRow) =>
+          Effect.gen(function* () {
+            const readDirect = Effect.gen(function* () {
+              const gitlab = yield* connection.current
+              return yield* reader
+                .commits(gitlab, found.project, found.iid)
+                .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+            })
+            const lazy = yield* store
+              .lazy("merge_request", found.mergeRequest.id, "commits")
+              .pipe(Effect.mapError((error) => failedOfSource(error)))
+            const value = Option.flatMap(lazy, Schema.decodeUnknownOption(MergeRequestCommits))
+            return Option.isSome(value) ? value.value : yield* readDirect
+          })
+
         const pipelineByReference = Effect.fn("gitlab.GitLab.pipelineByReference")(function* (
           ask: MergeRequestAsk,
         ) {
           const held = yield* rowByReference(ask)
-          // No head pipeline: nothing to read.
-          if (held !== null && held.found.pipelineId === null) return pipelineOf(null, null)
-          if (held === null || held.found.pipelineId === null) {
-            const gitlab = yield* connection.current
-            const { found } = yield* readNow(ask)
-            return yield* reader
-              .pipeline(gitlab, found.mergeRequest.projectId, found.pipelineId)
-              .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
-          }
-          const pipelineId = held.found.pipelineId
-          const projectId = held.found.project
-          const readDirect = Effect.gen(function* () {
-            const gitlab = yield* connection.current
-            return yield* reader
-              .pipeline(gitlab, projectId, pipelineId)
-              .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
-          })
-          // A pipeline that runs is read now: its jobs move without its row.
-          if (isPipelineGoing(held.found.mergeRequest.pipeline)) return yield* readDirect
-          const lazy = yield* store
-            .lazy("pipeline", pipelineRowIdOf(String(held.row.id), pipelineId), "jobs")
-            .pipe(Effect.mapError((error) => failedOfSource(error)))
-          const value = Option.flatMap(lazy, Schema.decodeUnknownOption(MergeRequestPipeline))
-          return Option.isSome(value) ? value.value : yield* readDirect
+          if (held !== null) return yield* pipelineOfRow(held.found)
+          const gitlab = yield* connection.current
+          const { found } = yield* readNow(ask)
+          return yield* reader
+            .pipeline(gitlab, found.mergeRequest.projectId, found.pipelineId)
+            .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
         })
 
         const commitsByReference = Effect.fn("gitlab.GitLab.commitsByReference")(function* (
           ask: MergeRequestAsk,
         ) {
           const held = yield* rowByReference(ask)
-          const readDirect = Effect.gen(function* () {
-            const gitlab = yield* connection.current
-            const projectId =
-              held?.found.project ?? (yield* readNow(ask)).found.mergeRequest.projectId
-            return yield* reader
-              .commits(gitlab, projectId, ask.iid)
-              .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
-          })
-          if (held === null) return yield* readDirect
-          const lazy = yield* store
-            .lazy("merge_request", held.row.id, "commits")
-            .pipe(Effect.mapError((error) => failedOfSource(error)))
-          const value = Option.flatMap(lazy, Schema.decodeUnknownOption(MergeRequestCommits))
-          return Option.isSome(value) ? value.value : yield* readDirect
+          if (held !== null) return yield* commitsOfRow(held.found)
+          const gitlab = yield* connection.current
+          const { found } = yield* readNow(ask)
+          return yield* reader
+            .commits(gitlab, found.mergeRequest.projectId, ask.iid)
+            .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+        })
+
+        // ——— What the target kind and its operations read, and the one write ———
+
+        /** The store's discussions of a merge request, in GitLab's order: by their first note. */
+        const heldDiscussions = (id: string) =>
+          store.rows({ kind: "discussion", owner: { kind: "merge_request", id } }).pipe(
+            Effect.map((rows) =>
+              rows
+                .map(discussionOf)
+                .filter((one) => one !== null)
+                .sort((a, b) =>
+                  (a.notes[0]?.createdAt ?? "").localeCompare(b.notes[0]?.createdAt ?? ""),
+                ),
+            ),
+          )
+
+        /** Whether the store holds the merge request `id`. */
+        const holds = (id: string) => store.get("merge_request", id).pipe(Effect.map(Option.isSome))
+
+        const askOf = (found: MergeRequestRow): MergeRequestAsk => ({
+          project: found.mergeRequest.project,
+          iid: found.iid,
+        })
+
+        const entity = Effect.fn("gitlab.GitLab.entity")(function* (id: string) {
+          const held = yield* store.get("merge_request", id)
+          if (Option.isSome(held)) {
+            const found = decoded(held.value)
+            if (found !== null) return found
+          }
+          const place = met.get(id)
+          if (place === undefined) return null
+          const { found, me } = yield* readNow(place)
+          return mergeRequestRowOfRead({ ...found, summary: "" }, me)
+        })
+
+        const idOf = Effect.fn("gitlab.GitLab.idOf")(function* (ask: MergeRequestAsk) {
+          const held = yield* rowByReference(ask)
+          if (held !== null) return held.found.mergeRequest.id
+          if ((yield* connection.optional) === null) return null
+          const read = yield* readNow(ask).pipe(
+            Effect.map((one) => one.found.mergeRequest.id),
+            Effect.catchIf(
+              (failed) => failed.reason === "missing",
+              () => Effect.succeed(null),
+            ),
+          )
+          if (read !== null) yield* sources.follow(referenceOf(ask), ask.project, ask.iid)
+          return read
+        })
+
+        const discussionsOf = Effect.fn("gitlab.GitLab.discussionsOf")(function* (
+          mr: MergeRequestRow,
+        ) {
+          const id = mr.mergeRequest.id
+          if (yield* holds(id)) return yield* heldDiscussions(id)
+          return (yield* readNow(askOf(mr))).found.discussions
+        })
+
+        const pipelineOfEntity = Effect.fn("gitlab.GitLab.pipelineOf")(function* (
+          mr: MergeRequestRow,
+        ) {
+          return yield* pipelineOfRow(mr)
+        })
+
+        const commitsOf = Effect.fn("gitlab.GitLab.commitsOf")(function* (mr: MergeRequestRow) {
+          return yield* commitsOfRow(mr)
+        })
+
+        const diffRefs = Effect.fn("gitlab.GitLab.diffRefs")(function* (mr: MergeRequestRow) {
+          const gitlab = yield* connection.current
+          return yield* reader
+            .diffRefs(gitlab, mr.project, mr.iid)
+            .pipe(Effect.mapError((error) => connection.failedOf(error, missing)))
+        })
+
+        const forOperation = Effect.fn("gitlab.GitLab.forOperation")(function* (
+          mr: MergeRequestRow,
+        ) {
+          const [discussions, pipeline, commits, refs] = yield* Effect.all(
+            [
+              discussionsOf(mr),
+              // Jobs the token may not read, or a pipeline GitLab lost: said without them.
+              pipelineOfRow(mr).pipe(
+                Effect.map((found): MergeRequestPipeline | null => found),
+                Effect.catchIf(
+                  (failed) => failed.reason === "missing",
+                  () => Effect.succeed(null),
+                ),
+              ),
+              commitsOfRow(mr).pipe(
+                Effect.map((found) => found.commits.map((commit) => commit.title)),
+                Effect.catchIf(
+                  (failed) => failed.reason === "missing",
+                  () => Effect.succeed([]),
+                ),
+              ),
+              diffRefs(mr),
+            ],
+            { concurrency: 4 },
+          )
+          const jobs =
+            pipeline === null || pipeline.pipeline === null || !pipeline.readable
+              ? null
+              : failedJobsMarkdown(pipeline.jobs)
+          return {
+            markdown: readForModel({
+              mergeRequest: mr.mergeRequest,
+              description: mr.description,
+              discussions,
+              failedJobs: jobs,
+            }),
+            discussions,
+            commitTitles: commits,
+            diffRefs: refs,
+          } satisfies ForOperation
+        })
+
+        const postDiscussion = Effect.fn("gitlab.GitLab.postDiscussion")(function* (
+          mr: MergeRequestRow,
+          body: unknown,
+        ) {
+          const gitlab = yield* connection.current
+          const id = mr.mergeRequest.id
+          // Sent once: an unanswered post may have been taken, and is never tried again.
+          const posted = yield* sources.synced.writing(
+            "merge_request",
+            id,
+            reader.postDiscussion(gitlab, mr.project, mr.iid, body),
+          )
+          const url = mr.mergeRequest.url
+          return { url: posted.noteId === null ? url : `${url}#note_${posted.noteId}` }
         })
 
         const matches = Effect.fn("gitlab.GitLab.matches")(function* (query: string) {
@@ -415,6 +610,14 @@ export class GitLab extends Context.Service<
           pipelineByReference,
           commitsByReference,
           matches,
+          entity,
+          idOf,
+          discussionsOf,
+          pipelineOf: pipelineOfEntity,
+          commitsOf,
+          forOperation,
+          diffRefs,
+          postDiscussion,
         })
       }),
     )
