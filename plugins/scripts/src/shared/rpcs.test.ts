@@ -1,0 +1,65 @@
+import { literal, type OperationInfo } from "@daive/sdk/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import { functionNameOf, scriptModuleOfPlugin } from "./rpcs.ts"
+import { isStarter, SCRIPT_STARTERS, starterOf } from "./starters.ts"
+
+const operation = (id: string, effect: "read" | "write", targetless?: boolean): OperationInfo => ({
+  id,
+  plugin: id.slice(0, id.indexOf(".")),
+  kind: "gitlab.merge_request",
+  ...(targetless === undefined ? {} : { targetless }),
+  label: literal(id),
+  description: `Does ${id}.`,
+  inputs: [],
+  outputs: [],
+  effect,
+  confirm: effect === "write",
+  trust: "outside",
+})
+
+describe("functionNameOf", () => {
+  it("names an operation's function in camel case, without its plugin", () => {
+    assert.strictEqual(functionNameOf("gitlab.read_merge_request"), "readMergeRequest")
+    assert.strictEqual(functionNameOf("gitlab.post_review"), "postReview")
+    assert.strictEqual(functionNameOf("forge.list"), "list")
+    assert.strictEqual(functionNameOf("forge.retry_job_2"), "retryJob2")
+    assert.strictEqual(functionNameOf("forge.a__b_"), "aB")
+  })
+})
+
+describe("scriptModuleOfPlugin", () => {
+  it("makes a plugin's module of its own operations, a write said as one", () => {
+    const module = scriptModuleOfPlugin("gitlab", "GitLab", [
+      operation("gitlab.read_merge_request", "read"),
+      operation("other.read_thing", "read"),
+      operation("gitlab.post_review", "write"),
+      operation("gitlab.create_issue", "write", true),
+    ])
+    assert.strictEqual(module.specifier, "daive:gitlab")
+    assert.strictEqual(module.name, "GitLab")
+    assert.deepStrictEqual(
+      module.functions.map((one) => [one.name, one.operation, one.writes, one.targetless]),
+      [
+        ["readMergeRequest", "gitlab.read_merge_request", false, false],
+        ["postReview", "gitlab.post_review", true, false],
+        ["createIssue", "gitlab.create_issue", true, true],
+      ],
+    )
+    assert.strictEqual(module.functions[0]?.description, "Does gitlab.read_merge_request.")
+  })
+})
+
+describe("the starters", () => {
+  it("start with the blank one, and a starter's code is still a starter", () => {
+    assert.strictEqual(SCRIPT_STARTERS[0]?.id, "blank")
+    assert.strictEqual(starterOf(), SCRIPT_STARTERS[0]?.code)
+    assert.strictEqual(starterOf("nothing"), starterOf("blank"))
+    for (const starter of SCRIPT_STARTERS) {
+      assert.isTrue(isStarter(starter.code), starter.id)
+      assert.include(starter.code, 'from "daive:core"')
+      assert.include(starter.code, "export default async function (input: Input)")
+    }
+    assert.isTrue(isStarter("  \n"))
+    assert.isFalse(isStarter(`${starterOf()}// mine\n`))
+  })
+})
