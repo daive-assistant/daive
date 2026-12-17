@@ -60,9 +60,10 @@ const change = (f: (held: FakeWorldType, now: number) => FakeWorldType) =>
 
 /**
  * The fake GitLab: one route that answers every API path from the world (`fake.ts`). A write it
- * takes (a thread started on a merge request, the one the plugin sends) changes the world, is
- * recorded in `FakeWrites` for the Devtools, and has the plugin read GitLab again, as a cue does;
- * one it refuses changes nothing and is not recorded.
+ * takes (one of those the plugin sends: a thread, a comment, a draft note, labels, a job started…)
+ * changes the world, is recorded in `FakeWrites` for the Devtools by its kind (`merge_request.note`,
+ * `job.play`…) on its merge request, and has the plugin read GitLab again, as a cue does; one it
+ * refuses changes nothing and is not recorded.
  */
 const routes = Layer.unwrap(
   Effect.gen(function* () {

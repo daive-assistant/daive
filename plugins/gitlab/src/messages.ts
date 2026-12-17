@@ -26,6 +26,13 @@ export const GitLabMessages = defineMessages("gitlab", {
     "field.description": "Description",
     "field.threads": "Unresolved threads",
     "field.failedJobs": "Failed jobs",
+    "field.title": "Title",
+    "field.state": "State",
+    "field.reviewers": "Reviewers",
+    "field.sha": "Head commit",
+    "field.approvals": "Approvals",
+    "field.url": "Link",
+    "field.reference": "Reference",
 
     "stage.conflicts": "In conflict",
     "stage.conflicts.rule": "Conflicts with its target branch: it needs a rebase.",
@@ -85,7 +92,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "settings.url.help": "The address of my GitLab, with no path, e.g. https://gitlab.example.com.",
     "settings.token": "Token",
     "settings.token.help":
-      "A personal token with the read_api scope. Posting a review needs the api scope instead.",
+      "A personal token with the read_api scope. Writing on GitLab (a review, a comment, a label) needs the api scope instead.",
     "settings.stages": "Stages",
     "settings.readyLabel": "Review label",
     "settings.readyLabel.help": "The label that says a merge request waits for its review.",
@@ -97,18 +104,18 @@ export const GitLabMessages = defineMessages("gitlab", {
       "How often Daive reads GitLab while one of its pages is shown; less often otherwise.",
     "settings.pollEverySeconds.unit": "seconds",
     "settings.writes": "Writes",
-    "settings.allowWrites": "Allow Daive to post on GitLab",
+    "settings.allowWrites": "Allow Daive to write on GitLab",
     "settings.allowWrites.help":
-      "Off, Daive only reads GitLab. On, an agent may post a review, and each one waits for my yes, comment by comment, before it leaves.",
+      "Off, Daive only reads GitLab. On, an agent may post a review, and my scripts may comment, label or approve: each write waits for my yes, showing what leaves, unless I approved the script with it.",
     "settings.syncQueries": "Merge requests to sync",
     "settings.syncQueries.help":
       "Each one a filter, e.g. project:team/api AND label:backend (me is my account): Daive reads the open merge requests any of them keeps, and my views filter those.",
 
     "check.readOnly": (p: { user: string }) => `Connected as ${p.user}, with a read-only token.`,
     "check.readOnlyWrites": (p: { user: string }) =>
-      `Connected as ${p.user}, with a read-only token: a review cannot be posted until the token has the api scope.`,
+      `Connected as ${p.user}, with a read-only token: Daive cannot write on GitLab until the token has the api scope.`,
     "check.canWrite": (p: { user: string }) =>
-      `Connected as ${p.user}. The token can write: a review is posted only once I confirm it.`,
+      `Connected as ${p.user}. The token can write: each write waits for my yes, unless I approved the script that makes it.`,
     "check.user": "User",
     "check.version": "Version",
     "check.scopes": "Scopes",
@@ -130,26 +137,145 @@ export const GitLabMessages = defineMessages("gitlab", {
     "operation.postReview": "Post the review",
     "operation.postReview.comments": "Comments",
     "operation.postReview.posted": "Posted comments",
+    "operation.draftReview": "Draft the review",
+    "operation.draftReview.comments": "Comments",
+    "operation.draftReview.drafted": "Draft comments",
 
     // ——— Posting a review: the confirm card, and why nothing or part of it left ———
     "review.allow": "Post",
+    "review.draftAllow": "Save as drafts",
     "review.fact.count": "Comments to post",
     "review.fact.alreadyPosted": "Posted already, left out",
-    "review.writesOff":
-      "Daive may not write on GitLab: writes are off in the GitLab settings. Nothing was posted.",
     "review.invalid": "I cannot post this review as it is.",
     "review.noDiff": "GitLab has not computed the diff yet: no line to comment on.",
-    "review.forbidden": "The token may not write: it needs the api scope.",
     "review.refusedPlace": "GitLab refuses the line of a comment.",
-    "review.refused": "GitLab refuses the token: nothing was posted.",
-    "review.failed": "GitLab answered with an error: the comment was not posted.",
-    "review.unanswered":
-      "GitLab did not answer: the comment may have been posted. I check the merge request before posting again.",
     "review.partly": (p: { posted: number; total: number }, f: Formatters) =>
       f.plural(p.total, {
         one: `${f.number(p.posted)} of 1 comment posted, then posting stopped.`,
         other: `${f.number(p.posted)} of ${f.number(p.total)} comments posted, then posting stopped.`,
       }),
+    "review.draftedPartly": (p: { drafted: number; total: number }, f: Formatters) =>
+      f.plural(p.total, {
+        one: `${f.number(p.drafted)} of 1 draft comment kept, then drafting stopped.`,
+        other: `${f.number(p.drafted)} of ${f.number(p.total)} draft comments kept, then drafting stopped.`,
+      }),
+
+    // ——— Every write: why it did not leave ———
+    "write.off":
+      "Daive may not write on GitLab: writes are off in the GitLab settings. Nothing was sent.",
+    "write.forbidden":
+      "GitLab does not let the token do this: it needs the api scope, and I need the rights on the project.",
+    "write.refused": "GitLab refuses the token: nothing was sent.",
+    "write.failed": "GitLab answered with an error: nothing was changed.",
+    "write.uncertain":
+      "GitLab did not say it took the change, but it may have: I check the merge request before trying again.",
+    "write.unread": "GitLab could not be read before writing: nothing was sent.",
+    "write.unanswered":
+      "GitLab did not answer: it may have taken the change. I check the merge request before trying again.",
+
+    // ——— The functions of the code I write ———
+    "function.fresh": "Read GitLab again",
+    "function.fresh.help": "Off, what Daive last read; on, what GitLab says now.",
+    "function.getMergeRequest": "Read the merge request",
+    "function.listDiscussions": "Read the discussions",
+    "function.unresolved": "Open threads only",
+    "function.discussions": "Discussions",
+    "function.notes": "Notes",
+    "function.cut": "Some left out",
+    "function.getPipeline": "Read the pipeline",
+    "function.jobs": "Jobs",
+    "function.addLabels": "Add labels",
+    "function.addLabels.help": "Labels the project or its groups have, named exactly.",
+    "function.removeLabels": "Remove labels",
+    "function.removeLabels.help": "Labels named exactly.",
+    "function.addReviewers": "Add reviewers",
+    "function.addReviewers.help": "User names, e.g. alice.",
+    "function.postComment": "Comment",
+    "function.body": "Text",
+    "function.discussion": "Discussion",
+    "function.postComment.discussion.help": "The id of a discussion to reply in; none to comment.",
+    "function.noteUrl": "Link of the note",
+    "function.resolveDiscussion": "Resolve a thread",
+    "function.resolved": "Resolved",
+    "function.updateDescription": "Change the description",
+    "function.playJob": "Start a manual job",
+    "function.job": "Job",
+    "function.job.help": "Its name, or its id.",
+    "function.jobId": "Job id",
+    "function.jobStatus": "Job status",
+    "function.jobUrl": "Job link",
+    "function.approve": "Approve",
+    "function.approve.sha.help":
+      "The head commit Daive read, in full or its start: another is refused. Empty, that one.",
+
+    "labels.none": "No label given: nothing was sent.",
+    "labels.invalid": (p: { label: string }) => `“${p.label}” cannot be a label: nothing was sent.`,
+    "labels.unknown": (p: { label: string }) =>
+      `The project has no label “${p.label}”: nothing was sent.`,
+    "labels.refused": "GitLab refuses these labels.",
+    "labels.fact.add": "Adds",
+    "labels.fact.already": "On it already",
+    "labels.fact.remove": "Removes",
+    "labels.fact.absent": "Not on it",
+
+    "reviewers.none": "No user name given: nothing was sent.",
+    "reviewers.invalid": (p: { username: string }) =>
+      `“${p.username}” cannot be a user name: nothing was sent.`,
+    "reviewers.unknown": (p: { username: string }) =>
+      `GitLab knows no user “${p.username}”: nothing was sent.`,
+    "reviewers.refused": "GitLab refuses these reviewers.",
+    "reviewers.fact.add": "Asks to review",
+    "reviewers.fact.already": "Reviewers already",
+
+    "comment.allow": "Post",
+    "comment.empty": "The comment has no text: nothing was sent.",
+    "comment.refused": "GitLab refuses the comment.",
+    "comment.fact.reply": "Replies in the discussion",
+
+    "discussion.notHere": "This discussion is not one of this merge request: nothing was sent.",
+    "discussion.notResolvable":
+      "This discussion is a comment, not a thread: it cannot be resolved.",
+    "discussion.refused": "GitLab refuses to change this thread.",
+    "discussion.fact.resolve": "Resolves the thread",
+    "discussion.fact.reopen": "Reopens the thread",
+
+    "description.tooLong":
+      "The description is longer than Daive holds: I change it on GitLab myself.",
+    "description.inHtmlBlock":
+      "A line inside an HTML block of the description is new or holds an @, where a mention would notify: nothing was sent.",
+    "description.changed":
+      "The description changed on GitLab since Daive read it: nothing was sent, so that nobody’s edit is lost.",
+    "description.refused": "GitLab refuses the description.",
+    "description.changedOutput": "Changed",
+    "description.fact.unchanged": "Nothing changes in the description of",
+    "description.fact.added": "New or changed lines",
+    "description.fact.removed": "Lines removed",
+
+    "job.allow": "Start",
+    "job.noPipeline": "This merge request has no pipeline: nothing was started.",
+    "job.pipelineMoved":
+      "The head pipeline is not the one Daive read: a push started another. Nothing was started.",
+    "job.unreadable": "The token may not read the jobs of this pipeline: nothing was started.",
+    "job.unknown": (p: { job: string }) =>
+      `The pipeline has no job “${p.job}”: nothing was started.`,
+    "job.several": (p: { job: string }) =>
+      `Several jobs of the pipeline are named “${p.job}”: nothing was started. I name one by its id.`,
+    "job.notManual": (p: { job: string }) =>
+      `The job “${p.job}” is not a manual job: nothing was started.`,
+    "job.refused": (p: { job: string }) => `GitLab refuses to start the job “${p.job}”.`,
+    "job.fact.job": "Job",
+    "job.fact.stage": "Stage",
+    "job.fact.pipeline": "Pipeline",
+
+    "approve.allow": "Approve",
+    "approve.noSha": "Daive has not read the commit to approve: nothing was approved.",
+    "approve.notAllowed":
+      "GitLab does not let me approve this merge request: approved already, mine, or not one I approve.",
+    "approve.notRead":
+      "This is not the head commit Daive read of the merge request: nothing was approved.",
+    "approve.moved": "The branch moved since Daive read it: nothing was approved.",
+    "approve.fact.commit": "Commit",
+    "approve.fact.branch": "Branch",
 
     "notice.ready": "Merge request ready",
     "notice.ready.help": "One of my merge requests can be merged.",

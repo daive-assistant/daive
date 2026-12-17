@@ -1,6 +1,6 @@
 import { VALUE_LIMITS } from "@daive/sdk/contracts"
 import type { RemoteError } from "@daive/sdk/server"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, type Schema } from "effect"
 import type { ListScope } from "../../shared/filter.ts"
 import type {
   Discussion,
@@ -26,21 +26,24 @@ import {
   RestApprovals,
   RestCommits,
   RestDiffs,
+  RestDiscussion,
   RestDiscussions,
   RestJobs,
+  RestLabels,
   type RestMergeRequest,
   RestMergeRequest as RestMergeRequestSchema,
   RestMergeRequests,
   RestPipeline,
-  RestPostedDiscussion,
   RestProject,
   RestReviewers,
   RestToken,
   RestUser,
+  RestUsers,
   RestVersion,
   threadFactsOf,
 } from "../domain/rest.ts"
 import type { DiffRefs } from "../domain/review.ts"
+import { type GitLabWrite, requestOf } from "../domain/writes.ts"
 
 /** How many merge requests are read at once. */
 const CONCURRENCY = 4
@@ -401,36 +404,80 @@ export const makeReader = (rest: GitLabRest) => {
       }),
     )
 
+  /** A merge request as GitLab says it now: what a write checks just before it leaves. */
+  const current = (
+    connection: Connection,
+    projectId: number,
+    iid: number,
+  ): Effect.Effect<RestMergeRequest, RemoteError> =>
+    rest.get(connection, mergeRequestPath(projectId, iid), RestMergeRequestSchema)
+
   /** The SHAs of the diff of a merge request, read now; `null` while GitLab computes it. */
   const diffRefs = (
     connection: Connection,
     projectId: number,
     iid: number,
   ): Effect.Effect<DiffRefs | null, RemoteError> =>
-    rest
-      .get(connection, mergeRequestPath(projectId, iid), RestMergeRequestSchema)
-      .pipe(Effect.map(diffRefsOf))
+    current(connection, projectId, iid).pipe(Effect.map(diffRefsOf))
 
-  /**
-   * Starts a thread on a merge request (`body`: its text, and its `position` on a line of the
-   * diff): the id of its first note. The plugin's one write to GitLab, sent once and never tried
-   * again: an unanswered post may have been taken.
-   */
-  const postDiscussion = (
+  /** The discussion `id` of a merge request; `missing` when it is not one of its own. */
+  const discussion = (
     connection: Connection,
     projectId: number,
     iid: number,
-    body: unknown,
-  ): Effect.Effect<{ readonly noteId: number | null }, RemoteError> =>
+    id: string,
+  ): Effect.Effect<RestDiscussion, RemoteError> =>
+    rest.get(
+      connection,
+      `${mergeRequestPath(projectId, iid)}/discussions/${encodeURIComponent(id)}`,
+      RestDiscussion,
+    )
+
+  /**
+   * Whether the project `projectId` (or one of its groups) has the label `name`, as it is written:
+   * GitLab searches by a part of the name, the label is the one named exactly.
+   */
+  const hasLabel = (
+    connection: Connection,
+    projectId: number,
+    name: string,
+  ): Effect.Effect<boolean, RemoteError> =>
     rest
-      .write(
-        connection,
-        "POST",
-        `${mergeRequestPath(projectId, iid)}/discussions`,
-        body,
-        RestPostedDiscussion,
+      .list(connection, `/projects/${projectId}/labels`, RestLabels, {
+        search: name,
+        include_ancestor_groups: "true",
+      })
+      .pipe(Effect.map((page) => page.items.some((label) => label.name === name)))
+
+  /** The id of the user `username`, `null` when GitLab knows none of that name. */
+  const userId = (
+    connection: Connection,
+    username: string,
+  ): Effect.Effect<number | null, RemoteError> =>
+    rest
+      .get(connection, "/users", RestUsers, { username })
+      .pipe(
+        Effect.map(
+          (found) =>
+            found.find((one) => one.username.toLowerCase() === username.toLowerCase())?.id ?? null,
+        ),
       )
-      .pipe(Effect.map((posted) => ({ noteId: posted.notes[0]?.id ?? null })))
+
+  /**
+   * Sends `write` on the merge request `iid` of the project `projectId`, its answer decoded with
+   * `answer`: the plugin's one door to write on GitLab, for the closed list of `domain/writes.ts`.
+   * Sent once and never tried again: an unanswered write may have been taken.
+   */
+  const write = <A, I>(
+    connection: Connection,
+    projectId: number,
+    iid: number,
+    what: GitLabWrite,
+    answer: Schema.Codec<A, I>,
+  ): Effect.Effect<A, RemoteError> => {
+    const request = requestOf(projectId, iid, what)
+    return rest.write(connection, request.method, request.path, request.body, answer)
+  }
 
   return {
     user,
@@ -442,8 +489,12 @@ export const makeReader = (rest: GitLabRest) => {
     stateOf,
     pipeline,
     commits,
+    current,
     diffRefs,
-    postDiscussion,
+    discussion,
+    hasLabel,
+    userId,
+    write,
   }
 }
 

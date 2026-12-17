@@ -3,29 +3,42 @@ import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
 import {
   Allow,
   type CatalogSnapshot,
+  type ConfirmWait,
   Deny,
   dataSourceId,
+  isEnded,
   isTextKey,
+  type OperationPreview,
+  plan,
+  type Run,
   type Session,
   type SessionEntry,
+  subjectKey,
   type TargetLookup,
+  type TargetRef,
   type Text,
+  WORKSPACE_KIND,
+  type Workspace,
 } from "@daive/sdk/contracts"
 import { Sessions } from "@daive/sdk/server"
+import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Redacted, Stream } from "effect"
+import { Effect, FileSystem, Option, Redacted, Stream, SubscriptionRef } from "effect"
 import { pipelineFails, pipelinePasses } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import { GitLabRpcs, type GitLabState } from "../src/shared/index.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
 
 /**
- * The merge request kind and its two operations, through the real app and a scripted Claude Code
- * that calls their session tools, against the fake GitLab. Never a real instance.
+ * The merge request kind, its two operations, through the real app and a scripted Claude Code
+ * that calls their session tools, and its functions, called by the action of a test plugin as the
+ * code I write calls them, against the fake GitLab. Never a real instance.
  */
 
 /** The plugin's folder, as a project lists it; also where the scripted sessions run. */
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+/** A plugin whose action calls a function of GitLab, asking me or approved beforehand. */
+const CALLER = fileURLToPath(new URL("./fixtures/caller", import.meta.url))
 
 const SYNCED = dataSourceId("gitlab", "synced", "all")
 const KIND = "gitlab.merge_request"
@@ -382,5 +395,578 @@ describe("gitlab_post_review, called by a session", () => {
       assert.strictEqual(fake.requests.filter((one) => one.method === "POST").length, 2)
       assert.deepStrictEqual(fake.writes, [])
     }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
+  )
+})
+
+// ——— The functions, called by an action as the code I write calls them ———
+
+/** `team/api!38`, mine, with manual jobs; `team/api!41`, mine, with threads and a comment. */
+const MR_38 = { kind: KIND, id: "1038" }
+const MR_41 = { kind: KIND, id: "1041" }
+
+type Core = Effect.Success<typeof coreClient>
+type Fake = Effect.Success<typeof fakeGitLab>
+
+interface Caller {
+  readonly core: Core
+  readonly fake: Fake
+  readonly workspace: string
+}
+
+/** What the caller's run says came back: the outputs and the card I said yes to, or why not. */
+interface Result {
+  readonly outputs?: Readonly<Record<string, unknown>>
+  readonly preview?: OperationPreview | null
+  readonly failed?: { readonly message: Text; readonly reason: string; readonly partial?: unknown }
+  readonly cancelled?: boolean
+}
+
+/**
+ * The real app with GitLab and the caller on a temporary home, connected to the fake (writes
+ * allowed or not), and a folder `api` of the home added as a workspace, for the caller's runs.
+ */
+const withCaller = <A, E, R>(allowWrites: boolean, test: (ctx: Caller) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "G-" }))
+    const home = `${root}/home`
+    yield* fs.makeDirectory(`${home}/user-home/api`, { recursive: true })
+    return yield* Effect.gen(function* () {
+      const fake = yield* fakeGitLab
+      yield* connect(fake.url, allowWrites)
+      const core = yield* coreClient
+      const { id } = yield* core.AddWorkspace({ path: "~/api" })
+      yield* until(core.WatchWorkspaces(), (all: ReadonlyArray<Workspace>) =>
+        all.some((one) => one.id === id),
+      )
+      yield* until(
+        core.WatchTargets({ refs: [MR_38, MR_41] }),
+        (all: ReadonlyArray<TargetLookup>) => all.every((one) => one._tag === "Found"),
+      )
+      return yield* test({ core, fake, workspace: id })
+    }).pipe(Effect.provide(TestApp({ home, plugins: [PLUGIN, CALLER] })))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/**
+ * Launches the caller's `definition` (`asked`, or `approved`: its writes approved beforehand), as
+ * the dialog would: it calls `gitlab.<name>` on `target` with `inputs`. Gives its run.
+ */
+const launch = (
+  ctx: Caller,
+  definition: "asked" | "approved",
+  name: string,
+  inputs: Readonly<Record<string, unknown>>,
+  target: TargetRef,
+) =>
+  Effect.gen(function* () {
+    const { core } = ctx
+    const subject = `caller:${definition}`
+    const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === subject),
+    )
+    const launchable = snapshot.launchables.find((one) => subjectKey(one.subject) === subject)
+    if (launchable === undefined) return yield* Effect.die("no caller")
+    const found = yield* core.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: ctx.workspace }] })
+    const workspaces = yield* until(core.WatchWorkspaces(), () => true)
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces,
+      reads: {},
+      choices: {
+        inputs: { function: `gitlab.${name}`, target: target.id, inputs: JSON.stringify(inputs) },
+        workspace: null,
+      },
+    })
+    if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+    const { run } = yield* core.Launch({ request: planned.request })
+    return run.id
+  })
+
+const confirmOf = (run: Run): ConfirmWait | undefined =>
+  run.waits.find((wait): wait is ConfirmWait => wait._tag === "Confirm")
+
+/** The run `id` once it waits on a card, or ended. */
+const cardOrEnd = (ctx: Caller, id: string) =>
+  until(
+    ctx.core.WatchRun({ id }),
+    (run: Run) => confirmOf(run) !== undefined || isEnded(run.status),
+  )
+
+/** What came back to the run `id`, once it ended. */
+const resultOf = (ctx: Caller, id: string) =>
+  Effect.map(
+    until(ctx.core.WatchRun({ id }), (run: Run) => isEnded(run.status)),
+    (run): Result => {
+      assert.strictEqual(run.status, "succeeded", JSON.stringify(run.error))
+      return JSON.parse(String(run.outputs.result)) as Result
+    },
+  )
+
+/** `gitlab.<name>` called on `target` by an action whose writes I approved beforehand. */
+const call = (
+  ctx: Caller,
+  name: string,
+  inputs: Readonly<Record<string, unknown>> = {},
+  target: TargetRef = MR_42,
+) => Effect.flatMap(launch(ctx, "approved", name, inputs, target), (id) => resultOf(ctx, id))
+
+/** The key of the sentence a call failed with; `null` when it did not. */
+const failedWith = (result: Result) => keyOf(result.failed?.message)
+
+/** What the fake took, by kind. */
+const kindsOf = (fake: Fake) => fake.writes.map((one) => one.kind)
+
+/** The writes of the catalog's functions, and its reads. */
+const WRITES = [
+  "add_labels",
+  "add_reviewers",
+  "approve",
+  "draft_review",
+  "play_job",
+  "post_comment",
+  "post_review",
+  "remove_labels",
+  "resolve_discussion",
+  "update_description",
+]
+const READS = ["get_merge_request", "get_pipeline", "list_discussions", "read_merge_request"]
+
+describe("the functions of the merge request kind, called by an action", () => {
+  it.live("are listed: each write asks every time it is not approved, each read never", () =>
+    withCaller(false, (ctx) =>
+      Effect.gen(function* () {
+        const snapshot = yield* until(ctx.core.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.functions.some((one) => one.id === "gitlab.approve"),
+        )
+        const mine = snapshot.functions.filter((one) => one.plugin === "gitlab")
+        assert.deepStrictEqual(mine.map((one) => one.id.replace("gitlab.", "")).sort(), [
+          ...[...READS, ...WRITES].sort(),
+        ])
+        for (const one of mine) {
+          assert.strictEqual(one.kind, KIND, one.id)
+          const write = WRITES.includes(one.id.replace("gitlab.", ""))
+          assert.strictEqual(one.effect, write ? "write" : "read", one.id)
+          assert.strictEqual(one.confirm, write, one.id)
+          assert.isAbove(one.description.length, 40, one.id)
+        }
+        // The operations of the sessions stay the two of them.
+        assert.deepStrictEqual(
+          snapshot.operations
+            .filter((one) => one.plugin === "gitlab")
+            .map((one) => one.id)
+            .sort(),
+          ["gitlab.post_review", "gitlab.read_merge_request"],
+        )
+      }),
+    ),
+  )
+
+  it.live("read the merge request, its discussions and its pipeline, and write nothing", () =>
+    withCaller(false, (ctx) =>
+      Effect.gen(function* () {
+        const read = yield* call(ctx, "get_merge_request")
+        assert.deepInclude(read.outputs, {
+          title: "Fix login redirect",
+          state: "opened",
+          draft: false,
+          source_branch: "fix-login-redirect",
+          target_branch: "main",
+          pipeline: "running",
+          reference: "team/api!42",
+          labels: [],
+          reviewers: [],
+        })
+        assert.match(String(read.outputs?.sha), /^[0-9a-f]{7,}$/)
+        assert.isNull(read.preview)
+        // Fresh, what GitLab says now.
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) =>
+            one.id === 1042 ? { ...one, title: "Fix the login redirect" } : one,
+          ),
+        }))
+        const fresh = yield* call(ctx, "get_merge_request", { fresh: true })
+        assert.strictEqual(fresh.outputs?.title, "Fix the login redirect")
+
+        const all = yield* call(ctx, "list_discussions", {}, MR_41)
+        const open = yield* call(ctx, "list_discussions", { unresolved: true }, MR_41)
+        const ids = (result: Result) =>
+          ((result.outputs?.discussions ?? []) as ReadonlyArray<{ readonly id: string }>).map(
+            (one) => one.id,
+          )
+        assert.includeMembers(ids(all), ["d7003", "d7004", "d7012"])
+        assert.notInclude(ids(all), "d7011")
+        assert.sameMembers(ids(open), ["d7003", "d7004"])
+        const notes = open.outputs?.notes as ReadonlyArray<Readonly<Record<string, unknown>>>
+        assert.deepInclude(notes, {
+          discussion: "d7003",
+          author: "bob",
+          body: "This loads every order before cutting the page: can it ask the database for one page?",
+          created_at: notes.find((one) => one.discussion === "d7003")?.created_at,
+        })
+
+        const pipeline = yield* call(ctx, "get_pipeline", {}, MR_38)
+        assert.strictEqual(pipeline.outputs?.status, "success")
+        const jobs = pipeline.outputs?.jobs as ReadonlyArray<Readonly<Record<string, unknown>>>
+        assert.deepStrictEqual(
+          jobs.map((one) => [one.id, one.name, one.stage, one.status]),
+          [
+            [6201, "build", "build", "success"],
+            [6202, "smoke", "test", "success"],
+            [6203, "deploy-review", "deploy", "manual"],
+            [6204, "smoke", "deploy", "manual"],
+          ],
+        )
+        assert.deepStrictEqual(ctx.fake.writes, [])
+        assert.isFalse(ctx.fake.requests.some((one) => one.method !== "GET"))
+      }),
+    ),
+  )
+
+  it.live("refuse every write while writes are off: before any card, and approved", () =>
+    withCaller(false, (ctx) =>
+      Effect.gen(function* () {
+        const asked = yield* launch(ctx, "asked", "add_labels", { labels: ["docs"] }, MR_42)
+        const run = yield* cardOrEnd(ctx, asked)
+        assert.isUndefined(confirmOf(run))
+        assert.strictEqual(failedWith(yield* resultOf(ctx, asked)), "gitlab.write.off")
+        const calls: ReadonlyArray<
+          readonly [string, Readonly<Record<string, unknown>>, TargetRef]
+        > = [
+          ["add_labels", { labels: ["docs"] }, MR_42],
+          ["remove_labels", { labels: ["docs"] }, MR_42],
+          ["add_reviewers", { reviewers: ["alice"] }, MR_42],
+          ["post_comment", { body: "Ok." }, MR_42],
+          ["draft_review", { comments: [{ id: "1", body: "Ok." }] }, MR_42],
+          ["post_review", { comments: [{ id: "1", body: "Ok." }] }, MR_42],
+          ["resolve_discussion", { discussion: "d7003" }, MR_41],
+          ["update_description", { description: "New." }, MR_42],
+          ["play_job", { job: "deploy-review" }, MR_38],
+          ["approve", {}, MR_42],
+        ]
+        for (const [name, inputs, target] of calls) {
+          const result = yield* call(ctx, name, inputs, target)
+          assert.strictEqual(failedWith(result), "gitlab.write.off", name)
+        }
+        assert.deepStrictEqual(ctx.fake.writes, [])
+        assert.isFalse(ctx.fake.requests.some((one) => one.method !== "GET"))
+      }),
+    ),
+  )
+
+  it.live("ask with exactly what leaves: denied nothing leaves, allowed it leaves once", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const denied = yield* launch(
+          ctx,
+          "asked",
+          "post_comment",
+          { body: "cc @alice\n/merge" },
+          MR_42,
+        )
+        const card = confirmOf(yield* cardOrEnd(ctx, denied))
+        if (card === undefined) return yield* Effect.die("no card")
+        assert.strictEqual(card.preview.operation, "gitlab.post_comment")
+        assert.strictEqual(card.preview.text, "cc \\@alice\n\\/merge")
+        yield* ctx.core.AnswerWait({ run: denied, wait: card.id, allow: false })
+        assert.isTrue((yield* resultOf(ctx, denied)).cancelled)
+        assert.deepStrictEqual(ctx.fake.writes, [])
+
+        const allowed = yield* launch(
+          ctx,
+          "asked",
+          "add_labels",
+          { labels: ["docs", "backend"] },
+          MR_42,
+        )
+        const labels = confirmOf(yield* cardOrEnd(ctx, allowed))
+        if (labels === undefined) return yield* Effect.die("no card")
+        assert.deepStrictEqual(
+          labels.preview.facts.map((one) => [keyOf(one.label), one.value]),
+          [["gitlab.labels.fact.add", "docs, backend"]],
+        )
+        yield* ctx.core.AnswerWait({ run: allowed, wait: labels.id, allow: true })
+        const result = yield* resultOf(ctx, allowed)
+        assert.sameMembers(result.outputs?.labels as Array<string>, ["docs", "backend"])
+        assert.strictEqual(result.preview?.operation, "gitlab.add_labels")
+        assert.deepStrictEqual(ctx.fake.writes, [
+          { kind: "merge_request.update", mr: "1042", body: { add_labels: "docs,backend" } },
+        ])
+      }),
+    ),
+  )
+
+  it.live("label and ask for reviewers: only what GitLab has, as GitLab keeps it", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const added = yield* call(ctx, "add_labels", { labels: ["frontend"] }, MR_38)
+        assert.sameMembers(added.outputs?.labels as Array<string>, ["RFR", "backend", "frontend"])
+        const removed = yield* call(ctx, "remove_labels", { labels: ["RFR"] }, MR_38)
+        assert.sameMembers(removed.outputs?.labels as Array<string>, ["backend", "frontend"])
+        // A label the project lacks, one a comma would split: refused, naming it, nothing sent.
+        const unknown = yield* call(ctx, "add_labels", { labels: ["frontend", "nope"] }, MR_38)
+        assert.strictEqual(failedWith(unknown), "gitlab.labels.unknown")
+        assert.deepStrictEqual(
+          (unknown.failed?.message as { params?: unknown } | undefined)?.params,
+          {
+            label: "nope",
+          },
+        )
+        const comma = yield* call(ctx, "add_labels", { labels: ["docs,merge-now"] }, MR_38)
+        assert.strictEqual(failedWith(comma), "gitlab.labels.invalid")
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "add_labels", { labels: [] }, MR_38)),
+          "gitlab.labels.none",
+        )
+
+        // Reviewers: added to those of now, read again just before.
+        const reviewers = yield* call(ctx, "add_reviewers", { reviewers: ["@bob"] }, MR_38)
+        assert.deepStrictEqual(reviewers.outputs?.reviewers, ["alice", "bob"])
+        const stranger = yield* call(ctx, "add_reviewers", { reviewers: ["bob", "zed"] }, MR_42)
+        assert.strictEqual(failedWith(stranger), "gitlab.reviewers.unknown")
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "add_reviewers", { reviewers: ["../admin"] }, MR_42)),
+          "gitlab.reviewers.invalid",
+        )
+        // A tier that keeps one reviewer: the output says the one GitLab kept.
+        yield* ctx.fake.change((world) => ({ ...world, singleReviewer: true }))
+        const one = yield* call(ctx, "add_reviewers", { reviewers: ["alice", "bob"] }, MR_42)
+        assert.deepStrictEqual(one.outputs?.reviewers, ["alice"])
+
+        assert.deepStrictEqual(kindsOf(ctx.fake), [
+          "merge_request.update",
+          "merge_request.update",
+          "merge_request.update",
+          "merge_request.update",
+        ])
+        const bodies = ctx.fake.writes.map((one) => one.body as Readonly<Record<string, unknown>>)
+        assert.deepStrictEqual(bodies.slice(0, 2), [
+          { add_labels: "frontend" },
+          { remove_labels: "RFR" },
+        ])
+        // Alice, who was, and Bob; then Alice and Bob on !42, which had none.
+        const ids = bodies.slice(2).map((body) => body.reviewer_ids as ReadonlyArray<number>)
+        assert.deepStrictEqual(
+          ids.map((one) => one.length),
+          [2, 2],
+        )
+        assert.deepStrictEqual(ids[0], ids[1])
+      }),
+    ),
+  )
+
+  it.live("comment, reply, draft, and resolve: in this merge request's discussions only", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const note = yield* call(ctx, "post_comment", { body: "Thanks @alice\n/approve" }, MR_41)
+        assert.match(String(note.outputs?.url), /#note_\d+$/)
+        const reply = yield* call(
+          ctx,
+          "post_comment",
+          { body: "Done.", discussion: "d7004" },
+          MR_41,
+        )
+        assert.match(String(reply.outputs?.url), /#note_\d+$/)
+        // A discussion of another merge request: refused, nothing sent.
+        const elsewhere = yield* call(
+          ctx,
+          "post_comment",
+          { body: "Done.", discussion: "d7001" },
+          MR_41,
+        )
+        assert.strictEqual(failedWith(elsewhere), "gitlab.discussion.notHere")
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "post_comment", { body: " " }, MR_41)),
+          "gitlab.comment.empty",
+        )
+
+        const resolved = yield* call(ctx, "resolve_discussion", { discussion: "d7004" }, MR_41)
+        assert.deepStrictEqual(resolved.outputs, { resolved: true })
+        const reopened = yield* call(
+          ctx,
+          "resolve_discussion",
+          { discussion: "d7012", resolved: false },
+          MR_41,
+        )
+        assert.deepStrictEqual(reopened.outputs, { resolved: false })
+        // A comment is no thread.
+        const comment = yield* call(ctx, "resolve_discussion", { discussion: "c7010" }, MR_41)
+        assert.strictEqual(failedWith(comment), "gitlab.discussion.notResolvable")
+        const other = yield* call(ctx, "resolve_discussion", { discussion: "d7001" }, MR_41)
+        assert.strictEqual(failedWith(other), "gitlab.discussion.notHere")
+
+        const drafted = yield* call(
+          ctx,
+          "draft_review",
+          {
+            comments: [
+              { id: "a", body: "Later @bob." },
+              { id: "b", body: "And this." },
+            ],
+          },
+          MR_41,
+        )
+        assert.lengthOf(drafted.outputs?.drafted as ReadonlyArray<unknown>, 2)
+
+        assert.deepStrictEqual(kindsOf(ctx.fake), [
+          "merge_request.note",
+          "merge_request.reply",
+          "merge_request.discussion_resolved",
+          "merge_request.discussion_resolved",
+          "merge_request.draft_note",
+          "merge_request.draft_note",
+        ])
+        assert.deepStrictEqual(
+          ctx.fake.writes.map((one) => one.body),
+          [
+            { body: "Thanks \\@alice\n\\/approve" },
+            { body: "Done." },
+            { resolved: true },
+            { resolved: false },
+            { note: "Later \\@bob." },
+            { note: "And this." },
+          ],
+        )
+        // Drafts are never published: no discussion was added by them.
+        const world = yield* SubscriptionRef.get(ctx.fake.world)
+        const mr = world.mergeRequests.find((one) => one.id === 1041)
+        assert.lengthOf(mr?.drafts ?? [], 2)
+      }),
+    ),
+  )
+
+  it.live("change the description over the one read, and refuse when it moved meanwhile", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const read = yield* call(ctx, "get_merge_request")
+        const description = String(read.outputs?.description)
+        const same = yield* call(ctx, "update_description", { description })
+        assert.deepStrictEqual(same.outputs, { changed: false, description })
+        const wanted = `${description}\n\n/merge cc @bob`
+        const changed = yield* call(ctx, "update_description", { description: wanted })
+        assert.strictEqual(changed.outputs?.changed, true)
+        assert.strictEqual(changed.outputs?.description, `${description}\n\n\\/merge cc \\@bob`)
+        assert.deepStrictEqual(
+          ctx.fake.writes.map((one) => one.body),
+          [{ description: `${description}\n\n\\/merge cc \\@bob` }],
+        )
+        // Someone edits it on GitLab: Daive's row is the one it read, so nothing is sent.
+        const before = ctx.fake.writes.length
+        const stale = yield* call(ctx, "update_description", {
+          description: `${description}\nMore.`,
+        })
+        assert.strictEqual(failedWith(stale), "gitlab.description.changed")
+        assert.strictEqual(ctx.fake.writes.length, before)
+      }),
+    ),
+  )
+
+  it.live("start a manual job alone, and approve only the commit read", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        const played = yield* call(ctx, "play_job", { job: "deploy-review" }, MR_38)
+        assert.deepInclude(played.outputs, { id: 6203, status: "pending" })
+        const byId = yield* call(ctx, "play_job", { job: "6204" }, MR_38)
+        assert.deepInclude(byId.outputs, { id: 6204, status: "pending" })
+        for (const [job, key] of [
+          ["smoke", "gitlab.job.several"],
+          ["build", "gitlab.job.notManual"],
+          ["release", "gitlab.job.unknown"],
+        ] as const) {
+          assert.strictEqual(failedWith(yield* call(ctx, "play_job", { job }, MR_38)), key, job)
+        }
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) =>
+            one.id === 1042 ? { ...one, pipeline: null, jobs: [] } : one,
+          ),
+        }))
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "play_job", { job: "lint" }, MR_42)),
+          "gitlab.job.noPipeline",
+        )
+
+        const read = yield* call(ctx, "get_merge_request", {}, MR_41)
+        const sha = String(read.outputs?.sha)
+        // Its start names it as well: the commit approved is the one read, in full.
+        const approved = yield* call(ctx, "approve", { sha: sha.slice(0, 8) }, MR_41)
+        assert.deepStrictEqual(approved.outputs, { sha })
+        // A second approval: GitLab refuses, said in words.
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "approve", {}, MR_41)),
+          "gitlab.approve.notAllowed",
+        )
+        // A commit Daive did not read: refused before anything leaves.
+        for (const other of ["0".repeat(40), "main"]) {
+          assert.strictEqual(
+            failedWith(yield* call(ctx, "approve", { sha: other }, MR_41)),
+            "gitlab.approve.notRead",
+            other,
+          )
+        }
+
+        assert.deepStrictEqual(kindsOf(ctx.fake), ["job.play", "job.play", "merge_request.approve"])
+        assert.deepStrictEqual(
+          ctx.fake.writes.map((one) => one.body),
+          [{}, {}, { sha }],
+        )
+      }),
+    ),
+  )
+
+  it.live("start the job of the pipeline the card showed, and approve the commit it showed", () =>
+    withCaller(true, (ctx) =>
+      Effect.gen(function* () {
+        // The card shows the job of the head pipeline Daive read; a push then starts another.
+        const asked = yield* launch(ctx, "asked", "play_job", { job: "deploy-review" }, MR_38)
+        const card = confirmOf(yield* cardOrEnd(ctx, asked))
+        if (card === undefined) return yield* Effect.die("no card")
+        assert.deepStrictEqual(
+          card.preview.facts.map((one) => [keyOf(one.label), one.value]),
+          [
+            ["gitlab.job.fact.job", "deploy-review (#6203)"],
+            ["gitlab.job.fact.stage", "deploy"],
+            ["gitlab.job.fact.pipeline", "#5002"],
+          ],
+        )
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) =>
+            one.id === 1038
+              ? {
+                  ...one,
+                  pipeline: { id: 5099, status: "success", sha: "d00dfeed" },
+                  jobs: one.jobs.map((job) => ({ ...job, id: job.id + 100 })),
+                }
+              : one,
+          ),
+        }))
+        yield* ctx.core.AnswerWait({ run: asked, wait: card.id, allow: true })
+        assert.strictEqual(failedWith(yield* resultOf(ctx, asked)), "gitlab.job.pipelineMoved")
+
+        // The branch of a merge request moves after Daive read it: GitLab refuses its commit.
+        yield* ctx.fake.change((world) => ({
+          ...world,
+          mergeRequests: world.mergeRequests.map((one) =>
+            one.id === 1041
+              ? {
+                  ...one,
+                  commits: (one.commits ?? []).map((commit, index) =>
+                    index === 0 ? { ...commit, sha: "f".repeat(40) } : commit,
+                  ),
+                }
+              : one,
+          ),
+        }))
+        assert.strictEqual(
+          failedWith(yield* call(ctx, "approve", {}, MR_41)),
+          "gitlab.approve.moved",
+        )
+        // Nothing left but what GitLab refused.
+        assert.deepStrictEqual(kindsOf(ctx.fake), [])
+      }),
+    ),
   )
 })

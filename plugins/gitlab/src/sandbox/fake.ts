@@ -1,9 +1,17 @@
-import type { FakeDiscussion, FakeJob, FakeMergeRequest, FakeNote, FakeWorld } from "./state.ts"
+import type {
+  FakeDiscussion,
+  FakeDraftNote,
+  FakeJob,
+  FakeMergeRequest,
+  FakeNote,
+  FakeWorld,
+} from "./state.ts"
 
 /**
  * The fake GitLab's answers (API v4), as pure functions of its world and a request: the routes the
- * plugin reads, with GitLab's shapes, statuses and paging headers (`answer`), and the one write it
- * sends, a thread on a merge request (`write`). Any other path is a 404, any other write a 405.
+ * plugin reads, with GitLab's shapes, statuses and paging headers (`answer`), and the writes it
+ * sends (`write`), each changing the world as GitLab would, or refused as GitLab refuses it. Any
+ * other path is a 404, any other write a 405.
  */
 
 export interface FakeRequest {
@@ -48,6 +56,9 @@ const textColorOf = (color: string): string => {
   const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) || 0)
   return (r ?? 0) * 0.299 + (g ?? 0) * 0.587 + (b ?? 0) * 0.114 > 150 ? "#1F1E24" : "#FFFFFF"
 }
+
+/** The labels every project of the world has. */
+const labelNames = (world: FakeWorld): ReadonlyArray<string> => Object.keys(world.labelColors ?? {})
 
 const labelsOf = (world: FakeWorld, mr: FakeMergeRequest, details: boolean) =>
   details
@@ -262,6 +273,17 @@ const discussionOf = (world: FakeWorld, discussion: FakeDiscussion) => ({
   notes: discussion.notes.map((note) => noteJson(world, note)),
 })
 
+/** A draft note as GitLab's REST API gives it. */
+const draftJson = (draft: FakeDraftNote) => ({
+  id: draft.id,
+  author_id: userIdOf(draft.author),
+  note: draft.note,
+  position:
+    draft.path === null
+      ? null
+      : { new_path: draft.path, old_path: draft.path, new_line: draft.line },
+})
+
 /** A pipeline as GitLab's REST API gives it. */
 const pipelineJson = (world: FakeWorld, origin: string, mr: FakeMergeRequest) => {
   const pipeline = mr.pipeline
@@ -400,8 +422,17 @@ const mergeRequestAnswer = (
   if (rest.length === 0) {
     return json(restOf(world, origin, mr, params.get("with_labels_details") === "true"))
   }
+  if (rest.length === 2 && rest[0] === "discussions") {
+    const found = mr.discussions.find((one) => one.id === rest[1])
+    return found === undefined ? notFound : json(discussionOf(world, found))
+  }
   if (rest.length !== 1) return notFound
   switch (rest[0]) {
+    case "draft_notes":
+      return page(
+        (mr.drafts ?? []).map((draft) => draftJson(draft)),
+        params,
+      )
     case "approvals":
       return json(approvalsOf(world, mr))
     case "approval_state":
@@ -468,6 +499,15 @@ export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
     })
   }
   if (head === "merge_requests") return listOf(world, origin, params, () => true)
+  // A user by their name, as GitLab finds one: whatever its case.
+  if (head === "users") {
+    const wanted = (params.get("username") ?? "").toLowerCase()
+    return json(
+      Object.keys(world.users)
+        .filter((name) => name.toLowerCase() === wanted)
+        .map((name) => user(world, name)),
+    )
+  }
   // A group's merge requests, its subgroups' included.
   if (route.length === 3 && route[0] === "groups" && route[2] === "merge_requests") {
     const group = (route[1] ?? "").toLowerCase()
@@ -487,6 +527,16 @@ export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
       default_branch: project.defaultBranch ?? "main",
       web_url: `${origin}/${project.path}`,
     })
+  }
+  // The labels of a project and of its groups, those whose name holds what is searched.
+  if (route.length === 3 && route[2] === "labels") {
+    const search = (params.get("search") ?? "").toLowerCase()
+    return page(
+      labelNames(world)
+        .filter((name) => name.toLowerCase().includes(search))
+        .map((name, index) => ({ id: index + 1, name, color: world.labelColors?.[name] ?? "" })),
+      params,
+    )
   }
   if (route[2] === "merge_requests") {
     if (route.length === 3) {
@@ -519,7 +569,7 @@ export const answer = (world: FakeWorld, request: FakeRequest): FakeAnswer => {
   return notFound
 }
 
-// ——— The one write the plugin sends ———
+// ——— The writes the plugin sends ———
 
 /** A write the fake took or refused: its new world (`null` when unchanged), and what it recorded. */
 export interface FakeWritten {
@@ -613,6 +663,36 @@ const threadOf = (
   ],
 })
 
+/** `mr` changed by a write at `now`, in `world`: what GitLab says of it from then on. */
+const changed = (
+  world: FakeWorld,
+  mr: FakeMergeRequest,
+  updated: FakeMergeRequest,
+  now: string,
+): FakeWorld => ({
+  ...world,
+  mergeRequests: world.mergeRequests.map((one) =>
+    one === mr ? { ...updated, updatedAt: now } : one,
+  ),
+})
+
+/** A write the fake took: its world, its answer, and what it records. */
+const taken = (
+  world: FakeWorld,
+  kind: string,
+  mr: FakeMergeRequest,
+  body: unknown,
+  answer: FakeAnswer,
+): FakeWritten => ({
+  world,
+  answer,
+  write: {
+    kind,
+    mr: world.mergeRequests.find((one) => one.id === mr.id) ?? mr,
+    body,
+  },
+})
+
 /**
  * A thread started on `mr` (`POST …/discussions`), by me: on the merge request, or on a line of a
  * file its diff changes, with a `position` whose SHAs are its `diff_refs` (GitLab answers 400
@@ -629,28 +709,240 @@ const startDiscussion = (
   const placed = placeOf(mr, field(body, "position"))
   if ("bad" in placed) return badRequest(placed.bad)
   const discussion = threadOf(world.nextId, world.me, text, placed.place, now)
-  const updated: FakeMergeRequest = {
-    ...mr,
-    discussions: [...mr.discussions, discussion],
-    updatedAt: now,
+  const next = changed(
+    { ...world, nextId: world.nextId + 1 },
+    mr,
+    { ...mr, discussions: [...mr.discussions, discussion] },
+    now,
+  )
+  return taken(next, "merge_request.discussion", mr, body, {
+    status: 201,
+    body: discussionOf(world, discussion),
+  })
+}
+
+/** A comment of mine on `mr`, outside any thread (`POST …/notes`): it cannot be resolved. */
+const addNote = (world: FakeWorld, mr: FakeMergeRequest, body: unknown, now: string) => {
+  const text = field(body, "body")
+  if (typeof text !== "string" || text.trim() === "") return badRequest("body is missing")
+  const note: FakeNote = {
+    id: world.nextId,
+    author: world.me,
+    body: text,
+    resolvable: false,
+    resolved: false,
+    createdAt: now,
+    path: null,
+    line: null,
   }
-  return {
-    world: {
-      ...world,
-      nextId: world.nextId + 1,
-      mergeRequests: world.mergeRequests.map((one) => (one === mr ? updated : one)),
-    },
-    answer: { status: 201, body: discussionOf(world, discussion) },
-    write: { kind: "merge_request.discussion", mr: updated, body },
+  const next = changed(
+    { ...world, nextId: world.nextId + 1 },
+    mr,
+    { ...mr, discussions: [...mr.discussions, { id: shaOf(`note:${note.id}`), notes: [note] }] },
+    now,
+  )
+  return taken(next, "merge_request.note", mr, body, { status: 201, body: noteJson(world, note) })
+}
+
+/** A reply of mine in the discussion `id` of `mr` (`POST …/discussions/:id/notes`). */
+const reply = (
+  world: FakeWorld,
+  mr: FakeMergeRequest,
+  id: string,
+  body: unknown,
+  now: string,
+): FakeWritten => {
+  const discussion = mr.discussions.find((one) => one.id === id)
+  if (discussion === undefined) return refused(notFound)
+  const text = field(body, "body")
+  if (typeof text !== "string" || text.trim() === "") return badRequest("body is missing")
+  const first = discussion.notes[0]
+  const note: FakeNote = {
+    id: world.nextId,
+    author: world.me,
+    body: text,
+    resolvable: first?.resolvable ?? false,
+    resolved: first?.resolved ?? false,
+    createdAt: now,
+    path: null,
+    line: null,
   }
+  const discussions = mr.discussions.map((one) =>
+    one === discussion ? { ...one, notes: [...one.notes, note] } : one,
+  )
+  const next = changed({ ...world, nextId: world.nextId + 1 }, mr, { ...mr, discussions }, now)
+  return taken(next, "merge_request.reply", mr, body, { status: 201, body: noteJson(world, note) })
+}
+
+/**
+ * A draft note of my review (`POST …/draft_notes`), placed as a thread is: it shows in no
+ * discussion until I publish it, which the fake never does.
+ */
+const addDraft = (world: FakeWorld, mr: FakeMergeRequest, body: unknown, now: string) => {
+  const text = field(body, "note")
+  if (typeof text !== "string" || text.trim() === "") return badRequest("note is missing")
+  const placed = placeOf(mr, field(body, "position"))
+  if ("bad" in placed) return badRequest(placed.bad)
+  const draft: FakeDraftNote = {
+    id: world.nextId,
+    author: world.me,
+    note: text,
+    path: placed.place?.path ?? null,
+    line: placed.place?.line ?? null,
+  }
+  const next = changed(
+    { ...world, nextId: world.nextId + 1 },
+    mr,
+    { ...mr, drafts: [...(mr.drafts ?? []), draft] },
+    now,
+  )
+  return taken(next, "merge_request.draft_note", mr, body, { status: 201, body: draftJson(draft) })
+}
+
+/** The thread `id` of `mr` resolved or reopened by me (`PUT …/discussions/:id`). */
+const resolve = (
+  world: FakeWorld,
+  mr: FakeMergeRequest,
+  id: string,
+  body: unknown,
+  now: string,
+): FakeWritten => {
+  const discussion = mr.discussions.find((one) => one.id === id)
+  if (discussion === undefined) return refused(notFound)
+  const resolved = field(body, "resolved")
+  if (typeof resolved !== "boolean") return badRequest("resolved is missing")
+  if (!discussion.notes.some((note) => note.resolvable)) {
+    return badRequest("Discussion is not resolvable")
+  }
+  const notes = discussion.notes.map((note): FakeNote => {
+    if (!note.resolvable) return note
+    const { resolvedBy: _, ...rest } = note
+    return resolved ? { ...rest, resolved, resolvedBy: world.me } : { ...rest, resolved }
+  })
+  const updated = { ...discussion, notes }
+  const discussions = mr.discussions.map((one) => (one === discussion ? updated : one))
+  return taken(
+    changed(world, mr, { ...mr, discussions }, now),
+    "merge_request.discussion_resolved",
+    mr,
+    body,
+    { status: 200, body: discussionOf(world, updated) },
+  )
+}
+
+/** The names of a comma-separated list, as GitLab splits it. */
+const namesOf = (value: unknown): ReadonlyArray<string> | null =>
+  typeof value === "string"
+    ? value
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name !== "")
+    : null
+
+/** The fields of a merge request the plugin may change, one at a time. */
+const UPDATES = ["add_labels", "remove_labels", "reviewer_ids", "description"] as const
+
+/**
+ * `mr` updated (`PUT …/merge_requests/:iid`) on one of the fields the plugin changes: labels
+ * added or removed (one the world does not have is refused, where GitLab would create it),
+ * reviewers by id (one it does not know is refused; one kept alone on a single-reviewer world),
+ * the description. Any other field is refused: nothing else of a merge request is Daive's to change.
+ */
+const update = (
+  world: FakeWorld,
+  origin: string,
+  mr: FakeMergeRequest,
+  body: unknown,
+  now: string,
+) => {
+  const fields = typeof body === "object" && body !== null ? Object.keys(body) : []
+  const [name, ...more] = fields
+  if (name === undefined || more.length > 0 || !(UPDATES as ReadonlyArray<string>).includes(name)) {
+    return badRequest(`the fake takes one of ${UPDATES.join(", ")}, alone`)
+  }
+  const value = field(body, name)
+  let updated: FakeMergeRequest
+  if (name === "add_labels" || name === "remove_labels") {
+    const labels = namesOf(value)
+    if (labels === null) return badRequest(`${name} is invalid`)
+    if (name === "add_labels") {
+      const unknown = labels.find((label) => !labelNames(world).includes(label))
+      if (unknown !== undefined) return badRequest(`the fake has no label ${unknown}`)
+      updated = { ...mr, labels: [...new Set([...mr.labels, ...labels])] }
+    } else {
+      updated = { ...mr, labels: mr.labels.filter((label) => !labels.includes(label)) }
+    }
+  } else if (name === "reviewer_ids") {
+    if (!Array.isArray(value)) return badRequest("reviewer_ids is invalid")
+    const byId = new Map(Object.keys(world.users).map((one) => [userIdOf(one), one]))
+    const reviewers = value.map((id) => byId.get(Number(id)))
+    if (reviewers.some((one) => one === undefined)) return badRequest("reviewer_ids is invalid")
+    const kept = reviewers.filter((one) => one !== undefined)
+    updated = { ...mr, reviewers: world.singleReviewer === true ? kept.slice(0, 1) : kept }
+  } else {
+    if (typeof value !== "string") return badRequest("description is invalid")
+    updated = { ...mr, description: value }
+  }
+  const next = changed(world, mr, updated, now)
+  const after = next.mergeRequests.find((one) => one.id === mr.id) ?? updated
+  return taken(next, "merge_request.update", mr, body, {
+    status: 200,
+    body: restOf(world, origin, after),
+  })
+}
+
+/**
+ * `mr` approved by me at the commit `sha` (`POST …/approve`): GitLab answers 409 when its branch
+ * moved past it, 401 when I approved it already.
+ */
+const approveAt = (world: FakeWorld, mr: FakeMergeRequest, body: unknown, now: string) => {
+  const sha = field(body, "sha")
+  if (sha !== undefined && sha !== diffRefsOf(mr).head_sha) {
+    return refused({
+      status: 409,
+      body: { message: "SHA does not match HEAD of source branch" },
+    })
+  }
+  if (mr.approvedBy.includes(world.me)) {
+    return refused({ status: 401, body: { message: "401 Unauthorized" } })
+  }
+  const approved = { ...mr, approvedBy: [...mr.approvedBy, world.me] }
+  return taken(changed(world, mr, approved, now), "merge_request.approve", mr, body, {
+    status: 201,
+    body: approvalsOf(world, approved),
+  })
+}
+
+/** The manual job `id` of a project's pipeline started (`POST …/jobs/:id/play`). */
+const play = (
+  world: FakeWorld,
+  origin: string,
+  projectId: number,
+  id: string,
+  body: unknown,
+  now: string,
+) => {
+  const mr = world.mergeRequests.find(
+    (one) => one.projectId === projectId && one.jobs.some((job) => String(job.id) === id),
+  )
+  const job = mr?.jobs.find((one) => String(one.id) === id)
+  if (mr === undefined || job === undefined) return refused(notFound)
+  if (job.status !== "manual") return badRequest("Unplayable Job")
+  const started = { ...job, status: "pending" }
+  const jobs = mr.jobs.map((one) => (one === job ? started : one))
+  return taken(changed(world, mr, { ...mr, jobs }, now), "job.play", mr, body, {
+    status: 200,
+    body: jobJson(world, origin, mr, started),
+  })
 }
 
 /**
  * What the fake does with a write (`request` and its JSON `body`) at `now`: 503 while it is down,
  * 401 to any token but its own, 403 when its token may only read (no `api` scope), as GitLab
- * answers. It takes one route, the one the plugin writes with: a thread started on a merge request
- * (`POST /projects/:id/merge_requests/:iid/discussions`), which changes its world and is recorded.
- * Any other write is refused (405), on a path it knows, and changes nothing.
+ * answers. It takes the routes the plugin writes with (`domain/writes.ts`), each changing its world
+ * and recorded, or refused as GitLab refuses it (and as the fake does what GitLab would take but
+ * the plugin never sends). Any other write is refused (405), on a path it knows, and changes
+ * nothing.
  */
 export const write = (
   world: FakeWorld,
@@ -679,17 +971,37 @@ export const write = (
   }
   const project = findProject(world, route[1] ?? "")
   if (project === undefined) return refused(notFound)
-  if (route[2] !== "merge_requests" || route[3] === undefined) {
-    return refused({ status: 405, body: { message: "405 Method Not Allowed" } })
+  const { method, body } = request
+  const origin = `http://${request.host}`
+  const notAllowed = refused({ status: 405, body: { message: "405 Method Not Allowed" } })
+  if (route[2] === "jobs" && route.length === 5 && route[4] === "play" && method === "POST") {
+    return play(world, origin, project.id, route[3] ?? "", body, now)
   }
+  if (route[2] !== "merge_requests" || route[3] === undefined) return notAllowed
   const mr = world.mergeRequests.find(
     (one) => one.projectId === project.id && String(one.iid) === route[3],
   )
   if (mr === undefined) return refused(notFound)
-  if (request.method === "POST" && route.length === 5 && route[4] === "discussions") {
-    return startDiscussion(world, mr, request.body, now)
+  const rest = route.slice(4)
+  const at = `${method} ${rest.map((one, index) => (index === 1 ? ":id" : one)).join("/")}`
+  switch (at) {
+    case "POST discussions":
+      return startDiscussion(world, mr, body, now)
+    case "POST notes":
+      return addNote(world, mr, body, now)
+    case "POST discussions/:id/notes":
+      return reply(world, mr, rest[1] ?? "", body, now)
+    case "POST draft_notes":
+      return addDraft(world, mr, body, now)
+    case "PUT discussions/:id":
+      return resolve(world, mr, rest[1] ?? "", body, now)
+    case "PUT ":
+      return update(world, origin, mr, body, now)
+    case "POST approve":
+      return approveAt(world, mr, body, now)
+    default:
+      return notAllowed
   }
-  return refused({ status: 405, body: { message: "405 Method Not Allowed" } })
 }
 
 /** The token of a request, from either header GitLab accepts. */
