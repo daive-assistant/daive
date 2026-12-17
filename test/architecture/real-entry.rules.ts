@@ -57,6 +57,14 @@ export const REAL_MODE = "production"
 
 const TEST_FILE = /(?:\.test\.tsx?$|(?:^|\/)test\/)/
 
+/**
+ * The contexts of the server that open sessions or launch what does, and so could reach the real
+ * Claude Code: the sessions themselves, the catalog, the runs and the automations. The rule judges
+ * their files like every other; a scan that stopped reading one of their folders judges nothing
+ * there, and says so (`entryJudged`).
+ */
+export const JUDGED_CONTEXTS: ReadonlyArray<string> = ["sessions", "catalog", "runs", "triggers"]
+
 /** The one test that loads the real Claude Code: to prove it dies outside production. */
 export const GUARD_TEST = "packages/core/test/server/sessions/ClaudeCodeSdk.guard.test.ts"
 
@@ -179,7 +187,8 @@ export const unguardedEntry = (sources: ReadonlyArray<Source>): string | null =>
 /**
  * What the rule judged (`idle.ts`): the real entry, its adapters, the real Claude Code and the
  * command's table are there, the table names the entry as `ENTRIES.main`, each file is imported by
- * the one that may, and the real adapters compose what only they may.
+ * the one that may, the real adapters compose what only they may, and the sources of each context
+ * of `JUDGED_CONTEXTS` are among those judged.
  */
 export const entryJudged = (sources: ReadonlyArray<Source>): ReadonlyArray<Judged> => {
   const textOf = (path: string) => sources.find((source) => source.path === path)?.text ?? ""
@@ -207,5 +216,9 @@ export const entryJudged = (sources: ReadonlyArray<Source>): ReadonlyArray<Judge
       rule: `the real entry is started, never imported: ${REAL_ADAPTERS} says the mode ${REAL_MODE}`,
       count: lex(adaptersText).literals.some(({ value }) => value === REAL_MODE) ? 1 : 0,
     },
+    ...JUDGED_CONTEXTS.map((context) => ({
+      rule: `the real entry is started, never imported: the sources of ${SERVER_SRC}/${context}/`,
+      count: sources.filter(({ path }) => path.startsWith(`${SERVER_SRC}/${context}/`)).length,
+    })),
   ]
 }
