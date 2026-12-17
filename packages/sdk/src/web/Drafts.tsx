@@ -234,6 +234,8 @@ export const useAutosave = ({
   readonly delay?: number
 }): { readonly state: AutosaveState; readonly flush: () => Promise<boolean> } => {
   const [state, setState] = useState<AutosaveState>("idle")
+  // What the writes said last: what the state goes back to when a change stops waiting unwritten.
+  const reported = useRef<AutosaveState>("idle")
   const saveRef = useRef(save)
   saveRef.current = save
   // The renders committed, counted, and who waits for the next one: a queued write starts once
@@ -263,14 +265,17 @@ export const useAutosave = ({
             }),
       report: (step) => {
         if (step !== "saving") endedAt.current = commits.current
+        reported.current = step
         setState(step)
       },
     }),
   )
-  // A change waits a moment for the next one; `pending` while it waits.
+  // A change waits a moment for the next one; `pending` while it waits. One that has nothing left
+  // to write before its moment (taken back, or held by the editor) says no more that it saves.
   const pending = useRef(false)
   useEffect(() => {
     if (!dirty) {
+      if (pending.current) setState(reported.current)
       pending.current = false
       return
     }
