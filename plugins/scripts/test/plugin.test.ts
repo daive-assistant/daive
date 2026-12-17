@@ -816,13 +816,21 @@ describe("the writes a script declares", () => {
     withApp((ctx) =>
       Effect.gen(function* () {
         yield* save(ctx, "poster", poster, { writes: ["probe.ghost", "probe.read_note"] })
+        // Saved, and approved not: the day a plugin offers that name as a write, the script would
+        // make it alone though I never saw it as one. Its first start then asks.
+        assert.isUndefined(approvals(ctx).poster)
+        assert.isFalse((yield* ctx.scripts.ListSaveApproval({ name: "poster" })).approved)
+        yield* save(ctx, "lister", poster, { writes: ["probe.post_note", "probe.read_note"] })
+        assert.isUndefined(approvals(ctx).lister)
         const codes = [
           ["writes.0", "scripts.issue.writeUnknown"],
           ["writes.1", "scripts.issue.writeReads"],
         ]
         const listed = yield* first(ctx.scripts.WatchScripts())
         assert.deepStrictEqual(
-          listed[0]?.issues.map((issue) => [issue.at, issue.code]),
+          listed
+            .find((one) => one.name === "poster")
+            ?.issues.map((issue) => [issue.at, issue.code]),
           codes,
         )
         const snapshot = yield* first(ctx.client.WatchCatalog())

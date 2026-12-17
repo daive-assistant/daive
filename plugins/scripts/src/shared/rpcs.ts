@@ -254,7 +254,8 @@ export class ScriptRpcs extends RpcGroup.make(
    * from; another one on disk refuses with `refused.changedOnDisk` unless `force`. Refused with
    * its issues, by field, when it has any; the name is checked again before any file is touched.
    * A save is my gesture: it also approves the folder as saved, so that an automation may start
-   * the script alone, and let it make the writes `file` declares without asking me.
+   * the script alone, and let it make the writes `file` declares without asking me. Not while one
+   * of them names no function that writes today: the save then approves nothing.
    */
   Rpc.make("SaveScript", {
     payload: {

@@ -198,6 +198,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.stateSaved": "Saved",
     "editor.stateModified": "Modified",
     "editor.stateNotApproved": "Saved, not approved",
+    "editor.stateNotApprovable": "Saved, not approved: a write to fix",
     "editor.discardChanges": "Discard my changes",
     "editor.moreActions": "More actions",
     "editor.copyPath": "Copy the folder's path",
@@ -355,6 +356,11 @@ export const ScriptMessages = defineMessages("scripts", {
     "approval.writesBody":
       "Once saved, the script makes these writes alone, also when an automation or a plugin starts it:",
     "approval.newWrite": "New",
+    "approval.notAWrite": "Not a write today",
+    "approval.nothingShort": "Saving approves nothing",
+    "approval.nothing":
+      "A declared write is not one any plugin of this project offers today: while it is there, saving does not approve this script, and it does not start. Once a plugin offers it, its first start asks me, naming that write.",
+    "approval.declaredTitle": "Declared writes",
     "approval.newCount": (p: { count: number }) => `${p.count} new`,
     "approval.filesTitle": "Other files",
     "approval.changedCount": (p: { count: number }) => `${p.count} changed`,
