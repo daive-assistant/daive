@@ -73,6 +73,12 @@ const messageOf = (cause: Cause.Cause<unknown>): Text => {
   )
 }
 
+/** What a log says of `cause`: a refusal by its `Text`, which the error's own rendering hides. */
+const loggedOf = (cause: Cause.Cause<unknown>): unknown => {
+  const error = Cause.squash(cause)
+  return Schema.is(Refused)(error) ? error.message : cause
+}
+
 /**
  * `memoMap`, telling `failed` each failure of a layer it builds as it happens: before that layer
  * closes what it holds, which may never end. Only an interruption is not told.
@@ -307,7 +313,7 @@ export class Plugins extends Context.Service<
               failures.set(id, messageOf(failing))
               yield* Effect.logWarning(
                 "A plugin could not be loaded, and what it held did not close in time",
-                failing,
+                loggedOf(failing),
               )
               return
             }
@@ -323,7 +329,7 @@ export class Plugins extends Context.Service<
             }
             failures.set(id, messageOf(started.cause))
             // The cause quotes what the plugin threw.
-            yield* Effect.logWarning("A plugin could not be loaded", started.cause)
+            yield* Effect.logWarning("A plugin could not be loaded", loggedOf(started.cause))
           }).pipe(Effect.annotateLogs(PLUGIN_LOG_KEY, plugin.manifest.id))
 
         const { order, refused } = loadOrder(
