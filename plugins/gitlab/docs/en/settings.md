@@ -5,21 +5,21 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 | Setting | What it is | Default |
 |---|---|---|
 | Instance address | The address of my GitLab, with no path (`https://gitlab.example.com`). | none |
-| Token | A personal access token with the `read_api` scope, or `api` to post reviews. It goes to the vault, is never shown again (only whether it is set and its last four characters), and never reaches the environment, a log, an event or a notification. | none |
+| Token | A personal access token with the `read_api` scope, or `api` to write on GitLab. It goes to the vault, is never shown again (only whether it is set and its last four characters), and never reaches the environment, a log, an event or a notification. | none |
 | Read every | How often Daive reads GitLab while one of its pages is shown, in seconds, between 15 and 3600. It reads less often when no page is shown. | 60 |
 | Merge requests to sync | The queries that say which open merge requests Daive reads, one per item of the list (Enter adds one). | `author:@me`, `assignee:@me`, `reviewer:@me` |
 | Review label | The label that says a merge request waits for its review. | `RFR` |
 | Service accounts | How the names of service accounts (review bots) start: their threads do not count as a review. | `sa_` |
-| Allow Daive to post on GitLab | Off, Daive only reads. On, an agent may post a review, and each one waits for my yes, comment by comment, before it leaves. The token then needs the `api` scope. | off |
+| Allow Daive to write on GitLab | Off, Daive only reads. On, an agent may post a review and my scripts may write through the [functions](functions.md), each write waiting for my yes, showing what leaves. The token then needs the `api` scope. | off |
 
-## Allow Daive to post on GitLab {#allow-writes}
+## Allow Daive to write on GitLab {#allow-writes}
 
-`allowWrites` is the switch of the only write the plugin has: posting a review (see [Writing on GitLab](index.md#writing-on-gitlab)). It is off until I turn it on, and the token's scope follows it:
+`allowWrites` is the switch of every write the plugin has: a review an agent posts, and the writes of the [functions](functions.md) (labels, reviewers, a comment, a draft review, a thread resolved, a description, a manual job started, an approval). See [Writing on GitLab](index.md#writing-on-gitlab). It is off until I turn it on, and the token's scope follows it:
 
-- **Off**: Daive only reads, with `read_api`. An agent that tries to post is refused with that reason before any card is shown.
-- **On**: an agent or a script may post a review, which needs a token with `api`. Each post still shows every comment and waits for my yes, whatever the permission mode and whatever launched it: an agent in a run launched alone by an automation is refused, a script there waits for my yes. Only a script's post that an action I approved beforehand declares leaves without the card (see [Writing on GitLab](index.md#writing-on-gitlab)).
+- **Off**: Daive only reads, with `read_api`. A write is refused with that reason before any card is shown, and one approved beforehand is refused all the same.
+- **On**: an agent or a script may write, which needs a token with `api`. Each write still shows exactly what leaves and waits for my yes, whatever the permission mode and whatever launched it: an agent in a run launched alone by an automation is refused, a script there waits for my yes. Only a write that an action I approved beforehand declares leaves without the card (see [Writing on GitLab](index.md#writing-on-gitlab)).
 
-A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each post still asks, as above.
+A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each write still asks, as above.
 
 ## Merge requests to sync
 
@@ -30,6 +30,6 @@ Each query is a filter, in the language of the views: `project:team/api AND labe
 - A query that is not a filter is refused when I save, with why.
 - Changing the queries reads GitLab again at once, telling nothing of what was already there. An empty list syncs nothing.
 
-**Test connection** reads who the token belongs to, the version of the instance, the token's scopes and its expiry. While posting is off, it tells me when the token only reads; while it is on, whether the token can post (it needs `api`). A token that only reads is the one to use when Daive should never write.
+**Test connection** reads who the token belongs to, the version of the instance, the token's scopes and its expiry. While writing is off, it tells me when the token only reads; while it is on, whether the token can write (it needs `api`). A token that only reads is the one to use when Daive should never write.
 
 A project may fix any of these values for its team in `daive.config.ts` with `["@daive/plugin-gitlab", { readyLabel: "ready" }]`. A fixed value wins over the saved one and is shown read only. The token is never fixed there: the file is committed.
