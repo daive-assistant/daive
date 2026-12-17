@@ -1,10 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-  exampleOf,
-  jsonIn,
-  schemaProblems,
-  valueProblems,
-} from "../src/server/domain/jsonSchema.ts"
+import { exampleOf, jsonIn, schemaProblems, valueProblems } from "./jsonSchema.ts"
 
 const SCHEMA = {
   type: "object",
