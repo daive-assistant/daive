@@ -9,6 +9,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Schema, Stream } from "effect"
 import { HttpServer } from "effect/http"
 import {
+  FAKE_WRITES_KEY,
+  FAKES_FOLDER,
   FORBIDDEN_REMOTE_PORTS,
   REMOTES_FILE,
   remoteAddressOf,
@@ -56,6 +58,19 @@ const get = (url: string) =>
         retryAfter: response.headers.get("retry-after"),
         body: await response.text(),
       }),
+      () => null,
+    ),
+  )
+
+/** Posts `body` as JSON to `url`: its status, `null` when nothing answered. */
+const post = (url: string, body: unknown) =>
+  Effect.promise(() =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(
+      (response) => response.status,
       () => null,
     ),
   )
@@ -240,6 +255,71 @@ describe("the sandbox's fake remotes", () => {
             yield* statusWhen((one) => one.state === "ok" && one.rows === 2)
           }).pipe(Effect.provide(sandbox(home)), Effect.scoped)
         }).pipe(Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    "record each write a fake took, list them the latest first, and keep them across a restart",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" })
+        const file = join(home, FAKES_FOLDER, PLUGIN, `${FAKE_WRITES_KEY}.json`)
+
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          const remote = yield* remoteOfRelay
+          // None yet, and listing creates nothing.
+          assert.deepStrictEqual(yield* client.ListFakeWrites({}), [])
+          assert.isFalse(yield* fs.exists(file))
+
+          assert.strictEqual(yield* post(`${remote}/items`, { title: "Second" }), 201)
+          assert.strictEqual(yield* post(`${remote}/items`, { title: "Third" }), 201)
+          // A write the fake refuses changes nothing and is not recorded.
+          assert.strictEqual(yield* post(`${remote}/items`, { name: "No title" }), 400)
+
+          const writes = yield* client.ListFakeWrites({})
+          assert.deepStrictEqual(
+            writes.map(({ plugin, kind, entity, body }) => ({ plugin, kind, entity, body })),
+            [
+              {
+                plugin: PLUGIN,
+                kind: "item.create",
+                entity: { kind: "relay.item", id: "3" },
+                body: { title: "Third" },
+              },
+              {
+                plugin: PLUGIN,
+                kind: "item.create",
+                entity: { kind: "relay.item", id: "2" },
+                body: { title: "Second" },
+              },
+            ],
+          )
+          assert.isAtLeast(writes[0]?.at ?? 0, writes[1]?.at ?? 0)
+          assert.deepStrictEqual(yield* client.ListFakeWrites({ plugin: PLUGIN }), writes)
+          assert.deepStrictEqual(yield* client.ListFakeWrites({ plugin: "nobody" }), [])
+
+          // The key they are kept under is the sandbox's own: a plugin's fake may not take it.
+          const refused = yield* client.Happen({ cue: "writes-taken" }).pipe(Effect.flip)
+          assert.isTrue(
+            refused._tag === "Refused" &&
+              isTextKey(refused.message) &&
+              refused.message.key === "core.sandbox.cueFailed",
+          )
+          assert.strictEqual((yield* client.ListFakeWrites({})).length, 2)
+        }).pipe(Effect.provide(sandbox(home)), Effect.scoped)
+        assert.isTrue(yield* fs.exists(file))
+
+        // Started again on its home: the writes are still there.
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          assert.deepStrictEqual(
+            (yield* client.ListFakeWrites({})).map(({ body }) => body),
+            [{ title: "Third" }, { title: "Second" }],
+          )
+        }).pipe(Effect.provide(sandbox(home)), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

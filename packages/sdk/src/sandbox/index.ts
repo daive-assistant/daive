@@ -14,7 +14,7 @@ import {
   type SubscriptionRef,
 } from "effect"
 import type { HttpRouter } from "effect/http"
-import type { Text, Workspace } from "../contracts/index.ts"
+import type { EntityRef, FakeWrite, Text, Workspace } from "../contracts/index.ts"
 
 /**
  * What a plugin's fake world holds, kept under `<home>/fakes/<plugin>/` so that it survives a
@@ -26,7 +26,8 @@ export class FakeStore extends Context.Service<
     /**
      * The value `key` (a short name: lower case, digits, `-` and `_`), kept in
      * `<home>/fakes/<plugin>/<key>.json` on every change; `initial()` the first time. One key holds
-     * one value, of the schema it was first asked with.
+     * one value, of the schema it was first asked with. `writes` is the sandbox's own
+     * (`FakeWrites`): asking for it dies.
      */
     readonly ref: <A, I>(
       key: string,
@@ -35,6 +36,29 @@ export class FakeStore extends Context.Service<
     ) => Effect.Effect<SubscriptionRef.SubscriptionRef<A>>
   }
 >()("@daive/sdk/sandbox/FakeStore") {}
+
+/**
+ * Every write a plugin's fake remote took, recorded so that the Devtools list it
+ * (`ListFakeWrites`): kept in `<home>/fakes/<plugin>/writes.json`, the latest 1,000 of each
+ * plugin. A fake records the writes it took (they changed its world), never one it refused.
+ */
+export class FakeWrites extends Context.Service<
+  FakeWrites,
+  {
+    /**
+     * Records a write of this plugin: `kind`, what it is (`discussion.create`); `entity`, the row
+     * of the plugin's store it is about; `body`, what the plugin sent (plain JSON), never a
+     * secret. Stamped with the plugin and the time.
+     */
+    readonly record: (write: {
+      readonly kind: string
+      readonly entity?: EntityRef
+      readonly body: unknown
+    }) => Effect.Effect<void>
+    /** The writes of this plugin, the latest first. */
+    readonly list: Effect.Effect<ReadonlyArray<FakeWrite>>
+  }
+>()("@daive/sdk/sandbox/FakeWrites") {}
 
 /** What a cue may ask of the sandbox itself. */
 export class SandboxControl extends Context.Service<
@@ -63,7 +87,7 @@ export class SandboxControl extends Context.Service<
 >()("@daive/sdk/sandbox/SandboxControl") {}
 
 /** What a plugin's fake remote, seeds and cues are given. */
-export type SandboxEnv = FakeStore | SandboxControl | FileSystem.FileSystem | Path.Path
+export type SandboxEnv = FakeStore | FakeWrites | SandboxControl | FileSystem.FileSystem | Path.Path
 
 /**
  * A real git repository the seed creates under `<home>/repos/<name>`, with a bare remote under

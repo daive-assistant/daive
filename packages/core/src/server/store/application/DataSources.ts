@@ -42,8 +42,20 @@ import {
   paceOf,
   rebuildDueAt,
 } from "../domain/cadence.ts"
-import { scrubbedText, stableJson } from "../domain/rows.ts"
-import { Stores } from "./Stores.ts"
+import {
+  clearableBy,
+  isMarked,
+  type Mark,
+  type Marks,
+  markKeyOf,
+  NO_MARKS,
+  withoutMarks,
+  writeBegun,
+  writeEnded,
+} from "../domain/ownWrites.ts"
+import { type RowId, scrubbedText, stableJson } from "../domain/rows.ts"
+import { AppliedOwnWrites } from "./OwnWrites.ts"
+import { Stores, type Written } from "./Stores.ts"
 
 /**
  * How long an instance an earlier run left may wait for its plugin to open it again, once its
@@ -113,6 +125,10 @@ const failureOf = (cause: Cause.Cause<SourceFailed | Refused>): Text =>
  * written by `Stores`, and the reader hears what it changed (`applied`) once it is written: one
  * write and its telling at a time for a source, never cut short once the write is done. Where an
  * instance stood (its last read, what it holds) is the store's, so a restart goes on from there.
+ *
+ * A plugin's own writes to its service are marked (`DataSourceHandle.writing`): while a row is,
+ * its reader hears it as its own (`Applied.mine`), and what records an event about it during
+ * that `applied` reads so (`AppliedOwnWrites`). The marks are kept while this server runs.
  */
 export class DataSources extends Context.Service<
   DataSources,
@@ -173,6 +189,88 @@ export class DataSources extends Context.Service<
         const paceAt = (now: number) => paceOf(pages.values(), now)
         /** The rebuilds each plugin asked of its own store: how many, and the last one. */
         const rebuilds = new Map<string, { readonly count: number; readonly lastAt: number }>()
+        /** The rows each plugin wrote itself (`writing`), by plugin. */
+        const marks = new Map<string, Marks>()
+        /** Counts the ends of writes and the starts of reads, in their order (`ownWrites.ts`). */
+        let steps = 0
+        const nextStep = () => {
+          steps += 1
+          return steps
+        }
+        const marksOf = (owner: string): Marks => marks.get(owner) ?? NO_MARKS
+        const setMarks = (owner: string, next: Marks) => {
+          if (next.size === 0) marks.delete(owner)
+          else marks.set(owner, next)
+        }
+
+        /** Whether the read of `instance` that wrote `written` saw the row of `mark`. */
+        const saw = (source: Registered, instance: Instance, written: Written, mark: Mark) =>
+          Effect.gen(function* () {
+            const changes = written.kinds[mark.kind]
+            const changed =
+              changes !== undefined &&
+              (changes.added.some((row) => String(row.id) === mark.id) ||
+                changes.changed.some((pair) => String(pair.after.id) === mark.id) ||
+                changes.gone.some((gone) => String(gone.row.id) === mark.id))
+            if (changed) return true
+            return yield* stores.holds(source.owner, source.name, instance.key, mark.kind, mark.id)
+          })
+
+        /**
+         * Once a read that started at `startedAt` was told: the rows it saw that were written
+         * before it started are no longer marked. Its failure is logged and clears nothing.
+         */
+        const settle = (
+          source: Registered,
+          instance: Instance,
+          startedAt: number,
+          written: Written,
+        ) =>
+          Effect.gen(function* () {
+            const candidates = clearableBy(marksOf(source.owner), startedAt)
+            if (candidates.length === 0) return
+            const seen = new Set<string>()
+            for (const mark of candidates) {
+              if (yield* saw(source, instance, written, mark)) {
+                seen.add(markKeyOf(mark.kind, mark.id))
+              }
+            }
+            // As the marks are now: a write of the same row begun meanwhile keeps it marked.
+            const now = marksOf(source.owner)
+            setMarks(
+              source.owner,
+              withoutMarks(
+                now,
+                clearableBy(now, startedAt).filter((mark) =>
+                  seen.has(markKeyOf(mark.kind, mark.id)),
+                ),
+              ),
+            )
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.flatMap(prettyOf(cause), (pretty) =>
+                Effect.logError("The rows a plugin wrote itself could not be settled", pretty),
+              ),
+            ),
+          )
+
+        /** Runs `write` with the row marked as the plugin's own, from its start on. */
+        const writing = <A, E, R>(
+          owner: string,
+          kind: string,
+          id: RowId,
+          write: Effect.Effect<A, E, R>,
+        ): Effect.Effect<A, E, R> =>
+          Effect.acquireUseRelease(
+            // A kind the plugin did not declare dies, as every other name of its store.
+            Effect.andThen(
+              stores.get(owner, kind, id),
+              Effect.sync(() => setMarks(owner, writeBegun(marksOf(owner), kind, id))),
+            ),
+            () => write,
+            () =>
+              Effect.sync(() => setMarks(owner, writeEnded(marksOf(owner), kind, id, nextStep()))),
+          )
 
         const idOf = (source: Registered, instance: Instance) =>
           dataSourceId(source.owner, source.name, instance.key)
@@ -218,6 +316,8 @@ export class DataSources extends Context.Service<
               asked,
               known: (kind) => stores.known(source.owner, source.name, instance.key, kind),
             }
+            // Before the service is asked: a write that ended before this is one this read sees.
+            const startedAt = nextStep()
             const exit = yield* Effect.exit(
               Effect.gen(function* () {
                 const batch = yield* source.reader.read(instance.params, context)
@@ -232,30 +332,36 @@ export class DataSources extends Context.Service<
                         batch,
                         { current: () => isCurrent(source, instance) && instance.epoch === epoch },
                       )
-                      if (Option.isNone(written) || source.reader.applied === undefined) {
-                        return written
-                      }
-                      yield* source.reader
-                        .applied({
-                          source: source.name,
-                          key: instance.key,
-                          params: instance.params,
-                          // As the write found it: a store emptied since the read began
-                          // makes it a first one.
-                          first: written.value.first,
-                          full: batch.full,
-                          kinds: written.value.kinds,
-                        })
-                        .pipe(
-                          Effect.catchCause((cause) =>
-                            Effect.flatMap(prettyOf(cause), (pretty) =>
-                              Effect.logError(
-                                `${id} was written, and telling what it changed failed`,
-                                pretty,
+                      if (Option.isNone(written)) return written
+                      const owner = source.owner
+                      const mine = (kind: string, row: RowId) => isMarked(marksOf(owner), kind, row)
+                      if (source.reader.applied !== undefined) {
+                        yield* source.reader
+                          .applied({
+                            source: source.name,
+                            key: instance.key,
+                            params: instance.params,
+                            // As the write found it: a store emptied since the read began
+                            // makes it a first one.
+                            first: written.value.first,
+                            full: batch.full,
+                            kinds: written.value.kinds,
+                            mine,
+                          })
+                          .pipe(
+                            Effect.provideService(AppliedOwnWrites, { owner, mine }),
+                            Effect.catchCause((cause) =>
+                              Effect.flatMap(prettyOf(cause), (pretty) =>
+                                Effect.logError(
+                                  `${id} was written, and telling what it changed failed`,
+                                  pretty,
+                                ),
                               ),
                             ),
-                          ),
-                        )
+                          )
+                      }
+                      // Told as its own; the next reads of these rows are news again.
+                      yield* settle(source, instance, startedAt, written.value)
                       return written
                     }),
                   ),
@@ -583,6 +689,12 @@ export class DataSources extends Context.Service<
                 }).pipe(
                   Effect.withSpan("store.DataSources.refresh", {
                     attributes: { owner, source: name },
+                  }),
+                ),
+              writing: (kind, id, write) =>
+                writing(owner, kind, id, write).pipe(
+                  Effect.withSpan("store.DataSources.writing", {
+                    attributes: { owner, source: name, kind },
                   }),
                 ),
               statuses: SubscriptionRef.changes(statuses).pipe(

@@ -14,6 +14,7 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
       ListSandboxInfo: () => world.info,
       ListCues: () => Effect.succeed(world.cues),
       Happen: ({ cue, args }) => world.happen(cue, args),
+      ListFakeWrites: ({ plugin }) => world.writes(plugin),
       ListFaults: () => faults.list,
       WatchFaults: () => faults.changes,
       SetFault: ({ fault }) => faults.set(fault),

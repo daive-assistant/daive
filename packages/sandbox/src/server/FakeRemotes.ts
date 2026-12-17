@@ -1,10 +1,11 @@
 import { createServer } from "node:http"
 import { join } from "node:path"
 import type { Home } from "@daive/core/composition"
-import { FakeStore, type SandboxEnv, type SandboxPlugin } from "@daive/sdk/sandbox"
+import { FakeWrite } from "@daive/sdk/contracts"
+import { FakeStore, FakeWrites, type SandboxEnv, type SandboxPlugin } from "@daive/sdk/sandbox"
 import type { FileSpec } from "@daive/sdk/server"
 import { NodeHttpServer } from "@effect/platform-node"
-import { Context, Effect, Exit, Layer, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { Clock, Context, Effect, Exit, Layer, Schema, Scope, Stream, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { RemoteFaultMiddleware, SandboxFaults } from "./SandboxFaults.ts"
 
@@ -12,8 +13,8 @@ import { RemoteFaultMiddleware, SandboxFaults } from "./SandboxFaults.ts"
  * The fake remotes of a sandbox and their worlds: each plugin's fake remote served on
  * `127.0.0.1`, on a port of its own, kept in `<home>/remotes.json` so that a sandbox started again
  * on its home serves it where the plugin's settings (seeded once) point; and each plugin's fake
- * world, kept in `<home>/fakes/<plugin>/`. Nothing here names a plugin: they are the loaded
- * entries'.
+ * world, kept in `<home>/fakes/<plugin>/`, with the writes it took. Nothing here names a plugin:
+ * they are the loaded entries'.
  */
 
 /** The port of each plugin's fake remote, by plugin id: `<home>/remotes.json` v1. */
@@ -109,6 +110,67 @@ export const fakeStoreOf = (
       return made
     }).pipe(Effect.withSpan("sandbox.FakeStore.ref", { attributes: { plugin, key } }))
   return FakeStore.of({ ref })
+}
+
+/** The key of a plugin's fake store that holds its fake writes: the sandbox's, never the plugin's. */
+export const FAKE_WRITES_KEY = "writes"
+
+/** How many fake writes are kept per plugin: the latest. */
+export const FAKE_WRITES_KEPT = 1000
+
+const FakeWritesValue = Schema.Array(FakeWrite)
+
+/** `store` as a plugin's fake, seed and cues are given it: the key of the fake writes dies. */
+export const pluginFakeStoreOf = (store: FakeStore["Service"]): FakeStore["Service"] =>
+  FakeStore.of({
+    ref: (key, schema, initial) =>
+      key === FAKE_WRITES_KEY
+        ? Effect.die(new Error(`The fake store's key ${key} is the sandbox's own.`))
+        : store.ref(key, schema, initial),
+  })
+
+/** What a write's body is kept as: plain JSON, what the file and the Devtools can hold. */
+const plainJsonOf = (body: unknown): unknown => {
+  const json = JSON.stringify(body)
+  return json === undefined ? null : (JSON.parse(json) as unknown)
+}
+
+/**
+ * The `FakeWrites` of `plugin`, kept in its fake store under `FAKE_WRITES_KEY` (the latest
+ * `FAKE_WRITES_KEPT`). Listing a plugin that never recorded one creates nothing: `kept` says
+ * whether a file of an earlier run holds some.
+ */
+export const fakeWritesOf = (
+  store: FakeStore["Service"],
+  plugin: string,
+  kept: Effect.Effect<boolean>,
+): FakeWrites["Service"] => {
+  let opened = false
+  const writes = Effect.suspend(() => {
+    opened = true
+    return store.ref(FAKE_WRITES_KEY, FakeWritesValue, () => [])
+  })
+  return FakeWrites.of({
+    record: (write) =>
+      Effect.gen(function* () {
+        const held = yield* writes
+        const at = yield* Clock.currentTimeMillis
+        const recorded: FakeWrite = {
+          plugin,
+          kind: write.kind,
+          ...(write.entity === undefined ? {} : { entity: write.entity }),
+          body: plainJsonOf(write.body),
+          at,
+        }
+        yield* SubscriptionRef.update(held, (all) => [...all, recorded].slice(-FAKE_WRITES_KEPT))
+      }).pipe(
+        Effect.withSpan("sandbox.FakeWrites.record", { attributes: { plugin, kind: write.kind } }),
+      ),
+    list: Effect.gen(function* () {
+      if (!opened && !(yield* kept)) return []
+      return (yield* SubscriptionRef.get(yield* writes)).toReversed()
+    }).pipe(Effect.withSpan("sandbox.FakeWrites.list", { attributes: { plugin } })),
+  })
 }
 
 /** How many times a fake remote asks the system for another port it may take. */

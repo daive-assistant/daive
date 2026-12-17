@@ -15,6 +15,7 @@ export {
   STORE_FOLDER,
 } from "./adapters/NodeSqlite.ts"
 export { DataSources, UNOPENED_GRACE_MS } from "./application/DataSources.ts"
+export { AppliedOwnWrites, isOwnWrite } from "./application/OwnWrites.ts"
 export {
   type InstanceState,
   Stores,

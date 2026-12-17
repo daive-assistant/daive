@@ -212,6 +212,13 @@ export interface Applied<P> {
   readonly full: boolean
   /** By kind, the owned kinds too; a kind nothing changed in has three empty lists or is absent. */
   readonly kinds: Readonly<Record<string, KindChanges>>
+  /**
+   * Whether the row `id` of `kind` is the plugin's own doing (`DataSourceHandle.writing`): what
+   * changed on it is not news, and the plugin sends no notice about it. The core marks the
+   * events `Journal.append` records about it meanwhile (`scope.byDaive`) on its own. Only the
+   * rows named to `writing` are: what they own is the plugin's to relate.
+   */
+  readonly mine: (kind: string, id: RowId) => boolean
 }
 
 /**
@@ -260,6 +267,22 @@ export interface DataSourceHandle<P> {
    * (`ReadContext.asked`); answers once those reads ended, whatever they found.
    */
   readonly refresh: (key?: string) => Effect.Effect<void>
+  /**
+   * Runs `write`, the plugin's own write to the outside service about the row `id` of `kind` (a
+   * declared kind of its store, of any of its sources), and marks that row as its own doing:
+   * from the start of `write` until a read that started after `write` ended, and whose instance
+   * holds the row or saw it change, has been applied. Meanwhile what the reads find changed on
+   * it is Daive's own: `Applied.mine` says so, and the events recorded about it are marked
+   * (`scope.byDaive`). A read already under way when `write` ended does not clear the mark.
+   *
+   * The mark holds whatever `write` gives, a failure too: a write that failed may still have
+   * reached the service. A mark no read ever clears only keeps that row quiet.
+   */
+  readonly writing: <A, E, R>(
+    kind: string,
+    id: RowId,
+    write: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>
   /** How the reads of its instances go, at once and then on every change. */
   readonly statuses: Stream.Stream<ReadonlyArray<DataSourceStatus>>
 }
