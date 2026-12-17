@@ -1,0 +1,35 @@
+# Agents
+
+An agent is a set of instructions for Claude, ready to launch on a target: a merge request, a worktree, a workspace. I write it once; it then shows in the **Actions** menu of the targets it applies to, and each launch is a **run** I follow in **Runs**.
+
+Each run opens a Claude Code session, in the folder the agent asks for, with its instructions. Claude works, then declares its **verdict**: OK, Blocked or Failed, with a summary and a link. The verdict is declared by Claude, not checked by Daive.
+
+## Where agents live
+
+Each agent is a JSON file of the project, `agents/<name>.json`, kept in git with the code: the team shares the agents it writes. The file is the source of truth: I can edit it by hand, and Daive reads it again at once. A file that does not read as an agent is listed with why, rather than hidden.
+
+Drafts (an agent I started and have not created yet) and runs stay in Daive's own folder of the project, never in git.
+
+## Templates
+
+Five agents are ready to copy. The one I make from a template is mine: I change it as I like.
+
+| Template | On | What it does |
+|---|---|---|
+| Review a merge request | a merge request | Reads it, writes a review, and posts it only once I approve each comment. |
+| Fix the CI | a merge request | Finds why the pipeline failed, fixes it on the branch and pushes. Recommended at **Pipeline failed**. |
+| Address threads | a merge request | Handles the unresolved threads I pick: changes the code, or drafts a reply for me. Recommended at **Threads to address**. |
+| Implement from a description | a workspace | Implements what I describe in an isolated copy, with tests, and commits. |
+| Rebase a branch | a merge request, a worktree | Rebases the branch onto its target, resolves conflicts and pushes. Recommended at **In conflict**. |
+
+A template shows only when the project has every kind of target it applies to: the merge request ones need the GitLab plugin.
+
+## Nothing is written outside without me
+
+An agent reaches another service only through the operations of a plugin, such as reading a merge request or posting a review. Every operation that writes asks me at each call, with exactly what will leave: no autonomy, no permission mode and no automation skips it. What Claude Code runs itself in the session (a `git push` through its terminal) follows the session's permission mode: see [Autonomy](editor.md#autonomy).
+
+## Where to go next
+
+- [My agents](agents.md): the list, the filters, what a row shows.
+- [Writing an agent](editor.md): the editor, section by section.
+- [A run of an agent](runs.md): what happens at launch, when the agent is blocked, when Daive restarts.
