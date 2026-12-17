@@ -18,6 +18,7 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
+import { Launcher, RunLog, Runs, runsFacetOf, triggersFacetOf } from "../runs/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
@@ -57,9 +58,10 @@ const strayEntityOf = (
  * the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
  * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
- * local names; a target kind "of the store" is published by the catalog from its rows), the
- * `Redactor`, an `HttpClient` whose requests carry no
- * trace header, and the platform's `FileSystem` and `Path`. Several facets share a name with a
+ * local names; a target kind "of the store" is published by the catalog from its rows), the runs
+ * (`Runs`, the same for every plugin, and `Triggers`, what it launches alone recorded under its
+ * id), the `Redactor`, an `HttpClient` whose requests carry no trace header, and the platform's
+ * `FileSystem` and `Path`. Several facets share a name with a
  * core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower shape: the
  * SDK's come as `Sdk.*`.
  *
@@ -94,6 +96,8 @@ export const PluginEnvLive = Layer.effect(
     const stores = yield* Stores
     const dataSources = yield* DataSources
     const catalog = yield* Catalog
+    const launcher = yield* Launcher
+    const runsFacet = runsFacetOf(yield* Runs, yield* RunLog, launcher)
     // A plugin's requests get a client span, and no trace header: what this machine traces is
     // not the outside service's business.
     const http = HttpClient.transformResponse(
@@ -322,6 +326,8 @@ export const PluginEnvLive = Layer.effect(
             notify: (notification) => center.notify(id, notification),
           }),
           Context.add(Sdk.Catalog, catalogFacetOf(catalog, id)),
+          Context.add(Sdk.Runs, runsFacet),
+          Context.add(Sdk.Triggers, triggersFacetOf(launcher, id)),
         )
       }),
     })

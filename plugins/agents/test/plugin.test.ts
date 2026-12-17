@@ -18,7 +18,10 @@ layer(TestApp({ plugins: [PLUGIN] }), { excludeTestServices: true })("the agents
       )
       assert.deepStrictEqual(
         snapshot.actionKinds.map((kind) => [kind.kind, kind.plugin]),
-        [["agent", "agents"]],
+        [
+          ["session", "core"],
+          ["agent", "agents"],
+        ],
       )
     }),
   )

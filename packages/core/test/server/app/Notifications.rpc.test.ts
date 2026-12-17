@@ -88,21 +88,27 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
   excludeTestServices: true,
 })("notifications over WebSocket", (it) => {
   describe("the kinds of notice", () => {
-    it.effect("are the core's, about its sessions, and those each plugin declared", () =>
-      Effect.gen(function* () {
-        const kinds = yield* first((yield* coreClient).WatchNoticeKinds())
-        assert.deepStrictEqual(
-          kinds.map(({ source, kind, level, defaultOn }) => ({ source, kind, level, defaultOn })),
-          [
-            { source: "core", kind: "session.waiting", level: "attention", defaultOn: undefined },
-            { source: "core", kind: "session.finished", level: "success", defaultOn: undefined },
-            { source: "core", kind: "session.failed", level: "error", defaultOn: undefined },
-            { source: "tally", kind: "tickAdded", level: "info", defaultOn: undefined },
-            { source: "tally", kind: "digest", level: "info", defaultOn: false },
-          ],
-        )
-        assert.strictEqual(keyOf(kinds.at(-2)?.label), "tally.tickAddedLabel")
-      }),
+    it.effect(
+      "are the core's, about its sessions and its runs, and those each plugin declared",
+      () =>
+        Effect.gen(function* () {
+          const kinds = yield* first((yield* coreClient).WatchNoticeKinds())
+          assert.deepStrictEqual(
+            kinds.map(({ source, kind, level, defaultOn }) => ({ source, kind, level, defaultOn })),
+            [
+              { source: "core", kind: "session.waiting", level: "attention", defaultOn: undefined },
+              { source: "core", kind: "session.finished", level: "success", defaultOn: undefined },
+              { source: "core", kind: "session.failed", level: "error", defaultOn: undefined },
+              { source: "core", kind: "run.waiting", level: "attention", defaultOn: undefined },
+              { source: "core", kind: "run.succeeded", level: "success", defaultOn: undefined },
+              { source: "core", kind: "run.failed", level: "error", defaultOn: undefined },
+              { source: "core", kind: "run.interrupted", level: "attention", defaultOn: undefined },
+              { source: "tally", kind: "tickAdded", level: "info", defaultOn: undefined },
+              { source: "tally", kind: "digest", level: "info", defaultOn: false },
+            ],
+          )
+          assert.strictEqual(keyOf(kinds.at(-2)?.label), "tally.tickAddedLabel")
+        }),
     )
   })
 

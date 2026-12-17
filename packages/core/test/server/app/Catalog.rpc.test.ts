@@ -187,7 +187,10 @@ describe("the catalog over WebSocket", () => {
         )
         assert.deepStrictEqual(
           snapshot.actionKinds.map((kind) => [kind.kind, kind.plugin]),
-          [["probe", "probe"]],
+          [
+            ["session", "core"],
+            ["probe", "probe"],
+          ],
         )
         const editorOf = (key: string) =>
           snapshot.launchables.find((one: Launchable) => subjectKey(one.subject) === key)?.editor
@@ -195,6 +198,8 @@ describe("the catalog over WebSocket", () => {
         assert.isUndefined(editorOf("probe:away"))
         assert.isUndefined(editorOf("probe:plain"))
         assert.isUndefined(editorOf("probe:broken"))
+        // The core's own action is edited in Settings.
+        assert.strictEqual(editorOf("session:new"), "/settings/sessions")
       }),
     ),
   )

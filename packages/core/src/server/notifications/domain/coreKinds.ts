@@ -10,8 +10,19 @@ export const sessionNoticeKind = (of: SessionNoticeOf): string => `session.${of}
 export const sessionNoticeKey = (id: string): string => `session:${id}`
 
 /**
- * The notice kinds of the core itself, source `core`: those of its sessions. A notification of the
- * core names one of these.
+ * The kinds of the core's notices about a run, by the status it enters: sent by the runs (their
+ * `RUN_NOTICE_KINDS`), declared here, where the notifications know the core's kinds.
+ */
+export const RUN_NOTICE_KIND = {
+  waiting: "run.waiting",
+  succeeded: "run.succeeded",
+  failed: "run.failed",
+  interrupted: "run.interrupted",
+} as const
+
+/**
+ * The notice kinds of the core itself, source `core`: those of its sessions and of its runs. A
+ * notification of the core names one of these.
  */
 export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
   {
@@ -31,5 +42,29 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     label: NotificationsMessages.text("sessionFailedLabel"),
     help: NotificationsMessages.text("sessionFailedHelp"),
     level: "error",
+  },
+  {
+    kind: RUN_NOTICE_KIND.waiting,
+    label: NotificationsMessages.text("runWaitingLabel"),
+    help: NotificationsMessages.text("runWaitingHelp"),
+    level: "attention",
+  },
+  {
+    kind: RUN_NOTICE_KIND.succeeded,
+    label: NotificationsMessages.text("runSucceededLabel"),
+    help: NotificationsMessages.text("runSucceededHelp"),
+    level: "success",
+  },
+  {
+    kind: RUN_NOTICE_KIND.failed,
+    label: NotificationsMessages.text("runFailedLabel"),
+    help: NotificationsMessages.text("runFailedHelp"),
+    level: "error",
+  },
+  {
+    kind: RUN_NOTICE_KIND.interrupted,
+    label: NotificationsMessages.text("runInterruptedLabel"),
+    help: NotificationsMessages.text("runInterruptedHelp"),
+    level: "attention",
   },
 ]

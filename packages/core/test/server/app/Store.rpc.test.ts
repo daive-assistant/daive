@@ -235,7 +235,10 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
           "tally",
         ])
         const events = yield* first(client.WatchEventKinds())
-        assert.deepStrictEqual([...new Set(events.map((kind) => kind.owner))], ["tally"])
+        assert.deepStrictEqual([...new Set(events.map((kind) => kind.owner))].sort(), [
+          "core",
+          "tally",
+        ])
       }),
     )
   })

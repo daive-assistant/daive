@@ -1,0 +1,1309 @@
+import { randomUUID } from "node:crypto"
+import { join, resolve } from "node:path"
+import {
+  CORE_SOURCE,
+  canAbandon,
+  canPause,
+  checkValue,
+  isDaivePage,
+  isEnded,
+  isLabelledRef,
+  isRequired,
+  type LabelledRef,
+  type Launchable,
+  type LaunchedBy,
+  LaunchMessages,
+  LaunchRefused,
+  type LaunchRequest,
+  type Need,
+  type OperationPreview,
+  OUTPUT_LIMITS,
+  type OutputSpec,
+  outputsSize,
+  type PlannedPlacement,
+  Refused,
+  type ResolvedInput,
+  type Rule,
+  type Run,
+  RunMessages,
+  type RunSummary,
+  ruleKeyOf,
+  SessionOrigin,
+  SessionSpec,
+  subjectKey,
+  type TargetRef,
+  type TargetSnapshot,
+  TargetsMessages,
+  type Text,
+  type Trust,
+  type Value,
+  type Wait,
+  WORKSPACE_KIND,
+} from "@daive/sdk/contracts"
+import {
+  type ActionKind,
+  type ChildLaunch,
+  type Operated,
+  type OperateRequest,
+  OperationCancelled,
+  RunFailed,
+  type RunScope,
+  Sessions,
+  type TriggerLaunch,
+} from "@daive/sdk/server"
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Stream,
+  SubscriptionRef,
+} from "effect"
+import {
+  Catalog,
+  Operations,
+  outputTrust,
+  Planner,
+  previewOf,
+  producedBy,
+  runCall,
+  unattendedWrite,
+} from "../../catalog/index.ts"
+import { Home, isWithin, PLUGINS_DATA_FOLDER, realPathOf } from "../../platform/index.ts"
+import { Preferences } from "../../settings/index.ts"
+import { Workspaces } from "../../workspaces/index.ts"
+import { SESSION_KIND } from "../domain/notices.ts"
+import {
+  attendedOf,
+  drawnOutputOf,
+  failedWith,
+  followingSessions,
+  isLaunchedAlone,
+  isLive,
+  modeAtMost,
+  moved,
+  nextStepOf,
+  summaryOf,
+  targetRefsOf,
+  withWaits,
+} from "../domain/runRecord.ts"
+import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
+import { RunLog } from "./RunLog.ts"
+import { RunStore } from "./RunStore.ts"
+import { stopRunWith } from "./stopRun.ts"
+
+/** How long, after a restart, a waiting run waits for its kind's plugin to load before it is interrupted. */
+export const REATTACH_WAIT = "60 seconds"
+
+/** How far up a run's parents who launched its tree is looked for. */
+const PARENTS_DEPTH = 16
+
+/** How a run's body is entered; `cancel`: its kind's abandon path. */
+type Entry = "start" | "resume" | "reattach" | "cancel"
+
+const refusedLaunch = (needs: LaunchRefused["needs"], message: Text) =>
+  new LaunchRefused({ needs, message })
+
+/**
+ * The placement of a child run in its parent's folder (`ChildLaunch.place: "parent"`): the same
+ * workspace and folder, the checkout as one that exists (no new worktree; the child owns none).
+ */
+const inParentOf = (parent: Run): PlannedPlacement => {
+  const { workspace, checkout, path } = parent.placement
+  return {
+    workspace,
+    checkout:
+      checkout._tag === "Main" ? checkout : { _tag: "Existing", branch: checkout.branch, path },
+    path,
+  }
+}
+
+/** The sentence of a refused plan, by its needs: "Already running on …" names the target. */
+const refusalOf = (needs: ReadonlyArray<Need>, known: boolean): Text => {
+  const busy = needs.find((need) => need._tag === "Busy")
+  if (known && busy?._tag === "Busy" && !needs.some((need) => need._tag === "TargetGone")) {
+    return LaunchMessages.text("busy", { target: busy.target.label })
+  }
+  return LaunchMessages.text(
+    needs.some((need) => need._tag === "TargetGone")
+      ? "targetGone"
+      : !known
+        ? "unknownAction"
+        : "refused",
+  )
+}
+
+/** The worktree a session of `run` works in, when its placement is one. */
+const worktreeOf = (run: Run) => {
+  const checkout = run.placement.checkout
+  switch (checkout._tag) {
+    case "Main":
+      return undefined
+    case "Existing":
+      return { path: run.placement.path, branch: checkout.branch, owned: false }
+    case "Isolated":
+    case "Branch":
+      return { path: run.placement.path, branch: checkout.branch, owned: true }
+  }
+}
+
+/** What a rule's firing gives its launch (`launchByRule`). */
+export interface RuleFiring {
+  /** The id of the event it fired on. */
+  readonly event: string
+  /** How many rules led to it, this one included. */
+  readonly depth: number
+  /** What the event happened to: the target of the launch; `null` for an event about no entity. */
+  readonly target: TargetRef | null
+  /** With no target: the workspace it runs in (the one of the run the event happened in, the rule's own). */
+  readonly workspace?: string | null | undefined
+  /** The event was written outside (`trust: outside`): the run starts `readOutside`. */
+  readonly outside?: boolean | undefined
+  /** I gave this firing my go-ahead myself: it was not launched alone (`LaunchedBy.Rule.released`). */
+  readonly released?: boolean | undefined
+}
+
+/**
+ * The one way to start anything, and what follows: preparing the checkout, the body (an action
+ * kind's `start`), waits from the linked sessions, outputs and the end. Sessions are opened through
+ * the `Sessions` service alone: nothing here reaches Claude Code. At start, what a restart cut is
+ * interrupted, and a waiting run whose kind can `reattach` is followed again.
+ */
+export class Launcher extends Context.Service<
+  Launcher,
+  {
+    /** A launch the person confirmed in a dialog (`seen`). */
+    readonly launch: (request: LaunchRequest, by: LaunchedBy) => Effect.Effect<Run, LaunchRefused>
+    /** A child of the run `parent`, launched by its body (`RunScope.children.launch`). */
+    readonly launchChild: (parent: string, child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
+    /**
+     * A child of the run `parent` whose step is numbered: `<prefix>#<n>` (`review#2`), one past the
+     * highest its siblings of that prefix carry, so a resume or a restart goes on counting.
+     */
+    readonly launchNumbered: (
+      parent: string,
+      prefix: string,
+      child: Omit<ChildLaunch, "step">,
+    ) => Effect.Effect<Run, LaunchRefused>
+    /**
+     * A launch of the plugin `plugin`'s trigger (the `Triggers` facet): planned with no dialog,
+     * launched alone, with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>", approved: false }`.
+     * Never attended.
+     */
+    readonly launchByTrigger: (
+      plugin: string,
+      launch: TriggerLaunch,
+    ) => Effect.Effect<Run, LaunchRefused>
+    /**
+     * A launch of a rule the person saved, by the firing engine alone: planned as a trigger's, on
+     * the event's target, with `LaunchedBy.Rule { approved: true }`, attended. An event with no
+     * target places it in `workspace`. A firing I did not release myself is launched alone: its
+     * sessions open in my default permission mode at most.
+     */
+    readonly launchByRule: (rule: Rule, firing: RuleFiring) => Effect.Effect<Run, LaunchRefused>
+    readonly resume: (id: string) => Effect.Effect<RunSummary, Refused>
+    /**
+     * Stop: final. For a run whose kind has `cancel`, and that runs, waits or is interrupted, it
+     * is `abandon`; during an abandon, it ends it at once.
+     */
+    readonly stop: (id: string) => Effect.Effect<void, Refused>
+    /** `PauseRun`. */
+    readonly pause: (id: string) => Effect.Effect<void, Refused>
+    /** `AbandonRun`. */
+    readonly abandon: (id: string) => Effect.Effect<void, Refused>
+    /** My answer to the `Confirm` wait `wait` of the run `run` (`AnswerWait`). */
+    readonly answerWait: (run: string, wait: string, allow: boolean) => Effect.Effect<void, Refused>
+  }
+>()("@daive/core/server/runs/Launcher") {
+  static readonly layer = Layer.effect(
+    Launcher,
+    Effect.gen(function* () {
+      const store = yield* RunStore
+      const planner = yield* Planner
+      const catalog = yield* Catalog
+      const operations = yield* Operations
+      const workspaces = yield* Workspaces
+      const sessions = yield* Sessions
+      const runLog = yield* RunLog
+      const preferences = yield* Preferences
+      const home = yield* Home
+      const fs = yield* FileSystem.FileSystem
+      const { halt, stop: stopNow } = stopRunWith(store, sessions)
+      const layerScope = yield* Effect.scope
+
+      const update = (id: string, f: (run: Run, now: number) => Run) =>
+        Effect.orDie(store.update(id, f))
+
+      /** The `Confirm` waits a body awaits now, by `<run>\u0000<wait>`: gone with a restart. */
+      const answers = new Map<string, Deferred.Deferred<boolean>>()
+      const answerKey = (run: string, wait: string) => `${run}\u0000${wait}`
+
+      /** Links `targets` to the run `id` as `produced`, each once; refused for an id that names no run. */
+      const producedOn = (id: string, targets: ReadonlyArray<LabelledRef>) =>
+        targets.length === 0
+          ? Effect.void
+          : Effect.asVoid(
+              store.update(id, (current, now) => {
+                const fresh = targets.filter(
+                  (ref, i) =>
+                    targets.findIndex((it) => it.kind === ref.kind && it.id === ref.id) === i &&
+                    !current.produced.some((it) => it.kind === ref.kind && it.id === ref.id),
+                )
+                return fresh.length === 0
+                  ? current
+                  : { ...current, produced: [...current.produced, ...fresh], updatedAt: now }
+              }),
+            )
+      const addProduced = (id: string, targets: ReadonlyArray<LabelledRef>) =>
+        Effect.orDie(producedOn(id, targets))
+
+      /** Marks the run `id` as having read outside text, once. */
+      const markOutside = (id: string) =>
+        Effect.asVoid(
+          update(id, (current, now) =>
+            current.readOutside ? current : { ...current, readOutside: true, updatedAt: now },
+          ),
+        )
+
+      /**
+       * Puts a `Confirm` wait on the run `id` and waits for my answer (`AnswerWait`): `true` for
+       * yes. The wait goes when answered, or when the body is interrupted (Stop).
+       */
+      const askConfirm = (
+        id: string,
+        preview: OperationPreview,
+        labels: { readonly allow?: Text | undefined; readonly deny?: Text | undefined },
+      ) =>
+        Effect.gen(function* () {
+          const wait = `confirm:${randomUUID()}`
+          const answer = yield* Deferred.make<boolean>()
+          const since = yield* Clock.currentTimeMillis
+          answers.set(answerKey(id, wait), answer)
+          yield* update(id, (current, now) =>
+            withWaits(
+              current,
+              [
+                ...current.waits,
+                {
+                  _tag: "Confirm",
+                  id: wait,
+                  since,
+                  preview,
+                  allow: labels.allow ?? null,
+                  deny: labels.deny ?? null,
+                },
+              ],
+              now,
+            ),
+          )
+          return yield* Deferred.await(answer).pipe(
+            Effect.ensuring(
+              Effect.andThen(
+                Effect.sync(() => answers.delete(answerKey(id, wait))),
+                update(id, (current, now) =>
+                  current.waits.some((it) => it.id === wait)
+                    ? withWaits(
+                        current,
+                        current.waits.filter((it) => it.id !== wait),
+                        now,
+                      )
+                    : current,
+                ),
+              ),
+            ),
+          )
+        })
+
+      /**
+       * An operation run by the body of `id`, with the derived tool's checks (`Operations`): a
+       * write in a run nobody launched is refused first, before anything is read or shown; then
+       * the target and the inputs; a write then asks me, every time, on the operation's preview or
+       * the core's own; the run, and what comes of it (outside text marks the run, a write's
+       * targets are `produced`).
+       */
+      const operate = (id: string, request: OperateRequest) =>
+        Effect.gen(function* () {
+          const operation = yield* operations.find(request.operation)
+          const run = yield* Effect.orDie(store.get(id))
+          const writes = operation?.effect === "write"
+          if (writes && !run.attended) return yield* unattendedWrite()
+          const call = yield* operations.prepare(
+            request.operation,
+            request.target === undefined
+              ? { _tag: "OfRun", targets: run.targets }
+              : { _tag: "Ref", ref: request.target },
+            request.inputs,
+          )
+          const { operation: spec } = call
+          let preview: OperationPreview | null = null
+          if (writes) {
+            // Whoever launched the run and whatever it read: nothing leaves without my yes.
+            preview = yield* previewOf(call)
+            const allowed = yield* askConfirm(id, preview, {
+              allow: spec.confirm?.allow,
+              deny: spec.confirm?.deny,
+            })
+            if (!allowed) {
+              return yield* new OperationCancelled({
+                message: TargetsMessages.text("operationCancelled"),
+              })
+            }
+          }
+          /** What a result does to the run: outside text marks it, a write's targets are its. */
+          const follow = (outputs: Readonly<Record<string, Value>>) =>
+            Effect.gen(function* () {
+              yield* addProduced(id, producedBy(spec, outputs))
+              const outside =
+                call.outside ||
+                spec.trust === "outside" ||
+                Object.keys(outputs).some((name) => outputTrust(spec, name) === "outside")
+              if (outside) yield* markOutside(id)
+            })
+          const outputs = yield* runCall(call).pipe(
+            Effect.tapError((failed) =>
+              failed.partial === undefined ? Effect.void : follow(failed.partial),
+            ),
+          )
+          yield* follow(outputs)
+          return {
+            outputs: Object.fromEntries(
+              Object.entries(outputs).map(([name, value]) => [
+                name,
+                { value, trust: outputTrust(spec, name, call.outside) as Trust },
+              ]),
+            ),
+            preview,
+          } satisfies Operated
+        })
+
+      /** The current launchable of `run`'s subject, for its outputs. */
+      const launchableOf = (run: Run) =>
+        Effect.map(Stream.runHead(catalog.snapshot), (snapshot) =>
+          Option.getOrUndefined(snapshot)?.launchables.find(
+            (it) => subjectKey(it.subject) === subjectKey(run.subject),
+          ),
+        )
+
+      /** A declared output, checked: an unknown name or a wrong type is a bug of the kind. */
+      const setOutput = (
+        id: string,
+        specs: ReadonlyArray<OutputSpec>,
+        name: string,
+        value: Value,
+      ) =>
+        Effect.gen(function* () {
+          const spec = specs.find((it) => it.name === name)
+          if (spec === undefined) {
+            return yield* Effect.die(new Error(`The run ${id} has no output "${name}".`))
+          }
+          let checked = value
+          const produced: Array<LabelledRef> = []
+          if (typeof spec.type === "object" && "target" in spec.type && typeof value === "string") {
+            const [found] = yield* catalog.parse(value)
+            if (found === undefined) {
+              return yield* Effect.die(new Error(`The output "${name}" of ${id} names no target.`))
+            }
+            checked = { kind: found.ref.kind, id: found.ref.id, label: found.label }
+          }
+          if (checkValue(spec.type, checked) !== null) {
+            return yield* Effect.die(new Error(`The output "${name}" of ${id} has a wrong type.`))
+          }
+          const before = yield* Effect.orDie(store.get(id))
+          if (outputsSize({ ...before.outputs, [name]: checked }) > OUTPUT_LIMITS.json) {
+            return yield* Effect.die(new Error(`The outputs of ${id} are over their limit.`))
+          }
+          if (isLabelledRef(checked)) produced.push(checked)
+          yield* update(id, (run, now) => ({
+            ...run,
+            outputs: { ...run.outputs, [name]: checked },
+            produced: [
+              ...run.produced,
+              ...produced.filter(
+                (ref) => !run.produced.some((it) => it.kind === ref.kind && it.id === ref.id),
+              ),
+            ],
+            updatedAt: now,
+          }))
+        })
+
+      /**
+       * What `judge` says of who launched the tree of `run`: of the run itself, or of the top of
+       * its parents for a step. A run whose parent is gone counts as `true`: the careful answer of
+       * both questions asked here.
+       */
+      const ofLauncher = (
+        run: Run,
+        judge: (by: LaunchedBy) => boolean,
+        depth = 0,
+      ): Effect.Effect<boolean> => {
+        if (run.launchedBy._tag !== "Run") return Effect.succeed(judge(run.launchedBy))
+        return depth > PARENTS_DEPTH
+          ? Effect.succeed(true)
+          : store.get(run.launchedBy.run).pipe(
+              Effect.flatMap((parent) => ofLauncher(parent, judge, depth + 1)),
+              Effect.orElseSucceed(() => true),
+            )
+      }
+
+      /**
+       * Whether nobody launched `run`: a trigger that ran alone, or a step of such a run. A saved
+       * rule's run is launched as if by me. A write needs someone behind it.
+       */
+      const unattended = (run: Run) => ofLauncher(run, (by) => !attendedOf(by, undefined))
+
+      /**
+       * Whether a rule launched `run` alone, with no go-ahead of mine, or a step of such a run:
+       * its sessions open in my default permission mode at most.
+       */
+      const launchedAlone = (run: Run) => ofLauncher(run, isLaunchedAlone)
+
+      /** What the kind gets for one run. */
+      const scopeOf = (run: Run, specs: ReadonlyArray<OutputSpec>): RunScope => ({
+        run,
+        inputs: run.inputs,
+        cwd: run.placement.path,
+        openSession: (spec) =>
+          Effect.gen(function* () {
+            const worktree = worktreeOf(run)
+            // The run as it stands now: marked once it read outside text, its sessions start so.
+            const marked = (yield* store.get(run.id)).readOutside
+            const alone = yield* unattended(run)
+            // Whatever mode its kind asks for, a run a rule launched alone works in my default
+            // mode at most: no kind can forget it, and none can ask for more.
+            const permissionMode = (yield* launchedAlone(run))
+              ? modeAtMost(spec.permissionMode, (yield* preferences.get).sessions.permissionMode)
+              : spec.permissionMode
+            // A session I asked for ("New session") has no origin to show: I opened it.
+            const mine = run.subject.kind === SESSION_KIND
+            // What a parent gives its child's sessions: its tools after the kind's, its
+            // instructions after the kind's.
+            const given = run.fromParent
+            const tools = [...(spec.tools ?? []), ...(given?.tools ?? [])].filter(
+              (tool, i, all) => all.indexOf(tool) === i,
+            )
+            const instructions = [spec.instructions, given?.instructions]
+              .filter((it): it is string => it !== undefined && it.trim() !== "")
+              .join("\n\n")
+            const session = yield* sessions.create(
+              new SessionSpec({
+                ...spec,
+                ...(permissionMode === undefined ? {} : { permissionMode }),
+                ...(tools.length === 0 ? {} : { tools }),
+                ...(instructions === "" ? {} : { instructions }),
+                cwd: run.placement.path,
+                run: run.id,
+                action: subjectKey(run.subject),
+                ...(mine
+                  ? {}
+                  : {
+                      origin: new SessionOrigin({
+                        plugin: CORE_SOURCE,
+                        kind: "run",
+                        href: `/runs/${run.id}`,
+                      }),
+                    }),
+                workspace: run.placement.workspace,
+                ...(worktree === undefined ? {} : { worktree }),
+                ...(marked ? { readOutside: true } : {}),
+                ...(alone ? { unattended: true } : {}),
+                // A child's sessions say nothing on their own: its parent's line covers them.
+                ...(run.parent === null ? {} : { silent: true }),
+              }),
+            )
+            yield* update(run.id, (current, now) => ({
+              ...current,
+              sessions: [...current.sessions, session.id],
+              updatedAt: now,
+            }))
+            return session
+          }),
+        output: (name, value) => setOutput(run.id, specs, name, value),
+        result: (result) =>
+          Effect.asVoid(update(run.id, (current, now) => ({ ...current, result, updatedAt: now }))),
+        waitForReply: (session, reason) =>
+          Effect.gen(function* () {
+            const since = yield* Clock.currentTimeMillis
+            const wait: Wait = { _tag: "Reply", id: `reply:${session}`, since, session, reason }
+            yield* update(run.id, (current, now) =>
+              current.waits.some((it) => it.id === wait.id)
+                ? current
+                : withWaits(current, [...current.waits, wait], now),
+            )
+          }),
+        wait: ({ id, reason, forMe, until }) =>
+          Effect.gen(function* () {
+            const at = yield* Clock.currentTimeMillis
+            yield* update(run.id, (current, now) => {
+              const held = current.waits.find((it) => it._tag === "Kind" && it.id === id)
+              const wait: Wait = {
+                _tag: "Kind",
+                id,
+                since: held?.since ?? at,
+                reason,
+                forMe,
+                until: until ?? null,
+              }
+              const waits =
+                held === undefined
+                  ? [...current.waits, wait]
+                  : current.waits.map((it) => (it === held ? wait : it))
+              return withWaits(current, waits, now)
+            })
+          }),
+        unwait: (id) =>
+          Effect.asVoid(
+            update(run.id, (current, now) =>
+              current.waits.some((it) => it._tag === "Kind" && it.id === id)
+                ? withWaits(
+                    current,
+                    current.waits.filter((it) => !(it._tag === "Kind" && it.id === id)),
+                    now,
+                  )
+                : current,
+            ),
+          ),
+        addUsage: (usage) =>
+          Effect.asVoid(
+            update(run.id, (current, now) => ({
+              ...current,
+              usage: {
+                costUsd: (current.usage?.costUsd ?? 0) + usage.costUsd,
+                durationMs: (current.usage?.durationMs ?? 0) + usage.durationMs,
+                turns: (current.usage?.turns ?? 0) + usage.turns,
+              },
+              updatedAt: now,
+            })),
+          ),
+        limitReached: (limit) =>
+          Effect.asVoid(update(run.id, (current, now) => ({ ...current, limit, updatedAt: now }))),
+        log: (line) => runLog.append(run.id, `${line}\n`),
+        produced: (target) => addProduced(run.id, [target]),
+        page: (path) =>
+          isDaivePage(path)
+            ? Effect.asVoid(
+                update(run.id, (current, now) => ({ ...current, page: path, updatedAt: now })),
+              )
+            : Effect.die(new Error(`not a page of Daive: ${path.slice(0, 80)}`)),
+        operate: (request) => operate(run.id, request),
+        confirm: ({ preview, allow, deny }) =>
+          Effect.map(askConfirm(run.id, preview, { allow, deny }), (allowed) =>
+            allowed ? "allow" : "deny",
+          ),
+        markOutside: markOutside(run.id),
+        children: {
+          launch: (child) => launchChild(run.id, child),
+          follow: (id) =>
+            Stream.unwrap(
+              Effect.map(Effect.option(childOf(run.id, id)), (found) =>
+                Option.isNone(found)
+                  ? Stream.empty
+                  : SubscriptionRef.changes(store.runs).pipe(
+                      Stream.map((runs) => runs.get(id)),
+                      Stream.filter((it): it is Run => it !== undefined),
+                      Stream.changesWith((a, b) => a === b),
+                      Stream.takeUntil((it) => isEnded(it.status)),
+                    ),
+              ),
+            ),
+          stop: (id) => Effect.andThen(childOf(run.id, id), stop(id)),
+          resume: (id) => Effect.andThen(childOf(run.id, id), Effect.asVoid(resume(id))),
+          log: (id, last) =>
+            Effect.flatMap(Effect.option(childOf(run.id, id)), (found) =>
+              Option.isNone(found) ? Effect.succeed("") : runLog.tail(id, last),
+            ),
+        },
+      })
+
+      /** The run `id`, when it is a child of `parent`. */
+      const childOf = (parent: string, id: string) =>
+        Effect.flatMap(store.get(id), (child) =>
+          child.parent === parent
+            ? Effect.succeed(child)
+            : Effect.fail(new Refused({ message: LaunchMessages.text("notAChild") })),
+        )
+
+      /** The body of a run: its kind's `start`, `resume`, `reattach` or `cancel`. */
+      const body = (run: Run, entry: Entry, specs: ReadonlyArray<OutputSpec>) =>
+        Effect.gen(function* () {
+          const kind: ActionKind = yield* catalog
+            .kindOf(run.subject)
+            .pipe(Effect.mapError(() => new RunFailed({ message: RunMessages.text("kindGone") })))
+          const enter =
+            entry === "resume"
+              ? kind.resume
+              : entry === "reattach"
+                ? kind.reattach
+                : entry === "cancel"
+                  ? kind.cancel
+                  : kind.start
+          if (enter === undefined) {
+            return yield* new RunFailed({ message: RunMessages.text("notResumable") })
+          }
+          yield* Effect.scoped(enter(scopeOf(run, specs)))
+        })
+
+      /** Runs `id` from where it stands to its end. */
+      const execute = (id: string, entry: Entry) =>
+        Effect.gen(function* () {
+          let run = yield* store.get(id)
+          const launchable = yield* launchableOf(run)
+          const specs = launchable?.outputs ?? []
+          if (entry === "start") {
+            run = yield* update(id, (current, now) => moved(current, "preparing", now))
+            const placed = yield* Effect.exit(
+              workspaces.place(run.placement.workspace, run.placement.checkout),
+            )
+            if (Exit.isFailure(placed)) {
+              const error = Option.getOrUndefined(Exit.findErrorOption(placed))
+              yield* update(id, (current, now) =>
+                failedWith(
+                  current,
+                  error?.message ?? RunMessages.text("unexpected", { reason: "place" }),
+                  now,
+                ),
+              )
+              return
+            }
+            // Its real placement; marked once it read outside text: a marked parent's child, an
+            // input written outside.
+            run = yield* update(id, (current, now) => {
+              const next = moved(current, "running", now, { placement: placed.value })
+              return next === current
+                ? current
+                : {
+                    ...next,
+                    readOutside:
+                      next.readOutside || next.inputs.some((input) => input.trust === "outside"),
+                  }
+            })
+          } else if (entry === "resume") {
+            run = yield* update(id, (current, now) =>
+              moved(current, "running", now, { error: null }),
+            )
+          }
+          const ended = yield* Effect.exit(body(run, entry, specs))
+          if (Exit.isFailure(ended)) {
+            if (Cause.hasInterruptsOnly(ended.cause)) return
+            const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
+            // A defect: the record keeps its first line, the log its whole cause.
+            if (failure === undefined) yield* Effect.logError("A run died on a defect", ended.cause)
+            const reason =
+              failure?.message ??
+              RunMessages.text("unexpected", {
+                reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
+              })
+            yield* update(id, (current, now) =>
+              failure?._tag === "RunInterrupted"
+                ? moved(current, "interrupted", now, { waits: [], error: reason })
+                : failedWith(current, reason, now),
+            )
+          } else {
+            yield* update(id, (current, now) => {
+              const missing = specs.find(
+                (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
+              )
+              return missing === undefined
+                ? {
+                    ...moved(current, "succeeded", now, { waits: [] }),
+                    // What its output is drawn with, as its action says it now.
+                    outputForm: drawnOutputOf(launchable, current.outputs),
+                  }
+                : failedWith(
+                    current,
+                    RunMessages.text("outputMissing", { name: missing.name }),
+                    now,
+                  )
+            })
+          }
+          const done = yield* store.get(id)
+          yield* Effect.annotateCurrentSpan("run.status", done.status)
+          yield* catalog.refresh([...targetRefsOf(done), ...done.produced])
+        }).pipe(
+          Effect.ensuring(store.untrack(id)),
+          Effect.annotateLogs({ owner: "core.runs", run: id }),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError("A run ended on a defect", cause),
+          ),
+        )
+
+      /**
+       * The kind's abandon path, from where the abandon left the run (`running`, abandoning) to
+       * its end: `cancelled` whatever the path did, its failure as the run's `error`. Interrupted
+       * (a second Stop or Abandon), it leaves the end to whoever interrupted it.
+       */
+      const cancelPath = (id: string) =>
+        Effect.gen(function* () {
+          const run = yield* store.get(id)
+          const specs = (yield* launchableOf(run))?.outputs ?? []
+          const ended = yield* Effect.exit(body(run, "cancel", specs))
+          if (Exit.isFailure(ended) && Cause.hasInterruptsOnly(ended.cause)) return
+          let error = RunMessages.text("abandoned")
+          if (Exit.isFailure(ended)) {
+            const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
+            error =
+              failure?.message ??
+              RunMessages.text("unexpected", {
+                reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
+              })
+            yield* Effect.logWarning("The abandon path of a run failed", id, ended.cause)
+          }
+          yield* update(id, (current, now) =>
+            moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+          )
+          const done = yield* store.get(id)
+          yield* catalog.refresh([...targetRefsOf(done), ...done.produced])
+        }).pipe(
+          Effect.ensuring(store.untrack(id)),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError("An abandon ended on a defect", cause),
+          ),
+        )
+
+      /** Starts `execute` in the layer's scope: it outlives the RPC that asked for it. */
+      const fork = (id: string, entry: Entry) =>
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkIn(
+            (entry === "cancel" ? cancelPath(id) : execute(id, entry)).pipe(
+              // The run's own span, a child of what launched it: its id ties a trace to the run.
+              Effect.withSpan(RUN_SPAN, {
+                attributes: { [RUN_ATTRIBUTE]: id, "run.entry": entry },
+              }),
+            ),
+            layerScope,
+          )
+          yield* store.track(id, fiber)
+        })
+
+      // The operations' tools read a run (its targets, whether someone launched it), and link
+      // what a write created to it.
+      yield* operations.useRuns({
+        factsOf: (id) =>
+          Effect.map(SubscriptionRef.get(store.runs), (runs) => {
+            const run = runs.get(id)
+            return run === undefined ? null : { targets: run.targets, attended: run.attended }
+          }),
+        // An id that names no run any more (purged under its session) is no failure, nor a defect.
+        produced: (id, targets) => Effect.ignore(producedOn(id, targets)),
+      })
+
+      // What a restart cut. `waiting` runs wait for their kind's plugin to say whether it can
+      // follow them again. An abandon a restart cut ends the run `cancelled`; its path is never
+      // followed again (it may have been part way through a write).
+      const kept = [...(yield* SubscriptionRef.get(store.runs)).values()]
+      for (const run of kept) {
+        if (run.abandoning && isLive(run.status)) {
+          yield* update(run.id, (current, now) =>
+            moved(current, "cancelled", now, {
+              waits: [],
+              error: RunMessages.text("abandonCutByRestart"),
+            }),
+          )
+        } else if (
+          run.status === "queued" ||
+          run.status === "preparing" ||
+          run.status === "running"
+        ) {
+          yield* update(run.id, (current, now) =>
+            moved(current, "interrupted", now, {
+              waits: [],
+              error: RunMessages.text("interruptedByRestart"),
+            }),
+          )
+        }
+      }
+      for (const run of kept.filter((it) => it.status === "waiting" && !it.abandoning)) {
+        yield* Effect.forkIn(
+          Effect.gen(function* () {
+            const kind = yield* catalog.snapshot.pipe(
+              Stream.filter((snapshot) =>
+                snapshot.actionKinds.some((it) => it.kind === run.subject.kind),
+              ),
+              Stream.runHead,
+              Effect.timeoutOption(REATTACH_WAIT),
+              Effect.flatMap(() => Effect.option(catalog.kindOf(run.subject))),
+            )
+            if (Option.isSome(kind) && kind.value.reattach !== undefined) {
+              // A confirmation is the body's, which a restart cut: the body asks again.
+              yield* update(run.id, (current, now) =>
+                withWaits(
+                  current,
+                  current.waits.filter((wait) => wait._tag !== "Confirm"),
+                  now,
+                ),
+              )
+              return yield* fork(run.id, "reattach")
+            }
+            yield* update(run.id, (current, now) =>
+              moved(current, "interrupted", now, {
+                waits: [],
+                error: RunMessages.text("interruptedByRestart"),
+              }),
+            )
+          }),
+          layerScope,
+        )
+      }
+
+      // The waits of live runs follow their sessions' pending requests; a message sent to a
+      // session clears the `Reply` waits on it; a kind's own waits stay; a marked session marks
+      // its run.
+      yield* Effect.forkIn(
+        Stream.runForEach(sessions.changes, (held) =>
+          Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis
+            const runs = [...(yield* SubscriptionRef.get(store.runs)).values()]
+            for (const run of runs.filter((it) => isLive(it.status) && it.sessions.length > 0)) {
+              const linked = held.filter((session) => run.sessions.includes(session.id))
+              const fromSessions: ReadonlyArray<Wait> = linked.flatMap((session) =>
+                session.pending.map((request) => {
+                  const id = `${session.id}:${request.id}`
+                  const since = run.waits.find((wait) => wait.id === id)?.since ?? now
+                  return { _tag: "Session", id, since, session: session.id, request: request.id }
+                }),
+              )
+              const sessionsRead = linked.some((session) => session.readOutside)
+              // From the run as it is in the update: a mark another change put meanwhile stays.
+              yield* update(run.id, (current, at) =>
+                followingSessions(current, fromSessions, sessionsRead, at),
+              )
+            }
+          }),
+        ),
+        layerScope,
+      )
+      yield* Effect.forkIn(
+        Stream.runForEach(sessions.events, ({ sessionId, entry }) =>
+          entry.event._tag !== "UserMessage"
+            ? Effect.void
+            : Effect.gen(function* () {
+                const runs = [...(yield* SubscriptionRef.get(store.runs)).values()]
+                for (const run of runs) {
+                  if (!run.waits.some((w) => w._tag === "Reply" && w.session === sessionId))
+                    continue
+                  yield* update(run.id, (current, now) =>
+                    withWaits(
+                      current,
+                      current.waits.filter((w) => !(w._tag === "Reply" && w.session === sessionId)),
+                      now,
+                    ),
+                  )
+                }
+              }),
+        ),
+        layerScope,
+      )
+
+      /** A new run, queued, then started: its record is kept before its body starts. */
+      const create = (made: {
+        readonly request: LaunchRequest
+        readonly by: LaunchedBy
+        readonly launchable: Launchable
+        readonly role: string
+        readonly targets: ReadonlyArray<TargetSnapshot>
+        readonly placement: PlannedPlacement
+        readonly inputs: ReadonlyArray<ResolvedInput>
+        readonly parent: Run | undefined
+        readonly fromParent: Run["fromParent"]
+        /** It starts from what someone else wrote: an event of the outside a rule fired on. */
+        readonly readOutside?: boolean
+      }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const { request, by, launchable } = made
+          const run: Run = {
+            id: `run-${randomUUID()}`,
+            subject: launchable.subject,
+            digest: launchable.digest,
+            label: launchable.label,
+            targets: {
+              [made.role]: made.targets.map((target) => ({
+                kind: target.ref.kind,
+                id: target.ref.id,
+                label: target.label,
+              })),
+            },
+            placement: made.placement,
+            launchedBy: by,
+            parent: by._tag === "Run" ? by.run : null,
+            attended: attendedOf(by, made.parent),
+            paused: false,
+            abandoning: false,
+            sessions: [],
+            status: "queued",
+            waits: [],
+            waitingForMe: false,
+            // A child of a parent marked `readOutside` starts marked, and so does a rule's run on
+            // an event someone else wrote.
+            readOutside: (made.parent?.readOutside ?? false) || made.readOutside === true,
+            result: null,
+            produced: [],
+            error: null,
+            exit: null,
+            limit: null,
+            usage: null,
+            createdAt: now,
+            startedAt: null,
+            endedAt: null,
+            updatedAt: now,
+            request,
+            inputs: made.inputs,
+            outputs: {},
+            fromParent: made.fromParent,
+            page: null,
+            outputForm: null,
+          }
+          yield* store.put(run)
+          yield* fork(run.id, "start")
+          return run
+        })
+
+      /** The runs Daive holds now: what a plan reads for `Need.Busy`. */
+      const heldRuns = Effect.map(SubscriptionRef.get(store.runs), (runs) => [...runs.values()])
+
+      const launch = Effect.fn("runs.Launcher.launch")(function* (
+        request: LaunchRequest,
+        by: LaunchedBy,
+      ) {
+        // A folder renamed since the last look is seen now, and the launch refused for it.
+        yield* workspaces.recheck
+        const { plan, launchable, targets } = yield* planner.prepare(
+          request,
+          undefined,
+          yield* heldRuns,
+        )
+        if (launchable === null || plan.needs.length > 0) {
+          return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+        }
+        if (plan.seen !== request.seen || plan.placement === null || plan.role === null) {
+          return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
+        }
+        const parent =
+          by._tag === "Run"
+            ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
+            : undefined
+        return yield* create({
+          request,
+          by,
+          launchable,
+          role: plan.role,
+          targets,
+          placement: plan.placement,
+          inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+            name,
+            value,
+            source,
+            trust,
+          })),
+          parent,
+          fromParent: null,
+        })
+      })
+
+      /** Whether `path` is inside `dir`, as written or as the disk resolves both. */
+      const isUnder = (dir: string, path: string) =>
+        Effect.gen(function* () {
+          if (isWithin(resolve(path), resolve(dir))) return true
+          return isWithin(yield* realPathOf(path), yield* realPathOf(dir))
+        }).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+
+      /**
+       * A child of `parentId`, planned without a dialog and launched with `LaunchedBy.Run`. The
+       * workspace is the parent's; its inputs keep the trust their parent gave them; it is
+       * attended and marked as its parent; it never runs in a plugin's data.
+       */
+      const launchChild = Effect.fn("runs.Launcher.launchChild")(function* (
+        parentId: string,
+        child: ChildLaunch,
+      ) {
+        const parent = yield* store
+          .get(parentId)
+          .pipe(Effect.mapError((refused) => refusedLaunch([], refused.message)))
+        const workspace = parent.placement.workspace
+        const request: LaunchRequest = {
+          subject: child.subject,
+          targets: {
+            target:
+              child.targets.length > 0 ? child.targets : [{ kind: WORKSPACE_KIND, id: workspace }],
+          },
+          inputs: Object.fromEntries(
+            Object.entries(child.inputs).map(([name, input]) => [name, input.value]),
+          ),
+          workspace,
+          seen: "",
+        }
+        yield* workspaces.recheck
+        // A child is refused on a target a live run of its subject holds, as a launch is.
+        const { plan, launchable, targets } = yield* planner.prepare(
+          request,
+          undefined,
+          yield* heldRuns,
+        )
+        if (launchable === null || plan.needs.length > 0) {
+          return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+        }
+        if (plan.placement === null || plan.role === null) {
+          return yield* refusedLaunch([], LaunchMessages.text("refused"))
+        }
+        const placement = child.place === "parent" ? inParentOf(parent) : plan.placement
+        // Never in a plugin's data, so that a child's session can never work on what a plugin
+        // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
+        // refused.
+        if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
+          return yield* refusedLaunch([], LaunchMessages.text("childInData"))
+        }
+        return yield* create({
+          request: { ...request, seen: plan.seen ?? "" },
+          by: { _tag: "Run", run: parent.id, step: child.step },
+          launchable,
+          role: plan.role,
+          targets,
+          placement,
+          inputs: plan.inputs.map(({ name, value, source, trust }): ResolvedInput => {
+            const from = source === "typed" ? child.inputs[name] : undefined
+            return { name, value, source, trust: from?.trust ?? trust }
+          }),
+          parent,
+          fromParent:
+            child.sessions === undefined
+              ? null
+              : {
+                  tools: [...child.sessions.tools],
+                  instructions: child.sessions.instructions,
+                },
+        })
+      })
+
+      /** The steps being launched now, by `<parent>\u0000<step>`: taken until their run is kept. */
+      const numbering = new Set<string>()
+      const launchNumbered = Effect.fn("runs.Launcher.launchNumbered")(function* (
+        parentId: string,
+        prefix: string,
+        child: Omit<ChildLaunch, "step">,
+      ) {
+        yield* Effect.annotateCurrentSpan(RUN_ATTRIBUTE, parentId)
+        const runs = (yield* SubscriptionRef.get(store.runs)).values()
+        // Counted and taken at once: two calls at the same time get two steps.
+        const head = `${parentId}\u0000`
+        const underWay = [...numbering]
+          .filter((key) => key.startsWith(head))
+          .map((key) => key.slice(head.length))
+        const step = nextStepOf(runs, parentId, prefix, underWay)
+        const key = `${head}${step}`
+        numbering.add(key)
+        return yield* launchChild(parentId, { ...child, step }).pipe(
+          Effect.ensuring(Effect.sync(() => void numbering.delete(key))),
+        )
+      })
+
+      /**
+       * A launch with no dialog, a trigger's or a rule's, `by` saying which: planned on the server
+       * on the targets given, as the `target` role. A plan with needs is refused with them: the
+       * person is asked through the dialog, or the firing waits for them.
+       */
+      const launchAlone = (
+        launch: Pick<TriggerLaunch, "subject" | "targets" | "inputs"> & {
+          readonly workspace?: string | null
+          readonly readOutside?: boolean
+        },
+        by: LaunchedBy,
+      ): Effect.Effect<Run, LaunchRefused> =>
+        Effect.gen(function* () {
+          const request: LaunchRequest = {
+            subject: launch.subject,
+            targets: { target: [...launch.targets] },
+            inputs: { ...launch.inputs },
+            workspace: launch.workspace ?? null,
+            seen: "",
+          }
+          yield* workspaces.recheck
+          const { plan, launchable, targets } = yield* planner.prepare(
+            request,
+            undefined,
+            yield* heldRuns,
+          )
+          if (launchable === null || plan.needs.length > 0) {
+            return yield* refusedLaunch(plan.needs, refusalOf(plan.needs, launchable !== null))
+          }
+          if (plan.placement === null || plan.role === null) {
+            return yield* refusedLaunch([], LaunchMessages.text("refused"))
+          }
+          return yield* create({
+            request: { ...request, seen: plan.seen ?? "" },
+            by,
+            launchable,
+            role: plan.role,
+            targets,
+            placement: plan.placement,
+            inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+              name,
+              value,
+              source,
+              trust,
+            })),
+            parent: undefined,
+            fromParent: null,
+            readOutside: launch.readOutside === true,
+          })
+        })
+
+      const launchByTrigger = Effect.fn("runs.Launcher.launchByTrigger")(function* (
+        plugin: string,
+        launch: TriggerLaunch,
+      ) {
+        return yield* launchAlone(launch, {
+          _tag: "Trigger",
+          trigger: `${plugin}/${launch.trigger}`,
+          approved: false,
+        })
+      })
+
+      const launchByRule = Effect.fn("runs.Launcher.launchByRule")(function* (
+        rule: Rule,
+        firing: RuleFiring,
+      ) {
+        // With no target, the workspace given is its target, as a child's is its parent's.
+        const workspace = firing.target === null ? (firing.workspace ?? null) : null
+        return yield* launchAlone(
+          {
+            subject: rule.subject,
+            targets:
+              firing.target !== null
+                ? [firing.target]
+                : workspace !== null
+                  ? [{ kind: WORKSPACE_KIND, id: workspace }]
+                  : [],
+            inputs: rule.inputs,
+            workspace,
+            readOutside: firing.outside === true,
+          },
+          {
+            _tag: "Rule",
+            rule: ruleKeyOf(rule),
+            event: firing.event,
+            approved: true,
+            depth: firing.depth,
+            ...(firing.released === true ? { released: true } : {}),
+          },
+        )
+      })
+
+      const resume = Effect.fn("runs.Launcher.resume")(function* (
+        id: string,
+      ): Effect.fn.Return<RunSummary, Refused> {
+        const run = yield* store.get(id)
+        const notResumable = new Refused({ message: RunMessages.text("notResumable") })
+        if (run.status !== "interrupted" && run.status !== "failed") return yield* notResumable
+        if (run.startedAt === null) {
+          // Cut before its body started: it starts again, from its placement.
+          if (run.status !== "interrupted") return yield* notResumable
+          yield* update(id, (current, now) => moved(current, "preparing", now, { error: null }))
+          yield* fork(id, "start")
+          return summaryOf(yield* store.get(id))
+        }
+        const kind = yield* catalog
+          .kindOf(run.subject)
+          .pipe(Effect.mapError(() => new Refused({ message: RunMessages.text("kindGone") })))
+        if (kind.resume === undefined) return yield* notResumable
+        yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
+        yield* fork(id, "resume")
+        return summaryOf(yield* store.get(id))
+      })
+
+      const answerWait = Effect.fn("runs.Launcher.answerWait")(function* (
+        id: string,
+        wait: string,
+        allow: boolean,
+      ) {
+        yield* store.get(id)
+        const answer = answers.get(answerKey(id, wait))
+        if (answer === undefined) {
+          return yield* new Refused({ message: RunMessages.text("noSuchWait") })
+        }
+        yield* Deferred.succeed(answer, allow)
+      })
+
+      /** The kind of `run`, when its plugin is loaded. */
+      const kindOfRun = (run: Run) =>
+        Effect.map(Effect.option(catalog.kindOf(run.subject)), Option.getOrUndefined)
+
+      /** The run, ended `cancelled` now: its body or abandon path stopped with its children. */
+      const endNow = (run: Run, error: Text) =>
+        Effect.gen(function* () {
+          yield* halt(run)
+          yield* update(run.id, (current, now) =>
+            moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+          )
+        })
+
+      const abandon = Effect.fn("runs.Launcher.abandon")(function* (
+        id: string,
+      ): Effect.fn.Return<void, Refused> {
+        const run = yield* store.get(id)
+        // A second Abandon during the path ends it at once.
+        if (run.abandoning) return yield* endNow(run, RunMessages.text("stopped"))
+        if (!canAbandon(run)) {
+          return yield* new Refused({ message: RunMessages.text("notAbandonable") })
+        }
+        const kind = yield* kindOfRun(run)
+        if (kind?.cancel === undefined) return yield* endNow(run, RunMessages.text("abandoned"))
+        yield* halt(run)
+        yield* update(id, (current, now) => ({
+          ...moved(current, "running", now, { waits: [], error: null, abandoning: true }),
+          updatedAt: now,
+        }))
+        yield* fork(id, "cancel")
+      })
+
+      const stop = Effect.fn("runs.Launcher.stop")(function* (
+        id: string,
+      ): Effect.fn.Return<void, Refused> {
+        const run = yield* store.get(id)
+        if (run.abandoning) return yield* abandon(id)
+        if (isLive(run.status) || run.status === "interrupted") {
+          const kind = yield* kindOfRun(run)
+          if (kind?.cancel !== undefined) return yield* abandon(id)
+        }
+        return yield* stopNow(id)
+      })
+
+      const pause = Effect.fn("runs.Launcher.pause")(function* (
+        id: string,
+      ): Effect.fn.Return<void, Refused> {
+        const run = yield* store.get(id)
+        if (!canPause(run)) {
+          return yield* new Refused({ message: RunMessages.text("notPausable") })
+        }
+        yield* halt(run)
+        yield* update(id, (current, now) =>
+          moved(current, "interrupted", now, {
+            waits: [],
+            error: RunMessages.text("paused"),
+            paused: true,
+          }),
+        )
+      })
+
+      return Launcher.of({
+        launch,
+        launchChild,
+        launchNumbered,
+        launchByTrigger,
+        launchByRule,
+        resume,
+        answerWait,
+        stop,
+        pause,
+        abandon,
+      })
+    }),
+  )
+}

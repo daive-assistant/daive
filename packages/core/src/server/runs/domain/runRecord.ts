@@ -1,0 +1,339 @@
+import {
+  canMove,
+  type DrawnOutput,
+  isEnded,
+  isWaitForMe,
+  type Launchable,
+  type LaunchedBy,
+  type PermissionMode,
+  type Run,
+  type RunFilter,
+  type RunIndexLine,
+  RunMessages,
+  type RunStatus,
+  type RunSummary,
+  subjectKey,
+  type TargetRef,
+  type Text,
+  type Value,
+  type Wait,
+} from "@daive/sdk/contracts"
+
+/** How many lines `runs.json` keeps, the newest. */
+export const INDEX_LIMIT = 2000
+
+/** The list fields of a run. */
+export const summaryOf = (run: Run): RunSummary => {
+  const {
+    request: _request,
+    inputs: _inputs,
+    outputs: _outputs,
+    outputForm: _outputForm,
+    fromParent: _fromParent,
+    page: _page,
+    ...summary
+  } = run
+  return summary
+}
+
+/** The checkout's branch, `null` for the main folder: the worktree end of its `produced` links. */
+export const branchOf = (run: Run): string | null => {
+  const checkout = run.placement.checkout
+  switch (checkout._tag) {
+    case "Main":
+      return null
+    case "Existing":
+    case "Isolated":
+    case "Branch":
+      return checkout.branch
+  }
+}
+
+/** The line of `runs.json`: ids, refs, states and times only, never text. */
+export const indexLineOf = (run: Run): RunIndexLine => ({
+  id: run.id,
+  subject: run.subject,
+  targets: Object.values(run.targets)
+    .flat()
+    .map(({ kind, id }) => ({ kind, id })),
+  workspace: run.placement.workspace,
+  branch: branchOf(run),
+  launchedBy: run.launchedBy,
+  parent: run.parent,
+  status: run.status,
+  produced: run.produced.map(({ kind, id }) => ({ kind, id })),
+  at: run.updatedAt,
+})
+
+/** The refs it ran on. */
+export const targetRefsOf = (run: Pick<Run, "targets">): ReadonlyArray<TargetRef> =>
+  Object.values(run.targets)
+    .flat()
+    .map(({ kind, id }) => ({ kind, id }))
+
+const sameRef = (a: TargetRef, b: TargetRef) => a.kind === b.kind && a.id === b.id
+
+/**
+ * Whether a run is in "waiting for me" with `status` and `waits`, unless the person dismissed it:
+ * `waiting` on a wait for me (a session's request, a reply, a kind's wait `forMe`; a `waiting` run
+ * with no wait at all too), or `failed` / `interrupted` until dismissed.
+ */
+export const waitsForMe = (
+  status: RunStatus,
+  waits: ReadonlyArray<Wait>,
+  dismissed: boolean,
+): boolean =>
+  status === "waiting"
+    ? waits.length === 0 || waits.some(isWaitForMe)
+    : (status === "failed" || status === "interrupted") && !dismissed
+
+/**
+ * Whether `run` is in "waiting for me" with `status` and `waits`: as `waitsForMe`, never for a
+ * child run (its parent carries its waits, `Wait.Child`, and is the one line).
+ */
+export const forMeOf = (
+  run: Pick<Run, "parent">,
+  status: RunStatus,
+  waits: ReadonlyArray<Wait>,
+  dismissed: boolean,
+): boolean => run.parent === null && waitsForMe(status, waits, dismissed)
+
+/**
+ * `run` moved to `status` at `at`: its times and "waiting for me" follow; `more` comes with it, or
+ * alone when the run already has that status. A move the status machine forbids leaves the run as
+ * it is, `more` included (the caller asked for something already past: a cancelled run takes no
+ * error). `paused` holds only while `interrupted` (and keeps it out of "waiting for me"),
+ * `abandoning` only while `running` or `waiting`.
+ */
+export const moved = (
+  run: Run,
+  status: RunStatus,
+  at: number,
+  more: Partial<Pick<Run, "error" | "placement" | "waits" | "exit" | "paused" | "abandoning">> = {},
+): Run => {
+  if (run.status === status) {
+    const next = { ...run, ...more }
+    return more.abandoning === undefined && more.paused === undefined
+      ? next
+      : { ...next, updatedAt: at }
+  }
+  if (!canMove(run.status, status)) return run
+  const waits = more.waits ?? run.waits
+  const paused = status === "interrupted" && (more.paused ?? false)
+  return {
+    ...run,
+    ...more,
+    status,
+    paused,
+    abandoning: isLive(status) && (more.abandoning ?? run.abandoning),
+    waitingForMe: forMeOf(run, status, waits, paused),
+    startedAt: status === "running" && run.startedAt === null ? at : run.startedAt,
+    endedAt: isEnded(status) ? at : status === "running" ? null : run.endedAt,
+    updatedAt: at,
+  }
+}
+
+/** Whether two waits are the same: by id, and a kind's wait by what it says too (it may be replaced). */
+const sameWait = (a: Wait, b: Wait | undefined): boolean => {
+  if (b === undefined || a.id !== b.id || a._tag !== b._tag) return false
+  if (a._tag !== "Kind" || b._tag !== "Kind") return true
+  return (
+    a.forMe === b.forMe &&
+    a.until === b.until &&
+    JSON.stringify(a.reason) === JSON.stringify(b.reason)
+  )
+}
+
+/**
+ * `run` with `waits`: `waiting` while there is one, `running` again when none is left; "waiting
+ * for me" while one of them is for me.
+ */
+export const withWaits = (run: Run, waits: ReadonlyArray<Wait>, at: number): Run => {
+  const same =
+    waits.length === run.waits.length && waits.every((wait, i) => sameWait(wait, run.waits[i]))
+  if (same) return run
+  const next = { ...run, waits, updatedAt: at }
+  if (waits.length > 0 && run.status === "running") return moved(next, "waiting", at)
+  if (waits.length === 0 && run.status === "waiting") return moved(next, "running", at)
+  if (run.status === "waiting")
+    return { ...next, waitingForMe: forMeOf(run, "waiting", waits, false) }
+  return next
+}
+
+/**
+ * Whether a run launched by `by` is attended: someone launched it, or a run someone launched. A
+ * rule the person saved launches as if they did; a plugin alone never does.
+ */
+export const attendedOf = (by: LaunchedBy, parent: Pick<Run, "attended"> | undefined): boolean => {
+  switch (by._tag) {
+    case "Me":
+      return true
+    case "Trigger":
+      return false
+    case "Rule":
+      return by.approved
+    case "Run":
+      return parent?.attended ?? true
+  }
+}
+
+/**
+ * Whether a rule launched it alone: the engine fired it with no go-ahead of mine (`released`
+ * absent). Such a run opens its sessions in my default permission mode at most, and counts among
+ * the runs launched alone at once.
+ */
+export const isLaunchedAlone = (by: LaunchedBy): boolean =>
+  by._tag === "Rule" && by.released !== true
+
+/** The permission modes, from the one that does the least without me to the one that does the most. */
+const MODE_ORDER: ReadonlyArray<PermissionMode> = ["plan", "default", "acceptEdits", "auto"]
+
+/**
+ * The mode of a session whose kind asks for `asked`, when it may have `mine` at most: `asked` when
+ * it does no more without me than `mine`, else `mine`. A kind that asks for none gets `mine`.
+ */
+export const modeAtMost = (
+  asked: PermissionMode | undefined,
+  mine: PermissionMode,
+): PermissionMode =>
+  asked === undefined || MODE_ORDER.indexOf(asked) > MODE_ORDER.indexOf(mine) ? mine : asked
+
+/** The id of the wait a child run puts on its parent. */
+export const childWaitId = (child: string) => `child:${child}`
+
+/**
+ * The wait `child` puts on its parent while it waits for me (a wait for me, its status `waiting`),
+ * else `null`. Since its oldest wait for me.
+ */
+export const childWaitOf = (child: Run): Wait | null => {
+  if (child.status !== "waiting") return null
+  const mine = child.waits.filter(isWaitForMe)
+  if (mine.length === 0) return null
+  return {
+    _tag: "Child",
+    id: childWaitId(child.id),
+    since: Math.min(...mine.map((wait) => wait.since)),
+    run: child.id,
+    reason: RunMessages.text("childWaits", { action: child.label }),
+  }
+}
+
+/**
+ * `parent` with the wait of `child` as it stands (`childWaitOf`): set, replaced or taken away. A
+ * parent that is not live takes none.
+ */
+export const withChildWait = (parent: Run, child: Run, at: number): Run => {
+  const id = childWaitId(child.id)
+  const held = parent.waits.find((wait) => wait._tag === "Child" && wait.id === id)
+  const wait = childWaitOf(child)
+  if (wait === null) {
+    return held === undefined
+      ? parent
+      : withWaits(
+          parent,
+          parent.waits.filter((it) => it !== held),
+          at,
+        )
+  }
+  if (!isLive(parent.status)) return parent
+  if (held !== undefined) return parent
+  return withWaits(parent, [...parent.waits, wait], at)
+}
+
+/** The statuses whose waits follow the sessions. */
+export const isLive = (status: RunStatus): boolean => status === "running" || status === "waiting"
+
+/** A failed run with its error. */
+export const failedWith = (run: Run, error: Text, at: number): Run =>
+  moved(run, "failed", at, { error })
+
+/** Whether `summary` passes `filter`. */
+export const matches = (filter: RunFilter, summary: RunSummary): boolean =>
+  (filter.status === undefined || filter.status.includes(summary.status)) &&
+  (filter.subject === undefined || subjectKey(summary.subject).startsWith(filter.subject)) &&
+  (filter.target === undefined ||
+    targetRefsOf(summary).some(
+      (ref) => filter.target !== undefined && sameRef(ref, filter.target),
+    )) &&
+  (filter.workspace === undefined || summary.placement.workspace === filter.workspace) &&
+  (filter.waitingForMe === undefined || summary.waitingForMe === filter.waitingForMe) &&
+  (filter.parent === undefined || summary.parent === filter.parent)
+
+/** Newest first. */
+export const byNewest = (a: RunSummary, b: RunSummary) => b.createdAt - a.createdAt
+
+/** The runs that pass `filter`, newest first, at most `filter.limit`. */
+export const listed = (runs: Iterable<Run>, filter: RunFilter): ReadonlyArray<RunSummary> =>
+  [...runs]
+    .map(summaryOf)
+    .filter((summary) => matches(filter, summary))
+    .sort(byNewest)
+    .slice(0, Math.max(0, filter.limit))
+
+/** Whether `ref` is one of its targets or of what it produced: what ran there for certain. */
+export const ranOn = (run: Run, ref: TargetRef): boolean =>
+  targetRefsOf(run).some((it) => sameRef(it, ref)) || run.produced.some((it) => sameRef(it, ref))
+
+/** The index of `runs`: the newest `INDEX_LIMIT`. */
+export const indexOf = (runs: Iterable<Run>): ReadonlyArray<RunIndexLine> =>
+  [...runs]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, INDEX_LIMIT)
+    .map(indexLineOf)
+
+/**
+ * What a run of `launchable` that succeeded drew its output with: its form and its specs as they
+ * are; `null` for a launchable that declares no form, or a run that gave none of its outputs back
+ * (an action whose fields are all optional): there is nothing to draw. No view has a version yet:
+ * nothing draws one.
+ */
+export const drawnOutputOf = (
+  launchable: Launchable | undefined,
+  given: Readonly<Record<string, Value>>,
+): DrawnOutput | null =>
+  launchable?.output === undefined ||
+  !launchable.outputs.some((spec) => (given[spec.name] ?? null) !== null)
+    ? null
+    : { form: launchable.output, specs: launchable.outputs, version: null }
+
+/**
+ * The step of the next child of `parent` launched by a numbered call, `<prefix>#<n>` (`review#2`):
+ * one past the highest of that prefix among its children in `runs` and the steps `taken` (launches
+ * under way). Read from the runs themselves, it goes on counting after a resume or a restart.
+ */
+export const nextStepOf = (
+  runs: Iterable<Pick<Run, "parent" | "launchedBy">>,
+  parent: string,
+  prefix: string,
+  taken: Iterable<string> = [],
+): string => {
+  const head = `${prefix}#`
+  let highest = 0
+  const count = (step: string) => {
+    if (!step.startsWith(head)) return
+    const n = Number(step.slice(head.length))
+    if (Number.isSafeInteger(n) && n > highest) highest = n
+  }
+  for (const run of runs) {
+    if (run.parent === parent && run.launchedBy._tag === "Run") count(run.launchedBy.step)
+  }
+  for (const step of taken) count(step)
+  return `${head}${highest + 1}`
+}
+
+/**
+ * `run` as its linked sessions leave it: their pending requests as its `Session` waits, its kind's
+ * own waits kept; marked `readOutside` once one of them read outside text, and never unmarked,
+ * whatever marked it.
+ */
+export const followingSessions = (
+  run: Run,
+  fromSessions: ReadonlyArray<Wait>,
+  sessionsRead: boolean,
+  at: number,
+): Run => {
+  const kept = run.waits.filter((wait) => wait._tag !== "Session")
+  const next = withWaits(run, [...fromSessions, ...kept], at)
+  const readOutside = run.readOutside || sessionsRead
+  return next.readOutside === readOutside ? next : { ...next, readOutside, updatedAt: at }
+}
