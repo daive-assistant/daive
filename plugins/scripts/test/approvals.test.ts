@@ -272,14 +272,21 @@ describe("the approvals, as data", () => {
 
   it("name who started a run: my automation, or the plugin whose trigger or rule did", () => {
     const rule = { _tag: "Rule", event: "e", approved: true, depth: 1 } as const
-    assert.deepStrictEqual(startedByOf({ ...rule, rule: "core/label-mine" }), {
-      label: { key: "scripts.guard.byAutomation" },
-      value: "label-mine",
-    })
-    assert.deepStrictEqual(startedByOf({ ...rule, rule: "gitlab/nightly", approved: false }), {
-      label: { key: "scripts.guard.byPlugin" },
-      value: "gitlab/nightly",
-    })
+    assert.deepStrictEqual(
+      startedByOf({ ...rule, rule: "core/label-mine", name: "Label when approved" }),
+      { label: { key: "scripts.guard.byAutomation" }, value: "Label when approved" },
+    )
+    // A rule with no name, or a run kept without it: by its id.
+    for (const name of [undefined, " "]) {
+      assert.deepStrictEqual(
+        startedByOf({ ...rule, rule: "core/label-mine", ...(name === undefined ? {} : { name }) }),
+        { label: { key: "scripts.guard.byAutomation" }, value: "label-mine" },
+      )
+    }
+    assert.deepStrictEqual(
+      startedByOf({ ...rule, rule: "gitlab/nightly", approved: false, name: "Nightly" }),
+      { label: { key: "scripts.guard.byPlugin" }, value: "Nightly" },
+    )
     assert.isNull(startedByOf({ _tag: "Me" }))
   })
 })

@@ -261,6 +261,7 @@ describe("automations over WebSocket", () => {
             approved: true,
             depth: 1,
             released: true,
+            name: "Ping",
           })
           assert.isTrue(ran.attended)
           assert.strictEqual(yield* modeOf(run), "auto")
@@ -293,6 +294,7 @@ describe("automations over WebSocket", () => {
             event,
             approved: true,
             depth: 1,
+            name: "Ping",
           })
           assert.isTrue(run.attended)
           assert.strictEqual(yield* modeOf(run.id), "default")

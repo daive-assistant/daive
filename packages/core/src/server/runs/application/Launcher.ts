@@ -1394,6 +1394,7 @@ export class Launcher extends Context.Service<
             approved: rule.owner === CORE_RULES_OWNER || firing.released === true,
             depth: firing.depth,
             ...(firing.released === true ? { released: true } : {}),
+            name: rule.name,
           },
         )
       })

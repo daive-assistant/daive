@@ -501,6 +501,7 @@ describe("the sessions a run opens", () => {
             event: "ev-1",
             approved: true,
             depth: 1,
+            name: "On a new issue",
           })
           assert.isTrue(alone.attended)
           assert.strictEqual(yield* modeOf(alone), "default")
@@ -562,6 +563,7 @@ describe("the sessions a run opens", () => {
           event: "ev-1",
           approved: false,
           depth: 1,
+          name: "On a new issue",
         })
         assert.isFalse(alone.attended)
         const session = yield* sessionOf(alone.id)
