@@ -30,6 +30,7 @@ import {
   LOADER_SOURCE,
   modulesOf,
 } from "../domain/modules.ts"
+import type { FileFingerprint } from "../domain/scriptFolder.ts"
 import { type ToolAnswer, type ToolAsk, ToolServer } from "../ports/ToolServer.ts"
 import { pausableDeadline, runChild } from "./childRun.ts"
 
@@ -48,6 +49,11 @@ export interface ScriptExecution {
   readonly file: Pick<ScriptFile, "outputs" | "isolated">
   /** Its folder, where its `script.ts` is. */
   readonly folder: string
+  /**
+   * The files of its folder as approved (or as read for my own launch): the only files of the
+   * folder it may load, each with that content (`domain/modules.ts`).
+   */
+  readonly files: ReadonlyArray<FileFingerprint>
   /** The run's checkout, made real: where the script works and its commands run. */
   readonly cwd: string
   /** The run, for the `DAIVE_*` variables. */
@@ -67,6 +73,11 @@ export interface ScriptExecution {
   readonly onLog: (line: string) => Effect.Effect<void>
   /** In seconds; the time its calls wait on Daive is not counted. */
   readonly timeout: number
+  /**
+   * In seconds, by the wall clock, its calls' time included: the longest it may run whatever they
+   * hold. `timeout` plus `SCRIPT_LIMITS.heldSecondsAtMost` without one.
+   */
+  readonly ceiling?: number
 }
 
 /**
@@ -115,8 +126,11 @@ const CORE_MODULE_URL = coreModuleUrlOf(import.meta.url)
  *
  * Its calls (`daive:core`, the generated modules) are answered on the socket `$DAIVE_TOOLS` of the
  * execution's temporary folder while it runs, by `execution.call`; a call is held as long as its
- * answer takes, and that time is not counted in the timeout. The script imports the modules as
- * `daive:<id>` (Node starts with `--import` on hooks written there, `domain/modules.ts`).
+ * answer takes, and that time is not counted in the timeout, up to `execution.ceiling` by the wall
+ * clock: a call it holds without awaiting it does not keep it running. The script imports the modules as
+ * `daive:<id>` (Node starts with `--import` on hooks written there, `domain/modules.ts`), which also
+ * load from its folder only `execution.files`, with the content approved, and refuse a file outside
+ * it that is not a package.
  *
  * The process leads its own group (detached), stdin is `/dev/null`. When the main process exits,
  * the pipes get `drainGraceMs`, then the group gets SIGKILL. On timeout the group gets SIGTERM,
@@ -183,6 +197,8 @@ export class ScriptRunner extends Context.Service<
           (file) => pathToFileURL(file).href,
         )
         const hooks = path.join(folder, HOOKS_FILE)
+        // Links resolved, as Node names the files it loads.
+        const scriptFolder = yield* fs.realPath(execution.folder).pipe(Effect.mapError(spawnFailed))
         yield* Effect.all(
           [
             fs.writeFileString(files.input, JSON.stringify(execution.inputs)),
@@ -190,13 +206,21 @@ export class ScriptRunner extends Context.Service<
             fs.writeFileString(files.context, JSON.stringify(context)),
             fs.writeFileString(path.join(folder, HARNESS_FILE), HARNESS_SOURCE),
             fs.writeFileString(path.join(folder, LOADER_FILE), LOADER_SOURCE),
-            fs.writeFileString(hooks, hooksSourceOf(modules)),
+            fs.writeFileString(
+              hooks,
+              hooksSourceOf({
+                modules,
+                folder: scriptFolder,
+                files: Object.fromEntries(execution.files.map((one) => [one.path, one.hash])),
+              }),
+            ),
           ],
           { discard: true },
         ).pipe(Effect.mapError(spawnFailed))
 
         const seconds = execution.timeout
-        const { pause, deadline } = yield* pausableDeadline(seconds * 1000)
+        const ceiling = execution.ceiling ?? seconds + SCRIPT_LIMITS.heldSecondsAtMost
+        const { pause, deadline } = yield* pausableDeadline(seconds * 1000, ceiling * 1000)
 
         // The calls, on the execution's socket while it runs: each one held while it waits, and
         // out of the timeout.
@@ -250,13 +274,17 @@ export class ScriptRunner extends Context.Service<
         )
         yield* Effect.annotateCurrentSpan(
           end._tag === "TimedOut"
-            ? { "process.timedOut": true }
+            ? { "process.timedOut": end.reached }
             : end._tag === "Signaled"
               ? { "process.signal": end.signal }
               : { "process.exitCode": end.code },
         )
         if (end._tag === "TimedOut") {
-          return yield* failed(ScriptMessages.text("end.timedOut", { seconds }), {
+          const message =
+            end.reached === "ceiling"
+              ? ScriptMessages.text("end.pastCeiling", { seconds: ceiling })
+              : ScriptMessages.text("end.timedOut", { seconds })
+          return yield* failed(message, {
             code: null,
             signal: "SIGTERM",
           })

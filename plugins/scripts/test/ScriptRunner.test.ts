@@ -13,6 +13,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, FileSystem, Layer, Path, Ref, type Scope } from "effect"
 import { ToolSocketLive, toolAskOf } from "../src/server/adapters/ToolSocket.ts"
+import { folderFingerprintsOf } from "../src/server/application/folderFiles.ts"
 import {
   type ScriptCall,
   type ScriptExecution,
@@ -28,6 +29,7 @@ import {
 } from "../src/server/domain/harness.ts"
 import { keepTail, LOG_CUT, linesOf, splitLines } from "../src/server/domain/log.ts"
 import { coreModuleUrlOf, modulesOf } from "../src/server/domain/modules.ts"
+import type { FileFingerprint } from "../src/server/domain/scriptFolder.ts"
 import type { ToolAsk } from "../src/server/ports/ToolServer.ts"
 import { SCRIPT_LIMITS, SCRIPT_PROGRAM } from "../src/shared/script.ts"
 
@@ -131,6 +133,12 @@ interface RunOptions {
   readonly modules?: Readonly<Record<string, string>>
   readonly isolated?: boolean
   readonly target?: LabelledRef | null
+  /** Other files of the script's folder, by path from it, written before it is approved. */
+  readonly beside?: Readonly<Record<string, string>>
+  /** The files approved; the folder as written by default. */
+  readonly files?: ReadonlyArray<FileFingerprint>
+  /** Seconds, by the wall clock: its ceiling, the default one without it. */
+  readonly ceiling?: number
 }
 
 /** A call nothing answers. */
@@ -149,6 +157,11 @@ const executionOf = (
     const scriptFolder = path.join(folder, "script")
     yield* fs.makeDirectory(scriptFolder, { recursive: true })
     yield* fs.writeFileString(path.join(scriptFolder, SCRIPT_PROGRAM), code)
+    for (const [file, text] of Object.entries(options.beside ?? {})) {
+      yield* fs.makeDirectory(path.dirname(path.join(scriptFolder, file)), { recursive: true })
+      yield* fs.writeFileString(path.join(scriptFolder, file), text)
+    }
+    const files = options.files ?? (yield* folderFingerprintsOf(fs, path, scriptFolder))
     const cwd = path.join(folder, "checkout")
     yield* fs.makeDirectory(cwd, { recursive: true })
     const execution: ScriptExecution = {
@@ -158,6 +171,7 @@ const executionOf = (
         ...(options.isolated === undefined ? {} : { isolated: options.isolated }),
       },
       folder: scriptFolder,
+      files,
       cwd,
       place: { runId: "run-1", workspaceDir: cwd, checkoutDir: cwd },
       inputs: options.inputs ?? {},
@@ -166,6 +180,7 @@ const executionOf = (
       call: options.call ?? noCall,
       onLog: (line) => Ref.update(log, (held) => [...held, line]),
       timeout: options.timeout ?? 20,
+      ...(options.ceiling === undefined ? {} : { ceiling: options.ceiling }),
     }
     return { execution, cwd }
   })
@@ -520,6 +535,25 @@ describe("ScriptRunner", () => {
     ),
   )
 
+  it.live("scrubs a vault value before it cuts a log past its cap, never leaving its end", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        // One line of vault values, no line ending, three times the cap: every cut falls in it.
+        const { exit, lines } = yield* run(
+          folder,
+          exported(`  process.stdout.write(${JSON.stringify(`${SECRET} `)}.repeat(140_000))`),
+          { outputs: [] },
+        )
+        assert.isTrue(Exit.isSuccess(exit))
+        const rest = lines.filter((line) => line !== LOG_CUT.trimEnd())
+        assert.isAbove(rest.length, 0)
+        // What is left is the marker of the values and spaces (a marker may be cut, it says
+        // nothing): no piece of the value itself.
+        for (const line of rest) assert.match(line, /^[• ]+$/)
+      }),
+    ),
+  )
+
   it.live("kills the process group on timeout", () =>
     withRunner((folder) =>
       Effect.gen(function* () {
@@ -655,6 +689,28 @@ describe("ScriptRunner, the calls to Daive", () => {
     ),
   )
 
+  it.live("stops a script past its ceiling, whatever a call it never awaits holds", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        // A call held longer than the run may last: the script does not await it, and works on.
+        const call: ScriptCall = () => Effect.as(Effect.sleep("30 seconds"), null)
+        const code = exported(
+          `  runs.wait("run-2", { timeout: 60 }).catch(() => {})
+  const start = Date.now()
+  while (Date.now() - start < 15_000) await new Promise((resolve) => setTimeout(resolve, 100))
+  return { count: 1 }`,
+          `import { runs } from "daive:core"\n`,
+        )
+        const started = Date.now()
+        const { exit } = yield* run(folder, code, { call, timeout: 1, ceiling: 3 })
+        const failed = failureOf(exit)
+        assert.strictEqual(keyOf(failed.message), "scripts.end.pastCeiling")
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(failed.message)).params, { seconds: 3 })
+        assert.isBelow(Date.now() - started, 10_000)
+      }),
+    ),
+  )
+
   it.live("answers a call whose answer died with Daive's failure, not its words", () =>
     withRunner((folder) =>
       Effect.gen(function* () {
@@ -729,6 +785,145 @@ export const echo = (text: string) => operation("demo.echo", null, { text })
           assert.include(JSON.stringify(failed.message), "daive:core")
         }),
       ),
+  )
+})
+
+describe("ScriptRunner, what it loads: the folder as approved, and packages", () => {
+  /** The message the execution failed with, as JSON. */
+  const refusalOf = <A>(exit: Exit.Exit<A, ScriptFailed>) => {
+    const failed = failureOf(exit)
+    assert.strictEqual(keyOf(failed.message), "scripts.end.threw")
+    return JSON.stringify(failed.message)
+  }
+
+  it.live("loads the folder's own files, dot files and require() included", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const code = exported(
+          `  const require = createRequire(import.meta.url)
+  return { count: a + b + require("./lib/c.cjs") }`,
+          `import { createRequire } from "node:module"
+import { a } from "./.impl.ts"
+import { b } from "./lib/b.ts"
+`,
+        )
+        const { exit, log } = yield* run(folder, code, {
+          beside: {
+            ".impl.ts": "export const a: number = 1\n",
+            "lib/b.ts": "export const b = 2\n",
+            "lib/c.cjs": 'module.exports = require("./d.cjs") + 3\n',
+            "lib/d.cjs": "module.exports = 4\n",
+          },
+        })
+        assert.isTrue(Exit.isSuccess(exit), log)
+        if (Exit.isSuccess(exit)) assert.deepStrictEqual(exit.value.outputs, { count: 10 })
+      }),
+    ),
+  )
+
+  it.live("refuses a file of the folder changed after Daive checked it, or never approved", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // script.ts approved with other content than what is on disk: a write in between.
+        const changed = yield* run(folder, exported("  return { count: 1 }"), {
+          files: [{ path: "script.ts", hash: "0".repeat(64) }],
+        })
+        assert.include(refusalOf(changed.exit), "script.ts is not as approved")
+
+        // A file the approval does not hold: written after it.
+        const code = exported(
+          "  return { count: helper }",
+          'import { helper } from "./helper.ts"\n',
+        )
+        const approved = yield* run(folder, code, {
+          beside: { "helper.ts": "export const helper = 1\n" },
+        })
+        assert.isTrue(Exit.isSuccess(approved.exit), approved.log)
+        const scriptFolder = path.join(folder, "script")
+        const files = (yield* folderFingerprintsOf(fs, path, scriptFolder)).filter(
+          (one) => one.path !== "helper.ts",
+        )
+        const unapproved = yield* run(folder, code, { files })
+        assert.include(refusalOf(unapproved.exit), "helper.ts is not as approved")
+        assert.notInclude(unapproved.log, "helper = 1")
+      }),
+    ),
+  )
+
+  it.live("refuses a file outside the folder: by a relative or absolute path, or require()", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const outside = path.join(folder, "outside.ts")
+        yield* fs.writeFileString(outside, "export const o = 1\n")
+        yield* fs.writeFileString(path.join(folder, "outside.cjs"), "module.exports = 1\n")
+        for (const [specifier, code] of [
+          [
+            "../outside.ts",
+            exported("  return { count: o }", 'import { o } from "../outside.ts"\n'),
+          ],
+          [
+            outside,
+            exported("  return { count: o }", `import { o } from ${JSON.stringify(outside)}\n`),
+          ],
+          [
+            "../outside.cjs",
+            exported(
+              '  return { count: createRequire(import.meta.url)("../outside.cjs") }',
+              'import { createRequire } from "node:module"\n',
+            ),
+          ],
+        ] as const) {
+          const { exit } = yield* run(folder, code)
+          const said = refusalOf(exit)
+          assert.include(said, `script.ts imports \\"${specifier}\\"`, said)
+          assert.include(said, "outside the script's folder", said)
+        }
+      }),
+    ),
+  )
+
+  it.live("loads a package of a node_modules above the folder, not a name leading elsewhere", () =>
+    withRunner((folder) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const lib = path.join(folder, "node_modules", "some-lib")
+        yield* fs.makeDirectory(lib, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(lib, "package.json"),
+          JSON.stringify({ name: "some-lib", type: "module", exports: "./index.js" }),
+        )
+        yield* fs.writeFileString(path.join(lib, "index.js"), 'export { two } from "./two.js"\n')
+        yield* fs.writeFileString(path.join(lib, "two.js"), "export const two = 2\n")
+        const packaged = yield* run(
+          folder,
+          exported("  return { count: two }", 'import { two } from "some-lib"\n'),
+        )
+        assert.isTrue(Exit.isSuccess(packaged.exit), packaged.log)
+        if (Exit.isSuccess(packaged.exit))
+          assert.deepStrictEqual(packaged.exit.value.outputs, { count: 2 })
+
+        // The project's `imports`: a name, but it leads to the project's own sources.
+        yield* fs.writeFileString(
+          path.join(folder, "package.json"),
+          JSON.stringify({
+            name: "project",
+            type: "module",
+            imports: { "#shared": "./shared.js" },
+          }),
+        )
+        yield* fs.writeFileString(path.join(folder, "shared.js"), "export const s = 1\n")
+        const named = yield* run(
+          folder,
+          exported("  return { count: s }", 'import { s } from "#shared"\n'),
+        )
+        assert.include(refusalOf(named.exit), "outside the script's folder")
+      }),
+    ),
   )
 })
 

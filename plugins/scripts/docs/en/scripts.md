@@ -52,7 +52,7 @@ import { actions, notify, runs, target } from "daive:core"
 
 export default async function () {
   const run = await actions.launch({ kind: "agent", name: "review" }, { targets: [target!] })
-  const ended = await runs.wait(run.id, { timeout: 1800 })
+  const ended = await runs.wait(run.id)
   await notify({ title: `Review ${ended.status}`, href: ended.href })
   return { status: ended.status }
 }
@@ -60,7 +60,7 @@ export default async function () {
 
 What it returns ends its run: each declared output is read from the returned object. An output of type target may be returned as text (`team/api!42`): Daive resolves it. What the script prints goes to the run's log. An error it throws fails the run with its message.
 
-It runs in Daive's own Node, on the file where it is: TypeScript without a build, with erasable syntax only, and its relative imports and the project's `node_modules` work.
+It runs in Daive's own Node, on the file where it is: TypeScript without a build, with erasable syntax only. It imports the files of its own folder, Node's modules, Daive's `daive:` modules and the packages of the project's `node_modules`. A file outside its folder (`../shared.ts`) is refused: keep what a script runs in its folder, which its approval covers. Its folder holds no link and no `node_modules` of its own: either is an issue, and the script does not run. The project's packages are not covered by an approval. See [What a script may and may not do](limits.md).
 
 ## Where it runs
 
@@ -81,9 +81,11 @@ If the server itself crashed, the script's process may be left alive: Daive does
 
 | What | Limit |
 |---|---|
-| Time | 120 s by default, 3,600 s at most (`timeout`). The time a call waits on Daive (a confirmation, a child run, a question to Claude) does not count. |
+| Time | 120 s by default, 3,600 s at most (`timeout`). The time a call waits on Daive (a confirmation, a child run, a question to Claude) does not count, for one hour at most in all: by the clock, a run never lasts more than its `timeout` plus one hour. |
+| One wait for a run | 600 s at most (`runs.wait`, `scripts.run`): a longer wait waits again. Never on its own run, nor on a run it is a step of. |
 | Log | 1 MiB. |
 | What it returns | 1 MiB. |
 | One call to Daive | 1 MiB. |
+| Calls to Daive at once | 8, 2 of them questions to Claude. A call past them is refused. |
 | Its state | 64 KiB. |
-| Scripts launching scripts | 5 deep at most. A script may not launch itself. |
+| Scripts launching scripts | 5 deep at most. A script may not launch itself, not even through another script. |

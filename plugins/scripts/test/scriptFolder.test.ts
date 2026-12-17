@@ -2,6 +2,8 @@ import { isLiteral, isTextKey, type Text } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import {
   changedFiles,
+  FOREIGN_HASH,
+  foreignEntriesOf,
   isDigested,
   readScriptJson,
   SCRIPT_SCHEMA_REF,
@@ -97,14 +99,33 @@ describe("a script's tsconfig.json", () => {
 })
 
 describe("the digest of a script's folder", () => {
-  it("counts every file but dot entries, node_modules and the root's tsconfig.json", () => {
+  it("counts every file, dot files included, but a save's temporary file and the root's tsconfig.json", () => {
     expect(isDigested("script.ts", true)).toBe(true)
     expect(isDigested("lib", true)).toBe(true)
     expect(isDigested("tsconfig.json", false)).toBe(true)
     expect(isDigested("tsconfig.json", true)).toBe(false)
-    expect(isDigested(".vscode", true)).toBe(false)
-    expect(isDigested(".script.ts.1.tmp", true)).toBe(false)
-    expect(isDigested("node_modules", false)).toBe(false)
+    expect(isDigested(".vscode", true)).toBe(true)
+    expect(isDigested(".impl.ts", false)).toBe(true)
+    expect(isDigested(".script.ts.1734000000000.tmp", true)).toBe(false)
+    expect(isDigested(".impl.ts.tmp", true)).toBe(true)
+  })
+
+  it("names its links and folders of packages, which keep it from running", () => {
+    const fingerprints = [
+      { path: "lib/", hash: FOREIGN_HASH.link },
+      { path: "lib2/node_modules/", hash: FOREIGN_HASH.packages },
+      { path: "node_modules/", hash: FOREIGN_HASH.packages },
+      { path: "script.ts", hash: "1" },
+    ]
+    const found = foreignEntriesOf(fingerprints)
+    expect(found).toEqual({ links: ["lib/"], packages: ["lib2/node_modules/", "node_modules/"] })
+    expect(
+      folderIssues({ hasProgram: true, ...found }).map((issue) => [issue.at, issue.code]),
+    ).toEqual([
+      ["code", "scripts.issue.link"],
+      ["code", "scripts.issue.packages"],
+      ["code", "scripts.issue.packages"],
+    ])
   })
 
   it("names the files that changed, came or went, by path", () => {

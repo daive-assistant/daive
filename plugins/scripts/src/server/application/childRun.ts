@@ -1,5 +1,14 @@
 import { Redactor } from "@daive/sdk/server"
-import { Duration, Effect, Fiber, Option, type Redacted, Ref, Stream } from "effect"
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  type Redacted,
+  Ref,
+  Stream,
+  SynchronizedRef,
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { SCRIPT_LIMITS } from "../../shared/script.ts"
 import { keepTail, linesOf, splitLines } from "../domain/log.ts"
@@ -7,11 +16,16 @@ import { keepTail, linesOf, splitLines } from "../domain/log.ts"
 /** How often a pausable deadline looks whether a call waits. */
 const DEADLINE_STEP_MS = 100
 
+/** Which time ran out: the timeout, or the wall-clock ceiling no call pauses. */
+export type DeadlineReached = "timeout" | "ceiling"
+
 /**
  * A deadline of `totalMs` that does not count the time `pause` holds: a script's timeout leaves
  * out the time its calls to Daive take (a confirmation waiting for me, a child run, an `ask`).
+ * `ceilingMs` is counted by the wall clock and never paused: a call held without being awaited
+ * cannot keep the script running past it.
  */
-export const pausableDeadline = (totalMs: number) =>
+export const pausableDeadline = (totalMs: number, ceilingMs: number) =>
   Effect.gen(function* () {
     const waiting = yield* Ref.make(0)
     const pause = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -22,11 +36,15 @@ export const pausableDeadline = (totalMs: number) =>
       )
     const deadline = Effect.gen(function* () {
       let left = totalMs
+      let wall = ceilingMs
       while (left > 0) {
-        const step = Math.min(left, DEADLINE_STEP_MS)
+        if (wall <= 0) return "ceiling" as DeadlineReached
+        const step = Math.min(left, wall, DEADLINE_STEP_MS)
         yield* Effect.sleep(Duration.millis(step))
+        wall -= step
         if ((yield* Ref.get(waiting)) === 0) left -= step
       }
+      return "timeout" as DeadlineReached
     })
     return { pause, deadline }
   })
@@ -45,13 +63,13 @@ export interface ChildRun {
   readonly onLog: (line: string) => Effect.Effect<void>
   /** The most of its log held between two sends: its end. */
   readonly logBytes: number
-  /** Completes when its time is up: then it is stopped. */
-  readonly deadline: Effect.Effect<void>
+  /** Completes when its time is up, with which time: then it is stopped. */
+  readonly deadline: Effect.Effect<DeadlineReached>
 }
 
 /** How a process of a script ended. */
 export type ChildEnd =
-  | { readonly _tag: "TimedOut" }
+  | { readonly _tag: "TimedOut"; readonly reached: DeadlineReached }
   | { readonly _tag: "Exited"; readonly code: number }
   | { readonly _tag: "Signaled"; readonly signal: string }
 
@@ -81,10 +99,10 @@ export const runChild = (run: ChildRun) =>
     yield* Effect.annotateCurrentSpan({ "process.pid": handle.pid })
 
     // The log: read as it comes, sent every 100 ms by whole lines, never more than the cap held.
-    const pending = yield* Ref.make("")
+    const pending = yield* SynchronizedRef.make("")
     const send = (last: boolean) =>
       Effect.gen(function* () {
-        const taken = yield* Ref.modify(pending, (held) => {
+        const taken = yield* SynchronizedRef.modify(pending, (held) => {
           const { send, keep } = splitLines(held, last)
           return [send, keep] as const
         })
@@ -98,7 +116,14 @@ export const runChild = (run: ChildRun) =>
     const reader = yield* handle.all.pipe(
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
-        Ref.update(pending, (held) => keepTail(held + chunk, run.logBytes)),
+        SynchronizedRef.updateEffect(pending, (held) => {
+          const all = held + chunk
+          // Past the cap, what is held is scrubbed before its start is cut: a cut never leaves
+          // the end of a vault value the redactor no longer knows.
+          return all.length <= run.logBytes
+            ? Effect.succeed(all)
+            : Effect.map(redactor.scrub(all), (clean) => keepTail(clean, run.logBytes))
+        }),
       ),
       Effect.ignore,
       Effect.forkScoped,
@@ -109,10 +134,10 @@ export const runChild = (run: ChildRun) =>
     )
 
     const status = yield* Effect.raceFirst(
-      Effect.map(handle.exitStatus, Option.some),
-      Effect.as(run.deadline, Option.none()),
+      Effect.map(handle.exitStatus, (exit) => ({ _tag: "Exited" as const, exit })),
+      Effect.map(run.deadline, (reached) => ({ _tag: "Reached" as const, reached })),
     )
-    if (Option.isNone(status)) {
+    if (status._tag === "Reached") {
       yield* handle
         .kill({ killSignal: "SIGTERM", forceKillAfter: Duration.millis(SCRIPT_LIMITS.killGraceMs) })
         .pipe(Effect.ignore)
@@ -121,7 +146,7 @@ export const runChild = (run: ChildRun) =>
       )
       yield* Fiber.interrupt(ticker)
       yield* send(true)
-      const end: ChildEnd = { _tag: "TimedOut" }
+      const end: ChildEnd = { _tag: "TimedOut", reached: status.reached }
       return end
     }
 
@@ -136,7 +161,7 @@ export const runChild = (run: ChildRun) =>
     // The last send alone: no tick may send a later block before it.
     yield* Fiber.interrupt(ticker)
     yield* send(true)
-    const exit = status.value
+    const exit = status.exit
     const end: ChildEnd =
       exit._tag === "Signaled"
         ? { _tag: "Signaled", signal: exit.signal }

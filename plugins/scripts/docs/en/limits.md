@@ -5,9 +5,11 @@
 A script is a program that runs on my machine as me. There is no operating system sandbox around it. It can:
 
 - read and write my files, wherever my user can;
-- read `.daive/secrets.json` of the project (it is mine, readable by me), and call the local Daive API;
+- read `.daive/secrets.json` of the project (it is mine, readable by me);
 - reach the network, any address;
 - start any program I could start.
+
+It cannot call the local Daive API: every request that is more than a plain read needs the access token of Daive's run, and no script is given it. It talks to Daive through its own calls only (below).
 
 It is as trusted as a script of the project's `package.json`. Read a colleague's script before running it, as I would before running theirs from a terminal.
 
@@ -19,8 +21,10 @@ The guards of Daive protect from accidents and from code I never saw running alo
 |---|---|
 | Its process | A process of its own, in its own process group, with no standard input, in the run's checkout. On timeout or when I stop the run, Daive sends SIGTERM to the group and SIGKILL after two seconds. Once the main process has ended, what it still prints gets one second, then the group is killed. |
 | Its environment | The essentials only (`PATH`, `HOME`, the language and the like), plus a few `DAIVE_` variables that say where its run is. No secret from the vault, no setting of a plugin, no input as a variable. |
-| Its calls to Daive | A private socket of the run, closed with it. What it asks Daive for is judged under the same guards as a session's. |
-| Its log and results | The log is read line by line and cleaned of any vault value before it is kept; every string it returns is cleaned the same way. |
+| Its time | Its `timeout` counts while it works; the time its calls wait on Daive (a confirmation, a child run, a question to Claude) is left out. That time is left out for one hour at most in all: past its `timeout` plus one hour by the clock, whatever its calls still hold, Daive stops it as on timeout. One `runs.wait` holds ten minutes at most. |
+| Its calls to Daive | A private socket of the run, closed with it. What it asks Daive for is judged under the same guards as a session's. It holds 8 calls at once at most, 2 of them questions to Claude: a call past them is refused at once. It cannot wait for its own run nor for a run it is a step of, and it cannot launch a script that runs above it. |
+| Its log and results | The log is read line by line and cleaned of any vault value before it is kept (and before its start is cut, past 1 MiB); every string it returns is cleaned the same way. |
+| What it passes on | What it keeps (its state), the inputs of a run it launches, the inputs of an operation it calls (and so that operation's preview) and the questions it asks Claude are cleaned of any vault value the same way. |
 | `isolated: true` | A `HOME` of its own in a temporary folder and no SSH agent. Nothing more: it still has my files and my network. |
 
 ## Writes
@@ -32,6 +36,15 @@ The guards of Daive protect from accidents and from code I never saw running alo
 
 - A script launched by me starts.
 - A rule alone starts one only as I last approved its folder. See [Automations and what runs alone](automations.md).
+
+What runs is what I approved. An approval covers the files of the script's folder, every one of them, dot files included (only the `tsconfig.json` Daive writes there does not count):
+
+- **A link or a `node_modules` folder inside it** is an issue of the script: it does not run. A link could lead anywhere, and packages belong to the project.
+- **The files it loads** are its folder's files as approved. Daive checks each file's content as Node loads it: one that changed after Daive checked the script is refused, and the run fails.
+- **A file outside the folder** (`../shared.ts`, an absolute path, a name of the project's `package.json` `imports`) is refused, and the run fails with the file it tried. Move the file into the folder.
+- **Node's own modules, Daive's `daive:` modules and the packages Node finds in the project's `node_modules`** load as they are. The project's installed packages are its locked dependencies: an approval does not cover them, and a change of them is not asked about.
+
+This keeps code I never approved from running by accident. It is not a barrier against a script written to get around it: a script can still read any file and evaluate it.
 - A plugin's trigger never starts one.
 
 ## Text from outside

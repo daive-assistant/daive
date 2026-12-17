@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto"
 import { Effect, type FileSystem, type Path } from "effect"
-import { type FileFingerprint, isDigested } from "../domain/scriptFolder.ts"
+import {
+  type FileFingerprint,
+  FOREIGN_HASH,
+  isDigested,
+  PACKAGES_FOLDER,
+} from "../domain/scriptFolder.ts"
 
 /**
  * The reads the scripts' services make of the disk, each failing softly: a folder that is not
@@ -38,9 +43,11 @@ const MAX_DEPTH = 16
 
 /**
  * The fingerprint of every file under `dir` that counts (`isDigested`), by path and content, in the
- * order of their paths. A link counts as its target's path, and, for a file, its content too: a
- * linked folder is not entered, so that nothing outside is read nor any loop followed. A file that
- * cannot be read counts as one, unread.
+ * order of their paths. What a script's folder may not hold counts by its kind alone, never read
+ * nor entered: a link (`FOREIGN_HASH.link`, whatever it leads to) and a folder of packages
+ * (`node_modules/`, `FOREIGN_HASH.packages`); `foreignEntriesOf` makes them issues. A file that
+ * cannot be read (or is not a file: a pipe, a socket) counts as one, unread; a folder past
+ * `MAX_DEPTH`, by its name.
  */
 export const folderFingerprintsOf = (
   fs: FileSystem.FileSystem,
@@ -61,22 +68,16 @@ export const folderFingerprintsOf = (
           const info = yield* fs.lstat(at).pipe(Effect.orElseSucceed(() => null))
           if (info === null) {
             found.push({ path: inFolder, hash: "unread" })
+          } else if (info.type === "SymbolicLink") {
+            found.push({ path: inFolder, hash: FOREIGN_HASH.link })
+          } else if (info.type === "Directory" && entry === PACKAGES_FOLDER) {
+            found.push({ path: `${inFolder}/`, hash: FOREIGN_HASH.packages })
           } else if (info.type === "Directory") {
             if (depth < MAX_DEPTH) yield* visit(inFolder, depth + 1)
             else found.push({ path: `${inFolder}/`, hash: "deep" })
-          } else if (info.type === "SymbolicLink") {
-            const target = yield* fs.readLink(at).pipe(Effect.orElseSucceed(() => ""))
-            const isFile = yield* fs.stat(at).pipe(
-              Effect.map((linked) => linked.type === "File"),
-              Effect.orElseSucceed(() => false),
-            )
-            const bytes = isFile
-              ? yield* fs.readFile(at).pipe(Effect.orElseSucceed(() => null))
-              : null
-            found.push({
-              path: inFolder,
-              hash: sha256(`link\0${target}\0${bytes === null ? "" : sha256(bytes)}`),
-            })
+          } else if (info.type !== "File") {
+            // A pipe or a socket: never read, which could wait forever; nothing loads it.
+            found.push({ path: inFolder, hash: "unread" })
           } else {
             const bytes = yield* fs.readFile(at).pipe(Effect.orElseSucceed(() => null))
             found.push({ path: inFolder, hash: bytes === null ? "unread" : sha256(bytes) })

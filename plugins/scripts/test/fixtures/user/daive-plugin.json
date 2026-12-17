@@ -1,0 +1,7 @@
+{
+  "id": "user",
+  "name": "User",
+  "description": "A test plugin that uses Scripts, and tells which of its services its layer reaches.",
+  "category": "work",
+  "uses": ["scripts"]
+}

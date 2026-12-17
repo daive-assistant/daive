@@ -58,7 +58,7 @@ export const REVIEW_AND_TELL: SeededScript = {
     "  const { title } = await readMergeRequest(target)",
     '  log("Reviewing " + target.label + ": " + title)',
     '  const run = await actions.launch({ kind: "agent", name: "review" }, { targets: [target] })',
-    "  const ended = await runs.wait(run.id, { timeout: 1800 })",
+    "  const ended = await runs.wait(run.id)",
     '  await notify({ title: "Review of " + target.label + " " + ended.status, href: ended.href })',
     "  return { status: ended.status }",
     "}",
@@ -182,13 +182,13 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 
 /**
  * The fingerprint of each file of `folder` that counts in its digest, in the order of their paths:
- * all but the dot files and the root's `tsconfig.json`, which changes nothing of what runs.
+ * all of them, dot files included, but the root's `tsconfig.json`, which changes nothing of what runs.
  */
 export const fingerprintsOf = (
   folder: Readonly<Record<string, string>>,
 ): ReadonlyArray<{ readonly path: string; readonly hash: string }> =>
   Object.entries(folder)
-    .filter(([path]) => !path.startsWith(".") && path !== TSCONFIG_FILE)
+    .filter(([path]) => path !== TSCONFIG_FILE)
     .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([path, text]) => ({ path, hash: sha256(text) }))
 
