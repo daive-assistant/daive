@@ -5,6 +5,7 @@
 import { Layer } from "effect"
 import { NodeSqlite } from "./adapters/NodeSqlite.ts"
 import { DataSources } from "./application/DataSources.ts"
+import { StoreReads } from "./application/StoreReads.ts"
 import { Stores } from "./application/Stores.ts"
 
 export {
@@ -16,21 +17,25 @@ export {
 } from "./adapters/NodeSqlite.ts"
 export { DataSources, UNOPENED_GRACE_MS } from "./application/DataSources.ts"
 export { AppliedOwnWrites, isOwnWrite } from "./application/OwnWrites.ts"
+export { StoreReads } from "./application/StoreReads.ts"
 export {
   type InstanceState,
   Stores,
   WATCH_SETTLE_MS,
   type Written,
 } from "./application/Stores.ts"
+export { declaredStoreOf } from "./domain/schema.ts"
 export { LAYOUT_VERSION } from "./domain/sql.ts"
 export { type Database, StoreDatabase } from "./ports/Database.ts"
 export { StoreHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context: the stores, over the file `NodeSqlite` opens, and the reads of
- * their data sources. Still needs `Home` and the `Redactor`.
+ * Every service of the context: the stores, over the file `NodeSqlite` opens, the reads of their
+ * data sources, and the reads a run's body makes by whole names. Still needs `Home` and the
+ * `Redactor`.
  */
-export const StoreLive = DataSources.layer.pipe(
+export const StoreLive = StoreReads.layer.pipe(
+  Layer.provideMerge(DataSources.layer),
   Layer.provideMerge(Stores.layer),
   Layer.provideMerge(NodeSqlite),
 )

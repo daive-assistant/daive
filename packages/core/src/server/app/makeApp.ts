@@ -71,6 +71,7 @@ import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
+import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 
@@ -155,8 +156,9 @@ export interface MakeAppOptions<E1, E2> {
  * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), and
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
  * them (`SessionEventsOfCore`). The catalog reads the rows of a target kind
- * "of the store" and the kinds of event of each target kind through `CatalogSourcesLive`, so that
- * it knows neither the store nor the events.
+ * "of the store", the stores declared and the kinds of event of each target kind through
+ * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
+ * the stores through `RunStoreReadsLive`.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -170,7 +172,9 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.merge(ConditionsLive, SessionEventsOfCore)),
     Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
-    Layer.provideMerge(RunsLive.pipe(Layer.provideMerge(RunNoticesLive))),
+    Layer.provideMerge(
+      RunsLive.pipe(Layer.provideMerge(Layer.merge(RunNoticesLive, RunStoreReadsLive))),
+    ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(

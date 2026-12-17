@@ -20,6 +20,7 @@ import type {
 } from "../contracts/index.ts"
 import { Text } from "../contracts/index.ts"
 import type { OperationFailed } from "./OperationFailed.ts"
+import type { RunStores } from "./RunStores.ts"
 
 /**
  * A session opened for a run. The core sets the rest itself, so that no kind can forget it: `cwd`
@@ -221,6 +222,8 @@ export interface RunScope {
   readonly call: (
     request: CallRequest,
   ) => Effect.Effect<Called, OperationFailed | OperationCancelled>
+  /** The rows the plugins keep of the outside services, read by whole names (`RunStores`). */
+  readonly stores: RunStores
   /**
    * The same `Confirm` wait for a step of the kind's own that writes toward the outside:
    * `"allow"` once I said yes, `"deny"` when I said no.

@@ -150,10 +150,10 @@ export class DataSources extends Context.Service<
      */
     readonly refresh: (id?: string) => Effect.Effect<void, Refused>
     /**
-     * Reads every open instance of the plugin `owner` now, as asked; answers once those reads
-     * ended. A plugin that has none open is answered at once.
+     * Reads every open instance of the plugin `owner` now, or of its data source `source` alone,
+     * as asked; answers once those reads ended. With none open, it is answered at once.
      */
-    readonly refreshOf: (owner: string) => Effect.Effect<void>
+    readonly refreshOf: (owner: string, source?: string) => Effect.Effect<void>
     /**
      * What the open page `page` says of itself: shown, hidden, or leaving (`away`). A page says
      * it again every minute: one not heard from for `PRESENCE_TTL_MS` is gone.
@@ -718,10 +718,13 @@ export class DataSources extends Context.Service<
           yield* readAll(asked.map((one) => one.instance))
         })
 
-        const refreshOf = Effect.fn("store.DataSources.refreshOf")(function* (owner: string) {
+        const refreshOf = Effect.fn("store.DataSources.refreshOf")(function* (
+          owner: string,
+          name?: string,
+        ) {
           yield* readAll(
             [...registered.values()]
-              .filter((one) => one.owner === owner)
+              .filter((one) => one.owner === owner && (name === undefined || one.name === name))
               .flatMap((one) => [...one.instances.values()]),
           )
         })

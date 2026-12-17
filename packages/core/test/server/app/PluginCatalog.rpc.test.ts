@@ -79,6 +79,19 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
             ["square", true],
           ],
         )
+        // Its store is listed beside, by whole names: what the code I write may read.
+        assert.deepStrictEqual(
+          (yield* first(client.WatchCatalog(), (one) => one.stores.length > 0)).stores,
+          [
+            {
+              plugin: "tally",
+              kinds: [{ kind: TICK, id: "number", fields: { parity: "string" } }],
+              sources: [
+                { source: "tally.ticks", label: { key: "tally.sourceLabel" }, kinds: [TICK] },
+              ],
+            },
+          ],
+        )
         // Its events are those Tally declares about a tick: it declares none of its own.
         assert.deepStrictEqual(kind?.events.map((event) => event.name).sort(), [
           "tally.tick.added",

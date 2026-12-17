@@ -1,4 +1,10 @@
-import { StoreMessages, type Text } from "@daive/sdk/contracts"
+import {
+  type DeclaredField,
+  type DeclaredStore,
+  entityKindOf,
+  StoreMessages,
+  type Text,
+} from "@daive/sdk/contracts"
 import { stableJson } from "./rows.ts"
 
 /**
@@ -172,6 +178,31 @@ export const checkStore = (
     ]),
   )
   return { _tag: "Checked", schema: { kinds, sources } }
+}
+
+/**
+ * The store of the plugin `owner` as the rest of Daive reads of it: whole names, the fields with
+ * their types, none of what is read on demand. Pure.
+ */
+export const declaredStoreOf = (owner: string, schema: StoreSchema): DeclaredStore => {
+  const whole = (name: string) => entityKindOf(owner, name)
+  const fieldOf = (field: FieldDeclaration): DeclaredField =>
+    isRef(field) ? { ...field, ref: whole(field.ref) } : field
+  return {
+    plugin: owner,
+    kinds: [...schema.kinds.values()].map((kind) => ({
+      kind: whole(kind.name),
+      id: kind.id,
+      fields: Object.fromEntries(
+        Object.entries(kind.fields).map(([name, field]) => [name, fieldOf(field)]),
+      ),
+    })),
+    sources: [...schema.sources.values()].map((source) => ({
+      source: whole(source.name),
+      label: source.label,
+      kinds: source.kinds.map(whole),
+    })),
+  }
 }
 
 /**
