@@ -44,10 +44,10 @@ const MAX_DEPTH = 16
 /**
  * The fingerprint of every file under `dir` that counts (`isDigested`), by path and content, in the
  * order of their paths. What a script's folder may not hold counts by its kind alone, never read
- * nor entered: a link (`FOREIGN_HASH.link`, whatever it leads to) and a folder of packages
- * (`node_modules/`, `FOREIGN_HASH.packages`); `foreignEntriesOf` makes them issues. A file that
- * cannot be read (or is not a file: a pipe, a socket) counts as one, unread; a folder past
- * `MAX_DEPTH`, by its name.
+ * nor entered, whatever its name or the folder it is in, one left out included: a link
+ * (`FOREIGN_HASH.link`, whatever it leads to) and a folder of packages (`node_modules/`,
+ * `FOREIGN_HASH.packages`); `foreignEntriesOf` makes them issues. A file that cannot be read (or
+ * is not a file: a pipe, a socket) counts as one, unread; a folder past `MAX_DEPTH`, by its name.
  */
 export const folderFingerprintsOf = (
   fs: FileSystem.FileSystem,
@@ -56,27 +56,29 @@ export const folderFingerprintsOf = (
 ): Effect.Effect<ReadonlyArray<FileFingerprint>> =>
   Effect.gen(function* () {
     const found: Array<FileFingerprint> = []
-    const visit = (relative: string, depth: number): Effect.Effect<void> =>
+    // `leftOut`: the folder is one the digest leaves out (`.vscode/`…): only its links and
+    // folders of packages count.
+    const visit = (relative: string, depth: number, leftOut: boolean): Effect.Effect<void> =>
       Effect.gen(function* () {
         const entries = yield* fs
           .readDirectory(path.join(dir, relative))
           .pipe(Effect.orElseSucceed(() => [] as Array<string>))
         for (const entry of entries.toSorted()) {
-          if (!isDigested(entry, relative === "")) continue
+          const counts = !leftOut && isDigested(entry, relative === "")
           const inFolder = relative === "" ? entry : `${relative}/${entry}`
           const at = path.join(dir, inFolder)
           const info = yield* fs.lstat(at).pipe(Effect.orElseSucceed(() => null))
-          if (info === null) {
-            found.push({ path: inFolder, hash: "unread" })
-          } else if (info.type === "SymbolicLink") {
+          if (info?.type === "SymbolicLink") {
             found.push({ path: inFolder, hash: FOREIGN_HASH.link })
-          } else if (info.type === "Directory" && entry === PACKAGES_FOLDER) {
+          } else if (info?.type === "Directory" && entry === PACKAGES_FOLDER) {
             found.push({ path: `${inFolder}/`, hash: FOREIGN_HASH.packages })
-          } else if (info.type === "Directory") {
-            if (depth < MAX_DEPTH) yield* visit(inFolder, depth + 1)
-            else found.push({ path: `${inFolder}/`, hash: "deep" })
-          } else if (info.type !== "File") {
-            // A pipe or a socket: never read, which could wait forever; nothing loads it.
+          } else if (info?.type === "Directory") {
+            if (depth < MAX_DEPTH) yield* visit(inFolder, depth + 1, !counts)
+            else if (counts) found.push({ path: `${inFolder}/`, hash: "deep" })
+          } else if (!counts) {
+            continue
+          } else if (info === null || info.type !== "File") {
+            // Unreadable, or a pipe or a socket: never read, which could wait forever.
             found.push({ path: inFolder, hash: "unread" })
           } else {
             const bytes = yield* fs.readFile(at).pipe(Effect.orElseSucceed(() => null))
@@ -84,7 +86,7 @@ export const folderFingerprintsOf = (
           }
         }
       })
-    yield* visit("", 0)
+    yield* visit("", 0, false)
     return found
   })
 

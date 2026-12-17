@@ -37,9 +37,9 @@ The guards of Daive protect from accidents and from code I never saw running alo
 - A script launched by me starts.
 - A rule alone starts one only as I last approved its folder. See [Automations and what runs alone](automations.md).
 
-What runs is what I approved. An approval covers the files of the script's folder, every one of them, dot files included (only the `tsconfig.json` Daive writes there does not count):
+What runs is what I approved. An approval covers the files of the script's folder, every one of them, dot files included. Only these do not count, and changing them never brings up the card of a changed script: the `tsconfig.json` Daive writes there, and what a system or an editor leaves in a folder (`.DS_Store`, `Thumbs.db`, `desktop.ini`, the `.vscode` and `.idea` folders, Vim's swap files such as `.script.ts.swp`, backups ending in `~`, Emacs's `#script.ts#` and `.#script.ts`). A file the approval leaves out cannot be loaded by the script either:
 
-- **A link or a `node_modules` folder inside it** is an issue of the script: it does not run. A link could lead anywhere, and packages belong to the project.
+- **A link or a `node_modules` folder inside it**, whatever its name and in a folder left out too, is an issue of the script: it does not run. A link could lead anywhere, and packages belong to the project.
 - **The files it loads** are its folder's files as approved. Daive checks each file's content as Node loads it: one that changed after Daive checked the script is refused, and the run fails.
 - **A file outside the folder** (`../shared.ts`, an absolute path, a name of the project's `package.json` `imports`) is refused, and the run fails with the file it tried. Move the file into the folder.
 - **Node's own modules, Daive's `daive:` modules and the packages Node finds in the project's `node_modules`** load as they are. The project's installed packages are its locked dependencies: an approval does not cover them, and a change of them is not asked about.
