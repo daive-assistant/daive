@@ -7,6 +7,11 @@ import { defineConfig } from "@daive/core"
  * in Settings › Plugins › GitLab. Posting a review is off until each person allows it; a team that
  * wants it on for everyone fixes it with `["@daive/plugin-gitlab", { allowWrites: true }]`, and
  * every post still waits for a yes. In the sandbox, the seed `ready` sets all of it to a fake GitLab.
+ *
+ * Scripts live in this project too, in `scripts/<name>/` (`script.json`, `script.ts`), kept in git
+ * like the agents. A script reaches GitLab through its operations, never with its token, and a
+ * write still asks. `scripts/.types/` is written by Daive for the editors and ignores itself: it is
+ * never committed. A rule that fires alone starts only a script as its person last saved or ran it.
  */
 export default defineConfig({
   name: "team",
