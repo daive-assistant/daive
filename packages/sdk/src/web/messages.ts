@@ -77,7 +77,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "dock.status.failed": "Failed",
     "dock.status.interrupted": "Interrupted",
     "drafts.title": "Drafts",
-    "drafts.description": "Started, not saved yet: the first “Save” gives them their name.",
+    "drafts.description": "Started, not created yet: each gets its name when I create it.",
     "drafts.untitled": "Untitled",
     "drafts.loadFailed": "The drafts could not be read.",
     "drafts.changed": "Changed",
