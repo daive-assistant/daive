@@ -1,0 +1,20 @@
+# Launching an agent from an automation
+
+An automation is a rule of Daive's **Automations** page: when an event happens (a pipeline finishes, a merge request changes, a run fails), it launches an action, such as one of my agents, on what the event is about. The run is the same as one I start by hand, and its page says which automation launched it.
+
+## Asks me first, or alone
+
+- **Asks me first** (the default of a new automation): each time the event happens, the launch waits in **Waiting for my go-ahead**, and a notification tells me. I run it or dismiss it.
+- **Alone**: the launch starts without me. I choose it per automation, knowing what it means.
+
+Limits hold back an automation that acts alone: a number of starts per day and per automation, per run, at once, in a row, never twice on the same target, and a pause for all of them (Settings › Automations). What is held back waits for my go-ahead. An automation never fires on what Daive wrote itself, such as a review it posted, nor on an event older than the automation.
+
+## Launched alone: my default permission mode at most
+
+A session opened by an automation acting alone has nobody to answer it. So it runs in my **default permission mode at most**, whatever the agent says: an agent set to **Auto** asks me before it runs a command, as it would for a new agent. An automation I released myself (I ran its waiting launch) keeps the agent's autonomy, because I said yes to that launch.
+
+## A write always asks
+
+An automation cannot write outside Daive without me. When its agent calls an operation that writes, such as posting a review on GitLab, the run waits and tells me: the card shows exactly what will leave, and nothing sends it before my yes. For a run launched alone, GitLab's own rule goes further: a post nobody attends is refused before any card.
+
+What Claude Code runs itself in the session (a `git push` through its terminal) is not an operation of Daive: the permission mode above governs it, which is why a run launched alone never runs a command without asking.

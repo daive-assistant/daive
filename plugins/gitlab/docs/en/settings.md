@@ -12,6 +12,15 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 | Service accounts | How the names of service accounts (review bots) start: their threads do not count as a review. | `sa_` |
 | Allow Daive to post on GitLab | Off, Daive only reads. On, an agent may post a review, and each one waits for my yes, comment by comment, before it leaves. The token then needs the `api` scope. | off |
 
+## Allow Daive to post on GitLab {#allow-writes}
+
+`allowWrites` is the switch of the only write the plugin has: posting a review (see [Writing on GitLab](index.md#writing-on-gitlab)). It is off until I turn it on, and the token's scope follows it:
+
+- **Off**: Daive only reads, with `read_api`. An agent that tries to post is refused with that reason before any card is shown.
+- **On**: an agent may post a review, which needs a token with `api`. Each post still shows every comment and waits for my yes, whatever the permission mode and whatever launched the agent; a run launched alone by an automation is refused.
+
+A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each post still asks.
+
 ## Merge requests to sync
 
 Each query is a filter, in the language of the views: `project:team/api AND label:backend`, `reviewer:@me AND NOT draft`, `author:alice OR author:bob` (`me` and `@me` are my account). Daive syncs the open merge requests any of them keeps, each once; every view, the two fixed ones included, filters those.
