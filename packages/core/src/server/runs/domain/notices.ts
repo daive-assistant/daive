@@ -1,0 +1,72 @@
+import { NewNotification, type Run, RunMessages, type RunStatus } from "@daive/sdk/contracts"
+
+/** The kind of the core's own actions: a session opened where the run is placed. */
+export const SESSION_KIND = "session"
+
+/** The notice kind of a status a run enters, when it has one. */
+const NOTICE_OF: Partial<
+  Record<RunStatus, { kind: string; level: "attention" | "success" | "error" }>
+> = {
+  waiting: { kind: "run.waiting", level: "attention" },
+  succeeded: { kind: "run.succeeded", level: "success" },
+  failed: { kind: "run.failed", level: "error" },
+  interrupted: { kind: "run.interrupted", level: "attention" },
+}
+
+/** The kinds of the notices a run sends, by the status it enters: the core declares each. */
+export const RUN_NOTICE_KINDS: ReadonlyArray<string> = Object.values(NOTICE_OF).map(
+  (notice) => notice.kind,
+)
+
+const NOTICE_TITLE = {
+  waiting: "noticeWaiting",
+  succeeded: "noticeSucceeded",
+  failed: "noticeFailed",
+  interrupted: "noticeInterrupted",
+} as const
+
+/** The key of the notices about the run `id`: one per run, its latest state. */
+export const runNoticeKey = (id: string): string => `run:${id}`
+
+/**
+ * The notification of `run` entering its status: the action's label and the targets' labels only.
+ * A run that only opened a session and succeeded says nothing: I am on the session it opened,
+ * which notifies on its own when it waits or ends. Nor does one that led me to a page of Daive
+ * (`Run.page`) and succeeded: I am on that page. A run that waits on nothing of mine (a kind's
+ * waits `forMe: false`) says nothing either, nor does a run I paused, nor a child run: its parent
+ * speaks for it.
+ */
+export const noticeOf = (run: Run): NewNotification | null => {
+  if (run.parent !== null) return null
+  if (run.status === "succeeded" && run.subject.kind === SESSION_KIND) return null
+  if (run.status === "succeeded" && run.page !== null) return null
+  if (run.status === "waiting" && !run.waitingForMe) return null
+  // My own pause is not news.
+  if (run.status === "interrupted" && run.paused) return null
+  const notice = NOTICE_OF[run.status]
+  // A run that gave an output says so; the output itself is never in a notification.
+  const title =
+    run.status === "succeeded" && run.outputForm !== null
+      ? "noticeOutput"
+      : NOTICE_TITLE[run.status as keyof typeof NOTICE_TITLE]
+  if (notice === undefined || title === undefined) return null
+  const targets = Object.values(run.targets)
+    .flat()
+    .map((ref) => ref.label)
+    .join(", ")
+  return new NewNotification({
+    kind: notice.kind,
+    title: RunMessages.text(title, { action: run.label, targets }),
+    level: notice.level,
+    href: `/runs/${run.id}`,
+    key: runNoticeKey(run.id),
+  })
+}
+
+/**
+ * Whether `after` may have a notice that `before` had not: it entered its status, or it waits and
+ * now waits for me (a kind added a wait for me to a run that waited on nothing of mine).
+ */
+export const entersNotice = (before: Run | undefined, after: Run): boolean =>
+  before?.status !== after.status ||
+  (after.status === "waiting" && after.waitingForMe && before?.waitingForMe !== true)

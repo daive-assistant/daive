@@ -45,7 +45,10 @@ layer(TestApp(), { excludeTestServices: true })("every core RPC group", (it) => 
     it.effect("EventRpcs", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        assert.deepStrictEqual(yield* first(client.WatchEventKinds()), [])
+        // The core's own kinds alone: no plugin is loaded.
+        const kinds = yield* first(client.WatchEventKinds())
+        assert.isAbove(kinds.length, 0)
+        assert.isTrue(kinds.every((kind) => kind.owner === "core"))
         assert.strictEqual((yield* first(client.WatchEvents({ filter: {} }))).total, 0)
       }),
     )
@@ -57,6 +60,15 @@ layer(TestApp(), { excludeTestServices: true })("every core RPC group", (it) => 
         const kinds = yield* first(client.WatchNoticeKinds())
         assert.isTrue(kinds.every((kind) => kind.source === "core"))
         assert.isAbove(kinds.length, 0)
+      }),
+    )
+
+    it.effect("RunRpcs", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.deepStrictEqual(yield* first(client.WatchRuns({ limit: 10 })), [])
+        const error = yield* Effect.flip(client.StopRun({ id: "nowhere" }))
+        assert.strictEqual(keyOf(error), "core.run.unknown")
       }),
     )
 

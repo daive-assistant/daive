@@ -1,5 +1,10 @@
 import { join } from "node:path"
-import { dataSourceId, type EventsView } from "@daive/sdk/contracts"
+import {
+  CORE_EVENT_KINDS,
+  CORE_EVENTS_OWNER,
+  dataSourceId,
+  type EventsView,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Stream } from "effect"
@@ -15,43 +20,51 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
   "events over WebSocket",
   (it) => {
     describe("the kinds of event", () => {
-      it.effect("are those the plugins declared, named whole, about kinds named whole", () =>
-        Effect.gen(function* () {
-          const kinds = yield* first((yield* coreClient).WatchEventKinds())
-          assert.deepStrictEqual(
-            kinds.map(({ name, owner, entity, version, data }) => ({
-              name,
-              owner,
-              entity,
-              version,
-              data,
-            })),
-            [
-              {
-                name: "tally.tick.added",
-                owner: "tally",
-                entity: "tally.tick",
-                version: 1,
-                data: { record: { parity: "string" }, required: ["parity"] },
-              },
-              {
-                name: "tally.tick.flipped",
-                owner: "tally",
-                entity: "tally.tick",
-                version: 1,
-                data: { record: { parity: "string" }, required: ["parity"] },
-              },
-              {
-                name: "tally.reset",
-                owner: "tally",
-                entity: undefined,
-                version: 1,
-                data: { record: {} },
-              },
-            ],
-          )
-          assert.strictEqual(keyOf(kinds[0]?.label), "tally.tickAddedEvent")
-        }),
+      it.effect(
+        "are the core's, then those the plugins declared, named whole, about kinds named whole",
+        () =>
+          Effect.gen(function* () {
+            const all = yield* first((yield* coreClient).WatchEventKinds())
+            // The core's own come first, as the contracts list them.
+            assert.deepStrictEqual(
+              all.filter((kind) => kind.owner === CORE_EVENTS_OWNER).map((kind) => kind.name),
+              CORE_EVENT_KINDS.map((kind) => kind.name),
+            )
+            const kinds = all.filter((kind) => kind.owner !== CORE_EVENTS_OWNER)
+            assert.deepStrictEqual(
+              kinds.map(({ name, owner, entity, version, data }) => ({
+                name,
+                owner,
+                entity,
+                version,
+                data,
+              })),
+              [
+                {
+                  name: "tally.tick.added",
+                  owner: "tally",
+                  entity: "tally.tick",
+                  version: 1,
+                  data: { record: { parity: "string" }, required: ["parity"] },
+                },
+                {
+                  name: "tally.tick.flipped",
+                  owner: "tally",
+                  entity: "tally.tick",
+                  version: 1,
+                  data: { record: { parity: "string" }, required: ["parity"] },
+                },
+                {
+                  name: "tally.reset",
+                  owner: "tally",
+                  entity: undefined,
+                  version: 1,
+                  data: { record: {} },
+                },
+              ],
+            )
+            assert.strictEqual(keyOf(kinds[0]?.label), "tally.tickAddedEvent")
+          }),
       )
     })
 

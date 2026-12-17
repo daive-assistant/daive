@@ -24,6 +24,14 @@ import {
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
 import {
+  type Launcher,
+  type RunLog,
+  type RunRetention,
+  type RunStore,
+  type Runs,
+  RunsLive,
+} from "../runs/index.ts"
+import {
   type PathCompletions,
   type Quota,
   type SessionCommands,
@@ -53,10 +61,13 @@ import {
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
+import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
+import { RunNoticesLive } from "./RunNoticesLive.ts"
+import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 
 /** Every core service a composition root gets, beside the HTTP routes. */
@@ -92,6 +103,11 @@ export type CoreServices =
   | Links
   | Operations
   | Planner
+  | Launcher
+  | Runs
+  | RunStore
+  | RunLog
+  | RunRetention
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -118,13 +134,15 @@ export interface MakeAppOptions<E1, E2> {
  * Every core service and every HTTP route but the web interface: the one wiring, used by
  * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
  * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
- * the events and the notifications, the workspaces, the sessions, the catalog, and the plugins
- * last, when every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
+ * the events (with the core's own kinds) and the notifications, the workspaces, the sessions, the
+ * catalog, the runs, and the plugins last, when every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
  * behind `LocalOnly`.
  *
- * What only the app can wire, since it sees every context, sits beside the sessions: they tell
- * the person through the notifications (`SessionNoticesLive`), and a notice that a session waits
- * is read once it no longer does (`ConditionsLive`). The catalog reads the rows of a target kind
+ * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
+ * they tell the person through the notifications (`SessionNoticesLive`, `RunNoticesLive`), a
+ * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), and
+ * what happens in the sessions is recorded as the core's events, scoped to the run that opened
+ * them (`SessionEventsOfCore`). The catalog reads the rows of a target kind
  * "of the store" and the kinds of event of each target kind through `CatalogSourcesLive`, so that
  * it knows neither the store nor the events.
  */
@@ -138,16 +156,24 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
+    Layer.provideMerge(Layer.merge(ConditionsLive, SessionEventsOfCore)),
+    Layer.provideMerge(RunsLive.pipe(Layer.provideMerge(RunNoticesLive))),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
     Layer.provideMerge(
-      Layer.merge(FillBusyCheckouts(busy), ConditionsLive).pipe(
+      FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),
         Layer.provideMerge(SessionNoticesLive),
       ),
     ),
     Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),
     // What is kept goes through the redactor: built once it knows every secret.
-    Layer.provideMerge(Layer.mergeAll(StoreLive, EventsLive, NotificationsLive)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        StoreLive,
+        CoreEventKinds.pipe(Layer.provideMerge(EventsLive)),
+        NotificationsLive,
+      ),
+    ),
     // The redactor knows every secret before anything is served.
     Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),

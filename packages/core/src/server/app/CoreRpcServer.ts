@@ -6,6 +6,7 @@ import { EventHandlers } from "../events/index.ts"
 import { NotificationHandlers } from "../notifications/index.ts"
 import { PlatformHandlers } from "../platform/index.ts"
 import { PluginHandlers } from "../plugins/index.ts"
+import { RunHandlers } from "../runs/index.ts"
 import { SessionHandlers } from "../sessions/index.ts"
 import { ClaudeSettingsHandlers, SettingsHandlers } from "../settings/index.ts"
 import { StoreHandlers } from "../store/index.ts"
@@ -23,6 +24,7 @@ export const CoreHandlers = Layer.mergeAll(
   EventHandlers,
   NotificationHandlers,
   CatalogHandlers,
+  RunHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

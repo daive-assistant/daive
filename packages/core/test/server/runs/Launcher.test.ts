@@ -1,0 +1,1084 @@
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+import {
+  type ActionDef,
+  type LaunchedBy,
+  literal,
+  type Need,
+  type PermissionMode,
+  type Rule,
+  type Run,
+} from "@daive/sdk/contracts"
+import {
+  type ActionKind,
+  type OperationSpec,
+  RunFailed,
+  type RunScope,
+  Sessions,
+  type TargetKind,
+} from "@daive/sdk/server"
+import { assert, describe, it } from "@effect/vitest"
+import { Deferred, Effect, Stream, SubscriptionRef } from "effect"
+import { Catalog, Operations } from "../../../src/server/catalog/index.ts"
+import { Events } from "../../../src/server/events/index.ts"
+import { Launcher, RunStore, Runs } from "../../../src/server/runs/index.ts"
+import { Preferences } from "../../../src/server/settings/index.ts"
+import { eventually, first, keyOf } from "../../helpers.ts"
+import {
+  onDisk,
+  planFor,
+  requestFor,
+  runEnded,
+  runsApp,
+  runWhen,
+  seen,
+  withHome,
+  workspaceAt,
+} from "./runsKit.ts"
+
+const ME = { _tag: "Me" } as const
+const NEW_SESSION = { kind: "session", name: "new" } as const
+const API = [{ kind: "workspace", id: "api" }] as const
+const ISSUE = { kind: "acme.issue", id: "7" } as const
+
+const needKeys = (needs: ReadonlyArray<Need>) =>
+  needs.map((need) =>
+    need._tag === "NoWorkspace" || need._tag === "Checkout"
+      ? `${need._tag}:${keyOf(need.reason)}`
+      : need._tag,
+  )
+
+/** An issue of a tracker: its body is written by someone outside. */
+const issueKind: TargetKind<{ readonly id: string }> = {
+  kind: "issue",
+  label: literal("Issue"),
+  plural: literal("Issues"),
+  trust: "outside",
+  fields: {
+    body: { type: "text", label: literal("Body"), description: "Its body.", trust: "outside" },
+  },
+  identify: ({ id }) => ({ id, label: `#${id}`, title: id, url: null, href: null, name: id }),
+  values: ({ id }) => ({ body: `the body of ${id}` }),
+  resolve: (id) => Effect.succeed({ id }),
+  workspaceFor: () => ({ _tag: "Found", workspace: "api" }),
+}
+
+/** A definition of the kind `acme` on an issue, with no input of its own. */
+const onIssue = (name: string, patch: Partial<ActionDef> = {}): ActionDef => ({
+  name,
+  label: literal(name),
+  description: literal(name),
+  inputs: [],
+  outputs: [],
+  bindings: [{ kind: "acme.issue" }],
+  effects: "read",
+  issues: [],
+  ...patch,
+})
+
+/** The kind `acme`: its definitions, and what each run of them does (by its action's name). */
+const acmeKind = (
+  definitions: ReadonlyArray<ActionDef>,
+  bodies: Readonly<Record<string, ActionKind["start"]>>,
+  more: Partial<ActionKind> = {},
+): ActionKind => ({
+  kind: "acme",
+  label: literal("Acme"),
+  definitions: Stream.concat(Stream.make(definitions), Stream.never),
+  start: (scope) => bodies[scope.run.subject.name]?.(scope) ?? Effect.void,
+  ...more,
+})
+
+/** An action that reads an issue's body and opens one session, in the mode `mode`. */
+const triage = (mode?: PermissionMode) =>
+  acmeKind(
+    [
+      onIssue("triage", {
+        inputs: [{ name: "body", type: "text", label: literal("Body") }],
+        bindings: [{ kind: "acme.issue", inputs: { body: { from: "target", field: "body" } } }],
+      }),
+    ],
+    {
+      triage: (scope) =>
+        Effect.asVoid(
+          Effect.orDie(scope.openSession(mode === undefined ? {} : { permissionMode: mode })),
+        ),
+    },
+  )
+
+/** Registers the issue kind and `kind` as the plugin `acme`. */
+const registerAcme = (kind: ActionKind) =>
+  Effect.gen(function* () {
+    const catalog = yield* Catalog
+    yield* catalog.registerTargetKind("acme", issueKind)
+    yield* catalog.registerActionKind("acme", kind)
+  })
+
+/** The events of the run `id`, the oldest first, once `count` of them are kept. */
+const eventsOf = (id: string, count: number) =>
+  Effect.gen(function* () {
+    const events = yield* Events
+    const view = yield* eventually(events.view({ ref: id }), (it) => it.events.length >= count)
+    return [...view.events].reverse()
+  })
+
+/** The first session of the run `id`, once it has one. */
+const sessionOf = (id: string) =>
+  Effect.gen(function* () {
+    const run = yield* runWhen(id, (it) => it.sessions.length > 0)
+    return yield* (yield* Sessions).get(run.sessions[0] ?? "")
+  })
+
+const ruleOf = (patch: Partial<Rule> = {}): Rule => ({
+  id: "r-1",
+  name: "On a new issue",
+  enabled: true,
+  on: ["acme.issue.opened"],
+  where: {},
+  subject: { kind: "acme", name: "triage" },
+  inputs: {},
+  mode: "auto",
+  owner: "core",
+  since: 0,
+  createdAt: 0,
+  updatedAt: 0,
+  ...patch,
+})
+
+describe("Launcher.launch", () => {
+  it.live("refuses with Changed when what would run differs from what was seen", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const request = yield* requestFor(NEW_SESSION, API, workspaces)
+        const launcher = yield* Launcher
+        const refused = yield* Effect.flip(launcher.launch({ ...request, seen: "stale" }, ME))
+        assert.deepStrictEqual(refused.needs, [{ _tag: "Changed" }])
+        assert.strictEqual(keyOf(refused.message), "core.launch.changed")
+        // A refusal leaves no run.
+        assert.deepStrictEqual(yield* first((yield* Runs).changes({ limit: 5 })), [])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("refuses a workspace whose folder is gone, with why", () =>
+    withHome((home, folder) => {
+      const before = [workspaceAt("api", folder)]
+      return requestFor(NEW_SESSION, API, before).pipe(
+        Effect.provide(runsApp(home, before)),
+        Effect.scoped,
+        // The same request, on a Daive where the workspace's folder is gone.
+        Effect.flatMap((request) =>
+          Effect.gen(function* () {
+            const refused = yield* Effect.flip((yield* Launcher).launch(request, ME))
+            assert.deepStrictEqual(needKeys(refused.needs), [
+              "NoWorkspace:core.launch.workspaceUnavailable",
+            ])
+            assert.strictEqual(keyOf(refused.message), "core.launch.refused")
+          }).pipe(
+            Effect.provide(runsApp(home, [workspaceAt("api", folder, false)])),
+            Effect.scoped,
+          ),
+        ),
+      )
+    }),
+  )
+
+  it.live("refuses a subject the catalog does not hold", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.flip(
+          (yield* Launcher).launch(
+            {
+              subject: { kind: "acme", name: "gone" },
+              targets: {},
+              inputs: {},
+              workspace: null,
+              seen: "",
+            },
+            ME,
+          ),
+        )
+        assert.strictEqual(keyOf(refused.message), "core.launch.unknownAction")
+      }).pipe(Effect.provide(runsApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("creates an isolated worktree, and runs the session in it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        const request = yield* requestFor({ kind: "session", name: "isolated" }, API, workspaces, {
+          name: "AMP-12",
+        })
+        const run = yield* (yield* Launcher).launch(request, ME)
+        assert.deepStrictEqual(run.placement.checkout, {
+          _tag: "Isolated",
+          name: "amp-12",
+          branch: "amp-12",
+          base: null,
+        })
+        // Kept before its body starts: queued, then on its way.
+        assert.strictEqual(run.status, "queued")
+        const done = yield* runEnded(run.id)
+        assert.strictEqual(done.status, "succeeded")
+        assert.strictEqual(done.placement.path, join(folder, ".claude/worktrees/amp-12"))
+        assert.deepStrictEqual(kept.placed.at(-1), run.placement.checkout)
+        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        assert.strictEqual(session.cwd, done.placement.path)
+        assert.deepStrictEqual(session.worktree, {
+          path: done.placement.path,
+          branch: "amp-12",
+          owned: true,
+        })
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("opens a new session with the mode, model and effort of Settings › Sessions", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        const preferences = yield* Preferences
+        yield* preferences.set({
+          sessions: { ...(yield* preferences.get).sessions, permissionMode: "plan", model: "opus" },
+        })
+        // The dialog prefills them: the definition's defaults follow the settings.
+        yield* first((yield* Catalog).snapshot, (snapshot) =>
+          snapshot.launchables.some(
+            (one) =>
+              one.subject.kind === "session" &&
+              one.subject.name === "new" &&
+              one.inputs.some((input) => input.name === "mode" && input.default === "plan"),
+          ),
+        ).pipe(Effect.timeout("5 seconds"))
+        const run = yield* (yield* Launcher).launch(
+          yield* requestFor(NEW_SESSION, API, workspaces),
+          ME,
+        )
+        const done = yield* runWhen(run.id, (it) => it.status === "succeeded")
+        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        assert.strictEqual(session.permissionMode, "plan")
+        assert.strictEqual(session.model, "opus")
+        // I opened it myself: no origin to show, the run is still known.
+        assert.isNull(session.origin)
+        assert.strictEqual(session.run, run.id)
+        // Its run succeeded at once: no "done" notice for a session I am looking at.
+        assert.deepStrictEqual(kept.notices, [])
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("opens a new session with the mode and model chosen in the dialog, or in a copy", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const chosen = yield* planFor(NEW_SESSION, API, workspaces, {
+          mode: "auto",
+          model: "sonnet",
+        })
+        assert.deepStrictEqual(chosen.placement?.checkout, { _tag: "Main" })
+        if (chosen.request === null) throw new Error(JSON.stringify(chosen.needs))
+        const run = yield* (yield* Launcher).launch(chosen.request, ME)
+        const done = yield* runWhen(run.id, (it) => it.status === "succeeded")
+        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        assert.strictEqual(session.permissionMode, "auto")
+        assert.strictEqual(session.model, "sonnet")
+        // Claude Code's own model: none is set.
+        const own = yield* planFor(NEW_SESSION, API, workspaces, { model: "default" })
+        assert.strictEqual(own.request?.inputs.model, "default")
+        // The switch on: a copy of its own, named after the session.
+        const copy = yield* planFor(NEW_SESSION, API, workspaces, {
+          name: "AMP-12",
+          isolated: true,
+        })
+        assert.strictEqual(copy.placement?.checkout._tag, "Isolated")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("records what happened to a run as the core's events, scoped by it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const run = yield* (yield* Launcher).launch(
+          yield* requestFor(NEW_SESSION, API, workspaces),
+          ME,
+        )
+        yield* runWhen(run.id, (it) => it.status === "succeeded")
+        // Recorded just after the run changed.
+        const events = yield* eventsOf(run.id, 3)
+        assert.deepStrictEqual(
+          events.map((event) => event.name),
+          ["core.run.queued", "core.run.started", "core.run.succeeded"],
+        )
+        for (const event of events) {
+          assert.deepStrictEqual(event.scope, { run: run.id, root: run.id })
+          assert.deepStrictEqual(
+            [event.source.owner, event.source.href, event.trust],
+            ["core", `/runs/${run.id}`, "own"],
+          )
+        }
+        assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(run.id), {
+          run: run.id,
+          root: run.id,
+        })
+        assert.isNull(yield* (yield* RunStore).scopeOf("run-nobody"))
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("the sessions a run opens", () => {
+  it.live("start marked once the run read outside text, with the run as their origin", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        yield* registerAcme(triage())
+        const request = yield* requestFor({ kind: "acme", name: "triage" }, [ISSUE], workspaces)
+        const run = yield* (yield* Launcher).launch(request, ME)
+        const done = yield* runEnded(run.id)
+        assert.strictEqual(done.status, "succeeded")
+        assert.isTrue(done.readOutside)
+        assert.deepStrictEqual(done.targets, {
+          target: [{ kind: "acme.issue", id: "7", label: "#7" }],
+        })
+        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        assert.isTrue(session.readOutside)
+        assert.strictEqual(session.run, run.id)
+        assert.deepStrictEqual(
+          [session.origin?.plugin, session.origin?.kind, session.origin?.href],
+          ["core", "run", `/runs/${run.id}`],
+        )
+        // What it read outside marks what it records, and it says it is done, by reference.
+        const events = yield* eventsOf(run.id, 3)
+        assert.strictEqual(events.find((it) => it.name === "core.run.succeeded")?.trust, "outside")
+        assert.deepStrictEqual(
+          kept.notices.map((notice) => [notice.kind, notice.key, notice.href]),
+          [["run.succeeded", `run:${run.id}`, `/runs/${run.id}`]],
+        )
+        // The operations' tools read the run: a session it opened need not name its target.
+        assert.deepStrictEqual(yield* (yield* Operations).runTargets(run.id), [
+          { kind: "acme.issue", id: "7", label: "#7" },
+        ])
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("are unattended when nobody launched the run, attended when I or my rule did", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(triage())
+        const request = yield* requestFor({ kind: "acme", name: "triage" }, [ISSUE], workspaces)
+        const launcher = yield* Launcher
+        const launched = (by: LaunchedBy) =>
+          Effect.flatMap(launcher.launch(request, by), (run) => sessionOf(run.id))
+        const alone = yield* launched({ _tag: "Trigger", trigger: "acme/t1", approved: false })
+        assert.isTrue(alone.unattended)
+        // A trigger is never attended, approved or not; a rule I saved is.
+        const approved = yield* launched({ _tag: "Trigger", trigger: "acme/t1", approved: true })
+        assert.isTrue(approved.unattended)
+        const saved = yield* launched({
+          _tag: "Rule",
+          rule: "core/r-1",
+          event: "e-1",
+          approved: true,
+          depth: 1,
+        })
+        assert.isUndefined(saved.unattended)
+        assert.isUndefined((yield* launched(ME)).unattended)
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live(
+    "get my default mode at most when a rule launched the run alone, whatever its kind asks for",
+    () =>
+      withHome((home, folder) => {
+        const workspaces = [workspaceAt("api", folder)]
+        return Effect.gen(function* () {
+          // The kind asks for the mode that does the most without me.
+          yield* registerAcme(triage("auto"))
+          const launcher = yield* Launcher
+          const firing = { event: "ev-1", depth: 1, target: ISSUE }
+          const modeOf = (run: Run) => Effect.map(sessionOf(run.id), (it) => it.permissionMode)
+
+          // Alone: my default mode (`default`, as a Daive never set up), not the kind's.
+          const alone = yield* launcher.launchByRule(ruleOf(), firing)
+          assert.deepStrictEqual(alone.launchedBy, {
+            _tag: "Rule",
+            rule: "core/r-1",
+            event: "ev-1",
+            approved: true,
+            depth: 1,
+          })
+          assert.isTrue(alone.attended)
+          assert.strictEqual(yield* modeOf(alone), "default")
+
+          // I gave the go-ahead myself: the kind's own mode.
+          const released = yield* launcher.launchByRule(ruleOf(), { ...firing, released: true })
+          assert.strictEqual(
+            released.launchedBy._tag === "Rule" && released.launchedBy.released,
+            true,
+          )
+          assert.strictEqual(yield* modeOf(released), "auto")
+
+          // My own launch too.
+          const request = yield* requestFor({ kind: "acme", name: "triage" }, [ISSUE], workspaces)
+          assert.strictEqual(yield* modeOf(yield* launcher.launch(request, ME)), "auto")
+
+          // My default follows Settings › Sessions: the cap is what I chose there.
+          const preferences = yield* Preferences
+          yield* preferences.set({
+            sessions: { ...(yield* preferences.get).sessions, permissionMode: "acceptEdits" },
+          })
+          const later = yield* launcher.launchByRule(ruleOf(), { ...firing, event: "ev-2" })
+          assert.strictEqual(yield* modeOf(later), "acceptEdits")
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      }),
+  )
+
+  it.live("of the core's own action are capped as any other, when a rule launched it alone", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const rule = ruleOf({ subject: NEW_SESSION, inputs: { mode: "auto" }, workspace: "api" })
+        const run = yield* (yield* Launcher).launchByRule(rule, {
+          event: "ev-1",
+          depth: 1,
+          target: null,
+          workspace: "api",
+        })
+        assert.deepStrictEqual(run.targets, {
+          target: [{ kind: "workspace", id: "api", label: "api" }],
+        })
+        assert.strictEqual((yield* sessionOf(run.id)).permissionMode, "default")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("launches with no dialog", () => {
+  it.live("a plugin's trigger launches alone, under its id, never attended", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(triage())
+        const launcher = yield* Launcher
+        const run = yield* launcher.launchByTrigger("acme", {
+          trigger: "nightly",
+          subject: { kind: "acme", name: "triage" },
+          targets: [ISSUE],
+        })
+        assert.deepStrictEqual(run.launchedBy, {
+          _tag: "Trigger",
+          trigger: "acme/nightly",
+          approved: false,
+        })
+        assert.isFalse(run.attended)
+        assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
+        // A plan that needs something only I can give is refused with its needs.
+        const refused = yield* Effect.flip(
+          launcher.launchByTrigger("acme", {
+            trigger: "nightly",
+            subject: { kind: "acme", name: "triage" },
+            targets: [],
+          }),
+        )
+        assert.deepStrictEqual(needKeys(refused.needs), ["Target"])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("a rule's run on an event written outside starts marked", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(acmeKind([onIssue("look")], {}))
+        const run = yield* (yield* Launcher).launchByRule(
+          ruleOf({ subject: { kind: "acme", name: "look" } }),
+          { event: "ev-1", depth: 2, target: ISSUE, outside: true },
+        )
+        assert.isTrue(run.readOutside)
+        assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(run.id), {
+          run: run.id,
+          root: run.id,
+          cause: "ev-1",
+          depth: 2,
+        })
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+/** The issue's one write, and what it wrote. */
+const moveOperation = (written: Array<string>): OperationSpec<{ readonly id: string }> => ({
+  id: "move",
+  kind: "issue",
+  label: literal("Move"),
+  description: "Moves an issue.",
+  inputs: [{ name: "state", type: "string", label: literal("State") }],
+  outputs: [],
+  effect: "write",
+  trust: "own",
+  run: (issue, input) =>
+    Effect.sync(() => {
+      written.push(`${issue.id}:${input.state}`)
+      return {}
+    }),
+})
+
+describe("an operation a run's body runs", () => {
+  /** A kind whose body moves its issue, and says how that went. */
+  const mover = (said: Array<string>) =>
+    acmeKind([onIssue("move", { effects: "external" })], {
+      move: (scope) =>
+        scope.operate({ operation: "acme.move", inputs: { state: "started" } }).pipe(
+          Effect.match({
+            onSuccess: (done) => void said.push(`done:${done.preview?.operation}`),
+            onFailure: (failed) => void said.push(`${failed._tag}:${keyOf(failed.message)}`),
+          }),
+        ),
+    })
+
+  it.live("asks me before a write leaves, every time, and writes nothing on my no", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        const written: Array<string> = []
+        const said: Array<string> = []
+        yield* registerAcme(mover(said))
+        // An operation with no preview of its own: the core's is shown.
+        yield* (yield* Catalog).registerOperation("acme", moveOperation(written))
+        const launcher = yield* Launcher
+        const request = yield* requestFor({ kind: "acme", name: "move" }, [ISSUE], workspaces)
+        const asking = (id: string) =>
+          Effect.map(
+            runWhen(id, (it) => it.waits.some((wait) => wait._tag === "Confirm")),
+            (run) => {
+              const wait = run.waits.find((it) => it._tag === "Confirm")
+              if (wait?._tag !== "Confirm") throw new Error("no confirmation")
+              return { run, wait }
+            },
+          )
+
+        const yes = yield* launcher.launch(request, ME)
+        const first = yield* asking(yes.id)
+        assert.deepStrictEqual([first.run.status, first.run.waitingForMe], ["waiting", true])
+        assert.deepStrictEqual(
+          [first.wait.preview.operation, first.wait.preview.target, first.wait.preview.facts],
+          [
+            "acme.move",
+            { kind: "acme.issue", id: "7", label: "#7" },
+            [{ label: literal("State"), value: "started" }],
+          ],
+        )
+        assert.deepStrictEqual(written, [])
+        const told = yield* eventually(
+          Effect.sync(() => kept.notices.at(-1)),
+          (notice) => notice !== undefined,
+        )
+        assert.deepStrictEqual([told?.kind, told?.key], ["run.waiting", `run:${yes.id}`])
+        yield* launcher.answerWait(yes.id, first.wait.id, true)
+        const done = yield* runEnded(yes.id)
+        assert.deepStrictEqual([done.status, done.waits], ["succeeded", []])
+        assert.deepStrictEqual([written, said], [["7:started"], ["done:acme.move"]])
+        // Answered: it no longer waits for an answer.
+        const again = yield* Effect.flip(launcher.answerWait(yes.id, first.wait.id, true))
+        assert.strictEqual(keyOf(again), "core.run.noSuchWait")
+
+        // The next one asks again: nothing is allowed once and for all.
+        const no = yield* launcher.launch(request, ME)
+        const second = yield* asking(no.id)
+        yield* launcher.answerWait(no.id, second.wait.id, false)
+        yield* runEnded(no.id)
+        assert.deepStrictEqual(written, ["7:started"])
+        assert.strictEqual(said.at(-1), "OperationCancelled:core.targets.operationCancelled")
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("is refused before any preview when it writes and nobody launched the run", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const written: Array<string> = []
+        const said: Array<string> = []
+        const previewed: Array<string> = []
+        yield* registerAcme(mover(said))
+        yield* (yield* Catalog).registerOperation("acme", {
+          ...moveOperation(written),
+          confirm: {
+            preview: (issue) =>
+              Effect.sync(() => {
+                previewed.push(issue.id)
+                return {
+                  operation: "acme.move",
+                  label: literal("Move"),
+                  target: null,
+                  text: null,
+                  facts: [],
+                }
+              }),
+          },
+        })
+        const run = yield* (yield* Launcher).launchByTrigger("acme", {
+          trigger: "nightly",
+          subject: { kind: "acme", name: "move" },
+          targets: [ISSUE],
+        })
+        const done = yield* runEnded(run.id)
+        assert.strictEqual(done.status, "succeeded")
+        assert.deepStrictEqual(said, ["OperationFailed:core.targets.operationUnattended"])
+        assert.deepStrictEqual([written, previewed], [[], []])
+        // It never waited: nothing was asked of anybody.
+        const events = yield* eventsOf(run.id, 3)
+        assert.deepStrictEqual(
+          events.map((event) => event.name),
+          ["core.run.queued", "core.run.started", "core.run.succeeded"],
+        )
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("the steps of a run", () => {
+  it.live("are runs of their own: in their parent's folder, attended and marked as it is", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const children: Array<Run> = []
+        const opened: Array<boolean | undefined> = []
+        const sessions = yield* Sessions
+        const child = (scope: RunScope, step: string) =>
+          scope.children
+            .launch({
+              subject: { kind: "acme", name: "step" },
+              targets: [ISSUE],
+              inputs: {},
+              place: "parent",
+              step,
+            })
+            .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
+        yield* registerAcme(
+          acmeKind([onIssue("flow"), onIssue("step")], {
+            flow: (scope) =>
+              Effect.gen(function* () {
+                yield* scope.markOutside
+                const launched = yield* child(scope, "review#1")
+                const ended = yield* Stream.runLast(scope.children.follow(launched.id))
+                if (ended._tag === "Some") children.push(ended.value)
+              }),
+            // Seen while its tree runs: a step's session closes once its tree is over.
+            step: (scope) =>
+              Effect.gen(function* () {
+                const session = yield* scope.openSession({})
+                opened.push((yield* sessions.get(session.id)).unattended)
+              }).pipe(Effect.orDie),
+          }),
+        )
+        const launcher = yield* Launcher
+        const request = yield* requestFor({ kind: "acme", name: "flow" }, [ISSUE], workspaces)
+        const parent = yield* launcher.launch(request, {
+          _tag: "Trigger",
+          trigger: "acme/t",
+          approved: false,
+        })
+        const done = yield* runEnded(parent.id)
+        assert.strictEqual(done.status, "succeeded")
+        const [step] = children
+        if (step === undefined) throw new Error("no step")
+        assert.deepStrictEqual(
+          [step.status, step.parent, step.launchedBy, step.attended, step.readOutside],
+          ["succeeded", parent.id, { _tag: "Run", run: parent.id, step: "review#1" }, false, true],
+        )
+        assert.deepStrictEqual(step.placement, done.placement)
+        // Its session is unattended as its tree is, and what happens in it is its root's.
+        assert.deepStrictEqual(opened, [true])
+        assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(step.id), {
+          run: step.id,
+          root: parent.id,
+        })
+        const told = yield* eventually(
+          Effect.map((yield* Events).view({ root: parent.id }), ({ events }) =>
+            events.filter((event) => event.scope?.run === parent.id).map((event) => event.name),
+          ),
+          (names) => names.includes("core.run.returned"),
+        )
+        assert.includeMembers(told, ["core.run.childLaunched", "core.run.returned"])
+
+        // A numbered step goes on counting from the run's children.
+        const numbered = yield* launcher.launchNumbered(parent.id, "review", {
+          subject: { kind: "acme", name: "step" },
+          targets: [ISSUE],
+          inputs: {},
+          place: "parent",
+        })
+        assert.deepStrictEqual(numbered.launchedBy, {
+          _tag: "Run",
+          run: parent.id,
+          step: "review#2",
+        })
+        // A run is the child of its parent alone.
+        const stranger = yield* Effect.flip(
+          launcher.launchChild("run-nobody", {
+            subject: { kind: "acme", name: "step" },
+            targets: [ISSUE],
+            inputs: {},
+            place: "parent",
+            step: "x",
+          }),
+        )
+        assert.strictEqual(keyOf(stranger.message), "core.run.unknown")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("never run in what a plugin keeps", () =>
+    withHome((home) => {
+      const kept = join(home, "data", "acme")
+      mkdirSync(kept, { recursive: true })
+      const workspaces = [workspaceAt("kept", kept)]
+      return Effect.gen(function* () {
+        const launcher = yield* Launcher
+        const on = [{ kind: "workspace", id: "kept" }]
+        // A folder I registered myself, whatever it is: my own launch runs there.
+        const parent = yield* launcher.launch(yield* requestFor(NEW_SESSION, on, workspaces), ME)
+        yield* runWhen(parent.id, (it) => it.status === "succeeded")
+        const refused = yield* Effect.flip(
+          launcher.launchChild(parent.id, {
+            subject: NEW_SESSION,
+            targets: [],
+            inputs: {},
+            place: "parent",
+            step: "x",
+          }),
+        )
+        assert.strictEqual(keyOf(refused.message), "core.launch.childInData")
+        assert.lengthOf(yield* first((yield* Runs).changes({ parent: parent.id, limit: 5 })), 0)
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("put their wait for me on their parent, which is the one line", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        const go = yield* Deferred.make<void>()
+        yield* registerAcme(
+          acmeKind([onIssue("flow"), onIssue("form")], {
+            flow: (scope) =>
+              Effect.gen(function* () {
+                const launched = yield* scope.children
+                  .launch({
+                    subject: { kind: "acme", name: "form" },
+                    targets: [ISSUE],
+                    inputs: {},
+                    place: "parent",
+                    step: "form#1",
+                  })
+                  .pipe(Effect.orDie)
+                yield* Stream.runDrain(scope.children.follow(launched.id))
+              }),
+            form: (scope) =>
+              Effect.gen(function* () {
+                yield* scope.wait({ id: "form", reason: literal("Fill it"), forMe: true })
+                yield* Deferred.await(go)
+                yield* scope.unwait("form")
+              }),
+          }),
+        )
+        const request = yield* requestFor({ kind: "acme", name: "flow" }, [ISSUE], workspaces)
+        const parent = yield* (yield* Launcher).launch(request, ME)
+        const waiting = yield* runWhen(parent.id, (it) => it.status === "waiting")
+        assert.isTrue(waiting.waitingForMe)
+        const [wait] = waiting.waits
+        if (wait?._tag !== "Child") throw new Error("no child wait")
+        const child = yield* (yield* Runs).get(wait.run)
+        assert.deepStrictEqual([child.status, child.waitingForMe], ["waiting", false])
+        // One notice, the parent's: the child says nothing of its own.
+        yield* eventually(
+          Effect.sync(() => kept.notices.length),
+          (count) => count > 0,
+        )
+        assert.deepStrictEqual(
+          kept.notices.map((notice) => [notice.kind, notice.key]),
+          [["run.waiting", `run:${parent.id}`]],
+        )
+        yield* Deferred.succeed(go, undefined)
+        const done = yield* runEnded(parent.id)
+        assert.deepStrictEqual([done.status, done.waits], ["succeeded", []])
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+})
+
+describe("the waits of a run", () => {
+  it.live("on my reply in a session end when I write to it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const go = yield* Deferred.make<void>()
+        yield* registerAcme(
+          acmeKind([onIssue("ask")], {
+            ask: (scope) =>
+              Effect.gen(function* () {
+                const session = yield* Effect.orDie(scope.openSession({}))
+                yield* scope.waitForReply(session.id, literal("Tell me which one"))
+                yield* Deferred.await(go)
+              }),
+          }),
+        )
+        const request = yield* requestFor({ kind: "acme", name: "ask" }, [ISSUE], workspaces)
+        const run = yield* (yield* Launcher).launch(request, ME)
+        const waiting = yield* runWhen(run.id, (it) => it.status === "waiting")
+        const session = waiting.sessions[0] ?? ""
+        assert.isTrue(waiting.waitingForMe)
+        assert.deepStrictEqual(
+          waiting.waits.map((wait) => [wait._tag, wait.id]),
+          [["Reply", `reply:${session}`]],
+        )
+        yield* (yield* Sessions).send(session, "The first one")
+        const back = yield* runWhen(run.id, (it) => it.waits.every((wait) => wait._tag !== "Reply"))
+        assert.notStrictEqual(back.status, "failed")
+        yield* Deferred.succeed(go, undefined)
+        assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("stopping, pausing and abandoning a run", () => {
+  /** A kind whose runs wait on the world until `go`, and say how they were entered. */
+  const patient = (
+    entered: Array<string>,
+    go: Deferred.Deferred<void>,
+    more: Partial<ActionKind> = {},
+  ) =>
+    acmeKind(
+      [onIssue("wait")],
+      {
+        wait: (scope) =>
+          Effect.gen(function* () {
+            entered.push("start")
+            yield* scope.wait({ id: "world", reason: literal("Later"), forMe: false })
+            yield* Deferred.await(go)
+          }),
+      },
+      more,
+    )
+
+  it.live("a pause interrupts it without telling me, and its kind resumes it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const kept = seen()
+      return Effect.gen(function* () {
+        const entered: Array<string> = []
+        const go = yield* Deferred.make<void>()
+        yield* registerAcme(
+          patient(entered, go, { resume: () => Effect.sync(() => void entered.push("resume")) }),
+        )
+        const launcher = yield* Launcher
+        const request = yield* requestFor({ kind: "acme", name: "wait" }, [ISSUE], workspaces)
+        const run = yield* launcher.launch(request, ME)
+        const waiting = yield* runWhen(run.id, (it) => it.status === "waiting")
+        // It waits on the world, not on me.
+        assert.isFalse(waiting.waitingForMe)
+        yield* launcher.pause(run.id)
+        const paused = yield* (yield* Runs).get(run.id)
+        assert.deepStrictEqual(
+          [paused.status, paused.paused, paused.waitingForMe, keyOf(paused.error), paused.waits],
+          ["interrupted", true, false, "core.run.paused", []],
+        )
+        assert.deepStrictEqual(kept.notices, [])
+        assert.strictEqual(
+          keyOf(yield* Effect.flip(launcher.pause(run.id))),
+          "core.run.notPausable",
+        )
+
+        const resumed = yield* launcher.resume(run.id)
+        assert.strictEqual(resumed.status, "running")
+        const done = yield* runEnded(run.id)
+        assert.deepStrictEqual([done.status, done.paused, done.error], ["succeeded", false, null])
+        assert.deepStrictEqual(entered, ["start", "resume"])
+        assert.strictEqual(
+          keyOf(yield* Effect.flip(launcher.resume(run.id))),
+          "core.run.notResumable",
+        )
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("a stop is final; with a path of its kind's own, it is an abandon", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const entered: Array<string> = []
+        const go = yield* Deferred.make<void>()
+        const launcher = yield* Launcher
+        const runs = yield* Runs
+        const catalog = yield* Catalog
+        yield* catalog.registerTargetKind("acme", issueKind)
+        const request = (subject: { kind: string; name: string }) =>
+          requestFor(subject, [ISSUE], workspaces)
+
+        // No path of its own: stopped at once.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* catalog.registerActionKind("acme", patient(entered, go))
+            const run = yield* launcher.launch(yield* request({ kind: "acme", name: "wait" }), ME)
+            yield* runWhen(run.id, (it) => it.status === "waiting")
+            yield* launcher.stop(run.id)
+            const stopped = yield* runs.get(run.id)
+            assert.deepStrictEqual(
+              [stopped.status, keyOf(stopped.error), stopped.waits],
+              ["cancelled", "core.run.stopped", []],
+            )
+            assert.strictEqual(keyOf(yield* Effect.flip(launcher.stop(run.id))), "core.run.ended")
+            assert.strictEqual(
+              keyOf(yield* Effect.flip(launcher.abandon(run.id))),
+              "core.run.notAbandonable",
+            )
+          }),
+        )
+
+        // With one: its path runs while the run is abandoning, then it ends cancelled.
+        const leave = yield* Deferred.make<void>()
+        yield* catalog.registerActionKind(
+          "acme",
+          patient(entered, go, {
+            cancel: (scope) =>
+              Effect.gen(function* () {
+                entered.push(`cancel:${scope.run.abandoning}`)
+                // The first one leaves when told; the next never does.
+                yield* entered.filter((it) => it.startsWith("cancel:")).length === 1
+                  ? Deferred.await(leave)
+                  : Effect.never
+              }),
+          }),
+        )
+        const run = yield* launcher.launch(yield* request({ kind: "acme", name: "wait" }), ME)
+        yield* runWhen(run.id, (it) => it.status === "waiting")
+        yield* launcher.stop(run.id)
+        const abandoning = yield* runWhen(run.id, (it) => it.abandoning)
+        assert.deepStrictEqual([abandoning.status, abandoning.waits], ["running", []])
+        yield* Deferred.succeed(leave, undefined)
+        const ended = yield* runWhen(run.id, (it) => it.status === "cancelled")
+        assert.deepStrictEqual(
+          [ended.abandoning, keyOf(ended.error)],
+          [false, "core.run.abandoned"],
+        )
+        assert.include(entered, "cancel:true")
+
+        // A second stop during the path ends it at once.
+        const other = yield* launcher.launch(yield* request({ kind: "acme", name: "wait" }), ME)
+        yield* runWhen(other.id, (it) => it.status === "waiting")
+        yield* launcher.abandon(other.id)
+        yield* runWhen(other.id, (it) => it.abandoning)
+        yield* launcher.stop(other.id)
+        const cut = yield* runs.get(other.id)
+        assert.deepStrictEqual(
+          [cut.status, cut.abandoning, keyOf(cut.error)],
+          ["cancelled", false, "core.run.stopped"],
+        )
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
+describe("what a restart cut", () => {
+  it.live("is interrupted, with why, and starts again when I resume it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        // A run cut while it prepared its place.
+        const cut = yield* Effect.gen(function* () {
+          const run = yield* (yield* Launcher).launch(
+            yield* requestFor(NEW_SESSION, API, workspaces),
+            ME,
+          )
+          yield* runWhen(run.id, (it) => it.status === "preparing")
+          // Written just after it changed: a restart finds what the file says.
+          return yield* onDisk(home, run.id, (it) => it.status === "preparing")
+        }).pipe(Effect.provide(runsApp(home, workspaces, "never")), Effect.scoped)
+
+        const kept = seen()
+        yield* Effect.gen(function* () {
+          const found = yield* (yield* Runs).get(cut.id)
+          assert.deepStrictEqual(
+            [found.status, keyOf(found.error), found.waitingForMe, found.startedAt],
+            ["interrupted", "core.run.interruptedByRestart", true, null],
+          )
+          assert.deepStrictEqual(
+            kept.notices.map((notice) => notice.kind),
+            ["run.interrupted"],
+          )
+          // Out of what waits for me without resuming it, then resumed all the same.
+          const client = yield* Runs
+          yield* client.dismiss(cut.id)
+          assert.isFalse((yield* client.get(cut.id)).waitingForMe)
+          yield* (yield* Launcher).resume(cut.id)
+          const done = yield* runEnded(cut.id)
+          assert.deepStrictEqual([done.status, done.error], ["succeeded", null])
+          assert.lengthOf(done.sessions, 1)
+        }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+      })
+    }),
+  )
+
+  it.live("is followed again when it waited and its kind can, once its plugin is back", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const definitions = [onIssue("wait")]
+        const waiting = yield* Effect.gen(function* () {
+          yield* registerAcme(
+            acmeKind(definitions, {
+              wait: (scope) =>
+                Effect.andThen(
+                  scope.wait({ id: "world", reason: literal("Later"), forMe: false }),
+                  Effect.never,
+                ),
+            }),
+          )
+          const request = yield* requestFor({ kind: "acme", name: "wait" }, [ISSUE], workspaces)
+          const run = yield* (yield* Launcher).launch(request, ME)
+          yield* runWhen(run.id, (it) => it.status === "waiting")
+          return yield* onDisk(home, run.id, (it) => it.status === "waiting")
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          // Still waiting: its kind's plugin loads after the core.
+          const store = yield* RunStore
+          assert.strictEqual(
+            (yield* SubscriptionRef.get(store.runs)).get(waiting.id)?.status,
+            "waiting",
+          )
+          const followed: Array<string> = []
+          yield* registerAcme(
+            acmeKind(
+              definitions,
+              {},
+              {
+                reattach: (scope) =>
+                  Effect.gen(function* () {
+                    followed.push(scope.run.id)
+                    yield* scope.unwait("world")
+                  }),
+              },
+            ),
+          )
+          const done = yield* runEnded(waiting.id)
+          assert.deepStrictEqual([done.status, done.waits], ["succeeded", []])
+          assert.deepStrictEqual(followed, [waiting.id])
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      })
+    }),
+  )
+})
