@@ -29,6 +29,9 @@ export const HOOKS_FILE = "daive-hooks.mjs"
 /** The loader's hooks, which the hooks file installs. */
 export const LOADER_FILE = "daive-loader.mjs"
 
+/** What starts the id of a module of Daive's own that no script imports: no plugin's id may. */
+const INTERNAL = "@"
+
 /** What the loader is given for one execution. */
 export interface LoaderData {
   /** Each module of `daive:<id>`, as a `file:` URL, by id. */
@@ -48,6 +51,7 @@ import { registerHooks } from "node:module"
 import { fileURLToPath } from "node:url"
 
 const PREFIX = ${JSON.stringify(SCRIPT_MODULE_PREFIX)}
+const INTERNAL = ${JSON.stringify(INTERNAL)}
 
 const refusal = (message, code) => {
   const error = new Error(message)
@@ -76,7 +80,10 @@ export const install = ({ modules, folder, files }) => {
       if (specifier.startsWith(PREFIX)) {
         const url = modules[specifier.slice(PREFIX.length)]
         if (url === undefined) {
-          const known = Object.keys(modules).map((id) => PREFIX + id).join(", ") || "none"
+          const known = Object.keys(modules)
+            .filter((id) => !id.startsWith(INTERNAL))
+            .map((id) => PREFIX + id)
+            .join(", ")
           throw refusal(
             "Daive gives no module " + specifier + " (is its plugin in the project?). Modules: " + known + ".",
             "ERR_MODULE_NOT_FOUND",
@@ -124,28 +131,32 @@ import { install } from "./${LOADER_FILE}"
 install(${JSON.stringify(data)})
 `
 
+/** The id of the runtime module the functions of a generated `daive:<plugin>` call. */
+export const FUNCTIONS_MODULE = `${INTERNAL}functions`
+
 /**
- * The URL of the runtime's `daive:core` (`src/runtime/core.ts`), found from the URL of the file
- * that asks (`src/server/application/ScriptRunner.ts`), two folders down from `src`, under that
- * file's own extension: `.ts` in a checkout, where Node strips the types, `.js` in a package, where
- * the build mirrors `src` into `dist`. The server never imports it: Node loads it in the script's
- * process.
+ * The URL of each module of the runtime a script's process imports by id (`src/runtime/core.ts` and
+ * `functions.ts`), found from the URL of the file that asks (`src/server/application/*.ts`), two
+ * folders down from `src`, under that file's own extension: `.ts` in a checkout, where Node strips
+ * the types, `.js` in a package, where the build mirrors `src` into `dist`. The server never
+ * imports them: Node loads them in the script's process.
  */
-export const coreModuleUrlOf = (askerUrl: string): string => {
+export const runtimeModulesOf = (askerUrl: string): Readonly<Record<string, string>> => {
   const { pathname } = new URL(askerUrl)
   const extension = /\.[cm]?[jt]s$/.exec(pathname)?.[0] ?? ".js"
-  return new URL(`../../runtime/core${extension}`, askerUrl).href
+  const urlOf = (name: string) => new URL(`../../runtime/${name}${extension}`, askerUrl).href
+  return { [CORE_SCRIPT_MODULE]: urlOf("core"), [FUNCTIONS_MODULE]: urlOf("functions") }
 }
 
 /**
- * The modules of one execution, by id: those given (`actions`, each plugin's, as files), then
- * `core`, which nothing given replaces.
+ * The modules of one execution, by id: those given (`actions`, each plugin's, as files), then the
+ * `runtime`'s, which nothing given replaces.
  */
 export const modulesOf = (
-  coreUrl: string,
+  runtime: Readonly<Record<string, string>>,
   given: Readonly<Record<string, string>>,
   urlOfFile: (file: string) => string,
 ): Readonly<Record<string, string>> => ({
   ...Object.fromEntries(Object.entries(given).map(([id, file]) => [id, urlOfFile(file)])),
-  [CORE_SCRIPT_MODULE]: coreUrl,
+  ...runtime,
 })

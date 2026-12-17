@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { functionNameOf, scriptModuleOfPlugin } from "./rpcs.ts"
 import { isStarter, SCRIPT_STARTERS, starterOf } from "./starters.ts"
 
-const operation = (id: string, effect: "read" | "write", targetless?: boolean): OperationInfo => ({
+const info = (id: string, effect: "read" | "write", targetless?: boolean): OperationInfo => ({
   id,
   plugin: id.slice(0, id.indexOf(".")),
   kind: "gitlab.merge_request",
@@ -18,7 +18,7 @@ const operation = (id: string, effect: "read" | "write", targetless?: boolean): 
 })
 
 describe("functionNameOf", () => {
-  it("names an operation's function in camel case, without its plugin", () => {
+  it("names a function in camel case, without its plugin", () => {
     assert.strictEqual(functionNameOf("gitlab.read_merge_request"), "readMergeRequest")
     assert.strictEqual(functionNameOf("gitlab.post_review"), "postReview")
     assert.strictEqual(functionNameOf("forge.list"), "list")
@@ -28,17 +28,19 @@ describe("functionNameOf", () => {
 })
 
 describe("scriptModuleOfPlugin", () => {
-  it("makes a plugin's module of its own operations, a write said as one", () => {
+  it("makes a plugin's module of its own functions, a write said as one", () => {
     const module = scriptModuleOfPlugin("gitlab", "GitLab", [
-      operation("gitlab.read_merge_request", "read"),
-      operation("other.read_thing", "read"),
-      operation("gitlab.post_review", "write"),
-      operation("gitlab.create_issue", "write", true),
+      info("gitlab.read_merge_request", "read"),
+      info("other.read_thing", "read"),
+      info("gitlab.post_review", "write"),
+      info("gitlab.create_issue", "write", true),
+      // A twin by its name in the module: the module exports the first, and so does the list.
+      info("gitlab.create__issue", "read"),
     ])
     assert.strictEqual(module.specifier, "daive:gitlab")
     assert.strictEqual(module.name, "GitLab")
     assert.deepStrictEqual(
-      module.functions.map((one) => [one.name, one.operation, one.writes, one.targetless]),
+      module.functions.map((one) => [one.name, one.function, one.writes, one.targetless]),
       [
         ["readMergeRequest", "gitlab.read_merge_request", false, false],
         ["postReview", "gitlab.post_review", true, false],

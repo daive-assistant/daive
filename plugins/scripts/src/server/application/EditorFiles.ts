@@ -13,7 +13,6 @@ import {
 } from "../../shared/rpcs.ts"
 import {
   ACTIONS_SCRIPT_MODULE,
-  CORE_SCRIPT_MODULE,
   type ScriptInfo,
   scriptModuleOf,
   TYPES_FOLDER,
@@ -32,17 +31,19 @@ import {
 import {
   actionsModuleSourceOf,
   pluginModuleSourceOf,
-  pluginsWithOperations,
+  pluginsWithModule,
 } from "../domain/generatedModules.ts"
-import { coreModuleUrlOf } from "../domain/modules.ts"
+import { runtimeModulesOf } from "../domain/modules.ts"
 import { folderFilesOf } from "./folderFiles.ts"
 import { Scripts } from "./Scripts.ts"
 
 /** The folder of the data folder the generated modules are written in. */
 export const MODULES_FOLDER = "modules"
 
-/** The runtime's `daive:core`, as a file: `.ts` in a checkout, `.js` in a package. */
-export const CORE_MODULE_FILE = fileURLToPath(coreModuleUrlOf(import.meta.url))
+/** The runtime's own modules (`daive:core`), by id, as files: `.ts` in a checkout, `.js` in a package. */
+export const RUNTIME_MODULE_FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(runtimeModulesOf(import.meta.url)).map(([id, url]) => [id, fileURLToPath(url)]),
+)
 
 /** The file an editor reads the types of `file` from: its declarations beside a built `.js`. */
 const declarationsOf = (file: string): string =>
@@ -81,7 +82,7 @@ export class EditorFiles extends Context.Service<
   {
     /**
      * The generated modules a script may import now, by id (`actions`, a plugin's id), as files.
-     * `daive:core` is not one: it is the runtime's own (`CORE_MODULE_FILE`).
+     * `daive:core` is not one: it is the runtime's own (`RUNTIME_MODULE_FILES`).
      */
     readonly modules: Effect.Effect<Readonly<Record<string, string>>>
     /** The module each plugin with functions gives scripts now. */
@@ -133,7 +134,7 @@ export class EditorFiles extends Context.Service<
           id: ACTIONS_SCRIPT_MODULE,
           source: actionsModuleSourceOf(part.launchables),
         },
-        ...pluginsWithOperations(part.functions).map((plugin) => ({
+        ...pluginsWithModule(part.functions).map((plugin) => ({
           id: plugin,
           source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, part.functions),
         })),
@@ -158,12 +159,14 @@ export class EditorFiles extends Context.Service<
       })
 
       /** Each module a script imports by specifier, and its file. */
-      const specifierPaths = Effect.map(Ref.get(written), (files) => ({
-        [scriptModuleOf(CORE_SCRIPT_MODULE)]: CORE_MODULE_FILE,
-        ...Object.fromEntries(
-          Object.entries(files).map(([id, file]) => [scriptModuleOf(id), file]),
+      const specifierPaths = Effect.map(Ref.get(written), (files) =>
+        Object.fromEntries(
+          Object.entries({ ...RUNTIME_MODULE_FILES, ...files }).map(([id, file]) => [
+            scriptModuleOf(id),
+            file,
+          ]),
         ),
-      }))
+      )
 
       /**
        * `.types`, for `listed`: written once there is a script (a project with none gets no
@@ -254,7 +257,7 @@ export class EditorFiles extends Context.Service<
         scriptModules: Effect.gen(function* () {
           const part = yield* Ref.get(seenCatalog)
           const names = yield* Ref.get(pluginNames)
-          return pluginsWithOperations(part.functions).map((plugin) =>
+          return pluginsWithModule(part.functions).map((plugin) =>
             scriptModuleOfPlugin(plugin, names.get(plugin) ?? plugin, part.functions),
           )
         }),

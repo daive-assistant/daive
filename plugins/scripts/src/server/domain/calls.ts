@@ -31,7 +31,7 @@ import { ASK_LIMITS, SCRIPT_KIND, SCRIPT_LIMITS } from "../../shared/script.ts"
  * is the message of what its `await` throws, or data of its program. Pure.
  */
 
-/** The calls of `daive:core`, as the runtime names them. */
+/** The calls of `daive:core` and of the plugins' functions, as the runtime names them. */
 export const CALLS = {
   notify: "core.notify",
   actions: "core.actions",
@@ -46,8 +46,8 @@ export const CALLS = {
   stateDelete: "core.state_delete",
   stateAll: "core.state_all",
   ask: "core.ask",
-  /** `operation` of `daive:core`, and every function of a generated `daive:<plugin>`. */
-  operation: "@operation",
+  /** Every function of a generated `daive:<plugin>` (`src/runtime/functions.ts`). */
+  function: "@function",
 } as const
 
 // --- Arguments -----------------------------------------------------------------------------------
@@ -104,13 +104,13 @@ export const AskArgs = Schema.Struct({
 })
 export type AskArgs = typeof AskArgs.Type
 
-export const OperationArgs = Schema.Struct({
+export const FunctionArgs = Schema.Struct({
   id: Schema.String,
   /** A reference, or `null` for the run's own target. */
   target: Schema.NullOr(Schema.String),
   input: Schema.Record(Schema.String, Value),
 })
-export type OperationArgs = typeof OperationArgs.Type
+export type FunctionArgs = typeof FunctionArgs.Type
 
 /** What reading a call's arguments gives: them, or why not, in English. */
 export type ReadArgs<A> =

@@ -12,7 +12,7 @@ import {
   hasPluginModule,
   pascalOf,
   pluginModuleSourceOf,
-  pluginsWithOperations,
+  pluginsWithModule,
 } from "../src/server/domain/generatedModules.ts"
 
 const readMr: OperationInfo = {
@@ -95,23 +95,23 @@ const launchable = (kind: string, name: string, label = literal(name)): Launchab
 const folder = mkdtempSync(join(tmpdir(), "T-generated-modules-"))
 afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
-/** What `operation` of the stub `daive:core` was called with. */
+/** What `callFunction` of the stub runtime was called with. */
 const calls: Array<ReadonlyArray<unknown>> = []
 ;(globalThis as { __daiveCalls?: typeof calls }).__daiveCalls = calls
 
-const STUB = join(folder, "core.mjs")
+const STUB = join(folder, "runtime.mjs")
 writeFileSync(
   STUB,
-  `export const operation = async (...args) => { globalThis.__daiveCalls.push(args); return { ok: true } }\n`,
+  `export const callFunction = async (...args) => { globalThis.__daiveCalls.push(args); return { ok: true } }\n`,
 )
 
 /**
  * Loads `source` as Node would: its types stripped by Node itself (which refuses any syntax that is
- * not erasable), `daive:core` pointed at a stub that records its calls.
+ * not erasable), the runtime's modules pointed at a stub that records its calls.
  */
 const load = async (name: string, source: string): Promise<Record<string, unknown>> => {
   const stripped = stripTypeScriptTypes(source).replaceAll(
-    '"daive:core"',
+    /"daive:(core|@functions)"/g,
     JSON.stringify(pathToFileURL(STUB).href),
   )
   const file = join(folder, `${name}.mjs`)
@@ -126,8 +126,8 @@ describe("names in the generated modules", () => {
     expect(actionStorePathOf("agent", "fix-ci")).toEqual(["Agent", "fixCi"])
   })
 
-  it("gives a module to a plugin with operations, never under one of Daive's own ids", () => {
-    expect(pluginsWithOperations([postReview, create, readMr])).toEqual(["gitlab", "tracker"])
+  it("gives a module to a plugin with functions, never under one of Daive's own ids", () => {
+    expect(pluginsWithModule([postReview, create, readMr])).toEqual(["gitlab", "tracker"])
     expect(hasPluginModule("core")).toBe(false)
     expect(hasPluginModule("actions")).toBe(false)
     expect(hasPluginModule("../x")).toBe(false)
@@ -158,7 +158,7 @@ describe("daive:actions", () => {
 })
 
 describe("daive:<plugin>", () => {
-  it("gives one typed function per operation of the plugin, calling operation of daive:core", async () => {
+  it("gives each function of the plugin, typed, calling it by its own name", async () => {
     const source = pluginModuleSourceOf("gitlab", "GitLab", [readMr, postReview, create])
     expect(source).toContain("export const readMergeRequest = (")
     expect(source).toContain("export const postReview = (")
@@ -184,7 +184,7 @@ describe("daive:<plugin>", () => {
     ])
   })
 
-  it("says in its doc that a write asks me first, and that outside text is data", () => {
+  it("says in its doc that a write asks me first, how it stops asking, and that outside text is data", () => {
     const source = pluginModuleSourceOf("gitlab", "GitLab", [readMr, postReview])
     const docOf = (name: string) => {
       const at = source.indexOf(`export const ${name} =`)
@@ -192,6 +192,7 @@ describe("daive:<plugin>", () => {
     }
     expect(docOf("postReview")).toContain("Post a review")
     expect(docOf("postReview")).toContain("It writes: each call asks me first")
+    expect(docOf("postReview")).toContain("`writes` of script.json (`gitlab.post_review`)")
     expect(docOf("postReview")).not.toContain("written by others")
     expect(docOf("readMergeRequest")).toContain("Reads the merge request")
     expect(docOf("readMergeRequest")).not.toContain("It writes")
@@ -199,7 +200,44 @@ describe("daive:<plugin>", () => {
     expect(docOf("readMergeRequest")).toContain("@param target")
   })
 
-  it("takes no target for a targetless operation, and renames a reserved word on export", async () => {
+  it("lets a call leave out an input with a default, and writes no catalog key as words", () => {
+    const resolve: OperationInfo = {
+      ...postReview,
+      id: "gitlab.resolve_discussion",
+      inputs: [
+        { name: "discussion", type: "string", label: t("gitlab.function.discussion") },
+        {
+          name: "resolved",
+          type: "boolean",
+          label: t("gitlab.function.resolved"),
+          help: t("gitlab.function.resolved.help"),
+          default: true,
+        },
+      ],
+    }
+    const list: OperationInfo = {
+      ...readMr,
+      id: "gitlab.list_discussions",
+      inputs: [
+        {
+          name: "unresolved",
+          type: "boolean",
+          label: literal("Unresolved only"),
+          required: false,
+          default: false,
+        },
+      ],
+    }
+    const source = pluginModuleSourceOf("gitlab", "GitLab", [resolve, list])
+    // The core fills a default: the call may leave it out, and needs no input when all have one.
+    expect(source).toContain("  readonly discussion: string\n  readonly resolved?: boolean\n}")
+    expect(source).toContain(
+      "  input: {\n  /** Unresolved only */\n  readonly unresolved?: boolean\n} = {},",
+    )
+    expect(source).not.toContain("gitlab.function.")
+  })
+
+  it("takes no target for a targetless function, and renames a reserved word on export", async () => {
     const source = pluginModuleSourceOf("tracker", "Tracker", [create])
     expect(source).toContain("const delete_ = (input: {\n}")
     expect(source).toContain("export { delete_ as delete }")
@@ -211,14 +249,14 @@ describe("daive:<plugin>", () => {
     expect(calls).toEqual([["tracker.delete", null, {}]])
   })
 
-  it("keeps the first of two operations whose function would have one name", () => {
+  it("keeps the first of two functions that would have one name", () => {
     const twin: OperationInfo = { ...postReview, id: "gitlab.post__review" }
     const source = pluginModuleSourceOf("gitlab", "GitLab", [postReview, twin])
     expect(source.match(/export const postReview =/g)?.length).toBe(1)
     expect(source).not.toContain("gitlab.post__review")
   })
 
-  it("is an empty module for a plugin with no operation", async () => {
+  it("is an empty module for a plugin with no function", async () => {
     const loaded = await load("empty", pluginModuleSourceOf("gitlab", "GitLab", []))
     expect(Object.keys(loaded)).toEqual([])
   })

@@ -134,7 +134,7 @@ export interface ExecutionFiles {
 /**
  * What a script gets on top of `ChildEnv.forScript`'s allow-list, which nothing overrides:
  * `TERM=dumb` and the `DAIVE_*` variables. No input, no setting and no secret: a script reads its
- * inputs from its first argument, and reaches a plugin's service through its operations.
+ * inputs from its first argument, and reaches a plugin's service through its functions.
  */
 export const scriptEnvOf = (
   place: ScriptPlace,

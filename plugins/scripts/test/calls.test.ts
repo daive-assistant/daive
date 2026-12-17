@@ -81,7 +81,7 @@ describe("the calls a script makes, as text", () => {
       "core.state_delete",
       "core.state_all",
       "core.ask",
-      "@operation",
+      "@function",
     ])
   })
 
@@ -793,14 +793,14 @@ describe("what answers a script's calls", () => {
     it.effect("goes to the run's scope and nowhere else, on the target its reference names", () =>
       withCalls({ answers: { call: () => answered({ count: 1 }) } }, ({ call, scope }) =>
         Effect.gen(function* () {
-          const outputs = yield* call(CALLS.operation, {
+          const outputs = yield* call(CALLS.function, {
             id: "probe.post_note",
             target: "note#1",
             input: { body: "Looks good." },
           })
           assert.deepStrictEqual(outputs, { count: 1 })
           // The run's own target: left to the core to find.
-          yield* call(CALLS.operation, { id: "probe.read_note", target: null, input: {} })
+          yield* call(CALLS.function, { id: "probe.read_note", target: null, input: {} })
           assert.deepStrictEqual(
             scope.of("call").map((one) => one.request),
             [
@@ -823,11 +823,11 @@ describe("what answers a script's calls", () => {
         { writes: ["probe.post_note"], answers: { call: () => answered({}) } },
         ({ call, scope }) =>
           Effect.gen(function* () {
-            yield* call(CALLS.operation, { id: "probe.post_note", target: "note#1", input: {} })
-            yield* call(CALLS.operation, { id: "probe.read_note", target: null, input: {} })
-            yield* call(CALLS.operation, { id: "probe.close_note", target: null, input: {} })
+            yield* call(CALLS.function, { id: "probe.post_note", target: "note#1", input: {} })
+            yield* call(CALLS.function, { id: "probe.read_note", target: null, input: {} })
+            yield* call(CALLS.function, { id: "probe.close_note", target: null, input: {} })
             // What the script says of it is an input like another: it approves nothing.
-            yield* call(CALLS.operation, {
+            yield* call(CALLS.function, {
               id: "probe.close_note",
               target: null,
               input: { approved: true },
@@ -849,7 +849,7 @@ describe("what answers a script's calls", () => {
     it.effect("hands its inputs on scrubbed of the vault's values: its preview shows none", () =>
       withCalls({ answers: { call: () => answered({ count: 1 }) } }, ({ call, scope }) =>
         Effect.gen(function* () {
-          yield* call(CALLS.operation, {
+          yield* call(CALLS.function, {
             id: "probe.post_note",
             target: "note#1",
             input: { body: `token ${SECRET}`, [SECRET]: [SECRET] },
@@ -881,13 +881,13 @@ describe("what answers a script's calls", () => {
           Effect.gen(function* () {
             assert.strictEqual(
               yield* errorOf(
-                call(CALLS.operation, { id: "probe.post_note", target: "note#1", input: {} }),
+                call(CALLS.function, { id: "probe.post_note", target: "note#1", input: {} }),
               ),
               "I said no to probe.post_note: nothing was written.",
             )
             assert.strictEqual(
               yield* errorOf(
-                call(CALLS.operation, { id: "probe.read_note", target: "note#1", input: {} }),
+                call(CALLS.function, { id: "probe.read_note", target: "note#1", input: {} }),
               ),
               "A run nobody launched cannot write toward the outside.",
             )
@@ -1017,7 +1017,7 @@ describe("what answers a script's calls", () => {
       { answers: { call: () => Effect.never }, ask: () => Effect.never },
       ({ call, scope }) =>
         Effect.gen(function* () {
-          const operation = call(CALLS.operation, {
+          const posting = call(CALLS.function, {
             id: "probe.post_note",
             target: "note#1",
             input: {},
@@ -1029,12 +1029,12 @@ describe("what answers a script's calls", () => {
             "A script asks Claude 2 questions at once at most: await one before asking another.",
           )
           const operating = yield* Effect.forEach([1, 2, 3, 4, 5, 6], () =>
-            Effect.forkChild(operation),
+            Effect.forkChild(posting),
           )
           yield* Effect.sleep("50 millis")
           assert.strictEqual(scope.of("call").length, 6)
           // Eight are held: any other call is refused at once, and asks nothing of the core.
-          for (const refused of [operation, call(CALLS.kinds)]) {
+          for (const refused of [posting, call(CALLS.kinds)]) {
             assert.strictEqual(
               yield* Effect.flip(refused),
               "A script makes 8 calls to Daive at once at most: await one before making another.",
@@ -1075,7 +1075,7 @@ describe("what answers a script's calls", () => {
             [CALLS.stateDelete, { key: "k" }],
             [CALLS.stateAll, {}],
             [CALLS.ask, { prompt: "x" }],
-            [CALLS.operation, { id: "probe.post_note", target: "note#1", input: {} }],
+            [CALLS.function, { id: "probe.post_note", target: "note#1", input: {} }],
           ]
           assert.deepStrictEqual(
             every.map(([tool]) => tool),

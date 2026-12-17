@@ -278,6 +278,8 @@ const marking = (mark: string) =>
 /** A script whose body is `body`, with `input` and `daive`, and that says what it threw. */
 const scriptOf = (body: string) =>
   [
+    'import { postNote, readNote } from "daive:probe"',
+    "",
     "export default async function (input, daive) {",
     "  try {",
     body,
@@ -708,7 +710,7 @@ describe("the writes a script declares", () => {
   const WRITES = { writes: ["probe.post_note"] }
   const poster = scriptOf(
     [
-      '    const out = await daive.operation("probe.post_note", "note#1", { body: input.word ?? "trigger" })',
+      '    const out = await postNote("note#1", { body: input.word ?? "trigger" })',
       '    return { said: "posted " + out.count }',
     ].join("\n"),
   )
@@ -797,16 +799,16 @@ describe("the writes a script declares", () => {
   )
 })
 
-describe("a write operation called by a script", () => {
+describe("a write function called by a script", () => {
   const poster = scriptOf(
     [
-      '    const out = await daive.operation("probe.post_note", "note#1", { body: input.word })',
+      '    const out = await postNote("note#1", { body: input.word })',
       '    return { said: "posted " + out.count }',
     ].join("\n"),
   )
 
   it.live(
-    "waits on the operation's own preview: no throws in the script, yes posts exactly it",
+    "waits on the function's own preview: no throws in the script, yes posts exactly it",
     () =>
       withApp((ctx) =>
         Effect.gen(function* () {
@@ -1007,7 +1009,7 @@ describe("what a script launches", () => {
 })
 
 describe("text written outside", () => {
-  it.live("marks the run that reads it: a target's field, an operation's output, a state key", () =>
+  it.live("marks the run that reads it: a target's field, a function's output, a state key", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
         yield* save(
@@ -1018,7 +1020,7 @@ describe("text written outside", () => {
               '    if (input.word === "boxes") return { said: String((await daive.targets.list({ kind: "probe.box" })).length) }',
               '    if (input.word === "notes") return { said: (await daive.targets.list({ kind: "probe.note" }))[0].values.body }',
               '    if (input.word === "one") return { said: (await daive.targets.get("note#2")).title }',
-              '    if (input.word === "read") return { said: (await daive.operation("probe.read_note", "note#1")).body }',
+              '    if (input.word === "read") return { said: (await readNote("note#1")).body }',
               '    if (input.word === "keep") { await daive.targets.list({ kind: "probe.note" }); await daive.state.set("seen", "kept"); return { said: "kept" } }',
               '    return { said: String(await daive.state.get("seen")) }',
             ].join("\n"),
@@ -1162,7 +1164,7 @@ describe("what a script passes on", () => {
               `    const secret = ${JSON.stringify(SECRET)}`,
               '    const launched = await daive.actions.launch({ kind: "script", name: "echo", inputs: { word: "child " + secret } })',
               "    const child = await daive.runs.wait(launched.id)",
-              '    const posted = await daive.operation("probe.post_note", "note#1", { body: "post " + secret }).catch((error) => error.message)',
+              '    const posted = await postNote("note#1", { body: "post " + secret }).catch((error) => error.message)',
               '    const answer = await daive.ask("ask " + secret, { timeout: 60 })',
               "    return { said: JSON.stringify({ id: child.id, child: child.outputs.said, posted, answer }) }",
             ].join("\n"),

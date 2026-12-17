@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "@effect/vitest"
+import { callFunction } from "../src/runtime/functions.ts"
 import { callTool, ScriptToolError, TOOLS_PATH } from "../src/runtime/index.ts"
 import { shown, textsOf, wordsOf } from "../src/runtime/words.ts"
 
@@ -138,6 +139,29 @@ afterAll(async () => {
   rmSync(folder, { recursive: true, force: true })
 })
 
+describe("callFunction", () => {
+  it("calls a function on a reference, on a target, or on the run's own", async () => {
+    answering({ markdown: "# MR" })
+    expect(await callFunction("gitlab.read_merge_request", "team/api!42", {})).toEqual({
+      markdown: "# MR",
+    })
+    const target = { kind: "gitlab.merge_request", id: "42", label: "team/api!42" }
+    await callFunction("gitlab.post_review", target, { body: "LGTM" })
+    await callFunction("gitlab.read_merge_request", null, {})
+    expect(calls()).toEqual([
+      {
+        tool: "@function",
+        args: { id: "gitlab.read_merge_request", target: "team/api!42", input: {} },
+      },
+      {
+        tool: "@function",
+        args: { id: "gitlab.post_review", target: "team/api!42", input: { body: "LGTM" } },
+      },
+      { tool: "@function", args: { id: "gitlab.read_merge_request", target: null, input: {} } },
+    ])
+  })
+})
+
 describe("callTool", () => {
   it("posts { tool, args } as JSON on the call path, and resolves the value", async () => {
     answering({ id: "run-1" })
@@ -157,12 +181,10 @@ describe("callTool", () => {
 
   it("rejects with Daive's sentence when it refuses", async () => {
     respond = () => ({ text: JSON.stringify({ ok: false, error: "I said no to this write." }) })
-    const error = await callTool("@operation", { id: "gitlab.post_review" }).catch(
-      (e: unknown) => e,
-    )
+    const error = await callTool("@function", { id: "gitlab.post_review" }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ScriptToolError)
     expect((error as ScriptToolError).message).toBe("I said no to this write.")
-    expect((error as ScriptToolError).tool).toBe("@operation")
+    expect((error as ScriptToolError).tool).toBe("@function")
   })
 
   it("rejects an answer that is not a call's", async () => {
@@ -256,7 +278,6 @@ describe("daive:core", () => {
         "input",
         "log",
         "notify",
-        "operation",
         "runs",
         "scripts",
         "state",
@@ -372,26 +393,6 @@ describe("daive:core", () => {
       return { text: JSON.stringify({ ok: true, value }) }
     }
     await expect(core.scripts.run("broken")).rejects.toThrow("The script broken failed: It threw.")
-  })
-
-  it("calls an operation on a reference, on a target, or on the run's own", async () => {
-    answering({ markdown: "# MR" })
-    expect(await core.operation("gitlab.read_merge_request", "team/api!42")).toEqual({
-      markdown: "# MR",
-    })
-    await core.operation("gitlab.post_review", core.target, { body: "LGTM" })
-    await core.operation("gitlab.read_merge_request")
-    expect(calls()).toEqual([
-      {
-        tool: "@operation",
-        args: { id: "gitlab.read_merge_request", target: "team/api!42", input: {} },
-      },
-      {
-        tool: "@operation",
-        args: { id: "gitlab.post_review", target: "team/api!42", input: { body: "LGTM" } },
-      },
-      { tool: "@operation", args: { id: "gitlab.read_merge_request", target: null, input: {} } },
-    ])
   })
 
   it("reads targets by query, by reference and by target", async () => {

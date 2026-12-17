@@ -13,9 +13,13 @@ import { Catalog, PluginContext, Plugins } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, FileSystem, Layer, Option, SubscriptionRef } from "effect"
-import { CORE_MODULE_FILE, EditorFiles } from "../src/server/application/EditorFiles.ts"
+import { EditorFiles, RUNTIME_MODULE_FILES } from "../src/server/application/EditorFiles.ts"
 import { Scripts } from "../src/server/application/Scripts.ts"
 import type { ScriptFile } from "../src/shared/script.ts"
+
+/** The runtime's `daive:core`, and what the plugins' functions call. */
+const CORE_FILE = RUNTIME_MODULE_FILES.core ?? ""
+const FUNCTIONS_FILE = RUNTIME_MODULE_FILES["@functions"] ?? ""
 
 const file: ScriptFile = {
   version: 1,
@@ -240,10 +244,12 @@ describe("the editors' files", () => {
         const project = JSON.parse(yield* fs.readFileString(`${types}/ready.json`))
         assert.deepStrictEqual(project.compilerOptions.paths, {
           "daive:actions": [`${modulesFolder}/actions.ts`],
-          "daive:core": [CORE_MODULE_FILE],
+          "daive:core": [CORE_FILE],
+          "daive:@functions": [FUNCTIONS_FILE],
           "daive:gitlab": [`${modulesFolder}/gitlab.ts`],
         })
-        assert.isTrue(existsSync(CORE_MODULE_FILE))
+        assert.isTrue(existsSync(CORE_FILE))
+        assert.isTrue(existsSync(FUNCTIONS_FILE))
         assert.deepStrictEqual(project.include, [
           "../ready/**/*.ts",
           "./ready.input.d.ts",
@@ -321,10 +327,10 @@ describe("the editors' files", () => {
         const types = yield* editor.types("ready")
         assert.deepStrictEqual(
           types.libraries.map((one) => one.specifier),
-          ["daive:actions", "daive:core", "daive:gitlab"],
+          ["daive:@functions", "daive:actions", "daive:core", "daive:gitlab"],
         )
         const core = types.libraries.find((one) => one.specifier === "daive:core")
-        assert.strictEqual(core?.path, CORE_MODULE_FILE)
+        assert.strictEqual(core?.path, CORE_FILE)
         assert.include(core?.content ?? "", "export interface Daive")
         assert.deepStrictEqual(
           types.files.map((one) => one.path),
