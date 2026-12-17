@@ -1,4 +1,4 @@
-import { literal, type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
+import { DeclaredStore, literal, type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf, writesOf } from "./script.ts"
@@ -81,7 +81,7 @@ export const ScriptFunction = Schema.Struct({
 })
 export type ScriptFunction = typeof ScriptFunction.Type
 
-/** A module a plugin gives scripts, made from its functions. */
+/** A module a plugin gives scripts, made from its functions and its store. */
 export const ScriptModule = Schema.Struct({
   plugin: Schema.String,
   /** The plugin's name, as its manifest says it. */
@@ -89,6 +89,8 @@ export const ScriptModule = Schema.Struct({
   /** `daive:<plugin>`. */
   specifier: Schema.String,
   functions: Schema.Array(ScriptFunction),
+  /** What the module exports as `store`, as the plugin declares it; `null`: it keeps none. */
+  store: Schema.NullOr(DeclaredStore),
 })
 export type ScriptModule = typeof ScriptModule.Type
 
@@ -104,32 +106,48 @@ export const functionNameOf = (id: string): string => {
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
-/**
- * The functions the module of `plugin` exports, each under its name, in the order given: two that
- * would have one name keep the first.
- */
-export const moduleFunctionsOf = (
-  plugin: string,
-  functions: ReadonlyArray<OperationInfo>,
-): ReadonlyMap<string, OperationInfo> => {
-  const kept = new Map<string, OperationInfo>()
-  for (const one of functions) {
-    const name = functionNameOf(one.id)
-    if (one.plugin === plugin && IDENTIFIER.test(name) && !kept.has(name)) kept.set(name, one)
-  }
-  return kept
+/** What a plugin's module exports its store as. */
+export const STORE_EXPORT = "store"
+
+/** What the catalog says the plugins give scripts. */
+export interface PluginOffers {
+  readonly functions: ReadonlyArray<OperationInfo>
+  readonly stores: ReadonlyArray<DeclaredStore>
 }
 
-/** The module of `plugin` (named `name`) over its functions, in the order given. */
+/** What the module of a plugin exports: each function under its name, and its store. */
+export interface PluginOffer {
+  readonly functions: ReadonlyMap<string, OperationInfo>
+  readonly store: DeclaredStore | null
+}
+
+/**
+ * What `plugin` gives scripts among `offers`, its functions in the order given: two that would
+ * have one name keep the first, and one named as the store gives way to it.
+ */
+export const pluginOfferOf = (plugin: string, offers: PluginOffers): PluginOffer => {
+  const store = offers.stores.find((one) => one.plugin === plugin && one.kinds.length > 0) ?? null
+  const functions = new Map<string, OperationInfo>()
+  for (const one of offers.functions) {
+    const name = functionNameOf(one.id)
+    if (one.plugin !== plugin || !IDENTIFIER.test(name) || functions.has(name)) continue
+    if (store !== null && name === STORE_EXPORT) continue
+    functions.set(name, one)
+  }
+  return { functions, store }
+}
+
+/** The module of `plugin` (named `name`), as the editor lists it. */
 export const scriptModuleOfPlugin = (
   plugin: string,
   name: string,
-  functions: ReadonlyArray<OperationInfo>,
+  { functions, store }: PluginOffer,
 ): ScriptModule => ({
   plugin,
   name,
   specifier: scriptModuleOf(plugin),
-  functions: [...moduleFunctionsOf(plugin, functions)].map(([exported, one]) => ({
+  store,
+  functions: [...functions].map(([exported, one]) => ({
     name: exported,
     function: one.id,
     kind: one.kind,
@@ -206,7 +224,7 @@ export class ScriptRpcs extends RpcGroup.make(
   }),
   /** Deletes the script's folder; its past runs stay. */
   Rpc.make("DeleteScript", { payload: { name: ScriptName }, error: Refused }),
-  /** The modules the plugins of the project give scripts, one per plugin with functions. */
+  /** The modules the plugins of the project give scripts, one per plugin with functions or a store. */
   Rpc.make("ListScriptModules", { success: Schema.Array(ScriptModule) }),
   /**
    * What the editor completes the script `script` with; `null`: a script not saved yet (its

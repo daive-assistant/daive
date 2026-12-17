@@ -1,6 +1,7 @@
 import {
   type CatalogSnapshot,
   coreCatalogs,
+  type DeclaredStore,
   Effort,
   fieldValueOf,
   type Issue,
@@ -46,6 +47,11 @@ export const CALLS = {
   stateDelete: "core.state_delete",
   stateAll: "core.state_all",
   ask: "core.ask",
+  stores: "core.stores",
+  storeGet: "core.store_get",
+  storeRows: "core.store_rows",
+  storeCount: "core.store_count",
+  storeRefresh: "core.store_refresh",
   /** Every function of a generated `daive:<plugin>` (`src/runtime/functions.ts`). */
   function: "@function",
 } as const
@@ -103,6 +109,22 @@ export const AskArgs = Schema.Struct({
   schema: Schema.optionalKey(Schema.Unknown),
 })
 export type AskArgs = typeof AskArgs.Type
+
+export const StoreGetArgs = Schema.Struct({
+  kind: Schema.String,
+  id: Schema.Union([Schema.String, Schema.Number]),
+})
+
+export const StoreQueryArgs = Schema.Struct({
+  kind: Schema.String,
+  where: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+  ),
+  source: Schema.optionalKey(Schema.String),
+  limit: Schema.optionalKey(Schema.Number),
+})
+
+export const StoreRefreshArgs = Schema.Struct({ source: Schema.String })
 
 export const FunctionArgs = Schema.Struct({
   id: Schema.String,
@@ -192,6 +214,20 @@ export const needsEnglish = (
 }
 
 // --- What a script reads -------------------------------------------------------------------------
+
+/** A plugin's store as a script sees it (`StoreInfo` of `daive:core`). */
+export const storeInfoOf = (store: DeclaredStore, { englishOf }: English) => ({
+  plugin: store.plugin,
+  kinds: store.kinds,
+  sources: store.sources.map((one) => ({ ...one, label: englishOf(one.label) })),
+})
+
+/** Why rows are not given: the bytes one call gives, and how to ask for fewer. */
+export const ROWS_TOO_LARGE = `These rows are larger than the ${SCRIPT_LIMITS.rowsBytes} bytes one call gives: ask for fewer, with a smaller limit or a narrower where.`
+
+/** Whether `rows` are within what one call gives a script. */
+export const rowsFit = (rows: unknown): boolean =>
+  Buffer.byteLength(JSON.stringify(rows) ?? "") <= SCRIPT_LIMITS.rowsBytes
 
 /** The page of the run `id` in Daive. */
 export const runPage = (id: string): string => `/runs/${id}`
