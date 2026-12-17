@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs"
-import { delimiter, join } from "node:path"
+import { join } from "node:path"
 import { ChildEnv } from "@daive/sdk/server"
 import { Layer } from "effect"
 import {
+  absolutePath,
   BASE_ALLOW,
   claudeCodeEnvOf,
   type Environment,
@@ -53,11 +54,10 @@ export const useIsolatedUserHome = (home: string): string => {
   return userHome
 }
 
-/** Where `name` is on the server's own `PATH`, if anywhere. */
+/** Where `name` is in an absolute folder of the server's own `PATH`, if anywhere. */
 const found = (name: string): string | undefined =>
-  (process.env.PATH ?? "")
-    .split(delimiter)
-    .filter((folder) => folder !== "")
+  absolutePath(process.env.PATH ?? "")
+    .split(":")
     .map((folder) => join(folder, name))
     .find((file) => existsSync(file))
 

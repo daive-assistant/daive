@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
+  absolutePath,
   BASE_ALLOW,
   claudeCodeEnvOf,
   FORCED_GIT_CONFIG,
@@ -35,6 +36,14 @@ describe("the environment of a child", () => {
       "LC_CTYPE",
       "PATH",
     ])
+  })
+
+  it("gives no relative folder of PATH, which a child would find from its own folder", () => {
+    // What `pnpm exec daive start` gives the server: its own `.bin` first, relative.
+    const path = "./node_modules/.bin:/project/node_modules/.bin::bin:/usr/bin:/bin"
+    assert.strictEqual(absolutePath(path), "/project/node_modules/.bin:/usr/bin:/bin")
+    assert.strictEqual(pick({ ...SERVER_ENV, PATH: path }, BASE_ALLOW).PATH, absolutePath(path))
+    assert.strictEqual(claudeCodeEnvOf({ PATH: path }).PATH, absolutePath(path))
   })
 
   it("gives Claude Code its credentials, and its own entrypoint, never the others' secrets", () => {
