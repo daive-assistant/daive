@@ -1,7 +1,8 @@
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Avatar, Badge, IconButton, MetaPart, Pill, RelativeTime, Row } from "@daive/sdk/ui"
-import { hrefOf } from "@daive/sdk/web"
+import { ActionsMenu, hrefOf, NextStepButton } from "@daive/sdk/web"
 import { ArrowUpRight, BadgeCheck, GitBranch, GitMerge, MessageSquare } from "lucide-react"
+import type { ReactNode } from "react"
 import { GitLabMessages } from "../../messages.ts"
 import type { MergeRequestItem } from "../../shared/model.ts"
 import { mergeRequestRouteOf, referenceOf } from "../../shared/reference.ts"
@@ -10,6 +11,7 @@ import {
   nextStepOf,
   nextToneOf,
   shownLabelsOf,
+  targetRefOf,
   withoutDraftPrefix,
 } from "../model/list.ts"
 import { Labels, PipelineLink, ReviewerStack } from "./looks.tsx"
@@ -70,24 +72,29 @@ export const DiffSize = ({
 }
 
 /**
- * A merge request in the list: its pipeline's icon, its title with its pills; the author (others'
- * only), the reference, what comes next in its tone, the diff's size and files, the branch and the
- * labels. On the right, in columns that line up from row to row: its unresolved threads, the
- * approval, the reviewers and the time; then, outside the row's link, the link to GitLab. Read
- * only: nothing here writes to GitLab.
+ * A merge request in the list: its pipeline's icon, its title with what Daive does on it and its
+ * pills; the author (others' only), the reference, what comes next in its tone, the diff's size and
+ * files, the branch and the labels. On the right, in columns that line up from row to row: its
+ * unresolved threads, the approval, the reviewers and the time; then, outside the row's link, the
+ * action recommended at its stage, the menu of its actions and the link to GitLab. Nothing here
+ * writes to GitLab: an action only opens the launch dialog.
  */
 export const MergeRequestRow = ({
   item,
   readyLabel,
+  activity,
   shownLabels = [],
 }: {
   readonly item: MergeRequestItem
   readonly readyLabel: string
+  /** What Daive does on it now (the host's `ActivityBadge`), after the title. */
+  readonly activity: ReactNode
   /** Labels the controls ask for: shown even when the row would hide them (the ready label). */
   readonly shownLabels?: ReadonlyArray<string>
 }) => {
   const t = useT(GitLabMessages)
   const mr = item.mergeRequest
+  const target = targetRefOf(mr)
   const extras = mr.extras
   const next = nextStepOf(item, readyLabel)
   const mine = mr.role === "mine"
@@ -108,6 +115,7 @@ export const MergeRequestRow = ({
       title={title}
       badges={
         <>
+          {activity}
           {mr.draft ? <Pill>{t("badge.draft")}</Pill> : null}
           {mr.hasConflicts ? <Badge tone="danger">{t("badge.conflict")}</Badge> : null}
         </>
@@ -204,15 +212,19 @@ export const MergeRequestRow = ({
         </>
       }
       controls={
-        <IconButton
-          icon={ArrowUpRight}
-          label={t("list.openInGitLab")}
-          href={mr.url}
-          target="_blank"
-          variant="ghost"
-          size="sm"
-          className="text-tertiary hover:text-accent"
-        />
+        <>
+          <NextStepButton target={target} />
+          <ActionsMenu targets={[target]} align="end" />
+          <IconButton
+            icon={ArrowUpRight}
+            label={t("list.openInGitLab")}
+            href={mr.url}
+            target="_blank"
+            variant="ghost"
+            size="sm"
+            className="text-tertiary hover:text-accent"
+          />
+        </>
       }
     />
   )

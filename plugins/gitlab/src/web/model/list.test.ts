@@ -1,4 +1,4 @@
-import type { DataSourceStatus } from "@daive/sdk/contracts"
+import type { DataSourceStatus, TargetSummary } from "@daive/sdk/contracts"
 import { restoredQuery } from "@daive/sdk/web"
 import { describe, expect, it } from "vitest"
 import { parseFilter } from "../../shared/filter.ts"
@@ -29,6 +29,7 @@ import {
   keepOf,
   LIST_CODEC,
   LIST_MEMORY,
+  listPathOf,
   listPhaseOf,
   listSourcesOf,
   mainlineCountOf,
@@ -45,6 +46,7 @@ import {
   sortItems,
   stagesOfItem,
   syncSummaryOf,
+  targetRefOf,
   viewPhaseOf,
   withoutDraftPrefix,
 } from "./list.ts"
@@ -668,5 +670,45 @@ describe("the editor of a view or a filter", () => {
     expect(
       filterPreviewOf(views, { view: "mine", stage: "conflicts" }, filter("NOT draft"), null),
     ).toEqual({ count: 0, total: 1 })
+  })
+})
+
+describe("the merge requests as targets", () => {
+  const summary = (label: string, views?: ReadonlyArray<string>): TargetSummary => ({
+    ref: { kind: "gitlab.merge_request", id: label },
+    label,
+    title: "A change",
+    url: null,
+    href: null,
+    stages: [],
+    ...(views === undefined ? {} : { views }),
+  })
+
+  it("names a merge request by its global id under the plugin's kind", () => {
+    expect(targetRefOf({ id: "9001" })).toEqual({ kind: "gitlab.merge_request", id: "9001" })
+  })
+
+  it("narrows the list to the projects of the targets, in the view that holds them all", () => {
+    const path = listPathOf([
+      summary("team/web!3", ["toReview"]),
+      summary("team/api!1", ["toReview"]),
+    ])
+    expect(path).not.toBeNull()
+    const query = queryOfParams(new URLSearchParams((path ?? "").split("?")[1]))
+    expect(path?.startsWith("/merge-requests?")).toBe(true)
+    expect(query.view).toBe("toReview")
+    expect(query.project).toEqual(["team/api", "team/web"])
+    expect(query.stage).toBeNull()
+  })
+
+  it("keeps my merge requests when no fixed view holds them all", () => {
+    const path = listPathOf([summary("team/api!1", ["mine"]), summary("team/api!2", ["toReview"])])
+    expect(queryOfParams(new URLSearchParams((path ?? "").split("?")[1])).view).toBe("mine")
+    expect(listPathOf([summary("team/api!1")])).toBe("/merge-requests?project=team%2Fapi")
+  })
+
+  it("leads to no narrowed list when no reference names a project", () => {
+    expect(listPathOf([])).toBeNull()
+    expect(listPathOf([summary("not a reference")])).toBeNull()
   })
 })
