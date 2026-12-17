@@ -1,0 +1,66 @@
+import { type PluginClient, pluginClient, watchAtom } from "@daive/sdk/web"
+import { Atom } from "effect/reactivity"
+import type { RpcGroup } from "effect/rpc"
+import { AgentRpcs } from "../../shared/rpcs.ts"
+import type { Draft } from "../model/editor.ts"
+
+/** The plugin's id: its pages are under `/p/agents`. */
+export const PLUGIN_ID = "agents"
+
+/**
+ * The client of this plugin's RPCs, on its own WebSocket. Its type is written: inferred, so many
+ * RPCs are more than a declaration file holds.
+ */
+export const AgentClient: PluginClient<RpcGroup.Rpcs<typeof AgentRpcs>> = pluginClient(
+  PLUGIN_ID,
+  AgentRpcs,
+)
+
+/** Every agent, followed live; subscribed again when the connection comes back. */
+export const agentsAtom = watchAtom(AgentClient, "WatchAgents", undefined).pipe(Atom.keepAlive)
+
+export const saveAgentAtom = AgentClient.mutation("SaveAgent")
+export const deleteAgentAtom = AgentClient.mutation("DeleteAgent")
+
+/** My drafts of new agents, followed live. */
+export const agentDraftsAtom = watchAtom(AgentClient, "WatchAgentDrafts", undefined).pipe(
+  Atom.keepAlive,
+)
+
+/** The draft `id` as its editor follows it: its `agent.json`, or gone. */
+export const agentDraftFileAtom = Atom.family((id: string) =>
+  watchAtom(AgentClient, "WatchAgentDraft", { id }),
+)
+
+export const createAgentDraftAtom = AgentClient.mutation("CreateAgentDraft")
+export const writeAgentDraftAtom = AgentClient.mutation("WriteAgentDraft")
+export const discardAgentDraftAtom = AgentClient.mutation("DiscardAgentDraft")
+export const promoteAgentDraftAtom = AgentClient.mutation("PromoteAgentDraft")
+export const openAuthorAtom = AgentClient.mutation("OpenAuthor")
+
+/**
+ * What the editor of `key` holds while I am elsewhere: `new`, `edit:<name>` or `draft:<id>`.
+ * `null` until I change something; set back to `null` by a save or "Discard my changes".
+ */
+export interface DraftState {
+  readonly draft: Draft
+  /** The fields I touched: a new agent shows their issues only. */
+  readonly touched: ReadonlyArray<string>
+  /** A save was tried: every issue shows. */
+  readonly showAll: boolean
+  /** Where a new draft started: `template:<id>`, `copy:<name>`, or `null` for empty. */
+  readonly origin: string | null
+}
+
+export const agentDraftAtom = Atom.family((_key: string) =>
+  Atom.make<DraftState | null>(null).pipe(Atom.keepAlive),
+)
+
+/** The key of the editor of `name`, or of a new agent. */
+export const draftKey = (name: string | null): string => (name === null ? "new" : `edit:${name}`)
+
+/** The key of the editor of the draft `id` on disk: what I typed and is not written yet. */
+export const fileDraftKey = (id: string): string => `draft:${id}`
+
+/** The agent just saved: its row of the list scrolls into view and glows. */
+export const savedAgentAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
