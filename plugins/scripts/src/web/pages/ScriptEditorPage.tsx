@@ -43,6 +43,7 @@ import {
   RotateCcw,
   Save,
   Settings2,
+  ShieldCheck,
   Tag,
   TriangleAlert,
   Zap,
@@ -57,7 +58,8 @@ import {
   useState,
 } from "react"
 import { ScriptMessages } from "../../messages.ts"
-import type { ScriptSource, ScriptTypes } from "../../shared/rpcs.ts"
+import { writesIssues } from "../../shared/issues.ts"
+import { declaredWritesOf, type ScriptSource, type ScriptTypes } from "../../shared/rpcs.ts"
 import { SCRIPT_KIND, SCRIPT_PROGRAM, type ScriptInfo } from "../../shared/script.ts"
 import { isStarter, SCRIPT_STARTERS } from "../../shared/starters.ts"
 import { CodeWorkbench } from "../components/editor/CodeWorkbench.tsx"
@@ -66,9 +68,11 @@ import { IdentityPane, RunPane } from "../components/editor/IdentityPane.tsx"
 import { IoPane } from "../components/editor/IoPane.tsx"
 import { LaunchPane } from "../components/editor/LaunchPane.tsx"
 import { NameDialog } from "../components/editor/NameDialog.tsx"
-import { SaveApprovalNote } from "../components/editor/SaveApprovalNote.tsx"
+import { SaveApprovalNote, useSaveApproval } from "../components/editor/SaveApprovalNote.tsx"
 import { IssueLines, type PaneProps } from "../components/editor/shared.tsx"
+import { WritesPane } from "../components/editor/WritesPane.tsx"
 import {
+  functionsAtom,
   issuesContextAtom,
   PLUGIN_ID,
   savedScriptAtom,
@@ -183,7 +187,13 @@ const EditorSkeleton = ({ title }: { readonly title: string }) => {
           actions={null}
         />
         <div className="flex h-10 shrink-0 items-center gap-6 border-b border-subtle px-4">
-          {[t("editor.code"), t("editor.identity"), t("editor.inputsAndOutputs")].map((label) => (
+          {[
+            t("editor.code"),
+            t("editor.identity"),
+            t("editor.inputsAndOutputs"),
+            t("editor.launchSection"),
+            t("editor.writes"),
+          ].map((label) => (
             <span key={label} className="text-body text-disabled">
               {label}
             </span>
@@ -377,7 +387,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
   )
 
   // Its issues, as the server would find them; a new script's name and description come at its
-  // naming. The core's checks as a launchable are shown, but they do not hold a save.
+  // naming. The core's checks as a launchable, and its declared writes against the functions of
+  // now, are shown, but they do not hold a save.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [attempted, setAttempted] = useState(false)
   const [serverIssues, setServerIssues] = useState<ReadonlyArray<Issue>>([])
@@ -387,12 +398,15 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
   )
   const localIssues = useMemo(() => draftIssues(buffer).filter(namedLater), [buffer, namedLater])
   const issuesContext = useAtomValue(issuesContextAtom)
+  const functions = useAtomValue(functionsAtom)
   const launchIssues = useMemo(
-    () =>
-      AsyncResult.isSuccess(issuesContext)
+    () => [
+      ...(AsyncResult.isSuccess(issuesContext)
         ? launchIssuesOf(buffer, issuesContext.value).filter(namedLater)
-        : [],
-    [buffer, issuesContext, namedLater],
+        : []),
+      ...(AsyncResult.isSuccess(functions) ? writesIssues(buffer.file, functions.value) : []),
+    ],
+    [buffer, issuesContext, functions, namedLater],
   )
   const diskIssues = !dirty && info !== undefined ? info.issues : []
   const shown = useMemo(() => {
@@ -611,8 +625,20 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
         ]),
   ]
 
+  // What a save approves, as the folder is on disk: one I did not approve as it is (Claude, a
+  // `git pull`, another editor changed it) is saved, and so approved, with nothing edited.
+  const approval = useSaveApproval(savedName, info?.digest)
+  const unapproved =
+    !isNew && AsyncResult.isSuccess(approval.result) && !approval.result.value.approved
+  const declaredWrites = useMemo(
+    () => declaredWritesOf(buffer.file, AsyncResult.isSuccess(functions) ? functions.value : []),
+    [buffer.file, functions],
+  )
+
   const status = isNew ? null : dirty ? (
     <Chip dot="waiting">{t("editor.stateModified")}</Chip>
+  ) : unapproved ? (
+    <Chip dot="waiting">{t("editor.stateNotApproved")}</Chip>
   ) : (
     <Chip dot="success">{t("editor.stateSaved")}</Chip>
   )
@@ -635,7 +661,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
         </Button>
       )}
       {savedName === null || info === undefined ? null : (
-        <SaveApprovalNote name={savedName} digest={info.digest} />
+        <SaveApprovalNote
+          result={approval.result}
+          refresh={approval.refresh}
+          writes={declaredWrites}
+        />
       )}
       <Button
         variant="primary"
@@ -643,7 +673,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
         icon={Save}
         shortcut="Mod+S"
         pending={saving && !naming}
-        disabled={!isNew && !dirty}
+        disabled={!isNew && !dirty && !unapproved}
         onClick={() => void submit()}
       >
         {isNew ? t("editor.create") : t("editor.save")}
@@ -774,6 +804,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
         description: t("editor.launchesFromHelp"),
         icon: Zap,
       },
+      writes: {
+        title: t("editor.writes"),
+        description: t("editor.writesDescription"),
+        icon: ShieldCheck,
+      },
     }
     const { title: sectionTitle, description, icon } = heading[one]
     return (
@@ -809,6 +844,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
             </>
           ) : one === "io" ? (
             <IoPane {...panes} />
+          ) : one === "writes" ? (
+            <WritesPane {...panes} />
           ) : (
             <LaunchPane {...panes} />
           )}
@@ -832,6 +869,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload }: EditorProps)
     { value: "identity", label: t("editor.identity"), icon: Tag },
     { value: "io", label: t("editor.inputsAndOutputs"), icon: ArrowLeftRight },
     { value: "launch", label: t("editor.launchSection"), icon: Zap },
+    { value: "writes", label: t("editor.writes"), icon: ShieldCheck },
   ].map((item) => {
     const count = item.value === "code" ? 0 : sectionCount(item.value as Section)
     return count === 0

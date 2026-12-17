@@ -1,4 +1,4 @@
-import type { IssuesContext, TargetKindInfo } from "@daive/sdk/contracts"
+import type { IssuesContext, OperationInfo, TargetKindInfo } from "@daive/sdk/contracts"
 import {
   catalogAtom,
   type NavBadge,
@@ -49,6 +49,14 @@ export const targetKindsAtom = Atom.make((get) =>
 /** What the core checks a script as a launchable against (`launchIssuesOf`): the kinds of now. */
 export const issuesContextAtom = Atom.make((get) =>
   AsyncResult.map(get(catalogAtom), (snapshot): IssuesContext => ({ kinds: snapshot.targetKinds })),
+)
+
+/**
+ * The functions the plugins offer the code I write, as the catalog lists them now: what the writes
+ * a script declares are checked against (`writesIssues`) and named by.
+ */
+export const functionsAtom = Atom.make((get) =>
+  AsyncResult.map(get(catalogAtom), (snapshot): ReadonlyArray<OperationInfo> => snapshot.functions),
 )
 
 /** Reads a script's file, code and digest: when its editor opens, or reloads. */

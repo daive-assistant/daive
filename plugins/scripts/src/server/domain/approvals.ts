@@ -126,7 +126,8 @@ export const changeSince = (
 /**
  * What a save approves beyond the files its editor shows (`shown`): each other file of the folder
  * read as `now`, whether it changed since the approval `change` was measured against, and the
- * `writes` its `script.json` declares.
+ * `writes` its `script.json` declares; and whether the folder is approved as it is, or which of
+ * the files shown changed since.
  */
 export const saveApprovalOf = (
   digest: string,
@@ -136,9 +137,12 @@ export const saveApprovalOf = (
   writes: ReadonlyArray<DeclaredWrite>,
 ): SaveApproval => {
   const changed = new Set(change.files)
+  const paths = new Set(now.map((one) => one.path))
   return {
     digest,
     unseen: change.unseen,
+    approved: !change.unseen && change.files.length === 0,
+    shownChanged: shown.filter((path) => paths.has(path) && (change.unseen || changed.has(path))),
     others: now
       .filter((one) => !shown.includes(one.path))
       .map((one) => ({ path: one.path, changed: change.unseen || changed.has(one.path) })),
@@ -185,15 +189,15 @@ export const startPreview = (card: StartCard): OperationPreview => {
   const files = filesLine(change.files)
   const label: Text = ScriptMessages.text(change.unseen ? "guard.unseen" : "guard.changed", {
     name,
-    files,
   })
   const startedBy = startedByOf(card.launchedBy)
   return {
     operation: START_OPERATION,
     label,
     target: null,
-    // A link and nothing else: the sentence is the label's, in the catalog.
-    text: `[${name}](${card.editor})`,
+    // A link and nothing else: the sentence is the label's, in the catalog. The app's routes are
+    // under its hash.
+    text: `[${name}](#${card.editor})`,
     facts: [
       ...(startedBy === null ? [] : [startedBy]),
       ...(change.files.length === 0

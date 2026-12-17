@@ -52,6 +52,16 @@ export const SaveApproval = Schema.Struct({
   digest: Schema.String,
   /** I never approved this folder on this machine: every file is new to me. */
   unseen: Schema.Boolean,
+  /**
+   * I approved this folder on this machine as it is on disk now, every file of it. Otherwise a
+   * save approves it, even one that changes nothing the editor shows.
+   */
+  approved: Schema.Boolean,
+  /**
+   * The files the editor shows (`script.json`, `script.ts`) changed on disk since I last approved
+   * the folder, in that order (every one when `unseen`).
+   */
+  shownChanged: Schema.Array(Schema.String),
   /** By path, in the order of their paths; none when the folder holds only what the editor shows. */
   others: Schema.Array(
     Schema.Struct({
