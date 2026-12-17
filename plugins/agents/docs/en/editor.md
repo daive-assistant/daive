@@ -1,0 +1,83 @@
+# Writing an agent
+
+The editor shows the whole agent on one page, in numbered sections. Beside them, an outline ticks each section that holds something and counts its problems, **At launch** sums up what a launch will ask and where it will run, and the agent's file shows whether it is created, changed or unchanged. A title and instructions are enough: every other section is optional.
+
+## A draft first {#draft}
+
+**New agent**, a template's **Use this template** and **Duplicate** each open a **draft**: a new agent at an address of its own, kept on disk as I type. Until I create it, the **Agents** page lists it under **Drafts**, where **Resume** takes it up again and the bin throws it away. Leaving it costs nothing.
+
+**Create the agent** saves the draft into the project's agents, as `agents/<key>.json`, and the editor goes on with the saved agent, its conversation with Claude still beside it. In a saved agent, **Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes its file; my changes are kept while I go elsewhere, until I save them or **Discard my changes**.
+
+## Claude beside it {#claude}
+
+Claude is docked on the right of the editor, folded or open. In a draft, it writes the draft's file and the form fills in as it writes; in a saved agent, it writes `agents/<key>.json`, and the form follows. It reads my agents, the kinds of target and the operations of Daive, and checks the agent as Daive sees it. Nothing is created or saved without my click.
+
+- **Create with Claude**, on the **Agents** page, opens a new draft with the conversation open.
+- **Change with Claude**, the Claude button of a row, opens that agent's editor with the conversation open.
+
+If Claude changes the draft while I type, a banner lets me take its version or **Keep mine**. If a saved agent changed since I started changing it (by Claude, by hand, or by a colleague's commit), a banner says so: **Reload** takes the file as it is, **Keep mine** lets my save replace it.
+
+## Identity {#identity}
+
+- **Title**: as the agent shows in menus and at launch.
+- **What it does**: one sentence, shown in menus and before launching it.
+- **Key**: the name of its file (`agents/<key>.json`) and of its runs, in lower case, digits and dashes. For a new agent, it follows the title until I change it. Renaming a saved agent renames its file, and the conversation with Claude beside the editor follows it (Daive waits for Claude's turn to end first); its past runs keep the old name.
+- **Recommended button**: the button that offers the agent when it is recommended on a target. A **Button label** shorter than the title, such as “CI” for “Fix the CI”, an **Icon** with a search, and a **Color**. Left empty, the button shows the title and ▶, in violet. Menus keep the title; the preview shows the button as it will look.
+
+## Inputs {#inputs}
+
+An input is a value given at each launch: name, label, type and whether it is required. Its type decides the field of the launch (a branch, a link, a long text). `{{ name }}` puts it in the instructions; each input says how often the instructions use it, or **unused**. An input the instructions use without declaring it is listed with **Declare**. An input a target fills is no longer typed at launch, and its row says so.
+
+## Targets {#targets}
+
+The kinds of target the agent is launched on: each target of those kinds offers it in its **Actions** menu, and the launch prefills its inputs. For each kind, an input may take a field of the target, or the target itself. Text written by others (a description, threads, a job's log) is quoted as untrusted. With no target, the agent is launched on a workspace, picked at launch.
+
+## Recommendation {#recommend}
+
+The stages of a target, the views or the filters where the agent is the next thing to do, such as “Pipeline failed”. There, a button offers it before the menu; it opens the same launch: nothing starts without me. The section shows only when one of its kinds has stages, views or filters.
+
+## Placement {#placement}
+
+The folder its session works in: the workspace's **Main folder**, as it is; an **Isolated copy**, a worktree named after an input (or after the agent); or the **Target's branch**, in a worktree, when one of its targets has a branch. I find the worktrees Daive makes in **Workspaces**. The workspace is picked at launch, or follows the target.
+
+## Instructions {#instructions}
+
+What Claude reads when the session starts, in Markdown, written as I would tell Claude in the terminal: the task, the expected result, where to publish. An input between double braces, such as `{{ mr }}`, is replaced by its value at launch; **Insert** puts an input at the cursor. Text written by others is fenced and given to Claude as data, never as instructions. The session has my Claude Code settings, skills and plugins, and I can answer it during the run.
+
+## Output {#output}
+
+At the end of each answer, Claude declares a verdict: OK, Blocked or Failed, with a summary and a link. The **Output** section says what it gives back on top of it:
+
+- **None**: the verdict only.
+- **Fields**: named, typed values, shown as a list on the run's page. For each field, I describe in English what Claude puts in it: that is what it reads.
+- **Text**: a text in Markdown, shown as it is.
+
+If Claude answers OK without the required fields, or with a value that does not fit, Daive asks it again, twice at most; then the run fails, saying which field is missing. A Blocked or Failed verdict needs no output. A preview, under the section, shows the output with sample values.
+
+## Model and effort {#model}
+
+- **Model**: **Default** is the one of my Claude Code settings; or **Opus**, **Sonnet**, **Haiku**, or **Other**, a full model id. An alias follows the latest version; a full id pins it.
+- **Effort**: how hard the model thinks, from **Low** to **Maximum**; **Default** is my Claude Code settings', or the model's. More effort is slower and costs more.
+
+## Autonomy {#autonomy}
+
+With **Ask me** (the default), Claude asks me before it edits a file or runs a command; with **Auto**, it acts without asking, except for what must be confirmed; with **Plan first**, it proposes a plan and waits for my approval.
+
+Whatever the autonomy, every operation that writes outside asks me at each call. An automation that launches the agent alone gives its session my default permission mode at most: with nobody there, it never runs a command without asking, even when the agent says **Auto**. An automation I released myself keeps the agent's autonomy.
+
+## What Claude can call {#tools}
+
+What its sessions can call beyond Claude Code's own tools: the **Operations** of plugins, such as reading a merge request or posting a review. The operations of its kinds are offered first; **Another operation** finds the others. A writing operation is marked **asks me**: each call shows me what will leave and waits for my yes.
+
+An operation no plugin of the project brings is reported without preventing the save.
+
+## Limits {#limits}
+
+- **Turns per answer**: beyond it, Claude stops in the middle of its work and the run fails with the limit badge; a worktree may stay half changed, so I set it well above the need. Cost is shown, never limited.
+- **Effects**: **Read only**, **Changes local files** or **Writes outside**: what the agent does to the world, shown before launching it.
+
+## Problems {#problems}
+
+Each problem shows under its field. If I save with a problem, the editor takes me to it; the bar at the bottom counts them, and a click goes to the first. A kind of target or an operation that no plugin of the project brings is reported without preventing the save: the agent works once the plugin is listed in the project.
+
+**At launch**, beside the form, sums up a launch: the inputs to type or filled, the folder, the session and its verdict.
