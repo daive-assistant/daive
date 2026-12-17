@@ -1,0 +1,52 @@
+---
+title: Start an action alone
+description: What an automation offers on the plugin's events, and when a plugin launches an action itself.
+sidebar:
+  order: 7
+---
+
+The plugin already did what an **automation** needs. An automation is a rule you write on the
+**Automations** page: when an event happens, it launches an action on what the event happened to.
+See [Targets, actions and runs](/daive/docs/concepts/actions/#automations). The plugin's part is the
+events, and their `entity`.
+
+## What the plugin gave
+
+`tracker.issue.closed` names an issue as its `entity`, and an issue is a target of the catalog. So
+on the Automations page, **Issue closed** is an event to watch for, under **Issues**, and the actions
+offered for it are those that launch on an issue: a session, or the script **Note on the issue**.
+The event's data (`assignee` of **Issue assigned**) can narrow it with conditions.
+
+Each launch of an automation waits for your go-ahead, unless you chose **Alone** for it; even then
+it keeps to the limits of **Settings › Automations** (a pause, a number of runs a day, and more),
+and a write still asks you each time, with its preview, unless it is one a script you approved names
+in its `writes`.
+
+## Try it
+
+With the sandbox of the last page, and its script:
+
+1. On **Automations**, **New automation**: name it, choose **Issue closed** under **When**, and
+   **Note on the issue** under **Launch**. Keep **Asks me first**, and create it.
+2. Run `pnpm exec daive happen tracker/close-issue`.
+3. The Automations page lists it under **Waiting for my go-ahead**: "On Issue closed · #1", with
+   **Run** and **Dismiss**.
+
+## When the plugin launches itself
+
+Two services of `@daive/sdk/server` let a plugin launch actions without you writing a rule. Use them
+only for what the person set up in the plugin itself.
+
+- `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of its own: it always asks first, whatever
+  mode it is given. Save one only for what the person saved in an editor of the plugin, never for
+  what a model proposed.
+- `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Such a run is
+  never attended: every write of its sessions toward the outside is refused, its sessions run in
+  your default permission mode at most, and a write of its own body asks you, unless you approved it
+  with the script. A script whose folder is not as you approved it waits for your yes before it
+  starts. The launch keeps to the limits of Settings › Automations, and fails with `LaunchRefused` (and why) when it needs what only
+  you can give, such as a workspace to pick: the plugin then asks you.
+
+What you want to happen on an event is an automation you write, not a trigger.
+
+Next: [Try it and test it](/daive/docs/guides/test/).

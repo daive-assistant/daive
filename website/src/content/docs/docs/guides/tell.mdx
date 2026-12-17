@@ -1,0 +1,217 @@
+---
+title: Tell what happened
+description: Record events from what a read changed, and send a notification for one of them.
+sidebar:
+  order: 4
+---
+
+When a read finds that an issue was closed or given to someone, the plugin records an **event**,
+and tells you that an issue was closed with a **notification**.
+
+## Declaring them
+
+An event is a name, some data and what it happened to, kept 30 days; every plugin and every
+automation can follow it. A plugin declares the kinds it records, with local names: in full they are
+`tracker.issue.closed` and `tracker.issue.assigned`. An event about a row of the store names the
+kind of that row as its `entity`. A notification kind is declared too, so you can mute it. See
+[Events](/daive/docs/concepts/events/) and [Notifications](/daive/docs/concepts/notifications/).
+
+```ts title="plugins/tracker/src/server/events.ts"
+import type { EventDeclaration, NoticeKind } from "@daive/sdk/contracts"
+import { TrackerMessages } from "../messages.ts"
+
+export const EVENTS: ReadonlyArray<EventDeclaration> = [
+  {
+    name: "issue.closed",
+    label: TrackerMessages.text("closedEvent"),
+    description: "An open issue of the project was closed.",
+    entity: "issue",
+  },
+  {
+    name: "issue.assigned",
+    label: TrackerMessages.text("assignedEvent"),
+    description: "An open issue of the project was given to someone.",
+    fields: { assignee: "string" },
+    required: ["assignee"],
+    entity: "issue",
+  },
+]
+
+export const NOTICES: ReadonlyArray<NoticeKind> = [
+  {
+    kind: "closed",
+    label: TrackerMessages.text("closedNotice"),
+    help: TrackerMessages.text("closedNoticeHelp"),
+    level: "info",
+  },
+]
+```
+
+In `src/server/index.ts`, import both and pass them to `defineServerPlugin`, beside the settings
+and the store:
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { EVENTS, NOTICES } from "./events.ts"
+```
+
+```ts title="plugins/tracker/src/server/index.ts"
+export default defineServerPlugin({
+  rpcs: TrackerRpcs,
+  layer: Live.pipe(Layer.provide(Pins.layer)),
+  settings: SETTINGS,
+  store: TRACKER_STORE,
+  events: EVENTS,
+  notices: NOTICES,
+})
+```
+
+## Telling
+
+The source's `applied` receives what a read changed: per kind, the rows `added`, `changed` (each
+`before` and `after`) and `gone`. Two of its fields keep the plugin from telling what is not news:
+`first` is the first read of an instance, which finds where things stand; `mine(kind, id)` says the
+change is one the plugin wrote itself. `applied` runs with no services of its own, so `makeTell`
+takes `Journal` and `Notifications` first.
+
+`Journal.append` records an event about a row. Its `key` names the occurrence: the same key is
+recorded once, and `append` says whether it recorded it, so a notification is sent once too.
+
+```ts title="plugins/tracker/src/server/tell.ts"
+import { entityRefOf, NewNotification } from "@daive/sdk/contracts"
+import { type Applied, Journal, Notifications } from "@daive/sdk/server"
+import { Effect, Option, Schema } from "effect"
+import { TrackerMessages } from "../messages.ts"
+import { RemoteIssue } from "../shared/remote.ts"
+
+const decode = Schema.decodeUnknownOption(RemoteIssue)
+
+/** Records what a read changed in the issues, and tells me when one was closed. */
+export const makeTell = Effect.gen(function* () {
+  const journal = yield* Journal
+  const notifications = yield* Notifications
+  return (applied: Applied<unknown>) =>
+    Effect.gen(function* () {
+      if (applied.first) return
+      for (const { before, after } of applied.kinds.issue?.changed ?? []) {
+        const was = Option.getOrUndefined(decode(before.data))
+        const now = Option.getOrUndefined(decode(after.data))
+        if (was === undefined || now === undefined) continue
+        const entity = entityRefOf("tracker", "issue", now.id)
+        if (now.assignee !== null && now.assignee !== was.assignee) {
+          yield* journal.append({
+            name: "issue.assigned",
+            entity,
+            data: { assignee: now.assignee },
+            key: `${now.id}:assigned:${now.updatedAt}`,
+          })
+        }
+        if (was.state === "open" && now.state === "closed") {
+          const recorded = yield* journal.append({
+            name: "issue.closed",
+            entity,
+            key: `${now.id}:closed:${now.updatedAt}`,
+          })
+          if (!recorded || applied.mine("issue", now.id)) continue
+          yield* notifications
+            .notify(
+              new NewNotification({
+                kind: "closed",
+                title: TrackerMessages.text("closedTitle", { id: now.id }),
+                href: "/p/tracker",
+                key: String(now.id),
+                entity,
+              }),
+            )
+            .pipe(Effect.ignore)
+        }
+      }
+    })
+})
+```
+
+In `issues.ts`, import it, then take it in `syncIssues` and give it to the source:
+
+```ts title="plugins/tracker/src/server/issues.ts"
+import { makeTell } from "./tell.ts"
+```
+
+```ts title="plugins/tracker/src/server/issues.ts"
+    const tell = yield* makeTell
+    const source = yield* store.source<{ readonly project: string }>("project", {
+      read: ({ project }) =>
+```
+
+```ts title="plugins/tracker/src/server/issues.ts"
+      applied: tell,
+    })
+```
+
+And the words, in `src/messages.ts`:
+
+```ts title="plugins/tracker/src/messages.ts"
+    closedEvent: "Issue closed",
+    assignedEvent: "Issue assigned",
+    closedNotice: "An issue was closed",
+    closedNoticeHelp: "An open issue of the project was closed.",
+    closedTitle: (p: { id: number }) => `Issue #${p.id} was closed`,
+    closeCue: "Issue #1 is closed",
+```
+
+## Make it happen in the sandbox
+
+A **cue** is something that happens in the fake world. This one closes issue #1, then has the plugin
+read again at once. Three changes to the sandbox entry. Its imports gain `defineCue`,
+`SandboxControl`, `Clock` and the plugin's messages:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daive/sdk/sandbox"
+import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { TrackerMessages } from "../messages.ts"
+import { RemoteIssue } from "../shared/remote.ts"
+```
+
+A helper, after `world`, changes the world and makes the plugin read it:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+/** Changes the fake's world, then has the plugin read it again: the change shows at once. */
+const change = (f: (issue: RemoteIssue, now: string) => RemoteIssue) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis).toISOString()
+    yield* SubscriptionRef.update(yield* world, (held) => ({
+      issues: held.issues.map((issue) => f(issue, now)),
+    }))
+    yield* (yield* SandboxControl).refreshSources("tracker")
+  })
+```
+
+And `defineSandboxPlugin` gets the cue, after `seed`:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+  cues: [
+    defineCue({
+      name: "close-issue",
+      description: TrackerMessages.text("closeCue"),
+      run: () =>
+        change((issue, now) =>
+          issue.id === 1 ? { ...issue, state: "closed", updatedAt: now } : issue,
+        ),
+    }),
+  ],
+```
+
+The whole file is on the page [Try it and test it](/daive/docs/guides/test/#the-sandbox-entry).
+
+## Try it
+
+Start `pnpm sandbox --seed ready`, then, from `examples/tracker/` in another terminal:
+
+```sh
+pnpm exec daive happen tracker/close-issue
+```
+
+It answers `tracker/close-issue: done`. Issue #1 leaves the page, the bell shows "Issue #1 was
+closed", and **Issue closed** is among the events an automation can watch for, on the
+**Automations** page.
+
+Next: [Let Claude act on an issue](/daive/docs/guides/targets/).

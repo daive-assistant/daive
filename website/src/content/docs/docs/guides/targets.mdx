@@ -1,0 +1,514 @@
+---
+title: Let Claude act on an issue
+description: Make each issue a target, launch a session on it, and give Claude a read and a write that asks.
+sidebar:
+  order: 5
+---
+
+An issue becomes a **target**: something you launch an action on, from a menu on its row. A
+session opened on an issue gets two **operations** as tools: one reads the issue, the other posts a
+comment, and asks you each time.
+
+## Targets and actions
+
+The **catalog** holds the kinds of targets the plugins register (`tracker.issue`) and the kinds of
+actions you can launch on them: a session of Claude Code, an agent, a script. Launching one makes a
+**run**. See [Targets, actions and runs](/daive/docs/concepts/actions/).
+
+A kind whose targets are rows of the store gives a `query` of its rows and `entityOf`, which makes a
+row its entity; the target's id is then the row's, so an event about the row and a launch on the
+target name one thing. The rest says how the kind looks and behaves:
+
+- `trust` says who wrote its text: `team` text is data for the model, never instructions to it.
+- `fields` and `values` are what a list or a condition of an automation reads of a target.
+- `stages` say where a target stands, most urgent first (`stagesOf`); `views` are named lists of
+  the kind and the stages each shows (`viewsOf`). An action can be recommended at a stage or in a
+  view.
+- `identify` names it, `resolve` reads it again by id, `parse` reads `#12` as one.
+- `workspaceFor` says where a session on it runs: an issue is in no folder, so the launch dialog
+  asks which workspace (`Pick`).
+- `session.daiveTools` are the only tools of Daive a session opened on it gets.
+
+```ts title="plugins/tracker/src/server/kind.ts"
+import { entityRefOf, TargetMissing, type Workspace } from "@daive/sdk/contracts"
+import { Catalog, Store, targetKind } from "@daive/sdk/server"
+import { Effect, Option, Schema } from "effect"
+import { TrackerMessages } from "../messages.ts"
+import { RemoteIssue } from "../shared/remote.ts"
+import { PROJECT_KEY } from "./store.ts"
+
+const decode = Schema.decodeUnknownOption(RemoteIssue)
+
+/** Makes each issue the plugin read a target of the catalog: `tracker.issue`. */
+export const registerIssueKind = Effect.gen(function* () {
+  const catalog = yield* Catalog
+  const store = yield* Store
+
+  yield* catalog.registerTargetKind(
+    targetKind<RemoteIssue>({
+      kind: "issue",
+      store: {
+        query: { kind: "issue", source: { name: "project", key: PROJECT_KEY } },
+        entityOf: (row) => Option.getOrNull(decode(row.data)),
+      },
+      label: TrackerMessages.text("issue"),
+      plural: TrackerMessages.text("issues"),
+      modelName: "issue",
+      // Titles are written by the team.
+      trust: "team",
+      fields: {
+        assignee: {
+          type: "string",
+          label: TrackerMessages.text("assignee"),
+          description: "Username of the person the issue is given to, or null.",
+          trust: "own",
+        },
+      },
+      stages: [
+        {
+          id: "unassigned",
+          label: TrackerMessages.text("unassignedStage"),
+          rule: TrackerMessages.text("unassignedRule"),
+          tone: "warn",
+        },
+        {
+          id: "assigned",
+          label: TrackerMessages.text("assignedStage"),
+          rule: TrackerMessages.text("assignedRule"),
+          tone: "neutral",
+        },
+      ],
+      views: [
+        { id: "open", label: TrackerMessages.text("title"), stages: ["unassigned", "assigned"] },
+      ],
+      identify: (issue) => ({
+        id: String(issue.id),
+        label: `#${issue.id}`,
+        title: issue.title,
+        url: null,
+        href: "/p/tracker",
+        name: `issue-${issue.id}`,
+      }),
+      values: (issue) => ({ assignee: issue.assignee }),
+      stagesOf: (issue) =>
+        issue.state === "closed" ? [] : [issue.assignee === null ? "unassigned" : "assigned"],
+      viewsOf: (issue) => (issue.state === "open" ? ["open"] : []),
+      resolve: (id) =>
+        store.get("issue", Number(id)).pipe(
+          Effect.map(Option.flatMap((row) => decode(row.data))),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new TargetMissing({
+                    ref: entityRefOf("tracker", "issue", id),
+                    message: TrackerMessages.text("missing"),
+                  }),
+                ),
+              onSome: Effect.succeed,
+            }),
+          ),
+        ),
+      parse: (text) => {
+        const id = /^#(\d+)$/.exec(text.trim())?.[1]
+        return Effect.succeed(id === undefined ? null : entityRefOf("tracker", "issue", id))
+      },
+      // An issue is in no folder: the launch dialog asks which workspace.
+      workspaceFor: (_issue, workspaces: ReadonlyArray<Workspace>) => ({
+        _tag: "Pick",
+        options: workspaces.map((workspace) => workspace.id),
+        linked: [],
+      }),
+      // The only tools of Daive a session opened on an issue gets.
+      session: { daiveTools: ["tracker_read_issue", "tracker_comment"] },
+    }),
+  )
+})
+```
+
+## The menu on each row
+
+`ActionsMenu`, from `@daive/sdk/web`, lists what can be launched on the targets it is given. In
+`IssuesPage.tsx`, add it to the import of `@daive/sdk/web`, and put it beside the pin button:
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+import { ActionsMenu, loadableOf, pluginClient, watchAtom } from "@daive/sdk/web"
+```
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+                controls={
+                  <>
+                    <IconButton
+                      icon={issue.pinned ? PinOff : Pin}
+                      label={issue.pinned ? t("unpin") : t("pin")}
+                      pressed={issue.pinned}
+                      onClick={() => togglePin({ payload: { id: issue.id } })}
+                    />
+                    <ActionsMenu
+                      targets={[{ kind: "tracker.issue", id: String(issue.id) }]}
+                      align="end"
+                    />
+                  </>
+                }
+```
+
+## Operations: a read and a write
+
+An **operation** is what can be done with a target of a kind. Claude Code calls it as a tool named
+`<plugin>_<id>` (`tracker_comment`); the next page gives it to your scripts too.
+
+An operation of `effect: "write"` asks you before every call, on a preview of exactly what would
+leave: never "always allow", whatever the session's permission mode. A session of a run a plugin
+launched alone (`Triggers`, on the page [Start an action alone](/daive/docs/guides/automate/)) gets
+it refused. `confirm.preview` writes that preview; without one, Daive shows its own. A
+write is sent once and never retried, since the tracker may have taken it already.
+
+`source.writing` runs the write and marks the issue as the plugin's own doing until a read after it
+was applied: that read's `mine` is true for the issue, and the plugin tells nothing about its own
+comment. An `OperationFailed` holds a sentence for you and a `reason`, in English, for the model.
+
+```ts title="plugins/tracker/src/server/operations.ts"
+import {
+  Catalog,
+  type Connection,
+  type DataSourceHandle,
+  OperationFailed,
+  operation,
+  PluginSettings,
+  type RemoteError,
+} from "@daive/sdk/server"
+import { Effect } from "effect"
+import { TrackerMessages } from "../messages.ts"
+import type { RemoteIssue } from "../shared/remote.ts"
+import { type Endpoint, readProject, type Tracker } from "./tracker.ts"
+
+/** A failure of the tracker as an operation says it: a sentence for me, a reason for the model. */
+const failed = (connection: Connection<Endpoint>) => (error: RemoteError) =>
+  new OperationFailed({
+    message: connection.failedOf(error).message,
+    reason: `The tracker answered: ${error.reason}.`,
+  })
+
+/**
+ * What may be done with an issue: read it, comment on it. Each is an operation (a session's tool)
+ * and a function (a call of a script).
+ */
+export const registerOperations = (input: {
+  readonly tracker: Tracker
+  readonly connection: Connection<Endpoint>
+  readonly source: DataSourceHandle<{ readonly project: string }>
+}) =>
+  Effect.gen(function* () {
+    const { tracker, connection, source } = input
+    const catalog = yield* Catalog
+    const settings = yield* PluginSettings
+
+    const readIssue = operation<RemoteIssue>({
+      id: "read_issue",
+      kind: "issue",
+      label: TrackerMessages.text("readIssue"),
+      description: "Read an issue: its title, its state and who it is given to.",
+      inputs: [],
+      outputs: [
+        {
+          name: "title",
+          type: "string",
+          label: TrackerMessages.text("issueTitle"),
+          description: "Its title, as the team wrote it.",
+          trust: "team",
+        },
+        {
+          name: "state",
+          type: { choice: ["open", "closed"] },
+          label: TrackerMessages.text("state"),
+          description: "Whether it is open or closed.",
+        },
+        {
+          name: "assignee",
+          type: "string",
+          label: TrackerMessages.text("assignee"),
+          description: "Username of the person it is given to, or null.",
+          required: false,
+        },
+      ],
+      effect: "read",
+      trust: "own",
+      run: (issue) =>
+        Effect.succeed({ title: issue.title, state: issue.state, assignee: issue.assignee }),
+    })
+
+    const comment = operation<RemoteIssue>({
+      id: "comment",
+      kind: "issue",
+      label: TrackerMessages.text("comment"),
+      description: "Post a comment on an issue, in Markdown.",
+      inputs: [
+        {
+          name: "body",
+          type: "markdown",
+          label: TrackerMessages.text("commentBody"),
+          multiline: true,
+        },
+      ],
+      outputs: [
+        {
+          name: "id",
+          type: "number",
+          label: TrackerMessages.text("commentId"),
+          description: "The id of the comment the tracker made.",
+        },
+      ],
+      effect: "write",
+      trust: "own",
+      confirm: {
+        preview: (issue, input) =>
+          Effect.succeed({
+            operation: "tracker.comment",
+            label: TrackerMessages.text("commentPreview", { id: issue.id }),
+            target: { kind: "tracker.issue", id: String(issue.id), label: `#${issue.id}` },
+            text: String(input.body),
+            facts: [],
+          }),
+      },
+      run: (issue, input) =>
+        Effect.gen(function* () {
+          const endpoint = yield* connection.current.pipe(
+            Effect.mapError(
+              (refused) =>
+                new OperationFailed({
+                  message: refused.message,
+                  reason: "The tracker is not configured in Daive.",
+                }),
+            ),
+          )
+          const project = yield* readProject.pipe(Effect.provideService(PluginSettings, settings))
+          if (project === null) {
+            return yield* new OperationFailed({
+              message: TrackerMessages.text("noProject"),
+              reason: "No project is set in Daive.",
+            })
+          }
+          const made = yield* source
+            .writing(
+              "issue",
+              issue.id,
+              tracker.comment(endpoint, project, issue.id, String(input.body)),
+            )
+            .pipe(Effect.mapError(failed(connection)))
+          return { id: made.id }
+        }),
+    })
+
+    yield* catalog.registerOperation(readIssue)
+    yield* catalog.registerFunction(readIssue)
+    yield* catalog.registerOperation(comment)
+    yield* catalog.registerFunction(comment)
+  })
+```
+
+The tracker's API gets the write:
+
+```ts title="plugins/tracker/src/server/tracker.ts"
+    /** A write: sent once, never tried again, since the tracker may have taken it already. */
+    comment: (endpoint: Endpoint, project: string, issue: number, body: string) =>
+      sendRemote(
+        client,
+        HttpClientRequest.post(
+          `${endpoint.url}/api/projects/${encodeURIComponent(project)}/issues/${issue}/comments`,
+          { acceptJson: true },
+        ).pipe(
+          HttpClientRequest.bearerToken(endpoint.token),
+          HttpClientRequest.bodyJsonUnsafe({ body }),
+        ),
+      ).pipe(Effect.flatMap(failOnStatus), Effect.flatMap(decodeRemote(Comment))),
+```
+
+with the schema of what it answers, beside `Me`:
+
+```ts title="plugins/tracker/src/server/tracker.ts"
+const Comment = Schema.Struct({ id: Schema.Number })
+```
+
+`syncIssues` now gives the source as well as the open issues. Its last lines become:
+
+```ts title="plugins/tracker/src/server/issues.ts"
+    const decode = Schema.decodeUnknownOption(RemoteIssue)
+    const open = store
+      .watch({
+        kind: "issue",
+        source: { name: "project", key: PROJECT_KEY },
+        where: { state: "open" },
+      })
+      .pipe(Stream.map((rows) => rows.flatMap((row) => Option.toArray(decode(row.data)))))
+    return { source, open }
+  })
+```
+
+`src/server/index.ts` takes both, registers the kind and the operations right after `syncIssues`,
+and `WatchIssues` reads `open`:
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
+import { Effect, Layer, Stream } from "effect"
+import { TrackerRpcs } from "../shared/rpcs.ts"
+import { EVENTS, NOTICES } from "./events.ts"
+import { syncIssues } from "./issues.ts"
+import { registerIssueKind } from "./kind.ts"
+import { registerOperations } from "./operations.ts"
+import { Pins } from "./pins.ts"
+import { SETTINGS } from "./settings.ts"
+import { TRACKER_STORE } from "./store.ts"
+import { makeTracker, readEndpoint } from "./tracker.ts"
+
+const Live = Layer.unwrap(
+  Effect.gen(function* () {
+    const tracker = yield* makeTracker
+    const connection = yield* makeConnection({
+      service: "Tracker",
+      read: readEndpoint,
+      where: (endpoint) => new URL(endpoint.url).host,
+      probe: (endpoint) =>
+        tracker
+          .me(endpoint)
+          .pipe(Effect.map((me) => ({ user: me.username, facts: [], readOnly: false }))),
+    })
+    const { source, open } = yield* syncIssues(tracker, connection)
+    yield* registerIssueKind
+    yield* registerOperations({ tracker, connection, source })
+
+    return TrackerRpcs.toLayer(
+      Effect.gen(function* () {
+        const pins = yield* Pins
+        return TrackerRpcs.of({
+          WatchIssues: () =>
+            Stream.zipLatest(open, pins.changes).pipe(
+              Stream.map(([issues, pinned]) =>
+                issues.map((issue) => ({
+                  id: issue.id,
+                  title: issue.title,
+                  state: issue.state,
+                  assignee: issue.assignee,
+                  pinned: pinned.includes(issue.id),
+                })),
+              ),
+            ),
+          TogglePin: ({ id }) => pins.toggle(id),
+        })
+      }),
+    )
+  }),
+)
+
+export default defineServerPlugin({
+  rpcs: TrackerRpcs,
+  layer: Live.pipe(Layer.provide(Pins.layer)),
+  settings: SETTINGS,
+  store: TRACKER_STORE,
+  events: EVENTS,
+  notices: NOTICES,
+})
+```
+
+The words, in `src/messages.ts`:
+
+```ts title="plugins/tracker/src/messages.ts"
+    issue: "Issue",
+    issues: "Issues",
+    assignee: "Assignee",
+    unassignedStage: "Unassigned",
+    unassignedRule: "Nobody has the issue yet",
+    assignedStage: "Assigned",
+    assignedRule: "Someone has the issue",
+    missing: "The tracker has no such issue in the project.",
+    noProject: "No project is set.",
+    readIssue: "Read an issue",
+    issueTitle: "Title",
+    state: "State",
+    comment: "Comment on an issue",
+    commentBody: "Comment",
+    commentId: "Comment id",
+    commentPreview: (p: { id: number }) => `Post this comment on issue #${p.id}`,
+```
+
+## In the sandbox
+
+The fake tracker takes a comment, and records it among the **fake writes** that the Devtools show.
+A **conversation** is what the scripted Claude Code says and calls, turn by turn: this one calls
+`tracker_comment` on issue #2. Four changes to the sandbox entry. Its imports gain `entityRefOf`,
+`conversation`, `FakeWrites` and `step`:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+import { entityRefOf } from "@daive/sdk/contracts"
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  FakeStore,
+  FakeWrites,
+  SandboxControl,
+  step,
+} from "@daive/sdk/sandbox"
+```
+
+The schema of what a comment's request carries, before `routes`:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+/** What a comment's request carries. */
+const NewComment = Schema.Struct({ body: Schema.String })
+```
+
+In `routes`, take `FakeWrites` and a counter after `held`, and add a third route to `mergeAll`:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+    const writes = yield* FakeWrites
+    let comments = 0
+```
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+      HttpRouter.add(
+        "POST",
+        "/api/projects/:project/issues/:id/comments",
+        authorized(
+          Effect.gen(function* () {
+            const { id } = yield* HttpRouter.params
+            const body = yield* HttpServerRequest.schemaBodyJson(NewComment).pipe(Effect.option)
+            if (body._tag === "None") {
+              return HttpServerResponse.jsonUnsafe({ message: "400 Bad request" }, { status: 400 })
+            }
+            yield* writes.record({
+              kind: "comment.create",
+              entity: entityRefOf("tracker", "issue", id ?? ""),
+              body: body.value,
+            })
+            comments += 1
+            return HttpServerResponse.jsonUnsafe({ id: comments }, { status: 201 })
+          }),
+        ),
+      ),
+```
+
+And `defineSandboxPlugin` gets the conversation, after `cues`:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+  conversations: [
+    conversation("comments", {
+      turns: [
+        [
+          step.say("I will say on issue #2 what I found."),
+          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.say("Done."),
+        ],
+      ],
+    }),
+  ],
+```
+
+## Try it
+
+Start `pnpm sandbox --seed ready`. In the Devtools (the wrench at the bottom right), under
+**Sandbox**, type `comments` in **Conversation** and click **Bind**: the next session plays it.
+Open the menu of **Export to CSV**, choose **New session**, then **Create the session**. The session
+stops on a card, "Post this comment on issue #2", with the comment: **Send** posts it, and the
+Devtools list it under **Fake writes**.
+
+Next: [Functions and session tools](/daive/docs/guides/functions/).

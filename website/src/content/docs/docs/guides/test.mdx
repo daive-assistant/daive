@@ -1,0 +1,306 @@
+---
+title: Try it and test it
+description: The sandbox entry (a fake service, a seed, cues and a conversation), a seed of the project, and tests.
+sidebar:
+  order: 8
+---
+
+You have tried each step in the sandbox. This page puts together what the sandbox entry holds, adds
+a seed of the project, and tests the plugin with the same pieces.
+
+## The sandbox entry
+
+`defineSandboxPlugin`, from `@daive/sdk/sandbox`, takes four things, all optional:
+
+- `remote`: the routes of a fake of the service. The sandbox serves them on `127.0.0.1`, on a port
+  of their own, and gives the seed their address (`seed.remoteUrl`). The fake answers the part of
+  the API the plugin uses, and refuses a request without the made-up token.
+- `seed`: what a new home gets, on its **base**: `empty`, or `ready` (a repository, a workspace and a
+  few sessions). It never learns the name of the seed that asked for the base.
+- `cues`: what can happen in the fake world, by `daive happen <plugin>/<cue>` or the **Happen**
+  button of the Devtools. The world is a `FakeStore` value, kept in the sandbox's home; a cue changes
+  it, then `SandboxControl.refreshSources` makes the plugin read at once.
+- `conversations`: what the scripted Claude Code says and calls, played by the next session once
+  bound in the Devtools.
+
+`FakeWrites.record` keeps what the plugin wrote to the fake, which a real service would have taken.
+The sandbox entry imports `src/shared/` and `src/messages.ts`, never the server side.
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+import { entityRefOf } from "@daive/sdk/contracts"
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  FakeStore,
+  FakeWrites,
+  SandboxControl,
+  step,
+} from "@daive/sdk/sandbox"
+import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { TrackerMessages } from "../messages.ts"
+import { RemoteIssue } from "../shared/remote.ts"
+
+/** The made-up token the seed saves, and the one the fake accepts. */
+const FAKE_TOKEN = "sandbox-token"
+
+/** The fake tracker's world, kept in the sandbox's home. */
+const World = Schema.Struct({ issues: Schema.Array(RemoteIssue) })
+type World = typeof World.Type
+
+const FIRST: World = {
+  issues: [
+    {
+      id: 1,
+      title: "The login page forgets me",
+      state: "open",
+      assignee: "ada",
+      updatedAt: "2026-12-01T09:00:00Z",
+    },
+    {
+      id: 2,
+      title: "Export to CSV",
+      state: "open",
+      assignee: null,
+      updatedAt: "2026-12-02T09:00:00Z",
+    },
+    {
+      id: 3,
+      title: "Dark mode",
+      state: "closed",
+      assignee: "grace",
+      updatedAt: "2026-11-20T09:00:00Z",
+    },
+  ],
+}
+
+const world = Effect.gen(function* () {
+  return yield* (yield* FakeStore).ref("world", World, () => FIRST)
+})
+
+/** Changes the fake's world, then has the plugin read it again: the change shows at once. */
+const change = (f: (issue: RemoteIssue, now: string) => RemoteIssue) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis).toISOString()
+    yield* SubscriptionRef.update(yield* world, (held) => ({
+      issues: held.issues.map((issue) => f(issue, now)),
+    }))
+    yield* (yield* SandboxControl).refreshSources("tracker")
+  })
+
+/** Every route answers 401 without the fake's token. */
+const authorized = <E, R>(answer: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    return request.headers.authorization === `Bearer ${FAKE_TOKEN}`
+      ? yield* answer
+      : HttpServerResponse.jsonUnsafe({ message: "401 Unauthorized" }, { status: 401 })
+  })
+
+/** What a comment's request carries. */
+const NewComment = Schema.Struct({ body: Schema.String })
+
+const routes = Layer.unwrap(
+  Effect.gen(function* () {
+    const held = yield* world
+    const writes = yield* FakeWrites
+    let comments = 0
+    return Layer.mergeAll(
+      HttpRouter.add(
+        "GET",
+        "/api/me",
+        authorized(Effect.succeed(HttpServerResponse.jsonUnsafe({ username: "ada" }))),
+      ),
+      HttpRouter.add(
+        "GET",
+        "/api/projects/:project/issues",
+        authorized(
+          Effect.map(SubscriptionRef.get(held), (now) => HttpServerResponse.jsonUnsafe(now.issues)),
+        ),
+      ),
+      HttpRouter.add(
+        "POST",
+        "/api/projects/:project/issues/:id/comments",
+        authorized(
+          Effect.gen(function* () {
+            const { id } = yield* HttpRouter.params
+            const body = yield* HttpServerRequest.schemaBodyJson(NewComment).pipe(Effect.option)
+            if (body._tag === "None") {
+              return HttpServerResponse.jsonUnsafe({ message: "400 Bad request" }, { status: 400 })
+            }
+            yield* writes.record({
+              kind: "comment.create",
+              entity: entityRefOf("tracker", "issue", id ?? ""),
+              body: body.value,
+            })
+            comments += 1
+            return HttpServerResponse.jsonUnsafe({ id: comments }, { status: 201 })
+          }),
+        ),
+      ),
+    )
+  }),
+)
+
+export default defineSandboxPlugin({
+  remote: { routes },
+  seed: (seed) =>
+    Effect.gen(function* () {
+      if (seed.profile !== "ready" || seed.remoteUrl === null) return
+      yield* seed.settings.save({ url: seed.remoteUrl })
+      yield* seed.settings.secret("token", FAKE_TOKEN)
+    }),
+  cues: [
+    defineCue({
+      name: "close-issue",
+      description: TrackerMessages.text("closeCue"),
+      run: () =>
+        change((issue, now) =>
+          issue.id === 1 ? { ...issue, state: "closed", updatedAt: now } : issue,
+        ),
+    }),
+  ],
+  conversations: [
+    conversation("comments", {
+      turns: [
+        [
+          step.say("I will read the issues you pinned, then comment on #2."),
+          step.callDaive("tracker_pinned", {}),
+          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.say("Done."),
+        ],
+      ],
+    }),
+  ],
+})
+```
+
+See [The sandbox](/daive/docs/concepts/sandbox/).
+
+## A seed of the project
+
+A seed is a world a new sandbox starts from: a base, then cues played in order. A project keeps its
+seeds in `fixtures/seeds/<name>/seed.yaml`.
+
+```yaml title="fixtures/seeds/one-closed/seed.yaml"
+version: 1
+base: ready
+cues:
+  - cue: tracker/close-issue
+```
+
+`pnpm sandbox --seed one-closed` starts with issue #1 already closed.
+
+## Tests
+
+`@daive/sandbox/testing` gives tests the real app, in the test's process, on a temporary home:
+`TestApp` runs the project as Daive does, and `SandboxTestApp` runs its sandbox, with the fake, the
+seeds and the cues. `pluginClient` calls the plugin's RPCs as its page does; `sandboxClient` calls
+the sandbox's, as its Devtools do. Add `vitest` and `@effect/vitest` to the project:
+
+```json title="package.json"
+  "scripts": {
+    "sandbox": "daive sandbox",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@daive/core": "workspace:*",
+    "@daive/plugin-scripts": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+```
+
+Without settings, the plugin reads nothing and shows no issue:
+
+```ts title="plugins/tracker/test/tracker.test.ts"
+import { fileURLToPath } from "node:url"
+import { pluginClient, TestApp } from "@daive/sandbox/testing"
+import { assert, layer } from "@effect/vitest"
+import { Effect, Option, Stream } from "effect"
+import { TrackerRpcs } from "../src/shared/rpcs.ts"
+
+/** The project whose `daive.config.ts` lists the plugin. */
+const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
+
+layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the tracker", (it) => {
+  it.effect("shows no issue while no tracker is set", () =>
+    Effect.gen(function* () {
+      const client = yield* pluginClient("tracker", TrackerRpcs)
+      const issues = yield* client.WatchIssues().pipe(Stream.runHead, Effect.map(Option.getOrThrow))
+      assert.deepStrictEqual(issues, [])
+    }),
+  )
+})
+```
+
+On the seed `ready`, it reads the fake; on `one-closed`, the cue was played before the first read:
+
+```ts title="plugins/tracker/test/sandbox.test.ts"
+import { fileURLToPath } from "node:url"
+import { pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
+import { assert, it } from "@effect/vitest"
+import { Effect, Option, Stream } from "effect"
+import { TrackerRpcs } from "../src/shared/rpcs.ts"
+
+/** The project whose sandbox these tests run. */
+const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
+
+it.live("reads the fake tracker, keeps a pin, and the cue closes issue #1", () =>
+  Effect.gen(function* () {
+    const client = yield* pluginClient("tracker", TrackerRpcs)
+    const sandbox = yield* sandboxClient
+    /** The page's list, once `done` says it is the one awaited: `#id` of each, `*` if pinned. */
+    const shown = (done: (rows: ReadonlyArray<string>) => boolean) =>
+      client.WatchIssues().pipe(
+        Stream.map((issues) => issues.map((issue) => `#${issue.id}${issue.pinned ? "*" : ""}`)),
+        Stream.filter(done),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.timeout("10 seconds"),
+      )
+
+    // The first read of the source fills the list.
+    assert.deepStrictEqual(yield* shown((rows) => rows.length > 0), ["#1", "#2"])
+    yield* client.TogglePin({ id: 2 })
+    assert.deepStrictEqual(yield* shown((rows) => rows.includes("#2*")), ["#1", "#2*"])
+    yield* sandbox.Happen({ cue: "tracker/close-issue" })
+    assert.deepStrictEqual(yield* shown((rows) => rows.length === 1), ["#2*"])
+  }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped),
+)
+
+it.live("the seed one-closed starts with issue #1 closed", () =>
+  Effect.gen(function* () {
+    const client = yield* pluginClient("tracker", TrackerRpcs)
+    const ids = yield* client.WatchIssues().pipe(
+      Stream.map((issues) => issues.map((issue) => issue.id)),
+      Stream.filter((open) => open.length > 0),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.timeout("10 seconds"),
+    )
+    assert.deepStrictEqual(ids, [2])
+  }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "one-closed" })), Effect.scoped),
+)
+```
+
+Run them from `examples/tracker/`:
+
+```sh
+pnpm test
+```
+
+Next: [Share it](/daive/docs/guides/share/).

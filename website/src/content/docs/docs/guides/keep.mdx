@@ -1,0 +1,258 @@
+---
+title: Keep what I choose
+description: A file of the plugin, settings, a secret in the vault, and a value the project fixes.
+sidebar:
+  order: 2
+---
+
+The page now lets you pin an issue, and the plugin keeps the pins in a file of its own. It also
+declares the settings it will need on the next page to reach the tracker.
+
+## A file of the plugin
+
+What a plugin keeps is one JSON file per thing, with a `version`, in the plugin's own data folder.
+`PluginFiles` gives such a file: it reads it with its schema, gives `empty` while there is none, and
+writes it whole.
+
+```ts title="plugins/tracker/src/server/pins.ts"
+import { PluginFiles } from "@daive/sdk/server"
+import { Context, Effect, Layer, Schema, type Stream, SubscriptionRef } from "effect"
+
+/** What `pins.json` holds: the ids of the issues I pinned. */
+const PinsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  pinned: Schema.Array(Schema.Number),
+})
+
+export class Pins extends Context.Service<
+  Pins,
+  {
+    readonly changes: Stream.Stream<ReadonlyArray<number>>
+    readonly toggle: (id: number) => Effect.Effect<void>
+  }
+>()("tracker/Pins") {
+  static readonly layer = Layer.effect(
+    Pins,
+    Effect.gen(function* () {
+      const files = yield* PluginFiles
+      const file = yield* files
+        .file("pins.json", { schema: PinsFile, version: 1, empty: { version: 1, pinned: [] } })
+        .pipe(Effect.orDie)
+      const pinned = yield* SubscriptionRef.make((yield* file.read).pinned)
+      return Pins.of({
+        changes: SubscriptionRef.changes(pinned),
+        toggle: Effect.fn("tracker.Pins.toggle")(function* (id: number) {
+          const saved = yield* file.update((pins) => ({
+            ...pins,
+            pinned: pins.pinned.includes(id)
+              ? pins.pinned.filter((one) => one !== id)
+              : [...pins.pinned, id],
+          }))
+          yield* SubscriptionRef.set(pinned, saved.pinned)
+        }),
+      })
+    }),
+  )
+}
+```
+
+The page should see a pin as soon as it changes, so `ListIssues` becomes a stream, `WatchIssues`,
+and a second call pins or unpins.
+
+```ts title="plugins/tracker/src/shared/rpcs.ts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+
+export const Issue = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  state: Schema.Literals(["open", "closed"]),
+  assignee: Schema.NullOr(Schema.String),
+  pinned: Schema.Boolean,
+})
+export type Issue = typeof Issue.Type
+
+export class TrackerRpcs extends RpcGroup.make(
+  Rpc.make("WatchIssues", { success: Schema.Array(Issue), stream: true }),
+  Rpc.make("TogglePin", { payload: { id: Schema.Number } }),
+) {}
+```
+
+## Settings and a secret
+
+A plugin declares its settings as data; Daive draws their form under **Settings › Plugins** and
+keeps what you save. A `secret` field goes to the vault, never to a
+settings file, and the plugin reads it with `PluginSettings.secret`. See
+[Settings](/daive/docs/concepts/settings/).
+
+```ts title="plugins/tracker/src/server/settings.ts"
+import type { SettingsField } from "@daive/sdk/contracts"
+import { TrackerMessages } from "../messages.ts"
+
+export const SETTINGS: ReadonlyArray<SettingsField> = [
+  {
+    type: "text",
+    name: "url",
+    label: TrackerMessages.text("url"),
+    help: TrackerMessages.text("urlHelp"),
+    format: "url",
+    required: true,
+  },
+  {
+    type: "text",
+    name: "project",
+    label: TrackerMessages.text("project"),
+    help: TrackerMessages.text("projectHelp"),
+    required: true,
+  },
+  {
+    type: "secret",
+    name: "token",
+    label: TrackerMessages.text("token"),
+    help: TrackerMessages.text("tokenHelp"),
+    required: true,
+  },
+]
+```
+
+The server provides `Pins` to its handlers, and declares the settings.
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { defineServerPlugin } from "@daive/sdk/server"
+import { Effect, Layer, Stream } from "effect"
+import { TrackerRpcs } from "../shared/rpcs.ts"
+import { Pins } from "./pins.ts"
+import { SETTINGS } from "./settings.ts"
+
+const SAMPLE = [
+  { id: 1, title: "The login page forgets me", state: "open", assignee: "ada" },
+  { id: 2, title: "Export to CSV", state: "open", assignee: null },
+] as const
+
+const Handlers = TrackerRpcs.toLayer(
+  Effect.gen(function* () {
+    const pins = yield* Pins
+    return TrackerRpcs.of({
+      WatchIssues: () =>
+        pins.changes.pipe(
+          Stream.map((pinned) =>
+            SAMPLE.map((issue) => ({ ...issue, pinned: pinned.includes(issue.id) })),
+          ),
+        ),
+      TogglePin: ({ id }) => pins.toggle(id),
+    })
+  }),
+)
+
+export default defineServerPlugin({
+  rpcs: TrackerRpcs,
+  layer: Handlers.pipe(Layer.provide(Pins.layer)),
+  settings: SETTINGS,
+})
+```
+
+The new sentences go in `src/messages.ts`, inside `en`:
+
+```ts title="plugins/tracker/src/messages.ts"
+    pin: "Pin",
+    unpin: "Unpin",
+    url: "Address",
+    urlHelp: "Where the tracker answers, such as https://tracker.example.com.",
+    project: "Project",
+    projectHelp: "The project whose issues Daive follows.",
+    token: "Token",
+    tokenHelp: "A token of yours, which may read the project's issues.",
+```
+
+## The page
+
+`watchAtom` follows a stream, and `mutation` makes a call you trigger.
+
+```tsx title="plugins/tracker/src/web/IssuesPage.tsx"
+import { useT } from "@daive/sdk/i18n/react"
+import {
+  AsyncContent,
+  EmptyState,
+  IconButton,
+  List,
+  ListSkeleton,
+  Page,
+  PageHeader,
+  Row,
+} from "@daive/sdk/ui"
+import { loadableOf, pluginClient, watchAtom } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Pin, PinOff } from "lucide-react"
+import type { ReactNode } from "react"
+import { TrackerMessages } from "../messages.ts"
+import { TrackerRpcs } from "../shared/rpcs.ts"
+
+const TrackerClient = pluginClient("tracker", TrackerRpcs)
+
+const issuesAtom = watchAtom(TrackerClient, "WatchIssues", undefined)
+const togglePinAtom = TrackerClient.mutation("TogglePin")
+
+export const IssuesPage = (): ReactNode => {
+  const t = useT(TrackerMessages)
+  const issues = useAtomValue(issuesAtom)
+  const togglePin = useAtomSet(togglePinAtom)
+  return (
+    <Page header={<PageHeader title={t("title")} documentTitle={t("title")} />}>
+      <AsyncContent
+        state={loadableOf(issues)}
+        skeleton={<ListSkeleton />}
+        isEmpty={(list) => list.length === 0}
+        empty={<EmptyState title={t("empty")} />}
+        errorTitle={t("unreadable")}
+      >
+        {(list) => (
+          <List
+            aria-label={t("title")}
+            items={[...list].sort((a, b) => Number(b.pinned) - Number(a.pinned))}
+            getKey={(issue) => String(issue.id)}
+            renderRow={(issue) => (
+              <Row
+                title={issue.title}
+                meta={[`#${issue.id}`, issue.assignee ?? t("unassigned")]}
+                controls={
+                  <IconButton
+                    icon={issue.pinned ? PinOff : Pin}
+                    label={issue.pinned ? t("unpin") : t("pin")}
+                    pressed={issue.pinned}
+                    onClick={() => togglePin({ payload: { id: issue.id } })}
+                  />
+                }
+              />
+            )}
+          />
+        )}
+      </AsyncContent>
+    </Page>
+  )
+}
+```
+
+## A value the project fixes
+
+Every member of the team follows the same project, so the project fixes it: the entry becomes a
+pair of the path and the values it sets.
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "tracker",
+  plugins: [["./plugins/tracker", { project: "web" }]],
+})
+```
+
+A fixed value wins over a saved one, and the form shows it read only.
+
+## Try it
+
+Start the sandbox again (`pnpm sandbox`). Pin **Export to CSV**: it moves to the top, and stays
+there after a reload, since `pins.json` holds it. Under **Settings › Plugins › Tracker**, **Project**
+reads "The project sets this value: change it in its daive.config.ts.", and **Token** is a secret
+field.
+
+Next: [Read an outside service](/daive/docs/guides/read/).

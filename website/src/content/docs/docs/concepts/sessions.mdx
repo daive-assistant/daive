@@ -20,7 +20,9 @@ worktree.
 - A **permission mode** and a model, from Settings › Sessions, per session if you want.
 - **Tools**, which plugins give it. A tool is registered by the plugin's server side and reaches
   Claude Code as `mcp__daive__<plugin>_<name>`.
-- **Rules**, which plugins register to keep every session from touching something.
+- **Session rules** (`SessionRules`), Claude Code permission rules a plugin adds to every session to
+  keep it from touching something. They are not the rules of the Automations page: see
+  [Targets, actions and runs](/daive/docs/concepts/actions/).
 
 ```ts title="src/server/index.ts"
 import { SessionTools, sessionTool } from "@daive/sdk/server"

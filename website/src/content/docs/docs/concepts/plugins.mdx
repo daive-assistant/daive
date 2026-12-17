@@ -1,76 +1,54 @@
 ---
 title: Plugins
-description: How a plugin is laid out and what it can bring to a project.
+description: What a plugin is made of, where Daive finds its parts, and what it can bring to a project.
 sidebar:
   order: 2
 ---
 
-A plugin is written with `@daive/sdk` only. It can live inside a project or be published on npm.
+A plugin is written with `@daive/sdk` only. A project lists it in its `daive.config.ts`, by the
+path of a folder or by the name of an installed package, and a plugin it lists is active. To write
+one step by step, follow [Write a plugin](/daive/docs/guides/start/).
 
-```
-plugins/hello/
-  daive-plugin.json          who it is: its id and name
-  src/shared/rpcs.ts         its calls, typed on both sides
-  src/server/index.ts        its server side
-  src/web/index.tsx          its web side
-```
+## Its parts
+
+| Part | What it is |
+| --- | --- |
+| `daive-plugin.json` | Its manifest: `id`, `name`, `description`, `category`; optionally the plugins it needs (`dependencies`) or uses when present (`uses`), and the action kinds it registers (`actionKinds`). |
+| `server` | `defineServerPlugin`: its RPCs and the layer that answers them, and what it declares as data: `settings`, `store`, `events`, `notices`. |
+| `web` | `defineWebPlugin`: its pages and its entry in the sidebar. |
+| `messages` | Its message catalogs: every sentence it shows, in English. |
+| `sandbox` | `defineSandboxPlugin`: a fake of its service, a seed, cues and scripted conversations. |
+
+A folder with no `package.json`, or one with no `exports`, has its parts at `src/server/index.ts`,
+`src/web/index.tsx`, `src/messages.ts` and `src/sandbox/index.ts`. A package names them in
+`exports`: `./server`, `./web`, `./messages`, `./sandbox`. An installed package holds JavaScript:
+see [Share it](/daive/docs/guides/share/).
 
 ```json title="daive-plugin.json"
 {
-  "id": "hello",
-  "name": "Hello",
-  "description": "The smallest plugin.",
+  "id": "tracker",
+  "name": "Tracker",
+  "description": "The issues of my team's tracker, and what Claude may do with them.",
   "category": "work"
 }
 ```
 
-## Calls shared by server and browser
-
-```ts title="src/shared/rpcs.ts"
-import { Schema } from "effect"
-import { Rpc, RpcGroup } from "effect/rpc"
-
-export class HelloRpcs extends RpcGroup.make(
-  Rpc.make("Greet", { payload: { name: Schema.String }, success: Schema.String }),
-) {}
-```
-
-```ts title="src/server/index.ts"
-import { defineServerPlugin } from "@daive/sdk/server"
-import { Effect } from "effect"
-import { HelloRpcs } from "../shared/rpcs.ts"
-
-const Handlers = HelloRpcs.toLayer(
-  Effect.succeed(HelloRpcs.of({ Greet: ({ name }) => Effect.succeed(`Hello, ${name}`) })),
-)
-
-export default defineServerPlugin({ rpcs: HelloRpcs, layer: Handlers })
-```
-
-```tsx title="src/web/index.tsx"
-import { defineWebPlugin } from "@daive/sdk/web"
-import { Hand } from "lucide-react"
-import { HelloPage } from "./HelloPage.tsx"
-
-export default defineWebPlugin({
-  pages: [{ path: "/", component: HelloPage, title: { literal: "Hello" } }],
-  navigation: [{ label: { literal: "Hello" }, icon: Hand }],
-})
-```
-
 ## What a plugin can bring
 
-- A page, a navigation entry and its server calls.
-- Its own files.
-- Settings and secrets, with a generated settings tab.
-- Tools for a Claude Code session.
-- A kind of action, such as an agent or a script.
-- A kind of target, with its views and operations.
-- Notifications, events, scheduled reads of a remote service and automations.
-- A fake world for the sandbox.
+- Pages, an entry in the sidebar, and its RPCs: [Start a plugin](/daive/docs/guides/start/).
+- Files of its own and [settings](/daive/docs/concepts/settings/), secrets in the vault:
+  [Keep what I choose](/daive/docs/guides/keep/).
+- A [store](/daive/docs/concepts/store/) read from an outside service:
+  [Read an outside service](/daive/docs/guides/read/).
+- [Events](/daive/docs/concepts/events/) and [notifications](/daive/docs/concepts/notifications/):
+  [Tell what happened](/daive/docs/guides/tell/).
+- Kinds of targets, with their operations: [Let Claude act on an issue](/daive/docs/guides/targets/).
+- Functions for scripts, and tools for a Claude Code session:
+  [Functions and session tools](/daive/docs/guides/functions/).
+- Kinds of actions, such as an agent or a script, listed in `actionKinds` of its manifest.
+- Launches of its own (`Triggers`, `Rules`): [Start an action alone](/daive/docs/guides/automate/).
+- A fake world for the [sandbox](/daive/docs/concepts/sandbox/):
+  [Try it and test it](/daive/docs/guides/test/).
 
-## Rules a plugin follows
-
-- It imports only `@daive/sdk/*`, `effect`, and on the web side `react`, `@effect/atom-react` and
-  `lucide-react`.
-- It sends message keys, never sentences. Its sentences live in its `messages.ts`, in English.
+What it may import, and what Daive refuses, is in
+[The rules a plugin follows](/daive/docs/guides/rules/).

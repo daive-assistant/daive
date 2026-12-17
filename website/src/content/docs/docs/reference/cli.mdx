@@ -7,13 +7,29 @@ sidebar:
 
 | Command | What it does |
 | --- | --- |
-| `daive dev` | Runs the project and restarts its server when sources change. Uses the real Claude Code. |
+| `daive dev` | Runs the project, and starts its server again as its sources change, even after it failed. Uses the real Claude Code. |
 | `daive start` | Builds the interface once and serves it. Uses the real Claude Code. |
 | `daive build` | Builds the project's web interface. |
-| `daive sandbox` | Runs the project against a fake world and a scripted Claude Code. Needs `@daive/sandbox`. |
-| `daive happen <cue>` | Makes something happen in the running sandbox, such as a failing pipeline. |
+| `daive sandbox` | Runs the project on a home of its own, against a fake world and a scripted Claude Code. Needs `@daive/sandbox`. |
+| `daive happen <cue>` | Plays a cue in the project's running sandbox, such as `tracker/close-issue`. |
 
 ## Options
 
-- `--project <dir>`: the project to run. By default, the nearest `daive.config.ts` walking up.
-- `--home <dir>`: the state folder. By default, `<project>/.daive`.
+- `--project <folder>`: the project. By default, the nearest `daive.config.ts` from the current
+  folder up.
+- `--home <folder>`: where Daive keeps its state. By default, `DAIVE_HOME`, else `<project>/.daive`.
+
+## `daive sandbox`
+
+- `--home <folder>`: the sandbox's home. By default, a temporary folder, removed when it stops.
+- `--keep`: keep the temporary home when it stops.
+- `--watch`: start its server again as the project's sources change, even after it failed.
+- `--seed <name>`: what a new home is seeded with: `empty`, `ready`, or a seed of the project.
+- `--pace <ms>`: the milliseconds before each step of the scripted Claude Code.
+
+It writes where it listens in `<project>/.daive-sandbox.json`, for `daive happen`.
+
+## `daive happen`
+
+- `--args <json>`: the arguments of the cue.
+- `--url <url>` or `--state <file>`: another sandbox than the one the project runs.

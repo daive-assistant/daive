@@ -1,0 +1,58 @@
+---
+title: Targets, actions and runs
+description: What you launch, on what, what a launch keeps, and the automations that launch for you.
+sidebar:
+  order: 9
+---
+
+The **catalog** is what Daive knows can be launched, and on what. Plugins fill it; the launch dialog,
+the menus on a row and the Automations page read it.
+
+## Targets
+
+A **target** is something you launch an action on: a merge request, an issue. A plugin registers a
+**kind of target** (`Catalog.registerTargetKind`), named `<plugin>.<kind>` (`tracker.issue`): how
+its targets are named and read again, where they stand (stages), the lists they make (views), and
+where a session on one runs. When the targets are rows of the plugin's
+[store](/daive/docs/concepts/store/), a target's id is the row's, so an event about the row and a
+launch on the target name the same thing.
+
+## Actions
+
+An **action** is what you launch. Its kind says what a launch does:
+
+- `session`, the core's own: a session of Claude Code, on the target, in a workspace. See
+  [Sessions and workspaces](/daive/docs/concepts/sessions/).
+- `agent`, from `@daive/plugin-agents`: a session with the instructions and tools you wrote once.
+- `script`, from `@daive/plugin-scripts`: a TypeScript program of yours, run with your rights.
+
+A plugin may bring a kind of action (`Catalog.registerActionKind`); its manifest lists each one in
+`actionKinds`. A plugin of targets brings none.
+
+What can be done with a target is offered twice: an **operation** is a tool a session calls
+(`Catalog.registerOperation`), and a **function** is a call of a run's code, such as a script's
+(`Catalog.registerFunction`). One of `effect: "write"` asks you before every call, with a preview
+of what would leave. One exception, for a function alone: a write that a script names in its
+`script.json` leaves without asking once you approved the script's folder, as long as the folder
+does not change.
+
+## Runs
+
+A **run** is one launch of an action on its targets: from the launch dialog, from an automation, or
+from a plugin's `Triggers`. Daive keeps it, with its sessions, what it waits for and its log, and
+tells you when it waits for you, succeeds or fails.
+
+A run you launched, or one an automation launched, is **attended**: a write toward the outside asks
+you. A run a plugin launched alone (`Triggers`) is not: its sessions' writes are refused before any
+preview, and a write of its own code asks you, unless you approved it with the script.
+
+## Automations
+
+An **automation** is a rule you write on the **Automations** page: when an
+[event](/daive/docs/concepts/events/) happens, it launches an action on what the event happened to.
+A new one waits for your go-ahead before each launch; you may let it launch **Alone**. Either way
+it keeps to the limits of **Settings › Automations** (a pause, runs a day, depth, the same target,
+how many at once), and a launch held by them waits, which a notification tells.
+
+A plugin may save rules of its own (`Rules`), for what you set up in the plugin; each launch of
+one asks you first.

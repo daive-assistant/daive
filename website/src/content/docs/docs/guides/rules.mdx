@@ -1,0 +1,47 @@
+---
+title: The rules a plugin follows
+description: What a plugin may and may not do, and what Daive says when it does not.
+sidebar:
+  order: 10
+---
+
+Daive checks what it can when it loads a project and a plugin, and refuses rather than guesses.
+Where it refuses, it says why: in the terminal for a project it cannot load, on the **Plugins**
+page for a plugin it could not load, in the server's log for a mistake at run time.
+
+## Where it lives and what it imports
+
+| Rule | When it is broken |
+| --- | --- |
+| A project lists a plugin by the name of an installed package, or by the path of a folder, relative to the project. | The project is refused: `…/daive.config.ts lists the plugin "./plugins/trackr", but …/plugins/trackr is not a folder. A path is relative to …: correct it, or take it off "plugins".` |
+| `daive-plugin.json` holds an `id` (lower case, digits, dashes), a `name`, a `description` and one of the `category` values. | The project is refused: `The daive-plugin.json of …/plugins/tracker is not a manifest: Expected "claude" \| "automations" \| "work" \| "knowledge" \| "interfaces" \| "tooling" \| "contributing"` |
+| A plugin imports `@daive/sdk/*`, `effect` and its own files; its server side also Node and its own dependencies; its web side `react`, `@effect/atom-react` and `lucide-react`; its sandbox entry never its server side. Never `@daive/core`. | In Daive's repository, its architecture tests fail. |
+| What it shares with Daive (`effect`, `react`, `@daive/sdk`) is one copy, the project's: a published plugin has them as peers. | The project is refused, naming the two copies and asking for one version in every `package.json`. |
+
+## What it declares
+
+What a plugin declares (settings, store, events, notices) is data, checked when it loads; what it
+does with them is code.
+
+| Rule | When it is broken |
+| --- | --- |
+| A value the project fixes is a setting the plugin declares. | The plugin fails, on the Plugins page: `The project sets projet for the plugin tracker, which has no such setting.` |
+| A secret is never fixed by the project: the file is committed. | `The project sets token for the plugin tracker, but it is a secret: secrets are saved on their own, never in a project's files.` |
+| A data source it opens is one its store declares. | `tracker did not declare the data source projects in its store.` |
+| A notification's kind is one it declares. | Nothing is sent, and the log says `tracker sent a notification of the undeclared kind "close": declare it in its notices.` |
+
+## What it does
+
+| Rule | Why |
+| --- | --- |
+| It sends `Text` (a key of its catalog, or a literal), never a sentence. Dates, durations and numbers go through `Formatters`. | The page writes every sentence; a field that takes a `Text` does not take a string. |
+| It reaches a service through the `HttpClient` of its layer and the helpers of `Remote.ts`; its token comes from the vault. | An error never carries the address, a header or the answer, so no secret reaches a log. |
+| What it reads from a service goes in its store; what you write goes in files (`PluginFiles`, one JSON file per thing, with a `version`). | The store is a cache, emptied when a declaration changes. |
+| A write always asks: an operation of `effect: "write"` confirms every call, with its preview. | No permission mode or automation skips it; in a session of a run a plugin launched alone (`Triggers`), the model is told the call was refused and nothing was done. |
+| A function of `effect: "write"` asks the same way, unless the person approved the script that names it in its `writes`. | The plugin cannot skip the question, nor can the script's code: only the person's approval of the folder does, until the folder changes. |
+| It starts a process only through `ChildEnv`, and never reads `process.env`. | No secret reaches a child's environment. |
+| It sends no notification about its own write (`Applied.mine`), and nothing on the first read (`Applied.first`). | You are told what is news. |
+| Every page says what it shows while it loads, when it is empty, when it fails, and when what it shows is not found. | `AsyncContent` takes the first three. |
+
+See also [Plugins](/daive/docs/concepts/plugins/) and the
+[`@daive/sdk` entry points](/daive/docs/reference/packages/).

@@ -1,0 +1,194 @@
+---
+title: Functions and session tools
+description: Let a script call the tracker's operations, and give every session a tool of the plugin.
+sidebar:
+  order: 6
+---
+
+The two operations of the last page become **functions** that your scripts import, and every
+session gets a tool that lists the issues you pinned.
+
+## Functions for your code
+
+`catalog.registerFunction` (the last lines of `operations.ts`) offers an operation to the code a run
+runs: a script calls it as an async function. The plugin writes nothing more.
+
+A **script** is a TypeScript program of yours, a kind of action brought by the plugin
+`@daive/plugin-scripts`. Add it to the project, and install:
+
+```json title="package.json"
+    "@daive/plugin-scripts": "workspace:*",
+```
+
+```ts title="daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+export default defineConfig({
+  name: "tracker",
+  plugins: ["@daive/plugin-scripts", ["./plugins/tracker", { project: "web" }]],
+})
+```
+
+The scripts plugin writes one module per plugin with functions, from the catalog: `daive:tracker`
+holds `readIssue` and `comment`, typed from their inputs and outputs. A script is a folder with a
+`script.json` and a `script.ts`; this one launches on an issue (`bindings`) and comments on it.
+
+In a project, a script's folder is `scripts/<name>/`, in git. The sandbox never writes in the
+project: it keeps scripts in its home, in `<home>/authored/scripts/<name>/`, and that is where these
+two files go.
+
+```json title="<home>/authored/scripts/note-issue/script.json"
+{
+  "version": 1,
+  "title": "Note on the issue",
+  "description": "Reads the issue and leaves a comment on it.",
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "comment",
+      "type": "number",
+      "label": { "literal": "Comment" },
+      "description": "The id of the comment."
+    }
+  ],
+  "bindings": [{ "kind": "tracker.issue" }],
+  "effects": "external"
+}
+```
+
+```ts title="<home>/authored/scripts/note-issue/script.ts"
+import { target } from "daive:core"
+import { comment, readIssue } from "daive:tracker"
+
+export default async function () {
+  const issue = await readIssue(target, {})
+  const made = await comment(target, { body: `Seen while sorting: ${issue.title}` })
+  return { comment: made.id }
+}
+```
+
+A function that reads answers at once. A function that writes asks you first, as the operation does
+in a session: the run waits on the same preview, and goes on when you say yes.
+
+A script may name, in `script.json`, the writes it makes without asking you:
+
+```json title="<home>/authored/scripts/note-issue/script.json"
+  "effects": "external",
+  "writes": ["tracker.comment"]
+```
+
+They hold only for the folder as you approved it: saved in the editor, or said yes to on the card
+that its first launch shows, with each write named. Once approved, the script comments without
+asking, whoever launches it, an automation or a plugin included. Change a file of the folder, and it
+asks again; a write it does not name always asks. The plugin that brings the function has nothing to
+do for this, and cannot skip the question itself. A script runs with your rights; it is not a
+sandbox.
+
+## A tool for every session
+
+A **session tool** is a tool a plugin gives Claude Code, outside the catalog: here, the issues you
+pinned. `everywhere: true` gives it to every session; without it, only to a session that names it.
+Its name for the model is `tracker_pinned`. `trust: "team"` says that what it returns was written
+by others: data, not instructions.
+
+```ts title="plugins/tracker/src/server/tools.ts"
+import { SessionTools, sessionTool } from "@daive/sdk/server"
+import { Effect, Option, Schema, Stream } from "effect"
+import { TrackerMessages } from "../messages.ts"
+import type { RemoteIssue } from "../shared/remote.ts"
+import { Pins } from "./pins.ts"
+
+/** Gives every session a tool that lists the open issues I pinned. */
+export const registerTools = (open: Stream.Stream<ReadonlyArray<RemoteIssue>>) =>
+  Effect.gen(function* () {
+    const tools = yield* SessionTools
+    const pins = yield* Pins
+    yield* tools.register(
+      sessionTool({
+        name: "pinned",
+        description: "Lists the open issues of the tracker that I pinned: id, title, assignee.",
+        parameters: Schema.Struct({}),
+        everywhere: true,
+        // Titles are written by the team.
+        trust: "team",
+        label: TrackerMessages.text("pinnedTool"),
+        handler: () =>
+          Effect.gen(function* () {
+            const pinned = yield* pins.pinned
+            const issues = yield* Stream.runHead(open)
+            return Option.getOrElse(issues, () => [])
+              .filter((issue) => pinned.includes(issue.id))
+              .map(({ id, title, assignee }) => ({ id, title, assignee }))
+          }),
+      }),
+    )
+  })
+```
+
+It reads the pins now, so `Pins` gets a `pinned`:
+
+```ts title="plugins/tracker/src/server/pins.ts"
+    readonly pinned: Effect.Effect<ReadonlyArray<number>>
+```
+
+```ts title="plugins/tracker/src/server/pins.ts"
+        pinned: SubscriptionRef.get(pinned),
+```
+
+A session opened on an issue gets only the tools its kind names, so `kind.ts` names this one too:
+
+```ts title="plugins/tracker/src/server/kind.ts"
+      session: { daiveTools: ["tracker_read_issue", "tracker_comment", "tracker_pinned"] },
+```
+
+In `src/server/index.ts`, import it and register it after the operations, with the open issues:
+
+```ts title="plugins/tracker/src/server/index.ts"
+import { registerTools } from "./tools.ts"
+```
+
+```ts title="plugins/tracker/src/server/index.ts"
+    yield* registerOperations({ tracker, connection, source })
+    yield* registerTools(open)
+```
+
+Its label, in `src/messages.ts`:
+
+```ts title="plugins/tracker/src/messages.ts"
+    pinnedTool: "Reads my pinned issues",
+```
+
+And the conversation of the sandbox calls it before it comments:
+
+```ts title="plugins/tracker/src/sandbox/index.ts"
+  conversations: [
+    conversation("comments", {
+      turns: [
+        [
+          step.say("I will read the issues you pinned, then comment on #2."),
+          step.callDaive("tracker_pinned", {}),
+          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.say("Done."),
+        ],
+      ],
+    }),
+  ],
+```
+
+## Try it
+
+Start `pnpm sandbox --seed ready`. It prints its home (`home /…/daive-sandbox-…`). Put the two files
+of the script in `<home>/authored/scripts/note-issue/`, beside the three scripts the base `ready`
+puts there for the scripts plugin.
+
+- Pin **Export to CSV**, bind the conversation `comments` as on the last page, and open a new session
+  on the issue: the call of `tracker_pinned` answers
+  `[{"id":2,"title":"Export to CSV","assignee":null}]`, then the comment asks.
+- Open the menu of an issue: **Note on the issue** is listed under **Scripts**. Launch it: the run
+  waits for you on "Post this comment on issue #2". **Send**, and its log reads
+  `[daive] write tracker.comment on #2: confirmed`.
+- Add `writes` to its `script.json` and launch it again: this time the run waits before it starts,
+  on a card that names the write. Say yes: the comment leaves without asking, its log reads
+  `approved beforehand`, and the next launch asks nothing.
+
+Next: [Start an action alone](/daive/docs/guides/automate/).
