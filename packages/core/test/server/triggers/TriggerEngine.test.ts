@@ -6,6 +6,7 @@ import {
   type EntityRef,
   type EventScope,
   type Firing,
+  type LaunchRequest,
   literal,
   type NewNotification,
   type RuleSpec,
@@ -19,6 +20,7 @@ import { Effect, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
+import { Launcher } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   AutomationNotices,
@@ -26,11 +28,12 @@ import {
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
   Rules,
+  rulesFacetOf,
   TriggerHandlers,
   TriggersLive,
 } from "../../../src/server/triggers/index.ts"
 import { keyOf } from "../../helpers.ts"
-import { runsApp, runWhen, withHome, workspaceAt } from "../runs/runsKit.ts"
+import { requestFor, runsApp, runWhen, withHome, workspaceAt } from "../runs/runsKit.ts"
 
 const ISSUE_7 = { kind: "acme.issue", id: "7" } as const
 const ISSUE_8 = { kind: "acme.issue", id: "8" } as const
@@ -144,10 +147,24 @@ const RecordedAutomationNotices = (kept: Told) =>
   )
 
 /** The runs context wired by hand with the triggers context on it, its RPCs served. */
-const triggersApp = (home: string, workspaces: ReadonlyArray<Workspace>, kept = told()) =>
+const triggersApp = (
+  home: string,
+  workspaces: ReadonlyArray<Workspace>,
+  kept = told(),
+  launcher: (real: Launcher["Service"]) => Launcher["Service"] = (real) => real,
+) =>
   TriggerHandlers.pipe(
     Layer.provideMerge(TriggersLive),
     Layer.provideMerge(RecordedAutomationNotices(kept)),
+    // The launcher the engine is given: the real one, or one the test changes.
+    Layer.provideMerge(
+      Layer.effect(
+        Launcher,
+        Effect.gen(function* () {
+          return launcher(yield* Launcher)
+        }),
+      ),
+    ),
     Layer.provideMerge(runsApp(home, workspaces)),
   )
 
@@ -158,14 +175,15 @@ describe("the firing engine", () => {
       return Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const rules = yield* Rules
-        const saved = yield* rules.save("acme", rule())
-        assert.strictEqual(saved.owner, "acme")
+        // Alone: a rule of mine (a plugin's always asks first).
+        const saved = yield* rules.save("core", rule())
+        assert.strictEqual(saved.owner, "core")
         yield* rules.save("acme", rule({ id: "r-2", where: { branch: "main" } }))
         yield* rules.save("acme", rule({ id: "r-3", mode: "queue" }))
         yield* rules.save("acme", rule({ id: "r-4", enabled: false }))
 
         const event = yield* ping(ISSUE_7, { branch: "feature" })
-        const fired = yield* firingOf(event)
+        const fired = yield* firingOf(event, "r-1", "core")
         assert.strictEqual(fired.status, "launched")
         assert.deepStrictEqual(fired.target, ISSUE_7)
         assert.strictEqual(fired.depth, 1)
@@ -173,7 +191,7 @@ describe("the firing engine", () => {
         // Alone: approved (I saved it), attended, not released by me.
         assert.deepStrictEqual(run.launchedBy, {
           _tag: "Rule",
-          rule: "acme/r-1",
+          rule: "core/r-1",
           event,
           approved: true,
           depth: 1,
@@ -457,6 +475,117 @@ describe("the firing engine", () => {
       }),
   )
 
+  it.live("a plugin's rule asks first, whatever mode it gives, and runs on my go-ahead", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerAcme(() => Effect.void)
+        const facet = rulesFacetOf(yield* Rules, yield* Preferences, "acme")
+        const saved = yield* facet.save(rule())
+        assert.deepStrictEqual([saved.owner, saved.mode], ["acme", "queue"])
+        const replaced = yield* facet.replace([rule({ id: "r-2" }), rule()])
+        assert.deepStrictEqual(
+          replaced.map((one) => one.mode),
+          ["queue", "queue"],
+        )
+
+        const event = yield* ping()
+        const waits = yield* firingOf(event)
+        assert.strictEqual(waits.status, "queued")
+        assert.isNull(waits.run)
+        const { run } = yield* (yield* RpcTest.makeClient(TriggerRpcs)).RunQueuedFiring({
+          id: waits.id,
+        })
+        const ran = yield* runWhen(run, succeeded)
+        assert.isTrue(ran.attended)
+        assert.isTrue(ran.launchedBy._tag === "Rule" && ran.launchedBy.released === true)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("refuses my go-ahead to what a rule I turned off since left waiting", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerAcme(() => Effect.void)
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        yield* client.SaveRule({ rule: rule({ mode: "queue" }) })
+        const waits = yield* firingOf(yield* ping(), "r-1", "core")
+        assert.strictEqual(waits.status, "queued")
+        yield* client.SaveRule({ rule: rule({ mode: "queue", enabled: false }) })
+        const refused = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
+        assert.strictEqual(keyOf(refused.message), "core.triggers.release.ruleOff")
+        const still = (yield* (yield* Rules).firings).find((one) => one.id === waits.id)
+        assert.deepStrictEqual([still?.status, still?.run], ["queued", null])
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("a launch that dies leaves the firing waiting for me, saying why, never launching", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerAcme(() => Effect.void)
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        yield* client.SaveRule({ rule: rule() })
+        const fired = yield* firingOf(yield* ping(), "r-1", "core")
+        assert.deepStrictEqual(
+          [fired.status, fired.run, keyOf(fired.note)],
+          ["queued", null, "core.triggers.note.launchFailed"],
+        )
+        // My go-ahead dies the same: refused with why, and it waits again.
+        const refused = yield* client.RunQueuedFiring({ id: fired.id }).pipe(Effect.flip)
+        assert.strictEqual(keyOf(refused.message), "core.triggers.note.launchFailed")
+        const again = (yield* (yield* Rules).firings).find((one) => one.id === fired.id)
+        assert.deepStrictEqual([again?.status, again?.released], ["queued", undefined])
+      }).pipe(
+        Effect.provide(
+          triggersApp(home, [workspaceAt("api", folder)], told(), (real) =>
+            Launcher.of({
+              ...real,
+              launchByRule: () => Effect.die(new Error("the launcher broke")),
+            }),
+          ),
+        ),
+        Effect.scoped,
+      ),
+    ),
+  )
+
+  it.live("skips, naming my run, when I launched its action on the target meanwhile", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      // Set once the test has planned it: my launch, made just before the rule's launch.
+      let mine: LaunchRequest | undefined
+      const launched: Array<string> = []
+      return Effect.gen(function* () {
+        yield* registerAcme(() => Effect.never)
+        mine = yield* requestFor(TRIAGE, [ISSUE_7], workspaces)
+        yield* (yield* Rules).save("core", rule())
+        const fired = yield* firingOf(yield* ping(), "r-1", "core")
+        assert.strictEqual(launched.length, 1)
+        assert.deepStrictEqual(
+          [fired.status, fired.run, keyOf(fired.note)],
+          ["skipped", launched[0], "core.triggers.note.busy"],
+        )
+      }).pipe(
+        Effect.provide(
+          triggersApp(home, workspaces, told(), (real) =>
+            Launcher.of({
+              ...real,
+              launchByRule: (rule, firing) =>
+                Effect.gen(function* () {
+                  if (mine !== undefined) {
+                    const run = yield* Effect.orDie(real.launch(mine, { _tag: "Me" }))
+                    launched.push(run.id)
+                  }
+                  return yield* real.launchByRule(rule, firing)
+                }),
+            }),
+          ),
+        ),
+        Effect.scoped,
+      )
+    }),
+  )
+
   it.live("keeps my own rules apart: saved, dismissed and deleted as the core's", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
@@ -471,11 +600,23 @@ describe("the firing engine", () => {
         const theirs = yield* firingOf(event, "r-1", "acme")
         assert.deepStrictEqual([waiting.status, theirs.status], ["queued", "queued"])
 
-        // Dismissing touches mine only.
+        // I dismiss what waits for me, mine and the plugin's alike: the page drains both queues.
         yield* client.DismissFirings({ ids: [waiting.id, theirs.id] })
         const after = yield* rules.firings
         assert.strictEqual(after.find((one) => one.id === waiting.id)?.status, "skipped")
-        assert.strictEqual(after.find((one) => one.id === theirs.id)?.status, "queued")
+        assert.strictEqual(after.find((one) => one.id === theirs.id)?.status, "skipped")
+        assert.strictEqual(
+          keyOf(after.find((one) => one.id === theirs.id)?.note),
+          "core.triggers.note.dismissed",
+        )
+        // A plugin's dismissal still touches its own only.
+        const again = yield* ping()
+        const mineAgain = yield* firingOf(again, "r-1", "core")
+        yield* rules.dismiss("acme", [mineAgain.id])
+        assert.strictEqual(
+          (yield* rules.firings).find((one) => one.id === mineAgain.id)?.status,
+          "queued",
+        )
 
         // Deleting my rule dismisses what waits for it; the plugin's rule stays.
         const next = yield* ping()

@@ -18,13 +18,14 @@ export interface TriggerLaunch {
 /**
  * The one launch path, as a plugin takes it alone: planned on the server with no dialog, launched
  * with `LaunchedBy.Trigger { approved: false }`. Such a run is never attended: the core refuses
- * every write toward the outside from it, before any preview, and its sessions are unattended. A
+ * every write toward the outside from it, before any preview, and its sessions are unattended, in
+ * my default permission mode at most, whatever mode its kind asks for. A
  * plan that needs something only the person can give (a workspace to pick, an input to type, a
  * target busy with the same exclusive action) fails with its needs (`LaunchRefused`): the plugin
  * then asks the person, who launches through the launch dialog, as any launch of theirs.
  *
- * What the person asked to happen on an event is a rule (`Rules`), not this: a rule they saved
- * launches attended.
+ * What the person asked to happen on an event is a rule (`Rules`), not this: a firing they gave
+ * their go-ahead to launches attended.
  */
 export class Triggers extends Context.Service<
   Triggers,

@@ -8,11 +8,13 @@ import {
   type Notification,
   type OperationPreview,
   type PermissionMode,
+  PluginManifest,
   plan,
   type Rule,
   type Run,
   type RunFilter,
   type RunSummary,
+  type Session,
   type Subject,
   subjectKey,
   type TargetLookup,
@@ -28,10 +30,11 @@ import {
 } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Deferred, Effect, FileSystem, Redacted, Stream } from "effect"
+import { Context, Deferred, Effect, FileSystem, Option, Redacted, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
+import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index.ts"
 import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
@@ -1060,6 +1063,77 @@ describe("the mode of a rule's run launched alone", () => {
         // A launch of mine is not capped either.
         const mine = yield* treeOf(ctx, yield* launch(ctx, "lead"))
         assert.deepStrictEqual(modesOf(mine), ["auto", "auto", "auto"])
+      }),
+    ),
+  )
+
+  it.live("caps a plugin's trigger's run too, and a session its body opens through Sessions", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        // The `Sessions` facet a plugin's layer receives.
+        const factory = Option.getOrThrow(yield* Effect.serviceOption(PluginEnvFactory))
+        const env = yield* factory.make(
+          {
+            manifest: new PluginManifest({ id: "probe", name: "Probe", description: "" }),
+            directory: "/nowhere",
+            entries: {},
+            options: {},
+          },
+          yield* Effect.scope,
+          { settings: [], notices: [], events: [], store: null },
+        )
+        const facet = Context.get(env, Sessions)
+        const opened: Array<Opened> = []
+        const byFacet: Array<Session> = []
+        yield* registerAcme({
+          lead: chain(1, opened),
+          // Around `openSession`: the body opens its session itself, asking for the most.
+          own: (scope) =>
+            Effect.gen(function* () {
+              const session = yield* Effect.orDie(
+                facet.create({ cwd: scope.cwd, permissionMode: "auto" }),
+              )
+              byFacet.push(session)
+            }),
+        })
+        const launcher = yield* Launcher
+        const alone = (name: string) =>
+          launcher.launchByTrigger("probe", {
+            trigger: "nightly",
+            subject: acme(name),
+            targets: [{ kind: WORKSPACE_KIND, id: ctx.workspace }],
+          })
+
+        // Nobody behind a trigger's run nor its step: my default mode, unattended.
+        const tree = yield* treeOf(ctx, (yield* alone("lead")).id)
+        assert.deepStrictEqual(
+          openedBy(opened, tree).map((one) => [one?.mode, one?.unattended]),
+          [
+            ["default", true],
+            ["default", true],
+          ],
+        )
+
+        // A session its body opens through `Sessions` gets the same bounds.
+        yield* runWhen(ctx, (yield* alone("own")).id, statusIs("succeeded"))
+        assert.deepStrictEqual(
+          [byFacet[0]?.permissionMode, byFacet[0]?.unattended === true, byFacet[0]?.origin?.plugin],
+          ["default", true, "probe"],
+        )
+        // From a run of mine, the mode it asks for, attended.
+        yield* runWhen(ctx, yield* launch(ctx, "own"), statusIs("succeeded"))
+        assert.deepStrictEqual(
+          [byFacet[1]?.permissionMode, byFacet[1]?.unattended === true],
+          ["auto", false],
+        )
+        // Outside any run (my gesture on a page of the plugin), the mode it asks for.
+        const outside = yield* Effect.orDie(
+          facet.create({ cwd: ctx.folder, permissionMode: "auto" }),
+        )
+        assert.deepStrictEqual(
+          [outside.permissionMode, outside.unattended === true],
+          ["auto", false],
+        )
       }),
     ),
   )

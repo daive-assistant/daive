@@ -13,8 +13,20 @@ import {
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { calendarDayOf } from "@daive/sdk/i18n"
-import { Clock, Context, Effect, Layer, Option, Semaphore, Stream, SubscriptionRef } from "effect"
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { Events } from "../../events/index.ts"
+import { Redactor } from "../../platform/index.ts"
 import { isLaunchedAlone, Launcher, RunStore, Runs } from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
@@ -34,16 +46,17 @@ const dayOf = (at: number): string => calendarDayOf(at)
  * and, for each rule that fires on it (`ruleMatches`: never on what Daive itself made happen), keeps
  * a firing once (a rule fires once per event, across restarts):
  * - a rule in `queue` (what a new rule does) waits for my go-ahead;
- * - a rule in `auto` launches its action alone on the event's entity (attended: a rule I saved),
- *   unless a guardrail of Settings › Automations holds it: the pause, the cap of the day and the
- *   cap of the runs launched alone at once let it wait for me; the depth of the chain, the cap of
- *   its run's tree and the same action already there on the target skip it. A launch whose plan
- *   needs me waits for me.
+ * - a rule in `auto` (only one of mine: a plugin's always asks first) launches its action alone on
+ *   the event's entity (attended: a rule I saved), unless a guardrail of Settings › Automations
+ *   holds it: the pause, the cap of the day and the cap of the runs launched alone at once let it
+ *   wait for me; the depth of the chain, the cap of its run's tree and the same action already
+ *   there on the target (checked again with the launch) skip it. A launch whose plan needs me
+ *   waits for me, and so does one that failed on a defect.
  * The core's own rules wait in the same queue as a plugin's: the Automations page drains both.
  *
  * `release` is my go-ahead to a firing that waits (`RunQueuedFiring`): its rule, as it is now,
  * launches on its event, attended and released by me; the guardrails that held it back do not
- * hold me.
+ * hold me, but a rule I turned off launches nothing.
  */
 export class TriggerEngine extends Context.Service<
   TriggerEngine,
@@ -65,6 +78,11 @@ const make = Effect.gen(function* () {
   const runs = yield* Runs
   const preferences = yield* Preferences
   const store = yield* RunStore
+  const redactor = yield* Redactor
+
+  /** A cause as the log may keep it: scrubbed of the vault's secrets. */
+  const loggable = (cause: Cause.Cause<unknown>) =>
+    Effect.map(redactor.scrubber, (scrub) => scrub(Cause.pretty(cause)))
 
   // A launch a stop cut: settled launched when its run was made (it is the run launched for its
   // rule and event), else it waits for me. Never launched twice.
@@ -176,20 +194,40 @@ const make = Effect.gen(function* () {
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         yield* rules.keep(firing)
-        const launched = yield* Effect.result(
+        const launched = yield* Effect.exit(
           launcher.launchByRule(rule, {
             event: event.id,
             depth: firing.depth,
             target,
             workspace,
             outside: event.trust === "outside",
+            // Checked again with the launch: a run of mine started meanwhile is not doubled.
+            notTwice: true,
           }),
         )
         const at = yield* Clock.currentTimeMillis
+        if (Exit.isSuccess(launched)) {
+          return yield* rules.settle(id, (one) =>
+            settledFiring(one, "launched", at, { run: launched.value.id }),
+          )
+        }
+        const failure = Option.getOrUndefined(Exit.findErrorOption(launched))
+        if (failure === undefined) {
+          // A defect of the launch: it waits for me, with why, rather than launching until a restart.
+          yield* Effect.logError("A rule could not be launched", yield* loggable(launched.cause))
+          return yield* rules.settle(id, (one) =>
+            settledFiring(one, "queued", at, { note: TriggersMessages.text("note.launchFailed") }),
+          )
+        }
+        // The same action started there meanwhile: skipped, as the check above does.
+        const busy = target === null ? undefined : yield* liveOn(rule, target)
         yield* rules.settle(id, (one) =>
-          launched._tag === "Success"
-            ? settledFiring(one, "launched", at, { run: launched.success.id })
-            : settledFiring(one, "queued", at, { note: heldBackOf(launched.failure) }),
+          busy !== undefined && failure.needs.some((need) => need._tag === "Busy")
+            ? settledFiring(one, "skipped", at, {
+                run: busy.id,
+                note: TriggersMessages.text("note.busy"),
+              })
+            : settledFiring(one, "queued", at, { note: heldBackOf(failure) }),
         )
       }),
     )
@@ -203,14 +241,21 @@ const make = Effect.gen(function* () {
       yield* rules.advance(cursorOf(event), firing.length > 0)
     }).pipe(
       Effect.catchCause((cause) =>
-        Effect.logError("An event could not be read by the firing engine", cause),
+        Effect.flatMap(loggable(cause), (scrubbed) =>
+          Effect.logError("An event could not be read by the firing engine", scrubbed),
+        ),
       ),
     )
 
   yield* events.follow(from).pipe(Stream.runForEach(read), Effect.forkScoped)
 
   const refused = (
-    key: "release.gone" | "release.notWaiting" | "release.ruleGone" | "release.eventGone",
+    key:
+      | "release.gone"
+      | "release.notWaiting"
+      | "release.ruleGone"
+      | "release.ruleOff"
+      | "release.eventGone",
   ) => new Refused({ message: TriggersMessages.text(key) })
 
   // One go-ahead at a time: two clicks never launch a firing twice.
@@ -225,6 +270,8 @@ const make = Effect.gen(function* () {
           (one) => one.owner === firing.owner && one.id === firing.rule,
         )
         if (rule === undefined) return yield* refused("release.ruleGone")
+        // A rule I turned off since launches nothing, not even what it left waiting.
+        if (!rule.enabled) return yield* refused("release.ruleOff")
         // What it launches receives the event: one no longer kept would reach it empty.
         const event = yield* events.get(firing.event.id)
         if (event === undefined) return yield* refused("release.eventGone")
@@ -235,7 +282,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             // `released` from now on: a restart that finds its run knows it was my go-ahead.
             yield* rules.settle(id, (one) => ({ ...one, status: "launching", released: true }))
-            const launched = yield* Effect.result(
+            const launched = yield* Effect.exit(
               launcher.launchByRule(rule, {
                 event: firing.event.id,
                 depth: firing.depth,
@@ -245,17 +292,30 @@ const make = Effect.gen(function* () {
                 released: true,
               }),
             )
-            if (launched._tag === "Failure") {
-              yield* rules.settle(id, ({ released: _, ...one }) => ({ ...one, status: "queued" }))
-              return yield* new Refused({ message: launched.failure.message })
+            if (Exit.isFailure(launched)) {
+              const failure = Option.getOrUndefined(Exit.findErrorOption(launched))
+              // A defect: it waits for me again, with why, rather than launching until a restart.
+              if (failure === undefined) {
+                yield* Effect.logError(
+                  "A firing could not be launched",
+                  yield* loggable(launched.cause),
+                )
+              }
+              const failed = TriggersMessages.text("note.launchFailed")
+              yield* rules.settle(id, ({ released: _, ...one }) => ({
+                ...one,
+                status: "queued",
+                ...(failure === undefined ? { note: failed } : {}),
+              }))
+              return yield* new Refused({ message: failure?.message ?? failed })
             }
             const at = yield* Clock.currentTimeMillis
             yield* rules.settle(id, (one) => ({
-              ...settledFiring(one, "launched", at, { run: launched.success.id, note: null }),
+              ...settledFiring(one, "launched", at, { run: launched.value.id, note: null }),
               subject: rule.subject,
               released: true,
             }))
-            return { run: launched.success.id }
+            return { run: launched.value.id }
           }),
         )
       }),

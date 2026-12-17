@@ -24,7 +24,12 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { Effect, FileSystem, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
-import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
+import {
+  CatalogHandlers,
+  CatalogLive,
+  CatalogSources,
+  Operations,
+} from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
 import { AppInfo, Home, Redactor } from "../../../src/server/platform/index.ts"
 import {
@@ -171,16 +176,26 @@ const CoreEventKinds = Layer.effectDiscard(
  * The runs context wired by hand, as the app will wire it, with its handlers and the catalog's,
  * on `home`: the real catalog (with the core `workspace` kind), the real sessions over the
  * scripted Claude Code, the real events and settings; a double of the workspaces context, whose
- * `place` can hang (a run cut while preparing); notices kept in `kept`.
+ * `place` can hang (a run cut while preparing); notices kept in `kept`. The runs read the
+ * operations through `operations`: the real ones, unless a test changes what they say.
  */
 export const runsApp = (
   home: string,
   workspaces: ReadonlyArray<Workspace>,
   placing: Placing = "at once",
   kept: Seen = seen(),
+  operations: (real: Operations["Service"]) => Operations["Service"] = (real) => real,
 ) => {
   const services = RunsLive.pipe(
     Layer.provideMerge(RecordedNotices(kept)),
+    Layer.provideMerge(
+      Layer.effect(
+        Operations,
+        Effect.gen(function* () {
+          return operations(yield* Operations)
+        }),
+      ),
+    ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),
     Layer.provideMerge(SessionsLive),
     Layer.provideMerge(

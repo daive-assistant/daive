@@ -34,9 +34,11 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "note.input": (p: { name: string }) => `Did not start alone: the input ${p.name} is missing.`,
     "note.targetGone": "Did not start alone: its target could not be read again.",
     "note.issues": "Did not start alone: the action has problems to fix.",
+    "note.launchFailed": "Did not start: its launch failed unexpectedly.",
     "release.gone": "This firing is no longer kept.",
     "release.notWaiting": "This firing no longer waits for my go-ahead.",
     "release.ruleGone": "Its rule no longer exists.",
+    "release.ruleOff": "Its rule is turned off: turn it on again to launch what it left waiting.",
     "release.eventGone": "Its event is no longer kept (30 days): there is nothing left to give it.",
     /** The notice kind `automation.waiting`, in Settings › Notifications. */
     "notice.waitingLabel": "Automation waiting",
