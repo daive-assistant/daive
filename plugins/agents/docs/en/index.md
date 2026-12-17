@@ -8,6 +8,8 @@ Each run opens a Claude Code session, in the folder the agent asks for, with its
 
 Each agent is a JSON file of the project, `agents/<name>.json`, kept in git with the code: the team shares the agents it writes. The file is the source of truth: I can edit it by hand, and Daive reads it again at once. A file that does not read as an agent is listed with why, rather than hidden.
 
+In a sandbox, they are kept under the sandbox's home instead: it never writes in a project.
+
 Drafts (an agent I started and have not created yet) and runs stay in Daive's own folder of the project, never in git.
 
 ## Templates
@@ -33,3 +35,5 @@ An agent reaches another service only through the operations of a plugin, such a
 - [My agents](agents.md): the list, the filters, what a row shows.
 - [Writing an agent](editor.md): the editor, section by section.
 - [A run of an agent](runs.md): what happens at launch, when the agent is blocked, when Daive restarts.
+- [Launching an agent from an automation](automations.md): asking me first, or alone, and what a session launched alone may do.
+- [The sandbox](sandbox.md): trying it with `pnpm sandbox:team`.

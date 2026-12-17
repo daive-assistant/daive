@@ -6,7 +6,7 @@
 4. When Claude has finished its answer, it declares its verdict. The run shows it as declared: **OK**, **Blocked** or **Failed**, with its summary and link. A link to a known target (a merge request) becomes a “produced by” link of this run.
 5. If the agent declares an [output](editor.md#output), Claude gives it with its verdict. It shows in the run's **Output** card, under the verdict, as fields or a text; **Copy** gives it as Markdown. The conversation shows it too.
 
-An automation can launch an agent too, when an event happens (a pipeline fails): the run is the same, and its page says which rule launched it.
+An automation can launch an agent too, when an event happens (a pipeline fails): the run is the same, and its page says which rule launched it. Launched alone, its session opens in my default permission mode at most: see [automations](automations.md).
 
 ## When it writes outside
 
