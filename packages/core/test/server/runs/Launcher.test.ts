@@ -680,6 +680,108 @@ const asking = (id: string) =>
     },
   )
 
+describe("an action its kind does not list", () => {
+  const DRAFT = { kind: "acme", name: "draft" } as const
+
+  it.live("is launched by me alone: never by a rule, a trigger or a step", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        yield* registerAcme(
+          acmeKind(
+            [onIssue("other")],
+            {},
+            { unlisted: Stream.concat(Stream.make([onIssue("draft")]), Stream.never) },
+          ),
+        )
+        yield* first((yield* Catalog).snapshot, (one) => one.unlisted.length === 1)
+        const launcher = yield* Launcher
+        const mine = yield* launcher.launch(yield* requestFor(DRAFT, [ISSUE], workspaces), ME)
+        assert.deepStrictEqual(
+          [mine.subject, mine.label, (yield* runEnded(mine.id)).status],
+          [DRAFT, literal("draft"), "succeeded"],
+        )
+
+        const refused = yield* Effect.all([
+          Effect.flip(
+            launcher.launchByTrigger("acme", { trigger: "t", subject: DRAFT, targets: [ISSUE] }),
+          ),
+          // My go-ahead for a firing does not make it mine.
+          Effect.flip(
+            launcher.launchByRule(ruleOf({ subject: DRAFT }), {
+              event: "ev-1",
+              depth: 1,
+              target: ISSUE,
+              released: true,
+            }),
+          ),
+          Effect.flip(
+            launcher.launchChild(mine.id, {
+              subject: DRAFT,
+              targets: [ISSUE],
+              inputs: {},
+              place: "parent",
+              step: "x",
+            }),
+          ),
+        ])
+        assert.deepStrictEqual(
+          refused.map((one) => [keyOf(one.message), one.needs.length]),
+          refused.map(() => ["core.launch.unlistedAction", 0]),
+        )
+        assert.lengthOf(yield* first((yield* Runs).changes({ limit: 5 })), 1)
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live("may go while its run goes on: the run keeps its outputs and its end", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const left = yield* Deferred.make<void>()
+        const trying = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([
+          onIssue("draft", {
+            outputs: [
+              { name: "note", type: "string", label: literal("Note"), description: "Its note." },
+            ],
+          }),
+        ])
+        const body = (scope: RunScope) =>
+          Deferred.await(left).pipe(Effect.andThen(scope.output("note", "kept")))
+        yield* registerAcme(
+          acmeKind(
+            [],
+            { draft: body },
+            { unlisted: SubscriptionRef.changes(trying), cancel: body },
+          ),
+        )
+        const { snapshot } = yield* Catalog
+        yield* first(snapshot, (one) => one.unlisted.length === 1)
+        const launcher = yield* Launcher
+        const request = yield* requestFor(DRAFT, [ISSUE], workspaces)
+        const run = yield* launcher.launch(request, ME)
+        const abandoned = yield* launcher.launch(request, ME)
+        yield* runWhen(run.id, (one) => one.status === "running")
+        yield* runWhen(abandoned.id, (one) => one.status === "running")
+
+        yield* SubscriptionRef.set(trying, [])
+        yield* first(snapshot, (one) => one.unlisted.length === 0)
+        // Its abandon path reads what it declared too, though it starts after it is gone.
+        yield* launcher.abandon(abandoned.id)
+        yield* Deferred.succeed(left, undefined)
+        const done = yield* runEnded(run.id)
+        assert.deepStrictEqual([done.status, done.outputs.note], ["succeeded", "kept"])
+        const cancelled = yield* runWhen(abandoned.id, (one) => one.status === "cancelled")
+        assert.strictEqual(cancelled.outputs.note, "kept")
+        assert.strictEqual(keyOf(cancelled.error), "core.run.abandoned")
+        // Gone, it is launched no more.
+        const refused = yield* Effect.flip(launcher.launch(request, ME))
+        assert.strictEqual(keyOf(refused.message), "core.launch.unknownAction")
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+})
+
 describe("a function a run's body calls", () => {
   /** A kind whose body moves its issue, and says how that went. */
   const mover = (said: Array<string>) =>

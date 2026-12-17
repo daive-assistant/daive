@@ -1,6 +1,21 @@
 import { assert, describe, it } from "@effect/vitest"
 import { RunRpcs } from "../runs/RunRpcs.ts"
-import { CatalogRpcs } from "./CatalogRpcs.ts"
+import { CatalogRpcs, launchableIn } from "./CatalogRpcs.ts"
+
+describe("an action found by its subject", () => {
+  it("is the listed one, else the unlisted one, else none", () => {
+    const on = (name: string, said: string) => ({ subject: { kind: "agent", name }, said })
+    const catalog = {
+      launchables: [on("fix", "listed")],
+      unlisted: [on("fix", "unlisted"), on("draft", "unlisted")],
+    }
+    const said = (name: string) => launchableIn(catalog, { kind: "agent", name })?.said
+    assert.deepStrictEqual(
+      [said("fix"), said("draft"), said("gone")],
+      ["listed", "unlisted", undefined],
+    )
+  })
+})
 
 describe("the RPCs of the catalog and of the runs", () => {
   it("are the catalog's reads, nothing that writes", () => {

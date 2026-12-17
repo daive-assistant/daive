@@ -6,6 +6,7 @@ import {
   CORE_EVENT_KINDS,
   CORE_EVENTS_OWNER,
   type LaunchRequest,
+  launchableIn,
   literal,
   type NewNotification,
   NO_CHOICES,
@@ -16,7 +17,6 @@ import {
   RunRpcs,
   type RunStatus,
   type Subject,
-  subjectKey,
   type Workspace,
   worktreeFolderOf,
   worktreePathFor,
@@ -243,10 +243,8 @@ export const planFor = (
   Effect.gen(function* () {
     const catalog = yield* RpcTest.makeClient(CatalogRpcs)
     const snapshot = Option.getOrThrow(yield* Stream.runHead(catalog.WatchCatalog()))
-    const launchable = snapshot.launchables.find(
-      (it) => subjectKey(it.subject) === subjectKey(subject),
-    )
-    if (launchable === undefined) throw new Error("unknown subject")
+    const launchable = launchableIn(snapshot, subject)
+    if (launchable === null) throw new Error("unknown subject")
     const found = yield* catalog.ListTargets({ refs: targets })
     return plan({
       launchable,

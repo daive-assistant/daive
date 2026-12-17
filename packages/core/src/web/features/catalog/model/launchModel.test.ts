@@ -23,7 +23,6 @@ import {
   fieldIssuesOf,
   firstWorkspaceOf,
   kindLabelOf,
-  launchableOf,
   menuContextOf,
   NEW_SESSION,
   needTexts,
@@ -71,6 +70,7 @@ const catalog: CatalogSnapshot = {
   stores: [],
   tools: [],
   launchables: [launchable],
+  unlisted: [],
 }
 
 const workspace = (id: string): Workspace => ({
@@ -105,14 +105,14 @@ const request: LaunchRequest = {
 }
 
 describe("launchModel", () => {
-  it("finds the launchable of a subject, or says it is gone", () => {
-    expect(launchableOf(catalog, launchable.subject)).toBe(launchable)
-    expect(launchableOf(catalog, { kind: "helper", name: "nope" })).toBeNull()
-  })
-
   it("plans the menus with the catalog's kinds, actions and the workspaces", () => {
     const context = menuContextOf(catalog, [workspace("api")])
     expect(context.launchables).toBe(catalog.launchables)
+    // An action its kind does not list is in no menu, wherever they are drawn.
+    const unlisted = { ...launchable, subject: { kind: "helper", name: "draft" } }
+    expect(
+      menuContextOf({ ...catalog, launchables: [], unlisted: [unlisted] }, []).launchables,
+    ).toEqual([])
     expect(context.actionKinds).toBe(catalog.actionKinds)
     expect(context.workspaces.map((one) => one.id)).toEqual(["api"])
   })

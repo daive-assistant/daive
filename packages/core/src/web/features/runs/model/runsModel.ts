@@ -7,6 +7,7 @@ import {
   isTextKey,
   isWaitForMe,
   type LaunchRequest,
+  launchableIn,
   Refused,
   type Run,
   type RunSummary,
@@ -347,23 +348,27 @@ export const valueText = (value: Value): string => {
 export const isUnknownRun = (error: unknown): boolean =>
   error instanceof Refused && isTextKey(error.message) && error.message.key === "core.run.unknown"
 
+/** An action of the catalog, as far as its inputs' labels. */
+interface LabelledInputs {
+  readonly subject: Subject
+  readonly inputs: ReadonlyArray<{ readonly name: string; readonly label: Text }>
+}
+
 /**
  * The label of the input `name` of a run of `subject`, as its action declares it now; `null` when
  * the action is gone or no longer has it (the page then shows the name the run kept).
  */
 export const inputLabelOf = (
   catalog: {
-    readonly launchables: ReadonlyArray<{
-      readonly subject: Subject
-      readonly inputs: ReadonlyArray<{ readonly name: string; readonly label: Text }>
-    }>
+    readonly launchables: ReadonlyArray<LabelledInputs>
+    readonly unlisted: ReadonlyArray<LabelledInputs>
   } | null,
   subject: Subject,
   name: string,
 ): Text | null =>
-  catalog?.launchables
-    .find((one) => subjectKey(one.subject) === subjectKey(subject))
-    ?.inputs.find((input) => input.name === name)?.label ?? null
+  (catalog === null ? null : launchableIn(catalog, subject))?.inputs.find(
+    (input) => input.name === name,
+  )?.label ?? null
 
 /** A piece of a run's log: text as written, or a line that names one of the run's sessions. */
 export type LogPart =

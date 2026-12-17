@@ -78,6 +78,8 @@ interface RegisteredAction {
   readonly owner: string
   readonly kind: ActionKind
   readonly definitions: ReadonlyArray<ActionDef>
+  /** Those it does not list (`ActionKind.unlisted`). */
+  readonly unlisted: ReadonlyArray<ActionDef>
 }
 
 interface RegisteredOperation {
@@ -253,25 +255,28 @@ const snapshotOfRegistry = (
   const kindBindings = [...registry.targetKinds.values()].flatMap(({ whole, kind }) =>
     (kind.bindings ?? []).map((one) => ({ ...one, binding: { kind: whole, ...one.binding } })),
   )
-  const base: ReadonlyArray<Launchable> = [...registry.actionKinds.values()].flatMap(
-    ({ kind, definitions }) =>
-      definitions.map((def) => {
-        const own = launchableOfAction(kind.kind, def)
-        const editor = editorOfAction(kind, def)
-        const launchable = editor === undefined ? own : { ...own, editor }
-        const added = kindBindings
-          .filter((one) => one.action.kind === kind.kind && one.action.name === def.name)
-          .map((one) => one.binding)
-        return added.length === 0
-          ? launchable
-          : { ...launchable, bindings: [...added, ...effectiveBindings(launchable.bindings)] }
-      }),
-  )
   // The core's save-time checks, against the kinds of now.
   const context = { kinds: targetKinds }
+  const launchableOfDef = (kind: ActionKind, def: ActionDef): Launchable => {
+    const own = launchableOfAction(kind.kind, def)
+    const editor = editorOfAction(kind, def)
+    const added = kindBindings
+      .filter((one) => one.action.kind === kind.kind && one.action.name === def.name)
+      .map((one) => one.binding)
+    const launchable: Launchable = {
+      ...own,
+      ...(editor === undefined ? {} : { editor }),
+      ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own.bindings)] }),
+    }
+    const extra = launchableIssues(launchable, context)
+    return extra.length === 0
+      ? launchable
+      : { ...launchable, issues: [...launchable.issues, ...extra] }
+  }
+  const actionKinds = [...registry.actionKinds.values()]
   return {
     targetKinds,
-    actionKinds: [...registry.actionKinds.values()].map(
+    actionKinds: actionKinds.map(
       ({ owner, kind }): ActionKindInfo => ({
         kind: kind.kind,
         plugin: owner,
@@ -290,12 +295,12 @@ const snapshotOfRegistry = (
     ),
     stores,
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
-    launchables: base.map((launchable) => {
-      const extra = launchableIssues(launchable, context)
-      return extra.length === 0
-        ? launchable
-        : { ...launchable, issues: [...launchable.issues, ...extra] }
-    }),
+    launchables: actionKinds.flatMap(({ kind, definitions }) =>
+      definitions.map((def) => launchableOfDef(kind, def)),
+    ),
+    unlisted: actionKinds.flatMap(({ kind, unlisted }) =>
+      unlisted.map((def) => launchableOfDef(kind, def)),
+    ),
   }
 }
 
@@ -794,6 +799,7 @@ export class Catalog extends Context.Service<
                 owner,
                 kind,
                 definitions: [],
+                unlisted: [],
               }),
             }),
             (current) => ({
@@ -801,9 +807,11 @@ export class Catalog extends Context.Service<
               actionKinds: withoutEntry(current.actionKinds, kind.kind),
             }),
           )
-          // Interrupted before the kind is removed: the scope's finalizers run in reverse.
-          yield* Effect.forkScoped(
-            Stream.runForEach(kind.definitions, (definitions) =>
+          const following = (
+            given: Stream.Stream<ReadonlyArray<ActionDef>>,
+            as: "definitions" | "unlisted",
+          ) =>
+            Stream.runForEach(given, (held) =>
               SubscriptionRef.update(registry, (current) => {
                 const registered = current.actionKinds.get(kind.kind)
                 return registered === undefined
@@ -812,12 +820,16 @@ export class Catalog extends Context.Service<
                       ...current,
                       actionKinds: withEntry(current.actionKinds, kind.kind, {
                         ...registered,
-                        definitions,
+                        [as]: held,
                       }),
                     }
               }),
-            ),
-          )
+            )
+          // Interrupted before the kind is removed: the scope's finalizers run in reverse.
+          yield* Effect.forkScoped(following(kind.definitions, "definitions"))
+          if (kind.unlisted !== undefined) {
+            yield* Effect.forkScoped(following(kind.unlisted, "unlisted"))
+          }
         }),
 
         registerOperation: Effect.fn("catalog.Catalog.registerOperation")(function* (
