@@ -72,6 +72,3 @@ export const GO_TO: Readonly<Partial<Record<CoreShortcutId, string>>> = {
   goWorkspaces: "/workspaces",
   goPlugins: "/plugins",
 }
-
-/** Where "New session" (`c`, the palette's command) leads: the sessions page, its dialog open. */
-export const NEW_SESSION_ROUTE = "/sessions?new=1"

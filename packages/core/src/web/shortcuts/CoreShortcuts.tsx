@@ -3,6 +3,7 @@ import { type ShortcutGroup, ShortcutSheet } from "@daive/sdk/ui"
 import { navigate, paletteAtom, type ShortcutSpec, useSlots } from "@daive/sdk/web"
 import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useEffect, useMemo, useSyncExternalStore } from "react"
+import { newSession } from "../features/catalog/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { shortcutSheetAtom } from "../shell/state.ts"
 import { useToggleSidebar } from "../shell/useToggleSidebar.ts"
@@ -10,7 +11,6 @@ import {
   CORE_BINDINGS,
   type CoreShortcutId,
   GO_TO,
-  NEW_SESSION_ROUTE,
   SHORTCUT_GROUPS,
   type ShortcutGroupId,
 } from "./model/bindings.ts"
@@ -45,7 +45,8 @@ const useCoreShortcuts = () => {
     const runs: Partial<Record<CoreShortcutId, () => void>> = {
       palette: () => setPalette((open) => (open === null ? "all" : null)),
       sheet: () => setSheet(true),
-      newSession: () => navigate(NEW_SESSION_ROUTE),
+      // The launch dialog of the core's session, on the workspace I used last.
+      newSession: () => newSession(),
       sidebar: toggleSidebar,
     }
     const removers = CORE_BINDINGS.filter((binding) => binding.scope === "global").map(

@@ -2,7 +2,10 @@ import { coreCatalogs } from "@daive/sdk/contracts"
 import { type AnyCatalog, CatalogRegistry } from "@daive/sdk/i18n"
 import { componentsCatalogs } from "@daive/sdk/ui"
 import { sdkWebCatalogs } from "@daive/sdk/web"
+import { AutomationsWebMessages } from "./features/automations/index.ts"
+import { CatalogWebMessages } from "./features/catalog/index.ts"
 import { NotificationsWebMessages } from "./features/notifications/index.ts"
+import { RunsWebMessages } from "./features/runs/index.ts"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
 import { ClaudeWebMessages } from "./features/settings/index.ts"
 import { SettingsWebMessages } from "./features/settings/messages.ts"
@@ -22,6 +25,9 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   WorkspacesWebMessages,
   NotificationsWebMessages,
   SyncWebMessages,
+  CatalogWebMessages,
+  RunsWebMessages,
+  AutomationsWebMessages,
 ]
 
 /**

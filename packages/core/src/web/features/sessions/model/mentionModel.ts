@@ -1,4 +1,11 @@
-import type { PathCompletion } from "@daive/sdk/contracts"
+import {
+  type PathCompletion,
+  type Session,
+  type TargetRef,
+  WORKSPACE_KIND,
+  WORKTREE_KIND,
+  worktreeId,
+} from "@daive/sdk/contracts"
 
 /**
  * `@` in a session's composer, the pure part: the word the caret is in, which shortcut it reaches,
@@ -86,4 +93,35 @@ export const replaceMention = (
     }
   }
   return { text: before + put + after, caret: before.length + put.length }
+}
+
+/**
+ * What a session works on, as a `@` shortcut is told (`MentionContext.targets`), the most precise
+ * first: the targets of its run (`runTargets`, `null` while they are not read), then its worktree,
+ * then its workspace, each once. `undefined` while its run's targets are not read: never a list
+ * that would miss the most precise ones.
+ */
+export const mentionTargetsOf = (
+  session: Pick<Session, "workspace" | "worktree">,
+  runTargets: ReadonlyArray<TargetRef> | null,
+): ReadonlyArray<TargetRef> | undefined => {
+  if (runTargets === null) return undefined
+  const own: ReadonlyArray<TargetRef> =
+    session.workspace === null
+      ? []
+      : [
+          ...(session.worktree === null
+            ? []
+            : [
+                { kind: WORKTREE_KIND, id: worktreeId(session.workspace, session.worktree.branch) },
+              ]),
+          { kind: WORKSPACE_KIND, id: session.workspace },
+        ]
+  const seen = new Set<string>()
+  return [...runTargets, ...own].filter((ref) => {
+    const key = JSON.stringify([ref.kind, ref.id])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }

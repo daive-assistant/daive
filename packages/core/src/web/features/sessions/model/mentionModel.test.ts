@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { mentionAt, modeOf, pathMention, replaceMention } from "./mentionModel.ts"
+import { mentionAt, mentionTargetsOf, modeOf, pathMention, replaceMention } from "./mentionModel.ts"
 
 describe("mentionAt", () => {
   it("finds the @ word the caret is in", () => {
@@ -74,5 +74,25 @@ describe("replaceMention", () => {
       caret: 14,
     })
     assert.deepStrictEqual(replaceMention("see @sr now", token, ""), { text: "see now", caret: 4 })
+  })
+})
+
+describe("mentionTargetsOf", () => {
+  const mr = { kind: "forge.merge_request", id: "42" }
+  const worktree = { path: "/w/api-fix", branch: "fix", owned: true }
+
+  it("puts the run's targets first, then the worktree, then the workspace, each once", () => {
+    assert.deepStrictEqual(
+      mentionTargetsOf({ workspace: "api", worktree }, [mr, { kind: "workspace", id: "api" }]),
+      [mr, { kind: "workspace", id: "api" }, { kind: "worktree", id: "api:fix" }],
+    )
+    assert.deepStrictEqual(mentionTargetsOf({ workspace: "api", worktree: null }, []), [
+      { kind: "workspace", id: "api" },
+    ])
+  })
+
+  it("knows nothing until the run's targets are read, and nothing of its own outside a workspace", () => {
+    assert.isUndefined(mentionTargetsOf({ workspace: "api", worktree }, null))
+    assert.deepStrictEqual(mentionTargetsOf({ workspace: null, worktree: null }, []), [])
   })
 })

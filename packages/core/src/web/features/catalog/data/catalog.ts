@@ -30,6 +30,16 @@ export const watchedTargetsAtom = Atom.family((key: string) =>
   watchAtom(DaiveClient, "WatchTargets", { refs: refsOfKey(key) }),
 )
 
+/** What every kind that parses makes of a typed reference (`team/api!42`, a URL): the palette's. */
+export const parsedTargetsAtom = Atom.family((text: string) =>
+  DaiveClient.runtime.atom(
+    Effect.gen(function* () {
+      const client = yield* DaiveClient
+      return yield* client("ListParsedTargets", { text })
+    }),
+  ),
+)
+
 /** The links of a target, both directions, with their other ends. */
 export const linksAtom = Atom.family((key: string) =>
   DaiveClient.runtime.atom(

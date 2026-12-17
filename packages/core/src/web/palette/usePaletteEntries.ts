@@ -1,5 +1,11 @@
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { heldSessionsAtom, navigate, useCoreRoutes, workspacesAtom } from "@daive/sdk/web"
+import {
+  catalogAtom,
+  heldSessionsAtom,
+  navigate,
+  useCoreRoutes,
+  workspacesAtom,
+} from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
@@ -16,8 +22,16 @@ import {
   Settings,
   Sun,
   TriangleExclamationPoint,
+  Zap,
 } from "lucide-react"
 import { useMemo } from "react"
+import { NEW_RULE_ROUTE } from "../features/automations/index.ts"
+import {
+  launch,
+  newSession as openNewSession,
+  paletteLaunchables,
+  useKindLook,
+} from "../features/catalog/index.ts"
 import {
   markNotificationsReadAtom,
   NotificationsWebMessages,
@@ -30,7 +44,6 @@ import { useCategoryOf } from "../nav/useCategoryOf.ts"
 import { useNavigation } from "../nav/useNavigation.ts"
 import { shortcutSheetAtom } from "../shell/state.ts"
 import { useToggleSidebar } from "../shell/useToggleSidebar.ts"
-import { NEW_SESSION_ROUTE } from "../shortcuts/model/bindings.ts"
 import { useSetTheme } from "../theme/theme.ts"
 import { type Entry, entry } from "./entries.ts"
 
@@ -42,6 +55,8 @@ export interface PaletteEntries {
   readonly pages: ReadonlyArray<Entry>
   readonly sessions: ReadonlyArray<Entry>
   readonly workspaces: ReadonlyArray<Entry>
+  /** "Launch …": each action that launches from a workspace picked in the launch dialog. */
+  readonly actions: ReadonlyArray<Entry>
   readonly commands: ReadonlyArray<Entry>
   readonly create: ReadonlyArray<Entry>
 }
@@ -50,8 +65,9 @@ const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? 
 
 /**
  * The pages of the sidebar and the tabs of Settings, the sessions Daive holds and its workspaces
- * (both from the SDK's atoms: a server that does not serve them lists none), and the core's
- * commands.
+ * (both from the SDK's atoms: a server that does not serve them lists none), the actions of the
+ * catalog that launch from no target (each opens the launch dialog, never launches by itself),
+ * and the core's commands.
  */
 export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const t = useT(ShellMessages)
@@ -67,6 +83,8 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const tn = useT(NotificationsWebMessages)
   const unread = useAtomValue(unreadCountAtom)
   const markRead = useAtomSet(markNotificationsReadAtom)
+  const catalog = useAtomValue(catalogAtom)
+  const lookOf = useKindLook()
 
   return useMemo((): PaletteEntries => {
     const go = (to: string) => () => {
@@ -144,19 +162,36 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
       shortcut?: string,
     ) =>
       entry({ id: `command:${id}`, label, icon, kind: t("kindCommand"), shortcut, run: then(run) })
-    const newSession = command(
-      "newSession",
-      t("cmdNewSession"),
-      Plus,
-      () => navigate(NEW_SESSION_ROUTE),
-      "C",
-    )
+    // The launch dialog of the core's session, on the workspace I used last.
+    const newSession = command("newSession", t("cmdNewSession"), Plus, () => openNewSession(), "C")
     const addWorkspace = command("addWorkspace", t("cmdAddWorkspace"), FolderPlus, () =>
       navigate(ADD_WORKSPACE_ROUTE),
     )
+    const newAutomation = command("newAutomation", t("cmdNewAutomation"), Zap, () =>
+      navigate(NEW_RULE_ROUTE),
+    )
+    const launchables = AsyncResult.isSuccess(catalog)
+      ? paletteLaunchables(catalog.value.launchables)
+      : []
+    const actions = launchables.map((launchable) => {
+      const label = text(launchable.label)
+      const description = text(launchable.description)
+      return entry(
+        {
+          id: `launch:${launchable.subject.kind}:${launchable.subject.name}`,
+          label: t("cmdLaunch", { action: label }),
+          icon: lookOf(launchable.subject.kind).icon,
+          detail: description === "" ? undefined : description,
+          kind: t("kindAction"),
+          run: then(() => launch({ targets: [], subject: launchable.subject })),
+        },
+        [label, launchable.subject.name],
+      )
+    })
     const commands = [
       newSession,
       addWorkspace,
+      newAutomation,
       command("themeSystem", t("cmdThemeSystem"), Monitor, () => void setTheme("system")),
       command("themeLight", t("cmdThemeLight"), Sun, () => void setTheme("light")),
       command("themeDark", t("cmdThemeDark"), Moon, () => void setTheme("dark")),
@@ -176,8 +211,9 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
       pages: [...pages, ...tabs],
       sessions: sessionEntries,
       workspaces: workspaceEntries,
+      actions,
       commands,
-      create: [newSession, addWorkspace],
+      create: [newSession, newAutomation, addWorkspace],
     }
   }, [
     close,
@@ -194,5 +230,7 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
     tn,
     unread,
     markRead,
+    catalog,
+    lookOf,
   ])
 }

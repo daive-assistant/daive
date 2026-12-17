@@ -21,9 +21,15 @@ import {
   useRef,
   useState,
 } from "react"
+import { sessionTargetsAtom } from "../../../runs/index.ts"
 import { sessionPathsAtom, sessionPathsKey } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
-import { type MentionToken, modeOf, pathMention } from "../../model/mentionModel.ts"
+import {
+  type MentionToken,
+  mentionTargetsOf,
+  modeOf,
+  pathMention,
+} from "../../model/mentionModel.ts"
 
 /** What the composer asks of the list while it shows. */
 export interface MentionMenuHandle {
@@ -116,7 +122,18 @@ export const MentionMenu = ({
     mode._tag === "Paths" ? sessionPathsAtom(sessionPathsKey(session.id, query)) : NO_PATHS,
   )
 
-  const context = (): MentionContext => ({ session, host })
+  // What the session works on: its run's targets once read (none when the server does not
+  // follow them; a guessed link is not one), then its worktree and its workspace.
+  const worksOn = useAtomValue(sessionTargetsAtom(session.id))
+  const targets = mentionTargetsOf(
+    session,
+    AsyncResult.isSuccess(worksOn)
+      ? worksOn.value.filter((one) => one.certainty !== "guessed").map((one) => one.target.ref)
+      : AsyncResult.isFailure(worksOn)
+        ? []
+        : null,
+  )
+  const context = (): MentionContext => ({ session, host, targets })
 
   const shortcutRows: ReadonlyArray<Row> =
     mode._tag === "Paths" && !mode.query.includes("/")

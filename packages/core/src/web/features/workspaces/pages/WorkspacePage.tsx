@@ -19,6 +19,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { GitBranch } from "lucide-react"
 import { useState } from "react"
+import { RelatedSections } from "../../runs/index.ts"
 import { GitPanel } from "../components/GitPanel.tsx"
 import { NewSessionButton } from "../components/NewSessionButton.tsx"
 import { RemoveWorkspaceDialog } from "../components/RemoveWorkspaceDialog.tsx"
@@ -146,6 +147,7 @@ const WorkspacePage = ({ params }: PageProps) => {
         // "New session" is in the header: not twice.
         empty={t("noSessionIn", { name: workspace.name })}
       />
+      <RelatedSections workspace={workspace.id} />
       <RemoveWorkspaceDialog
         workspace={removing ? workspace : null}
         onOpenChange={setRemoving}

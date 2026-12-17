@@ -1,9 +1,18 @@
+import type { TargetSummary } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import type { PaletteGroup, CommandPaletteItem as RowItem } from "@daive/sdk/ui"
-import { type Contributed, navigate, type PaletteItem, type PaletteProvider } from "@daive/sdk/web"
+import {
+  type Contributed,
+  catalogValueAtom,
+  navigate,
+  type PaletteItem,
+  type PaletteProvider,
+  useTargetKindIcon,
+} from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo } from "react"
+import { launch, openingOf, parsedTargetsAtom } from "../features/catalog/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { type Entry, entry } from "./entries.ts"
 import { marksIn, rankResults } from "./model/rank.ts"
@@ -103,6 +112,79 @@ export const ProviderSearch = ({
     )
     return { groups: [{ id, heading, items: markedRows(entries, query) }], entries }
   }, [result, id, heading, provider, query, text, t, close])
+  useReport(id, found, report)
+  return null
+}
+
+/** Where choosing a target found by its reference leads (`openingOf`). */
+const openTarget = (target: TargetSummary) => {
+  const opening = openingOf(target)
+  if (opening._tag === "Page") navigate(opening.href)
+  else if (opening._tag === "Outside") window.open(opening.url, "_blank", "noopener,noreferrer")
+  else launch({ targets: [opening.target] })
+}
+
+/**
+ * "Open by reference": what every kind of target that parses makes of the query
+ * (`ListParsedTargets`: `team/api!42`, a URL), each leading to its page, else outside, else to
+ * the launch dialog on it. Nothing when no kind recognises it.
+ */
+export const ReferenceSearch = ({
+  query,
+  close,
+  report,
+}: {
+  readonly query: string
+  readonly close: () => void
+  readonly report: Report
+}) => {
+  const t = useT(ShellMessages)
+  const text = useText()
+  const iconOf = useTargetKindIcon()
+  const catalog = useAtomValue(catalogValueAtom)
+  const result = useAtomValue(parsedTargetsAtom(query))
+  const id = "references"
+  const heading = t("groupReferences")
+  const found = useMemo((): Found => {
+    if (AsyncResult.isFailure(result)) {
+      return {
+        groups: [
+          { id, heading, items: [], state: { error: t("providerFailed", { group: heading }) } },
+        ],
+        entries: [],
+      }
+    }
+    if (!AsyncResult.isSuccess(result)) {
+      return { groups: [{ id, heading, items: [], state: "loading" }], entries: [] }
+    }
+    if (result.value.length === 0) return { groups: [], entries: [] }
+    const entries = result.value.slice(0, CAP).map((target) => {
+      const info = catalog?.targetKinds.find((one) => one.kind === target.ref.kind)
+      const kind = info === undefined ? target.ref.kind : text(info.label)
+      const opening = openingOf(target)
+      return entry(
+        {
+          id: `reference:${target.ref.kind}:${target.ref.id}`,
+          label: target.label,
+          icon: iconOf(target.ref.kind),
+          detail:
+            opening._tag === "Actions"
+              ? `${target.title} · ${t("referenceActions")}`
+              : target.title === target.label
+                ? undefined
+                : target.title,
+          kind,
+          href: opening._tag === "Page" ? opening.href : undefined,
+          run: () => {
+            close()
+            openTarget(target)
+          },
+        },
+        [query, target.title],
+      )
+    })
+    return { groups: [{ id, heading, items: markedRows(entries, query) }], entries }
+  }, [result, heading, catalog, iconOf, query, text, t, close])
   useReport(id, found, report)
   return null
 }
