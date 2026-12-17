@@ -10,9 +10,9 @@ import { HttpClient, HttpClientRequest } from "effect/http"
 
 /**
  * The REST client of GitLab (API v4), on the core's requests to an outside service: every request
- * has a time limit and is tried again after a network failure or a 5xx; the token goes in a header
- * and nowhere else: an error says what went wrong (`reason`, `status`) and never carries the
- * request, its URL or its headers. It only reads: GitLab is never written to.
+ * has a time limit; a read is tried again after a network failure or a 5xx, a write never is. The
+ * token goes in a header and nowhere else: an error says what went wrong (`reason`, `status`) and
+ * never carries the request, its URL, its headers or the body it sent.
  */
 
 /** Where to read and with what. */
@@ -62,6 +62,17 @@ export interface GitLabRest {
     params?: Params,
     options?: { readonly maxPages?: number },
   ) => Effect.Effect<Page<A>, RemoteError>
+  /**
+   * `PUT` or `POST <api>/<path>` with a JSON body, its answer decoded with `schema`. Sent once:
+   * a write is never tried again, since GitLab may have taken it before the failure.
+   */
+  readonly write: <A, I>(
+    connection: Connection,
+    method: "PUT" | "POST",
+    path: string,
+    body: unknown,
+    schema: Schema.Codec<A, I>,
+  ) => Effect.Effect<A, RemoteError>
 }
 
 export const makeRest: Effect.Effect<GitLabRest, never, HttpClient.HttpClient> = Effect.gen(
@@ -99,6 +110,17 @@ export const makeRest: Effect.Effect<GitLabRest, never, HttpClient.HttpClient> =
         return { items, total, truncated: true }
       })
 
-    return { get, list }
+    const write: GitLabRest["write"] = (connection, method, path, body, schema) =>
+      sendRemote(
+        client,
+        HttpClientRequest.make(method)(`${apiRootOf(connection.url)}${path}`, {
+          acceptJson: true,
+        }).pipe(
+          HttpClientRequest.bearerToken(connection.token),
+          HttpClientRequest.bodyJsonUnsafe(body),
+        ),
+      ).pipe(Effect.flatMap(failOnStatus), Effect.flatMap(decodeRemote(schema)))
+
+    return { get, list, write }
   },
 )

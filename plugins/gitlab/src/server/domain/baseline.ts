@@ -1,4 +1,4 @@
-import type { EventName } from "../../shared/events.ts"
+import { type EventName, FINISHED_PIPELINE_STATUSES } from "../../shared/events.ts"
 import { type MergeRequest, type PipelineStatus, type Role, VIEW_IDS } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
 import { type Activity, NO_ACTIVITY } from "./activity.ts"
@@ -68,13 +68,16 @@ export interface Change {
 /** What became of a merge request that left: read from its row, or asked of GitLab. */
 export type Departure = "merged" | "closed" | "opened" | "unknown"
 
+const isFinished = (status: PipelineStatus) =>
+  (FINISHED_PIPELINE_STATUSES as ReadonlyArray<string>).includes(status)
+
 /**
  * What changed from `before` to `after`, for the merge requests in both or in `after` alone,
  * then those of `before` that left, by what became of them (`departures`).
  *
  * By role: mine tell their pipeline, stages, conflicts, threads and approval; those I review that
- * they are to review; both a departure. Someone else's, which only a view of mine shows, tells
- * nothing. What the discussions say (`activity`, by id) tells, on mine, a reply in any thread and
+ * they are to review; both a pipeline that finished (another status, or another run, that is
+ * done), and a departure. Someone else's, which only a view of mine shows, tells nothing. What the discussions say (`activity`, by id) tells, on mine, a reply in any thread and
  * a push by someone else; on those I review, a reply in a thread I opened or wrote in, and a push
  * unless GitLab says it was mine or a service account's.
  */
@@ -145,6 +148,22 @@ export const changesBetween = (
 
   for (const [id, now] of Object.entries(after)) {
     const was = before[id]
+    if (
+      was !== undefined &&
+      now.role !== "other" &&
+      isFinished(now.pipeline) &&
+      (now.pipeline !== was.pipeline || now.pipelineUrl !== was.pipelineUrl)
+    ) {
+      // Its run and status name it, alike for every instance that reads it; without a link to
+      // the run, the read that saw it does.
+      add(
+        id,
+        now,
+        "pipelineFinished",
+        { pipeline: now.pipeline },
+        now.pipelineUrl === null ? undefined : `${now.pipelineUrl}:${now.pipeline}`,
+      )
+    }
     if (now.role === "review") {
       const wasToReview = was?.role === "review" && was.stages.includes("toReview")
       if (now.stages.includes("toReview") && !wasToReview) add(id, now, "toReview")
