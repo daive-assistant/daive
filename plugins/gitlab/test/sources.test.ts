@@ -20,7 +20,7 @@ import { fakeGitLab } from "./fakeGitLab.ts"
 /** The plugin's folder, as a project lists it. */
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
-const MINE = dataSourceId("gitlab", "mine", "me")
+const SYNCED = dataSourceId("gitlab", "synced", "all")
 
 const keyOf = (text: Text | null | undefined) =>
   text !== null && text !== undefined && isTextKey(text) ? text.key : null
@@ -72,7 +72,7 @@ const statusWhen = (id: string, when: (status: DataSourceStatus) => boolean) =>
     return all.find((one) => one.id === id) as DataSourceStatus
   })
 
-/** Connects the plugin to the fake, and waits until `mine` was read. */
+/** Connects the plugin to the fake, and waits until `synced` was read. */
 const connect = (url: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
@@ -83,8 +83,8 @@ const connect = (url: string) =>
       value: Redacted.make(FAKE_TOKEN),
     })
     // The settings and the token each had it read again: once they all ended, it settled.
-    yield* statusWhen(MINE, (one) => one.state === "ok" && one.rows > 0)
-    yield* core.RefreshDataSource({ id: MINE })
+    yield* statusWhen(SYNCED, (one) => one.state === "ok" && one.rows > 0)
+    yield* core.RefreshDataSource({ id: SYNCED })
   })
 
 /** The merge request `team/api!<iid>` of `world` changed by `change`, stamped `at`. */
@@ -130,7 +130,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
 
         // A pipeline fails at GitLab: one notice, one event, about that merge request.
         yield* fake.change(pipelineFails)
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const after = yield* told
         assert.deepStrictEqual(noticeKinds(after.notices), ["pipelineFailed"])
         assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.pipelineFailed"])
@@ -150,7 +150,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         assert.notInclude(JSON.stringify(after), "Fix login redirect")
 
         // The same failure read again, and read in full: nothing more.
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         yield* core.RefreshDataSource({})
         const again = yield* told
         assert.strictEqual(again.notices.length, 1)
@@ -158,7 +158,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
 
         // Merged: it leaves my list, and that is told once.
         yield* fake.change(merged)
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const gone = yield* told
         assert.deepStrictEqual(noticeKinds(gone.notices).sort(), ["merged", "pipelineFailed"])
         const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
@@ -178,16 +178,16 @@ describe("the GitLab plugin's data sources, on the store", () => {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
         yield* connect(fake.url)
-        const before = yield* statusWhen(MINE, (one) => one.state === "ok")
+        const before = yield* statusWhen(SYNCED, (one) => one.state === "ok")
 
         // A failure the cache never saw: what the rebuilt cache reads is where things stand.
         yield* fake.change((world, now) => pipelineFails(world, now, { reference: "team/api!38" }))
         yield* core.RebuildStore({ owner: "gitlab" })
         yield* statusWhen(
-          MINE,
+          SYNCED,
           (one) => one.state === "ok" && one.rows > 0 && (one.readAt ?? 0) > (before.readAt ?? 0),
         )
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const after = yield* told
         assert.deepStrictEqual(after.notices, [])
         assert.deepStrictEqual(after.events, [])
@@ -201,7 +201,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
   )
 
   it.live(
-    "open an instance for a view I make, list what its filter keeps, and close it with the view",
+    "open no instance for a view I make: it lists the synced rows its filter keeps, telling nothing",
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
@@ -211,30 +211,33 @@ describe("the GitLab plugin's data sources, on the store", () => {
 
         const view = yield* gitlab.SaveMergeRequestView({
           id: null,
-          name: "Drafts of the API",
-          filter: "project:team/api AND draft",
+          name: "The web",
+          filter: "project:team/web",
         })
-        const instance = dataSourceId("gitlab", "view", view.id)
-        const status = yield* statusWhen(instance, (one) => one.state === "ok")
-        // Its one merge request: the project and the author it names are not counted.
-        assert.strictEqual(status.rows, 1)
-        assert.strictEqual(keyOf(status.label), "gitlab.source.view")
         const state = yield* until(
           gitlab.WatchMergeRequestViews(),
           (now) => itemsOf(now, view.id).length > 0,
         )
         assert.deepStrictEqual(
-          itemsOf(state, view.id).map((item) => referenceOf(item.mergeRequest)),
-          ["team/api!51"],
+          itemsOf(state, view.id)
+            .map((item) => referenceOf(item.mergeRequest))
+            .sort(),
+          ["team/web!12", "team/web!9"],
         )
-        // Someone else's draft, read by the view alone: no news, ever.
+        const all = yield* until(core.WatchDataSources(), () => true)
+        assert.deepStrictEqual(
+          all.filter((one) => one.owner === "gitlab").map((one) => one.id),
+          [SYNCED],
+        )
         assert.deepStrictEqual((yield* told).notices, [])
 
+        // Removed: the rows stay, the sync holds them.
         yield* gitlab.DeleteMergeRequestView({ id: view.id })
-        yield* until(core.WatchDataSources(), (all) => !all.some((one) => one.id === instance))
-        // Its rows left the store with it: no list holds them.
-        const matches = yield* gitlab.ListMergeRequestMatches({ query: "team/api!51" })
-        assert.deepStrictEqual(matches, [])
+        const matches = yield* gitlab.ListMergeRequestMatches({ query: "team/web!9" })
+        assert.deepStrictEqual(
+          matches.map((item) => referenceOf(item.mergeRequest)),
+          ["team/web!9"],
+        )
       }).pipe(Effect.provide(app), Effect.scoped),
     60_000,
   )
@@ -247,15 +250,15 @@ describe("the GitLab plugin's data sources, on the store", () => {
         const core = yield* coreClient
         const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
         yield* connect(fake.url)
-        const held = (yield* statusWhen(MINE, (one) => one.state === "ok")).rows
+        const held = (yield* statusWhen(SYNCED, (one) => one.state === "ok")).rows
         const listedOf = (state: GitLabState) =>
           itemsOf(state, "mine").length + itemsOf(state, "toReview").length
         const listed = listedOf(yield* until(gitlab.WatchMergeRequestViews(), () => true))
         assert.strictEqual(listed, 9)
 
         yield* fake.change(down)
-        yield* core.RefreshDataSource({ id: MINE })
-        const failing = yield* statusWhen(MINE, (one) => one.state === "failing")
+        yield* core.RefreshDataSource({ id: SYNCED })
+        const failing = yield* statusWhen(SYNCED, (one) => one.state === "failing")
         assert.strictEqual(keyOf(failing.message), "core.connections.read.unreachable")
         assert.strictEqual(failing.rows, held)
         const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
@@ -269,9 +272,9 @@ describe("the GitLab plugin's data sources, on the store", () => {
           name: "token",
           value: Redacted.make(wrong),
         })
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const refused = yield* statusWhen(
-          MINE,
+          SYNCED,
           (one) => keyOf(one.message) === "core.connections.read.refused",
         )
         assert.strictEqual(refused.rows, held)
@@ -285,26 +288,38 @@ describe("the GitLab plugin's data sources, on the store", () => {
   )
 
   it.live(
-    "tell a review request once when a view of mine reads it before my lists do",
+    "tell nothing of someone else's that a broad query brings, then that I am to review it, once",
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
         const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
         yield* connect(fake.url)
-        const view = yield* gitlab.SaveMergeRequestView({
-          id: null,
-          name: "The API",
-          filter: "project:team/api",
+        yield* core.SetPluginSettings({
+          plugin: "gitlab",
+          values: { syncQueries: ["author:@me", "reviewer:@me", "project:team/api"] },
         })
-        const instance = dataSourceId("gitlab", "view", view.id)
-        yield* statusWhen(instance, (one) => one.state === "ok")
+        const held = yield* until(gitlab.WatchMergeRequestViews(), (state) =>
+          state._tag === "Ready"
+            ? state.synced.some((item) => referenceOf(item.mergeRequest) === "team/api!50")
+            : false,
+        )
+        const mr50 = held._tag === "Ready" ? held.synced : []
+        assert.strictEqual(
+          mr50.find((item) => referenceOf(item.mergeRequest) === "team/api!50")?.mergeRequest.role,
+          "other",
+        )
+        yield* statusWhen(SYNCED, (one) => one.state === "ok")
 
-        // Bob's merge request, which the view alone holds: I am asked to review it.
+        // Bob's pipeline fails: I have no role on it, nothing is told.
+        yield* fake.change((world, now) => pipelineFails(world, now, { reference: "team/api!50" }))
+        yield* core.RefreshDataSource({ id: SYNCED })
+        assert.deepStrictEqual((yield* told).events, [])
+
+        // I am asked to review it: told once, however often it is read.
         yield* fake.change(reviewerAdded(50, Date.now()))
-        yield* core.RefreshDataSource({ id: instance })
-        yield* core.RefreshDataSource({ id: MINE })
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const after = yield* told
         assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.toReview"])
         assert.deepStrictEqual(noticeKinds(after.notices), ["toReview"])
@@ -321,11 +336,11 @@ describe("the GitLab plugin's data sources, on the store", () => {
         yield* connect(fake.url)
         const start = Date.now()
         yield* fake.change(stateSet(42, start + 1_000, "closed"))
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         yield* fake.change(stateSet(42, start + 2_000, "opened"))
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         yield* fake.change(stateSet(42, start + 3_000, "closed"))
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         const after = yield* told
         assert.deepStrictEqual(eventNames(after.events), [
           "gitlab.merge_request.closed",
@@ -355,7 +370,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
 
         // My lists hold it now: they read it, and it is no longer followed apart.
         yield* fake.change(reviewerAdded(50, Date.now()))
-        yield* core.RefreshDataSource({ id: MINE })
+        yield* core.RefreshDataSource({ id: SYNCED })
         yield* until(core.WatchDataSources(), (all) => !all.some((one) => one.id === opened))
         const gitlabState = yield* until(gitlab.WatchMergeRequestViews(), (state) =>
           itemsOf(state, "toReview").some(

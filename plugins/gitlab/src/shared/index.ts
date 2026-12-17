@@ -23,16 +23,19 @@ export * from "./reference.ts"
  * connection.
  */
 export class GitLabRpcs extends RpcGroup.make(
-  /** The views and their merge requests, my views and filters, and whether GitLab is set up: on every change. */
+  /**
+   * The synced merge requests, the views that filter them, my views and filters, and whether
+   * GitLab is set up: on every change.
+   */
   Rpc.make("WatchMergeRequestViews", { success: GitLabState, stream: true }),
   /**
    * A merge request by its reference (`team/api!42`): as Daive holds it, else read now from
    * GitLab, and then kept up to date while its page is read. `fresh`: read now from GitLab
    * whatever Daive holds (the page's Refresh).
    *
-   * Named `List…` though it does more than read: once the merge request was read, one no list
-   * holds is followed (an instance of the source `opened`, 50 at most, the least recently read
-   * closed first). Renaming it is wider than this call.
+   * Named `List…` though it does more than read: once the merge request was read, one the sync
+   * does not hold is followed (an instance of the source `opened`, 50 at most, the least recently
+   * read closed first). Renaming it is wider than this call.
    */
   Rpc.make("ListMergeRequest", {
     payload: {

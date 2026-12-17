@@ -1,12 +1,13 @@
 # GitLab
 
-The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance. It only reads: it never writes to GitLab, and a token with the `read_api` scope is enough.
+The GitLab plugin shows my open merge requests, and those I review, from my own GitLab instance, or whichever open merge requests I tell it to sync. It only reads: it never writes to GitLab, and a token with the `read_api` scope is enough.
 
 ## What it does
 
-- A **Merge requests** page lists my open merge requests, written by me or assigned to me, and those I am asked to review. Each one sits in a **stage** that says what it waits for.
-- A **merge request page** (`/p/gitlab/mr/<group>/<project>!<number>`) shows its description, its commits, the jobs of its head pipeline and its threads. A merge request can also be opened by its reference or its GitLab link, even when no list holds it: once read, it is kept up to date while its page is read (50 such merge requests at most), and until a list holds it.
-- **Views** are lists I make with a filter (`label:backend AND NOT draft`). Each view is read from GitLab on its own, so a view can hold merge requests the main list does not.
+- **What is synced** is set by queries in the settings (`author:@me`, `project:team/api AND label:backend`): Daive reads the open merge requests any of them keeps, and nothing else. By default, those I wrote, those assigned to me and those I review. See [Settings](settings.md).
+- A **Merge requests** page lists the synced merge requests: **My merge requests** (written by me or assigned to me) and **To review** (I am one of the reviewers). Each one sits in a **stage** that says what it waits for.
+- A **merge request page** (`/p/gitlab/mr/<group>/<project>!<number>`) shows its description, its commits, the jobs of its head pipeline and its threads. A merge request can also be opened by its reference or its GitLab link, even when it is not synced: once read, it is kept up to date while its page is read (50 such merge requests at most), and until the sync holds it.
+- **Views** are lists I make with a filter (`label:backend AND NOT draft`), in the same language as the sync queries. A view reads nothing from GitLab: it shows the synced merge requests its filter keeps, and its editor counts them exactly. To see others in a view, I add a sync query that brings them.
 - **Notifications** and **events** tell me when something changes (a pipeline fails, a review is asked, a merge request is merged). The first read after a restart tells nobody.
 - The **Data sources** tab (Settings) shows what the plugin reads, when it last read it, and lets me refresh it.
 
@@ -28,7 +29,7 @@ The merge requests I review are in **To review**, **Waiting for the author** (a 
 
 ## Events and notifications
 
-Each change is recorded as an event about the merge request, `gitlab.merge_request.<name>`, and told with a notification of the same kind. Both carry states and references (`team/api!42`), never a title or a comment a colleague wrote. A change that a view and my lists both see is told once.
+Each change is recorded as an event about the merge request, `gitlab.merge_request.<name>`, and told with a notification of the same kind. Both carry states and references (`team/api!42`), never a title or a comment a colleague wrote. What is told follows my role on the merge request, never the query that brought it: someone else's merge request that a broad query syncs tells nothing, until I am asked to review it. A change seen by the sync and by a merge request opened by its reference is told once, and a new list of sync queries is read once without telling anything.
 
 | Kind | When |
 |---|---|

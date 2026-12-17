@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { literal } from "../values/Text.ts"
-import { DEFAULT_PREFERENCES, Preferences, type SettingsField, settingsIssues } from "./Settings.ts"
+import { DEFAULT_PREFERENCES, Preferences, SettingsField, settingsIssues } from "./Settings.ts"
 
 const label = literal("Field")
 
@@ -90,6 +90,32 @@ describe("settingsIssues", () => {
       },
     )
     assert.deepStrictEqual(issue?.params, { min: 1, max: 100 })
+  })
+
+  it("refuses an item of a list of filters that is not one, with why", () => {
+    const queries: SettingsField = {
+      type: "list",
+      name: "queries",
+      label,
+      grammar: { fields: [{ name: "author", type: "person" }] },
+    }
+    const issuesOf = (value: Schema.Json) =>
+      settingsIssues([queries], { queries: value }, {}).map((issue) => [issue.at, issue.code])
+    assert.deepStrictEqual(issuesOf(["author:@me", "NOT author:bob"]), [])
+    assert.deepStrictEqual(issuesOf(["author:@me", "label:backend"]), [
+      ["queries", "core.filters.error.field"],
+    ])
+    assert.deepStrictEqual(issuesOf(["author:@me AND"]), [["queries", "core.filters.error.end"]])
+  })
+
+  it("reads a list's grammar as data", () => {
+    const field = Schema.decodeUnknownSync(SettingsField)({
+      type: "list",
+      name: "queries",
+      label,
+      grammar: { fields: [{ name: "stage", type: "choice", choices: ["ready"] }] },
+    })
+    assert.strictEqual(field.type === "list" ? field.grammar?.fields[0]?.name : null, "stage")
   })
 })
 

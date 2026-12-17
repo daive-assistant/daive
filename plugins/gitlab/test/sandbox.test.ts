@@ -17,7 +17,7 @@ import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.t
 /** The project of the example, whose sandbox these tests run (on a home of their own). */
 const PROJECT = fileURLToPath(new URL("../../../examples/gitlab", import.meta.url))
 
-const MINE = dataSourceId("gitlab", "mine", "me")
+const SYNCED = dataSourceId("gitlab", "synced", "all")
 
 const keyOf = (text: Text | null | undefined) =>
   text !== null && text !== undefined && isTextKey(text) ? text.key : null
@@ -76,6 +76,11 @@ describe("the sandbox of the GitLab plugin", () => {
           )
           const tab = tabs.find((one) => one.plugin === "gitlab")
           assert.strictEqual(tab?.values.url, remote)
+          assert.deepStrictEqual(tab?.values.syncQueries, [
+            "author:@me",
+            "assignee:@me",
+            "reviewer:@me",
+          ])
           assert.notProperty(tab?.values ?? {}, "token")
           const check = yield* core.CheckPluginSettings({ plugin: "gitlab" })
           assert.isTrue(check.ok)
@@ -162,8 +167,8 @@ describe("the sandbox of the GitLab plugin", () => {
           yield* sandbox.Happen({ cue: "gitlab-down" })
           const statuses = (test: (status: DataSourceStatus) => boolean) =>
             until(core.WatchDataSources(), (all) =>
-              all.some((one) => one.id === MINE && test(one)),
-            ).pipe(Effect.map((all) => all.find((one) => one.id === MINE)))
+              all.some((one) => one.id === SYNCED && test(one)),
+            ).pipe(Effect.map((all) => all.find((one) => one.id === SYNCED)))
           const failing = yield* statuses((one) => one.state === "failing")
           assert.strictEqual(keyOf(failing?.message), "core.connections.read.unreachable")
           assert.isAbove(failing?.rows ?? 0, 0)

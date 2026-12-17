@@ -7,6 +7,7 @@ import { FIELD_TYPES, type FilterField, MERGE_REQUEST_FILTER } from "../../share
 import type {
   CustomFilter,
   CustomView,
+  MergeRequestItem,
   MergeRequestView,
   PipelineStatus,
   StageId,
@@ -57,14 +58,15 @@ const useSuggestions = (views: ReadonlyArray<MergeRequestView>) => {
 }
 
 /**
- * The editor of a view I make (it lists the open merge requests I can see in GitLab that pass its
- * conditions) or of a filter ("Advanced filters": the same conditions, applied to whichever view
- * shows): the SDK's dialog with GitLab's fields, its preview counted on what the list already read.
+ * The editor of a view I make (it lists the synced merge requests that pass its conditions) or of
+ * a filter ("Advanced filters": the same conditions, applied to whichever view shows): the SDK's
+ * dialog with GitLab's fields, its preview counted on the synced merge requests, exactly.
  */
 export const ViewEditor = ({
   what,
   initial,
   views,
+  synced,
   query,
   me,
   onClose,
@@ -74,6 +76,8 @@ export const ViewEditor = ({
   readonly what: "view" | "filter"
   readonly initial: FilterDraft
   readonly views: ReadonlyArray<MergeRequestView>
+  /** Every synced merge request: a view's preview counts among them. */
+  readonly synced: ReadonlyArray<MergeRequestItem>
   /** The view and the stage shown: a filter's preview counts in them. */
   readonly query: Pick<ListQuery, "view" | "stage">
   readonly me: string | null
@@ -103,7 +107,7 @@ export const ViewEditor = ({
       empty={t(view ? "views.editor.empty" : "filters.editor.empty")}
       preview={(filter) => {
         if (filter === null) return null
-        if (view) return t("views.editor.preview", { count: previewCount(views, filter, me) })
+        if (view) return t("views.editor.preview", { count: previewCount(synced, filter, me) })
         return t("filters.editor.preview", filterPreviewOf(views, query, filter, me))
       }}
       previewHelp={view ? t("views.editor.previewHelp") : undefined}

@@ -20,8 +20,8 @@ export const viewsAtom = watchAtom(GitLabClient, "WatchMergeRequestViews", undef
 const dataSourcesAtom = watchAtom(DaiveClient, "WatchDataSources", undefined).pipe(Atom.keepAlive)
 
 /**
- * How the reads of the list go: the instances of the plugin's sources it reads (my merge requests,
- * one per view I made); none before the core said.
+ * How the reads of the list go: the instance of the synced merge requests, which every view
+ * filters; none before the core said.
  */
 export const syncAtom = Atom.make((get): ReadonlyArray<DataSourceStatus> => {
   const all = get(dataSourcesAtom)
@@ -50,10 +50,10 @@ export const matchesAtom = Atom.family((query: string) =>
 
 /**
  * The badge of Merge requests in the sidebar: how many need me, none when none does, and a mark
- * that says so while my merge requests cannot be read (never the count of an earlier read).
+ * that says so while the synced merge requests cannot be read (never the count of an earlier read).
  */
 export const attentionBadgeAtom = Atom.make((get): NavBadge | null => {
-  const failing = get(syncAtom).some((one) => one.source === "mine" && one.state === "failing")
+  const failing = get(syncAtom).some((one) => one.source === "synced" && one.state === "failing")
   const views = get(viewsAtom)
   const state = badgeStateOf(
     failing,

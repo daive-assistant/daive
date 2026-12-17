@@ -2,6 +2,7 @@ import type { SettingsField } from "@daive/sdk/contracts"
 import { PluginSettings } from "@daive/sdk/server"
 import { Effect, Schema } from "effect"
 import { GitLabMessages } from "../../messages.ts"
+import { DEFAULT_SYNC_QUERIES, MERGE_REQUEST_FILTER } from "../../shared/filter.ts"
 import { originOf } from "../../shared/reference.ts"
 import type { Connection } from "../adapters/rest.ts"
 
@@ -42,6 +43,15 @@ export const SETTINGS: ReadonlyArray<SettingsField> = [
     unit: GitLabMessages.text("settings.pollEverySeconds.unit"),
   },
   {
+    type: "list",
+    name: "syncQueries",
+    label: GitLabMessages.text("settings.syncQueries"),
+    help: GitLabMessages.text("settings.syncQueries.help"),
+    placeholder: "project:team/api AND label:backend",
+    default: [...DEFAULT_SYNC_QUERIES],
+    grammar: MERGE_REQUEST_FILTER,
+  },
+  {
     type: "text",
     name: "readyLabel",
     label: GitLabMessages.text("settings.readyLabel"),
@@ -65,6 +75,7 @@ const SavedSettings = Schema.Struct({
   readyLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   serviceAccounts: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   pollEverySeconds: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  syncQueries: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 })
 
 export interface GitLabSettings {
@@ -73,6 +84,11 @@ export interface GitLabSettings {
   readonly readyLabel: string
   readonly serviceAccounts: ReadonlyArray<string>
   readonly pollEverySeconds: number
+  /**
+   * The queries whose merge requests are synced, each a filter as text (`shared/filter.ts`), in
+   * the order written, each once; none syncs nothing.
+   */
+  readonly syncQueries: ReadonlyArray<string>
 }
 
 /** The settings of `saved`, the defaults filled; a value out of its bounds is brought within. */
@@ -89,6 +105,13 @@ export const settingsOf = (saved: typeof SavedSettings.Type): GitLabSettings => 
     pollEverySeconds: Number.isFinite(every)
       ? Math.min(POLL_EVERY_SECONDS.max, Math.max(POLL_EVERY_SECONDS.min, Math.round(every)))
       : POLL_EVERY_SECONDS.default,
+    syncQueries: [
+      ...new Set(
+        (saved.syncQueries ?? DEFAULT_SYNC_QUERIES)
+          .map((query) => query.trim())
+          .filter((query) => query !== ""),
+      ),
+    ],
   }
 }
 

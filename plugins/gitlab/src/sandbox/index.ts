@@ -2,6 +2,7 @@ import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daiv
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { GitLabMessages } from "../messages.ts"
+import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
 import {
   approved,
   CUE_REFERENCE,
@@ -82,7 +83,8 @@ export default defineSandboxPlugin({
     Effect.gen(function* () {
       yield* world
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
-      yield* seed.settings.save({ url: seed.remoteUrl })
+      // The sync queries written out, so the settings show what is synced.
+      yield* seed.settings.save({ url: seed.remoteUrl, syncQueries: [...DEFAULT_SYNC_QUERIES] })
       yield* seed.settings.secret("token", FAKE_TOKEN)
     }),
   cues: [

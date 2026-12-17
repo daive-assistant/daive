@@ -371,11 +371,11 @@ describe("the reads of a merge request", () => {
 
   it("moves with the latest read of the plugin's own sources only", () => {
     const status = (owner: string, readAt: number | null): DataSourceStatus => ({
-      id: `${owner}.mine:me`,
+      id: `${owner}.synced:all`,
       owner,
-      source: "mine",
-      key: "me",
-      label: literal("Mine"),
+      source: "synced",
+      key: "all",
+      label: literal("Synced"),
       state: readAt === null ? "idle" : "ok",
       readAt,
       failingSince: null,

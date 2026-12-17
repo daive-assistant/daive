@@ -1,4 +1,4 @@
-import { type DataSourceStatus, RemoteFailed } from "@daive/sdk/contracts"
+import { RemoteFailed } from "@daive/sdk/contracts"
 import {
   type Connection,
   PluginSettings,
@@ -41,9 +41,9 @@ import {
   pipelineRowIdOf,
   pipelineRowOf,
 } from "../domain/rows.ts"
-import { blocksOf, stageInfos, stageOf, stagesOf, VIEWS } from "../domain/stages.ts"
+import { blocksOf, stageInfos, stageOf, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { workspaceFor } from "../domain/workspace.ts"
-import { MINE_KEY } from "../store.ts"
+import { SYNCED_KEY } from "../store.ts"
 import type { FullRead, Reader } from "./reader.ts"
 import { type GitLabSettings, readSettings } from "./settings.ts"
 import type { Sources } from "./sources.ts"
@@ -345,79 +345,64 @@ export class GitLab extends Context.Service<
           ),
         )
 
-        const statuses = Stream.zipLatestAll(sources.mine.statuses, sources.view.statuses).pipe(
-          Stream.map(([mine, view]) => [...mine, ...view]),
-        )
+        const syncedRows = store.watch({
+          kind: "merge_request",
+          source: { name: "synced", key: SYNCED_KEY },
+        })
 
-        const rowsOfViews = views.changes.pipe(
-          Stream.switchMap((made) =>
-            Stream.zipLatestAll(
-              store.watch({ kind: "merge_request", source: { name: "mine", key: MINE_KEY } }),
-              ...made.map((one) =>
-                store.watch({ kind: "merge_request", source: { name: "view", key: one.made.id } }),
-              ),
-            ).pipe(Stream.map(([mine, ...byView]) => ({ made, mine, byView }))),
-          ),
-        )
-
+        // The views filter the synced rows here, with the matcher the view editor previews with:
+        // a view reads nothing of GitLab.
         const state: Stream.Stream<GitLabState> = Stream.zipLatestAll(
           configured,
-          rowsOfViews,
+          syncedRows,
+          views.changes,
           SubscriptionRef.changes(sources.me),
           filters.changes,
-          SubscriptionRef.changes(sources.totals),
-          statuses,
+          SubscriptionRef.changes(sources.cut),
+          sources.synced.statuses,
         ).pipe(
-          Stream.map(([config, rows, me, madeFilters, totals, all]): GitLabState => {
+          Stream.map(([config, rows, made, me, madeFilters, cut, all]): GitLabState => {
             if (config.connection === null) return { _tag: "NotConfigured" }
             const now = config.settings
             const filtered = filtersOf(me)
-            const itemsOf = (held: ReadonlyArray<Row>) =>
-              held.flatMap((row) => {
+            const synced = rows
+              .flatMap((row) => {
                 const found = decoded(row)
                 return found === null || found.mergeRequest.state !== "opened"
                   ? []
                   : [itemOf(found, row.fetchedAt, now, filtered)]
               })
-            const statusOf = (source: string, key: string): DataSourceStatus | null =>
-              all.find((one) => one.source === source && one.key === key) ?? null
-            const mine = itemsOf(rows.mine)
+              .sort(byActivity)
+            const status = all.find((one) => one.key === SYNCED_KEY) ?? null
             const fixed = VIEWS.map(
               (view): MergeRequestView => ({
                 view,
-                items: mine
-                  .filter((item) =>
-                    view.id === "mine"
-                      ? item.mergeRequest.role === "mine"
-                      : item.mergeRequest.role === "review",
-                  )
-                  .sort(byActivity),
-                total: totals[view.id] ?? null,
-                status: statusOf("mine", MINE_KEY),
+                items: synced.filter((item) => viewOf(item.mergeRequest) === view.id),
+                status,
               }),
             )
-            const custom = rows.made.map((one, index): MergeRequestView => {
-              const items = itemsOf(rows.byView[index] ?? []).filter((item) =>
-                filterMatches(
-                  one.filter,
-                  subjectOf(item.mergeRequest, stagesOf(item.mergeRequest, now)),
-                  me,
-                ),
-              )
-              return {
+            const custom = made.map(
+              (one): MergeRequestView => ({
                 view: viewInfoOf(one.made),
-                items: items.sort(byActivity),
-                total: totals[one.made.id] ?? null,
-                status: statusOf("view", one.made.id),
-              }
-            })
+                items: synced.filter((item) =>
+                  filterMatches(
+                    one.filter,
+                    subjectOf(item.mergeRequest, stagesOf(item.mergeRequest, now)),
+                    me,
+                  ),
+                ),
+                status,
+              }),
+            )
             return {
               _tag: "Ready",
               views: [...fixed, ...custom],
+              synced,
+              cut,
               stages: stageInfos(now),
               origin: new URL(config.connection.url).origin,
               readyLabel: now.readyLabel,
-              customViews: rows.made.map((one) => one.made),
+              customViews: made.map((one) => one.made),
               filters: madeFilters.map((one) => one.made),
               me,
             }

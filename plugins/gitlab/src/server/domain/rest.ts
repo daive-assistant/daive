@@ -601,13 +601,15 @@ const stateOf = (state: string): MergeRequest["state"] =>
   state === "merged" ? "merged" : state === "closed" || state === "locked" ? "closed" : "opened"
 
 /**
- * How a merge request stands to `me`: mine (author or assignee), to review (a reviewer, or an
- * instance that does not say its reviewers), or someone else's that a view of mine shows.
+ * How a merge request stands to `me`: mine (author or assignee), to review (I am one of its
+ * reviewers), or someone else's that a sync query brings. Read from the merge request alone, never
+ * from the query that brought it: an instance that does not say its reviewers makes none mine to
+ * review.
  */
 export const roleOf = (raw: RestMergeRequest, me: string): Role =>
   raw.author.username === me || (raw.assignees ?? []).some((user) => user.username === me)
     ? "mine"
-    : raw.reviewers == null || raw.reviewers.some((user) => user.username === me)
+    : (raw.reviewers ?? []).some((user) => user.username === me)
       ? "review"
       : "other"
 
