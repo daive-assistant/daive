@@ -2,11 +2,11 @@
 
 ## The list
 
-The **Scripts** page lists the scripts of the project, with a search and two filters: **All** and **Problems**. A row shows the script's title and description, its inputs and outputs, and the kinds of target it launches from. From a row I can launch it, edit it, duplicate it or delete it (deleting removes its folder; its past runs stay in the history).
+The **Scripts** page lists the scripts of the project, with a search and filters, each with its count: **All**, one per kind of target the scripts launch from, and **Problems** while a script has some. A row shows the script's title and description, its inputs and outputs, and the kinds of target it launches from. From a row I can launch it, edit it, duplicate it or delete it (deleting removes its folder; its past runs stay in the history).
 
 A folder is a script whatever is in it. A `script.json` that cannot be read, or a missing `script.ts`, shows as the script's **problems** rather than hiding it. A script with problems does not launch, and the editor does not save one whose fields are wrong.
 
-**New script** opens a new draft in the editor, on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended). A draft is not in the project until I save it: see [Create with Claude](with-claude.md#drafts).
+**New script** opens a new draft in the editor, on a starter: **Blank** (reads the branch it runs on and returns it) or **Launch an action** (launches an action on its target, waits for its run and tells me how it ended). A draft is not in the project until I create it: see [Create with Claude](with-claude.md#drafts).
 
 ## A name
 
