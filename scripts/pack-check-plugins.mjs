@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url"
  * Asks the Daive at the address given what its plugins are and what their stores hold, over its
  * RPCs as its interface does, and prints it as JSON:
  * `{ plugins: [{ id, state, error }], stores: [{ owner, kinds: [{ kind, rows }], bytes }],
- *    declared: [{ id, kinds }] }`. For `pack-check.mjs`, which reads what an installed sandbox
+ *    declared: [{ id, kinds }], catalog: { targetKinds, actionKinds } }`. For `pack-check.mjs`, which reads what an installed sandbox
  * answers.
  *
  *   node scripts/pack-check-plugins.mjs <server url> <origin> <installed @daive/core folder>
@@ -19,7 +19,8 @@ import { pathToFileURL } from "node:url"
  * contracts and their dependencies talk to the server it runs. `declared` is what each plugin
  * folder given declares as its store (`defineServerPlugin({ store })`, read from its installed
  * `./server` entry, as the host reads it): a store whose rows are counted was opened by the
- * installed core, `node:sqlite` included.
+ * installed core, `node:sqlite` included. `catalog` is the kinds the first answer of `WatchCatalog`
+ * names, of targets and of actions: what the installed plugins registered in the installed core.
  */
 const [url, origin, core, ...pluginFolders] = process.argv.slice(2)
 if (url === undefined || origin === undefined || core === undefined) {
@@ -66,7 +67,15 @@ const program = Effect.gen(function* () {
     error,
   }))
   const stores = yield* client.ListStoreInfo()
-  return { plugins, stores, declared }
+  const snapshot = yield* client.WatchCatalog().pipe(Stream.runHead)
+  const catalog = Option.match(snapshot, {
+    onNone: () => null,
+    onSome: ({ targetKinds, actionKinds }) => ({
+      targetKinds: targetKinds.map(({ kind }) => kind),
+      actionKinds: actionKinds.map(({ kind }) => kind),
+    }),
+  })
+  return { plugins, stores, declared, catalog }
 }).pipe(Effect.scoped, Effect.timeout("30 seconds"))
 
 Effect.runPromise(program).then(

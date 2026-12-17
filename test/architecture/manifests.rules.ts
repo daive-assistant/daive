@@ -4,7 +4,7 @@
  * the first release.
  *
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
- * plugins, `@daive/plugin-gitlab`) carry their license and the Node they ask for, and no `private`
+ * plugins, `@daive/plugin-agents` and `@daive/plugin-gitlab`) carry their license and the Node they ask for, and no `private`
  * flag. Everything else (the root, the examples, every plugin of an example) is private. In the repository every `exports` points at `src`, which Node
  * runs as it is; an installed package holds JavaScript, so `publishConfig` names `dist`, the
  * mirror of `src` that `scripts/build-packages.mjs` emits before a pack (`prepack`). The mirror is
@@ -21,6 +21,7 @@ export const PUBLISHED: ReadonlyArray<string> = [
   "packages/core",
   "packages/sandbox",
   "packages/sdk",
+  "plugins/agents",
   "plugins/gitlab",
 ]
 

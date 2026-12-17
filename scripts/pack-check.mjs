@@ -43,10 +43,12 @@ import { fileURLToPath } from "node:url"
  * own `daive` command (the core's shell compiled from its sources, with the SDK's built classes),
  * and run as a sandbox by that command (a home and ports of its own, the scripted Claude Code,
  * never the real one): every plugin it lists must be active, every store a plugin declares must be
- * held by the installed core (`node:sqlite` loaded from an installed archive), and what it built
- * must hold the plugins' web sides and their classes. The sandbox is stopped by its pid, and its ports are free
- * again. Everything is made in the system's temporary folder (`TMPDIR`); nothing goes to a
- * registry.
+ * held by the installed core (`node:sqlite` loaded from an installed archive), its catalog must
+ * name the kinds the plugins register (`catalogExpected`), what a plugin's seed writes as the
+ * person's must be under the sandbox's home and never in the project (`authoredProblems`), and
+ * what it built must hold the plugins' web sides and their classes. The sandbox is stopped by its
+ * pid, and its ports are free again. Everything is made in the system's temporary folder
+ * (`TMPDIR`); nothing goes to a registry.
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
@@ -67,6 +69,23 @@ const OUTSIDE = {}
  */
 const REQUIRED_FILES = {
   "@daive/core": ["src/web/index.html", "src/web/index.css", "src/web/main.tsx"],
+}
+
+/**
+ * The target kinds a published plugin registers in the catalog, by package, which its manifest does
+ * not list (its action kinds are its manifest's `actionKinds`): the installed sandbox's catalog
+ * must name them.
+ */
+const TARGET_KINDS = {
+  "@daive/plugin-gitlab": ["gitlab.merge_request"],
+}
+
+/**
+ * The published plugins whose sandbox seed `ready` writes as the person would have, by package,
+ * with what: the proof looks for it under the sandbox's home.
+ */
+const AUTHORED_BY_SEED = {
+  "@daive/plugin-agents": "its seed ready writes the template agents as mine",
 }
 
 /** Where the published packages are: the libraries and the plugins of the repository's own. */
@@ -288,6 +307,59 @@ export const storeProblems = (declared, stores) => {
 }
 
 /**
+ * The kinds the installed sandbox's catalog must name, for the plugins given (`[{ name, folder }]`):
+ * the action kinds each manifest lists (`actionKinds`) and the target kinds of `TARGET_KINDS`.
+ */
+const catalogExpected = (plugins) => ({
+  targetKinds: plugins.flatMap(({ name }) => TARGET_KINDS[name] ?? []),
+  actionKinds: plugins.flatMap(({ folder }) => {
+    const { actionKinds } = JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8"))
+    return Array.isArray(actionKinds) ? actionKinds : []
+  }),
+})
+
+/**
+ * What is wrong with the catalog an installed sandbox answers (`WatchCatalog`, as
+ * `{ targetKinds, actionKinds }` of kind names), given the kinds expected of it: one line each.
+ */
+export const catalogProblems = (expected, catalog) => {
+  if (catalog === null || typeof catalog !== "object") return ["the catalog did not answer"]
+  const problems = []
+  for (const [field, what] of [
+    ["targetKinds", "target kind"],
+    ["actionKinds", "action kind"],
+  ]) {
+    const named = Array.isArray(catalog[field]) ? catalog[field] : []
+    for (const kind of expected[field]) {
+      if (!named.includes(kind)) problems.push(`the catalog names no ${what} ${kind}`)
+    }
+  }
+  return problems
+}
+
+/**
+ * What is wrong with where a sandbox's plugins wrote what the person writes with them: under the
+ * sandbox's home (`<home>/authored/<id>`), never in the project's folder (`<site>/<id>`, where the
+ * real app puts it), nor in an `authored` folder of the project. `writers` are the ids whose seed
+ * writes there: each must have written something. One line each.
+ */
+export const authoredProblems = ({ home, site, ids, writers }) => {
+  const problems = []
+  for (const id of writers) {
+    const folder = join(home, "authored", id)
+    const wrote = existsSync(folder) && statSync(folder).isDirectory() ? readdirSync(folder) : []
+    if (wrote.length === 0)
+      problems.push(`${id} wrote nothing under the sandbox's home (${folder})`)
+  }
+  for (const name of [...new Set([...ids, "authored"])]) {
+    if (existsSync(join(site, name))) {
+      problems.push(`the sandbox wrote ${name}/ in the project's folder, not under its home`)
+    }
+  }
+  return problems
+}
+
+/**
  * Installs the packed packages in a project outside this workspace and runs it. `packed` is what
  * `pack` gave for each published package, with its name; `to` is where everything is made.
  */
@@ -474,6 +546,7 @@ const prove = async (packed, to) => {
       plugins: answered,
       stores,
       declared,
+      catalog,
     } = JSON.parse(
       run(
         process.execPath,
@@ -511,6 +584,25 @@ const prove = async (packed, to) => {
       declared.length === 0
         ? "the store answers; no plugin declares one"
         : `the store answers: ${stores.map(({ owner, kinds }) => `${owner} (${kinds.map(({ kind, rows }) => `${rows} ${kind}`).join(", ")})`).join("; ")}`,
+    )
+    // The kinds the installed plugins register, as the installed core's catalog names them.
+    const expected = catalogExpected(plugins)
+    const unnamed = catalogProblems(expected, catalog)
+    if (unnamed.length > 0) throw new Error(`the sandbox's catalog: ${unnamed.join("; ")}`)
+    said(
+      `the catalog names the target kinds ${expected.targetKinds.join(", ") || "(none expected)"} and the action kinds ${expected.actionKinds.join(", ") || "(none expected)"}`,
+    )
+    // What a seed writes as the person's is under the sandbox's home, never in the project.
+    const writers = plugins
+      .filter(({ name }) => AUTHORED_BY_SEED[name] !== undefined)
+      .map(({ folder }) => JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id)
+    const misplaced = authoredProblems({ home, site, ids, writers })
+    if (misplaced.length > 0)
+      throw new Error(`the sandbox's authored files: ${misplaced.join("; ")}`)
+    said(
+      writers.length === 0
+        ? "no plugin's seed writes as the person; none wrote in the project's folder"
+        : `${writers.join(", ")} wrote under the sandbox's home (${join(home, "authored")}), nothing in the project's folder`,
     )
   } finally {
     // Only what this script started, by the pid its run file gave (the command's own).

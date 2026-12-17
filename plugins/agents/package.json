@@ -1,7 +1,6 @@
 {
   "name": "@daive/plugin-agents",
   "version": "0.1.0",
-  "private": true,
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -14,8 +13,14 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
   "peerDependencies": {
     "@daive/sdk": "workspace:*",
@@ -35,5 +40,14 @@
     "effect": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:"
+  },
+  "publishConfig": {
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }
