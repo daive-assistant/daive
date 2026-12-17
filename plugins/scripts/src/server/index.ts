@@ -1,7 +1,70 @@
 import { defineServerPlugin } from "@daive/sdk/server"
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
+import { ScriptMessages } from "../messages.ts"
+import { ScriptRpcs } from "../shared/rpcs.ts"
+import { ToolSocketLive } from "./adapters/ToolSocket.ts"
+import { Approvals } from "./application/Approvals.ts"
+import { Asks } from "./application/Asks.ts"
+import { EditorFiles } from "./application/EditorFiles.ts"
+import { digestOfFingerprints } from "./application/folderFiles.ts"
+import { ScriptCalls } from "./application/ScriptCalls.ts"
+import { ScriptRunner } from "./application/ScriptRunner.ts"
+import { Scripts } from "./application/Scripts.ts"
+import { registerScriptKind } from "./application/scriptKind.ts"
+import { MESSAGE_NOTICE } from "./domain/calls.ts"
 
-/** The server side of Scripts: nothing yet. */
+/** The scripts' RPCs: a hand over to the scripts' folders, the editors' files and the approvals. */
+const Handlers = ScriptRpcs.toLayer(
+  Effect.gen(function* () {
+    const scripts = yield* Scripts
+    const editorFiles = yield* EditorFiles
+    const approvals = yield* Approvals
+    return ScriptRpcs.of({
+      WatchScripts: () => scripts.changes,
+      ListScriptSource: ({ name }) => scripts.source(name),
+      // A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that
+      // an automation may start the script alone. A folder that changed again before it was read
+      // is not what I saved: it is left for the card to ask.
+      SaveScript: (input) =>
+        Effect.gen(function* () {
+          const saved = yield* scripts.save(input)
+          const fingerprints = yield* scripts.fingerprints(saved.name)
+          if (digestOfFingerprints(fingerprints) === saved.digest) {
+            yield* approvals.approve(saved.name, fingerprints)
+          }
+          return saved
+        }),
+      DeleteScript: ({ name }) => scripts.remove(name),
+      ListScriptModules: () => editorFiles.scriptModules,
+      ListScriptTypes: ({ script }) => editorFiles.types(script),
+    })
+  }),
+)
+
+/** The `script` kind of action, for as long as the plugin is loaded. */
+const Kind = Layer.effectDiscard(registerScriptKind)
+
+/**
+ * The server side of Scripts: the scripts' folders (`<project>/scripts/<name>/`), what the editors
+ * complete a script with, the `script` kind of action, whose runs execute a script's program in a
+ * process of its own, the answers to what that program asks Daive, and the approvals that decide
+ * which script a rule may start alone.
+ */
 export default defineServerPlugin({
-  layer: Layer.empty,
+  rpcs: ScriptRpcs,
+  layer: Layer.mergeAll(Handlers, Kind).pipe(
+    Layer.provideMerge(ScriptCalls.layer),
+    Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
+    Layer.provideMerge(ToolSocketLive),
+    Layer.provideMerge(EditorFiles.layer),
+    Layer.provideMerge(Scripts.layer),
+  ),
+  notices: [
+    {
+      kind: MESSAGE_NOTICE,
+      label: ScriptMessages.text("notice.message"),
+      help: ScriptMessages.text("notice.messageHelp"),
+      level: "info",
+    },
+  ],
 })

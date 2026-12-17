@@ -1,0 +1,145 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join, relative } from "node:path"
+import { fileURLToPath } from "node:url"
+import { assert, describe, it } from "vitest"
+import { CALLS } from "../src/server/domain/calls.ts"
+
+/**
+ * The doors of the scripts plugin, read from its sources: each thing a script could do harm
+ * through is done in one file, so that its guard cannot be walked around by a second way in. A
+ * new use elsewhere fails here, and is then either moved behind the door or argued for.
+ */
+
+const SRC = fileURLToPath(new URL("../src", import.meta.url))
+
+const filesIn = (folder: string): ReadonlyArray<string> =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? filesIn(join(folder, entry.name))
+      : /\.tsx?$/.test(entry.name) && !entry.name.endsWith(".test.ts")
+        ? [join(folder, entry.name)]
+        : [],
+  )
+
+/** The code of a file: its comments taken out, so that prose about a door is not a use of it. */
+const codeOf = (file: string): string =>
+  readFileSync(file, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|\s)\/\/.*$/gm, "$1")
+
+const SERVER = filesIn(join(SRC, "server"))
+const name = (file: string) => relative(SRC, file)
+
+/** The server's files whose code matches `pattern`. */
+const using = (pattern: RegExp, files: ReadonlyArray<string> = SERVER): ReadonlyArray<string> =>
+  files
+    .filter((file) => pattern.test(codeOf(file)))
+    .map(name)
+    .toSorted()
+
+const count = (file: string, pattern: RegExp): number =>
+  (codeOf(join(SRC, file)).match(pattern) ?? []).length
+
+describe("the doors of the scripts plugin", () => {
+  it("reads sources that are there", () => {
+    assert.isAbove(SERVER.length, 10)
+    for (const file of [
+      "server/application/childRun.ts",
+      "server/application/ScriptCalls.ts",
+      "server/application/Approvals.ts",
+      "server/application/scriptKind.ts",
+      "server/application/Asks.ts",
+      "server/index.ts",
+    ]) {
+      assert.include(SERVER.map(name), file)
+    }
+  })
+
+  it("starts a process in one file, which the runner alone calls", () => {
+    assert.deepStrictEqual(using(/ChildProcess\.make\(/), ["server/application/childRun.ts"])
+    assert.deepStrictEqual(using(/\brunChild\(/), ["server/application/ScriptRunner.ts"])
+    assert.deepStrictEqual(using(/^import .*"node:child_process"/m), [])
+    // The runner is executed by the kind alone, after its guards.
+    assert.deepStrictEqual(using(/\.execute\(/), ["server/application/scriptKind.ts"])
+  })
+
+  it("runs an operation through the run's scope, in one file", () => {
+    assert.deepStrictEqual(using(/\.operate\(/), ["server/application/ScriptCalls.ts"])
+    assert.strictEqual(count("server/application/ScriptCalls.ts", /\.operate\(/g), 1)
+    // Never the catalog's operations directly, nor a preview of its own for one.
+    assert.deepStrictEqual(using(/registerOperation|\.confirm\(/), [
+      "server/application/scriptKind.ts",
+    ])
+    assert.strictEqual(count("server/application/scriptKind.ts", /registerOperation/g), 0)
+  })
+
+  it("writes the approvals in one service, called by a save and by the kind alone", () => {
+    // The file's name and its spec stay between the domain and the service.
+    assert.deepStrictEqual(using(/APPROVALS_FILE|APPROVALS_SPEC/), [
+      "server/application/Approvals.ts",
+      "server/domain/approvals.ts",
+    ])
+    assert.deepStrictEqual(using(/\bwithApproval\b/), [
+      "server/application/Approvals.ts",
+      "server/domain/approvals.ts",
+    ])
+    // Who holds the service: the kind and the RPC handlers. Never what answers a script's calls.
+    assert.deepStrictEqual(using(/\bApprovals\b/), [
+      "server/application/Approvals.ts",
+      "server/application/scriptKind.ts",
+      "server/index.ts",
+    ])
+    assert.deepStrictEqual(using(/\.approve\(/), [
+      "server/application/scriptKind.ts",
+      "server/index.ts",
+    ])
+    // The kind approves twice: my own launch, and my yes on the card of a changed script.
+    assert.strictEqual(count("server/application/scriptKind.ts", /\.approve\(/g), 2)
+    // The handlers approve once, in SaveScript.
+    const handlers = codeOf(join(SRC, "server/index.ts"))
+    assert.strictEqual((handlers.match(/\.approve\(/g) ?? []).length, 1)
+    const saveScript = handlers.slice(
+      handlers.indexOf("SaveScript:"),
+      handlers.indexOf("DeleteScript:"),
+    )
+    assert.include(saveScript, ".approve(")
+    for (const file of ["server/application/ScriptCalls.ts", "server/application/Asks.ts"]) {
+      assert.notMatch(codeOf(join(SRC, file)), /approv/i, file)
+    }
+  })
+
+  it("keeps files of its own in two places only: the approvals and a script's state", () => {
+    assert.deepStrictEqual(using(/\bPluginFiles\b/), [
+      "server/application/Approvals.ts",
+      "server/application/ScriptCalls.ts",
+    ])
+    assert.match(
+      codeOf(join(SRC, "server/application/ScriptCalls.ts")),
+      /\.file\(stateFileOf\(calling\.script\), STATE_SPEC\)/,
+    )
+    assert.strictEqual(count("server/application/ScriptCalls.ts", /\.file\(/g), 1)
+  })
+
+  it("opens a session and launches a run through the run's scope alone", () => {
+    assert.deepStrictEqual(using(/\.openSession\(/), ["server/application/Asks.ts"])
+    assert.deepStrictEqual(using(/sessions\.(create|relocate|close)\(/), [])
+    assert.deepStrictEqual(using(/children\s*\.launch\(|\.children$/m), [
+      "server/application/ScriptCalls.ts",
+    ])
+    assert.deepStrictEqual(using(/\bTriggers\b|\bRules\b|\bEvents\b/), [])
+  })
+
+  it("reads no secret and no setting of a plugin", () => {
+    assert.deepStrictEqual(using(/PluginSettings|\.secret\(|Redacted\.value/), [])
+  })
+
+  it("never imports the runtime: it mirrors the names of its calls", () => {
+    assert.deepStrictEqual(using(/from\s+"[^"]*runtime\/[^"]*"/), [])
+    const runtime = readFileSync(join(SRC, "runtime/core.ts"), "utf8")
+    const sent = new Set([
+      ...[...runtime.matchAll(/\bcore\("([a-z_]+)"/g)].map((match) => `core.${match[1]}`),
+      ...[...runtime.matchAll(/callTool\("(@[a-z]+)"/g)].map((match) => match[1] ?? ""),
+    ])
+    assert.deepStrictEqual([...sent].toSorted(), Object.values(CALLS).toSorted())
+  })
+})
