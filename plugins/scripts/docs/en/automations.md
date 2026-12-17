@@ -18,6 +18,8 @@ Scripts live in git: a colleague's change arrives by `git pull`, and an automati
 - by **launching** it myself, when it declares no write;
 - by saying yes on the card below.
 
+None of them approves the folder while Claude is in a turn in it ([Create with Claude](with-claude.md)): what it writes at that moment, I have not seen. A save is then refused, and a run I launch, or my yes on its card, ends without starting the script, saying why. A script whose folder is already as I approved it starts as usual, and a step approves nothing anyway.
+
 The approvals are a file of Daive's folder of the project, on this machine, never in git. Nothing a script or a session calls can write it.
 
 ## The card

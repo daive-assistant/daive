@@ -2,6 +2,10 @@
 
 The editor shows a script on one page, in tabs: its code, and what `script.json` says. Each tab counts its problems, and a state beside the title says whether the script is **Saved**, **Modified**, or **Saved, not approved** when its folder changed on disk since I last approved it. A script with problems does not save, but for a write it declares that no plugin of this project offers, or one that does not write: that one only keeps it from launching.
 
+## A new script, and Claude beside it
+
+A new script starts as a **draft**, written to disk as I type, and named by **Create the script** (see [Create with Claude](with-claude.md#drafts)). **Claude** is docked on the right of the editor, for a draft and for a saved script: it writes the folder itself while the editor follows, and what it writes is approved only by my save or my launch. The dock folds to a rail; the editor keeps its room.
+
 ## Save
 
 **Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes the script's folder: `script.json` and `script.ts`. My changes are kept while I go elsewhere (a test's run, the list), until I save them or **Discard my changes**.
@@ -11,6 +15,8 @@ A save is also my gesture of approval: Daive records the folder as I saved it on
 The approval covers the whole folder, not only the two files the editor shows, and the writes the **Writes** tab ticks. Beside **Save**, a note says what saving approves (**Approves 2 writes and 1 file**): open it to see each write the script would make without asking me, as the editor shows them before I save, marked **New** when I never approved it, and the other files of the folder (a helper, a data file) by path, each one that is new or changed since I last approved the folder marked (**N changed**). It says **Never approved** when I never ran or saved the script on this machine. What a system or an editor leaves in the folder (`.DS_Store`, `.vscode`, swap files) does not count, and is not listed. See [What a script may and may not do](limits.md).
 
 When the folder changed on disk since I last approved it (a `git pull`, another editor), the state says **Saved, not approved**, the note **Not approved as it is**, and it names the files that changed. **Save** then works with nothing edited: it approves the folder as it is.
+
+While Claude is in a turn in the script, the bar says **Claude is writing** and **Save** is refused, with a banner that says why: it would approve what Claude writes at that moment. **Launch** waits for the turn to end too, for the same reason.
 
 **Test**, beside **Launch**, runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing (see [Try it before saving](test.md)). **Launch** needs a script saved without problems. If the folder changed on disk while I edit (by a colleague's `git pull`, by another editor), a banner says so: **Take the version on disk**, or **Keep mine** and save anyway. **Show the differences** compares them.
 
