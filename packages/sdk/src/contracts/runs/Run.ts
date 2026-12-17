@@ -1,0 +1,303 @@
+import { Schema } from "effect"
+import { Subject } from "../actions/Action.ts"
+import { DrawnOutput } from "../actions/DrawnOutput.ts"
+import { OperationPreview } from "../actions/OperationPreview.ts"
+import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
+import { LinkCertainty } from "../targets/Link.ts"
+import { TargetRef, TargetSummary } from "../targets/Target.ts"
+import { Text } from "../values/Text.ts"
+import { Trust } from "../values/Trust.ts"
+import { LabelledRef, Value } from "../values/Value.ts"
+import { PlannedPlacement } from "../workspaces/Placement.ts"
+import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { RunResult } from "./RunResult.ts"
+
+export const RunStatus = Schema.Literals([
+  "queued",
+  "preparing",
+  "running",
+  "waiting",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "interrupted",
+])
+export type RunStatus = typeof RunStatus.Type
+
+/**
+ * What the person must do now: durable, it survives a restart.
+ * - `Session`: a request of a linked session (permission, question or plan). Derived by the core
+ *   from the session's `pending`; the web shows the session's own card.
+ * - `Reply`: the run waits for a message in its session (verdict `blocked`). Set by the kind;
+ *   cleared by the core when the person sends a message to that session.
+ * - `Kind`: a wait its action kind owns (`RunScope.wait` / `unwait`): a form, a delay, another
+ *   run. `forMe: false` keeps the run `waiting` without asking me anything (its targets' activity
+ *   stays `running`); `until`, when the kind expects it to end by itself (a delay), else `null`.
+ * - `Child`: a child run (`run`) waits for me. Set and cleared by the core as the child's waits
+ *   change, always for me: a child never says it waits for me itself, its parent does.
+ * - `Confirm`: a write toward the outside waits for my yes: an operation the body runs
+ *   (`RunScope.operate`), or a step of the kind's own (`RunScope.confirm`). Shows `preview`, with
+ *   the operation's `allow` / `deny` labels (the core's own when `null`); answered by
+ *   `AnswerWait`. Always for me. Not kept across a restart: the body that asked is gone, and asks
+ *   again when its kind follows the run again.
+ */
+export const Wait = Schema.TaggedUnion({
+  Session: {
+    id: Schema.String,
+    since: Schema.Number,
+    session: Schema.String,
+    request: Schema.String,
+  },
+  Reply: { id: Schema.String, since: Schema.Number, session: Schema.String, reason: Text },
+  Kind: {
+    id: Schema.String,
+    since: Schema.Number,
+    reason: Text,
+    forMe: Schema.Boolean,
+    /** Epoch ms when the kind expects it to end by itself (a delay), else `null`. */
+    until: Schema.NullOr(Schema.Number),
+  },
+  Child: { id: Schema.String, since: Schema.Number, run: Schema.String, reason: Text },
+  Confirm: {
+    id: Schema.String,
+    since: Schema.Number,
+    preview: OperationPreview,
+    allow: Schema.NullOr(Text),
+    deny: Schema.NullOr(Text),
+  },
+})
+export type Wait = typeof Wait.Type
+
+/** A wait an action kind owns (`RunScope.wait`). */
+export type KindWait = Extract<Wait, { readonly _tag: "Kind" }>
+
+/** A write that waits for my yes (`RunScope.operate`, `RunScope.confirm`). */
+export type ConfirmWait = Extract<Wait, { readonly _tag: "Confirm" }>
+
+/** Whether `wait` asks something of me: a session's request and a reply always do, a kind's when it says so. */
+export const isWaitForMe = (wait: Wait): boolean => wait._tag !== "Kind" || wait.forMe
+
+/** Cost is information only (an SDK estimate; nothing is billed per dollar on a subscription). */
+export const Usage = Schema.Struct({
+  costUsd: Schema.Number,
+  durationMs: Schema.Number,
+  turns: Schema.Number,
+})
+export type Usage = typeof Usage.Type
+
+/**
+ * What stopped an answer at its limit: Claude's turns (an agent's own cap), the cost, the
+ * duration, or the number of steps of a kind's own.
+ */
+export const RunLimit = Schema.Literals(["turns", "cost", "duration", "steps"])
+export type RunLimit = typeof RunLimit.Type
+
+/** An input as the run received it. Kept in the run's own file only. */
+export const ResolvedInput = Schema.Struct({
+  name: Schema.String,
+  value: Value,
+  source: InputSourceTag,
+  trust: Trust,
+})
+export type ResolvedInput = typeof ResolvedInput.Type
+
+const RunSummaryFields = {
+  id: Schema.String,
+  subject: Subject,
+  /** The definition's digest when it was planned. */
+  digest: Schema.String,
+  /** Snapshot of the launchable's label: a deleted action still shows. */
+  label: Text,
+  targets: Schema.Record(Schema.String, Schema.Array(LabelledRef)),
+  /** Predicted while `queued`, real from `running` on. */
+  placement: PlannedPlacement,
+  launchedBy: LaunchedBy,
+  /** The run of which it is a step, or `null`. Children are found by this field. */
+  parent: Schema.NullOr(Schema.String),
+  /**
+   * Someone launched it, or a run someone launched: `Me` and `Rule` are, `Trigger` is not, a child
+   * is as its parent. Writes toward the outside read this, never `launchedBy`: a run that is not
+   * attended is refused one before any preview.
+   */
+  attended: Schema.Boolean,
+  sessions: Schema.Array(Schema.String),
+  status: RunStatus,
+  waits: Schema.Array(Wait),
+  /**
+   * `waiting` on a wait for me (`isWaitForMe`), or `failed` / `interrupted` and not dismissed: its
+   * page, the runs list and a notice say so, and its targets' activity is `waiting`. Never set on a
+   * child run: its parent carries its waits (`Wait.Child`) and is the one line.
+   */
+  waitingForMe: Schema.Boolean,
+  /**
+   * It has read text of trust `outside` (an input, or a tool result in one of its sessions). Kept
+   * until it ends, and given to every session it opens.
+   */
+  readOutside: Schema.Boolean,
+  result: Schema.NullOr(RunResult),
+  /** Also indexed as `produced` links. */
+  produced: Schema.Array(LabelledRef),
+  /** Why it failed, was interrupted ("Paused by me" when `paused`) or refused to resume. */
+  error: Schema.NullOr(Text),
+  /**
+   * `interrupted` by my pause (`PauseRun`), not by a restart nor by its kind: no notice, and it
+   * does not wait for me. Only ever `true` while `interrupted`.
+   */
+  paused: Schema.Boolean,
+  /**
+   * I abandoned it (`AbandonRun`) and its kind's own path for that runs. The run is `running` (or
+   * `waiting`, on what the path waits for) until it ends `cancelled`. Only ever `true` while
+   * `running` or `waiting`.
+   */
+  abandoning: Schema.Boolean,
+  /** How the process ended, for a kind whose body is one; `null` for the others. */
+  exit: Schema.NullOr(
+    Schema.Struct({ code: Schema.NullOr(Schema.Number), signal: Schema.NullOr(Schema.String) }),
+  ),
+  /** A limit stopped the answer (`RunScope.limitReached`): its own badge. */
+  limit: Schema.NullOr(RunLimit),
+  usage: Schema.NullOr(Usage),
+  createdAt: Schema.Number,
+  startedAt: Schema.NullOr(Schema.Number),
+  endedAt: Schema.NullOr(Schema.Number),
+  updatedAt: Schema.Number,
+}
+
+/** A run in lists (`WatchRuns`, what ran here). */
+export const RunSummary = Schema.Struct(RunSummaryFields)
+export type RunSummary = typeof RunSummary.Type
+
+/** One record for every launch. Steps are runs too. */
+export const Run = Schema.Struct({
+  ...RunSummaryFields,
+  /** What was confirmed: "Run again" opens the dialog prefilled from it. */
+  request: LaunchRequest,
+  inputs: Schema.Array(ResolvedInput),
+  /** Declared, typed, checked (`RunScope.output`). */
+  outputs: Schema.Record(Schema.String, Value),
+  /**
+   * The form its outputs were drawn with when it succeeded, and the specs as they were; `null` for
+   * an action that declares no form, or before it ends.
+   */
+  outputForm: Schema.NullOr(DrawnOutput),
+  /**
+   * What its parent gives every session it opens (`ChildLaunch.sessions`): plugin tools by full
+   * name, and instructions added to the kind's own; `null` for none.
+   */
+  fromParent: Schema.NullOr(
+    Schema.Struct({ tools: Schema.Array(Schema.String), instructions: Schema.String }),
+  ),
+  /**
+   * The page of Daive it leads to (`RunScope.page`, `isDaivePage`): the launch dialog goes there, and
+   * the run's page links to it. `null` for none.
+   */
+  page: Schema.NullOr(Schema.String),
+})
+export type Run = typeof Run.Type
+
+/**
+ * A path of Daive a run may lead to (`RunScope.page`): one `/` then not another, at most 2 000
+ * characters, no backslash nor control character. Never a URL: a run cannot send me elsewhere.
+ */
+export const isDaivePage = (path: string): boolean =>
+  path.length <= 2000 &&
+  path.startsWith("/") &&
+  !path.startsWith("//") &&
+  ![...path].some((char) => char === "\\" || char.charCodeAt(0) < 0x20 || char === "\u007f")
+
+/** The index's line: ids, refs, states and times only, never text. */
+export const RunIndexLine = Schema.Struct({
+  id: Schema.String,
+  subject: Subject,
+  targets: Schema.Array(TargetRef),
+  workspace: WorkspaceId,
+  /** The branch of its checkout, `null` for `Main`: the worktree end of its `produced` links. */
+  branch: Schema.NullOr(Schema.String),
+  launchedBy: LaunchedBy,
+  parent: Schema.NullOr(Schema.String),
+  status: RunStatus,
+  /** What it produced so far, so that `produced` links are rebuilt at start. */
+  produced: Schema.Array(TargetRef),
+  at: Schema.Number,
+})
+export type RunIndexLine = typeof RunIndexLine.Type
+
+export const LogChunk = Schema.Struct({ offset: Schema.Number, text: Schema.String })
+export type LogChunk = typeof LogChunk.Type
+
+export const RunFilter = Schema.Struct({
+  status: Schema.optionalKey(Schema.Array(RunStatus)),
+  /** A `subjectKey` prefix: `agent:` for every run of the kind, `agent:fix-ci` for one action's. */
+  subject: Schema.optionalKey(Schema.String),
+  target: Schema.optionalKey(TargetRef),
+  workspace: Schema.optionalKey(WorkspaceId),
+  waitingForMe: Schema.optionalKey(Schema.Boolean),
+  /** The children of this run. */
+  parent: Schema.optionalKey(Schema.String),
+  limit: Schema.Number,
+})
+export type RunFilter = typeof RunFilter.Type
+
+/** What ran on a target: runs linked by ref (certain: launched on it, or that produced it), then sessions on the same branch (guesses, labelled as such). The web nests runs by `parent` and `launchedBy`. */
+export const RanHere = Schema.Struct({
+  runs: Schema.Array(RunSummary),
+  guesses: Schema.Array(
+    Schema.Struct({
+      session: Schema.String,
+      title: Schema.String,
+      branch: Schema.String,
+      updatedAt: Schema.Number,
+    }),
+  ),
+})
+export type RanHere = typeof RanHere.Type
+
+/**
+ * A target a session works on: one its run was launched on or produced (certain), then one of
+ * another kind linked to those, as sure as that link. The core's own kinds (workspace, worktree)
+ * are left out: the session's header names them.
+ */
+export const SessionTarget = Schema.Struct({ target: TargetSummary, certainty: LinkCertainty })
+export type SessionTarget = typeof SessionTarget.Type
+
+export const RUN_TRANSITIONS: Readonly<Record<RunStatus, ReadonlyArray<RunStatus>>> = {
+  queued: ["preparing", "cancelled", "interrupted"],
+  preparing: ["running", "failed", "cancelled", "interrupted"],
+  running: ["waiting", "succeeded", "failed", "cancelled", "interrupted"],
+  waiting: ["running", "failed", "cancelled", "interrupted"],
+  succeeded: [],
+  failed: ["running", "cancelled"],
+  cancelled: [],
+  interrupted: ["preparing", "running", "cancelled"],
+}
+
+/** Whether a run may go from `from` to `to`. */
+export const canMove = (from: RunStatus, to: RunStatus): boolean =>
+  RUN_TRANSITIONS[from].includes(to)
+
+/**
+ * Shown as finished. `succeeded` and `cancelled` are terminal; a `failed` run may still be resumed
+ * when its kind can (an agent's turn error), or abandoned (`running` while its kind's own path
+ * runs, else `cancelled` at once). `interrupted` is not ended: it waits for Resume, Stop or
+ * Abandon.
+ */
+export const isEnded = (status: RunStatus): boolean =>
+  status === "succeeded" || status === "cancelled" || status === "failed"
+
+/** The statuses `AbandonRun` accepts. */
+export const ABANDONABLE: ReadonlyArray<RunStatus> = ["running", "waiting", "failed", "interrupted"]
+
+/** Whether `AbandonRun` accepts `run` now: one of `ABANDONABLE`, or abandoning already (it ends at once). */
+export const canAbandon = (run: { readonly status: RunStatus; readonly abandoning: boolean }) =>
+  run.abandoning || ABANDONABLE.includes(run.status)
+
+/** Whether `PauseRun` accepts `run` now: running or waiting, and not abandoning. */
+export const canPause = (run: { readonly status: RunStatus; readonly abandoning: boolean }) =>
+  !run.abandoning && (run.status === "running" || run.status === "waiting")
+
+/**
+ * Under way: queued, preparing, running or waiting. Not the opposite of `isEnded`: an
+ * `interrupted` run is neither (it waits for Resume or Stop).
+ */
+export const isRunUnderWay = (status: RunStatus): boolean =>
+  status === "queued" || status === "preparing" || status === "running" || status === "waiting"
