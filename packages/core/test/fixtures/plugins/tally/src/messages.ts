@@ -1,6 +1,6 @@
 import { defineMessages } from "@daive/sdk/i18n"
 
-/** The words of the test plugin Tally: its data source, its event and its notices. */
+/** The words of the test plugin Tally: its data source, its event, its notices and its targets. */
 export const TallyMessages = defineMessages("tally", {
   en: {
     sourceLabel: "Ticks",
@@ -10,6 +10,15 @@ export const TallyMessages = defineMessages("tally", {
     tickAddedHelp: "The counter went up.",
     digestLabel: "Digest",
     digestHelp: "A summary nobody asked for.",
+    tickLabel: "Tick",
+    tickPlural: "Ticks",
+    tickMissing: "This tick is not in the store.",
+    nowhere: "A tick belongs to no workspace.",
+    parityLabel: "Parity",
+    squareLabel: "Square",
+    noteLabel: "Note",
+    parityOperation: "Read the parity",
+    flipOperation: "Flip the parity",
   },
 })
 

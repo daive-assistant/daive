@@ -1,0 +1,23 @@
+/**
+ * What a model reads of the tools the core derives from operations: the `target` parameter and the
+ * refusals it can fix its call from. In English, like every sentence a model is told; never shown
+ * to the person.
+ */
+export const OPERATION_TEXTS = {
+  targetParameter:
+    "The target: a reference or a URL (e.g. team/api!42). Optional when this session was opened by a run on exactly one target of this kind.",
+  unknownTarget: (kind: string) =>
+    `The target does not name exactly one target of kind ${kind}: give its reference or its URL.`,
+  targetNeeded: (kind: string) =>
+    `Name the target: a reference or a URL of a target of kind ${kind}.`,
+  targetGone: (id: string) =>
+    `The target ${id} could not be read: it may be gone, or its source did not answer.`,
+  inputMissing: (name: string) => `The input "${name}" is required.`,
+  inputInvalid: (name: string) => `The input "${name}" does not have the expected type.`,
+  timedOut: "The operation did not answer within 30 seconds.",
+  unknownOperation: (id: string) => `No plugin of this project offers the operation ${id}.`,
+  partial: "Part of it was done before it failed; what it did:",
+  noTarget: "This operation takes no target: name none.",
+  unattended:
+    "This run was not launched by the person and nobody follows it: a write operation never leaves it.",
+} as const

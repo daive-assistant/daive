@@ -41,8 +41,8 @@ const Kind = Layer.effectDiscard(registerAgentKind)
 
 /**
  * The server side of the agents: the files of the project's agents (`<project>/agents/`), the
- * drafts of new ones, the `agent` kind of action and the Author ("Create with Claude"). It needs
- * the core's `Catalog` besides the plugin's usual facets.
+ * drafts of new ones, the `agent` kind of action and the Author ("Create with Claude"). It registers
+ * its kind and the Author's tools through the `Catalog` facet.
  */
 export default defineServerPlugin({
   rpcs: AgentRpcs,
