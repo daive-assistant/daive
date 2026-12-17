@@ -32,16 +32,13 @@ import {
   ScriptRunner,
 } from "../src/server/application/ScriptRunner.ts"
 import { Scripts } from "../src/server/application/Scripts.ts"
-import {
-  makeScriptKind,
-  returnedLine,
-  scriptEditorRoute,
-} from "../src/server/application/scriptKind.ts"
+import { makeScriptKind, returnedLine } from "../src/server/application/scriptKind.ts"
 import {
   APPROVALS_FILE,
   type ApprovalsFile,
   START_OPERATION,
 } from "../src/server/domain/approvals.ts"
+import { scriptEditorRoute } from "../src/server/domain/routes.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { SCRIPT_LIMITS, type ScriptFile, type ScriptInfo } from "../src/shared/script.ts"
 import {

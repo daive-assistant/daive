@@ -126,14 +126,20 @@ describe("the doors of the scripts plugin", () => {
     ])
     // The kind approves twice: my own launch, and my yes on the card of a script not as approved.
     assert.strictEqual(count("server/application/scriptKind.ts", /\.approve\(/g), 2)
-    // The handlers approve once, in SaveScript.
+    // The handlers approve once, after a save, and only the two saves do: SaveScript, and the
+    // first save of a draft.
     const handlers = codeOf(join(SRC, "server/index.ts"))
     assert.strictEqual((handlers.match(/\.approve\(/g) ?? []).length, 1)
-    const saveScript = handlers.slice(
-      handlers.indexOf("SaveScript:"),
-      handlers.indexOf("DeleteScript:"),
+    const helper = handlers.slice(
+      handlers.indexOf("const approved = "),
+      handlers.indexOf("return ScriptRpcs.of("),
     )
-    assert.include(saveScript, ".approve(")
+    assert.include(helper, ".approve(")
+    assert.deepStrictEqual(
+      [...handlers.matchAll(/(\w+): \([^)]*\) => approved\(/g)].map((one) => one[1]),
+      ["SaveScript", "SaveScriptDraft"],
+    )
+    assert.strictEqual((handlers.match(/\bapproved\(/g) ?? []).length, 2)
     // What answers a script's calls never reaches them (its one `approved` is told above).
     assert.notMatch(codeOf(join(SRC, "server/application/ScriptCalls.ts")), /approv(?!ed: true)/i)
     assert.notMatch(codeOf(join(SRC, "server/application/Asks.ts")), /approv/i)

@@ -68,13 +68,15 @@ export interface FolderReading {
 /**
  * The fingerprints of `dir` (`folderFingerprintsOf`), with the text of each file of `wanted`: the
  * very bytes its fingerprint was made from, so that what is read of a file is what was judged,
- * even when the file changes meanwhile.
+ * even when the file changes meanwhile. `aside`: names of its root that are not the folder's at all
+ * (Daive's own files in a draft), never read.
  */
 export const folderReadingOf = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   dir: string,
   wanted: ReadonlyArray<string>,
+  aside: ReadonlyArray<string> = [],
 ): Effect.Effect<FolderReading> =>
   Effect.gen(function* () {
     const found: Array<FileFingerprint> = []
@@ -87,6 +89,7 @@ export const folderReadingOf = (
           .readDirectory(path.join(dir, relative))
           .pipe(Effect.orElseSucceed(() => [] as Array<string>))
         for (const entry of entries.toSorted()) {
+          if (relative === "" && aside.includes(entry)) continue
           const counts = !leftOut && isDigested(entry, relative === "")
           const inFolder = relative === "" ? entry : `${relative}/${entry}`
           const at = path.join(dir, inFolder)

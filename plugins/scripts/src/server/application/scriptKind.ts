@@ -28,6 +28,7 @@ import {
 } from "../../shared/script.ts"
 import { admissionOf, startPreview } from "../domain/approvals.ts"
 import { chainProblem } from "../domain/calls.ts"
+import { scriptEditorRoute } from "../domain/routes.ts"
 import { Approvals } from "./Approvals.ts"
 import { ancestorsOf } from "./ancestors.ts"
 import { checkedScripts, functionsNow, withWritesIssues } from "./declaredWrites.ts"
@@ -36,13 +37,6 @@ import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
 import { ScriptRunner } from "./ScriptRunner.ts"
 import { Scripts } from "./Scripts.ts"
-
-/** The plugin's id: its pages are under `/p/scripts`. */
-export const PLUGIN_ID = "scripts"
-
-/** The editor of the script `name` (the web's `editorRoute`): where a run and a card lead. */
-export const scriptEditorRoute = (name: string): string =>
-  `/p/${PLUGIN_ID}/s/${encodeURIComponent(name)}`
 
 /** The most of what a script returned beside its outputs that its log keeps, in characters. */
 const RETURNED_LOGGED = 16_384
