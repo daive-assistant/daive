@@ -17,9 +17,9 @@ Settings › Plugins › GitLab. The page of merge requests asks for the address
 `allowWrites` is the switch of the only write the plugin has: posting a review (see [Writing on GitLab](index.md#writing-on-gitlab)). It is off until I turn it on, and the token's scope follows it:
 
 - **Off**: Daive only reads, with `read_api`. An agent that tries to post is refused with that reason before any card is shown.
-- **On**: an agent may post a review, which needs a token with `api`. Each post still shows every comment and waits for my yes, whatever the permission mode and whatever launched the agent; a run launched alone by an automation is refused.
+- **On**: an agent or a script may post a review, which needs a token with `api`. Each post still shows every comment and waits for my yes, whatever the permission mode and whatever launched it: an agent in a run launched alone by an automation is refused, a script there waits for my yes. Only a script's post that an action I approved beforehand declares leaves without the card (see [Writing on GitLab](index.md#writing-on-gitlab)).
 
-A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each post still asks.
+A team that wants it on for everyone fixes it in `daive.config.ts`: `["@daive/plugin-gitlab", { allowWrites: true }]`. Fixing it only lifts the switch: each post still asks, as above.
 
 ## Merge requests to sync
 
