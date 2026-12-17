@@ -743,3 +743,42 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestSer
     )
   },
 )
+
+describe("the Claude Code tools a session may use", () => {
+  it.live("are passed as the session names them, and read back the same after a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-builtin-tools-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      /** A Daive on `home`: built again, a Daive that restarted. */
+      const daive = TestApp({ home })
+      /** What the process of the session `id` was last opened with, once a turn of it ended. */
+      const openedFor = (id: string) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.SendToSession({ id, text: "hi" })
+          yield* conversationOf(client.WatchSession({ id }))
+          return (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+        })
+
+      const ids = yield* Effect.gen(function* () {
+        const sessions = yield* Sessions
+        const none = yield* sessions.create({ cwd: folder, builtinTools: [] })
+        const some = yield* sessions.create({ cwd: folder, builtinTools: ["Read", "Grep"] })
+        const all = yield* sessions.create({ cwd: folder })
+        assert.deepStrictEqual((yield* openedFor(none.id))?.builtinTools, [])
+        assert.deepStrictEqual((yield* openedFor(some.id))?.builtinTools, ["Read", "Grep"])
+        assert.notProperty(yield* openedFor(all.id), "builtinTools")
+        return { none: none.id, some: some.id, all: all.id }
+      }).pipe(Effect.provide(daive), Effect.scoped)
+
+      yield* Effect.gen(function* () {
+        const none = yield* openedFor(ids.none)
+        assert.isTrue(none?.resume)
+        assert.deepStrictEqual(none?.builtinTools, [])
+        assert.deepStrictEqual((yield* openedFor(ids.some))?.builtinTools, ["Read", "Grep"])
+        assert.notProperty(yield* openedFor(ids.all), "builtinTools")
+      }).pipe(Effect.provide(daive), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

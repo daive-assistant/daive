@@ -22,38 +22,6 @@ export interface Ask {
   readonly timeout?: number | undefined
 }
 
-/**
- * Claude Code's own tools, all refused: the session of an `ask` only answers. (It is isolated and
- * given none of Daive's tools either; this closes the built-in ones.)
- */
-export const BUILTIN_TOOLS: ReadonlyArray<string> = [
-  "Agent",
-  "AskUserQuestion",
-  "Bash",
-  "BashOutput",
-  "Edit",
-  "EnterPlanMode",
-  "ExitPlanMode",
-  "Glob",
-  "Grep",
-  "KillShell",
-  "ListMcpResources",
-  "MultiEdit",
-  "Monitor",
-  "NotebookEdit",
-  "NotebookRead",
-  "Read",
-  "ReadMcpResource",
-  "Skill",
-  "SlashCommand",
-  "Task",
-  "TodoWrite",
-  "ToolSearch",
-  "WebFetch",
-  "WebSearch",
-  "Write",
-]
-
 /** The system prompt added to a session that answers a script's question (English: Claude reads it). */
 export const askInstructions = (schema: unknown): string =>
   [
@@ -69,7 +37,8 @@ export const correctionOf = (problems: ReadonlyArray<string>): string =>
 
 /**
  * The session of one question of the script `script`: isolated (none of my Claude Code settings),
- * no tool of Daive nor of Claude Code, three turns, my default mode. The run, who is behind it and
+ * no tool of Daive nor of Claude Code (an allow list of none: a tool Claude Code adds later stays
+ * closed), three turns, my default mode. The run, who is behind it and
  * what it read are the core's to set (`RunScope.openSession`): a script cannot ask for more.
  */
 export const askSessionOf = (script: string, ask: Ask): RunSessionSpec => ({
@@ -81,7 +50,7 @@ export const askSessionOf = (script: string, ask: Ask): RunSessionSpec => ({
   instructions: askInstructions(ask.schema),
   tools: [],
   daiveTools: [],
-  disallowedTools: [...BUILTIN_TOOLS],
+  builtinTools: [],
   isolated: true,
 })
 

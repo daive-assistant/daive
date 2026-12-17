@@ -98,6 +98,12 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
+   * Claude Code's own tools it may use, as Claude Code names them (`Read`, `Grep`): none when
+   * empty, all of them when absent. An allow list: a tool Claude Code adds later stays closed to a
+   * session that names its tools. `disallowedTools` still applies on top.
+   */
+  builtinTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
    * Claude Code's own tools it must not use, as Claude Code names them (`Bash`, `Write`, `Edit`):
    * e.g. a session that only proposes, through a plugin's tools.
    */

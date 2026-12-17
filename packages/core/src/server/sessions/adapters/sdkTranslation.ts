@@ -498,6 +498,9 @@ export const optionsOf = (
     ...(request.instructions === undefined ? {} : { append: request.instructions }),
   },
   ...toolOptions(request.tools, serve),
+  // Claude Code's own tools, an allow list: `[]` is passed as `--tools=`, which opens none of
+  // them; absent, Claude Code's default set.
+  ...(request.builtinTools === undefined ? {} : { tools: [...request.builtinTools] }),
   ...(request.disallowedTools === undefined || request.disallowedTools.length === 0
     ? {}
     : { disallowedTools: [...request.disallowedTools] }),

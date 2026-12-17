@@ -892,6 +892,7 @@ export const SessionsService = Layer.effect(
             ? {}
             : { origin: { plugin: spec.origin.plugin, kind: spec.origin.kind } }),
           tools: (yield* registry.toolsFor(spec.tools ?? [], spec.daiveTools)).map(bound(one)),
+          ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
           ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
           plugins: spec.isolated === true ? [] : yield* registry.claudePlugins,
