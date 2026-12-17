@@ -76,7 +76,7 @@ import {
 import { ScriptMessages } from "../../messages.ts"
 import { writesIssues } from "../../shared/issues.ts"
 import { declaredWritesOf, type ScriptSource, type ScriptTypes } from "../../shared/rpcs.ts"
-import { SCRIPT_KIND, SCRIPT_PROGRAM, type ScriptInfo } from "../../shared/script.ts"
+import { SCRIPT_KIND, SCRIPT_PROGRAM, type ScriptInfo, writesOf } from "../../shared/script.ts"
 import { isStarter, SCRIPT_STARTERS } from "../../shared/starters.ts"
 import { useAuthorDock, useAuthorWriting } from "../components/AuthorDock.tsx"
 import { CodeWorkbench } from "../components/editor/CodeWorkbench.tsx"
@@ -939,10 +939,19 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   const approval = draftApproval === null ? read : { result: draftApproval, refresh: () => {} }
   const unapproved =
     !isNew && AsyncResult.isSuccess(approval.result) && !approval.result.value.approved
-  const declaredWrites = useMemo(
-    () => declaredWritesOf(buffer.file, AsyncResult.isSuccess(functions) ? functions.value : []),
-    [buffer.file, functions],
-  )
+  // The writes a save lets it make alone, as declared. While one names no function that writes
+  // today, a save approves nothing: the day a plugin offers it, the script would make it alone.
+  const { declaredWrites, notWrites } = useMemo(() => {
+    const known = AsyncResult.isSuccess(functions) ? functions.value : []
+    return {
+      declaredWrites: declaredWritesOf(buffer.file, known),
+      notWrites: new Set(
+        writesOf(buffer.file).filter(
+          (id) => known.length > 0 && !known.some((one) => one.id === id && one.effect === "write"),
+        ),
+      ),
+    }
+  }, [buffer.file, functions])
 
   const status = (
     <>
@@ -960,6 +969,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
         />
       ) : dirty ? (
         <Chip dot="waiting">{t("editor.stateModified")}</Chip>
+      ) : notWrites.size > 0 ? (
+        <Chip dot="waiting">{t("editor.stateNotApprovable")}</Chip>
       ) : unapproved ? (
         <Chip dot="waiting">{t("editor.stateNotApproved")}</Chip>
       ) : (
@@ -1006,6 +1017,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
           result={approval.result}
           refresh={approval.refresh}
           writes={declaredWrites}
+          notWrites={notWrites}
         />
       )}
       <Button
@@ -1014,7 +1026,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
         icon={Save}
         shortcut="Mod+S"
         pending={saving && !naming}
-        disabled={!isNew && !dirty && !unapproved}
+        disabled={!isNew && !dirty && (!unapproved || notWrites.size > 0)}
         onClick={() => void submit()}
       >
         {isNew ? t("editor.create") : t("editor.save")}

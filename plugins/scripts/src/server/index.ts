@@ -2,6 +2,7 @@ import type { Refused } from "@daive/sdk/contracts"
 import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { ScriptMessages } from "../messages.ts"
+import { writesIssues } from "../shared/issues.ts"
 import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
 import { SCRIPT_FILE, SCRIPT_PROGRAM, type ScriptInfo } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
@@ -35,13 +36,17 @@ const Handlers = ScriptRpcs.toLayer(
      * automation may start the script alone, and the writes it declares leave without asking. A
      * folder that changed again before it was read is not what I saved, and one Claude writes in
      * now (a turn begun during the save) is not approved (`Approvals.approve` refuses): either is
-     * left for the card to ask. The save itself went through.
+     * left for the card to ask. Nor is one that declares a name no function writes by today: the
+     * day a plugin offers it as a write, the script would make it alone, and I never saw it as
+     * one. It does not start anyway, and its first start then asks, naming it. The save itself
+     * went through.
      */
     const approved = (save: Effect.Effect<ScriptInfo, Refused>) =>
       Effect.gen(function* () {
         const saved = yield* save
         const { script, fingerprints } = yield* scripts.reading(saved.name)
-        if (script.digest === saved.digest) {
+        const strays = writesIssues(script.file, yield* functionsNow(catalog))
+        if (script.digest === saved.digest && strays.length === 0) {
           yield* approvals.approve(saved.name, fingerprints).pipe(Effect.ignore)
         }
         return saved
