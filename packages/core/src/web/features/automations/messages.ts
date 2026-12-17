@@ -1,0 +1,241 @@
+import { defineMessages, type Formatters } from "@daive/sdk/i18n"
+
+/**
+ * What the Automations page, the editor of an automation and Settings › Automations say,
+ * namespace `web.automations`. Why a firing did not launch is the server's (`core.triggers`).
+ */
+export const AutomationsWebMessages = defineMessages("web.automations", {
+  en: {
+    "page.title": "Automations",
+    "page.description":
+      "They launch an action when an event happens: after my go-ahead, or alone if I chose it.",
+    "page.new": "New automation",
+    "page.pause": "Pause",
+    "page.resume": "Resume",
+    "page.limits": "Limits of the automations",
+    "page.paused":
+      "Automations are paused: nothing starts alone, each launch waits for my go-ahead here.",
+    "page.readFailed": "The automations could not be read",
+    "page.empty": "No automation yet",
+    "page.emptyHelp":
+      "An automation watches for an event, a run that fails or a merge request that changes, and launches an action on what it happened to.",
+
+    "waiting.title": "Waiting for my go-ahead",
+    "waiting.help":
+      "Launches an automation held back: I run them or dismiss them, the oldest first.",
+    "waiting.empty": "Nothing waits for my go-ahead.",
+    "waiting.dismissAll": "Dismiss all",
+    "waiting.confirmDismissAll": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Dismiss 1 launch", other: `Dismiss ${p.count} launches` }),
+
+    "rules.title": "My automations",
+    "rules.help": "What I wrote here: each one fires once per event, from the moment it is saved.",
+    "rules.empty": "No automation of mine",
+    "rules.emptyHelp": "I write one here: an event, the action it launches, and how it starts.",
+    "rules.pluginsTitle": "From plugins",
+    "rules.pluginsHelp":
+      "Rules a plugin saved for me: each one is edited in its plugin, while that plugin is active.",
+
+    "rule.enabled": "Enabled",
+    "rule.disabled": "Disabled",
+    "rule.enabledNamed": (p: { name: string }) => `Enable ${p.name}`,
+    "rule.ofPlugin": (p: { owner: string }) => `From ${p.owner}`,
+    "rule.on": "When",
+    "rule.conditions": "Conditions",
+    "rule.launches": "Launches",
+    "rule.actionGone": "not known to Daive now",
+    "rule.lastFiring": "Last firing",
+    "rule.neverFired": "None recently",
+    "rule.edit": "Edit",
+    "rule.editNamed": (p: { name: string }) => `Edit ${p.name}`,
+    "rule.history": "History",
+    "rule.historyNamed": (p: { name: string }) => `History of ${p.name}`,
+    "rule.delete": "Delete",
+    "rule.confirmDelete": "Delete it",
+    "rule.deleted": (p: { name: string }) => `Automation “${p.name}” deleted`,
+
+    "mode.queue": "Asks me first",
+    "mode.queueHelp":
+      "Each launch waits for my go-ahead, on this page and in my notifications, until I run or dismiss it.",
+    "mode.auto": "Alone",
+    "mode.autoHelp":
+      "It launches by itself, as if I had, within the limits of Settings › Automations; beyond them, the launch waits for me. A write outside Daive still asks me, each time.",
+
+    "firing.launching": "Launching",
+    "firing.launched": "Launched",
+    "firing.queued": "Waits for my go-ahead",
+    "firing.skipped": "Not launched",
+    "firing.on": (p: { event: string }) => `On ${p.event}`,
+    "firing.by": (p: { owner: string }) => `Rule of ${p.owner}`,
+    "firing.released": "After my go-ahead",
+    "firing.run": "Run",
+    "firing.runNamed": (p: { rule: string }) => `Run ${p.rule} now`,
+    "firing.dismiss": "Dismiss",
+    "firing.dismissNamed": (p: { rule: string }) => `Dismiss this launch of ${p.rule}`,
+    "firing.dismissPlugin": "Its plugin dismisses it, not this page.",
+    "firing.started": (p: { rule: string }) => `${p.rule} is launched`,
+    "firing.seeRun": "See the run",
+
+    "history.title": "History",
+    "history.help":
+      "What each automation did with an event, the latest first, and why it did not launch.",
+    "history.empty": "Nothing yet: each event an automation watches for shows here.",
+    "history.more": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 older firing is not shown.",
+        other: `${p.count} older firings are not shown.`,
+      }),
+    "history.filter": "The firings of one automation",
+    "history.all": "Every automation",
+    "history.clear": "Show all",
+
+    "event.unknown": "an event Daive does not know",
+    "condition.yes": "yes",
+    "condition.no": "no",
+    "condition.text": (p: { value: string }) => `“${p.value}”`,
+    "condition.is": (p: { field: string; value: string }) => `${p.field} is ${p.value}`,
+    "condition.always": (p: { conditions: string }) => `If ${p.conditions}`,
+    "condition.on": (p: { event: string; conditions: string }) =>
+      `For “${p.event}”, if ${p.conditions}`,
+
+    "editor.loading": "Loading the automation",
+    "editor.newTitle": "New automation",
+    "editor.editTitle": "Automation",
+    "editor.newDescription": "When an event happens, it launches an action on what it happened to.",
+    "editor.editDescription": "Saved, it applies to the events that happen from then on.",
+    "editor.readFailed": "The automations could not be read",
+    "editor.readFailedHelp": "Daive could not read its automations: I try again once it answers.",
+    "editor.notFound": "Automation not found",
+    "editor.notFoundHelp": "Daive does not know this automation: it may have been deleted.",
+    "editor.back": "See the automations",
+    "editor.saved": (p: { name: string }) => `Automation “${p.name}” saved`,
+    "editor.save": "Save",
+    "editor.create": "Create the automation",
+    "editor.close": "Close",
+    "editor.seeHistory": "See its history",
+    "editor.idle": "A name, an event and an action are enough.",
+    "editor.identity": "Name",
+    "editor.identityHelp": "What I call it, and whether it watches.",
+    "editor.name": "Name",
+    "editor.namePlaceholder": "Fix a failed pipeline",
+    "editor.enabled": "Enabled",
+    "editor.enabledHelp": "Disabled, it fires on nothing; what already waits stays.",
+    "editor.events": "When",
+    "editor.eventsHelp":
+      "The events it fires on, among everything Daive knows: on what each happened to, when it happened to something.",
+    "editor.action": "Launch",
+    "editor.actionHelp": "The action it launches, and the inputs I give it.",
+    "editor.where": "Where",
+    "editor.whereHelp": "Where it runs when an event happens to no target.",
+    "editor.mode": "How it starts",
+    "editor.modeHelp": "After my go-ahead, or alone.",
+
+    "events.picker": "The events it fires on",
+    "events.failed": "I could not read the events Daive knows.",
+    "events.conditions": "Conditions",
+    "events.conditionsHelp": "An event only counts when the fields of its data hold these values.",
+    "events.since":
+      "It only fires on what happens once it is saved: nothing that already happened launches it.",
+
+    "action.label": "Action",
+    "action.help": "Only the actions that can be launched on what its events happen to.",
+    "action.helpNoEvent": "Pick its events first: the actions offered depend on them.",
+    "action.pick": "Pick an action",
+    "action.loading": "Loading the actions",
+    "action.failed": "I could not read the actions Daive knows.",
+    "action.noneOffered": "No action can be launched on what these events happen to.",
+    "action.goneReason": "This action is not known to Daive now",
+    "action.notOfferedReason": "This action cannot be launched on what these events happen to",
+    "action.hasIssues":
+      "This action has problems to fix: until they are, each launch waits for my go-ahead.",
+
+    "inputs.title": "Inputs",
+    "inputs.help":
+      "Each comes from the target or its default, as in the launch dialog, unless I fix its value here.",
+    "inputs.none": "This action takes no input.",
+    "inputs.fixed": "Fixed here",
+    "inputs.fromTarget": "From the target",
+    "inputs.fromDefault": "Its default",
+    "inputs.open": "Given at launch, or the launch waits for me",
+    "inputs.notFixable": "Given at launch",
+    "inputs.fix": (p: { input: string }) => `Fix the value of ${p.input}`,
+    "inputs.fixLabel": "Fixed",
+    "inputs.valueOf": (p: { input: string }) => `Value of ${p.input}`,
+
+    "where.label": "Workspace",
+    "where.hint":
+      "Without one, such an event waits for my go-ahead, unless it happens in a run: then it runs in that run's workspace.",
+    "where.none": "None: it waits for my go-ahead",
+    "where.loading": "Loading the workspaces",
+    "where.unavailable": "Its folder cannot be found",
+    "where.missing": "Workspace not found",
+    "where.missingReason": "This workspace is no longer in Daive",
+    "where.failed": "I could not read my workspaces.",
+
+    "summary.title": "What will happen",
+    "summary.when": "When",
+    "summary.noEvents": "Nothing yet: I pick at least one event.",
+    "summary.quoted": (p: { label: string }) => `“${p.label}”`,
+    "summary.events": (p: { events: string }) => `At each event ${p.events}.`,
+    "summary.conditions": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "One condition filters it.",
+        other: `${p.count} conditions filter it.`,
+      }),
+    "summary.launch": "It launches",
+    "summary.noAction": "Nothing yet: I pick an action.",
+    "summary.action": (p: { action: string }) => `“${p.action}”, on what the event happened to.`,
+    "summary.fixed": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "With 1 input fixed here.",
+        other: `With ${p.count} inputs fixed here.`,
+      }),
+    "summary.untargeted": (p: { workspace: string }) =>
+      `For an event on no target, outside a run, it runs in “${p.workspace}”.`,
+    "summary.untargetedWaits":
+      "For an event on no target, outside a run, it waits for my go-ahead: no workspace is picked.",
+    "summary.how": "How",
+    "summary.queue": "Each launch waits for my go-ahead.",
+    "summary.auto": "Alone, within the limits of Settings › Automations.",
+    "summary.disabled": "It is disabled: it fires on nothing.",
+
+    "issue.name": "I give it a name.",
+    "issue.events": "I pick at least one event.",
+    "issue.unknownEvent": "One of its events is not known to Daive, or its plugin is not listed.",
+    "issue.emptyValue": (p: { field: string }) => `The condition on “${p.field}” needs a value.`,
+    "issue.action": "I pick the action it launches.",
+    "issue.actionGone": "The action it launches is not known to Daive now.",
+    "issue.actionNotOffered":
+      "The action it launches cannot be launched on what its events happen to.",
+
+    "limits.title": "Automations",
+    "limits.intro":
+      "What holds an automation back from starting alone: beyond a limit, its launch waits for my go-ahead.",
+    "limits.seeAutomations": "See the automations",
+    "limits.readFailed": "My limits could not be read",
+    "limits.failed": "This change could not be saved.",
+    "limits.pauseTitle": "Pause",
+    "limits.pauseHint": "Everything at once, nothing lost.",
+    "limits.paused": "Pause every automation",
+    "limits.pausedHelp":
+      "Nothing starts alone any more: each launch waits for my go-ahead on the Automations page.",
+    "limits.capsTitle": "Limits",
+    "limits.capsHint": "Each one holds back an automation that acts alone.",
+    "limits.perRuleDay": "Starts alone per day, per automation",
+    "limits.perRuleDayHelp": "Beyond, its launches wait for my go-ahead until the next day.",
+    "limits.atOnce": "Runs launched alone at once",
+    "limits.atOnceHelp":
+      "Beyond, a new launch waits for my go-ahead: twenty failed pipelines do not start twenty runs.",
+    "limits.perRun": "Starts alone for one run",
+    "limits.perRunHelp":
+      "Beyond, an automation no longer starts on what happens to that run or its steps.",
+    "limits.depth": "Automations in a row",
+    "limits.depthHelp":
+      "An automation that starts on what another launched, and so on: beyond, the chain stops.",
+    "limits.starts": "starts",
+    "limits.runs": "runs",
+    "limits.inARow": "in a row",
+    "limits.invalid": (p: { min: number; max: number }) =>
+      `A whole number, from ${p.min} to ${p.max}.`,
+  },
+})
