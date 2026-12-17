@@ -1,4 +1,4 @@
-import { defineMessages } from "../../i18n/index.ts"
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
 
 /**
  * What the store says, namespace `core.store`: the words of a data source's state, the refusals
@@ -12,6 +12,25 @@ export const StoreMessages = defineMessages("core.store", {
     "state.ok": "Up to date",
     "state.failing": "Failing",
     unknownSource: "No plugin reads this data source.",
+    /** What a run's body reads by a whole name (`RunScope.stores`) and no plugin declares. */
+    unknownKind: (p: { kind: string }) =>
+      `No plugin of this project keeps rows of ${p.kind}: give the whole name of a kind, as <plugin>.<kind>.`,
+    unknownSourceNamed: (p: { source: string }) =>
+      `No plugin of this project has the data source ${p.source}: give its whole name, as <plugin>.<source>.`,
+    unknownField: (p: { kind: string; field: string }) =>
+      `${p.kind} has no field ${p.field} to narrow by: only the fields its plugin declares.`,
+    "whereType.string": (p: { kind: string; field: string }) =>
+      `The field ${p.field} of ${p.kind} is compared with a text.`,
+    "whereType.number": (p: { kind: string; field: string }) =>
+      `The field ${p.field} of ${p.kind} is compared with a number.`,
+    "whereType.boolean": (p: { kind: string; field: string }) =>
+      `The field ${p.field} of ${p.kind} is compared with true or false.`,
+    "whereType.ref": (p: { kind: string; field: string }) =>
+      `The field ${p.field} of ${p.kind} is compared with the id of a row, a text or a number.`,
+    notItsSource: (p: { kind: string; source: string }) =>
+      `The data source ${p.source} reads no rows of ${p.kind}.`,
+    rowsLimit: (p: { max: number }, f: Formatters) =>
+      `How many rows to give is a whole number, from 1 to ${f.number(p.max)}.`,
     unknownStore: (p: { owner: string }) => `The plugin ${p.owner} keeps no store.`,
     /** A bug of the plugin: every kind it reads or writes is declared first. */
     undeclaredKind: (p: { owner: string; kind: string }) =>

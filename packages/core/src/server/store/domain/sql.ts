@@ -82,12 +82,17 @@ export const dropIndexStatement = (name: string): string => {
   return `DROP INDEX IF EXISTS "${name}"`
 }
 
-/** Which rows of a kind: the shape of the SDK's `RowQuery`. */
+/**
+ * Which rows of a kind: the shape of the SDK's `RowQuery`, and two things it has not: a source
+ * with no `key` (the rows any of its instances holds), and `limit`.
+ */
 export interface RowQuery {
   readonly kind: string
-  readonly source?: { readonly name: string; readonly key: string }
+  readonly source?: { readonly name: string; readonly key?: string }
   readonly where?: Readonly<Record<string, string | number | boolean>>
   readonly owner?: { readonly kind: string; readonly id: RowId }
+  /** At most that many rows, the first by id (compared as text). A count leaves it out. */
+  readonly limit?: number
 }
 
 type Shaped =
@@ -120,9 +125,10 @@ const shapeOf = (store: string, schema: StoreSchema, query: RowQuery): Shaped =>
         ? ["entities.kind", "entities.id"]
         : ["entities.owner_kind", "entities.owner_id"]
     where.push(
-      `EXISTS (SELECT 1 FROM memberships AS held WHERE held.store = entities.store AND held.source = ? AND held.key = ? AND held.kind = ${heldKind} AND held.id = ${heldId})`,
+      `EXISTS (SELECT 1 FROM memberships AS held WHERE held.store = entities.store AND held.source = ?${query.source.key === undefined ? "" : " AND held.key = ?"} AND held.kind = ${heldKind} AND held.id = ${heldId})`,
     )
-    params.push(query.source.name, query.source.key)
+    params.push(query.source.name)
+    if (query.source.key !== undefined) params.push(query.source.key)
   }
   if (query.owner !== undefined) {
     where.push("owner_kind = ?", "owner_id = ?")
@@ -177,8 +183,15 @@ const statementOf = (
 }
 
 /** The rows of `query` (`id`, `data`, `fetched_at`), or why the query names what is not declared. */
-export const rowsStatement = (store: string, schema: StoreSchema, query: RowQuery): Queried =>
-  statementOf("id, data, fetched_at", store, schema, query)
+export const rowsStatement = (store: string, schema: StoreSchema, query: RowQuery): Queried => {
+  const built = statementOf("id, data, fetched_at", store, schema, query)
+  if (built._tag === "Refused" || query.limit === undefined) return built
+  return {
+    ...built,
+    sql: `${built.sql} ORDER BY id LIMIT ?`,
+    params: [...built.params, query.limit],
+  }
+}
 
 /** How many rows `query` gives (`total`). */
 export const countStatement = (store: string, schema: StoreSchema, query: RowQuery): Queried =>

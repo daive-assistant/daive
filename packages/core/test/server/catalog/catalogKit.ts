@@ -1,4 +1,10 @@
-import { type EventKind, literal, type TargetRef, type WorkspaceChoice } from "@daive/sdk/contracts"
+import {
+  type DeclaredStore,
+  type EventKind,
+  literal,
+  type TargetRef,
+  type WorkspaceChoice,
+} from "@daive/sdk/contracts"
 import type { LinkDecl, Row, RowQuery, TargetKind } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { Cause, Effect, Exit, FileSystem, Layer, Stream, SubscriptionRef } from "effect"
@@ -60,11 +66,12 @@ export const ref = (kind: string, id: string): TargetRef => ({ kind, id })
 
 /**
  * What the app gives the catalog, held by the test: the rows of each plugin's store by kind
- * (`<owner>/<kind>`), and the kinds of event declared now.
+ * (`<owner>/<kind>`), the kinds of event and the stores declared now.
  */
 export interface Sources {
   readonly rows: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, ReadonlyArray<Row>>>
   readonly eventKinds: SubscriptionRef.SubscriptionRef<ReadonlyArray<EventKind>>
+  readonly stores: SubscriptionRef.SubscriptionRef<ReadonlyArray<DeclaredStore>>
 }
 
 /** The rows of `owner`'s kind `kind` the test's store holds now. */
@@ -81,6 +88,7 @@ const sourcesLayer = (sources: Sources) =>
           Stream.map((held) => held.get(`${owner}/${query.kind}`) ?? []),
         ),
       eventKinds: SubscriptionRef.changes(sources.eventKinds),
+      stores: SubscriptionRef.changes(sources.stores),
     }),
   )
 
@@ -111,6 +119,7 @@ export const withCatalog = <A, E, R>(
     const sources: Sources = {
       rows: yield* SubscriptionRef.make<ReadonlyMap<string, ReadonlyArray<Row>>>(new Map()),
       eventKinds: yield* SubscriptionRef.make<ReadonlyArray<EventKind>>([]),
+      stores: yield* SubscriptionRef.make<ReadonlyArray<DeclaredStore>>([]),
     }
     return yield* test(sources, directory).pipe(Effect.provide(catalogAt(directory, sources)))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

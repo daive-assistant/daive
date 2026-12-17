@@ -12,13 +12,23 @@ import {
   type KindChanges,
   type Row,
   type RowId,
-  type RowQuery,
   type SourceFailed,
   STORE_FIELD_PATTERN,
   STORE_NAME_PATTERN,
   type StoreSpec,
 } from "@daive/sdk/server"
-import { Clock, Context, Effect, Layer, Option, PubSub, Schema, type Scope, Stream } from "effect"
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Schema,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { Redactor } from "../../platform/index.ts"
 import {
   type HeldRow,
@@ -43,6 +53,7 @@ import {
   indexPrefixOf,
   indexStatements,
   type Queried,
+  type RowQuery,
   rowsStatement,
   SQL,
 } from "../domain/sql.ts"
@@ -140,6 +151,10 @@ export class Stores extends Context.Service<
      * kept under empties it: rows, values read on demand, and where each instance stood.
      */
     readonly declare: (owner: string, spec: StoreSpec) => Effect.Effect<void, Refused, Scope.Scope>
+    /** The stores declared now, by plugin, at once and then on every change. */
+    readonly declared: Stream.Stream<ReadonlyMap<string, StoreSchema>>
+    /** The store `owner` declares now, `undefined` when it declares none. */
+    readonly schema: (owner: string) => Effect.Effect<StoreSchema | undefined>
     /** The data source `source` as `owner` declared it. One it did not declare dies. */
     readonly source: (owner: string, source: string) => Effect.Effect<SourceSchema>
     readonly get: (owner: string, kind: string, id: RowId) => Effect.Effect<Option.Option<Row>>
@@ -241,7 +256,7 @@ export class Stores extends Context.Service<
     Effect.gen(function* () {
       const { database } = yield* StoreDatabase
       const redactor = yield* Redactor
-      const declared = new Map<string, StoreSchema>()
+      const declared = yield* SubscriptionRef.make<ReadonlyMap<string, StoreSchema>>(new Map())
       const lazyReaders = new Map<string, (row: Row) => Effect.Effect<unknown, SourceFailed>>()
       /** The kinds of a store a write touched; `null` for all of them. */
       const touched = yield* PubSub.unbounded<{
@@ -253,7 +268,8 @@ export class Stores extends Context.Service<
           ? Effect.void
           : Effect.asVoid(PubSub.publish(touched, { owner, kinds }))
 
-      const schemaOf = (owner: string): StoreSchema => declared.get(owner) ?? EMPTY_SCHEMA
+      const schemaOf = (owner: string): StoreSchema =>
+        SubscriptionRef.getUnsafe(declared).get(owner) ?? EMPTY_SCHEMA
       const kindOf = (owner: string, kind: string): KindSchema => {
         const found = schemaOf(owner).kinds.get(kind)
         if (found === undefined) throw bug(StoreMessages.text("undeclaredKind", { owner, kind }))
@@ -385,7 +401,7 @@ export class Stores extends Context.Service<
       }
 
       const declare = Effect.fn("store.Stores.declare")(function* (owner: string, spec: StoreSpec) {
-        if (declared.has(owner)) {
+        if ((yield* SubscriptionRef.get(declared)).has(owner)) {
           return yield* Effect.die(new Error(`${owner} declares its store twice.`))
         }
         const checked = checkStore(spec, { name: STORE_NAME_PATTERN, field: STORE_FIELD_PATTERN })
@@ -424,11 +440,15 @@ export class Stores extends Context.Service<
             Effect.annotateLogs({ store: owner }),
           )
         }
-        declared.set(owner, schema)
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            if (declared.get(owner) === schema) declared.delete(owner)
-          }),
+        yield* Effect.acquireRelease(
+          SubscriptionRef.update(declared, (held) => new Map(held).set(owner, schema)),
+          () =>
+            SubscriptionRef.update(declared, (held) => {
+              if (held.get(owner) !== schema) return held
+              const next = new Map(held)
+              next.delete(owner)
+              return next
+            }),
         )
       })
 
@@ -686,7 +706,7 @@ export class Stores extends Context.Service<
       })
 
       const empty = Effect.fn("store.Stores.empty")(function* (owner: string) {
-        if (!declared.has(owner)) {
+        if (!(yield* SubscriptionRef.get(declared)).has(owner)) {
           return yield* new Refused({ message: StoreMessages.text("unknownStore", { owner }) })
         }
         yield* Effect.sync(() => {
@@ -704,7 +724,7 @@ export class Stores extends Context.Service<
       })
 
       const info = Effect.sync(() =>
-        [...declared]
+        [...SubscriptionRef.getUnsafe(declared)]
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
           .map(([owner, schema]): StoreInfo => {
             const held = new Map(
@@ -723,6 +743,10 @@ export class Stores extends Context.Service<
 
       return Stores.of({
         declare,
+        declared: SubscriptionRef.changes(declared),
+        schema: Effect.fn("store.Stores.schema")((owner: string) =>
+          Effect.map(SubscriptionRef.get(declared), (held) => held.get(owner)),
+        ),
         source,
         get,
         rows,

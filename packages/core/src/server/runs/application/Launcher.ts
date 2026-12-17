@@ -54,6 +54,7 @@ import {
   type RunBehind,
   RunFailed,
   type RunScope,
+  type RunStores,
   Sessions,
   type TriggerLaunch,
 } from "@daive/sdk/server"
@@ -103,6 +104,7 @@ import {
   writeLineOf,
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
+import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunStore } from "./RunStore.ts"
 import { stopRunWith } from "./stopRun.ts"
@@ -271,6 +273,7 @@ export class Launcher extends Context.Service<
       const workspaces = yield* Workspaces
       const sessions = yield* Sessions
       const runLog = yield* RunLog
+      const storeReads = yield* RunStoreReads
       const preferences = yield* Preferences
       const home = yield* Home
       const redactor = yield* Redactor
@@ -439,6 +442,20 @@ export class Launcher extends Context.Service<
             preview,
           } satisfies Called
         })
+
+      /**
+       * The plugins' stores, for the body of `id`: people outside wrote what they hold, so a read
+       * that answers marks the run before its body has the answer, whatever it found.
+       */
+      const storesOf = (id: string): RunStores => {
+        const marking = <A, E>(read: Effect.Effect<A, E>) => Effect.tap(read, () => markOutside(id))
+        return {
+          get: (kind, row) => marking(storeReads.get(kind, row)),
+          rows: (query) => marking(storeReads.rows(query)),
+          count: (query) => marking(storeReads.count(query)),
+          refresh: storeReads.refresh,
+        }
+      }
 
       /** The current launchable of `run`'s subject, for its outputs. */
       const launchableOf = (run: Run) =>
@@ -686,6 +703,7 @@ export class Launcher extends Context.Service<
               )
             : Effect.die(new Error(`not a page of Daive: ${path.slice(0, 80)}`)),
         call: (request) => call(run.id, request),
+        stores: storesOf(run.id),
         confirm: ({ preview, allow, deny }) =>
           Effect.map(askConfirm(run.id, preview, { allow, deny }), (allowed) =>
             allowed ? "allow" : "deny",

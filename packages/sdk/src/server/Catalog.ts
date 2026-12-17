@@ -356,9 +356,9 @@ export class Catalog extends Context.Service<
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
     /**
      * The whole catalog, as the web reads it: target kinds with their fields and events, action
-     * kinds, operations, functions and launchables with their issues. At once and then on every change. A
-     * plugin of actions checks its definitions against it (a missing kind, a wrong input type)
-     * and gives its author the palette.
+     * kinds, operations, functions, the plugins' stores and launchables with their issues. At once
+     * and then on every change. A plugin of actions checks its definitions against it (a missing
+     * kind, a wrong input type) and gives its author the palette.
      */
     readonly changes: Stream.Stream<CatalogSnapshot>
     /**
