@@ -74,7 +74,8 @@ export const returnedLine = (
  * (`admissionOf`, the table). A folder that has to be asked about waits on a confirm card that
  * names who started it, the files that changed and the writes it declares: yes approves the folder
  * as the card read it and starts, no ends the run. A folder that changed again while the card
- * waited is asked again: what I approve is what runs.
+ * waited is asked again: what I approve is what runs. While Claude is in a turn in the folder,
+ * neither my launch nor my yes approves it (`Approvals.approve`): the run ends, saying why.
  *
  * Everything comes from the one reading that was judged (`Scripts.reading`): the files the process
  * may load, and the writes it may make. A `script.json` that changes later gives the run nothing.
@@ -136,7 +137,11 @@ export const makeScriptKind = Effect.gen(function* () {
           writes: writes.length > 0,
         })
         if (admission._tag === "start") {
-          if (admission.record) yield* approvals.approve(name, now.fingerprints)
+          if (admission.record) {
+            yield* approvals
+              .approve(name, now.fingerprints)
+              .pipe(Effect.mapError((refused) => failed(refused.message)))
+          }
           return { ...now, writes: admission.writes ? writes : [] }
         }
         const change = yield* approvals.changeOf(name, now.fingerprints)
@@ -159,7 +164,9 @@ export const makeScriptKind = Effect.gen(function* () {
         // My yes is to the folder the card read: one that changed since is asked again.
         const after = yield* read(name)
         if (sameFolder(after.fingerprints, now.fingerprints)) {
-          yield* approvals.approve(name, now.fingerprints)
+          yield* approvals
+            .approve(name, now.fingerprints)
+            .pipe(Effect.mapError((refused) => failed(refused.message)))
           return { ...now, writes }
         }
       }

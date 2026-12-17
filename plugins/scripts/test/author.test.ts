@@ -3,11 +3,20 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
 import {
+  type CatalogSnapshot,
+  isEnded,
   isTextKey,
+  type Launchable,
+  plan,
   type Refused,
+  type Run,
   type Session,
   type SessionEntry,
   type SessionEvent,
+  subjectKey,
+  type TargetLookup,
+  WORKSPACE_KIND,
+  type Workspace,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
@@ -320,7 +329,7 @@ describe("the scripts' Author, docked beside the editor", () => {
       ),
   )
 
-  it.live("leaves my script unsaved, and unapproved, while Claude writes in its folder", () =>
+  it.live("neither saves, launches nor approves my script while Claude writes in its folder", () =>
     withApp(
       ({ scripts, core, home }) =>
         Effect.gen(function* () {
@@ -357,6 +366,36 @@ describe("the scripts' Author, docked beside the editor", () => {
             }),
           )
           assert.deepStrictEqual(keyOf(busy), { key: "scripts.refused.authorBusy" })
+          assert.strictEqual(approvedDigest(), initial.digest)
+
+          // Nor does my launch, from wherever it comes: the run ends without starting it.
+          mkdirSync(join(home, "user-home", "api"), { recursive: true })
+          const { id: workspace } = yield* core.AddWorkspace({ path: "~/api" })
+          const catalog = yield* first(core.WatchCatalog(), (it: CatalogSnapshot) =>
+            it.launchables.some((one) => subjectKey(one.subject) === "script:counter"),
+          )
+          const planned = plan({
+            launchable: catalog.launchables.find(
+              (one) => subjectKey(one.subject) === "script:counter",
+            ) as Launchable,
+            targets: (yield* core.ListTargets({
+              refs: [{ kind: WORKSPACE_KIND, id: workspace }],
+            })).flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
+            kinds: catalog.targetKinds,
+            workspaces: yield* first(core.WatchWorkspaces(), (all: ReadonlyArray<Workspace>) =>
+              all.some((one) => one.id === workspace),
+            ),
+            reads: {},
+            choices: { inputs: {}, workspace: null },
+          })
+          assert.isNotNull(planned.request, JSON.stringify(planned.needs))
+          if (planned.request === null) return
+          const { run } = yield* core.Launch({ request: planned.request })
+          const launched = yield* first(core.WatchRun({ id: run.id }), (one: Run) =>
+            isEnded(one.status),
+          )
+          assert.strictEqual(launched.status, "failed")
+          assert.deepStrictEqual(launched.error, { key: "scripts.guard.authorWriting" })
           assert.strictEqual(approvedDigest(), initial.digest)
 
           // Its turn over, I save what the editor shows me, the helper named beside the action.

@@ -7,6 +7,7 @@ import {
   Refused,
   type ResolvedInput,
   type Run,
+  type Session,
 } from "@daive/sdk/contracts"
 import {
   type ActionKind,
@@ -43,8 +44,10 @@ import { scriptEditorRoute } from "../src/server/domain/routes.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { SCRIPT_LIMITS, type ScriptFile, type ScriptInfo } from "../src/shared/script.ts"
 import {
+  authorOf,
   fakeCatalog,
   fakeRuns,
+  fakeSessions,
   keyOf,
   memoryFiles,
   recordingScope,
@@ -155,6 +158,8 @@ interface World {
   readonly result?: Effect.Effect<ScriptResult, ScriptFailed>
   /** The tests made of what an editor showed, by name. */
   readonly tests?: Readonly<Record<string, ScriptTest>>
+  /** The sessions Daive holds: the Author's conversations on a script among them. */
+  readonly sessions?: ReadonlyArray<Session>
 }
 
 /** The kind over fakes: the process is a counter, the approvals a file in memory. */
@@ -249,7 +254,14 @@ const withKind = <A, E>(
           git: () => Effect.die("not used"),
         }),
       ),
-      Approvals.layer.pipe(Layer.provide(Layer.succeed(PluginFiles, files.service))),
+      Approvals.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            Layer.succeed(PluginFiles, files.service),
+            fakeSessions(() => world.sessions ?? []),
+          ),
+        ),
+      ),
       Layer.succeed(
         ScriptTests,
         ScriptTests.of({
@@ -372,9 +384,48 @@ describe("a run I launched", () => {
     ),
   )
 
+  it.effect("starts nothing, and approves nothing, while Claude is in a turn in its folder", () =>
+    withKind(
+      {
+        disk: { folders: { ready: PULLED } },
+        approved: { ready: SAVED },
+        sessions: [authorOf("ready", "running")],
+      },
+      ({ kind, executions, files, approvedDigest }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched("ready", { behind: "me" })
+          assert.strictEqual(
+            failure(yield* Effect.exit(start(kind, scope))),
+            "scripts.guard.authorWriting",
+          )
+          assert.deepStrictEqual(executions, [])
+          assert.deepStrictEqual(of("confirm"), [])
+          assert.strictEqual(files.writes.size, 0)
+          assert.strictEqual(approvedDigest("ready"), digestOfFingerprints(SAVED))
+        }),
+    ),
+  )
+
+  it.effect("starts as usual while Claude is in a turn, when the folder is as I approved it", () =>
+    withKind(
+      { approved: { ready: SAVED }, sessions: [authorOf("ready", "running")] },
+      ({ kind, executions, files }) =>
+        Effect.gen(function* () {
+          yield* start(kind, launched("ready", { behind: "me" }).scope)
+          assert.strictEqual(executions.length, 1)
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
   it.effect("starts a script it launches as a step, and approves nothing for it", () =>
     withKind(
-      { disk: { folders: { ready: SAVED, other: PULLED } }, runs: [runOf("ready", { id: "top" })] },
+      {
+        disk: { folders: { ready: SAVED, other: PULLED } },
+        runs: [runOf("ready", { id: "top" })],
+        // A step approves nothing: Claude's turn in its folder changes nothing to it.
+        sessions: [authorOf("other", "running")],
+      },
       ({ kind, executions, files }) =>
         Effect.gen(function* () {
           const { scope, of } = launched("other", { behind: "me" }, { parent: "top" })
@@ -711,6 +762,30 @@ describe("the writes a run may make without asking me", () => {
           ])
           assert.deepStrictEqual(granted, [["probe.post_note", "probe.close_note"]])
           assert.strictEqual(approvedDigest("ready"), digestOfFingerprints(PULLED))
+        }),
+    ),
+  )
+
+  it.effect("are not approved by my yes while Claude is in a turn in the folder", () =>
+    withKind(
+      {
+        disk: { folders: { ready: PULLED }, writes: WRITES },
+        approved: { ready: SAVED },
+        sessions: [authorOf("ready", "waiting")],
+      },
+      ({ kind, executions, granted, files }) =>
+        Effect.gen(function* () {
+          for (const behind of ["me", "rule"] as const) {
+            const { scope, of } = launched("ready", { behind, confirms: ["allow"] })
+            assert.strictEqual(
+              failure(yield* Effect.exit(start(kind, scope))),
+              "scripts.guard.authorWriting",
+            )
+            assert.strictEqual(of("confirm").length, 1)
+          }
+          assert.deepStrictEqual(executions, [])
+          assert.deepStrictEqual(granted, [])
+          assert.strictEqual(files.writes.size, 0)
         }),
     ),
   )
