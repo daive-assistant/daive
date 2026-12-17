@@ -13,6 +13,7 @@ import {
   type ActionKind,
   OperationFailed,
   type OperationSpec,
+  type RunBehind,
   RunFailed,
   type RunScope,
   Sessions,
@@ -1427,6 +1428,38 @@ describe("what a restart cut", () => {
           assert.deepStrictEqual([done.status, done.error], ["succeeded", null])
           assert.lengthOf(done.sessions, 1)
         }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+      })
+    }),
+  )
+
+  it.live("starts again with nobody behind it when a plugin resumes it, though I launched it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      const behind: Array<RunBehind> = []
+      const kind = acmeKind([onIssue("note")], {
+        note: (scope) => Effect.sync(() => void behind.push(scope.behind)),
+      })
+      return Effect.gen(function* () {
+        const launchCut = Effect.gen(function* () {
+          yield* registerAcme(kind)
+          const request = yield* requestFor({ kind: "acme", name: "note" }, [ISSUE], workspaces)
+          const run = yield* (yield* Launcher).launch(request, ME)
+          yield* runWhen(run.id, (it) => it.status === "preparing")
+          return yield* onDisk(home, run.id, (it) => it.status === "preparing")
+        }).pipe(Effect.provide(runsApp(home, workspaces, "never")), Effect.scoped)
+        const byPlugin = yield* launchCut
+        const byMe = yield* launchCut
+
+        yield* Effect.gen(function* () {
+          yield* registerAcme(kind)
+          const launcher = yield* Launcher
+          yield* launcher.resume(byPlugin.id, { byPlugin: true })
+          yield* runWhen(byPlugin.id, (it) => it.status === "succeeded")
+          yield* launcher.resume(byMe.id)
+          yield* runWhen(byMe.id, (it) => it.status === "succeeded")
+          // My launch was before the restart: what the plugin starts again is not my gesture.
+          assert.deepStrictEqual(behind, ["nobody", "me"])
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
       })
     }),
   )

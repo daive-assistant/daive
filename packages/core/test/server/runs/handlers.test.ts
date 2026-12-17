@@ -3,13 +3,7 @@ import { type ActionKind, RunFailed, RunInterrupted, type TargetKind } from "@da
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import {
-  Launcher,
-  RunLog,
-  Runs,
-  runsFacetOf,
-  triggersFacetOf,
-} from "../../../src/server/runs/index.ts"
+import { Launcher, RunLog, Runs, runsFacetOf } from "../../../src/server/runs/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { requestFor, runsApp, runsClient, withHome, workspaceAt } from "./runsKit.ts"
 
@@ -193,7 +187,7 @@ describe("the runs, over their RPCs and to a plugin", () => {
     }),
   )
 
-  it.live("a plugin reads runs and launches alone through its facets", () =>
+  it.live("a plugin reads the runs through its facet, its triggers' too", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
@@ -201,10 +195,9 @@ describe("the runs, over their RPCs and to a plugin", () => {
         yield* catalog.registerTargetKind("acme", issueKind)
         yield* catalog.registerActionKind("acme", acme([]))
         const launcher = yield* Launcher
-        const runs = runsFacetOf(yield* Runs, yield* RunLog, launcher)
-        const triggers = triggersFacetOf(launcher, "acme")
+        const runs = runsFacetOf(yield* Runs, yield* RunLog, launcher.resume)
 
-        const launched = yield* triggers.launch({
+        const launched = yield* launcher.launchByTrigger("acme", {
           trigger: "nightly",
           subject: { kind: "acme", name: "report" },
           targets: [ISSUE],

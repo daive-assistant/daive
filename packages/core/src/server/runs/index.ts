@@ -16,6 +16,7 @@ import { SessionActionKindLive } from "./application/SessionActionKind.ts"
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
 export {
   Launcher,
+  ofTreeLauncher,
   REATTACH_WAIT,
   type RuleFiring,
   RunBody,
@@ -26,7 +27,7 @@ export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"
 export { Runs } from "./application/Runs.ts"
-export { RUNS_FOLLOWED, runsFacetOf, triggersFacetOf } from "./application/runsFacet.ts"
+export { RUNS_FOLLOWED, runsFacetOf } from "./application/runsFacet.ts"
 export {
   CLAUDE_CODE_MODEL,
   SESSION_DEFINITIONS,
@@ -39,7 +40,7 @@ export {
 export { fitData } from "./domain/eventData.ts"
 export { noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
-export { INDEX_LIMIT, isLaunchedAlone, modeAtMost } from "./domain/runRecord.ts"
+export { INDEX_LIMIT, isLaunchedAlone, modeAtMost, triggerKeyOf } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
 export { RunNotices } from "./ports/RunNotices.ts"
 export { RunStoreReads } from "./ports/RunStoreReads.ts"

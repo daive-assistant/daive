@@ -100,6 +100,7 @@ import {
   nextStepOf,
   summaryOf,
   targetRefsOf,
+  triggerKeyOf,
   withWaits,
   writeFailedLineOf,
   writeLineOf,
@@ -115,6 +116,26 @@ export const REATTACH_WAIT = "60 seconds"
 
 /** How far up a run's parents who launched its tree is looked for. */
 const PARENTS_DEPTH = 16
+
+/**
+ * What `judge` says of who launched the tree of `run`: of the run itself, or of the top of its
+ * parents for a step, each read with `get`. A parent gone, or past `PARENTS_DEPTH`, counts as
+ * `true`: the careful answer of each question asked so (unattended, launched alone).
+ */
+export const ofTreeLauncher = <E>(
+  run: Run,
+  get: (id: string) => Effect.Effect<Run, E>,
+  judge: (by: LaunchedBy) => boolean,
+  depth = 0,
+): Effect.Effect<boolean> => {
+  if (run.launchedBy._tag !== "Run") return Effect.succeed(judge(run.launchedBy))
+  return depth > PARENTS_DEPTH
+    ? Effect.succeed(true)
+    : get(run.launchedBy.run).pipe(
+        Effect.flatMap((parent) => ofTreeLauncher(parent, get, judge, depth + 1)),
+        Effect.orElseSucceed(() => true),
+      )
+}
 
 /** How a run's body is entered; `cancel`: its kind's abandon path. */
 type Entry = "start" | "resume" | "reattach" | "cancel"
@@ -234,9 +255,10 @@ export class Launcher extends Context.Service<
       child: Omit<ChildLaunch, "step">,
     ) => Effect.Effect<Run, LaunchRefused>
     /**
-     * A launch of the plugin `plugin`'s trigger (the `Triggers` facet): planned with no dialog,
-     * launched alone, with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>", approved: false }`.
-     * Never attended.
+     * A launch of the plugin `plugin`'s trigger, by the firing engine alone, which holds it to the
+     * guardrails of Settings › Automations (`TriggerEngine.launchFor`): planned with no dialog,
+     * with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>", approved: false }`. Never
+     * attended.
      */
     readonly launchByTrigger: (
       plugin: string,
@@ -250,7 +272,14 @@ export class Launcher extends Context.Service<
      * sessions open in my default permission mode at most.
      */
     readonly launchByRule: (rule: Rule, firing: RuleFiring) => Effect.Effect<Run, LaunchRefused>
-    readonly resume: (id: string) => Effect.Effect<RunSummary, Refused>
+    /**
+     * The Resume of the run `id`: mine (`ResumeRun`), or a plugin's (`byPlugin`, through
+     * `TriggerEngine.resumeFor`), which is never my gesture: its body is told nobody is behind it.
+     */
+    readonly resume: (
+      id: string,
+      options?: { readonly byPlugin?: boolean },
+    ) => Effect.Effect<RunSummary, Refused>
     /**
      * Stop: final. For a run whose kind has `cancel`, and that runs, waits or is interrupted, it
      * is `abandon`; during an abandon, it ends it at once.
@@ -515,24 +544,8 @@ export class Launcher extends Context.Service<
           }))
         })
 
-      /**
-       * What `judge` says of who launched the tree of `run`: of the run itself, or of the top of
-       * its parents for a step. A run whose parent is gone counts as `true`: the careful answer of
-       * both questions asked here.
-       */
-      const ofLauncher = (
-        run: Run,
-        judge: (by: LaunchedBy) => boolean,
-        depth = 0,
-      ): Effect.Effect<boolean> => {
-        if (run.launchedBy._tag !== "Run") return Effect.succeed(judge(run.launchedBy))
-        return depth > PARENTS_DEPTH
-          ? Effect.succeed(true)
-          : store.get(run.launchedBy.run).pipe(
-              Effect.flatMap((parent) => ofLauncher(parent, judge, depth + 1)),
-              Effect.orElseSucceed(() => true),
-            )
-      }
+      const ofLauncher = (run: Run, judge: (by: LaunchedBy) => boolean) =>
+        ofTreeLauncher(run, store.get, judge)
 
       /**
        * Whether nobody launched `run`: a trigger that ran alone, or a step of such a run. A saved
@@ -541,8 +554,8 @@ export class Launcher extends Context.Service<
       const unattended = (run: Run) => ofLauncher(run, (by) => !attendedOf(by, undefined))
 
       /**
-       * Whether a rule launched `run` alone, with no go-ahead of mine, or a step of such a run:
-       * its sessions open in my default permission mode at most.
+       * Whether `run` was launched alone (a rule with no go-ahead of mine, a plugin's trigger), or
+       * is a step of such a run: its sessions open in my default permission mode at most.
        */
       const launchedAlone = (run: Run) => ofLauncher(run, isLaunchedAlone)
 
@@ -561,6 +574,7 @@ export class Launcher extends Context.Service<
               Effect.orElseSucceed(() => run.readOutside),
             )
             const alone = yield* unattended(run)
+            // Not attended, yet not launched alone: a step whose parent is gone.
             const capped = alone || (yield* launchedAlone(run))
             return {
               permissionMode: capped
@@ -749,8 +763,11 @@ export class Launcher extends Context.Service<
             : Effect.fail(new Refused({ message: LaunchMessages.text("notAChild") })),
         )
 
-      /** The body of a run: its kind's `start`, `resume`, `reattach` or `cancel`. */
-      const body = (run: Run, entry: Entry, specs: ReadonlyArray<OutputSpec>) =>
+      /**
+       * The body of a run: its kind's `start`, `resume`, `reattach` or `cancel`. `byPlugin`: a
+       * plugin's Resume entered it, with nobody behind it.
+       */
+      const body = (run: Run, entry: Entry, specs: ReadonlyArray<OutputSpec>, byPlugin = false) =>
         Effect.gen(function* () {
           const kind: ActionKind = yield* catalog
             .kindOf(run.subject)
@@ -767,14 +784,14 @@ export class Launcher extends Context.Service<
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
           // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
-          const behind = yield* behindOf(run)
+          const behind = byPlugin ? "nobody" : yield* behindOf(run)
           yield* Effect.scoped(enter(scopeOf(run, specs, behind))).pipe(
             Effect.provideService(RunBody, { run: run.id, bounds: boundsOf(run) }),
           )
         })
 
       /** Runs `id` from where it stands to its end. */
-      const execute = (id: string, entry: Entry) =>
+      const execute = (id: string, entry: Entry, byPlugin = false) =>
         Effect.gen(function* () {
           let run = yield* store.get(id)
           const launchable = yield* launchableOf(run)
@@ -812,7 +829,7 @@ export class Launcher extends Context.Service<
               moved(current, "running", now, { error: null }),
             )
           }
-          const ended = yield* Effect.exit(body(run, entry, specs))
+          const ended = yield* Effect.exit(body(run, entry, specs, byPlugin))
           if (Exit.isFailure(ended)) {
             if (Cause.hasInterruptsOnly(ended.cause)) return
             const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
@@ -906,10 +923,10 @@ export class Launcher extends Context.Service<
         )
 
       /** Starts `execute` in the layer's scope: it outlives the RPC that asked for it. */
-      const fork = (id: string, entry: Entry) =>
+      const fork = (id: string, entry: Entry, byPlugin = false) =>
         Effect.gen(function* () {
           const fiber = yield* Effect.forkIn(
-            (entry === "cancel" ? cancelPath(id) : execute(id, entry)).pipe(
+            (entry === "cancel" ? cancelPath(id) : execute(id, entry, byPlugin)).pipe(
               // The run's own span, a child of what launched it: its id ties a trace to the run.
               Effect.withSpan(RUN_SPAN, {
                 attributes: { [RUN_ATTRIBUTE]: id, "run.entry": entry },
@@ -1343,7 +1360,7 @@ export class Launcher extends Context.Service<
       ) {
         return yield* launchAlone(launch, {
           _tag: "Trigger",
-          trigger: `${plugin}/${launch.trigger}`,
+          trigger: triggerKeyOf(plugin, launch.trigger),
           approved: false,
         })
       })
@@ -1383,7 +1400,9 @@ export class Launcher extends Context.Service<
 
       const resume = Effect.fn("runs.Launcher.resume")(function* (
         id: string,
+        options?: { readonly byPlugin?: boolean },
       ): Effect.fn.Return<RunSummary, Refused> {
+        const byPlugin = options?.byPlugin === true
         const run = yield* store.get(id)
         const notResumable = new Refused({ message: RunMessages.text("notResumable") })
         if (run.status !== "interrupted" && run.status !== "failed") return yield* notResumable
@@ -1391,7 +1410,7 @@ export class Launcher extends Context.Service<
           // Cut before its body started: it starts again, from its placement.
           if (run.status !== "interrupted") return yield* notResumable
           yield* update(id, (current, now) => moved(current, "preparing", now, { error: null }))
-          yield* fork(id, "start")
+          yield* fork(id, "start", byPlugin)
           return summaryOf(yield* store.get(id))
         }
         const kind = yield* catalog
@@ -1399,7 +1418,7 @@ export class Launcher extends Context.Service<
           .pipe(Effect.mapError(() => new Refused({ message: RunMessages.text("kindGone") })))
         if (kind.resume === undefined) return yield* notResumable
         yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
-        yield* fork(id, "resume")
+        yield* fork(id, "resume", byPlugin)
         return summaryOf(yield* store.get(id))
       })
 

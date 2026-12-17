@@ -340,10 +340,10 @@ const entitiesOfRows = (
  * their name checks; snapshots of targets; lookups, lazy reads and parsing through each kind;
  * `related` sections from the link index; the session tools derived from operations.
  *
- * A plugin registers its target kinds, operations and functions by their local names; the catalog names them
- * `<plugin>.<name>` (the core's own by their local names), and everything it gives out (refs,
- * snapshots, the `CatalogSnapshot`) says the whole name. A kind "of the store" is published by the
- * catalog itself, from the rows `CatalogSources` gives of its plugin's store.
+ * A plugin registers its target kinds, operations and functions by their local names; the catalog
+ * names them `<plugin>.<name>` (the core's own by their local names), and everything it gives out
+ * (refs, snapshots, the `CatalogSnapshot`) says the whole name. A kind "of the store" is published
+ * by the catalog itself, from the rows `CatalogSources` gives of its plugin's store.
  */
 export class Catalog extends Context.Service<
   Catalog,

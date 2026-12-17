@@ -160,7 +160,11 @@ const bounded = (bounds: {
     Schema.withDecodingDefaultKey(Effect.succeed(bounds.default)),
   )
 
-/** The guardrails of the firing engine: a pause, and its caps. */
+/**
+ * The guardrails of the firing engine: a pause, and its caps. What a plugin launches alone
+ * (`Triggers`) keeps to the pause, the cap of the day (each trigger as a rule) and the cap at
+ * once: beyond, it is refused to the plugin, since nothing waits for me there.
+ */
 export const Automations = Schema.Struct({
   /** Nothing starts alone: each firing of a rule that would waits for my go-ahead. */
   paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),

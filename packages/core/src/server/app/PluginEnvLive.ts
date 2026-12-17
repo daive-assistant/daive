@@ -30,11 +30,11 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
-import { Launcher, RunBody, RunLog, Runs, runsFacetOf, triggersFacetOf } from "../runs/index.ts"
+import { RunBody, RunLog, Runs, runsFacetOf } from "../runs/index.ts"
 import { ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
-import { Rules, rulesFacetOf } from "../triggers/index.ts"
+import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 
 /**
@@ -112,9 +112,9 @@ export const PluginEnvLive = Layer.effect(
     const stores = yield* Stores
     const dataSources = yield* DataSources
     const catalog = yield* Catalog
-    const launcher = yield* Launcher
-    const runsFacet = runsFacetOf(yield* Runs, yield* RunLog, launcher)
     const rules = yield* Rules
+    const engine = yield* TriggerEngine
+    const runsFacet = runsFacetOf(yield* Runs, yield* RunLog, engine.resumeFor)
     const preferences = yield* Preferences
     // A plugin's requests get a client span, and no trace header: what this machine traces is
     // not the outside service's business.
@@ -387,7 +387,7 @@ export const PluginEnvLive = Layer.effect(
           }),
           Context.add(Sdk.Catalog, catalogFacetOf(catalog, id, plugin.manifest.actionKinds ?? [])),
           Context.add(Sdk.Runs, runsFacet),
-          Context.add(Sdk.Triggers, triggersFacetOf(launcher, id)),
+          Context.add(Sdk.Triggers, triggersFacetOf(engine, id)),
           Context.add(Sdk.Rules, rulesFacetOf(rules, preferences, id)),
         )
       }),

@@ -5,14 +5,19 @@ import {
   type Firing,
   firingIdOf,
   isRunUnderWay,
+  LaunchRefused,
   Refused,
   type Rule,
+  type Run,
+  type RunSummary,
   ruleKeyOf,
   ruleMatches,
   subjectKey,
+  type Text,
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { calendarDayOf } from "@daive/sdk/i18n"
+import type { TriggerLaunch } from "@daive/sdk/server"
 import {
   Cause,
   Clock,
@@ -27,7 +32,14 @@ import {
 } from "effect"
 import { Events } from "../../events/index.ts"
 import { Redactor } from "../../platform/index.ts"
-import { isLaunchedAlone, Launcher, RunStore, Runs } from "../../runs/index.ts"
+import {
+  isLaunchedAlone,
+  Launcher,
+  ofTreeLauncher,
+  RunStore,
+  Runs,
+  triggerKeyOf,
+} from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
   heldBackOf,
@@ -35,10 +47,11 @@ import {
   launchedFor,
   launchedOn,
   settledFiring,
+  triggeredOn,
 } from "../domain/rules.ts"
 import { Rules } from "./Rules.ts"
 
-/** The calendar day of a moment, in the machine's time zone: the cap per rule counts by it. */
+/** The calendar day of a moment, in the machine's time zone: the cap of a day counts by it. */
 const dayOf = (at: number): string => calendarDayOf(at)
 
 /**
@@ -54,6 +67,16 @@ const dayOf = (at: number): string => calendarDayOf(at)
  *   waits for me, and so does one that failed on a defect.
  * The core's own rules wait in the same queue as a plugin's: the Automations page drains both.
  *
+ * `launchFor` is what a plugin launches alone, with no rule (its `Triggers` facet): held to the
+ * same pause and to the same caps of the day (its trigger's, counted as a rule's) and at once,
+ * which counts the rules' runs and the triggers' together. Nothing waits for me there: what they
+ * hold back is refused to the plugin, with why.
+ *
+ * `resumeFor` is the core's Resume a plugin asks for (its `Runs` facet): a run launched alone, or a
+ * step of one, goes on only within the same pause and cap at once, refused with why otherwise.
+ * Whoever launched it, its body is entered with nobody behind it: the plugin's gesture is not mine.
+ * My own Resume (`ResumeRun`) is not held.
+ *
  * `release` is my go-ahead to a firing that waits (`RunQueuedFiring`): its rule, as it is now,
  * launches on its event, attended and released by me; the guardrails that held it back do not
  * hold me, but a rule I turned off launches nothing.
@@ -63,6 +86,10 @@ export class TriggerEngine extends Context.Service<
   {
     /** Launches the firing `id` that waits, on my go-ahead; refused with why it cannot. */
     readonly release: (id: string) => Effect.Effect<{ readonly run: string }, Refused>
+    /** Launches `launch` of the plugin `plugin` alone; refused with the guardrail that holds it. */
+    readonly launchFor: (plugin: string, launch: TriggerLaunch) => Effect.Effect<Run, LaunchRefused>
+    /** The core's Resume of the run `id`, asked by a plugin; refused with the guardrail that holds it. */
+    readonly resumeFor: (id: string) => Effect.Effect<RunSummary, Refused>
   }
 >()("@daive/core/server/triggers/TriggerEngine") {
   static readonly layer = Layer.effect(
@@ -129,6 +156,12 @@ const make = Effect.gen(function* () {
             Effect.map((workspace) => workspace ?? rule.workspace ?? null),
           )
         : Effect.succeed(rule.workspace ?? null)
+
+  /**
+   * One launch alone at a time, from its guardrails to its run kept: a rule and a plugin's trigger
+   * at the same moment never both take the last place under a cap.
+   */
+  const oneAlone = (yield* Semaphore.make(1)).withPermits(1)
 
   const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (rule: Rule, event: DaiveEvent) {
     const id = firingIdOf(rule, event.id)
@@ -237,7 +270,7 @@ const make = Effect.gen(function* () {
   const read = (event: DaiveEvent) =>
     Effect.gen(function* () {
       const firing = (yield* rules.list).filter((rule) => ruleMatches(rule, event))
-      for (const rule of firing) yield* fire(rule, event)
+      for (const rule of firing) yield* oneAlone(fire(rule, event))
       yield* rules.advance(cursorOf(event), firing.length > 0)
     }).pipe(
       Effect.catchCause((cause) =>
@@ -322,5 +355,51 @@ const make = Effect.gen(function* () {
     )
   })
 
-  return TriggerEngine.of({ release })
+  const launchFor = Effect.fn("triggers.TriggerEngine.launchFor")(function* (
+    plugin: string,
+    launch: TriggerLaunch,
+  ) {
+    return yield* oneAlone(
+      Effect.gen(function* () {
+        const held = (message: Text) => new LaunchRefused({ needs: [], message })
+        const guard = (yield* preferences.get).automations
+        if (guard.paused) return yield* held(TriggersMessages.text("note.paused"))
+        const now = yield* Clock.currentTimeMillis
+        const today = triggeredOn(
+          (yield* SubscriptionRef.get(store.runs)).values(),
+          triggerKeyOf(plugin, launch.trigger),
+          dayOf(now),
+          dayOf,
+        )
+        if (today >= guard.perRuleDay) {
+          return yield* held(TriggersMessages.text("note.capReached", { count: today }))
+        }
+        const alone = yield* aloneUnderWay
+        if (alone >= guard.atOnce) {
+          return yield* held(TriggersMessages.text("note.atOnce", { count: alone }))
+        }
+        return yield* launcher.launchByTrigger(plugin, launch)
+      }),
+    )
+  })
+
+  const resumeFor = Effect.fn("triggers.TriggerEngine.resumeFor")(function* (id: string) {
+    return yield* oneAlone(
+      Effect.gen(function* () {
+        // A step of a run launched alone is held as its run is: the launcher counts it alone.
+        if (yield* ofTreeLauncher(yield* runs.get(id), runs.get, isLaunchedAlone)) {
+          const held = (message: Text) => new Refused({ message })
+          const guard = (yield* preferences.get).automations
+          if (guard.paused) return yield* held(TriggersMessages.text("note.paused"))
+          const alone = yield* aloneUnderWay
+          if (alone >= guard.atOnce) {
+            return yield* held(TriggersMessages.text("note.atOnce", { count: alone }))
+          }
+        }
+        return yield* launcher.resume(id, { byPlugin: true })
+      }),
+    )
+  })
+
+  return TriggerEngine.of({ release, launchFor, resumeFor })
 })

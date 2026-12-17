@@ -14,9 +14,9 @@ import {
   TriggerRpcs,
   type Workspace,
 } from "@daive/sdk/contracts"
-import type { ActionKind, TargetKind } from "@daive/sdk/server"
+import { type ActionKind, RunFailed, type TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
@@ -29,8 +29,10 @@ import {
   RULES_FILE_NAME,
   Rules,
   rulesFacetOf,
+  TriggerEngine,
   TriggerHandlers,
   TriggersLive,
+  triggersFacetOf,
 } from "../../../src/server/triggers/index.ts"
 import { keyOf } from "../../helpers.ts"
 import { requestFor, runsApp, runWhen, withHome, workspaceAt } from "../runs/runsKit.ts"
@@ -473,6 +475,176 @@ describe("the firing engine", () => {
           Effect.scoped,
         )
       }),
+  )
+
+  it.live("holds what a plugin launches alone to the pause and the caps, and says why", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const left = yield* Deferred.make<void>()
+        yield* registerAcme(() => Deferred.await(left))
+        const engine = yield* TriggerEngine
+        const launch = (trigger: string, id: string, plugin = "acme") =>
+          triggersFacetOf(engine, plugin).launch({
+            trigger,
+            subject: TRIAGE,
+            targets: [{ kind: "acme.issue", id }],
+          })
+        const refusalOf = (trigger: string, id: string, plugin?: string) =>
+          Effect.map(Effect.flip(launch(trigger, id, plugin)), (refused) => {
+            assert.deepStrictEqual(refused.needs, [])
+            return keyOf(refused.message)
+          })
+
+        yield* setGuardrails({ paused: true })
+        assert.strictEqual(yield* refusalOf("nightly", "1"), "core.triggers.note.paused")
+
+        // At once: the runs of the rules and of the triggers count together, mine does not.
+        yield* setGuardrails({ atOnce: 2, perRuleDay: 2 })
+        const mine = yield* (yield* Launcher).launch(
+          yield* requestFor(TRIAGE, [ISSUE_8], [workspaceAt("api", folder)]),
+          { _tag: "Me" },
+        )
+        const first = yield* launch("nightly", "1")
+        assert.deepStrictEqual(
+          [first.launchedBy, first.attended],
+          [{ _tag: "Trigger", trigger: "acme/nightly", approved: false }, false],
+        )
+        yield* (yield* Rules).save("core", rule())
+        const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
+        assert.strictEqual(fired.status, "launched")
+        assert.strictEqual(yield* refusalOf("nightly", "2"), "core.triggers.note.atOnce")
+        const held = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }), "r-1", "core")
+        assert.strictEqual(keyOf(held.note), "core.triggers.note.atOnce")
+
+        // Of the day: each trigger has its own count, as each rule has; a refusal does not count.
+        yield* Deferred.succeed(left, undefined)
+        for (const id of [mine.id, first.id, fired.run ?? ""]) yield* runWhen(id, succeeded)
+        yield* runWhen((yield* launch("nightly", "2")).id, succeeded)
+        assert.strictEqual(yield* refusalOf("nightly", "3"), "core.triggers.note.capReached")
+        yield* runWhen((yield* launch("weekly", "3")).id, succeeded)
+        yield* runWhen((yield* launch("nightly", "3", "other")).id, succeeded)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("holds a plugin's Resume of a run launched alone to the pause and the cap at once", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        yield* catalog.registerTargetKind("acme", issueKind)
+        // On #8 it goes on until stopped; on any other, it fails, and goes on once resumed.
+        yield* catalog.registerActionKind("acme", {
+          kind: "acme",
+          label: literal("Acme"),
+          definitions: Stream.concat(Stream.make([triage]), Stream.never),
+          start: (scope) =>
+            Object.values(scope.run.targets).some((refs) => refs.some((one) => one.id === "8"))
+              ? Effect.never
+              : Effect.fail(new RunFailed({ message: literal("Broke.") })),
+          resume: () => Effect.void,
+        })
+        const engine = yield* TriggerEngine
+        const launch = (id: string) =>
+          triggersFacetOf(engine, "acme").launch({
+            trigger: "nightly",
+            subject: TRIAGE,
+            targets: [{ kind: "acme.issue", id }],
+          })
+        const failed = (run: Run) => run.status === "failed"
+        const refusalOf = (id: string) =>
+          Effect.map(Effect.flip(engine.resumeFor(id)), (refused) => keyOf(refused.message))
+        const broke = yield* launch("7")
+        yield* runWhen(broke.id, failed)
+        const mine = yield* (yield* Launcher).launch(
+          yield* requestFor(TRIAGE, [ISSUE_7], [workspaceAt("api", folder)]),
+          { _tag: "Me" },
+        )
+        yield* runWhen(mine.id, failed)
+
+        yield* setGuardrails({ paused: true })
+        assert.strictEqual(yield* refusalOf(broke.id), "core.triggers.note.paused")
+        // A run I launched is no automation's: nothing holds it.
+        yield* engine.resumeFor(mine.id)
+        yield* runWhen(mine.id, succeeded)
+
+        yield* setGuardrails({ atOnce: 1 })
+        yield* launch("8")
+        assert.strictEqual(yield* refusalOf(broke.id), "core.triggers.note.atOnce")
+        yield* setGuardrails({ atOnce: 2 })
+        yield* engine.resumeFor(broke.id)
+        yield* runWhen(broke.id, succeeded)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("holds a plugin's Resume of a step of a run launched alone as it holds that run", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const catalog = yield* Catalog
+        const stepped = yield* Deferred.make<string>()
+        yield* catalog.registerTargetKind("acme", issueKind)
+        // The run a trigger launched launches itself as a step, which fails, then goes on resumed.
+        yield* catalog.registerActionKind("acme", {
+          kind: "acme",
+          label: literal("Acme"),
+          definitions: Stream.concat(Stream.make([triage]), Stream.never),
+          start: (scope) =>
+            scope.run.parent === null
+              ? Effect.orDie(
+                  scope.children.launch({
+                    subject: TRIAGE,
+                    targets: [ISSUE_7],
+                    inputs: {},
+                    place: "parent",
+                    step: "again#1",
+                  }),
+                ).pipe(
+                  Effect.flatMap((child) => Deferred.succeed(stepped, child.id)),
+                  Effect.andThen(Effect.never),
+                )
+              : Effect.fail(new RunFailed({ message: literal("Broke.") })),
+          resume: () => Effect.void,
+        })
+        const engine = yield* TriggerEngine
+        yield* triggersFacetOf(engine, "acme").launch({
+          trigger: "nightly",
+          subject: TRIAGE,
+          targets: [ISSUE_7],
+        })
+        const child = yield* Deferred.await(stepped)
+        yield* runWhen(child, (run) => run.status === "failed")
+
+        yield* setGuardrails({ paused: true })
+        const refused = yield* Effect.flip(engine.resumeFor(child))
+        assert.strictEqual(keyOf(refused.message), "core.triggers.note.paused")
+        yield* setGuardrails({ paused: false })
+        yield* engine.resumeFor(child)
+        yield* runWhen(child, succeeded)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("two launches alone at the same moment never both take the last place", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerAcme(() => Effect.never)
+        yield* setGuardrails({ atOnce: 1 })
+        const triggers = triggersFacetOf(yield* TriggerEngine, "acme")
+        const both = yield* Effect.all(
+          ["1", "2"].map((id) =>
+            Effect.result(
+              triggers.launch({
+                trigger: "nightly",
+                subject: TRIAGE,
+                targets: [{ kind: "acme.issue", id }],
+              }),
+            ),
+          ),
+          { concurrency: "unbounded" },
+        )
+        assert.deepStrictEqual(both.map((one) => one._tag).sort(), ["Failure", "Success"])
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
   )
 
   it.live("a plugin's rule asks first, whatever mode it gives, and runs on my go-ahead", () =>
