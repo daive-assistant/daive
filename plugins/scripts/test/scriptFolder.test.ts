@@ -1,11 +1,16 @@
 import { isLiteral, isTextKey, type Text } from "@daive/sdk/contracts"
+import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
+import { Effect, FileSystem, Path } from "effect"
+import {
+  digestOfFingerprints,
+  folderFingerprintsOf,
+  sha256,
+} from "../src/server/application/folderFiles.ts"
 import {
   changedFiles,
   FOREIGN_HASH,
   foreignEntriesOf,
-  isDigested,
-  isNoise,
   readScriptJson,
   SCRIPT_SCHEMA_REF,
   scriptJsonOf,
@@ -13,6 +18,7 @@ import {
   tsconfigToWrite,
 } from "../src/server/domain/scriptFolder.ts"
 import { folderIssues, scriptIssues, unreadableIssues } from "../src/server/domain/scriptIssues.ts"
+import { digestOf, fingerprintsOfTexts, isDigested, isNoise } from "../src/shared/folderDigest.ts"
 import { emptyScriptFile, type ScriptFile } from "../src/shared/script.ts"
 
 const file: ScriptFile = {
@@ -185,4 +191,44 @@ describe("the issues of a script", () => {
     ])
     expect(scriptIssues("ready", emptyScriptFile(), { hasProgram: true }).length).toBe(1)
   })
+})
+
+describe("a folder read from the disk and the same folder written from memory", () => {
+  it.effect(
+    "have the same fingerprints and the same digest: what the sandbox seeds is approved",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "scripts-folder-" })
+        const files: Record<string, string> = {
+          "script.json": "{}\n",
+          "script.ts": "export default () => 1\n",
+          "tsconfig.json": "{}\n",
+          "lib.ts": "export const l = 1\n",
+          "lib/a.ts": "export const a = 1\n",
+          "lib/.data.json": "[]\n",
+          "lib/deep/b.ts": "export const b = 1\n",
+          ".DS_Store": "\0",
+          ".vscode/settings.json": "{}\n",
+          "script.ts~": "old\n",
+        }
+        for (const [file, text] of Object.entries(files)) {
+          yield* fs.makeDirectory(path.dirname(path.join(dir, file)), { recursive: true })
+          yield* fs.writeFileString(path.join(dir, file), text)
+        }
+        const read = yield* folderFingerprintsOf(fs, path, dir)
+        const written = fingerprintsOfTexts(files, sha256)
+        expect(read).toEqual(written)
+        expect(read.map((one) => one.path)).toEqual([
+          "lib/.data.json",
+          "lib/a.ts",
+          "lib/deep/b.ts",
+          "lib.ts",
+          "script.json",
+          "script.ts",
+        ])
+        expect(digestOfFingerprints(read)).toBe(digestOf(written, sha256))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

@@ -3,6 +3,15 @@ import { literal } from "@daive/sdk/contracts"
 import { conversation, defineSandboxPlugin, type SeedContext, step } from "@daive/sdk/sandbox"
 import { Clock, Effect, FileSystem, Path, Schema } from "effect"
 import {
+  APPROVALS_FILE,
+  APPROVALS_VERSION,
+  type Approval,
+  ApprovalsFile,
+  approvalOfFolder,
+  DIGEST_HASH,
+  fingerprintsOfTexts,
+} from "../shared/folderDigest.ts"
+import {
   SCRIPT_FILE,
   SCRIPT_FILE_VERSION,
   SCRIPT_PROGRAM,
@@ -167,35 +176,16 @@ export const folderOf = (script: SeededScript): Readonly<Record<string, string>>
 
 // --- The approvals ------------------------------------------------------------------------------
 // The seed approves its scripts as I would by saving them, in the file the plugin keeps them in
-// (its data folder, per machine), so that an automation may start them alone. Written here, in the
-// same format, because a sandbox entry reaches none of the plugin's services; nothing a script or
-// a session can call writes it. The plugin opens the file at its first use, after the seed has
-// written it, so the seed's approvals count from a fresh home's first start.
+// (its data folder, per machine), so that an automation may start them alone. Written here because
+// a sandbox entry reaches none of the plugin's services; what counts in a folder, its digest and
+// the file's schema are the plugin's own (`shared/folderDigest.ts`), only the hash is Node's here.
+// Nothing a script or a session can call writes it. The plugin opens the file at its first use,
+// after the seed has written it, so the seed's approvals count from a fresh home's first start.
 
-/** The approvals file, in the plugin's data folder. */
-export const APPROVALS_FILE = "approvals.json"
+const sha256 = (data: string | Uint8Array): string =>
+  createHash(DIGEST_HASH).update(data).digest("hex")
 
-/** The version of the approvals file. */
-export const APPROVALS_VERSION = 1
-
-const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex")
-
-/**
- * The fingerprint of each file of `folder` that counts in its digest, in the order of their paths:
- * all of them, dot files included, but the root's `tsconfig.json`, which changes nothing of what runs.
- */
-export const fingerprintsOf = (
-  folder: Readonly<Record<string, string>>,
-): ReadonlyArray<{ readonly path: string; readonly hash: string }> =>
-  Object.entries(folder)
-    .filter(([path]) => path !== TSCONFIG_FILE)
-    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([path, text]) => ({ path, hash: sha256(text) }))
-
-/** The digest of a folder from its files' fingerprints, as the plugin computes it. */
-export const digestOf = (
-  fingerprints: ReadonlyArray<{ readonly path: string; readonly hash: string }>,
-): string => sha256(fingerprints.map((one) => `${one.path}\0${one.hash}\n`).join(""))
+const encodeApprovals = Schema.encodeSync(ApprovalsFile)
 
 /** Writes each seeded script's folder in my scripts, then approves each as written. */
 const writeScripts = (seed: SeedContext) =>
@@ -203,7 +193,7 @@ const writeScripts = (seed: SeedContext) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const at = yield* Clock.currentTimeMillis
-    const approved: Record<string, unknown> = {}
+    const approved: Record<string, Approval> = {}
     for (const script of seededScripts()) {
       const folder = folderOf(script)
       const dir = path.join(seed.authoredDirectory, script.name)
@@ -211,14 +201,13 @@ const writeScripts = (seed: SeedContext) =>
       for (const [name, text] of Object.entries(folder)) {
         yield* fs.writeFileString(path.join(dir, name), text)
       }
-      const files = fingerprintsOf(folder)
-      approved[script.name] = { digest: digestOf(files), files, at }
+      approved[script.name] = approvalOfFolder(fingerprintsOfTexts(folder, sha256), at, sha256)
     }
     yield* fs.makeDirectory(seed.dataDirectory, { recursive: true })
     const file = path.join(seed.dataDirectory, APPROVALS_FILE)
     yield* fs.writeFileString(
       file,
-      `${JSON.stringify({ version: APPROVALS_VERSION, scripts: approved }, null, 2)}\n`,
+      `${JSON.stringify(encodeApprovals({ version: APPROVALS_VERSION, scripts: approved }), null, 2)}\n`,
       { mode: 0o600 },
     )
     yield* fs.chmod(file, 0o600)

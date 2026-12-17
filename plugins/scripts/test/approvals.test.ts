@@ -17,7 +17,7 @@ import {
   START_OPERATION,
   withApproval,
 } from "../src/server/domain/approvals.ts"
-import type { FileFingerprint } from "../src/server/domain/scriptFolder.ts"
+import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { keyOf, memoryFiles } from "./fixtures/fakes.ts"
 
 const SAVED: ReadonlyArray<FileFingerprint> = [

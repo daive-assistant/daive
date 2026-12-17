@@ -29,8 +29,8 @@ import {
 } from "../src/server/domain/harness.ts"
 import { keepTail, LOG_CUT, linesOf, splitLines } from "../src/server/domain/log.ts"
 import { coreModuleUrlOf, modulesOf } from "../src/server/domain/modules.ts"
-import type { FileFingerprint } from "../src/server/domain/scriptFolder.ts"
 import type { ToolAsk } from "../src/server/ports/ToolServer.ts"
+import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { SCRIPT_LIMITS, SCRIPT_PROGRAM } from "../src/shared/script.ts"
 
 /** A variable of the server's own environment: no script may see it. */
