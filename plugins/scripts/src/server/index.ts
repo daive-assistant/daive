@@ -7,6 +7,7 @@ import { SCRIPT_FILE, SCRIPT_PROGRAM, type ScriptInfo } from "../shared/script.t
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
+import { AuthorTools, makeOpenAuthor, makeScriptAuthors } from "./application/Author.ts"
 import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
@@ -25,17 +26,19 @@ const Handlers = ScriptRpcs.toLayer(
     const approvals = yield* Approvals
     const catalog = yield* Catalog
     const drafts = yield* ScriptDrafts
+    const openAuthor = yield* makeOpenAuthor
+    const authors = yield* makeScriptAuthors
     /**
      * A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that an
      * automation may start the script alone, and the writes it declares leave without asking. A
-     * folder that changed again before it was read is not what I saved: it is left for the card to
-     * ask.
+     * folder that changed again before it was read is not what I saved, nor one Claude may be
+     * writing in now (a turn begun during the save): it is left for the card to ask.
      */
     const approved = (save: Effect.Effect<ScriptInfo, Refused>) =>
       Effect.gen(function* () {
         const saved = yield* save
         const { script, fingerprints } = yield* scripts.reading(saved.name)
-        if (script.digest === saved.digest) {
+        if (script.digest === saved.digest && !(yield* authors.working(saved.name))) {
           yield* approvals.approve(saved.name, fingerprints)
         }
         return saved
@@ -43,7 +46,9 @@ const Handlers = ScriptRpcs.toLayer(
     return ScriptRpcs.of({
       WatchScripts: () => checkedScripts(scripts, catalog),
       ListScriptSource: ({ name }) => scripts.source(name),
-      SaveScript: (input) => approved(scripts.save(input)),
+      // Refused while Claude writes in its folder; a rename moves it, its docked authors follow.
+      SaveScript: (input) =>
+        approved(authors.save(input.previous, input.name, input.file, scripts.save(input))),
       // What the editor shows is the folder's `script.json` and `script.ts`: a save approves the
       // rest as it is on disk, which the editor names beside its action, with the declared writes.
       ListSaveApproval: ({ name }) =>
@@ -67,6 +72,7 @@ const Handlers = ScriptRpcs.toLayer(
       WriteScriptDraft: (input) => drafts.write(input),
       DiscardScriptDraft: ({ id }) => drafts.discard(id),
       SaveScriptDraft: (input) => approved(drafts.save(input)),
+      OpenScriptAuthor: (input) => openAuthor(input),
     })
   }),
 )
@@ -94,7 +100,7 @@ const Internal = ScriptCalls.layer.pipe(
  */
 export default defineServerPlugin({
   rpcs: ScriptRpcs,
-  layer: Layer.mergeAll(Handlers, Kind).pipe(Layer.provide(Internal)),
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(Layer.provide(Internal)),
   notices: [
     {
       kind: MESSAGE_NOTICE,

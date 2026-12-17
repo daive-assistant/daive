@@ -94,6 +94,12 @@ export const ScriptMessages = defineMessages("scripts", {
     "refused.saveRefused": "The script is not saved: fix the problems shown.",
     "refused.writeFailed": (p: { reason: string }) =>
       `Daive could not write the script: ${p.reason}`,
+    "refused.authorBusy":
+      "Claude is still writing in this script: wait for its turn to end, or stop it, before saving it.",
+    /** `path`: the link, from the script's folder, or the folder itself. */
+    "refused.authorLink": (p: { path: string }) =>
+      `${p.path} is a link: Claude writes only in a folder of the script's own, with no link in it.`,
+    "refused.authorNothing": "Claude writes a draft or one of my scripts: open one first.",
 
     // The starters a new script begins from.
     "starter.blank": "Blank",
@@ -364,6 +370,24 @@ export const ScriptMessages = defineMessages("scripts", {
 
     // Starting a new script.
     "starter.title": "Start from",
+
+    // Claude, docked beside the editor: it writes the script's folder, the editor follows.
+    "author.create": "Create with Claude",
+    "author.failed": "Claude could not start.",
+    "dock.title": "Claude",
+    "dock.subtitleDraft": "It writes this draft, the editor follows",
+    "dock.subtitleScript": (p: { name: string }) => `It writes scripts/${p.name}/`,
+    "dock.introDraft":
+      "Tell me what the script should do, what it starts from and what it gives back: I write its files, you watch the editor fill in, you test it, and you save it when it suits you.",
+    "dock.introScript":
+      "I can change this script with you: I write its files, the editor follows, and I check what Daive sees in them. What I write is not approved until you save it.",
+    "dock.suggestLabel": "A script that labels my merge requests ready for review",
+    "dock.suggestCount": "A script that counts my open merge requests",
+    "dock.suggestTell": "A script that launches the review agent and tells me how it ended",
+    "dock.suggestExplain": "Explain what this script does",
+    "dock.suggestWrites": "Which writes does it declare, and why?",
+    "dock.suggestCheck": "Check that it is ready to test",
+    "dock.placeholder": "Describe what the script should do, or what to change",
   },
 })
 
