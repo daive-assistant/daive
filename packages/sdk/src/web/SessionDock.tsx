@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import type { Session, SessionStatus, Text } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import {
@@ -29,11 +29,15 @@ import { heldSessionsAtom } from "./sessions.ts"
 /**
  * Which session a dock shows. Without one, `fresh` tells whether it was looked for: `false`, the
  * latest of the scope still held is taken up once the list of sessions is known; `true`, none is
- * ("New conversation", or none held) and the first message makes a new one.
+ * ("New conversation", or none held) and the first message makes a new one. `found`: none was
+ * held when it was looked for, so one that comes into the scope later is taken up (a draft's
+ * conversation that follows its script once saved, told a moment after the page opened), until I
+ * write in the empty conversation.
  */
 interface DockState {
   readonly session: string | null
   readonly fresh: boolean
+  readonly found?: "none"
 }
 
 const NONE: DockState = { session: null, fresh: false }
@@ -146,22 +150,56 @@ export const SessionDock = (props: SessionDockProps) => {
   // The prefill an empty conversation already put in its composer: not put again in its session.
   const [prefilled, setPrefilled] = useState<number | null>(null)
 
+  // The focus follows a fold or an unfold I asked for (a page opened to show the conversation
+  // included): the rail's button once folded, the composer (or the dock) once unfolded.
+  const rail = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const [focusTo, setFocusTo] = useState<"rail" | "panel" | null>(null)
+  useEffect(() => {
+    if (focusTo === null) return
+    // The conversation's composer shows once its session is known, and the panes once measured:
+    // tried a few frames, until the focus is where it should be.
+    let frames = 0
+    let frame = 0
+    const move = () => {
+      frames += 1
+      const target =
+        focusTo === "rail"
+          ? rail.current?.querySelector("button")
+          : (panel.current?.querySelector<HTMLTextAreaElement>("textarea") ??
+            (frames < 30 ? null : panel.current))
+      target?.focus({ preventScroll: true })
+      if (
+        (target === null || target === undefined || document.activeElement !== target) &&
+        frames < 60
+      ) {
+        frame = requestAnimationFrame(move)
+        return
+      }
+      setFocusTo(null)
+    }
+    frame = requestAnimationFrame(move)
+    return () => cancelAnimationFrame(frame)
+  }, [focusTo])
+
   const fold = (next: boolean) => {
     setFolded(next)
     writeFolded(id, next)
+    setFocusTo(next ? "rail" : "panel")
   }
 
-  // Not looked for yet: the latest of the scope still held, once the list is known; else none.
+  // Not looked for yet, or none was found: the latest of the scope still held, once the list is
+  // known; else none.
   const known = AsyncResult.isSuccess(sessions) || AsyncResult.isFailure(sessions)
   useEffect(() => {
-    if (state.session !== null || state.fresh || (pickable !== undefined && !known)) return
+    const looking = !state.fresh || state.found === "none"
+    if (state.session !== null || !looking || (pickable !== undefined && !known)) return
     const latest =
       pickable !== undefined && AsyncResult.isSuccess(sessions)
         ? sessions.value.filter(pickable).toSorted((a, b) => b.updatedAt - a.updatedAt)[0]
         : undefined
-    setState(
-      latest === undefined ? { session: null, fresh: true } : { session: latest.id, fresh: false },
-    )
+    if (latest !== undefined) setState({ session: latest.id, fresh: false })
+    else if (!state.fresh) setState({ session: null, fresh: true, found: "none" })
   }, [state, pickable, known, sessions, setState])
 
   const create = useCallback(async () => {
@@ -191,6 +229,7 @@ export const SessionDock = (props: SessionDockProps) => {
     if (props.forceOpen === true) {
       setFolded(false)
       writeFolded(id, false)
+      setFocusTo("panel")
     }
   }, [props.forceOpen, id])
 
@@ -213,7 +252,10 @@ export const SessionDock = (props: SessionDockProps) => {
   }))
 
   const dock = folded ? (
-    <div className="flex h-full flex-col items-center gap-2 border-l border-subtle bg-raised py-2">
+    <div
+      ref={rail}
+      className="flex h-full flex-col items-center gap-2 border-l border-subtle bg-raised py-2"
+    >
       <IconButton
         icon={ChevronsLeft}
         label={t("dock.unfold", { title: props.title })}
@@ -225,6 +267,11 @@ export const SessionDock = (props: SessionDockProps) => {
     </div>
   ) : (
     <aside
+      ref={panel}
+      tabIndex={-1}
+      // Once I write in the empty conversation, it is the one I start: none that comes into the
+      // scope later takes its place.
+      onInput={state.found === "none" ? () => setState({ session: null, fresh: true }) : undefined}
       aria-label={props.title}
       data-testid={props.testId}
       className="flex h-full min-w-0 flex-col border-l border-subtle bg-raised outline-hidden"

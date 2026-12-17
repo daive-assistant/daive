@@ -10,6 +10,7 @@ import {
   RelativeTime,
   SkeletonText,
   Spinner,
+  StatusDot,
   TwoStepButton,
 } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
@@ -65,6 +66,22 @@ export interface DraftsSectionProps {
   readonly loading?: boolean | undefined
   /** Why the drafts could not be read, and never were: an error instead of "no drafts". */
   readonly failure?: ReactNode | undefined
+  /** Whether Claude is in a turn in the draft `id`: its row says so. */
+  readonly writing?: ((id: string) => boolean) | undefined
+}
+
+/**
+ * "Claude is writing": a session of an author is in a turn in what it is shown beside (a draft, a
+ * file of mine), a pulsing dot and the words.
+ */
+export const ClaudeWriting = () => {
+  const t = useT(SdkWebMessages)
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-caption font-medium text-secondary">
+      <StatusDot tone="working" pulse label="" size={6} />
+      {t("drafts.writing")}
+    </span>
+  )
 }
 
 /**
@@ -81,6 +98,7 @@ export const DraftsSection = ({
   testId,
   loading = false,
   failure,
+  writing,
 }: DraftsSectionProps) => {
   const t = useT(SdkWebMessages)
   if (drafts.length === 0 && (loading || failure != null)) {
@@ -157,6 +175,7 @@ export const DraftsSection = ({
                       {origin}
                     </span>
                   )}
+                  {writing?.(draft.id) === true ? <ClaudeWriting /> : null}
                 </span>
                 <span className="flex min-w-0 items-center gap-1.5 text-caption text-tertiary">
                   <span className="shrink-0">
