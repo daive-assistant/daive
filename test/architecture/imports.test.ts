@@ -131,6 +131,68 @@ describe("the import rules reject", () => {
     assert.match(entry("react")[0] ?? "", /plugin, sandbox may not import react/)
   })
 
+  it("a plugin's runtime taking anything but node and its own folder, and its sides taking it", () => {
+    for (const at of ["plugins/demo", PLUGIN]) {
+      const runtime = (specifier: string) =>
+        run(empty, folder(`${at}/src/runtime/core.ts`, `import { x } from "${specifier}"`))
+      for (const allowed of ["node:child_process", "node:net", "./index.ts"]) {
+        assert.deepStrictEqual(runtime(allowed), [], `${at}: ${allowed}`)
+      }
+      for (const refused of [
+        "effect",
+        "@daive/sdk/server",
+        "@daive/sdk/contracts",
+        "@daive/core",
+        "../server/index.ts",
+        "../shared/model.ts",
+        "../messages.ts",
+      ]) {
+        assert.match(
+          runtime(refused)[0] ?? "",
+          /plugin, runtime may not import/,
+          `${at}: ${refused}`,
+        )
+      }
+      // Not even a plugin it declares.
+      const declaring: World = { ...empty, pluginDependencies: () => ["other"] }
+      assert.match(
+        run(
+          declaring,
+          folder(`${at}/src/runtime/core.ts`, `import { x } from "@daive/plugin-other/shared"`),
+        )[0] ?? "",
+        /plugin, runtime may not import @daive\/plugin-other\/shared/,
+      )
+      // A type is an import all the same: the runtime declares what it uses.
+      assert.match(
+        run(
+          empty,
+          folder(`${at}/src/runtime/core.ts`, `import type { Effect } from "effect"`),
+        )[0] ?? "",
+        /plugin, runtime may not import effect/,
+      )
+      for (const side of [
+        "server/index.ts",
+        "web/index.tsx",
+        "shared/index.ts",
+        "sandbox/index.ts",
+      ]) {
+        assert.match(
+          run(empty, folder(`${at}/src/${side}`, `import { x } from "../runtime/core.ts"`))[0] ??
+            "",
+          /may not import src\/runtime\/core\.ts/,
+          `${at}: ${side}`,
+        )
+      }
+      // Nor another plugin's, by its package.
+      assert.isDefined(
+        run(
+          empty,
+          folder(`${at}/src/server/a.ts`, `import { x } from "@daive/plugin-other/runtime"`),
+        )[0],
+      )
+    }
+  })
+
   it("the sandbox's Devtools taking the server's code, and the sandbox's server React", () => {
     const devtools = (specifier: string) =>
       run(

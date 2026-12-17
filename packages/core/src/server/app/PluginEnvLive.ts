@@ -24,6 +24,7 @@ import {
   Stream,
 } from "effect"
 import { HttpClient } from "effect/http"
+import { ChildProcessSpawner } from "effect/process"
 import { Catalog, catalogFacetOf, declaredActionKindsProblem } from "../catalog/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
@@ -72,10 +73,11 @@ const strayEntityOf = (
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
  * (`Runs`, the same for every plugin, and `Triggers`, what it launches alone recorded under its
- * id), the `Redactor`, an `HttpClient` whose requests carry no trace header, and the platform's
- * `FileSystem` and `Path`. Several facets share a name with a
- * core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower shape: the
- * SDK's come as `Sdk.*`.
+ * id), the `Redactor`, an `HttpClient` whose requests carry no trace header, the children's
+ * environment (`ChildEnv`, isolated in the sandbox and the tests) with the platform's
+ * `ChildProcessSpawner`, and the platform's `FileSystem` and `Path`. Several facets share a name
+ * with a core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower
+ * shape: the SDK's come as `Sdk.*`.
  *
  * What a plugin declares as data is put in place before its layer is built, until its scope
  * closes: its settings tab, its action kinds (the manifest's `actionKinds`, one owner each), its
@@ -94,6 +96,8 @@ export const PluginEnvLive = Layer.effect(
     const info = yield* AppInfo
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const childEnv = yield* Sdk.ChildEnv
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const sessions = yield* Sdk.Sessions
     const registry = yield* ToolRegistry
     const workspaces = yield* Workspaces
@@ -150,6 +154,8 @@ export const PluginEnvLive = Layer.effect(
     const shared = Context.make(FileSystem.FileSystem, fs).pipe(
       Context.add(Path.Path, path),
       Context.add(HttpClient.HttpClient, http),
+      Context.add(Sdk.ChildEnv, childEnv),
+      Context.add(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Context.add(Sdk.Redactor, {
         scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
       }),

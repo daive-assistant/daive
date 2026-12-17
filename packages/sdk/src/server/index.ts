@@ -5,6 +5,7 @@
  */
 import { Context, type FileSystem, type Layer, type Path } from "effect"
 import type { HttpClient } from "effect/http"
+import type { ChildProcessSpawner } from "effect/process"
 import type { Rpc, RpcGroup } from "effect/rpc"
 import type {
   AppMode,
@@ -14,6 +15,7 @@ import type {
   SettingsField,
 } from "../contracts/index.ts"
 import type { Catalog } from "./Catalog.ts"
+import type { ChildEnv } from "./ChildEnv.ts"
 import type { Events } from "./Events.ts"
 import type { PluginFiles } from "./Files.ts"
 import type { Journal } from "./Journal.ts"
@@ -78,6 +80,8 @@ export class PluginContext extends Context.Service<
 /**
  * What the core gives every plugin's layer, each bound to the plugin's id. `HttpClient` is the
  * one way out to a remote service (see `Remote.ts`): its requests carry no trace header.
+ * `ChildProcessSpawner` starts a process, always with an environment built by `ChildEnv` and
+ * `extendEnv: false`: a child never sees the server's environment wholesale, nor a secret.
  */
 export type PluginEnv =
   | PluginContext
@@ -98,6 +102,8 @@ export type PluginEnv =
   | Triggers
   | Rules
   | HttpClient.HttpClient
+  | ChildEnv
+  | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | Path.Path
 

@@ -11,16 +11,28 @@
  * getting what `ChildEnv` builds. The command holds no secret, and says what the server runs
  * through `serverEnv`, which every one of its starts must pass, or `sandboxServerEnv` for a
  * sandbox, which keeps even less of the person's environment.
+ *
+ * A plugin's runtime (`src/runtime/`) is the other one. It never runs in the server: it is what
+ * runs in a process the plugin started, with the environment `ChildEnv` built for it (a person's
+ * script). There it may read its environment and start processes of its own with Node, as any
+ * program the person runs. It imports nothing of the server (imports.rules.ts); every other file
+ * of a plugin stays under the rules above.
  */
 
 import { filesJudged, foldersJudged, type Judged, topsJudged } from "./idle.ts"
-import { EMPTY_TOPS, pluginFolders } from "./layout.ts"
-import { callsOf, codeOf, foldersIn, importsOf, type Source } from "./scan.ts"
+import { EMPTY_TOPS, PLUGIN_PLACES, pluginFolders } from "./layout.ts"
+import { callsOf, codeOf, foldersIn, importsOf, matchesGlob, type Source } from "./scan.ts"
 
 const PLATFORM = "packages/core/src/server/platform"
 export const CHILD_ENV = `${PLATFORM}/ChildEnv.ts`
 export const CONFIG = `${PLATFORM}/Config.ts`
 const ENV_READERS = [CONFIG, CHILD_ENV]
+
+/**
+ * A plugin's runtime: code that runs in a process the plugin started, never in the server. It may
+ * import `node:child_process` and read `process.env`.
+ */
+export const RUNTIME = `${PLUGIN_PLACES}/src/runtime/**`
 
 /** The `daive` command: the one file that starts a process with node's own `spawn`. */
 export const LAUNCHER = "packages/core/src/cli/launch.ts"
@@ -74,6 +86,9 @@ export const spawnViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<S
       return found
     }
 
+    // The environment it reads, and the processes it starts, are those of a child already.
+    if (matchesGlob(path, RUNTIME)) return found
+
     for (const ref of importsOf(text)) {
       if (/^(?:node:)?child_process$/.test(ref.specifier)) {
         fail(ref.line, "node:child_process: start a process with ChildProcess.make and ChildEnv")
@@ -118,11 +133,18 @@ export const spawnTopsJudged = (
   left: Readonly<Record<string, string>> = NOT_SCANNED,
 ): ReadonlyArray<Judged> => topsJudged("child processes and the environment", tops, folders, left)
 
-/** What the rules judged (`idle.ts`): the sources of each folder they read, and each file they name. */
+/**
+ * What the rules judged (`idle.ts`): the sources of each folder they read, each file they name,
+ * and the runtimes their exception is for: an exception over no file is one nobody sees go.
+ */
 export const spawnsJudged = (
   sources: ReadonlyArray<Source>,
   folders: ReadonlyArray<string> = scanned(),
 ): ReadonlyArray<Judged> => [
   ...foldersJudged("child processes and the environment", folders, sources),
   ...filesJudged("child processes and the environment name", [...ENV_READERS, LAUNCHER], sources),
+  {
+    rule: `child processes and the environment, a plugin's runtime: ${RUNTIME}`,
+    count: sources.filter((source) => matchesGlob(source.path, RUNTIME)).length,
+  },
 ]
