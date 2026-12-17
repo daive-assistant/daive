@@ -1,0 +1,148 @@
+import { type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf } from "./script.ts"
+
+/** A script as its editor reads it: its file, its program's code and the folder's digest. */
+export const ScriptSource = Schema.Struct({
+  name: ScriptName,
+  file: ScriptFile,
+  code: Schema.String,
+  /** `ScriptInfo.digest`: what a save names as its `base`. */
+  digest: Schema.String,
+})
+export type ScriptSource = typeof ScriptSource.Type
+
+/**
+ * A function of a plugin's module (`daive:<plugin>`): one operation of the catalog, called with
+ * `(target, input)`, or `(input)` for an operation that takes no target.
+ */
+export const ScriptFunction = Schema.Struct({
+  /** What the module exports it as: `postReview`. */
+  name: Schema.String,
+  /** The operation it calls: `gitlab.post_review`. */
+  operation: Schema.String,
+  /** The kind of target it works on, or belongs to when it takes none. */
+  kind: Schema.String,
+  targetless: Schema.Boolean,
+  label: Text,
+  /** In English, as the operation describes itself. */
+  description: Schema.String,
+  /** It writes: every call asks me first, on a preview of what leaves. */
+  writes: Schema.Boolean,
+})
+export type ScriptFunction = typeof ScriptFunction.Type
+
+/** A module a plugin gives scripts, made from its operations. */
+export const ScriptModule = Schema.Struct({
+  plugin: Schema.String,
+  /** The plugin's name, as its manifest says it. */
+  name: Schema.String,
+  /** `daive:<plugin>`. */
+  specifier: Schema.String,
+  functions: Schema.Array(ScriptFunction),
+})
+export type ScriptModule = typeof ScriptModule.Type
+
+/**
+ * The name a module exports the operation `id` as: the part after the plugin, in camel case
+ * (`gitlab.read_merge_request` gives `readMergeRequest`).
+ */
+export const functionNameOf = (id: string): string => {
+  const local = id.slice(id.indexOf(".") + 1)
+  const [first = "", ...rest] = local.split("_").filter((part) => part !== "")
+  return first + rest.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")
+}
+
+/** The function of a plugin's module that calls `operation`. */
+export const scriptFunctionOf = (operation: OperationInfo): ScriptFunction => ({
+  name: functionNameOf(operation.id),
+  operation: operation.id,
+  kind: operation.kind,
+  targetless: operation.targetless === true,
+  label: operation.label,
+  description: operation.description,
+  writes: operation.effect === "write",
+})
+
+/** The module of `plugin` (named `name`) over its operations, in the order given. */
+export const scriptModuleOfPlugin = (
+  plugin: string,
+  name: string,
+  operations: ReadonlyArray<OperationInfo>,
+): ScriptModule => ({
+  plugin,
+  name,
+  specifier: scriptModuleOf(plugin),
+  functions: operations.filter((one) => one.plugin === plugin).map(scriptFunctionOf),
+})
+
+/** A module the editor resolves by its specifier: `daive:core`, `daive:actions`, `daive:<plugin>`. */
+export const ScriptTypeLibrary = Schema.Struct({
+  specifier: Schema.String,
+  /** Its file, absolute: where the `.types` project of VS Code points the specifier too. */
+  path: Schema.String,
+  content: Schema.String,
+})
+export type ScriptTypeLibrary = typeof ScriptTypeLibrary.Type
+
+/** A declaration file every file of a script's folder sees, with its absolute path. */
+export const ScriptTypeFile = Schema.Struct({
+  path: Schema.String,
+  content: Schema.String,
+})
+export type ScriptTypeFile = typeof ScriptTypeFile.Type
+
+/**
+ * What the editor completes a script with: every module a script imports by specifier, and the
+ * declarations every file of its folder sees (the global types `Input` and `Daive`, a minimal
+ * Node).
+ */
+export const ScriptTypes = Schema.Struct({
+  libraries: Schema.Array(ScriptTypeLibrary),
+  files: Schema.Array(ScriptTypeFile),
+})
+export type ScriptTypes = typeof ScriptTypes.Type
+
+/** What the scripts' pages ask the plugin's server side. Running a script is a launch of `script`. */
+export class ScriptRpcs extends RpcGroup.make(
+  /** Every script, by name, at once and then on every change (a save, a file edited by hand). */
+  Rpc.make("WatchScripts", { success: Schema.Array(ScriptInfo), stream: true }),
+  Rpc.make("ListScriptSource", {
+    payload: { name: ScriptName },
+    success: ScriptSource,
+    error: Refused,
+  }),
+  /**
+   * Saves the script `name` (renamed from `previous`). `base`: the digest the editor started
+   * from; another one on disk refuses with `refused.changedOnDisk` unless `force`. Refused with
+   * its issues, by field, when it has any; the name is checked again before any file is touched.
+   * A save is my gesture: it also approves the folder as saved, so that an automation may start
+   * the script alone.
+   */
+  Rpc.make("SaveScript", {
+    payload: {
+      previous: Schema.NullOr(ScriptName),
+      name: ScriptName,
+      file: ScriptFile,
+      code: Schema.String,
+      base: Schema.NullOr(Schema.String),
+      force: Schema.Boolean,
+    },
+    success: ScriptInfo,
+    error: Refused,
+  }),
+  /** Deletes the script's folder; its past runs stay. */
+  Rpc.make("DeleteScript", { payload: { name: ScriptName }, error: Refused }),
+  /** The modules the plugins of the project give scripts, one per plugin with operations. */
+  Rpc.make("ListScriptModules", { success: Schema.Array(ScriptModule) }),
+  /**
+   * What the editor completes the script `script` with; `null`: a script not saved yet (its
+   * `Input` is empty until the editor types it from the inputs being written).
+   */
+  Rpc.make("ListScriptTypes", {
+    payload: { script: Schema.NullOr(ScriptName) },
+    success: ScriptTypes,
+    error: Refused,
+  }),
+) {}
