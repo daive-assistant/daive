@@ -1,4 +1,4 @@
-import { literal } from "@daive/sdk/contracts"
+import { literal, type Session } from "@daive/sdk/contracts"
 import { FileTooNew, PluginFiles } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
@@ -22,7 +22,7 @@ import {
   withApproval,
 } from "../src/server/domain/approvals.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
-import { keyOf, memoryFiles } from "./fixtures/fakes.ts"
+import { authorOf, fakeSessions, keyOf, memoryFiles } from "./fixtures/fakes.ts"
 
 const SAVED: ReadonlyArray<FileFingerprint> = [
   { path: "script.json", hash: "j1" },
@@ -42,10 +42,17 @@ const LABELS = { function: "gitlab.add_labels", label: literal("Add labels") }
 const withApprovals = <A, E>(
   body: (files: ReturnType<typeof memoryFiles>) => Effect.Effect<A, E, Approvals>,
   seed: Readonly<Record<string, unknown>> = {},
+  sessions: () => ReadonlyArray<Session> = () => [],
 ) => {
   const files = memoryFiles(seed)
   return body(files).pipe(
-    Effect.provide(Approvals.layer.pipe(Layer.provide(Layer.succeed(PluginFiles, files.service)))),
+    Effect.provide(
+      Approvals.layer.pipe(
+        Layer.provide(
+          Layer.merge(Layer.succeed(PluginFiles, files.service), fakeSessions(sessions)),
+        ),
+      ),
+    ),
   )
 }
 
@@ -310,6 +317,30 @@ describe("the approvals, as a file of this machine", () => {
     ),
   )
 
+  it.effect("approves nothing while Claude is in a turn in the script, and says why", () => {
+    let sessions: ReadonlyArray<Session> = [authorOf("ready", "running")]
+    return withApprovals(
+      (files) =>
+        Effect.gen(function* () {
+          const approvals = yield* Approvals
+          const refused = yield* Effect.flip(approvals.approve("ready", SAVED))
+          assert.strictEqual(keyOf(refused.message), "scripts.guard.authorWriting")
+          // Waiting on my answer to one of its requests, it is still in its turn.
+          sessions = [authorOf("ready", "waiting")]
+          yield* Effect.flip(approvals.approve("ready", SAVED))
+          assert.strictEqual(files.writes.size, 0)
+          assert.isFalse(yield* approvals.isApproved("ready", SAVED))
+
+          // Another script's Claude, or its own once the turn ended, keeps nothing from it.
+          sessions = [authorOf("other", "running"), authorOf("ready", "idle")]
+          yield* approvals.approve("ready", SAVED)
+          assert.isTrue(yield* approvals.isApproved("ready", SAVED))
+        }),
+      {},
+      () => sessions,
+    )
+  })
+
   it.effect("reads what an earlier run of Daive approved", () =>
     withApprovals(
       () =>
@@ -344,7 +375,11 @@ describe("the approvals, as a file of this machine", () => {
         assert.isFalse(yield* approvals.isApproved("ready", SAVED))
         assert.isTrue((yield* approvals.changeOf("ready", SAVED)).unseen)
       }).pipe(
-        Effect.provide(Approvals.layer.pipe(Layer.provide(Layer.succeed(PluginFiles, tooNew)))),
+        Effect.provide(
+          Approvals.layer.pipe(
+            Layer.provide(Layer.merge(Layer.succeed(PluginFiles, tooNew), fakeSessions())),
+          ),
+        ),
       )
       assert.strictEqual(opened, 1)
     }),

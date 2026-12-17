@@ -8,6 +8,8 @@ import {
   type OperationPreview,
   Refused,
   type Run,
+  type Session,
+  type SessionStatus,
   type TargetKindInfo,
   type TargetSnapshot,
   type Text,
@@ -29,8 +31,9 @@ import {
   type RunScope,
   type RunSessionSpec,
   Runs,
+  Sessions,
 } from "@daive/sdk/server"
-import { Effect, Stream } from "effect"
+import { Effect, Layer, Stream } from "effect"
 
 /** A value the vault holds in these tests: the redactor below scrubs it. */
 export const SECRET = "vault-value-4f9a2c71"
@@ -42,6 +45,18 @@ export const fakeRedactor = Redactor.of({
 
 /** The key of a sentence, or its literal. */
 export const keyOf = (text: Text): string => ("key" in text ? text.key : text.literal)
+
+/** The sessions Daive holds, as `all` gives them when read: only the list is read here. */
+export const fakeSessions = (all: () => ReadonlyArray<Session> = () => []) =>
+  Layer.mock(Sessions, { list: Effect.sync(all) })
+
+/** A conversation of the scripts' Author on my script `name`, in `status`. */
+export const authorOf = (name: string, status: SessionStatus): Session =>
+  ({
+    id: `author-${name}`,
+    status,
+    origin: { plugin: "scripts", kind: "author", label: name },
+  }) as unknown as Session
 
 /** A run of the script `name`, `running`, launched by me on the workspace `api`. */
 export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({

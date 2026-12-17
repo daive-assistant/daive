@@ -14,6 +14,7 @@ import {
 } from "@daive/sdk/ui"
 import {
   causeTextOf,
+  DraftsSection,
   hrefOf,
   loadableOf,
   navigate,
@@ -22,15 +23,25 @@ import {
   usePageContext,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Exit } from "effect"
-import { Plus, ScrollText, TriangleAlert } from "lucide-react"
+import { Cause, Exit, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { FileTerminal, Plus, ScrollText, Sparkles, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ScriptMessages } from "../../messages.ts"
 import { SCRIPT_KIND, type ScriptInfo } from "../../shared/script.ts"
 import { SCRIPT_STARTERS } from "../../shared/starters.ts"
+import { useDraftsBeingWritten } from "../components/AuthorDock.tsx"
 import { useKindIcon, useKindLabel } from "../components/labels.ts"
 import { ScriptRow } from "../components/ScriptRow.tsx"
-import { deleteScriptAtom, PLUGIN_ID, savedScriptAtom, scriptsAtom } from "../data/scripts.ts"
+import {
+  deleteScriptAtom,
+  discardScriptDraftAtom,
+  PLUGIN_ID,
+  savedScriptAtom,
+  scriptDraftsAtom,
+  scriptsAtom,
+} from "../data/scripts.ts"
+import { readOrigin } from "../model/author.ts"
 import {
   FLASH_MS,
   filterCounts,
@@ -39,7 +50,7 @@ import {
   SEARCH_FROM,
   visibleScripts,
 } from "../model/list.ts"
-import { editorRoute, newRoute } from "../routes.ts"
+import { draftRoute, editorRoute, newRoute } from "../routes.ts"
 
 const ALL: ScriptFilter = { _tag: "All" }
 
@@ -116,9 +127,72 @@ const Starters = () => {
   )
 }
 
+/** What a draft was made from, in the list's words; nothing for a blank one. */
+const useOriginWords = () => {
+  const t = useT(ScriptMessages)
+  const text = useText()
+  return (origin: string): string | null => {
+    const read = readOrigin(origin)
+    if (read === null) return null
+    switch (read._tag) {
+      case "Claude":
+        return t("draft.withClaude")
+      case "Copy":
+        return t("draft.copyOf", { name: read.name })
+      case "Starter": {
+        const starter = SCRIPT_STARTERS.find((one) => one.id === read.starter)
+        return starter === undefined ? null : t("draft.fromStarter", { title: text(starter.title) })
+      }
+    }
+  }
+}
+
+/**
+ * My drafts of new scripts, above the list: to resume, or discard after a confirmation; each says
+ * when it last changed, and whether Claude is writing in it.
+ */
+const Drafts = () => {
+  const host = useHost()
+  const drafts = useAtomValue(scriptDraftsAtom)
+  const discard = useAtomSet(discardScriptDraftAtom, { mode: "promiseExit" })
+  const writing = useDraftsBeingWritten()
+  const originWords = useOriginWords()
+  // As last read, kept through a failure; a failure with none read is told, not "no drafts".
+  const list = AsyncResult.isSuccess(drafts)
+    ? drafts.value
+    : AsyncResult.isFailure(drafts)
+      ? Option.match(drafts.previousSuccess, { onNone: () => [], onSome: (one) => one.value })
+      : []
+  const failure =
+    AsyncResult.isFailure(drafts) && Option.isNone(drafts.previousSuccess) ? (
+      <TextView text={causeTextOf(drafts.cause)} />
+    ) : undefined
+  return (
+    <DraftsSection
+      drafts={list}
+      loading={AsyncResult.isInitial(drafts)}
+      failure={failure}
+      routeOf={(id) => draftRoute(id)}
+      icon={FileTerminal}
+      originOf={originWords}
+      writing={(id) => writing.has(id)}
+      onDiscard={async (id) => {
+        const exit = await discard({ payload: { id } })
+        if (Exit.isFailure(exit))
+          host.toast({
+            tone: "danger",
+            title: ScriptMessages.text("draft.discardFailed"),
+            body: causeTextOf(exit.cause),
+          })
+      }}
+      testId="script-drafts"
+    />
+  )
+}
+
 /**
  * `/p/scripts`: my scripts, searched and filtered, each launched, changed, duplicated or deleted
- * from here; the last runs of every script under them.
+ * from here, and the drafts I left; the last runs of every script under them.
  */
 export const ScriptsPage = () => {
   usePageContext({ owner: PLUGIN_ID, kind: "page", fields: { page: pageField.technical("list") } })
@@ -153,6 +227,11 @@ export const ScriptsPage = () => {
       {t("page.new")}
     </Button>
   )
+  const withClaude = (
+    <Button variant="secondary" icon={Sparkles} href={hrefOf(newRoute({ claude: true }))}>
+      {t("author.create")}
+    </Button>
+  )
 
   return (
     <Page
@@ -161,93 +240,106 @@ export const ScriptsPage = () => {
           title={t("page.title")}
           documentTitle={t("page.title")}
           description={t("page.description")}
-          actions={newButton}
+          actions={
+            <>
+              {withClaude}
+              {newButton}
+            </>
+          }
         />
       }
     >
-      <AsyncContent
-        state={loadableOf(scripts)}
-        skeleton={<ListSkeleton rows={4} />}
-        errorTitle={t("list.errorTitle")}
-        isEmpty={(all) => all.length === 0}
-        empty={
-          <EmptyState
-            icon={ScrollText}
-            size="hero"
-            title={t("empty.title")}
-            description={t("empty.description")}
-            primary={newButton}
-            secondary={<Starters />}
-          />
-        }
-      >
-        {(all) => {
-          const shown = visibleScripts(all, query, filter)
-          const needle = query.trim()
-          return (
-            <div className="flex flex-col gap-10">
-              <div className="flex flex-col gap-3">
-                {all.length >= SEARCH_FROM ? (
-                  <div className="flex w-full flex-wrap items-center gap-2">
-                    <div className="w-full sm:w-72">
-                      <SearchField
-                        value={query}
-                        onChange={setQuery}
-                        placeholder={t("list.search")}
-                        aria-label={t("list.searchLabel")}
-                        pageSearch
-                      />
+      <div className="flex flex-col gap-8">
+        <Drafts />
+        <AsyncContent
+          state={loadableOf(scripts)}
+          skeleton={<ListSkeleton rows={4} />}
+          errorTitle={t("list.errorTitle")}
+          isEmpty={(all) => all.length === 0}
+          empty={
+            <EmptyState
+              icon={ScrollText}
+              size="hero"
+              title={t("empty.title")}
+              description={t("empty.description")}
+              primary={newButton}
+              secondary={
+                <span className="flex flex-wrap justify-center gap-2">
+                  {withClaude}
+                  <Starters />
+                </span>
+              }
+            />
+          }
+        >
+          {(all) => {
+            const shown = visibleScripts(all, query, filter)
+            const needle = query.trim()
+            return (
+              <div className="flex flex-col gap-10">
+                <div className="flex flex-col gap-3">
+                  {all.length >= SEARCH_FROM ? (
+                    <div className="flex w-full flex-wrap items-center gap-2">
+                      <div className="w-full sm:w-72">
+                        <SearchField
+                          value={query}
+                          onChange={setQuery}
+                          placeholder={t("list.search")}
+                          aria-label={t("list.searchLabel")}
+                          pageSearch
+                        />
+                      </div>
+                      <Filters scripts={all} filter={filter} onChange={setFilter} />
+                      <p className="ml-auto text-small text-secondary tabular-nums">
+                        {shown.length === all.length
+                          ? t("list.count", { count: all.length })
+                          : t("list.countOf", { shown: shown.length, total: all.length })}
+                      </p>
                     </div>
-                    <Filters scripts={all} filter={filter} onChange={setFilter} />
-                    <p className="ml-auto text-small text-secondary tabular-nums">
-                      {shown.length === all.length
-                        ? t("list.count", { count: all.length })
-                        : t("list.countOf", { shown: shown.length, total: all.length })}
-                    </p>
-                  </div>
-                ) : null}
-                {shown.length === 0 ? (
-                  <EmptyState
-                    size="section"
-                    framed
-                    icon={ScrollText}
-                    title={t("list.noMatch")}
-                    description={t("list.noMatchDescription")}
-                    primary={
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setQuery("")
-                          setFilter(ALL)
-                        }}
-                      >
-                        {t("list.showAll")}
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <List
-                    aria-label={t("list.label")}
-                    variant="card"
-                    items={shown}
-                    getKey={(script) => script.name}
-                    onOpen={(script) => navigate(editorRoute(script.name))}
-                    renderRow={(script) => (
-                      <ScriptRow
-                        script={script}
-                        query={needle}
-                        glowing={flashes(saved, script.name, now)}
-                        onDelete={setDeleting}
-                      />
-                    )}
-                  />
-                )}
+                  ) : null}
+                  {shown.length === 0 ? (
+                    <EmptyState
+                      size="section"
+                      framed
+                      icon={ScrollText}
+                      title={t("list.noMatch")}
+                      description={t("list.noMatchDescription")}
+                      primary={
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            setQuery("")
+                            setFilter(ALL)
+                          }}
+                        >
+                          {t("list.showAll")}
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <List
+                      aria-label={t("list.label")}
+                      variant="card"
+                      items={shown}
+                      getKey={(script) => script.name}
+                      onOpen={(script) => navigate(editorRoute(script.name))}
+                      renderRow={(script) => (
+                        <ScriptRow
+                          script={script}
+                          query={needle}
+                          glowing={flashes(saved, script.name, now)}
+                          onDelete={setDeleting}
+                        />
+                      )}
+                    />
+                  )}
+                </div>
+                <RecentRuns kind={SCRIPT_KIND} />
               </div>
-              <RecentRuns kind={SCRIPT_KIND} />
-            </div>
-          )
-        }}
-      </AsyncContent>
+            )
+          }}
+        </AsyncContent>
+      </div>
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => {

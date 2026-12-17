@@ -2,7 +2,7 @@ import { type ActionLook, defineWebPlugin } from "@daive/sdk/web"
 import { FileTerminal, ScrollText } from "lucide-react"
 import { ScriptMessages } from "../messages.ts"
 import { scriptsBadgeAtom } from "./data/scripts.ts"
-import { ScriptEditorPage } from "./pages/ScriptEditorPage.tsx"
+import { NewScriptPage, ScriptDraftPage, ScriptEditorPage } from "./pages/ScriptEditorPage.tsx"
 import { ScriptsPage } from "./pages/ScriptsPage.tsx"
 
 /**
@@ -17,7 +17,13 @@ export default defineWebPlugin({
     { path: "/", component: ScriptsPage, title: ScriptMessages.text("page.title") },
     {
       path: "/new",
-      component: ScriptEditorPage,
+      component: NewScriptPage,
+      title: ScriptMessages.text("editor.newTitle"),
+      layout: "fill",
+    },
+    {
+      path: "/d/:id",
+      component: ScriptDraftPage,
       title: ScriptMessages.text("editor.newTitle"),
       layout: "fill",
     },

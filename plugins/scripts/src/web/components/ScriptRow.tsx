@@ -11,11 +11,21 @@ import {
   Tooltip,
 } from "@daive/sdk/ui"
 import { hrefOf, navigate, useLaunch } from "@daive/sdk/web"
-import { Copy, Ellipsis, FileTerminal, Pencil, Play, Trash2, TriangleAlert } from "lucide-react"
+import {
+  Copy,
+  Ellipsis,
+  FileTerminal,
+  Pencil,
+  Play,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import { ScriptMessages } from "../../messages.ts"
 import { SCRIPT_KIND, type ScriptInfo } from "../../shared/script.ts"
 import { targetOnlyKinds } from "../model/list.ts"
 import { editorRoute, newRoute } from "../routes.ts"
+import { useAuthorWriting } from "./AuthorDock.tsx"
 import { useKindIcon, useKindLabel, useTypeLabel } from "./labels.ts"
 
 /** `iid (number), label (text)`. */
@@ -72,8 +82,8 @@ const KindChips = ({ script }: { readonly script: ScriptInfo }) => {
 
 /**
  * One script of the list: its tile; its title and its problems; its name in mono and what it
- * does; `inputs → outputs` and the kinds it launches from; then ⋯ (duplicate, delete), Edit and
- * Launch. A script that launches from a target only cannot be launched from here: Launch says so,
+ * does; `inputs → outputs` and the kinds it launches from; then ⋯ (duplicate, delete), Edit with
+ * Claude, Edit and Launch. A script that launches from a target only cannot be launched from here: Launch says so,
  * and where to go.
  */
 export const ScriptRow = ({
@@ -101,11 +111,15 @@ export const ScriptRow = ({
   const titled = (file.title?.trim() ?? "") !== ""
   const title = titled ? (file.title as string) : script.name
   const onTarget = targetOnlyKinds(script)
+  // My launch approves the folder as it is: not while Claude may write in it.
+  const writing = useAuthorWriting({ script: script.name })
   const blocked = broken
     ? t("list.fixFirst")
-    : onTarget === null
-      ? undefined
-      : t("list.fromTargetOnly", { kinds: f.list(onTarget.map(kindLabel)) })
+    : writing
+      ? t("editor.launchWhileWriting")
+      : onTarget === null
+        ? undefined
+        : t("list.fromTargetOnly", { kinds: f.list(onTarget.map(kindLabel)) })
 
   return (
     <div
@@ -193,6 +207,13 @@ export const ScriptRow = ({
               onSelect: () => onDelete(script),
             },
           ]}
+        />
+        <IconButton
+          icon={Sparkles}
+          variant="secondary"
+          size="sm"
+          label={t("list.editWithClaudeOf", { name: title })}
+          href={hrefOf(editorRoute(script.name, true))}
         />
         <Button
           variant="secondary"

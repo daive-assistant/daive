@@ -74,6 +74,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.byPlugin": "Started by a plugin",
     "guard.run": "Run it",
     "guard.skip": "Do not run",
+    "guard.authorWriting":
+      "Not started: Claude is writing in this script now, and I have not seen what it writes. Wait for its turn to end, or stop it, then launch it again.",
     "guard.launchesItself": "A script does not launch itself, not even through another script.",
     "guard.tooDeep": (p: { depth: number }) =>
       `Scripts launch one another ${p.depth} deep at most.`,
@@ -134,6 +136,7 @@ export const ScriptMessages = defineMessages("scripts", {
       `It launches from a target (${p.kinds}): I open it from the target's menu.`,
     "list.moreActions": (p: { name: string }) => `More actions on ${p.name}`,
     "list.editOf": (p: { name: string }) => `Edit ${p.name}`,
+    "list.editWithClaudeOf": (p: { name: string }) => `Change ${p.name} with Claude`,
     "list.launchOf": (p: { name: string }) => `Launch ${p.name}`,
     "list.count": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} script`, other: `${p.count} scripts` }),
@@ -185,6 +188,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.create": "Create the script",
     "editor.saved": (p: { name: string }) => `Script ${p.name} saved`,
     "editor.launchNeedsSave": "Save it without problems before launching it.",
+    "editor.launchWhileWriting":
+      "Claude is still writing in this script: launch it once its turn ends, or stop it.",
     "editor.test": "Test",
     "editor.testHelp":
       "Test runs what the editor shows without saving it: a real run, where every write asks me, and that approves nothing.",
@@ -415,6 +420,40 @@ export const ScriptMessages = defineMessages("scripts", {
     "conflict.definition": "script.json differs too.",
     "conflict.mineFile": "my version",
     "conflict.theirsFile": "on disk",
+
+    // The draft changed under my changes, while the editor writes it as I type.
+    "conflict.draftTitle": "Claude changed the draft",
+    "conflict.draftBody":
+      "My last changes are not written in it yet, and the draft now says something else.",
+    "conflict.draftTheirs": "Take its version",
+    "conflict.draftTheirsFile": "in the draft",
+
+    // My drafts of new scripts, and the editor of one.
+    "draft.withClaude": "With Claude",
+    "draft.copyOf": (p: { name: string }) => `Copy of ${p.name}`,
+    "draft.fromStarter": (p: { title: string }) => `Starter: ${p.title}`,
+    "draft.createFailed": "The draft could not be created",
+    "draft.loadFailed": "This draft could not be read.",
+    "draft.discard": "Discard the draft",
+    "draft.discardTitle": "Discard this draft?",
+    "draft.discardBody":
+      "Its folder goes, with what Claude wrote in it, and so do my changes. This cannot be undone.",
+    "draft.discardConfirm": "Discard",
+    "draft.discarded": "Draft discarded",
+    "draft.discardFailed": "The draft could not be discarded",
+    "draft.goneTitle": "This draft no longer exists",
+    "draft.goneDescription": "It was discarded, maybe from another tab.",
+    "draft.savedTitle": "This draft is a script now",
+    "draft.savedDescription": (p: { name: string }) =>
+      `It was saved as the script ${p.name}, from another tab.`,
+    "draft.openScript": "Open the script",
+    "draft.notWritten":
+      "My last changes could not be written in the draft: the script is not created. Try again.",
+
+    // Claude, docked beside the editor: what it writes waits for me.
+    "dock.notApprovedDraft": "What Claude writes is approved only when I create the script.",
+    "dock.notApprovedScript":
+      "What Claude writes here is not approved until I save or launch the script.",
 
     // Naming a new script.
     "name.title": "Name the script",

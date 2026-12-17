@@ -33,15 +33,16 @@ const Handlers = ScriptRpcs.toLayer(
     /**
      * A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that an
      * automation may start the script alone, and the writes it declares leave without asking. A
-     * folder that changed again before it was read is not what I saved, nor one Claude may be
-     * writing in now (a turn begun during the save): it is left for the card to ask.
+     * folder that changed again before it was read is not what I saved, and one Claude writes in
+     * now (a turn begun during the save) is not approved (`Approvals.approve` refuses): either is
+     * left for the card to ask. The save itself went through.
      */
     const approved = (save: Effect.Effect<ScriptInfo, Refused>) =>
       Effect.gen(function* () {
         const saved = yield* save
         const { script, fingerprints } = yield* scripts.reading(saved.name)
-        if (script.digest === saved.digest && !(yield* authors.working(saved.name))) {
-          yield* approvals.approve(saved.name, fingerprints)
+        if (script.digest === saved.digest) {
+          yield* approvals.approve(saved.name, fingerprints).pipe(Effect.ignore)
         }
         return saved
       })

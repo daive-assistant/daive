@@ -1,4 +1,4 @@
-import { draftLabelOf, draftOfLabel, isUnderWay, Refused } from "@daive/sdk/contracts"
+import { draftLabelOf, draftOfLabel, isUnderWay, Refused, type Session } from "@daive/sdk/contracts"
 import {
   authorSessions,
   Catalog,
@@ -385,30 +385,29 @@ export const makeOpenAuthor = Effect.gen(function* () {
   })
 })
 
+/** Whether `session` is one of the Author's conversations on my saved script `name`. */
+const isAuthorOf = (session: Session, name: string): boolean =>
+  session.origin?.plugin === PLUGIN_ID &&
+  session.origin.kind === AUTHOR_KIND &&
+  session.origin.label === name
+
+/** Whether one of the Author's conversations on my script `name`, among `all`, is in a turn. */
+export const authorWorking = (all: ReadonlyArray<Session>, name: string): boolean =>
+  all.some((one) => isAuthorOf(one, name) && isUnderWay(one.status))
+
 /**
  * The Author's sessions on my saved scripts, as a save meets them. `save`: a save of my script
  * `previous`, refused while one of its docked authors works (it writes in that folder: my save
  * would approve what it writes, unseen, or move the folder under it); renamed, they follow it
  * (`Sessions.relocate`): their folder, label and link are the script's as it is now, and they take
- * its title, as a draft's authors do at its first save. `working`: whether one of the script
- * `name`'s authors is in a turn now, when its folder may change under a save.
+ * its title, as a draft's authors do at its first save.
  */
 export const makeScriptAuthors = Effect.gen(function* () {
   const path = yield* Path.Path
   const sessions = yield* Sessions
   const scripts = yield* Scripts
   const authorsOf = (name: string) =>
-    Effect.map(sessions.list, (all) =>
-      all.filter(
-        (one) =>
-          one.origin?.plugin === PLUGIN_ID &&
-          one.origin.kind === AUTHOR_KIND &&
-          one.origin.label === name,
-      ),
-    )
-  const working = Effect.fn("scripts.Author.working")(function* (name: string) {
-    return (yield* authorsOf(name)).some((one) => isUnderWay(one.status))
-  })
+    Effect.map(sessions.list, (all) => all.filter((one) => isAuthorOf(one, name)))
   const save = Effect.fn("scripts.Author.save")(function* (
     previous: string | null,
     name: string,
@@ -437,5 +436,5 @@ export const makeScriptAuthors = Effect.gen(function* () {
     }
     return saved
   })
-  return { save, working }
+  return { save }
 })
