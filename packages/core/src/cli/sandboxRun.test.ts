@@ -8,6 +8,7 @@ import {
   claimRunFile,
   firstStart,
   happenArgs,
+  INTERRUPTED_EXIT_CODE,
   isAlive,
   launcherOwnedRefusal,
   RESTART_EXIT_CODE,
@@ -105,25 +106,63 @@ describe("the start of a sandbox", () => {
 
 describe("afterExit", () => {
   const restart = JSON.stringify({ seed: "ready" })
+  const exit = {
+    code: 1,
+    signal: null,
+    reloading: false,
+    restart: null,
+    watching: false,
+    stopping: false,
+  }
 
   it("starts it again on the seed a restart wrote", () => {
-    expect(afterExit({ code: RESTART_EXIT_CODE, reloading: false, restart })).toEqual({
+    expect(afterExit({ ...exit, code: RESTART_EXIT_CODE, restart })).toEqual({
       _tag: "Restart",
       seed: "ready",
     })
   })
 
   it("starts it again as it was when the run stopped it to reload", () => {
-    expect(afterExit({ code: null, reloading: true, restart: null })).toEqual({ _tag: "Reload" })
+    expect(afterExit({ ...exit, code: null, reloading: true })).toEqual({ _tag: "Reload" })
   })
 
   it("stops on any other exit, and on a restart that names no seed", () => {
-    expect(afterExit({ code: 0, reloading: false, restart })).toEqual({ _tag: "Stop" })
-    expect(afterExit({ code: 1, reloading: false, restart: null })).toEqual({ _tag: "Stop" })
-    expect(afterExit({ code: RESTART_EXIT_CODE, reloading: false, restart: null })).toEqual({
+    expect(afterExit({ ...exit, code: 0, restart })).toEqual({ _tag: "Stop" })
+    expect(afterExit(exit)).toEqual({ _tag: "Stop" })
+    expect(afterExit({ ...exit, code: RESTART_EXIT_CODE })).toEqual({ _tag: "Stop" })
+    expect(afterExit({ ...exit, code: RESTART_EXIT_CODE, restart: "{" })).toEqual({
       _tag: "Stop",
     })
-    expect(afterExit({ code: RESTART_EXIT_CODE, reloading: false, restart: "{" })).toEqual({
+  })
+
+  it("waits for a change when it failed by itself while the run watches", () => {
+    const watched = { ...exit, watching: true }
+    expect(afterExit(watched)).toEqual({ _tag: "Wait" })
+    expect(afterExit({ ...watched, code: RESTART_EXIT_CODE })).toEqual({ _tag: "Wait" })
+    expect(afterExit({ ...watched, code: RESTART_EXIT_CODE, restart })).toEqual({
+      _tag: "Restart",
+      seed: "ready",
+    })
+    expect(afterExit({ ...watched, code: null, reloading: true })).toEqual({ _tag: "Reload" })
+    // A crash: a heap out of memory aborts, the system kills it.
+    for (const signal of ["SIGABRT", "SIGSEGV", "SIGKILL"]) {
+      expect(afterExit({ ...watched, code: null, signal })).toEqual({ _tag: "Wait" })
+    }
+    expect(afterExit({ ...exit, code: null, signal: "SIGABRT" })).toEqual({ _tag: "Stop" })
+  })
+
+  it("stops a watched run whose server stopped well, or was stopped", () => {
+    const watched = { ...exit, watching: true }
+    expect(afterExit({ ...watched, code: 0 })).toEqual({ _tag: "Stop" })
+    expect(afterExit({ ...watched, code: INTERRUPTED_EXIT_CODE })).toEqual({ _tag: "Stop" })
+    // Killed by a signal that asks to stop, which this run did not send.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+      expect(afterExit({ ...watched, code: null, signal })).toEqual({ _tag: "Stop" })
+    }
+    // Asked to stop, the run starts nothing again, whatever its server did.
+    expect(afterExit({ ...watched, stopping: true })).toEqual({ _tag: "Stop" })
+    expect(afterExit({ ...watched, stopping: true, reloading: true })).toEqual({ _tag: "Stop" })
+    expect(afterExit({ ...watched, stopping: true, code: RESTART_EXIT_CODE, restart })).toEqual({
       _tag: "Stop",
     })
   })
