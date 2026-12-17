@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
 import { Effect, type FileSystem, type Path } from "effect"
 import {
+  DIGEST_HASH,
+  digestOf,
   type FileFingerprint,
-  FOREIGN_HASH,
   isDigested,
-  PACKAGES_FOLDER,
-} from "../domain/scriptFolder.ts"
+} from "../../shared/folderDigest.ts"
+import { FOREIGN_HASH, PACKAGES_FOLDER } from "../domain/scriptFolder.ts"
 
 /**
  * The reads the scripts' services make of the disk, each failing softly: a folder that is not
@@ -35,8 +36,9 @@ export const folderFilesOf = (fs: FileSystem.FileSystem) => ({
     ),
 })
 
-const sha256 = (data: string | Uint8Array): string =>
-  createHash("sha256").update(data).digest("hex")
+/** `DIGEST_HASH` of `data`, in hex: what a folder's fingerprints and digest are made with. */
+export const sha256 = (data: string | Uint8Array): string =>
+  createHash(DIGEST_HASH).update(data).digest("hex")
 
 /** How deep a script's folder is read for its digest: past it, a folder counts by its name alone. */
 const MAX_DEPTH = 16
@@ -92,7 +94,7 @@ export const folderFingerprintsOf = (
 
 /** The digest of a folder from its files' fingerprints: one file added, removed or changed, and it differs. */
 export const digestOfFingerprints = (fingerprints: ReadonlyArray<FileFingerprint>): string =>
-  sha256(fingerprints.map((one) => `${one.path}\0${one.hash}\n`).join(""))
+  digestOf(fingerprints, sha256)
 
 /** The digest of every file under `dir` that counts (`folderFingerprintsOf`). */
 export const folderDigestOf = (

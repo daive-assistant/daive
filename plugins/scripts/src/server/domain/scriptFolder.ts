@@ -1,12 +1,13 @@
 import { literal, type Text } from "@daive/sdk/contracts"
 import { Exit, Predicate, Schema } from "effect"
 import { ScriptMessages } from "../../messages.ts"
-import { ScriptFile, TSCONFIG_FILE, TYPES_FOLDER } from "../../shared/script.ts"
+import type { FileFingerprint } from "../../shared/folderDigest.ts"
+import { ScriptFile, TYPES_FOLDER } from "../../shared/script.ts"
 
 /**
  * A script's folder as text: its `script.json` read and written with the person's own keys kept,
- * the committed `tsconfig.json` that points the editors at Daive's types, and which of its files
- * count in its digest. Pure.
+ * the committed `tsconfig.json` that points the editors at Daive's types, and what keeps it from
+ * running. Which of its files count in its digest is `shared/folderDigest.ts`. Pure.
  */
 
 /** The keys `script.json` gives a meaning to; any other key is the person's and stays on save. */
@@ -109,47 +110,6 @@ export const tsconfigToWrite = (name: string, held: string | null): string | nul
     : `${JSON.stringify(next, null, 2)}\n`
 }
 
-/** The hidden file a save writes beside the one it replaces (`.script.ts.<n>.tmp`), then moves. */
-const SAVE_TEMPORARY = /^\..+\.\d+\.tmp$/
-
-/**
- * What a system or an editor leaves in a folder by itself, by name, at any depth. Nothing else:
- * any other file, hidden or not, may be one a script reads, and stays covered.
- */
-const NOISE_NAMES: ReadonlySet<string> = new Set([
-  // macOS's Finder, Windows' Explorer.
-  ".DS_Store",
-  "Thumbs.db",
-  "desktop.ini",
-  // VS Code's and JetBrains' settings of a folder.
-  ".vscode",
-  ".idea",
-])
-const NOISE_PATTERNS: ReadonlyArray<RegExp> = [
-  // Vim's swap file: `.script.ts.swp`, `.swo`…
-  /^\..+\.sw[a-p]$/,
-  // A backup an editor keeps: `script.ts~`.
-  /~$/,
-  // Emacs's auto-save file and its lock: `#script.ts#`, `.#script.ts`.
-  /^#.+#$/,
-  /^\.#/,
-]
-
-/** Whether `name` is a file or folder a system or an editor leaves (`NOISE_NAMES`, `NOISE_PATTERNS`). */
-export const isNoise = (name: string): boolean =>
-  NOISE_NAMES.has(name) || NOISE_PATTERNS.some((pattern) => pattern.test(name))
-
-/**
- * Whether a file or folder of that name, `atRoot` of a script's folder or below, counts in its
- * digest: every one, dot files included, but what nothing runs: a save's hidden temporary file
- * and the root's `tsconfig.json` (which tells the editors where Daive's types are), both Daive's
- * own, and what a system or an editor leaves there (`isNoise`), so that it never brings up the
- * card of a script that changed. None of them can be loaded: the loader takes only the files
- * approved.
- */
-export const isDigested = (name: string, atRoot: boolean): boolean =>
-  !SAVE_TEMPORARY.test(name) && !(atRoot && name === TSCONFIG_FILE) && !isNoise(name)
-
 /** The folder of packages Node looks into first, from a module beside it. */
 export const PACKAGES_FOLDER = "node_modules"
 
@@ -159,14 +119,6 @@ export const PACKAGES_FOLDER = "node_modules"
  * which Node would read before the project's). Either is an issue: the script does not run.
  */
 export const FOREIGN_HASH = { link: "link", packages: "packages" } as const
-
-/** The fingerprint of one file of a script's folder, by its path from the folder. */
-export interface FileFingerprint {
-  /** `/`-separated, from the folder: `script.ts`, `lib/format.ts`; a folder ends with `/`. */
-  readonly path: string
-  /** The SHA-256 of its content, in hex; or `FOREIGN_HASH`, `unread`, `deep`. */
-  readonly hash: string
-}
 
 /** The entries of a folder, as fingerprinted, that keep it from running: its links, its packages. */
 export const foreignEntriesOf = (

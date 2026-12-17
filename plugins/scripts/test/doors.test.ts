@@ -79,6 +79,12 @@ describe("the doors of the scripts plugin", () => {
       "server/application/Approvals.ts",
       "server/domain/approvals.ts",
     ])
+    // Beside the server, the file is named where it is declared and by the sandbox's seed alone.
+    const others = filesIn(SRC).filter((file) => !SERVER.includes(file))
+    assert.deepStrictEqual(using(/APPROVALS_FILE/, others), [
+      "sandbox/index.ts",
+      "shared/folderDigest.ts",
+    ])
     assert.deepStrictEqual(using(/\bwithApproval\b/), [
       "server/application/Approvals.ts",
       "server/domain/approvals.ts",

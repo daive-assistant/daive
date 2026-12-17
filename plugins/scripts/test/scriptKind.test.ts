@@ -41,7 +41,7 @@ import {
   type ApprovalsFile,
   START_OPERATION,
 } from "../src/server/domain/approvals.ts"
-import type { FileFingerprint } from "../src/server/domain/scriptFolder.ts"
+import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { SCRIPT_LIMITS, type ScriptFile, type ScriptInfo } from "../src/shared/script.ts"
 import {
   fakeCatalog,

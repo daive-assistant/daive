@@ -17,6 +17,7 @@ import {
 } from "@daive/sdk/server"
 import { Effect, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
+import type { FileFingerprint } from "../../shared/folderDigest.ts"
 import {
   actionDefOfScript,
   SCRIPT_KIND,
@@ -26,7 +27,6 @@ import {
 } from "../../shared/script.ts"
 import { admissionOf, changedPreview } from "../domain/approvals.ts"
 import { chainProblem } from "../domain/calls.ts"
-import type { FileFingerprint } from "../domain/scriptFolder.ts"
 import { Approvals } from "./Approvals.ts"
 import { ancestorsOf } from "./ancestors.ts"
 import { EditorFiles } from "./EditorFiles.ts"
