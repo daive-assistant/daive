@@ -46,21 +46,25 @@ export class Approvals extends Context.Service<
     Approvals,
     Effect.gen(function* () {
       const files = yield* PluginFiles
-      const file = yield* files.file(APPROVALS_FILE, APPROVALS_SPEC).pipe(
-        Effect.tapError((tooNew) =>
-          Effect.logWarning(
-            `The scripts' approvals were written by a newer Daive (${tooNew.path}): no script starts alone.`,
+      // Opened at its first use, not at start, so that a sandbox's seed can write it before.
+      const opened = yield* Effect.cached(
+        files.file(APPROVALS_FILE, APPROVALS_SPEC).pipe(
+          Effect.tapError((tooNew) =>
+            Effect.logWarning(
+              `The scripts' approvals were written by a newer Daive (${tooNew.path}): no script starts alone.`,
+            ),
           ),
+          Effect.option,
+          Effect.map((file) => (file._tag === "Some" ? file.value : null)),
         ),
-        Effect.option,
       )
-      const held = file._tag === "Some" ? file.value : null
 
       return Approvals.of({
         isApproved: Effect.fn("scripts.Approvals.isApproved")(function* (
           name: string,
           fingerprints: ReadonlyArray<FileFingerprint>,
         ) {
+          const held = yield* opened
           if (held === null) return false
           return isApproved(yield* held.read, name, digestOfFingerprints(fingerprints))
         }),
@@ -68,6 +72,7 @@ export class Approvals extends Context.Service<
           name: string,
           fingerprints: ReadonlyArray<FileFingerprint>,
         ) {
+          const held = yield* opened
           const approval = held === null ? undefined : approvalOf(yield* held.read, name)
           return changeSince(approval, fingerprints)
         }),
@@ -75,6 +80,7 @@ export class Approvals extends Context.Service<
           name: string,
           fingerprints: ReadonlyArray<FileFingerprint>,
         ) {
+          const held = yield* opened
           if (held === null) return
           const at = yield* Clock.currentTimeMillis
           const digest = digestOfFingerprints(fingerprints)
