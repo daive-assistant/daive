@@ -32,7 +32,7 @@ Its stages are those of the list, most urgent first. A merge request that is mer
 
 Two operations work on it, each also a tool of a Claude Code session (`gitlab_<name>`):
 
-- `gitlab.read_merge_request` reads it: as Markdown for a model, and typed for an action (its title, description, commit titles, threads and the SHAs of its diff). What the store holds first, GitLab when it holds nothing of it.
+- `gitlab.read_merge_request` reads it for Claude: as Markdown, with its title, description, commit titles, threads and the SHAs of its diff beside it. What the store holds first, GitLab when it holds nothing of it. The code I write reads with the functions instead.
 - `gitlab.post_review` posts a review on it, one GitLab thread per comment. See below.
 
 The code I write has more: [functions](functions.md) that read it, its discussions and its pipeline, and that write (labels, reviewers, a comment, a draft review, a thread resolved, its description, a manual job started, an approval).
@@ -43,7 +43,7 @@ Every write, a review an agent posts or a function my code calls, leaves only wh
 
 - **The setting.** "Allow Daive to write on GitLab" is off until I turn it on (a project may fix it for its team). Off, the call is refused with that reason before anything is shown or sent.
 - **The token.** It needs the `api` scope: a `read_api` token gets a refusal from GitLab, said as such. **Test connection** says, while writing is on, whether the token can write.
-- **My yes, every time.** Each call shows a card with the merge request and exactly what GitLab will get: every comment of a review, its place (`file:line`) above it; the labels, the job, the commit of the others. "Always allow" answers this call alone, and no permission mode passes it by. An agent in a run nobody launched (an automation acting alone) is refused before any card; a script there gets the card all the same, and the run waits for my yes. The one call that leaves without a card is a script's post that an action I approved beforehand declares, for that very write, when the action's kind says so: the run's log then says it was approved beforehand (and says "confirmed" of a post I said yes to on its card).
+- **My yes, every time.** Each call shows a card with the merge request and exactly what GitLab will get: every comment of a review, its place (`file:line`) above it; the labels, the job, the commit of the others. "Always allow" answers this call alone, and no permission mode passes it by. An agent in a run nobody launched (an automation acting alone) is refused before any card; a script there gets the card all the same, and the run waits for my yes. The one call that leaves without a card is a script's write that the script declares in its `writes`, once I approved its folder: the run's log then says it was approved beforehand (and says "confirmed" of a write I said yes to on its card), and adds that it failed when GitLab or the setting then refuses it.
 - **Inert text.** A text Daive sends (a comment, a description) cannot act with my rights: a line that would start a quick action (`/approve`, `/merge`) and every `@mention` are escaped, those a description already had too, and HTML that would open a block is too.
 - **Checked first.** A label or a user name is checked as what it is, a reply goes in a discussion of this merge request, a job is a manual one: otherwise nothing is sent, and the call says why. See [Functions](functions.md).
 - **Sent once.** A write is never tried again: when GitLab does not answer, fails on its side, or answers in a way Daive cannot read, it may have been taken, and the call says to check before calling again. An item that already carries its `url` is skipped, so a review resumed after a failure posts only what is left; a failure part way says which comments left.
@@ -53,17 +53,20 @@ What Claude Code itself runs in a session (a `git push` through its shell) is no
 
 ## From a script
 
-A script calls these two operations, and the [functions](functions.md), through the module `daive:gitlab`, as functions named after them:
+A script reaches a merge request through the [functions](functions.md), from the module `daive:gitlab`, and what the plugin keeps of GitLab through its `store`, which reads no GitLab:
 
 ```ts
 import { target } from "daive:core"
-import { postReview, readMergeRequest } from "daive:gitlab"
+import { getMergeRequest, postReview, store } from "daive:gitlab"
 
-const mr = await readMergeRequest(target, {})
-await postReview(target, { /* the comments, as the operation's inputs list them */ })
+const mr = await getMergeRequest(target)
+const open = await store.merge_request.count({ where: { state: "opened" } })
+await postReview(target, {
+  comments: [{ id: "summary", body: `${mr.title}: one of ${open} open merge requests.` }],
+})
 ```
 
-`readMergeRequest` reads, and asks nothing. `postReview` is the same operation an agent calls, under the same rules as in [Writing on GitLab](#writing-on-gitlab): the setting must be on, and a card shows every comment exactly as GitLab will get it, at every call, unless the action I approved beforehand declares that write. When I say no, `postReview` throws in the script and nothing is posted. A script that an automation started alone and that nobody attends is not refused: its run waits on the card for my yes. The token never reaches the script: it stays with Daive, which makes the request.
+`getMergeRequest` reads, and asks nothing. `postReview` posts the same review as the operation an agent calls, under the rules of [Writing on GitLab](#writing-on-gitlab): the setting must be on, and a card shows every comment exactly as GitLab will get it, at every call, unless the script declares `gitlab.post_review` in its `writes` and I approved its folder. When I say no, `postReview` throws in the script and nothing is posted. A script that an automation started alone and that nobody attends is not refused: its run waits on the card for my yes. The token never reaches the script: it stays with Daive, which makes the request.
 
 A script that runs `glab` or `curl` itself is not calling an operation: it is code with my rights, and nothing asks or marks it as Daive's. See the scripts docs, "What a script may and may not do".
 

@@ -106,7 +106,7 @@ export type ScriptModule = typeof ScriptModule.Type
 
 /**
  * The name a module exports the function `id` as: the part after the plugin, in camel case
- * (`gitlab.read_merge_request` gives `readMergeRequest`).
+ * (`gitlab.get_merge_request` gives `getMergeRequest`).
  */
 export const functionNameOf = (id: string): string => {
   const local = id.slice(id.indexOf(".") + 1)

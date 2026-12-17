@@ -19,7 +19,7 @@ const info = (id: string, effect: "read" | "write", targetless?: boolean): Opera
 
 describe("functionNameOf", () => {
   it("names a function in camel case, without its plugin", () => {
-    assert.strictEqual(functionNameOf("gitlab.read_merge_request"), "readMergeRequest")
+    assert.strictEqual(functionNameOf("gitlab.get_merge_request"), "getMergeRequest")
     assert.strictEqual(functionNameOf("gitlab.post_review"), "postReview")
     assert.strictEqual(functionNameOf("forge.list"), "list")
     assert.strictEqual(functionNameOf("forge.retry_job_2"), "retryJob2")
@@ -30,7 +30,7 @@ describe("functionNameOf", () => {
 describe("scriptModuleOfPlugin", () => {
   it("makes a plugin's module of its own functions, a write said as one", () => {
     const functions = [
-      info("gitlab.read_merge_request", "read"),
+      info("gitlab.get_merge_request", "read"),
       info("other.read_thing", "read"),
       info("gitlab.post_review", "write"),
       info("gitlab.create_issue", "write", true),
@@ -57,12 +57,12 @@ describe("scriptModuleOfPlugin", () => {
     assert.deepStrictEqual(
       module.functions.map((one) => [one.name, one.function, one.writes, one.targetless]),
       [
-        ["readMergeRequest", "gitlab.read_merge_request", false, false],
+        ["getMergeRequest", "gitlab.get_merge_request", false, false],
         ["postReview", "gitlab.post_review", true, false],
         ["createIssue", "gitlab.create_issue", true, true],
       ],
     )
-    assert.strictEqual(module.functions[0]?.description, "Does gitlab.read_merge_request.")
+    assert.strictEqual(module.functions[0]?.description, "Does gitlab.get_merge_request.")
   })
 })
 
