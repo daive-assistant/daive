@@ -4,8 +4,12 @@ import { PLUGIN_ID } from "./data/atoms.ts"
 /** The list of my agents. */
 export const listRoute = (): string => pluginRoute(PLUGIN_ID)
 
-/** The editor of the agent `name`. */
-export const editorRoute = (name: string): string => pluginRoute(PLUGIN_ID, `/a/${name}`)
+/** The templates, to copy into an agent of my own. */
+export const templatesRoute = (): string => pluginRoute(PLUGIN_ID, "/templates")
+
+/** The editor of the agent `name`; `claude` opens its author beside it. */
+export const editorRoute = (name: string, claude = false): string =>
+  pluginRoute(PLUGIN_ID, `/a/${name}${claude ? "?claude=1" : ""}`)
 
 /** The editor of the draft `id` on disk; `claude` opens its author beside it. */
 export const draftRoute = (id: string, claude = false): string =>

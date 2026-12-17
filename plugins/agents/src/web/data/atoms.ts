@@ -1,8 +1,16 @@
-import { type PluginClient, pluginClient, watchAtom } from "@daive/sdk/web"
-import { Atom } from "effect/reactivity"
+import {
+  DaiveClient,
+  type NavBadge,
+  type PluginClient,
+  pluginClient,
+  watchAtom,
+} from "@daive/sdk/web"
+import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
+import { AgentMessages } from "../../messages.ts"
 import { AgentRpcs } from "../../shared/rpcs.ts"
 import type { Draft } from "../model/editor.ts"
+import { AGENT_KIND } from "../model/list.ts"
 
 /** The plugin's id: its pages are under `/p/agents`. */
 export const PLUGIN_ID = "agents"
@@ -18,6 +26,24 @@ export const AgentClient: PluginClient<RpcGroup.Rpcs<typeof AgentRpcs>> = plugin
 
 /** Every agent, followed live; subscribed again when the connection comes back. */
 export const agentsAtom = watchAtom(AgentClient, "WatchAgents", undefined).pipe(Atom.keepAlive)
+
+/**
+ * The sidebar's count: every agent saved. While the agents cannot be read, a mark says so instead
+ * of a stale count.
+ */
+export const agentsBadgeAtom = Atom.make((get): NavBadge | null => {
+  const result = get(agentsAtom)
+  if (AsyncResult.isSuccess(result)) return { count: result.value.length, tone: "neutral" }
+  return AsyncResult.isFailure(result)
+    ? { count: 0, tone: "neutral", unreadable: AgentMessages.text("list.errorTitle") }
+    : null
+})
+
+/** The last runs of agents, for the list's figures and its unfolded rows. */
+export const agentRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
+  subject: `${AGENT_KIND}:`,
+  limit: 200,
+}).pipe(Atom.keepAlive)
 
 export const saveAgentAtom = AgentClient.mutation("SaveAgent")
 export const deleteAgentAtom = AgentClient.mutation("DeleteAgent")
