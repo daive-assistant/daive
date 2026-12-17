@@ -2,6 +2,13 @@ import type { Sessions } from "@daive/sdk/server"
 import { Layer } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
+import {
+  type Catalog,
+  CatalogLive,
+  type Links,
+  type Operations,
+  type Planner,
+} from "../catalog/index.ts"
 import { type EventKinds, type Events, EventsLive } from "../events/index.ts"
 import {
   type NoticeKinds,
@@ -44,6 +51,7 @@ import {
   type Worktrees,
 } from "../workspaces/index.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
+import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
@@ -80,6 +88,10 @@ export type CoreServices =
   | EventKinds
   | NotificationCenter
   | NoticeKinds
+  | Catalog
+  | Links
+  | Operations
+  | Planner
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -106,13 +118,15 @@ export interface MakeAppOptions<E1, E2> {
  * Every core service and every HTTP route but the web interface: the one wiring, used by
  * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
  * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
- * the events and the notifications, the workspaces, the sessions, and the plugins last, when
- * every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
+ * the events and the notifications, the workspaces, the sessions, the catalog, and the plugins
+ * last, when every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
  * behind `LocalOnly`.
  *
  * What only the app can wire, since it sees every context, sits beside the sessions: they tell
  * the person through the notifications (`SessionNoticesLive`), and a notice that a session waits
- * is read once it no longer does (`ConditionsLive`).
+ * is read once it no longer does (`ConditionsLive`). The catalog reads the rows of a target kind
+ * "of the store" and the kinds of event of each target kind through `CatalogSourcesLive`, so that
+ * it knows neither the store nor the events.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -124,6 +138,7 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
+    Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
     Layer.provideMerge(
       Layer.merge(FillBusyCheckouts(busy), ConditionsLive).pipe(
         Layer.provideMerge(SessionsLive),

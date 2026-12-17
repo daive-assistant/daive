@@ -1,0 +1,960 @@
+import {
+  type ActionDef,
+  type ActionKindInfo,
+  builtinFields,
+  type CatalogSnapshot,
+  type EventKind,
+  effectiveBindings,
+  type FieldInfo,
+  FieldReadFailed,
+  type FilterInfo,
+  fieldValueOf,
+  isDaivePage,
+  type Launchable,
+  LaunchMessages,
+  type Link,
+  type LinkedTarget,
+  launchableIssues,
+  launchableOfAction,
+  type OperationInfo,
+  operationToolName,
+  otherEndOf,
+  type ReadRequest,
+  type ReadResult,
+  type ReadState,
+  Refused,
+  type RelatedSection,
+  readKeyOf,
+  type SessionToolInfo,
+  type Subject,
+  summaryOf,
+  type TargetKindInfo,
+  type TargetLookup,
+  TargetMissing,
+  type TargetRef,
+  type TargetSnapshot,
+  type TargetSummary,
+  TargetsMessages,
+  TargetUnreachable,
+  type Value,
+  type ViewInfo,
+} from "@daive/sdk/contracts"
+import type { ActionKind, OperationSpec, Row, TargetKind } from "@daive/sdk/server"
+import { Clock, Context, Effect, Layer, Option, type Scope, Stream, SubscriptionRef } from "effect"
+import { type RegisteredTool, ToolRegistry } from "../../sessions/index.ts"
+import { Workspaces } from "../../workspaces/index.ts"
+import type { DeclaredLink, PublishedTarget } from "../domain/linkIndex.ts"
+import {
+  actionKindProblem,
+  operationProblem,
+  publishProblem,
+  relationAllowed,
+  targetKindProblem,
+  wholeName,
+} from "../domain/registryChecks.ts"
+import { CatalogSources } from "../ports/CatalogSources.ts"
+import { Links } from "./Links.ts"
+import { type AnyOperation, Operations } from "./Operations.ts"
+
+/** How long a source may take to read a target or a lazy field. */
+export const READ_TIMEOUT = "15 seconds"
+
+// biome-ignore lint/suspicious/noExplicitAny: a registry of kinds of any entity
+type AnyTargetKind = TargetKind<any>
+
+interface RegisteredTarget {
+  readonly owner: string
+  /** Its whole name: `<owner>.<kind>`, or the core's local name. */
+  readonly whole: string
+  readonly kind: AnyTargetKind
+  /** The views the person added (`TargetKind.addedViews`), as last given. */
+  readonly added: ReadonlyArray<ViewInfo>
+  /** The filters the person made (`TargetKind.addedFilters`), as last given. */
+  readonly filters: ReadonlyArray<FilterInfo>
+}
+
+interface RegisteredAction {
+  readonly owner: string
+  readonly kind: ActionKind
+  readonly definitions: ReadonlyArray<ActionDef>
+}
+
+interface RegisteredOperation {
+  readonly owner: string
+  /** With its whole id and its kind's whole name. */
+  readonly operation: AnyOperation
+}
+
+/** One kind's publication, snapshotted. */
+export interface PublishedKind {
+  readonly kind: string
+  /** The plugin that publishes it (`core` for the core's kinds). */
+  readonly owner: string
+  readonly info: TargetKindInfo
+  readonly targets: ReadonlyArray<TargetSnapshot>
+}
+
+interface Publication {
+  readonly owner: string
+  readonly entities: ReadonlyArray<unknown>
+}
+
+/** Everything registered now, by whole name, each entry until its scope closes. */
+interface Registry {
+  readonly targetKinds: ReadonlyMap<string, RegisteredTarget>
+  readonly actionKinds: ReadonlyMap<string, RegisteredAction>
+  readonly operations: ReadonlyMap<string, RegisteredOperation>
+  /** By target kind: the entities its plugin holds now. */
+  readonly publications: ReadonlyMap<string, Publication>
+}
+
+const EMPTY_REGISTRY: Registry = {
+  targetKinds: new Map(),
+  actionKinds: new Map(),
+  operations: new Map(),
+  publications: new Map(),
+}
+
+const withEntry = <V>(map: ReadonlyMap<string, V>, key: string, value: V) =>
+  new Map(map).set(key, value)
+
+const withoutEntry = <V>(map: ReadonlyMap<string, V>, key: string) => {
+  const next = new Map(map)
+  next.delete(key)
+  return next
+}
+
+/** The fixed views of a kind, then those the person added whose id no fixed view takes. */
+const viewsOfKind = (registered: RegisteredTarget): ReadonlyArray<ViewInfo> => {
+  const fixed = registered.kind.views ?? []
+  const taken = new Set(fixed.map((view) => view.id))
+  const added = registered.added.filter((view) => {
+    if (taken.has(view.id)) return false
+    taken.add(view.id)
+    return true
+  })
+  return [...fixed, ...added.map((view) => ({ ...view, custom: true }))]
+}
+
+/** The filters a kind gives, the first of each id kept. */
+const uniqueFilters = (filters: ReadonlyArray<FilterInfo>): ReadonlyArray<FilterInfo> =>
+  filters.filter((one, index) => filters.findIndex((other) => other.id === one.id) === index)
+
+/**
+ * What the web knows of a kind. Its events are the kinds of event declared about its entity: a
+ * target kind declares none of its own.
+ */
+const kindInfoOf = (
+  registered: RegisteredTarget,
+  events: ReadonlyArray<EventKind>,
+): TargetKindInfo => {
+  const { owner, whole, kind } = registered
+  return {
+    kind: whole,
+    plugin: owner,
+    label: kind.label,
+    plural: kind.plural,
+    ...(kind.modelName === undefined ? {} : { modelName: kind.modelName }),
+    fields: [
+      ...builtinFields(kind.trust),
+      ...Object.entries(kind.fields).map(
+        ([name, field]): FieldInfo => ({
+          name,
+          type: field.type,
+          label: field.label,
+          description: field.description,
+          trust: field.trust,
+          lazy: field.read !== undefined,
+          builtin: false,
+        }),
+      ),
+    ],
+    stages: kind.stages ?? [],
+    hasBranch: kind.branchOf !== undefined,
+    parses: kind.parse !== undefined,
+    events: events.filter((event) => event.entity === whole),
+    views: viewsOfKind(registered),
+    // Absent when the kind offers none: the editors then say nothing of filters.
+    ...(kind.addedFilters === undefined ? {} : { filters: registered.filters }),
+    ...(kind.session === undefined ? {} : { session: kind.session }),
+  }
+}
+
+const operationInfoOf = (owner: string, operation: AnyOperation): OperationInfo => ({
+  id: operation.id,
+  plugin: owner,
+  kind: operation.kind,
+  ...(operation.targetless === true ? { targetless: true } : {}),
+  label: operation.label,
+  description: operation.description,
+  inputs: operation.inputs,
+  outputs: operation.outputs,
+  effect: operation.effect,
+  // Every write asks, on its own preview or on the core's.
+  confirm: operation.effect === "write" || operation.confirm !== undefined,
+  trust: operation.trust,
+})
+
+/**
+ * The plugins' own session tools that have a label or that an action may name, the operations'
+ * derived tools left out: `operations` (whole ids) lists those.
+ */
+export const sessionToolsOf = (
+  registered: ReadonlyArray<RegisteredTool>,
+  operations: ReadonlyArray<string>,
+): ReadonlyArray<SessionToolInfo> => {
+  const derived = new Set(operations.map(operationToolName))
+  return registered
+    .filter(
+      ({ name, tool }) => !derived.has(name) && (tool.label !== undefined || tool.offered === true),
+    )
+    .map(({ owner, name, tool }) => ({
+      id: `${owner}.${tool.name}`,
+      name,
+      plugin: owner,
+      label: tool.label ?? null,
+      description: tool.description,
+      writes: tool.writes === true,
+      offered: tool.offered === true,
+      everywhere: tool.everywhere === true,
+      ...(tool.confirm === undefined ? {} : { confirm: true }),
+    }))
+    .toSorted((a, b) => a.id.localeCompare(b.id))
+}
+
+/**
+ * The page of Daive where I edit `def` (`ActionKind.editorOf`), when its kind gives one that is a
+ * page of Daive. A kind whose `editorOf` throws gives none, as one that names a URL.
+ */
+const editorOfAction = (kind: ActionKind, def: ActionDef): string | undefined => {
+  if (kind.editorOf === undefined) return undefined
+  try {
+    const editor = kind.editorOf(def)
+    return editor !== null && isDaivePage(editor) ? editor : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const snapshotOfRegistry = (
+  registry: Registry,
+  events: ReadonlyArray<EventKind>,
+  tools: ReadonlyArray<RegisteredTool>,
+): CatalogSnapshot => {
+  const targetKinds = [...registry.targetKinds.values()].map((registered) =>
+    kindInfoOf(registered, events),
+  )
+  // What kinds bring to others' actions ("Start"): first, so that they win over a `"*"`.
+  const kindBindings = [...registry.targetKinds.values()].flatMap(({ whole, kind }) =>
+    (kind.bindings ?? []).map((one) => ({ ...one, binding: { kind: whole, ...one.binding } })),
+  )
+  const base: ReadonlyArray<Launchable> = [...registry.actionKinds.values()].flatMap(
+    ({ kind, definitions }) =>
+      definitions.map((def) => {
+        const own = launchableOfAction(kind.kind, def)
+        const editor = editorOfAction(kind, def)
+        const launchable = editor === undefined ? own : { ...own, editor }
+        const added = kindBindings
+          .filter((one) => one.action.kind === kind.kind && one.action.name === def.name)
+          .map((one) => one.binding)
+        return added.length === 0
+          ? launchable
+          : { ...launchable, bindings: [...added, ...effectiveBindings(launchable.bindings)] }
+      }),
+  )
+  // The core's save-time checks, against the kinds of now.
+  const context = { kinds: targetKinds }
+  return {
+    targetKinds,
+    actionKinds: [...registry.actionKinds.values()].map(
+      ({ owner, kind }): ActionKindInfo => ({
+        kind: kind.kind,
+        plugin: owner,
+        label: kind.label,
+        ...(kind.plural === undefined ? {} : { plural: kind.plural }),
+        ...(kind.resume === undefined ? {} : { resumes: true }),
+        ...(kind.cancel === undefined ? {} : { cancels: true }),
+        ...(kind.opensPage === true ? { opensPage: true } : {}),
+      }),
+    ),
+    operations: [...registry.operations.values()].map(({ owner, operation }) =>
+      operationInfoOf(owner, operation),
+    ),
+    tools: sessionToolsOf(tools, [...registry.operations.keys()]),
+    launchables: base.map((launchable) => {
+      const extra = launchableIssues(launchable, context)
+      return extra.length === 0
+        ? launchable
+        : { ...launchable, issues: [...launchable.issues, ...extra] }
+    }),
+  }
+}
+
+/** A kind of the store, its rows made entities: a row whose entity is not its own target is a bug. */
+const entitiesOfRows = (
+  owner: string,
+  whole: string,
+  kind: AnyTargetKind,
+  entityOf: (row: Row) => unknown,
+) => {
+  const warned = new Set<string>()
+  return (rows: ReadonlyArray<Row>) =>
+    Effect.gen(function* () {
+      const held: Array<unknown> = []
+      for (const row of rows) {
+        const entity = entityOf(row)
+        if (entity === null) continue
+        const id = kind.identify(entity).id
+        if (id === String(row.id)) {
+          held.push(entity)
+          continue
+        }
+        // Its target would not be the row an event names: left out, said once.
+        if (!warned.has(id)) {
+          warned.add(id)
+          yield* Effect.logWarning("A target of the store is not identified by its row's id").pipe(
+            Effect.annotateLogs({ plugin: owner, kind: whole }),
+          )
+        }
+      }
+      return held
+    })
+}
+
+/**
+ * The catalog: the scoped registries of target kinds, action kinds and operations, with their name
+ * checks; snapshots of targets; lookups, lazy reads and parsing through each kind; `related`
+ * sections from the link index; the session tools derived from operations.
+ *
+ * A plugin registers its target kinds and operations by their local names; the catalog names them
+ * `<plugin>.<name>` (the core's own by their local names), and everything it gives out (refs,
+ * snapshots, the `CatalogSnapshot`) says the whole name. A kind "of the store" is published by the
+ * catalog itself, from the rows `CatalogSources` gives of its plugin's store.
+ */
+export class Catalog extends Context.Service<
+  Catalog,
+  {
+    readonly registerTargetKind: (
+      owner: string,
+      kind: AnyTargetKind,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    readonly registerActionKind: (
+      owner: string,
+      kind: ActionKind,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    readonly registerOperation: (
+      owner: string,
+      // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
+      operation: OperationSpec<any>,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /** `owner`'s targets of its kind `kind` (local name), replaced on every emission, until the scope closes. */
+    readonly publish: (
+      owner: string,
+      kind: string,
+      entities: Stream.Stream<ReadonlyArray<unknown>>,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /** Kinds, action kinds, operations, tools and launchables with their issues. */
+    readonly snapshot: Stream.Stream<CatalogSnapshot>
+    /** Built from the kind's own functions (`kind` whole); the only place target values are made. */
+    readonly snapshotOf: (kind: string, entity: unknown) => Effect.Effect<TargetSnapshot>
+    /** 15 s timeout each. */
+    readonly lookup: (refs: ReadonlyArray<TargetRef>) => Effect.Effect<ReadonlyArray<TargetLookup>>
+    /** One target, read again through its kind. */
+    readonly resolve: (
+      ref: TargetRef,
+    ) => Effect.Effect<TargetSnapshot, TargetMissing | TargetUnreachable>
+    /** A field of a target: a lazy one by its `read` (15 s), another from its snapshot. */
+    readonly readField: (
+      ref: TargetRef,
+      field: string,
+    ) => Effect.Effect<Value, FieldReadFailed | TargetMissing | TargetUnreachable>
+    /** `lookup`, then again each time a published snapshot of these targets changes. */
+    readonly watchTargets: (
+      refs: ReadonlyArray<TargetRef>,
+    ) => Stream.Stream<ReadonlyArray<TargetLookup>>
+    /** A plan's reads: lazy fields. */
+    readonly reads: (reads: ReadonlyArray<ReadRequest>) => Effect.Effect<ReadonlyArray<ReadResult>>
+    readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
+    /** The links of a target, both directions. */
+    readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
+    /** The links of a target, both directions, each with its other end summarised. */
+    readonly linked: (ref: TargetRef) => Effect.Effect<ReadonlyArray<LinkedTarget>>
+    /** The targets of `kind` (whole) its plugin publishes now, in its order. */
+    readonly publishedOf: (kind: string) => Effect.Effect<ReadonlyArray<TargetSnapshot>>
+    /** Published targets linked `in` the workspace, one section per kind. */
+    readonly related: (workspace: string) => Stream.Stream<ReadonlyArray<RelatedSection>>
+    /** What each kind's plugin publishes now, snapshotted, by kind, at once and on every publication. */
+    readonly published: Stream.Stream<ReadonlyMap<string, PublishedKind>>
+    /** The action kind of `subject`, for the runs. */
+    readonly kindOf: (subject: Subject) => Effect.Effect<ActionKind, Refused>
+    /** After a run ended: each kind reads its targets again (`TargetKind.refresh`). */
+    readonly refresh: (refs: ReadonlyArray<TargetRef>) => Effect.Effect<void>
+  }
+>()("@daive/core/server/catalog/Catalog") {
+  static readonly layer = Layer.effect(
+    Catalog,
+    Effect.gen(function* () {
+      const workspaces = yield* Workspaces
+      const links = yield* Links
+      const operations = yield* Operations
+      const sessionTools = yield* ToolRegistry
+      const sources = yield* CatalogSources
+      const registry = yield* SubscriptionRef.make(EMPTY_REGISTRY)
+      const publishedKinds = yield* SubscriptionRef.make<ReadonlyMap<string, PublishedKind>>(
+        new Map(),
+      )
+      // The kinds of event declared now, as the app last gave them.
+      const eventKinds = yield* SubscriptionRef.make<ReadonlyArray<EventKind>>([])
+      yield* Effect.forkScoped(
+        Stream.runForEach(sources.eventKinds, (kinds) => SubscriptionRef.set(eventKinds, kinds)),
+      )
+
+      /**
+       * Adds what `add` gives when `check` finds no problem, and takes it away when the scope
+       * closes. A problem is a defect of the registering plugin: its load fails with the reason.
+       */
+      const register = (
+        check: (current: Registry) => string | null,
+        add: (current: Registry) => Registry,
+        remove: (current: Registry) => Registry,
+      ) =>
+        Effect.acquireRelease(
+          SubscriptionRef.modify(registry, (current) => {
+            const problem = check(current)
+            return problem === null ? [null, add(current)] : [problem, current]
+          }).pipe(
+            Effect.flatMap((problem) =>
+              problem === null ? Effect.void : Effect.die(new Error(problem)),
+            ),
+          ),
+          () => SubscriptionRef.update(registry, remove),
+        )
+
+      const targetKindOf = (kind: string) =>
+        Effect.map(SubscriptionRef.get(registry), (current) => current.targetKinds.get(kind))
+
+      const snapshotWith = (
+        registered: RegisteredTarget,
+        entity: unknown,
+      ): Effect.Effect<TargetSnapshot> =>
+        Effect.gen(function* () {
+          const { kind } = registered
+          const identity = kind.identify(entity)
+          return {
+            ref: { kind: registered.whole, id: identity.id },
+            label: identity.label,
+            title: identity.title,
+            url: identity.url,
+            href: identity.href,
+            stages: kind.stagesOf?.(entity) ?? [],
+            ...(kind.viewsOf === undefined ? {} : { views: kind.viewsOf(entity) }),
+            ...(kind.filtersOf === undefined ? {} : { filters: kind.filtersOf(entity) }),
+            name: identity.name,
+            branch: kind.branchOf?.(entity) ?? null,
+            values: kind.values(entity),
+            ...(kind.hints === undefined ? {} : { hints: kind.hints(entity) }),
+            ...(kind.outside?.(entity) === true ? { outside: true } : {}),
+            workspace: kind.workspaceFor(entity, yield* workspaces.list),
+            readAt: yield* Clock.currentTimeMillis,
+          }
+        })
+
+      /** The entity behind `ref`, read again by its kind (15 s), or why it cannot be. */
+      const entityOf = (
+        ref: TargetRef,
+      ): Effect.Effect<
+        { readonly registered: RegisteredTarget; readonly entity: unknown },
+        TargetMissing | TargetUnreachable
+      > =>
+        Effect.gen(function* () {
+          const registered = yield* targetKindOf(ref.kind)
+          if (registered === undefined) {
+            return yield* new TargetMissing({ ref, message: TargetsMessages.text("unknownKind") })
+          }
+          const resolved = yield* registered.kind
+            .resolve(ref.id)
+            .pipe(Effect.timeoutOption(READ_TIMEOUT))
+          if (Option.isNone(resolved)) {
+            return yield* new TargetUnreachable({ message: TargetsMessages.text("timedOut") })
+          }
+          return { registered, entity: resolved.value }
+        })
+
+      const lookupOne = (ref: TargetRef): Effect.Effect<TargetLookup> =>
+        entityOf(ref).pipe(
+          Effect.flatMap(({ registered, entity }) => snapshotWith(registered, entity)),
+          Effect.match({
+            onFailure: (error): TargetLookup => ({ _tag: "Gone", ref, reason: error.message }),
+            onSuccess: (snapshot): TargetLookup => ({ _tag: "Found", snapshot }),
+          }),
+        )
+
+      const readOne = (request: ReadRequest): Effect.Effect<ReadResult> =>
+        Effect.gen(function* () {
+          const key = readKeyOf(request)
+          const found = yield* Effect.result(entityOf(request.target))
+          if (found._tag === "Failure") {
+            return { key, state: { _tag: "Failed", reason: found.failure.message } }
+          }
+          const { registered, entity } = found.success
+          const read = registered.kind.fields[request.field]?.read
+          if (read === undefined) {
+            // Not a lazy field: what the kind's cheap values hold, `null` for a name it lacks.
+            const value = registered.kind.values(entity)[request.field] ?? null
+            return { key, state: { _tag: "Done", value } } satisfies ReadResult
+          }
+          const state = yield* read(entity).pipe(
+            Effect.map((value): ReadState => ({ _tag: "Done", value })),
+            Effect.catch((error) =>
+              Effect.succeed<ReadState>({ _tag: "Failed", reason: error.message }),
+            ),
+            Effect.timeoutOption(READ_TIMEOUT),
+          )
+          return {
+            key,
+            state: Option.getOrElse(
+              state,
+              (): ReadState => ({ _tag: "Failed", reason: TargetsMessages.text("timedOut") }),
+            ),
+          }
+        })
+
+      const parse = Effect.fn("catalog.Catalog.parse")((text: string) =>
+        Effect.gen(function* () {
+          const kinds = [...(yield* SubscriptionRef.get(registry)).targetKinds.values()]
+          const refs = yield* Effect.forEach(
+            kinds,
+            ({ kind }) =>
+              kind.parse === undefined
+                ? Effect.succeed(null)
+                : kind.parse(text).pipe(
+                    Effect.timeoutOption(READ_TIMEOUT),
+                    Effect.map(Option.getOrNull),
+                    Effect.catch(() => Effect.succeed(null)),
+                  ),
+            { concurrency: "unbounded" },
+          )
+          const found = yield* Effect.forEach(
+            refs.filter((ref): ref is TargetRef => ref !== null),
+            lookupOne,
+            { concurrency: "unbounded" },
+          )
+          return found.flatMap((it) => (it._tag === "Found" ? [summaryOf(it.snapshot)] : []))
+        }),
+      )
+
+      /** The other end of a declared link named by reference: `parse`d once per text. */
+      const parsedEnds = new Map<string, TargetRef | null>()
+      const endOf = (reference: string) =>
+        Effect.gen(function* () {
+          const known = parsedEnds.get(reference)
+          if (known !== undefined) return known
+          const found = yield* parse(reference)
+          const [one] = found
+          const ref = one !== undefined && found.length === 1 ? one.ref : null
+          if (ref === null) {
+            yield* Effect.logDebug("A declared link names no single target; it is dropped").pipe(
+              Effect.annotateLogs({ matches: found.length }),
+            )
+          }
+          parsedEnds.set(reference, ref)
+          return ref
+        })
+
+      /** What the link index reads of a publication: snapshots and declared links. */
+      const publishedTargetsOf = (registered: RegisteredTarget, held: ReadonlyArray<unknown>) =>
+        Effect.forEach(held, (entity) =>
+          Effect.gen(function* () {
+            const snapshot = yield* snapshotWith(registered, entity)
+            const declared: Array<DeclaredLink> = []
+            for (const link of registered.kind.links?.(entity) ?? []) {
+              if (!relationAllowed(registered.owner, link.relation)) {
+                yield* Effect.logWarning(
+                  "A declared link is of a relation outside its plugin's namespace; it is dropped",
+                ).pipe(Effect.annotateLogs({ plugin: registered.owner, relation: link.relation }))
+                continue
+              }
+              const to = "ref" in link.to ? link.to.ref : yield* endOf(link.to.reference)
+              if (to !== null) {
+                declared.push({ relation: link.relation, to, certainty: link.certainty })
+              }
+            }
+            return { snapshot, source: registered.owner, declared } satisfies PublishedTarget
+          }),
+        )
+
+      const lookup = Effect.fn("catalog.Catalog.lookup")((refs: ReadonlyArray<TargetRef>) =>
+        Effect.forEach(refs, lookupOne, { concurrency: "unbounded" }),
+      )
+
+      const publish = Effect.fn("catalog.Catalog.publish")(
+        (owner: string, kind: string, entities: Stream.Stream<ReadonlyArray<unknown>>) =>
+          Effect.gen(function* () {
+            const whole = wholeName(owner, kind)
+            yield* register(
+              (current) =>
+                publishProblem(
+                  owner,
+                  kind,
+                  new Set(current.targetKinds.keys()),
+                  new Set(current.publications.keys()),
+                ),
+              (current) => ({
+                ...current,
+                publications: withEntry(current.publications, whole, { owner, entities: [] }),
+              }),
+              (current) => ({
+                ...current,
+                publications: withoutEntry(current.publications, whole),
+              }),
+            )
+            yield* Effect.addFinalizer(() =>
+              Effect.andThen(
+                links.dropPublished(whole),
+                SubscriptionRef.update(publishedKinds, (held) => withoutEntry(held, whole)),
+              ),
+            )
+            // Interrupted before the publication is removed: the scope's finalizers run in reverse.
+            yield* Effect.forkScoped(
+              Stream.runForEach(entities, (held) =>
+                Effect.gen(function* () {
+                  yield* SubscriptionRef.update(registry, (current) =>
+                    current.publications.has(whole)
+                      ? {
+                          ...current,
+                          publications: withEntry(current.publications, whole, {
+                            owner,
+                            entities: held,
+                          }),
+                        }
+                      : current,
+                  )
+                  const registered = yield* targetKindOf(whole)
+                  if (registered === undefined) return
+                  const published = yield* publishedTargetsOf(registered, held)
+                  yield* links.putPublished(whole, published)
+                  const events = yield* SubscriptionRef.get(eventKinds)
+                  yield* SubscriptionRef.update(publishedKinds, (current) =>
+                    withEntry(current, whole, {
+                      kind: whole,
+                      owner,
+                      info: kindInfoOf(registered, events),
+                      targets: published.map((one) => one.snapshot),
+                    }),
+                  )
+                }),
+              ),
+            )
+          }),
+      )
+
+      return Catalog.of({
+        registerTargetKind: Effect.fn("catalog.Catalog.registerTargetKind")(function* (
+          owner: string,
+          kind: AnyTargetKind,
+        ) {
+          const whole = wholeName(owner, kind.kind)
+          yield* register(
+            (current) => targetKindProblem(owner, kind, new Set(current.targetKinds.keys())),
+            (current) => ({
+              ...current,
+              targetKinds: withEntry(current.targetKinds, whole, {
+                owner,
+                whole,
+                kind,
+                added: [],
+                filters: [],
+              }),
+            }),
+            (current) => ({
+              ...current,
+              targetKinds: withoutEntry(current.targetKinds, whole),
+            }),
+          )
+          // What the person made on the kind, as its plugin streams it.
+          const follow = <A>(
+            stream: Stream.Stream<A> | undefined,
+            set: (registered: RegisteredTarget, made: A) => RegisteredTarget,
+          ) =>
+            stream === undefined
+              ? Effect.void
+              : // Interrupted before the kind is removed: the scope's finalizers run in reverse.
+                Effect.forkScoped(
+                  Stream.runForEach(stream, (made) =>
+                    SubscriptionRef.update(registry, (current) => {
+                      const registered = current.targetKinds.get(whole)
+                      return registered === undefined
+                        ? current
+                        : {
+                            ...current,
+                            targetKinds: withEntry(
+                              current.targetKinds,
+                              whole,
+                              set(registered, made),
+                            ),
+                          }
+                    }),
+                  ),
+                )
+          yield* follow(kind.addedViews, (registered, added) => ({ ...registered, added }))
+          yield* follow(kind.addedFilters, (registered, filters) => ({
+            ...registered,
+            filters: uniqueFilters(filters),
+          }))
+          // A kind of the store: its targets are the rows of its query, published by the core.
+          const store = kind.store
+          if (store !== undefined) {
+            const entities = entitiesOfRows(owner, whole, kind, store.entityOf)
+            yield* publish(
+              owner,
+              kind.kind,
+              Stream.mapEffect(sources.rows(owner, store.query), entities),
+            )
+          }
+        }),
+
+        registerActionKind: Effect.fn("catalog.Catalog.registerActionKind")(function* (
+          owner: string,
+          kind: ActionKind,
+        ) {
+          yield* register(
+            (current) =>
+              actionKindProblem(
+                owner,
+                kind.kind,
+                new Map([...current.actionKinds].map(([name, held]) => [name, held.owner])),
+              ),
+            (current) => ({
+              ...current,
+              actionKinds: withEntry(current.actionKinds, kind.kind, {
+                owner,
+                kind,
+                definitions: [],
+              }),
+            }),
+            (current) => ({
+              ...current,
+              actionKinds: withoutEntry(current.actionKinds, kind.kind),
+            }),
+          )
+          // Interrupted before the kind is removed: the scope's finalizers run in reverse.
+          yield* Effect.forkScoped(
+            Stream.runForEach(kind.definitions, (definitions) =>
+              SubscriptionRef.update(registry, (current) => {
+                const registered = current.actionKinds.get(kind.kind)
+                return registered === undefined
+                  ? current
+                  : {
+                      ...current,
+                      actionKinds: withEntry(current.actionKinds, kind.kind, {
+                        ...registered,
+                        definitions,
+                      }),
+                    }
+              }),
+            ),
+          )
+        }),
+
+        registerOperation: Effect.fn("catalog.Catalog.registerOperation")(function* (
+          owner: string,
+          operation: AnyOperation,
+        ) {
+          const whole: AnyOperation = {
+            ...operation,
+            id: wholeName(owner, operation.id),
+            kind: wholeName(owner, operation.kind),
+          }
+          yield* register(
+            (current) =>
+              operationProblem(
+                owner,
+                operation,
+                new Set(current.operations.keys()),
+                new Set(current.targetKinds.keys()),
+              ),
+            (current) => ({
+              ...current,
+              operations: withEntry(current.operations, whole.id, { owner, operation: whole }),
+            }),
+            (current) => ({
+              ...current,
+              operations: withoutEntry(current.operations, whole.id),
+            }),
+          )
+          // Its session tool lasts as long as it: the same scope.
+          yield* operations.derive(owner, whole, {
+            parse,
+            resolve: (ref) =>
+              entityOf(ref).pipe(
+                Effect.match({
+                  onFailure: () => ({ _tag: "Gone" }) as const,
+                  onSuccess: ({ registered, entity }) =>
+                    ({
+                      _tag: "Found",
+                      entity,
+                      outside: registered.kind.outside?.(entity) === true,
+                      label: registered.kind.identify(entity).label,
+                    }) as const,
+                }),
+              ),
+          })
+        }),
+
+        publish,
+
+        snapshot: Stream.zipLatestAll(
+          SubscriptionRef.changes(registry).pipe(
+            // A publication changes the registry, not what the snapshot says.
+            Stream.changesWith(
+              (a, b) =>
+                a.targetKinds === b.targetKinds &&
+                a.actionKinds === b.actionKinds &&
+                a.operations === b.operations,
+            ),
+          ),
+          SubscriptionRef.changes(eventKinds),
+          sessionTools.toolChanges,
+        ).pipe(
+          Stream.mapEffect(([current, events]) =>
+            Effect.map(sessionTools.registered, (tools) =>
+              snapshotOfRegistry(current, events, tools),
+            ),
+          ),
+        ),
+
+        snapshotOf: Effect.fn("catalog.Catalog.snapshotOf")((kind: string, entity: unknown) =>
+          Effect.flatMap(targetKindOf(kind), (registered) =>
+            registered === undefined
+              ? Effect.die(new Error(`No target kind "${kind}" is registered.`))
+              : snapshotWith(registered, entity),
+          ),
+        ),
+
+        lookup,
+
+        resolve: Effect.fn("catalog.Catalog.resolve")((ref: TargetRef) =>
+          Effect.flatMap(entityOf(ref), ({ registered, entity }) =>
+            snapshotWith(registered, entity),
+          ),
+        ),
+
+        readField: Effect.fn("catalog.Catalog.readField")(function* (
+          ref: TargetRef,
+          field: string,
+        ) {
+          const { registered, entity } = yield* entityOf(ref)
+          const read = registered.kind.fields[field]?.read
+          if (read === undefined) {
+            return fieldValueOf(yield* snapshotWith(registered, entity), field) ?? null
+          }
+          const value = yield* read(entity).pipe(Effect.timeoutOption(READ_TIMEOUT))
+          if (Option.isNone(value)) {
+            return yield* new FieldReadFailed({ message: TargetsMessages.text("timedOut") })
+          }
+          return value.value
+        }),
+
+        watchTargets: (refs) =>
+          Stream.concat(Stream.succeed(undefined), links.changes).pipe(
+            // What the plugins publish of these targets, but when they were read.
+            Stream.mapEffect(() =>
+              Effect.forEach(refs, (ref) =>
+                Effect.map(links.published(ref), (snapshot) =>
+                  snapshot === undefined ? null : { ...snapshot, readAt: 0 },
+                ),
+              ),
+            ),
+            Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+            Stream.mapEffect(() => lookup(refs)),
+          ),
+
+        reads: Effect.fn("catalog.Catalog.reads")((reads: ReadonlyArray<ReadRequest>) =>
+          Effect.forEach(reads, readOne, { concurrency: "unbounded" }),
+        ),
+
+        parse,
+
+        links: Effect.fn("catalog.Catalog.links")((ref: TargetRef) => links.of(ref)),
+
+        linked: Effect.fn("catalog.Catalog.linked")((ref: TargetRef) =>
+          Effect.gen(function* () {
+            const found = yield* links.of(ref)
+            return yield* Effect.forEach(
+              found,
+              (link) =>
+                Effect.gen(function* () {
+                  const end = otherEndOf(link, ref) ?? link.to
+                  const held = yield* links.published(end)
+                  if (held !== undefined) return { link, other: summaryOf(held) }
+                  const [looked] = yield* lookup([end])
+                  return {
+                    link,
+                    other:
+                      looked?._tag === "Found"
+                        ? summaryOf(looked.snapshot)
+                        : {
+                            ref: end,
+                            label: end.id,
+                            title: end.id,
+                            url: null,
+                            href: null,
+                            stages: [],
+                          },
+                  }
+                }),
+              { concurrency: 4 },
+            )
+          }),
+        ),
+
+        publishedOf: Effect.fn("catalog.Catalog.publishedOf")((kind: string) =>
+          links.publishedOfKind(kind),
+        ),
+
+        related: (workspace) =>
+          Stream.zipLatest(links.publishedIn(workspace), SubscriptionRef.changes(registry)).pipe(
+            Stream.map(([targets, current]): ReadonlyArray<RelatedSection> => {
+              const kinds = [...new Set(targets.map((target) => target.ref.kind))]
+              return kinds.flatMap((kind) => {
+                const registered = current.targetKinds.get(kind)
+                if (registered === undefined) return []
+                return [
+                  {
+                    kind,
+                    title: registered.kind.plural,
+                    targets: targets.filter((target) => target.ref.kind === kind).map(summaryOf),
+                  },
+                ]
+              })
+            }),
+            Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+          ),
+
+        published: SubscriptionRef.changes(publishedKinds),
+
+        kindOf: Effect.fn("catalog.Catalog.kindOf")((subject: Subject) =>
+          Effect.flatMap(SubscriptionRef.get(registry), (current) => {
+            const registered = current.actionKinds.get(subject.kind)
+            return registered === undefined
+              ? Effect.fail(new Refused({ message: LaunchMessages.text("unknownSubject") }))
+              : Effect.succeed(registered.kind)
+          }),
+        ),
+
+        refresh: Effect.fn("catalog.Catalog.refresh")((refs: ReadonlyArray<TargetRef>) =>
+          Effect.gen(function* () {
+            const current = yield* SubscriptionRef.get(registry)
+            const byKind = new Map<string, Array<string>>()
+            for (const ref of refs) byKind.set(ref.kind, [...(byKind.get(ref.kind) ?? []), ref.id])
+            yield* Effect.forEach(
+              [...byKind],
+              ([kind, ids]) => current.targetKinds.get(kind)?.kind.refresh?.(ids) ?? Effect.void,
+              { concurrency: "unbounded", discard: true },
+            )
+          }),
+        ),
+      })
+    }),
+  )
+}

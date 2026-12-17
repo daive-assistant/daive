@@ -13,6 +13,7 @@ import {
 import * as Sdk from "@daive/sdk/server"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from "effect"
 import { HttpClient } from "effect/http"
+import { Catalog, catalogFacetOf } from "../catalog/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
@@ -55,7 +56,9 @@ const strayEntityOf = (
  * home kept as the core keeps its own), the sessions (`Sessions`, `SessionTools`, `SessionRules`),
  * the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
  * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
- * tells the person (`Notifications`), the `Redactor`, an `HttpClient` whose requests carry no
+ * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
+ * local names; a target kind "of the store" is published by the catalog from its rows), the
+ * `Redactor`, an `HttpClient` whose requests carry no
  * trace header, and the platform's `FileSystem` and `Path`. Several facets share a name with a
  * core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower shape: the
  * SDK's come as `Sdk.*`.
@@ -90,6 +93,7 @@ export const PluginEnvLive = Layer.effect(
     const events = yield* Events
     const stores = yield* Stores
     const dataSources = yield* DataSources
+    const catalog = yield* Catalog
     // A plugin's requests get a client span, and no trace header: what this machine traces is
     // not the outside service's business.
     const http = HttpClient.transformResponse(
@@ -317,6 +321,7 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.Notifications, {
             notify: (notification) => center.notify(id, notification),
           }),
+          Context.add(Sdk.Catalog, catalogFacetOf(catalog, id)),
         )
       }),
     })

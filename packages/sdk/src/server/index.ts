@@ -13,6 +13,7 @@ import type {
   PluginManifest,
   SettingsField,
 } from "../contracts/index.ts"
+import type { Catalog } from "./Catalog.ts"
 import type { Events } from "./Events.ts"
 import type { PluginFiles } from "./Files.ts"
 import type { Journal } from "./Journal.ts"
@@ -89,6 +90,7 @@ export type PluginEnv =
   | Events
   | Journal
   | Notifications
+  | Catalog
   | HttpClient.HttpClient
   | FileSystem.FileSystem
   | Path.Path
