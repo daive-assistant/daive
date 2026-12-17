@@ -176,6 +176,9 @@ importers:
       '@daive/plugin-gitlab':
         specifier: workspace:*
         version: link:../../plugins/gitlab
+      '@daive/plugin-scripts':
+        specifier: workspace:*
+        version: link:../../plugins/scripts
     devDependencies:
       '@daive/sandbox':
         specifier: workspace:*

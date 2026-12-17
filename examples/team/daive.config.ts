@@ -10,5 +10,5 @@ import { defineConfig } from "@daive/core"
  */
 export default defineConfig({
   name: "team",
-  plugins: ["@daive/plugin-agents", "@daive/plugin-gitlab"],
+  plugins: ["@daive/plugin-agents", "@daive/plugin-gitlab", "@daive/plugin-scripts"],
 })

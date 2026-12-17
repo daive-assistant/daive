@@ -9,7 +9,8 @@
   "dependencies": {
     "@daive/core": "workspace:*",
     "@daive/plugin-agents": "workspace:*",
-    "@daive/plugin-gitlab": "workspace:*"
+    "@daive/plugin-gitlab": "workspace:*",
+    "@daive/plugin-scripts": "workspace:*"
   },
   "devDependencies": {
     "@daive/sandbox": "workspace:*",
