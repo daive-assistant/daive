@@ -1,7 +1,7 @@
-import { type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
+import { literal, type OperationInfo, Refused, Text } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf } from "./script.ts"
+import { ScriptFile, ScriptInfo, ScriptName, scriptModuleOf, writesOf } from "./script.ts"
 
 /** A script as its editor reads it: its file, its program's code and the folder's digest. */
 export const ScriptSource = Schema.Struct({
@@ -13,10 +13,29 @@ export const ScriptSource = Schema.Struct({
 })
 export type ScriptSource = typeof ScriptSource.Type
 
+/** A write a script declares (`ScriptFile.writes`), as a card or the editor names it. */
+export const DeclaredWrite = Schema.Struct({
+  /** The function: `gitlab.add_labels`. */
+  function: Schema.String,
+  /** What it does, as its plugin says it; the function's id when no plugin offers it. */
+  label: Text,
+})
+export type DeclaredWrite = typeof DeclaredWrite.Type
+
+/** The writes `file` declares, each with the label it has among `functions`. */
+export const declaredWritesOf = (
+  file: Pick<ScriptFile, "writes">,
+  functions: ReadonlyArray<Pick<OperationInfo, "id" | "label">>,
+): ReadonlyArray<DeclaredWrite> =>
+  writesOf(file).map((id) => ({
+    function: id,
+    label: functions.find((one) => one.id === id)?.label ?? literal(id),
+  }))
+
 /**
- * What a save in the editor approves beyond what the editor shows (`script.json`, `script.ts`):
- * the other files of the folder that count in its digest, as they are on disk, and which of them
- * changed since I last approved the folder on this machine.
+ * What a save in the editor approves beyond the code it shows: the writes the script may then make
+ * without asking me, and the other files of the folder that count in its digest, as they are on
+ * disk, with which of them changed since I last approved the folder on this machine.
  */
 export const SaveApproval = Schema.Struct({
   /** The digest of the folder they were read in (`ScriptInfo.digest`). */
@@ -31,6 +50,11 @@ export const SaveApproval = Schema.Struct({
       changed: Schema.Boolean,
     }),
   ),
+  /**
+   * The writes `script.json` declares on disk. An editor whose draft says otherwise names the
+   * draft's (`declaredWritesOf`): they are what its save writes, and approves.
+   */
+  writes: Schema.Array(DeclaredWrite),
 })
 export type SaveApproval = typeof SaveApproval.Type
 
@@ -139,7 +163,7 @@ export class ScriptRpcs extends RpcGroup.make(
    * from; another one on disk refuses with `refused.changedOnDisk` unless `force`. Refused with
    * its issues, by field, when it has any; the name is checked again before any file is touched.
    * A save is my gesture: it also approves the folder as saved, so that an automation may start
-   * the script alone.
+   * the script alone, and let it make the writes `file` declares without asking me.
    */
   Rpc.make("SaveScript", {
     payload: {
@@ -154,8 +178,8 @@ export class ScriptRpcs extends RpcGroup.make(
     error: Refused,
   }),
   /**
-   * What saving the script `name` would approve beyond `script.json` and `script.ts`: its other
-   * files, and which changed since I last approved its folder.
+   * What saving the script `name` would approve beyond its code: its declared writes, its other
+   * files, and which of them changed since I last approved its folder.
    */
   Rpc.make("ListSaveApproval", {
     payload: { name: ScriptName },

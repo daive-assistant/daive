@@ -125,6 +125,12 @@ export const ScriptFile = Schema.Struct({
   /** `Here` without one. */
   placement: Schema.optionalKey(PlacementRule),
   effects: Effects,
+  /**
+   * The functions that write it may call without asking me, once I approved its folder as it is:
+   * `["gitlab.add_labels"]`. None without it: every write asks. What I approved counts, never what
+   * the file says while the script runs.
+   */
+  writes: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Seconds, 1 to 3,600; `SCRIPT_LIMITS.defaultTimeoutSeconds` without one. */
   timeout: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: SCRIPT_LIMITS.maxTimeoutSeconds })),
@@ -136,6 +142,11 @@ export const ScriptFile = Schema.Struct({
   isolated: Schema.optionalKey(Schema.Boolean),
 })
 export type ScriptFile = typeof ScriptFile.Type
+
+/** The writes `file` declares, once each: the functions it would call without asking me. */
+export const writesOf = (file: Pick<ScriptFile, "writes">): ReadonlyArray<string> => [
+  ...new Set(file.writes ?? []),
+]
 
 /** The timeout of a run of `file`, in seconds. */
 export const timeoutOf = (file: Pick<ScriptFile, "timeout">): number =>
@@ -161,7 +172,10 @@ export const ScriptInfo = Schema.Struct({
   file: ScriptFile,
   /** The fingerprint of every file of its folder: what a save's `base` and an approval record. */
   digest: Schema.String,
-  /** `scriptFileIssues` and the folder's own (a missing program, an unreadable file). */
+  /**
+   * `scriptFileIssues`, the folder's own (a missing program, an unreadable file), and, where the
+   * server knows the functions of now, those of its declared writes (`writesIssues`).
+   */
   issues: Schema.Array(Issue),
 })
 export type ScriptInfo = typeof ScriptInfo.Type

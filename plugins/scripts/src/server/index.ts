@@ -1,13 +1,13 @@
-import { defineServerPlugin } from "@daive/sdk/server"
+import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { ScriptMessages } from "../messages.ts"
-import { ScriptRpcs } from "../shared/rpcs.ts"
+import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
 import { SCRIPT_FILE, SCRIPT_PROGRAM } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
 import { Approvals } from "./application/Approvals.ts"
 import { Asks } from "./application/Asks.ts"
+import { checkedScripts, functionsNow } from "./application/declaredWrites.ts"
 import { EditorFiles } from "./application/EditorFiles.ts"
-import { digestOfFingerprints } from "./application/folderFiles.ts"
 import { ScriptCalls } from "./application/ScriptCalls.ts"
 import { ScriptRunner } from "./application/ScriptRunner.ts"
 import { Scripts } from "./application/Scripts.ts"
@@ -21,31 +21,35 @@ const Handlers = ScriptRpcs.toLayer(
     const scripts = yield* Scripts
     const editorFiles = yield* EditorFiles
     const approvals = yield* Approvals
+    const catalog = yield* Catalog
     return ScriptRpcs.of({
-      WatchScripts: () => scripts.changes,
+      WatchScripts: () => checkedScripts(scripts, catalog),
       ListScriptSource: ({ name }) => scripts.source(name),
       // A save is my gesture in Daive's editor: the folder it leaves is approved as saved, so that
-      // an automation may start the script alone. A folder that changed again before it was read
+      // an automation may start the script alone, and the writes it declares leave without asking. A folder that changed again before it was read
       // is not what I saved: it is left for the card to ask.
       SaveScript: (input) =>
         Effect.gen(function* () {
           const saved = yield* scripts.save(input)
-          const fingerprints = yield* scripts.fingerprints(saved.name)
-          if (digestOfFingerprints(fingerprints) === saved.digest) {
+          const { script, fingerprints } = yield* scripts.reading(saved.name)
+          if (script.digest === saved.digest) {
             yield* approvals.approve(saved.name, fingerprints)
           }
           return saved
         }),
       // What the editor shows is the folder's `script.json` and `script.ts`: a save approves the
-      // rest as it is on disk, which the editor names beside its action.
+      // rest as it is on disk, which the editor names beside its action, with the declared writes.
       ListSaveApproval: ({ name }) =>
         Effect.gen(function* () {
-          const fingerprints = yield* scripts.fingerprints(name)
+          const { script, fingerprints } = yield* scripts.reading(name)
           const change = yield* approvals.changeOf(name, fingerprints)
-          return saveApprovalOf(digestOfFingerprints(fingerprints), fingerprints, change, [
-            SCRIPT_FILE,
-            SCRIPT_PROGRAM,
-          ])
+          return saveApprovalOf(
+            script.digest,
+            fingerprints,
+            change,
+            [SCRIPT_FILE, SCRIPT_PROGRAM],
+            declaredWritesOf(script.file, yield* functionsNow(catalog)),
+          )
         }),
       DeleteScript: ({ name }) => scripts.remove(name),
       ListScriptModules: () => editorFiles.scriptModules,
@@ -73,7 +77,7 @@ const Internal = ScriptCalls.layer.pipe(
  * The server side of Scripts: the scripts' folders (`<project>/scripts/<name>/`), what the editors
  * complete a script with, the `script` kind of action, whose runs execute a script's program in a
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
- * which script a rule may start alone.
+ * which script starts with nobody watching, and which of its writes leave without asking me.
  */
 export default defineServerPlugin({
   rpcs: ScriptRpcs,

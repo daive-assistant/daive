@@ -1,4 +1,10 @@
-import { type Issue, isListType, issueOf, type OutputSpec } from "@daive/sdk/contracts"
+import {
+  type Issue,
+  isListType,
+  issueOf,
+  type OperationInfo,
+  type OutputSpec,
+} from "@daive/sdk/contracts"
 import { ScriptMessages } from "../messages.ts"
 import { isScriptName, type ScriptFile } from "./script.ts"
 
@@ -13,7 +19,8 @@ const isFileOutput = (spec: OutputSpec): boolean =>
  *
  * What the core checks of every action (input and output names, duplicates, defaults, bindings,
  * placement) is `launchableIssues`, not repeated here. What depends on the folder (the program
- * file, an unreadable `script.json`) is the server's.
+ * file, an unreadable `script.json`) is the server's; what depends on the plugins of the project
+ * is `writesIssues`.
  */
 export const scriptFileIssues = (name: string, file: ScriptFile): ReadonlyArray<Issue> => {
   const issues: Array<Issue> = []
@@ -28,3 +35,20 @@ export const scriptFileIssues = (name: string, file: ScriptFile): ReadonlyArray<
   })
   return issues
 }
+
+/**
+ * What is wrong with the writes `file` declares (`writes.<i>`), against the `functions` the
+ * plugins offer now: a name that is none of them, or one that only reads. Like a binding on a kind
+ * nobody brings, it keeps the script from launching, not from being saved: the plugin may be one
+ * this project does not list yet. Pure.
+ */
+export const writesIssues = (
+  file: Pick<ScriptFile, "writes">,
+  functions: ReadonlyArray<Pick<OperationInfo, "id" | "effect">>,
+): ReadonlyArray<Issue> =>
+  (file.writes ?? []).flatMap((id, index) => {
+    const found = functions.find((one) => one.id === id)
+    if (found?.effect === "write") return []
+    const key = found === undefined ? "issue.writeUnknown" : "issue.writeReads"
+    return [issueOf(ScriptMessages.text(key, { id }), `writes.${index}`)]
+  })
