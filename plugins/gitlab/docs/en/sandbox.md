@@ -4,10 +4,10 @@
 
 ## Seeds
 
-- `ready`: the plugin is connected to the fake, with a made-up token in the vault, the default sync queries written in its settings and writing allowed (each write still asks me). The core's workspace `api` has the fake's `team/api` as its remote, so a merge request of it finds where to work. The world holds Camille (me), Alice, Bob and a review bot, two projects (`team/api`, `team/web`) and merge requests spread over every stage: six of mine, three to review, and two of others (`team/api!50`, `team/api!51`) that only a query such as `project:team/api` syncs.
+- `ready`: the plugin is connected to the fake, with a made-up token in the vault, the default sync queries written in its settings and writing allowed (each write still asks me, but those a script I approved declares). The core's workspace `api` has the fake's `team/api` as its remote, so a merge request of it finds where to work. The world holds Camille (me), Alice, Bob and a review bot, two projects (`team/api`, `team/web`) and merge requests spread over every stage: six of mine, three to review, and two of others (`team/api!50`, `team/api!51`) that only a query such as `project:team/api` syncs.
 - `empty`: the fake is served all the same, but the plugin is left to be connected.
 
-`pnpm sandbox:team` runs the same fake with the agents plugin beside it, so an agent can be launched on its merge requests.
+`pnpm sandbox:team` runs the same fake with the agents and scripts plugins beside it, so an agent or a script can be launched on its merge requests.
 
 The fake's world is kept in the sandbox's home, so it survives a restart on the same home. Each write it takes changes its world, is listed in the Devtools (kept under `<home>/fakes/gitlab/`), and has the plugin read again; a write it refuses changes nothing and is not listed: a token without `api`, the instance down, as GitLab would, and what the plugin checks before it sends (a label the world lacks, a user it does not know, an approval of a commit that is not the head, a job that is not manual). `team/api!38` has manual jobs to start, two of them named `smoke`.
 
