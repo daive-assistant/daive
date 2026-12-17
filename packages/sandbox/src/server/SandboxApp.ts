@@ -7,7 +7,7 @@ import {
   ScriptedHub,
 } from "@daive/core/composition"
 import type { SeedInfo } from "@daive/sdk/contracts"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import { SandboxRpcServer } from "./rpc/SandboxRpcServer.ts"
 import { SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
@@ -32,6 +32,8 @@ export interface SandboxAppOptions {
   readonly seed: Seed
   /** Every seed a new sandbox can start from, for `ListSandboxInfo`; the bases alone when absent. */
   readonly seeds?: ReadonlyArray<SeedInfo>
+  /** Its access token (`AccessToken`): its launcher's, or the test's; a new one when missing. */
+  readonly access?: Redacted.Redacted<string>
   /** The port its server listens on, when it is chosen before (`null`: once it listens). */
   readonly port?: number | null
   /** The port another server serves its interface on, whose pages may call it. */
@@ -96,6 +98,7 @@ export const SandboxApp = (
         project: options.project,
         port: options.port ?? null,
         webPort: options.webPort ?? null,
+        ...(options.access === undefined ? {} : { access: options.access }),
         scripted: {
           hub,
           pace: options.pace,

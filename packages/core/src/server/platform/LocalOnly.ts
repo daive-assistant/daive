@@ -1,6 +1,7 @@
 import { NodeHttpServerRequest } from "@effect/platform-node"
 import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { AccessToken, needsAccess, tokenOf } from "./AccessToken.ts"
 
 /**
  * This server drives Claude Code, which reads, writes and runs commands on this machine, and
@@ -15,8 +16,10 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
  *  - Another local server's page (a dev server, a notebook) is loopback too: the `Host` and the
  *    `Origin` must name a port of this Daive, the one the request came in on or the one its
  *    interface is served on by Vite (`webPort`), never any other.
- * This stops a careless caller, not a local process that means harm, which can set any header:
- * hardening, not a boundary.
+ * Headers alone stop a careless caller, not a local process that means harm, which can set any
+ * header. So every RPC, every WebSocket and every request that is not a plain read must also
+ * carry this run's access token (`AccessToken`), which only the page opened from the link the
+ * command printed holds: without it, or with another, the answer is 401.
  */
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"])
@@ -72,32 +75,53 @@ export const isLocal = ({ method, host, origin, upgrade, fetchSite, ports }: Cal
 }
 
 /**
- * Lets in only the local web UI of this Daive. `webPort` is the port its interface is served on
- * when this server does not serve it (Vite's, which forwards the RPCs here); `null` otherwise.
+ * Lets in only the local web UI of this Daive, and only with this run's token where one is
+ * needed (`needsAccess`). `webPort` is the port its interface is served on when this server does
+ * not serve it (Vite's, which forwards the RPCs here); `null` otherwise.
  */
 export const LocalOnly = (webPort: number | null) =>
   HttpRouter.middleware(
-    (httpEffect) =>
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const { headers, method } = request
-        const arrived = NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
-        const ports = new Set<number>()
-        if (arrived !== undefined) ports.add(arrived)
-        if (webPort !== null) ports.add(webPort)
-        const caller: Caller = {
-          method,
-          host: headers.host,
-          origin: headers.origin,
-          upgrade: headers.upgrade,
-          fetchSite: headers["sec-fetch-site"],
-          ports,
-        }
-        if (!isLocal(caller)) {
-          yield* Effect.logWarning("Rejected non-local request", { ...caller, ports: [...ports] })
-          return HttpServerResponse.text("Forbidden", { status: 403 })
-        }
-        return yield* httpEffect
-      }),
+    Effect.gen(function* () {
+      const access = yield* AccessToken
+      return (httpEffect) =>
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          const { headers, method } = request
+          const arrived = NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
+          const ports = new Set<number>()
+          if (arrived !== undefined) ports.add(arrived)
+          if (webPort !== null) ports.add(webPort)
+          const caller: Caller = {
+            method,
+            host: headers.host,
+            origin: headers.origin,
+            upgrade: headers.upgrade,
+            fetchSite: headers["sec-fetch-site"],
+            ports,
+          }
+          if (!isLocal(caller)) {
+            yield* Effect.logWarning("Rejected non-local request", { ...caller, ports: [...ports] })
+            return HttpServerResponse.text("Forbidden", { status: 403 })
+          }
+          // The path as asked, without its query; `//rpc` is `/rpc`.
+          const path = (request.url.split(/[?#]/)[0] ?? "").replace(/\/{2,}/g, "/")
+          if (needsAccess({ method, path, upgrade: headers.upgrade })) {
+            const given = tokenOf({
+              authorization: headers.authorization,
+              protocols: headers["sec-websocket-protocol"],
+            })
+            if (!(yield* access.check(given))) {
+              // Never what was sent: it may be a token of another run, or this one's mistyped.
+              yield* Effect.logWarning("Refused a request without this run's access token", {
+                method,
+                path,
+                carried: given !== null,
+              })
+              return HttpServerResponse.text("Unauthorized", { status: 401 })
+            }
+          }
+          return yield* httpEffect
+        })
+    }),
     { global: true },
   )

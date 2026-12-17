@@ -21,6 +21,7 @@ import {
   ProjectRefused,
 } from "../project/index.ts"
 import { buildWeb, serveWeb, shellFolder, watchWeb } from "../vite/index.ts"
+import { accessLinkOf, makeRunToken, writeAccessFile } from "./access.ts"
 import {
   type Asked,
   ENTRIES,
@@ -46,8 +47,9 @@ import {
 
 /**
  * What `daive` does: the server is a process of its own, started on an entry point the table
- * names (`commands.ts`) and told what to run by four variables; the interface is Vite's, in this
- * process.
+ * names (`commands.ts`) and told what to run by its variables, the run's access token among them;
+ * the interface is Vite's, in this process. The token reaches the person by the link printed here
+ * alone, never a run file.
  */
 
 /** What this run chose, for tools that need to reach it; removed when it stops. */
@@ -224,6 +226,8 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   const watching =
     mode === "start" ? null : built ? await watchWeb(project, { outDir: launch.webDist }) : null
   if (mode === "start") await buildWeb(project, { outDir: launch.webDist })
+  // One for the run: `dev` starts its server again as its sources change, the page stays in.
+  const token = makeRunToken()
 
   const child = spawn(
     process.execPath,
@@ -235,6 +239,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
         DAIVE_HOME: launch.home,
         DAIVE_SERVER_PORT: String(serverPort),
         ...(built ? { DAIVE_WEB_DIST: launch.webDist } : { DAIVE_WEB_PORT: String(webPort) }),
+        DAIVE_ACCESS_TOKEN: token,
       }),
     },
   )
@@ -249,7 +254,7 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   )
   process.on("exit", () => rmSync(runFile, { force: true }))
   said(mode, [
-    url,
+    `open ${accessLinkOf(url, token)}`,
     `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
     `data ${launch.home}`,
   ])
@@ -305,10 +310,20 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
 
   const runFile = join(launch.runFiles, SANDBOX_FILE)
   const webUrl = `http://localhost:${webPort}`
-  claimSandboxFile(
-    runFile,
-    `${JSON.stringify({ url: `http://localhost:${serverPort}`, webUrl, serverPort, webPort, pid: process.pid }, null, 2)}\n`,
-  )
+  // Where a restart writes its seed, and the run's token is kept for `daive happen`: a folder of
+  // this run's own, as the sandbox's home is not.
+  const restartFolder = mkdtempSync(join(tmpdir(), "daive-sandbox-run-"))
+  const token = makeRunToken()
+  const accessFile = writeAccessFile(restartFolder, token)
+  try {
+    claimSandboxFile(
+      runFile,
+      `${JSON.stringify({ url: `http://localhost:${serverPort}`, webUrl, serverPort, webPort, accessFile, pid: process.pid }, null, 2)}\n`,
+    )
+  } catch (error) {
+    rmSync(restartFolder, { recursive: true, force: true })
+    throw error
+  }
 
   /** The homes this run made in the temporary folder: removed when it stops, unless `--keep`. */
   const madeHomes: Array<string> = []
@@ -317,8 +332,6 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
     madeHomes.push(made)
     return made
   }
-  // Where a restart writes its seed: a folder of this run's own, as the sandbox's home is not.
-  const restartFolder = mkdtempSync(join(tmpdir(), "daive-sandbox-run-"))
   const restartFile = join(restartFolder, "restart.json")
   // The sandbox's interface is built apart from the project's own: both may run at once.
   const webDist = built ? mkdtempSync(join(tmpdir(), "daive-sandbox-web-")) : null
@@ -348,7 +361,10 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         restartFile,
         ...startArgs(start),
       ],
-      { stdio: "inherit", env: sandboxServerEnv(env, { DAIVE_PROJECT: project.root }) },
+      {
+        stdio: "inherit",
+        env: sandboxServerEnv(env, { DAIVE_PROJECT: project.root, DAIVE_ACCESS_TOKEN: token }),
+      },
     )
     const restarted = new Promise<Server | null>((next) =>
       child.on("exit", (code) => {
@@ -405,7 +421,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   }
 
   said("sandbox", [
-    webUrl,
+    `open ${accessLinkOf(webUrl, token)}`,
     `server 127.0.0.1:${serverPort}${built ? "" : `, web 127.0.0.1:${webPort}`}`,
   ])
 

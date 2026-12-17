@@ -8,7 +8,7 @@ import { resolve } from "node:path"
 import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "@daive/sdk/contracts"
 import type { ScriptedConversation } from "@daive/sdk/sandbox"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
-import { Context, Effect, FileSystem, Layer, type Scope } from "effect"
+import { Context, Effect, FileSystem, Layer, Redacted, type Scope } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import {
   type Rpc,
@@ -24,8 +24,10 @@ import {
   sourceAt,
 } from "../project/index.ts"
 import { type CoreServices, isolatedApp } from "../server/app/index.ts"
+import { AccessToken } from "../server/platform/index.ts"
 import { type ConversationRequest, ScriptedHub } from "../server/sessions/index.ts"
 
+export { AccessToken } from "../server/platform/index.ts"
 export { HANG_CUE, SCRIPTED_MODEL, ScriptedHub } from "../server/sessions/index.ts"
 
 /** What the scripted Claude Code of a test was asked: each conversation it opened, the latest last. */
@@ -144,24 +146,34 @@ export const TestApp = (
 }
 
 /**
+ * The header that carries the access token of the app under test (`AccessToken`), as a program
+ * sends it: what every RPC asks for. The web interface offers it as a WebSocket subprotocol.
+ */
+export const accessHeaders: Effect.Effect<{ readonly authorization: string }, never, AccessToken> =
+  Effect.gen(function* () {
+    const access = yield* AccessToken
+    return { authorization: `Bearer ${Redacted.value(access.value)}` }
+  })
+
+/**
  * The client transport of the web interface: WebSocket + JSON at `path` of the test server, from
  * the app's own `Origin` as the browser sends it (`LocalOnly` refuses a WebSocket without one, or
- * from another port).
+ * from another port), with the app's access token.
  */
 const protocolAt = (path: string) =>
   Layer.unwrap(
-    HttpServer.addressFormattedWith((address) =>
-      Effect.succeed(
-        RpcClient.layerProtocolSocket().pipe(
-          Layer.provide(
-            NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${path}`, {
-              headers: { origin: address },
-            }),
-          ),
-          Layer.provide(RpcSerialization.layerJson),
+    Effect.gen(function* () {
+      const address = yield* HttpServer.addressFormattedWith((url) => Effect.succeed(url))
+      const access = yield* accessHeaders
+      return RpcClient.layerProtocolSocket().pipe(
+        Layer.provide(
+          NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${path}`, {
+            headers: { origin: address, ...access },
+          }),
         ),
-      ),
-    ),
+        Layer.provide(RpcSerialization.layerJson),
+      )
+    }),
   )
 
 /** A client of `group` at `path`, open until the scope closes. */
@@ -175,7 +187,7 @@ const clientAt = <R extends Rpc.Any>(path: string, group: RpcGroup.RpcGroup<R>) 
 export const coreClient: Effect.Effect<
   RpcClient.FromGroup<typeof CoreRpcs, RpcClientError.RpcClientError>,
   never,
-  Scope.Scope | HttpServer.HttpServer
+  Scope.Scope | HttpServer.HttpServer | AccessToken
 > = clientAt(CORE_RPC_PATH, CoreRpcs)
 
 /** A client of the RPCs of the plugin `id`, on its own WebSocket. */
@@ -185,5 +197,5 @@ export const pluginClient = <R extends Rpc.Any>(
 ): Effect.Effect<
   RpcClient.RpcClient<R, RpcClientError.RpcClientError>,
   never,
-  Scope.Scope | HttpServer.HttpServer
+  Scope.Scope | HttpServer.HttpServer | AccessToken
 > => clientAt(pluginRpcPath(id), group)

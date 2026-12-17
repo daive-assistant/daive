@@ -44,15 +44,19 @@ export interface SandboxOptions {
 }
 
 /**
- * `happen <cue> [--args <json>] [--url <url> | --state <file>]`: a cue sent to a running sandbox,
- * the one at `--url`, or the one whose launcher wrote `--state` (`.daive-sandbox.json`, whose
- * `url` it reads).
+ * `happen <cue> [--args <json>] [--url <url> [--access-file <file>] | --state <file>]`: a cue sent
+ * to a running sandbox, the one at `--url`, or the one whose launcher wrote `--state`
+ * (`.daive-sandbox.json`, whose `url` and `accessFile` it reads). The sandbox answers only with
+ * its run's access token, read from the file its launcher wrote (`--access-file`, or the run
+ * file's `accessFile`).
  */
 export interface HappenOptions {
   readonly cue: string
   readonly args: string | null
   readonly url: string | null
   readonly state: string | null
+  /** `--access-file`: the file that holds the sandbox's access token, with `--url`. */
+  readonly accessFile: string | null
 }
 
 /** What the command line asks: a sandbox, or a cue sent to one. */
@@ -69,7 +73,7 @@ export class SandboxUsageError extends Schema.TaggedError<SandboxUsageError>()(
 const USAGE = `Usage:
   sandbox [--port <n>] [--home <folder>] [--keep] [--json] [--web-dist <folder>]
           [--web-port <n>] [--seed <name>] [--pace <ms>] [--restart-file <file>]
-  sandbox happen <cue> [--args <json>] [--url <url> | --state <file>]
+  sandbox happen <cue> [--args <json>] [--url <url> [--access-file <file>] | --state <file>]
 A seed is empty, ready, or a folder of the project's fixtures/seeds.`
 
 const usage = (problem: string) => new SandboxUsageError({ message: `${problem}\n${USAGE}` })
@@ -110,6 +114,7 @@ const parse = (args: ReadonlyArray<string>) =>
       args: { type: "string" },
       url: { type: "string" },
       state: { type: "string" },
+      "access-file": { type: "string" },
     },
   })
 
@@ -131,6 +136,9 @@ export const parseSandboxCommand = (args: ReadonlyArray<string>): SandboxCommand
     if (values.url !== undefined && values.state !== undefined) {
       throw usage("happen takes --url or --state, not both.")
     }
+    if (values["access-file"] !== undefined && values.url === undefined) {
+      throw usage("--access-file goes with --url: the run file of --state names its own.")
+    }
     return {
       _tag: "Happen",
       options: {
@@ -138,11 +146,12 @@ export const parseSandboxCommand = (args: ReadonlyArray<string>): SandboxCommand
         args: values.args ?? null,
         url: values.url ?? null,
         state: values.state ?? null,
+        accessFile: values["access-file"] ?? null,
       },
     }
   }
   if (positionals.length > 0) throw usage(`Unknown command ${positionals[0]}.`)
-  for (const name of ["args", "url", "state"] as const) {
+  for (const name of ["args", "url", "state", "access-file"] as const) {
     if (values[name] !== undefined) throw usage(`--${name} is an option of happen.`)
   }
   const seed = values.seed ?? "empty"

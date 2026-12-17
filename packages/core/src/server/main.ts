@@ -5,7 +5,14 @@ import { HttpRouter } from "effect/http"
 import { loadProject } from "../project/index.ts"
 import { makeApp, WebDist } from "./app/index.ts"
 import { RealAdapters } from "./app/RealAdapters.ts"
-import { checkStateRoot, DaiveConfig, Home } from "./platform/index.ts"
+import {
+  checkStateRoot,
+  DaiveConfig,
+  Home,
+  linkOf,
+  makeAccessToken,
+  takeAccessToken,
+} from "./platform/index.ts"
 
 /**
  * The real Daive: the project `DAIVE_PROJECT` names (the folder it is started in without it), its
@@ -18,15 +25,26 @@ import { checkStateRoot, DaiveConfig, Home } from "./platform/index.ts"
  * Before anything is made: a folder that is no project is refused in the project's own words, and
  * so is a home a sandbox seeded, or one inside the project that git would commit (`StateRoot.ts`).
  *
+ * Its access token (`AccessToken`) is the one the `daive` command made for its run, taken out of
+ * the environment before anything else is read; started without one, it makes its own and prints
+ * the link that opens the interface with it.
+ *
  * Started as a process, never imported: it is the one root that composes the real Claude Code
  * (`RealAdapters`).
  */
+const given = takeAccessToken()
+const access = given ?? makeAccessToken()
+
 const Main = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* DaiveConfig
     // Loaded once, before anything is built: every reader is handed the project's one list.
     const project = yield* loadProject(config.project).pipe(Effect.provide(NodeServices.layer))
     yield* checkStateRoot(project.root, config.home).pipe(Effect.provide(NodeServices.layer))
+    if (given === null) {
+      const port = Option.getOrElse(config.webPort, () => config.port)
+      yield* Console.log(`Daive: open ${linkOf(`http://localhost:${port}`, access)}`)
+    }
     return HttpRouter.serve(
       Layer.mergeAll(
         makeApp({
@@ -34,6 +52,7 @@ const Main = Layer.unwrap(
           home: Home.exclusive(config.home, { authored: project.root }),
           adapters: RealAdapters(config, project),
           plugins: project.plugins,
+          access,
           webPort: Option.getOrNull(config.webPort),
         }),
         WebDist(config.webDist),
