@@ -43,17 +43,22 @@ export const useSaveApproval = (name: string | null, digest: string | undefined)
  * each marked when the folder as I approved it did not declare it; then the other files of the
  * folder, each marked when it changed since I last approved it; and, when the folder on disk is
  * not the one I approved, that saving approves it as it is. Nothing when there is nothing of that.
- * The first reading shows a spinner, a failed one a way to read it again.
+ * While a declared name is no write of today (`notWrites`), a save approves nothing (the server
+ * records none): it says so, and marks those names. The first reading shows a spinner, a failed
+ * one a way to read it again.
  */
 export const SaveApprovalNote = ({
   result,
   refresh,
   writes,
+  notWrites,
 }: {
   readonly result: AsyncResult.AsyncResult<SaveApproval, unknown>
   readonly refresh: () => void
   /** The writes the editor's `script.json` declares, by what they do. */
   readonly writes: ReadonlyArray<DeclaredWrite>
+  /** Those of `writes` that no function of this Daive offers as a write today. */
+  readonly notWrites: ReadonlySet<string>
 }) => {
   const t = useT(ScriptMessages)
   const text = useText()
@@ -87,6 +92,9 @@ export const SaveApprovalNote = ({
   }
   const approval = result.value
   const others = approval.others
+  if (writes.some((one) => notWrites.has(one.function))) {
+    return <ApprovesNothing writes={writes} notWrites={notWrites} />
+  }
   if (approval.approved && others.length === 0 && writes.length === 0) return null
 
   const fresh = newWritesOf(
@@ -180,6 +188,54 @@ export const SaveApprovalNote = ({
           </ul>
         </section>
       )}
+    </Popover>
+  )
+}
+
+/**
+ * The note while the script declares a name that no function of this Daive offers as a write
+ * today: saving approves nothing, neither those writes nor the folder, and each such name is marked.
+ */
+const ApprovesNothing = ({
+  writes,
+  notWrites,
+}: {
+  readonly writes: ReadonlyArray<DeclaredWrite>
+  readonly notWrites: ReadonlySet<string>
+}) => {
+  const t = useT(ScriptMessages)
+  const text = useText()
+  return (
+    <Popover
+      align="end"
+      aria-label={t("approval.title")}
+      className="flex w-[400px] flex-col gap-3 p-3"
+      trigger={
+        <button type="button" className={TRIGGER}>
+          <TriangleAlert aria-hidden className="size-3.5 text-warning" />
+          {t("approval.nothingShort")}
+        </button>
+      }
+    >
+      <h3 className="font-medium text-primary text-small">{t("approval.title")}</h3>
+      <p className="flex items-start gap-1.5 text-small text-primary">
+        <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        {t("approval.nothing")}
+      </p>
+      <section className="flex flex-col gap-1.5">
+        <h4 className="font-medium text-caption text-secondary">{t("approval.declaredTitle")}</h4>
+        <ul className="flex flex-col gap-1">
+          {writes.map((one) => (
+            <li key={one.function} className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="text-small text-primary">{text(one.label)}</span>
+              <code className="font-mono text-caption text-tertiary">{one.function}</code>
+              {notWrites.has(one.function) ? (
+                <Chip dot="waiting">{t("approval.notAWrite")}</Chip>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </section>
     </Popover>
   )
 }

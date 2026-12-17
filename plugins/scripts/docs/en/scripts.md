@@ -71,7 +71,7 @@ A function that writes asks me before each call, with exactly what it sends. A s
 
 Each is a function's name as the catalog has it: the plugin, a dot, the name. The comment of the function in the editor gives it. They leave without asking only when I approved the folder that declares them, and the list is part of that folder: adding a name is a change I approve like a change of the code. See [Automations and what runs alone](automations.md).
 
-A name that is no function of this Daive, or a function that only reads, is a problem of the script: it saves, since another project may have that plugin, and does not launch here.
+A name that is no function of this Daive, or a function that only reads, is a problem of the script: it saves, since another project may have that plugin, but the save approves nothing, and it does not launch here.
 
 ## script.ts
 
