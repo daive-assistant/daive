@@ -4,7 +4,6 @@ import {
   OUTPUT_LIMITS,
   type OutputSpec,
   outputsSize,
-  type Subject,
   type Text,
   type Value,
 } from "@daive/sdk/contracts"
@@ -26,9 +25,10 @@ import {
   timeoutOf,
 } from "../../shared/script.ts"
 import { admissionOf, changedPreview } from "../domain/approvals.ts"
-import { ANCESTORS_READ, chainProblem } from "../domain/calls.ts"
+import { chainProblem } from "../domain/calls.ts"
 import type { FileFingerprint } from "../domain/scriptFolder.ts"
 import { Approvals } from "./Approvals.ts"
+import { ancestorsOf } from "./ancestors.ts"
 import { EditorFiles } from "./EditorFiles.ts"
 import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
@@ -80,7 +80,8 @@ export const returnedLine = (
  *   yes approves the folder as the card read it and starts, no ends the run. A folder that
  *   changed again while the card waited is asked again: what I approve is what runs.
  *
- * A script with issues does not start; a script does not launch itself, and scripts launch one
+ * A script with issues does not start; a script does not launch itself, not even through another
+ * script (a run of it among the run's parents), and scripts launch one
  * another `SCRIPT_LIMITS.maxDepth` deep at most. What the script then does toward the outside is
  * the core's to guard (`ScriptCalls`). A run of a script has no `reattach` nor `resume`: after a
  * restart it is `interrupted`.
@@ -94,20 +95,6 @@ export const makeScriptKind = Effect.gen(function* () {
   const catalog = yield* Catalog
   const runs = yield* Runs
   const workspaces = yield* Workspaces
-
-  /** The subjects of the runs `scope` is a step of, the nearest first. */
-  const ancestorsOf = (scope: RunScope) =>
-    Effect.gen(function* () {
-      const found: Array<Subject> = []
-      let parent = scope.run.parent
-      while (parent !== null && found.length < ANCESTORS_READ) {
-        const run = yield* Effect.option(runs.get(parent))
-        if (run._tag === "None") break
-        found.push(run.value.subject)
-        parent = run.value.parent
-      }
-      return { subjects: found, complete: parent === null }
-    })
 
   /** The script as its folder is now, with each file's fingerprint: refused when it cannot run. */
   const read = (name: string) =>
@@ -160,8 +147,13 @@ export const makeScriptKind = Effect.gen(function* () {
       if (admission._tag === "refuse") {
         return yield* failed(ScriptMessages.text("guard.nobodyBehind"))
       }
-      const chain = yield* ancestorsOf(scope)
-      const problem = chain.complete ? chainProblem(name, chain.subjects) : "tooDeep"
+      const chain = yield* ancestorsOf(runs, scope.run)
+      const problem = chain.complete
+        ? chainProblem(
+            name,
+            chain.runs.map((run) => run.subject),
+          )
+        : "tooDeep"
       if (problem === "itself") return yield* failed(ScriptMessages.text("guard.launchesItself"))
       if (problem === "tooDeep") {
         return yield* failed(
@@ -200,7 +192,8 @@ export const makeScriptKind = Effect.gen(function* () {
 
   const start = (scope: RunScope) =>
     Effect.gen(function* () {
-      const { script } = yield* admitted(scope)
+      // The files as approved (or read for my launch): the only ones the script's process loads.
+      const { script, fingerprints } = yield* admitted(scope)
       const run = scope.run
       const folder = yield* scripts
         .folderOf(script.name)
@@ -214,6 +207,7 @@ export const makeScriptKind = Effect.gen(function* () {
           name: script.name,
           file: script.file,
           folder,
+          files: fingerprints,
           cwd: scope.cwd,
           place: { runId: run.id, workspaceDir, checkoutDir: scope.cwd },
           inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),

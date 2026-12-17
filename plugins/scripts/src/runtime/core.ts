@@ -377,11 +377,13 @@ export const isEnded = (run: Pick<RunInfo, "status">): boolean =>
 
 /** How long to wait for a run. */
 export interface WaitOptions {
-  /** Seconds; default 600. Past it, the wait rejects (the run goes on). */
+  /** Seconds, 1 to 600; 600 without one. Past it, the wait rejects (the run goes on). */
   readonly timeout?: number
 }
 
+/** The longest one wait holds, in seconds: a longer one waits again. */
 const WAIT_SECONDS = 600
+const WAIT_RANGE = { min: 1, max: WAIT_SECONDS } as const
 
 /** `seconds`, or `fallback` when it is not given; throws when it is not a number of seconds in range. */
 const secondsOf = (
@@ -405,16 +407,17 @@ export const runs = {
   /** The run `id`, as it stands now. */
   get: (id: string): Promise<RunInfo> => core("run", { id }) as Promise<RunInfo>,
   /**
-   * Waits for the run `id` to end, and resolves it as it ended (`succeeded`, `failed`,
-   * `cancelled`): look at `status`. A run that waits for me keeps the script waiting, and that
-   * time does not count against the script's own timeout.
+   * Waits for the run `id` to end, 600 s at most, and resolves it as it ended (`succeeded`,
+   * `failed`, `cancelled`): look at `status`. A run that waits for me keeps the script waiting,
+   * and that time does not count against the script's own timeout (up to a ceiling, see the
+   * limits). A script cannot wait for its own run, nor for a run it is a step of.
    *
    * ```ts
-   * const ended = await runs.wait(run.id, { timeout: 1800 })
+   * const ended = await runs.wait(run.id, { timeout: 300 })
    * ```
    */
   wait: async (id: string, options: WaitOptions = {}): Promise<RunInfo> => {
-    const timeout = secondsOf("runs.wait", options.timeout, WAIT_SECONDS)
+    const timeout = secondsOf("runs.wait", options.timeout, WAIT_SECONDS, WAIT_RANGE)
     return (await core("run_wait", { id, timeout })) as RunInfo
   },
 }
@@ -519,7 +522,7 @@ export const scripts = {
     input: Readonly<Record<string, unknown>> = {},
     options: ScriptCall = {},
   ): Promise<T> => {
-    const timeout = secondsOf("scripts.run", options.timeout, WAIT_SECONDS)
+    const timeout = secondsOf("scripts.run", options.timeout, WAIT_SECONDS, WAIT_RANGE)
     const launched = (await core("launch", {
       script: name,
       targets: refsOf(options.targets),

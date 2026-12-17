@@ -10,7 +10,8 @@ export const LOG_CUT = "[…]\n"
 
 /**
  * The end of `text` within `max` characters (a UTF-16 length, close enough to bytes for a cap),
- * cut at a line when one is near, with `LOG_CUT` before it when something went.
+ * cut at a line when one is near, with `LOG_CUT` before it when something went. The cut may fall
+ * inside a line, so `text` is scrubbed before: the end of a vault value would no longer be known.
  */
 export const keepTail = (text: string, max: number): string => {
   if (text.length <= max) return text

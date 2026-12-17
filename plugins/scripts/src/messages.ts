@@ -17,6 +17,10 @@ export const ScriptMessages = defineMessages("scripts", {
     "issue.descriptionEmpty": "One sentence says what the script does.",
     "issue.outputFile": "A script does not give a file as an output: pick another type.",
     "issue.noProgram": (p: { file: string }) => `The file ${p.file} is missing.`,
+    "issue.link": (p: { path: string }) =>
+      `${p.path} is a link: the folder holds its own files, so that what runs is what I approved.`,
+    "issue.packages": (p: { path: string }) =>
+      `${p.path} holds packages: install them in the project, whose node_modules a script uses.`,
     /** `reason`: a nested Text, or the parser's words as a literal. */
     "issue.fileUnreadable": (p: { reason: string }) => `script.json cannot be read: ${p.reason}`,
     "issue.fileMissing": "the file is missing.",
@@ -39,6 +43,9 @@ export const ScriptMessages = defineMessages("scripts", {
     "end.killed": (p: { signal: string }) => `The script was stopped by the signal ${p.signal}.`,
     "end.timedOut": (p: { seconds: number }) =>
       `The script ran past its ${p.seconds} s limit: Daive stopped it.`,
+    /** `seconds`: its timeout plus the most its calls to Daive may hold, by the wall clock. */
+    "end.pastCeiling": (p: { seconds: number }) =>
+      `The script ran for ${p.seconds} s, the time its calls to Daive waited included: Daive stopped it.`,
     "end.spawnFailed": (p: { reason: string }) => `The script could not start: ${p.reason}`,
     "end.hasIssues": "This script has problems: fix them before launching it.",
     "end.resultTooLarge": (p: { bytes: number }, f: Formatters) =>
@@ -62,7 +69,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.files": "Files",
     "guard.run": "Run it",
     "guard.skip": "Do not run",
-    "guard.launchesItself": "A script does not launch itself.",
+    "guard.launchesItself": "A script does not launch itself, not even through another script.",
     "guard.tooDeep": (p: { depth: number }) =>
       `Scripts launch one another ${p.depth} deep at most.`,
 

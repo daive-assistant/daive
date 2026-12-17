@@ -151,7 +151,7 @@ describe("the pieces of a form", () => {
     assert.strictEqual(newInput([]).name, "input_1")
     assert.strictEqual(newOutput([{ name: "output_1" }, { name: "output_2" }]).name, "output_3")
     assert.strictEqual(slugOf("Ready for review !"), "ready-for-review")
-    assert.strictEqual(slugOf("Prêt à relire"), "pret-a-relire")
+    assert.strictEqual(slugOf("Naïve résumé"), "naive-resume")
   })
 
   it("reads a label, replaces and removes by index", () => {

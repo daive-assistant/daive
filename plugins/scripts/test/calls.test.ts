@@ -17,7 +17,7 @@ import {
   Runs,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Schema, Stream } from "effect"
+import { Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { ScriptMessages } from "../src/messages.ts"
 import { Asks } from "../src/server/application/Asks.ts"
 import { ScriptCalls } from "../src/server/application/ScriptCalls.ts"
@@ -116,7 +116,7 @@ describe("the calls a script makes, as text", () => {
     // Without a need, the refusal's own sentence, rendered from the catalogs.
     assert.strictEqual(
       needsEnglish([], ScriptMessages.text("guard.launchesItself"), english),
-      "Daive did not launch it: A script does not launch itself.",
+      "Daive did not launch it: A script does not launch itself, not even through another script.",
     )
   })
 
@@ -245,15 +245,21 @@ describe("the calls a script makes, as text", () => {
     assert.isString(stateKeyProblem(""))
     assert.isString(stateKeyProblem("k".repeat(201)))
     assert.strictEqual(stateFileOf("ready"), "state/ready.json")
-    assert.deepStrictEqual([0, 30, 1e9, Number.NaN].map(waitSecondsOf), [1, 30, 86_400, 1])
+    assert.deepStrictEqual([0, 30, 1e9, Number.NaN].map(waitSecondsOf), [1, 30, 600, 1])
   })
 
-  it("refuse a script that launches itself, and a sixth script in a chain", () => {
+  it("refuse a script that launches itself, directly or not, and a sixth script in a chain", () => {
     assert.strictEqual(SCRIPT_LIMITS.maxDepth, 5)
     assert.isNull(chainProblem("a", []))
     assert.strictEqual(chainProblem("a", [script("a")]), "itself")
-    // Its parent only: a script reached again further down is the depth's to stop.
-    assert.isNull(chainProblem("a", [script("b"), script("a")]))
+    // Through another script too: A launches B, which launches A.
+    assert.strictEqual(chainProblem("a", [script("b"), script("a")]), "itself")
+    assert.strictEqual(
+      chainProblem("a", [script("b"), { kind: "agent", name: "a" }, script("a")]),
+      "itself",
+    )
+    // An action of another kind with the same name is not the script.
+    assert.isNull(chainProblem("a", [{ kind: "agent", name: "a" }]))
     const chain = (length: number) =>
       Array.from({ length }, (_, index) => script(`s${index}`)).reverse()
     assert.isNull(chainProblem("fifth", chain(4)))
@@ -326,6 +332,8 @@ interface World {
   readonly runs?: ReadonlyArray<Run>
   readonly files?: ReturnType<typeof memoryFiles>
   readonly script?: string
+  /** How a question to Claude is answered once it was recorded: at once by default. */
+  readonly ask?: () => Effect.Effect<unknown, string>
 }
 
 /** The calls of one run of a script, answered over fakes; what each fake was asked. */
@@ -358,9 +366,9 @@ const withCalls = <A, E>(
             Asks,
             Asks.of({
               ask: (_scope, script, question) =>
-                Effect.sync(() => {
+                Effect.suspend(() => {
                   asked.push({ script, question })
-                  return "answered"
+                  return world.ask?.() ?? Effect.succeed("answered")
                 }),
             }),
           ),
@@ -528,6 +536,50 @@ describe("what answers a script's calls", () => {
       ),
     )
 
+    it.effect("never launches a script that runs above it: A through B to A", () =>
+      withCalls(
+        {
+          run: runOf("ready", { parent: "p-2" }),
+          runs: [runOf("other", { id: "p-2", parent: "p-1" }), runOf("top", { id: "p-1" })],
+          answers: { launch: () => Effect.succeed(child) },
+        },
+        ({ call, scope }) =>
+          Effect.gen(function* () {
+            for (const name of ["other", "top"]) {
+              assert.strictEqual(
+                yield* errorOf(call(CALLS.launch, { script: name, targets: [], inputs: {} })),
+                `The script ${name} runs above this one: a script cannot run itself through another.`,
+              )
+            }
+            assert.deepStrictEqual(scope.of("launch"), [])
+            // An action of another kind is not the script, whatever its name.
+            yield* call(CALLS.launch, {
+              action: { kind: "probe", name: "other" },
+              targets: [],
+              inputs: {},
+            })
+            yield* call(CALLS.launch, { script: "third", targets: [], inputs: {} })
+            assert.strictEqual(scope.of("launch").length, 2)
+          }),
+      ),
+    )
+
+    it.effect("passes its inputs on scrubbed of the vault's values", () =>
+      withCalls({ answers: { launch: () => Effect.succeed(child) } }, ({ call, scope }) =>
+        Effect.gen(function* () {
+          yield* call(CALLS.launch, {
+            script: "other",
+            targets: [],
+            inputs: { word: `hi ${SECRET}`, deep: { list: [SECRET] } },
+          })
+          assert.deepStrictEqual(scope.of("launch")[0]?.child.inputs, {
+            word: { value: "hi •••", trust: "own" },
+            deep: { value: { list: ["•••"] }, trust: "own" },
+          })
+        }),
+      ),
+    )
+
     it.effect("gives its inputs as outside text once the run read some", () =>
       withCalls(
         {
@@ -618,6 +670,31 @@ describe("what answers a script's calls", () => {
             "The run r-going did not end in 1 s: it goes on.",
           )
         }),
+      ),
+    )
+
+    it.effect("is never the script's own run, nor a run it is a step of", () =>
+      withCalls(
+        {
+          run: runOf("ready", { parent: "p-1" }),
+          runs: [runOf("other", { id: "p-1", status: "running" }), going],
+        },
+        ({ call }) =>
+          Effect.gen(function* () {
+            assert.strictEqual(
+              yield* errorOf(call(CALLS.runWait, { id: "run-1", timeout: 600 })),
+              "A script cannot wait for its own run: it ends when the script does.",
+            )
+            assert.strictEqual(
+              yield* errorOf(call(CALLS.runWait, { id: "p-1", timeout: 600 })),
+              "A script cannot wait for the run p-1: it is a step of it, so that run ends after it.",
+            )
+            // Read, it may be: only a wait is held.
+            assert.strictEqual(
+              ((yield* call(CALLS.run, { id: "run-1" })) as { readonly id: string }).id,
+              "run-1",
+            )
+          }),
       ),
     )
 
@@ -735,6 +812,22 @@ describe("what answers a script's calls", () => {
           )
           // It asks nothing itself: the confirmation is the core's, inside `operate`.
           assert.deepStrictEqual(scope.of("confirm"), [])
+        }),
+      ),
+    )
+
+    it.effect("hands its inputs on scrubbed of the vault's values: its preview shows none", () =>
+      withCalls({ answers: { operate: () => operated({ count: 1 }) } }, ({ call, scope }) =>
+        Effect.gen(function* () {
+          yield* call(CALLS.operation, {
+            id: "probe.post_note",
+            target: "note#1",
+            input: { body: `token ${SECRET}`, [SECRET]: [SECRET] },
+          })
+          assert.deepStrictEqual(scope.of("operate")[0]?.request.inputs, {
+            body: "token •••",
+            "•••": ["•••"],
+          })
         }),
       ),
     )
@@ -866,6 +959,65 @@ describe("what answers a script's calls", () => {
           { script: "ready", question: { prompt: "Which label?", timeout: 30 } },
         ])
       }),
+    ),
+  )
+
+  it.effect("asks Claude a question scrubbed of the vault's values", () =>
+    withCalls({}, ({ call, asked }) =>
+      Effect.gen(function* () {
+        yield* call(CALLS.ask, {
+          prompt: `Is ${SECRET} a token?`,
+          schema: { type: "string", description: SECRET },
+        })
+        assert.deepStrictEqual(asked, [
+          {
+            script: "ready",
+            question: {
+              prompt: "Is ••• a token?",
+              schema: { type: "string", description: "•••" },
+            },
+          },
+        ])
+      }),
+    ),
+  )
+
+  it.live("holds 8 calls at once at most, 2 of them questions to Claude, refusing the rest", () =>
+    withCalls(
+      { answers: { operate: () => Effect.never }, ask: () => Effect.never },
+      ({ call, scope }) =>
+        Effect.gen(function* () {
+          const operation = call(CALLS.operation, {
+            id: "probe.post_note",
+            target: "note#1",
+            input: {},
+          })
+          const question = call(CALLS.ask, { prompt: "Which?" })
+          const asking = yield* Effect.forEach([1, 2], () => Effect.forkChild(question))
+          assert.strictEqual(
+            yield* Effect.flip(question).pipe(Effect.delay("50 millis")),
+            "A script asks Claude 2 questions at once at most: await one before asking another.",
+          )
+          const operating = yield* Effect.forEach([1, 2, 3, 4, 5, 6], () =>
+            Effect.forkChild(operation),
+          )
+          yield* Effect.sleep("50 millis")
+          assert.strictEqual(scope.of("operate").length, 6)
+          // Eight are held: any other call is refused at once, and asks nothing of the core.
+          for (const refused of [operation, call(CALLS.kinds)]) {
+            assert.strictEqual(
+              yield* Effect.flip(refused),
+              "A script makes 8 calls to Daive at once at most: await one before making another.",
+            )
+          }
+          assert.strictEqual(scope.of("operate").length, 6)
+          // One ends: another call may go.
+          yield* Fiber.interrupt(operating[0] as Fiber.Fiber<unknown, string>)
+          assert.isArray(yield* call(CALLS.kinds))
+          yield* Fiber.interruptAll([...asking, ...operating])
+          // All ended: a question may be asked again, and is held, not refused.
+          assert.isTrue(Option.isNone(yield* Effect.timeoutOption(question, "50 millis")))
+        }),
     ),
   )
 

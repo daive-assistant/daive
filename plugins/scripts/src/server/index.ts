@@ -45,6 +45,18 @@ const Handlers = ScriptRpcs.toLayer(
 const Kind = Layer.effectDiscard(registerScriptKind)
 
 /**
+ * The plugin's own services, shared by its handlers and its kind. Provided to them, never given
+ * out: a plugin that uses Scripts gets none of them (an approval, a process started past the
+ * guard), only what the core gives every plugin.
+ */
+const Internal = ScriptCalls.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
+  Layer.provideMerge(ToolSocketLive),
+  Layer.provideMerge(EditorFiles.layer),
+  Layer.provideMerge(Scripts.layer),
+)
+
+/**
  * The server side of Scripts: the scripts' folders (`<project>/scripts/<name>/`), what the editors
  * complete a script with, the `script` kind of action, whose runs execute a script's program in a
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
@@ -52,13 +64,7 @@ const Kind = Layer.effectDiscard(registerScriptKind)
  */
 export default defineServerPlugin({
   rpcs: ScriptRpcs,
-  layer: Layer.mergeAll(Handlers, Kind).pipe(
-    Layer.provideMerge(ScriptCalls.layer),
-    Layer.provideMerge(Layer.mergeAll(Asks.layer, Approvals.layer, ScriptRunner.layer)),
-    Layer.provideMerge(ToolSocketLive),
-    Layer.provideMerge(EditorFiles.layer),
-    Layer.provideMerge(Scripts.layer),
-  ),
+  layer: Layer.mergeAll(Handlers, Kind).pipe(Layer.provide(Internal)),
   notices: [
     {
       kind: MESSAGE_NOTICE,

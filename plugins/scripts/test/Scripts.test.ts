@@ -271,7 +271,7 @@ describe("the scripts", () => {
     ),
   )
 
-  it.live("digests every file of the folder, but its tsconfig, dot files and node_modules", () =>
+  it.live("digests every file of the folder, dot files included, but its tsconfig", () =>
     withScripts((folder) =>
       Effect.gen(function* () {
         const scripts = yield* Scripts
@@ -283,21 +283,21 @@ describe("the scripts", () => {
           ["script.json", "script.ts"],
         )
         yield* fs.writeFileString(`${folder}/ready/tsconfig.json`, '{"extends":"../x.json"}\n')
-        yield* fs.makeDirectory(`${folder}/ready/node_modules/x`, { recursive: true })
-        yield* fs.writeFileString(`${folder}/ready/node_modules/x/index.js`, "1")
-        yield* fs.writeFileString(`${folder}/ready/.DS_Store`, "1")
+        yield* fs.writeFileString(`${folder}/ready/.script.ts.1734000000000.tmp`, "// a save\n")
         assert.strictEqual((yield* scripts.get("ready")).digest, saved.digest)
         yield* fs.makeDirectory(`${folder}/ready/lib`, { recursive: true })
         yield* fs.writeFileString(`${folder}/ready/lib/a.ts`, "export const a = 1\n")
+        yield* fs.writeFileString(`${folder}/ready/.impl.ts`, "export const b = 1\n")
         yield* fs.writeFileString(`${folder}/ready/script.ts`, "// changed\n")
         const after = yield* scripts.fingerprints("ready")
-        assert.deepStrictEqual(changedFiles(before, after), ["lib/a.ts", "script.ts"])
+        assert.deepStrictEqual(changedFiles(before, after), [".impl.ts", "lib/a.ts", "script.ts"])
         assert.notStrictEqual((yield* scripts.get("ready")).digest, saved.digest)
+        assert.deepStrictEqual((yield* scripts.get("ready")).issues, [])
       }),
     ),
   )
 
-  it.live("does not follow a linked folder, and counts a linked file by its content", () =>
+  it.live("takes a link or a node_modules in the folder as an issue, never reading it", () =>
     withScripts((folder) =>
       Effect.gen(function* () {
         const scripts = yield* Scripts
@@ -308,13 +308,24 @@ describe("the scripts", () => {
         yield* fs.writeFileString(outside, "export const o = 1\n")
         yield* fs.symlink(outside, `${folder}/ready/linked.ts`)
         yield* fs.symlink(path.dirname(folder), `${folder}/ready/up`)
-        const before = (yield* scripts.get("ready")).digest
+        yield* fs.makeDirectory(`${folder}/ready/lib/node_modules/x`, { recursive: true })
+        yield* fs.writeFileString(`${folder}/ready/lib/node_modules/x/index.js`, "1")
         assert.deepStrictEqual(
           (yield* scripts.fingerprints("ready")).map((one) => one.path),
-          ["linked.ts", "script.json", "script.ts", "up"],
+          ["lib/node_modules/", "linked.ts", "script.json", "script.ts", "up"],
         )
+        const info = yield* scripts.get("ready")
+        assert.deepStrictEqual(
+          info.issues.map((issue) => [issue.at, issue.code]),
+          [
+            ["code", "scripts.issue.link"],
+            ["code", "scripts.issue.link"],
+            ["code", "scripts.issue.packages"],
+          ],
+        )
+        // What a link leads to is never read: its change changes nothing.
         yield* fs.writeFileString(outside, "export const o = 2\n")
-        assert.notStrictEqual((yield* scripts.get("ready")).digest, before)
+        assert.strictEqual((yield* scripts.get("ready")).digest, info.digest)
       }),
     ),
   )

@@ -418,8 +418,8 @@ export const STATE_FULL = `A script's state holds ${SCRIPT_LIMITS.stateBytes / 1
 
 // --- Waiting, asking ------------------------------------------------------------------------------
 
-/** The longest a `runs.wait` holds, in seconds: a day. */
-export const WAIT_SECONDS_AT_MOST = 86_400
+/** The longest one `runs.wait` holds, in seconds: ten minutes. */
+export const WAIT_SECONDS_AT_MOST = 600
 
 /** The seconds a `runs.wait` asking for `timeout` holds. */
 export const waitSecondsOf = (timeout: number): number =>
@@ -439,15 +439,15 @@ export const isScript = (subject: Subject, name: string): boolean =>
 
 /**
  * Why a run of the script `name` whose parents are `ancestors` (the nearest first) may not start:
- * `itself`, its parent is a run of the same script; `tooDeep`, scripts launched one another past
- * `SCRIPT_LIMITS.maxDepth`, this one counted. `null` when it may.
+ * `itself`, one of its parents, however far up, is a run of the same script (A launching A, or A
+ * launching B launching A); `tooDeep`, scripts launched one another past `SCRIPT_LIMITS.maxDepth`,
+ * this one counted. `null` when it may.
  */
 export const chainProblem = (
   name: string,
   ancestors: ReadonlyArray<Subject>,
 ): "itself" | "tooDeep" | null => {
-  const [parent] = ancestors
-  if (parent !== undefined && isScript(parent, name)) return "itself"
+  if (ancestors.some((one) => isScript(one, name))) return "itself"
   const scripts = ancestors.filter((one) => one.kind === SCRIPT_KIND).length + 1
   return scripts > SCRIPT_LIMITS.maxDepth ? "tooDeep" : null
 }

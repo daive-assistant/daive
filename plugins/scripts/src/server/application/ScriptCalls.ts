@@ -18,7 +18,7 @@ import {
 } from "@daive/sdk/server"
 import { Context, Duration, Effect, Layer, Option, Ref, type Schema, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
-import { SCRIPT_KIND } from "../../shared/script.ts"
+import { SCRIPT_KIND, SCRIPT_LIMITS } from "../../shared/script.ts"
 import {
   AskArgs,
   actionInfoOf,
@@ -56,6 +56,7 @@ import {
 import { mapStrings, stringsIn } from "../domain/harness.ts"
 import type { ToolAsk } from "../ports/ToolServer.ts"
 import { Asks } from "./Asks.ts"
+import { ancestorsOf } from "./ancestors.ts"
 import type { ScriptCall } from "./ScriptRunner.ts"
 
 /** One run of a script, as its calls are answered. */
@@ -65,9 +66,21 @@ interface Calling {
   readonly script: string
   /** How many runs it launched so far: its steps are `script#<n>`. */
   readonly steps: Ref.Ref<number>
+  /** Its calls Daive holds now. */
+  readonly held: Ref.Ref<Held>
+}
+
+/** The calls of a script Daive holds now: all of them, and the questions to Claude among them. */
+interface Held {
+  readonly calls: number
+  readonly asks: number
 }
 
 const fail = (message: string) => Effect.fail(message)
+
+/** What a call past the most a script holds at once is answered. */
+const CALLS_AT_ONCE = `A script makes ${SCRIPT_LIMITS.callsAtOnce} calls to Daive at once at most: await one before making another.`
+const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions at once at most: await one before asking another.`
 
 /**
  * What answers the calls a script makes to Daive (`daive:core`, the generated modules), for one
@@ -82,9 +95,12 @@ const fail = (message: string) => Effect.fail(message)
  *
  * What it adds is what a script reads: a call that gave it text written outside (a target's field,
  * a run that read some, a state key such a run set) marks the run (`RunScope.markOutside`), so
- * that the sessions and the children it opens next start marked; what it keeps (its state) is
- * scrubbed of the vault's values. No call writes the approvals. Its errors are English: a script
- * reads them as the message of what its `await` throws.
+ * that the sessions and the children it opens next start marked; what it keeps (its state) and
+ * what it passes on (a child's inputs, an operation's inputs, a question to Claude) are scrubbed of
+ * the vault's values. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
+ * questions to Claude `SCRIPT_LIMITS.asksAtOnce`; it never launches a script that runs above it,
+ * nor waits for its own run or one above it. No call writes the approvals. Its errors are English:
+ * a script reads them as the message of what its `await` throws.
  */
 export class ScriptCalls extends Context.Service<
   ScriptCalls,
@@ -109,6 +125,23 @@ export class ScriptCalls extends Context.Service<
           ? fail("Daive's catalog is not ready yet: try again.")
           : Effect.succeed(found.value),
       )
+
+      /**
+       * `value` with every string of it, keys included, scrubbed of the vault's values: what a
+       * script keeps (its state) and what it passes on (a child's inputs, an operation's inputs, a
+       * question to Claude) never carries one.
+       */
+      const scrubbed = <A extends Value>(value: A) =>
+        Effect.gen(function* () {
+          const strings = stringsIn(value)
+          const clean = yield* Effect.forEach(strings, (text) => redactor.scrub(text))
+          const map = new Map(strings.map((text, index) => [text, clean[index] ?? text]))
+          return mapStrings(value, (text) => map.get(text) ?? text) as A
+        })
+
+      /** The runs this run is a step of, the nearest first. */
+      const ancestors = (calling: Calling) =>
+        Effect.map(ancestorsOf(runs, calling.scope.run), (chain) => chain.runs)
 
       /** The run as it stands now: what it read since it started counts. */
       const current = (calling: Calling) =>
@@ -180,18 +213,30 @@ export class ScriptCalls extends Context.Service<
           if (isScript(subject, calling.script)) {
             return yield* fail(`The script ${calling.script} cannot run itself.`)
           }
+          // Nor through another script: a run of it above this one.
+          const above = yield* ancestors(calling)
+          if (
+            subject.kind === SCRIPT_KIND &&
+            above.some((one) => isScript(one.subject, subject.name))
+          ) {
+            return yield* fail(
+              `The script ${subject.name} runs above this one: a script cannot run itself through another.`,
+            )
+          }
           const run = yield* current(calling)
           const targets: Array<TargetRef> = []
           for (const text of args.targets) targets.push(yield* refOf(run, text))
           // What a run that read outside text gives is outside text.
           const trust: Trust = run.readOutside ? "outside" : "own"
+          // What a script passes on is scrubbed as what it keeps: a child's run keeps its inputs.
+          const inputs = yield* scrubbed(args.inputs as Readonly<Record<string, Value>>)
           const step = `script#${yield* Ref.updateAndGet(calling.steps, (count) => count + 1)}`
           const child = yield* calling.scope.children
             .launch({
               subject,
               targets,
               inputs: Object.fromEntries(
-                Object.entries(args.inputs).map(([name, value]) => [name, { value, trust }]),
+                Object.entries(inputs).map(([name, value]) => [name, { value, trust }]),
               ),
               // An action where its own placement says (an agent's worktree, a target's branch);
               // another script in this run's folder, as a step of it.
@@ -212,9 +257,22 @@ export class ScriptCalls extends Context.Service<
           return runInfoOf(run, english)
         })
 
-      /** Held until the run `id` ended, `timeout` seconds at most: one call, never a poll. */
+      /**
+       * Held until the run `id` ended, `timeout` seconds at most: one call, never a poll. Never on
+       * the script's own run, nor on a run it is a step of: neither ends before it does.
+       */
       const waitRun = (calling: Calling, id: string, timeout: number) =>
         Effect.gen(function* () {
+          if (id === calling.scope.run.id) {
+            return yield* fail(
+              "A script cannot wait for its own run: it ends when the script does.",
+            )
+          }
+          if ((yield* ancestors(calling)).some((one) => one.id === id)) {
+            return yield* fail(
+              `A script cannot wait for the run ${id}: it is a step of it, so that run ends after it.`,
+            )
+          }
           const gone = () => `Daive keeps no run ${id}.`
           const first = yield* runs.get(id).pipe(Effect.mapError(gone))
           if (!isEnded(first.status)) {
@@ -292,7 +350,8 @@ export class ScriptCalls extends Context.Service<
             .operate({
               operation: args.id,
               ...(target === undefined ? {} : { target }),
-              inputs: args.input,
+              // Its preview and the run's waits show them: scrubbed as what a script keeps.
+              inputs: yield* scrubbed(args.input as Readonly<Record<string, Value>>),
             })
             .pipe(
               Effect.mapError((failure) =>
@@ -312,15 +371,6 @@ export class ScriptCalls extends Context.Service<
         files
           .file(stateFileOf(calling.script), STATE_SPEC)
           .pipe(Effect.mapError(() => "This script's state was written by a newer Daive."))
-
-      /** `value` with every string of it, keys included, scrubbed of the vault's values. */
-      const scrubbed = (value: Value) =>
-        Effect.gen(function* () {
-          const strings = stringsIn(value)
-          const clean = yield* Effect.forEach(strings, (text) => redactor.scrub(text))
-          const map = new Map(strings.map((text, index) => [text, clean[index] ?? text]))
-          return mapStrings(value, (text) => map.get(text) ?? text) as Value
-        })
 
       /** `key` as it is kept: checked, and scrubbed as every string a script keeps. */
       const keptKey = (key: string) => {
@@ -408,7 +458,19 @@ export class ScriptCalls extends Context.Service<
           case CALLS.stateAll:
             return stateAll(calling)
           case CALLS.ask:
-            return reading(AskArgs, ask, (args) => asks.ask(calling.scope, calling.script, args))
+            return reading(AskArgs, ask, (args) =>
+              Effect.gen(function* () {
+                // The question becomes a session's conversation: scrubbed as what a script keeps.
+                const prompt = yield* redactor.scrub(args.prompt)
+                const schema =
+                  args.schema === undefined ? undefined : yield* scrubbed(args.schema as Value)
+                return yield* asks.ask(calling.scope, calling.script, {
+                  ...args,
+                  prompt,
+                  ...(schema === undefined ? {} : { schema }),
+                })
+              }),
+            )
           case CALLS.operation:
             return reading(OperationArgs, ask, (args) => operation(calling, args))
           default:
@@ -420,9 +482,31 @@ export class ScriptCalls extends Context.Service<
         scope: RunScope,
         script: string,
       ) {
-        const calling: Calling = { scope, script, steps: yield* Ref.make(0) }
+        const calling: Calling = {
+          scope,
+          script,
+          steps: yield* Ref.make(0),
+          held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
+        }
+        const isAsk = (ask: ToolAsk) => ask.tool === CALLS.ask
+        // A call past the most a script holds at once is refused at once, not queued.
+        const admit = (ask: ToolAsk) =>
+          Ref.modify(calling.held, (held): readonly [string | null, Held] => {
+            if (held.calls >= SCRIPT_LIMITS.callsAtOnce) return [CALLS_AT_ONCE, held]
+            if (isAsk(ask) && held.asks >= SCRIPT_LIMITS.asksAtOnce) return [ASKS_AT_ONCE, held]
+            return [null, { calls: held.calls + 1, asks: held.asks + (isAsk(ask) ? 1 : 0) }]
+          })
+        const release = (ask: ToolAsk) =>
+          Ref.update(calling.held, (held) => ({
+            calls: held.calls - 1,
+            asks: held.asks - (isAsk(ask) ? 1 : 0),
+          }))
         const call: ScriptCall = (ask) =>
-          answer(calling, ask).pipe(
+          Effect.acquireUseRelease(
+            admit(ask),
+            (refused) => (refused === null ? answer(calling, ask) : fail(refused)),
+            (refused) => (refused === null ? release(ask) : Effect.void),
+          ).pipe(
             // The call's span: its name, never its arguments nor its answer.
             Effect.withSpan("scripts.ScriptCalls.call", { attributes: { "call.tool": ask.tool } }),
           )

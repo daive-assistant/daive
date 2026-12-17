@@ -311,10 +311,10 @@ describe("daive:core", () => {
       href: "/runs/child",
     }
     respond = () => ({ delay: 300, text: JSON.stringify({ ok: true, value: ended }) })
-    expect(await core.runs.wait("child", { timeout: 1800 })).toEqual(ended)
+    expect(await core.runs.wait("child", { timeout: 300 })).toEqual(ended)
     expect(await core.runs.wait("child")).toEqual(ended)
     expect(calls()).toEqual([
-      { tool: "core.run_wait", args: { id: "child", timeout: 1800 } },
+      { tool: "core.run_wait", args: { id: "child", timeout: 300 } },
       { tool: "core.run_wait", args: { id: "child", timeout: 600 } },
     ])
   })
@@ -322,6 +322,13 @@ describe("daive:core", () => {
   it("refuses a wait whose timeout is not a number of seconds", async () => {
     await expect(core.runs.wait("child", { timeout: 0 })).rejects.toThrow("runs.wait: timeout")
     await expect(core.runs.wait("child", { timeout: Number.NaN })).rejects.toThrow("runs.wait")
+    // One wait holds ten minutes at most: a longer one waits again.
+    await expect(core.runs.wait("child", { timeout: 1800 })).rejects.toThrow(
+      "runs.wait: timeout is 1 to 600 seconds.",
+    )
+    await expect(core.scripts.run("other", {}, { timeout: 601 })).rejects.toThrow(
+      "scripts.run: timeout is 1 to 600 seconds.",
+    )
     expect(received).toHaveLength(0)
   })
 

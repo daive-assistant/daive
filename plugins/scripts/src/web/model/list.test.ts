@@ -23,7 +23,7 @@ const script = (name: string, patch: Partial<ScriptInfo["file"]> = {}, issues = 
 
 describe("the list", () => {
   const scripts = [
-    script("rebase", { bindings: [{ kind: "workspace.worktree" }], title: "Rebaser" }),
+    script("rebase", { bindings: [{ kind: "workspace.worktree" }], title: "Resume the rebase" }),
     script("count-todos", {
       outputs: [{ name: "count", type: "number", label: literal("n"), description: "" }],
     }),
@@ -31,7 +31,7 @@ describe("the list", () => {
   ]
 
   it("finds by name, title, description and outputs, without accents", () => {
-    assert.isTrue(matchesQuery(scripts[0] as ScriptInfo, "rébaser"))
+    assert.isTrue(matchesQuery(scripts[0] as ScriptInfo, "résumé"))
     assert.isTrue(matchesQuery(scripts[1] as ScriptInfo, "count todos"))
     assert.isTrue(matchesQuery(scripts[1] as ScriptInfo, "count"))
     assert.isTrue(matchesQuery(scripts[1] as ScriptInfo, "  "))

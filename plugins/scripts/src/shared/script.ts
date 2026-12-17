@@ -78,6 +78,15 @@ export const SCRIPT_LIMITS = {
   stateBytes: 65_536,
   /** Scripts launching scripts: the deepest chain. */
   maxDepth: 5,
+  /**
+   * The time its calls wait on Daive is left out of its timeout, up to this much in all: past
+   * `timeout` plus this, by the wall clock, its process group is stopped as on timeout.
+   */
+  heldSecondsAtMost: 3_600,
+  /** The calls to Daive it may have held at once; a call past them is refused. */
+  callsAtOnce: 8,
+  /** Among them, its questions to Claude. */
+  asksAtOnce: 2,
 } as const
 
 /** The bounds of one `ask` of `daive:core`. */

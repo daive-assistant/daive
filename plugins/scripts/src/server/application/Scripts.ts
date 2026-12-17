@@ -23,6 +23,7 @@ import {
 } from "../../shared/script.ts"
 import {
   type FileFingerprint,
+  foreignEntriesOf,
   readScriptJson,
   scriptJsonOf,
   tsconfigToWrite,
@@ -125,11 +126,12 @@ export class Scripts extends Context.Service<
               : readScriptJson(fileText)
           const file = read._tag === "Read" ? read.file : emptyScriptFile()
           const code = hasProgram ? ((yield* readText(path.join(dir, SCRIPT_PROGRAM))) ?? "") : ""
+          const fingerprints = yield* folderFingerprintsOf(fs, path, dir)
+          const facts = { hasProgram, ...foreignEntriesOf(fingerprints) }
           const issues =
             read._tag === "Read"
-              ? scriptIssues(name, file, { hasProgram })
-              : unreadableIssues(read.reason, { hasProgram })
-          const fingerprints = yield* folderFingerprintsOf(fs, path, dir)
+              ? scriptIssues(name, file, facts)
+              : unreadableIssues(read.reason, facts)
           const digest = digestOfFingerprints(fingerprints)
           const loaded: Loaded = {
             info: { name, file, digest, issues },
