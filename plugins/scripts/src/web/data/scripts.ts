@@ -56,10 +56,10 @@ export const scriptSourceAtom = ScriptClient.mutation("ListScriptSource")
 export const saveScriptAtom = ScriptClient.mutation("SaveScript")
 export const deleteScriptAtom = ScriptClient.mutation("DeleteScript")
 
-/** Read again when the catalog changes: a plugin's operations, the actions, a script saved. */
+/** Read again when the catalog changes: a plugin's functions, the actions, a script saved. */
 const refreshedOnCatalog = Atom.makeRefreshOnSignal(catalogAtom)
 
-/** The modules the plugins give scripts (`daive:<plugin>`), one per plugin with operations. */
+/** The modules the plugins give scripts (`daive:<plugin>`), one per plugin with functions. */
 export const scriptModulesAtom = refreshedOnCatalog(
   ScriptClient.query("ListScriptModules", undefined),
 )

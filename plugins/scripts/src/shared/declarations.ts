@@ -5,6 +5,7 @@ import {
   isTextKey,
   type RecordType,
   type ScalarType,
+  type Text,
 } from "@daive/sdk/contracts"
 
 /**
@@ -63,19 +64,34 @@ export const tsTypeOf = (type: FieldType): string => {
   return scalarTypeOf(type)
 }
 
+/** What a `Text` says in a file for a reader: a literal as written, nothing for a catalog key. */
+const wordsOf = (text: Text | undefined): string =>
+  text === undefined || isTextKey(text) ? "" : text.literal
+
 /**
- * The fields of `inputs` as a TypeScript object type: optional when the input is not required and
- * has no default, with its label (and its help) as its doc comment. `indent` starts each field's
- * line.
+ * The fields of `inputs` as a TypeScript object type, with each one's label (and its help) as its
+ * doc comment when they are words: a catalog's key is no words in a file. `received`: as the
+ * program gets them, where only an input that is not required and has no default may be missing;
+ * otherwise as a caller sends them (a function's, an action's), where any input that is not
+ * required or has a default may be left out: the core fills the default. `indent` starts each
+ * field's line.
  */
-export const inputsTypeOf = (inputs: ReadonlyArray<InputSpec>, indent = "  "): string => {
+export const inputsTypeOf = (
+  inputs: ReadonlyArray<InputSpec>,
+  {
+    indent = "  ",
+    received = true,
+  }: { readonly indent?: string; readonly received?: boolean } = {},
+): string => {
   const fields = inputs.map((input) => {
-    const label = isTextKey(input.label) ? input.label.key : input.label.literal
-    const help =
-      input.help === undefined ? "" : isTextKey(input.help) ? input.help.key : input.help.literal
-    const optional = !isRequired(input) && input.default === undefined
-    const doc = commentOf(help === "" ? label : `${label}: ${help}`)
-    return `${indent}/** ${doc} */\n${indent}readonly ${keyOf(input.name)}${optional ? "?" : ""}: ${tsTypeOf(input.type)}`
+    const label = wordsOf(input.label)
+    const help = wordsOf(input.help)
+    const optional = received
+      ? !isRequired(input) && input.default === undefined
+      : !isRequired(input) || input.default !== undefined
+    const words = [label, help].filter((one) => one !== "").join(": ")
+    const doc = words === "" ? "" : `${indent}/** ${commentOf(words)} */\n`
+    return `${doc}${indent}readonly ${keyOf(input.name)}${optional ? "?" : ""}: ${tsTypeOf(input.type)}`
   })
   return `{\n${fields.join("\n")}${fields.length === 0 ? "" : "\n"}${indent.slice(2)}}`
 }

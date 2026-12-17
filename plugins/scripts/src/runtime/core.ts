@@ -15,11 +15,12 @@
  * ```
  *
  * It runs in the script's own process: plain Node. A command runs here, in the run's checkout
- * (`cwd`) and the script's environment; what needs Daive (a notice, a run, a target, an operation,
- * the script's state, a question to Claude) is asked through the execution's socket and answered
+ * (`cwd`) and the script's environment; what needs Daive (a notice, a run, a target, the
+ * script's state, a question to Claude) is asked through the execution's socket and answered
  * by the scripts plugin, under the guards of the run.
  *
- * Every type it uses is declared in this file: the editor completes it on its own.
+ * What the plugins let a script do is in their own modules (`daive:gitlab`). Every type it uses is
+ * declared in this file: the editor completes it on its own.
  */
 
 import { spawn } from "node:child_process"
@@ -604,27 +605,6 @@ export const targets = {
 }
 
 /**
- * Runs the operation `id` of a plugin (`<plugin>.<name>`, as the plugin's page lists them) on
- * `target` (a reference, a target read with `targets`, or `null` for the run's own), with `input`,
- * and resolves its outputs. A write asks me first, every time, with what it would send: when I
- * say no, it rejects and nothing is written. The generated `daive:<plugin>` modules call it.
- *
- * ```ts
- * const { markdown } = await operation("gitlab.read_merge_request", "team/api!42", {})
- * ```
- */
-export const operation = (
-  id: string,
-  on: string | TargetRef | null = null,
-  given: Readonly<Record<string, unknown>> = {},
-): Promise<Record<string, unknown>> =>
-  callTool("@operation", {
-    id,
-    target: on === null ? null : typeof on === "string" ? on : on.label,
-    input: given,
-  }) as Promise<Record<string, unknown>>
-
-/**
  * A small store of the script's own, kept between its runs (64 KiB in all): what it saw last
  * time, a cursor, a count. Each value is JSON.
  *
@@ -728,7 +708,6 @@ export interface Daive {
   readonly scripts: typeof scripts
   readonly runs: typeof runs
   readonly targets: typeof targets
-  readonly operation: typeof operation
   readonly state: typeof state
   readonly ask: Ask
 }
@@ -747,7 +726,6 @@ export const daive: Daive = Object.freeze({
   scripts,
   runs,
   targets,
-  operation,
   state,
   ask,
 })

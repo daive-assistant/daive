@@ -24,6 +24,7 @@ import {
   actionInfoOf,
   CALLS,
   englishReader,
+  FunctionArgs,
   isScript,
   kindInfoOf,
   LaunchArgs,
@@ -31,7 +32,6 @@ import {
   NotifyArgs,
   needsEnglish,
   noticeOf,
-  OperationArgs,
   RunArgs,
   RunWaitArgs,
   readArgs,
@@ -348,7 +348,7 @@ export class ScriptCalls extends Context.Service<
 
       // --- the plugins' functions ---------------------------------------------------------------
 
-      const operation = (calling: Calling, args: OperationArgs) =>
+      const callFunction = (calling: Calling, args: FunctionArgs) =>
         Effect.gen(function* () {
           const info = (yield* snapshotNow).functions.find((one) => one.id === args.id)
           const target =
@@ -482,8 +482,8 @@ export class ScriptCalls extends Context.Service<
                 })
               }),
             )
-          case CALLS.operation:
-            return reading(OperationArgs, ask, (args) => operation(calling, args))
+          case CALLS.function:
+            return reading(FunctionArgs, ask, (args) => callFunction(calling, args))
           default:
             return fail(`Daive has no call ${ask.tool}.`)
         }

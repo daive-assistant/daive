@@ -59,26 +59,29 @@ export const SaveApproval = Schema.Struct({
 export type SaveApproval = typeof SaveApproval.Type
 
 /**
- * A function of a plugin's module (`daive:<plugin>`): one operation of the catalog, called with
- * `(target, input)`, or `(input)` for an operation that takes no target.
+ * A function of a plugin's module (`daive:<plugin>`): one function of the catalog, called with
+ * `(target, input)`, or `(input)` for one that takes no target.
  */
 export const ScriptFunction = Schema.Struct({
   /** What the module exports it as: `postReview`. */
   name: Schema.String,
-  /** The operation it calls: `gitlab.post_review`. */
-  operation: Schema.String,
+  /** Its name in the catalog, and in `ScriptFile.writes`: `gitlab.post_review`. */
+  function: Schema.String,
   /** The kind of target it works on, or belongs to when it takes none. */
   kind: Schema.String,
   targetless: Schema.Boolean,
   label: Text,
-  /** In English, as the operation describes itself. */
+  /** In English, as the function describes itself. */
   description: Schema.String,
-  /** It writes: every call asks me first, on a preview of what leaves. */
+  /**
+   * It writes: a call asks me first, on a preview of what leaves, unless the script declares it in
+   * `writes` and I approved its folder.
+   */
   writes: Schema.Boolean,
 })
 export type ScriptFunction = typeof ScriptFunction.Type
 
-/** A module a plugin gives scripts, made from its operations. */
+/** A module a plugin gives scripts, made from its functions. */
 export const ScriptModule = Schema.Struct({
   plugin: Schema.String,
   /** The plugin's name, as its manifest says it. */
@@ -90,7 +93,7 @@ export const ScriptModule = Schema.Struct({
 export type ScriptModule = typeof ScriptModule.Type
 
 /**
- * The name a module exports the operation `id` as: the part after the plugin, in camel case
+ * The name a module exports the function `id` as: the part after the plugin, in camel case
  * (`gitlab.read_merge_request` gives `readMergeRequest`).
  */
 export const functionNameOf = (id: string): string => {
@@ -99,27 +102,42 @@ export const functionNameOf = (id: string): string => {
   return first + rest.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")
 }
 
-/** The function of a plugin's module that calls `operation`. */
-export const scriptFunctionOf = (operation: OperationInfo): ScriptFunction => ({
-  name: functionNameOf(operation.id),
-  operation: operation.id,
-  kind: operation.kind,
-  targetless: operation.targetless === true,
-  label: operation.label,
-  description: operation.description,
-  writes: operation.effect === "write",
-})
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
-/** The module of `plugin` (named `name`) over its operations, in the order given. */
+/**
+ * The functions the module of `plugin` exports, each under its name, in the order given: two that
+ * would have one name keep the first.
+ */
+export const moduleFunctionsOf = (
+  plugin: string,
+  functions: ReadonlyArray<OperationInfo>,
+): ReadonlyMap<string, OperationInfo> => {
+  const kept = new Map<string, OperationInfo>()
+  for (const one of functions) {
+    const name = functionNameOf(one.id)
+    if (one.plugin === plugin && IDENTIFIER.test(name) && !kept.has(name)) kept.set(name, one)
+  }
+  return kept
+}
+
+/** The module of `plugin` (named `name`) over its functions, in the order given. */
 export const scriptModuleOfPlugin = (
   plugin: string,
   name: string,
-  operations: ReadonlyArray<OperationInfo>,
+  functions: ReadonlyArray<OperationInfo>,
 ): ScriptModule => ({
   plugin,
   name,
   specifier: scriptModuleOf(plugin),
-  functions: operations.filter((one) => one.plugin === plugin).map(scriptFunctionOf),
+  functions: [...moduleFunctionsOf(plugin, functions)].map(([exported, one]) => ({
+    name: exported,
+    function: one.id,
+    kind: one.kind,
+    targetless: one.targetless === true,
+    label: one.label,
+    description: one.description,
+    writes: one.effect === "write",
+  })),
 })
 
 /** A module the editor resolves by its specifier: `daive:core`, `daive:actions`, `daive:<plugin>`. */
@@ -188,7 +206,7 @@ export class ScriptRpcs extends RpcGroup.make(
   }),
   /** Deletes the script's folder; its past runs stay. */
   Rpc.make("DeleteScript", { payload: { name: ScriptName }, error: Refused }),
-  /** The modules the plugins of the project give scripts, one per plugin with operations. */
+  /** The modules the plugins of the project give scripts, one per plugin with functions. */
   Rpc.make("ListScriptModules", { success: Schema.Array(ScriptModule) }),
   /**
    * What the editor completes the script `script` with; `null`: a script not saved yet (its
