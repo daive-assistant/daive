@@ -13,6 +13,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { ArrowRight } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { CheckoutChanges } from "../../workspaces/index.ts"
 import { Composer } from "../components/composer/Composer.tsx"
 import { Conversation } from "../components/conversation/Conversation.tsx"
@@ -137,17 +138,20 @@ export const SessionView = ({
   const [overlay, setOverlay] = useState(false)
 
   // A side splits the page: a plugin's (VS Code on the folder, and the file a card asked it to
-  // show), the one left open for this session. A plugin not loaded yet keeps its place in the
-  // wish.
+  // show), or a target the session works on that its plugin draws there; the one left open for
+  // this session. A plugin not loaded yet, or targets not read yet, keep their place in the wish.
   const sides = useMemo(() => sidesOf(sessionSides, session), [sessionSides, session])
+  const worksOn = useSessionTargets(id)
+  const targetSides = useTargetSides(worksOn)
   const [wantedSide, setWantedSide] = useState(() => readWantedSide(id))
   const [sideFile, setSideFile] = useState<string | null>(null)
-  const sideId = openSideOf(
-    wantedSide,
-    sides.map(({ value }) => value.id),
-  )
+  const sideId = openSideOf(wantedSide, [
+    ...sides.map(({ value }) => value.id),
+    ...targetSides.map((one) => one.id),
+  ])
   const side = sides.find(({ value }) => value.id === sideId) ?? null
-  const splitOpen = side !== null
+  const targetSide = targetSides.find((one) => one.id === sideId) ?? null
+  const splitOpen = side !== null || targetSide !== null
   const chooseSide = useCallback(
     (next: string | null, file: string | null = null) => {
       setWantedSide(next)
@@ -385,7 +389,12 @@ export const SessionView = ({
     </div>
   )
 
-  const sideTitle = side === null ? undefined : text(side.value.title)
+  const sideTitle =
+    side !== null
+      ? text(side.value.title)
+      : targetSide !== null
+        ? targetSide.target.label
+        : undefined
   const beside = (
     <div className="relative flex h-full min-h-0 min-w-0">
       {conversationColumn}
@@ -440,6 +449,9 @@ export const SessionView = ({
             sides={sides}
             openSide={sideId}
             onToggleSide={toggleSide}
+            worksOn={
+              <WorksOn worksOn={worksOn} sides={targetSides} open={sideId} onToggle={toggleSide} />
+            }
           />
           <div className="flex min-h-0 flex-1 flex-col px-5 pt-4 pb-5 sm:px-8 lg:px-12 lg:pb-8">
             <div className="relative flex min-h-0 flex-1 overflow-hidden rounded-xl border border-default bg-raised shadow-xs">
@@ -457,7 +469,7 @@ export const SessionView = ({
                     default: SIDE_WIDTH,
                     collapsed: splitOpen ? undefined : 0,
                     children:
-                      side === null ? null : (
+                      side !== null ? (
                         <SidePane
                           key={side.value.id}
                           side={side}
@@ -465,7 +477,13 @@ export const SessionView = ({
                           file={sideFile}
                           onClose={() => chooseSide(null)}
                         />
-                      ),
+                      ) : targetSide !== null ? (
+                        <TargetSidePane
+                          key={targetSide.id}
+                          side={targetSide}
+                          onClose={() => chooseSide(null)}
+                        />
+                      ) : null,
                   },
                 ]}
               />

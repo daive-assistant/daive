@@ -1,6 +1,7 @@
 import type { NavCategory } from "@daive/sdk/contracts"
 import type { CoreNavEntry, NavigationEntry } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
+import { coreNav } from "./sections.ts"
 import {
   FOLDED_BY_DEFAULT,
   isCurrent,
@@ -168,5 +169,13 @@ describe("the room kept for the plugins' entries", () => {
       0,
     )
     assert.strictEqual(pendingRows(remembered, [], "claude", categoryOf), 0)
+  })
+})
+
+describe("the core's entries", () => {
+  it("put Runs after Sessions in Claude, and Automations in their own category", () => {
+    const sections = sidebarSections(coreNav, [], () => "work")
+    assert.deepStrictEqual(paths(sections.claude), ["/sessions", "/runs"])
+    assert.deepStrictEqual(paths(sections.automations), ["/automations"])
   })
 })

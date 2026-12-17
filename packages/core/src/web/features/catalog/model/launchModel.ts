@@ -20,6 +20,8 @@ import {
   readKeyOf,
   type Subject,
   subjectKey,
+  type TargetRef,
+  type TargetSummary,
   type Text,
   type Value,
   WORKSPACE_KIND,
@@ -207,6 +209,40 @@ export const placementOf = (
  */
 export const picksWorkspace = (launchable: Launchable): boolean =>
   effectiveBindings(launchable.bindings).some((binding) => binding.kind === WORKSPACE_KIND)
+
+/**
+ * What the palette offers to launch from no target ("Launch…"): the actions that launch from a
+ * workspace picked in the dialog and have no issue, in the catalog's order. "New session" is left
+ * out: the palette has its own command for it.
+ */
+export const paletteLaunchables = (
+  launchables: ReadonlyArray<Launchable>,
+): ReadonlyArray<Launchable> => {
+  const newSession = subjectKey(NEW_SESSION)
+  return launchables.filter(
+    (launchable) =>
+      launchable.issues.length === 0 &&
+      picksWorkspace(launchable) &&
+      subjectKey(launchable.subject) !== newSession,
+  )
+}
+
+/** Where a target found by its reference (the palette's "Open by reference") leads. */
+export type TargetOpening =
+  | { readonly _tag: "Page"; readonly href: string }
+  | { readonly _tag: "Outside"; readonly url: string }
+  | { readonly _tag: "Actions"; readonly target: TargetRef }
+
+/**
+ * Its page in Daive when it has one, else its page outside, else the launch dialog on it, where I
+ * pick what to do with it.
+ */
+export const openingOf = (target: TargetSummary): TargetOpening =>
+  target.href !== null
+    ? { _tag: "Page", href: target.href }
+    : target.url !== null
+      ? { _tag: "Outside", url: target.url }
+      : { _tag: "Actions", target: target.ref }
 
 /** The workspace such a dialog picks at first: the last one launched on, else the only one there. */
 export const firstWorkspaceOf = (

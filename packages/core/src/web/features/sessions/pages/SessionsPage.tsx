@@ -24,7 +24,6 @@ import {
   SectionHeader,
 } from "@daive/sdk/ui"
 import {
-  currentQuery,
   failureTextOf,
   hrefOf,
   loadableOf,
@@ -50,9 +49,9 @@ import {
   SquareTerminal,
   Workflow,
 } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
+import { newSession } from "../../catalog/index.ts"
 import { workspacesAtom } from "../../workspaces/index.ts"
-import { NewSessionDialog } from "../components/NewSessionDialog.tsx"
 import { AWAITED_ICONS, AwaitedWords, StatusIcon } from "../components/SessionStatus.tsx"
 import { listPastSessionsAtom, resumeSessionAtom, sessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
@@ -346,19 +345,9 @@ const SessionsPage = () => {
   const tab: ListTab = isListTab(state) ? state : "all"
   const workspace = query.get("workspace")
   const [search, setSearch] = useState("")
-  // The "New session" dialog, on the workspace the list is filtered on.
-  const [creating, setCreating] = useState(false)
-  const create = () => setCreating(true)
-  // `?new=1` (the palette's "New session", the `c` shortcut) opens it, once.
-  const asked = query.get("new") === "1"
-  useEffect(() => {
-    if (!asked) return
-    setCreating(true)
-    const params = currentQuery()
-    params.delete("new")
-    const rest = params.toString()
-    navigate(rest === "" ? "/sessions" : `/sessions?${rest}`, { replace: true })
-  }, [asked])
+  // "New session": the launch dialog of the core's session, on the workspace the list is
+  // filtered on.
+  const create = () => newSession(workspace)
   useShortcut(
     {
       id: "sessions.new",
@@ -514,7 +503,6 @@ const SessionsPage = () => {
         </AsyncContent>
         <PastSessions held={held} />
       </div>
-      <NewSessionDialog open={creating} onOpenChange={setCreating} workspace={workspace} />
     </Page>
   )
 }

@@ -101,32 +101,31 @@ export interface CloseSessionDialogProps {
 
 /**
  * The core UI a plugin needs and only the app can build, since it needs core data. The SDK
- * declares it; the app gives the implementations, from its features. The members about targets
- * and runs are given once the shell mounts the catalog and runs features: until then their
- * components draw nothing and `useLaunch` opens nothing.
+ * declares it; the app gives the implementations, from its features (the catalog's and the runs'
+ * for the members about targets and runs).
  */
 export interface Host {
   /** The core's menu of the actions that apply to `targets`. */
-  readonly ActionsMenu?: ComponentType<{
+  readonly ActionsMenu: ComponentType<{
     readonly targets: ReadonlyArray<TargetRef>
     readonly align?: "start" | "end"
     /** `outline`: a bordered button, beside other bordered ones (a page's header). */
     readonly variant?: "quiet" | "outline"
   }>
   /** The one recommended action of `target`, as a button. */
-  readonly NextStepButton?: ComponentType<{ readonly target: TargetRef }>
+  readonly NextStepButton: ComponentType<{ readonly target: TargetRef }>
   /** A target as a chip: its kind's icon, its reference, a link to its page. */
-  readonly TargetChip?: ComponentType<{ readonly target: TargetRef; readonly label?: string }>
+  readonly TargetChip: ComponentType<{ readonly target: TargetRef; readonly label?: string }>
   /** The runs launched on `target`. */
-  readonly WhatRanHere?: ComponentType<{ readonly target: TargetRef }>
+  readonly WhatRanHere: ComponentType<{ readonly target: TargetRef }>
   /** What Daive does on `target` now: "Running" or "Waiting for me" from runs; nothing when idle. */
-  readonly ActivityBadge?: ComponentType<{ readonly target: TargetRef }>
+  readonly ActivityBadge: ComponentType<{ readonly target: TargetRef }>
   /**
    * The links of a target as chips, a guess marked as one. `except`: targets not to show (the
    * workspace a worktree row already sits in); `exceptKinds`: kinds not to show (a row shows only
    * the work other kinds link to it).
    */
-  readonly TargetLinks?: ComponentType<{
+  readonly TargetLinks: ComponentType<{
     readonly target: TargetRef
     readonly except?: ReadonlyArray<TargetRef>
     readonly exceptKinds?: ReadonlyArray<string>
@@ -135,9 +134,9 @@ export interface Host {
    * "Recent runs" under a list page: the last runs of one action kind as the runs list shows
    * them, and the way to all of them. Nothing until one ran.
    */
-  readonly RecentRuns?: ComponentType<{ readonly kind: string }>
+  readonly RecentRuns: ComponentType<{ readonly kind: string }>
   /** Opens the launch dialog; never launches by itself. */
-  readonly launch?: (input: LaunchInput) => void
+  readonly launch: (input: LaunchInput) => void
   /** A link to a session, by its name. */
   readonly SessionLink: ComponentType<{ readonly session: string }>
   /**
@@ -174,51 +173,49 @@ export const useHost = (): Host => {
 }
 
 /** The core's menu of the actions that apply to `targets`. */
-export const ActionsMenu: NonNullable<Host["ActionsMenu"]> = (props) => {
+export const ActionsMenu: Host["ActionsMenu"] = (props) => {
   const { ActionsMenu: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** The one recommended action of `target`, as a button. */
-export const NextStepButton: NonNullable<Host["NextStepButton"]> = (props) => {
+export const NextStepButton: Host["NextStepButton"] = (props) => {
   const { NextStepButton: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** A target as a chip: its kind's icon, its reference, a link to its page. */
-export const TargetChip: NonNullable<Host["TargetChip"]> = (props) => {
+export const TargetChip: Host["TargetChip"] = (props) => {
   const { TargetChip: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** The runs launched on `target`. */
-export const WhatRanHere: NonNullable<Host["WhatRanHere"]> = (props) => {
+export const WhatRanHere: Host["WhatRanHere"] = (props) => {
   const { WhatRanHere: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** What Daive does on `target` now: runs, or waits for me; nothing when idle. */
-export const ActivityBadge: NonNullable<Host["ActivityBadge"]> = (props) => {
+export const ActivityBadge: Host["ActivityBadge"] = (props) => {
   const { ActivityBadge: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** The targets linked to `target`. */
-export const TargetLinks: NonNullable<Host["TargetLinks"]> = (props) => {
+export const TargetLinks: Host["TargetLinks"] = (props) => {
   const { TargetLinks: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
 /** The last runs of one action kind, and the way to all of them. */
-export const RecentRuns: NonNullable<Host["RecentRuns"]> = (props) => {
+export const RecentRuns: Host["RecentRuns"] = (props) => {
   const { RecentRuns: Component } = useHost()
-  return Component === undefined ? null : <Component {...props} />
+  return <Component {...props} />
 }
 
-const LAUNCHES_NOTHING = (_input: LaunchInput): void => {}
-
 /** Opens the launch dialog: `useLaunch()({ targets, subject })`. Never launches by itself. */
-export const useLaunch = (): ((input: LaunchInput) => void) => useHost().launch ?? LAUNCHES_NOTHING
+export const useLaunch = (): ((input: LaunchInput) => void) => useHost().launch
 
 /** A link to a session, by its name. */
 export const SessionLink: Host["SessionLink"] = (props) => {

@@ -24,6 +24,15 @@ describe("the core routes", () => {
     assert.strictEqual(routeFor(coreRoutes, "/plugins?x=1")?.route.pattern, "/plugins")
   })
 
+  it("cover the runs, a run, the automations, a new one before one of mine, and their settings tab", () => {
+    assert.strictEqual(routeFor(coreRoutes, "/runs")?.route.pattern, "/runs")
+    assert.deepStrictEqual(routeFor(coreRoutes, "/runs/r1")?.params, { id: "r1" })
+    assert.strictEqual(routeFor(coreRoutes, "/automations")?.route.pattern, "/automations")
+    assert.strictEqual(routeFor(coreRoutes, "/automations/new")?.route.pattern, "/automations/new")
+    assert.strictEqual(routeFor(coreRoutes, "/automations/a1")?.route.pattern, "/automations/:id")
+    assert.isDefined(routeFor(coreRoutes, "/settings/automations")?.route.settingsTab)
+  })
+
   it("leave plugin pages and unknown routes to the router", () => {
     assert.isNull(routeFor(coreRoutes, pluginRoute("acme")))
     assert.isNull(routeFor(coreRoutes, "/nowhere"))

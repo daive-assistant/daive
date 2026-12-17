@@ -17,6 +17,7 @@ export {
 export { TargetChip } from "./components/TargetChip.tsx"
 export { TargetLinks } from "./components/TargetLinks.tsx"
 export { TargetName } from "./components/TargetName.tsx"
+export { parsedTargetsAtom } from "./data/catalog.ts"
 export { closeLaunch, launch, newSession } from "./data/launchStore.ts"
 export { useMenuContext, useWatchedTargets, watchedTargetsOf } from "./data/useCatalog.ts"
 export { CatalogWebMessages } from "./messages.ts"
@@ -25,6 +26,9 @@ export {
   kindLabelOf,
   NEW_SESSION,
   needTexts,
+  openingOf,
+  paletteLaunchables,
   SESSION_ACTION_KIND,
+  type TargetOpening,
 } from "./model/launchModel.ts"
 export { blockedNextStep, needsWorkspace, sharedReasons } from "./model/menuModel.ts"

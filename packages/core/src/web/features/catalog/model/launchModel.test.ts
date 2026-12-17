@@ -27,9 +27,11 @@ import {
   menuContextOf,
   NEW_SESSION,
   needTexts,
+  openingOf,
   opensPage,
   opensSession,
   outsideInputsOf,
+  paletteLaunchables,
   picksWorkspace,
   placementOf,
   readinessOf,
@@ -219,6 +221,42 @@ describe("launchModel", () => {
     ).toBe(true)
     // No binding is the implicit workspace one.
     expect(picksWorkspace({ ...launchable, bindings: [] })).toBe(true)
+  })
+
+  it("offers the palette the actions that launch from a workspace, have no issue and are not New session", () => {
+    const onWorkspace = { ...launchable, subject: { kind: "helper", name: "tidy" }, bindings: [] }
+    const broken = {
+      ...onWorkspace,
+      subject: { kind: "helper", name: "broken" },
+      issues: [{ code: "core.binding.fieldUnknown" }],
+    }
+    const newSession = { ...onWorkspace, subject: NEW_SESSION }
+    const isolated = { ...onWorkspace, subject: { kind: "session", name: "isolated" } }
+    expect(
+      paletteLaunchables([launchable, onWorkspace, broken, newSession, isolated]).map(
+        ({ subject }) => subject.name,
+      ),
+    ).toEqual(["tidy", "isolated"])
+  })
+
+  it("opens a target found by its reference on its page, else outside, else on its actions", () => {
+    const found = {
+      ref: { kind: "forge.merge_request", id: "42" },
+      label: "api!42",
+      title: "Fix the login",
+      url: "https://forge.test/api/42",
+      href: "/p/forge/merge-requests/42",
+      stages: [],
+    }
+    expect(openingOf(found)).toEqual({ _tag: "Page", href: "/p/forge/merge-requests/42" })
+    expect(openingOf({ ...found, href: null })).toEqual({
+      _tag: "Outside",
+      url: "https://forge.test/api/42",
+    })
+    expect(openingOf({ ...found, href: null, url: null })).toEqual({
+      _tag: "Actions",
+      target: found.ref,
+    })
   })
 
   it("picks the last workspace launched on, else the only one available", () => {

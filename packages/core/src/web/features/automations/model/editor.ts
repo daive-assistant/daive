@@ -47,6 +47,9 @@ export interface Editing {
 /** The route of the editor of a new automation; `NEW_RULE_ID` is never given to a rule. */
 export const NEW_RULE_ID = "new"
 
+/** The editor of a new automation: the palette's "New automation". */
+export const NEW_RULE_ROUTE = `/automations/${NEW_RULE_ID}`
+
 /** A new automation: enabled, asking me first, nothing picked yet. */
 export const newEditing = (): Editing => ({
   name: "",

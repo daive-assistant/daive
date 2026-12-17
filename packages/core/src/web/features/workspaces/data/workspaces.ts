@@ -24,9 +24,6 @@ export const removeWorkspaceAtom = DaiveClient.mutation("RemoveWorkspace")
 export const removeWorktreeAtom = DaiveClient.mutation("RemoveWorktree")
 export const pruneWorktreesAtom = DaiveClient.mutation("PruneWorktrees")
 
-/** A session in a workspace's own folder ("New session" of its pages). */
-export const createSessionAtom = DaiveClient.mutation("CreateSession")
-
 /** The changes of a workspace's own folder (`branch: null`) or of its worktree on `branch`. */
 export const checkoutDiffAtom = Atom.family((key: string) => {
   const [workspace = "", branch = ""] = key.split("\0")

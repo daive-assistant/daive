@@ -18,6 +18,6 @@ export {
   useTargetSides,
   WorksOn,
 } from "./components/WorksOn.tsx"
-export { runsAtom, runsBadgeAtom, waitingRunsAtom } from "./data/runs.ts"
+export { runsAtom, runsBadgeAtom, sessionTargetsAtom, waitingRunsAtom } from "./data/runs.ts"
 export { RunsWebMessages } from "./messages.ts"
 export { runRoute, targetSideIdOf } from "./model/runsModel.ts"
