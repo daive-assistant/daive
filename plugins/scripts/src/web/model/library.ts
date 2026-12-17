@@ -259,11 +259,25 @@ const fencesOf = (text: string): { readonly codes: Array<string>; readonly rest:
   return { codes, rest }
 }
 
-/** The first sentence of a doc's text, on one line: what a row of the explorer says. */
+/**
+ * The first sentence of a doc's text, on one line: what a row of the explorer says. A sentence
+ * ends at a `.`, `:` or `;` followed by a space, outside parentheses and code spans.
+ */
 export const summaryOf = (text: string): string => {
   const flat = text.replace(/\s+/g, " ").trim()
-  const end = flat.search(/[.:;](\s|$)/)
-  return end === -1 ? flat : flat.slice(0, end + 1).replace(/:$/, ".")
+  let depth = 0
+  let code = false
+  for (let index = 0; index < flat.length; index += 1) {
+    const char = flat[index]
+    if (char === "`") code = !code
+    else if (code) continue
+    else if (char === "(") depth += 1
+    else if (char === ")") depth = Math.max(0, depth - 1)
+    else if (depth === 0 && ".:;".includes(char ?? "") && (flat[index + 1] ?? " ") === " ") {
+      return `${flat.slice(0, index)}.`
+    }
+  }
+  return flat
 }
 
 // ——— Exports ———
@@ -484,12 +498,13 @@ const skipExpression = (tokens: ReadonlyArray<Token>, at: number): number => {
         return i
       }
     }
-    // A new statement on its own line at the top.
+    // A new statement on its own line at the top, or the doc comment of the next one.
     if (
       i > at &&
-      token.newline &&
-      token.kind === "word" &&
-      (token.value === "export" || token.value === "const" || token.value === "function")
+      (token.kind === "doc" ||
+        (token.newline &&
+          token.kind === "word" &&
+          (token.value === "export" || token.value === "const" || token.value === "function")))
     ) {
       return i
     }
@@ -799,7 +814,9 @@ export const outlineOf = (specifier: string, source: string): LibraryOutline => 
     let at = i + 1
     const word = tokens[at]?.value
     if (word === "default" || word === "*" || word === "{" || word === "declare") {
-      i = skipExpression(tokens, at + 1) + 1
+      // Past the punctuation that ends it; the next statement, or its doc, is read from where it starts.
+      const end = skipExpression(tokens, at + 1)
+      i = tokens[end]?.kind === "punct" ? end + 1 : end
       continue
     }
     let isAsync = false
