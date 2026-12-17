@@ -150,11 +150,82 @@ export const LIST_TARGETS: SeededScript = {
   ].join("\n"),
 }
 
+/**
+ * « Ready for review »: on a merge request, it reads the GitLab plugin's store for the others of
+ * its project that wait for a review (those Daive keeps, not every one of GitLab), adds the review
+ * label and says which in a comment. Both writes are declared, so they leave without a card once I
+ * approved the folder. A reviewer, when I give one, is added by a write it does not declare: that
+ * one asks me, and my no stops the script before anything leaves.
+ */
+export const READY_FOR_REVIEW: SeededScript = {
+  name: "ready-for-review",
+  file: {
+    version: SCRIPT_FILE_VERSION,
+    title: "Ready for review",
+    description:
+      "Labels a merge request for review and says in a comment which others of its project, among those Daive keeps, wait for one.",
+    inputs: [
+      {
+        name: "reviewer",
+        type: "string",
+        label: literal("Reviewer"),
+        help: literal("A user name to add as its reviewer. Asks me first."),
+        required: false,
+      },
+    ],
+    outputs: [
+      {
+        name: "waiting",
+        type: "number",
+        label: literal("Others waiting"),
+        description:
+          "How many other merge requests of its project, among those Daive keeps, wait for a review.",
+      },
+    ],
+    bindings: [{ kind: MERGE_REQUEST }],
+    effects: "external",
+    writes: ["gitlab.add_labels", "gitlab.post_comment"],
+  },
+  code: [
+    'import { log, target } from "daive:core"',
+    'import { addLabels, addReviewers, postComment, store } from "daive:gitlab"',
+    "",
+    "/** The label that puts a merge request in review. */",
+    'const REVIEW = "RFR"',
+    "",
+    "export default async function (input: { reviewer?: string }) {",
+    '  if (target === null) throw new Error("Launch me on a merge request.")',
+    "  // What Daive keeps of GitLab: no request leaves for it.",
+    "  const mine = await store.merge_request.get(target.id)",
+    "  if (mine === null || mine.data.project == null) {",
+    '    throw new Error("Daive keeps nothing of " + target.label + " yet.")',
+    "  }",
+    "  const waiting = await store.merge_request.rows({",
+    '    where: { project: mine.data.project, state: "opened", labels: REVIEW, draft: false },',
+    "  })",
+    "  const others = waiting.filter((one) => one.id !== mine.id).map((one) => one.data.reference)",
+    "  // Not in my script.json's writes: it asks me first, and my no stops here.",
+    "  if (input.reviewer) await addReviewers(target, { reviewers: [input.reviewer] })",
+    "  await addLabels(target, { labels: [REVIEW] })",
+    "  await postComment(target, {",
+    "    body:",
+    "      others.length === 0",
+    '        ? "Ready for review."',
+    '        : "Ready for review. Also waiting on this project, among those I follow: " + others.join(", ") + ".",',
+    "  })",
+    '  log(target.label + " is in review, beside " + others.length + " others")',
+    "  return { waiting: others.length }",
+    "}",
+    "",
+  ].join("\n"),
+}
+
 /** The scripts the `ready` profile writes. */
 export const seededScripts = (): ReadonlyArray<SeededScript> => [
   REVIEW_AND_TELL,
   SUMMARIZE,
   LIST_TARGETS,
+  READY_FOR_REVIEW,
 ]
 
 /**
@@ -283,10 +354,10 @@ const writeScripts = (seed: SeedContext) =>
   })
 
 /**
- * Scripts in the sandbox: `ready` writes « Review and tell me », « Summarize » and « List the
- * kinds of targets » in my scripts (the sandbox's authored folder, never a project) and approves
- * them. The agent « Review a merge
- * request » that the first launches is the agents plugin's, played by its conversation. The
+ * Scripts in the sandbox: `ready` writes « Review and tell me », « Summarize », « List the kinds
+ * of targets » and « Ready for review » in my scripts (the sandbox's authored folder, never a
+ * project) and approves them. The agent « Review a merge request » that the first launches is the
+ * agents plugin's, played by its conversation. The
  * question « Summarize » asks Claude is played by `summarize`: a session a script's run opens is
  * opened for its action (`script:<name>`). Claude docked beside the editor writes « Count my open
  * merge requests » (`script-author`). `empty` writes nothing.
