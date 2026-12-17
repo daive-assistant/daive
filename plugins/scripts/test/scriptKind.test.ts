@@ -503,15 +503,21 @@ describe("what keeps a script from starting, whoever launched it", () => {
     ),
   )
 
-  it.effect("is launching itself", () =>
-    withKind({ runs: [runOf("ready", { id: "top" })] }, ({ kind, executions, files }) =>
-      Effect.gen(function* () {
-        const { scope } = launched("ready", { behind: "me" }, { parent: "top" })
-        const exit = yield* Effect.exit(start(kind, scope))
-        assert.strictEqual(failure(exit), "scripts.guard.launchesItself")
-        assert.deepStrictEqual(executions, [])
-        assert.strictEqual(files.writes.size, 0)
-      }),
+  it.effect("is launching itself, directly or through another script", () =>
+    withKind(
+      {
+        runs: [runOf("ready", { id: "top" }), runOf("other", { id: "mid", parent: "top" })],
+      },
+      ({ kind, executions, files }) =>
+        Effect.gen(function* () {
+          for (const parent of ["top", "mid"]) {
+            const { scope } = launched("ready", { behind: "me" }, { parent })
+            const exit = yield* Effect.exit(start(kind, scope))
+            assert.strictEqual(failure(exit), "scripts.guard.launchesItself")
+          }
+          assert.deepStrictEqual(executions, [])
+          assert.strictEqual(files.writes.size, 0)
+        }),
     ),
   )
 

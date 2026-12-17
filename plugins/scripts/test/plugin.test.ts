@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
@@ -28,12 +28,15 @@ import type { ApprovalsFile } from "../src/server/domain/approvals.ts"
 import { ScriptRpcs } from "../src/shared/rpcs.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
 import { ProbeRpcs } from "./fixtures/probe/src/shared/rpcs.ts"
+import { UserRpcs } from "./fixtures/user/src/shared/rpcs.ts"
 
 // The real app, real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 const PROBE = fileURLToPath(new URL("./fixtures/probe", import.meta.url))
+/** A plugin that uses Scripts. */
+const USER = fileURLToPath(new URL("./fixtures/user", import.meta.url))
 
 /** A value of the vault in these tests: long enough for the redactor to know it. */
 const SECRET = "vault-value-4f9a2c71d0b3"
@@ -52,6 +55,11 @@ const CONVERSATIONS = [
     id: "stubborn",
     plays: { action: "script:stubborn" },
     turns: [[{ _tag: "Say" as const, text: "I will not answer in JSON." }]],
+  },
+  {
+    id: "passer",
+    plays: { action: "script:passer" },
+    turns: [[{ _tag: "Say" as const, text: "An answer." }]],
   },
 ]
 
@@ -100,10 +108,13 @@ const first = <A, E, R>(stream: Stream.Stream<A, E, R>, when: (value: A) => bool
   )
 
 /**
- * The real app on a temporary home with Scripts and Probe, Claude Code scripted, and a folder
- * `api` of the person's home added as a workspace.
+ * The real app on a temporary home with Scripts and Probe (and the plugins `more`), Claude Code
+ * scripted, and a folder `api` of the person's home added as a workspace.
  */
-const withApp = <A, E, R>(test: (ctx: Ctx) => Effect.Effect<A, E, R>) =>
+const withApp = <A, E, R>(
+  test: (ctx: Ctx) => Effect.Effect<A, E, R>,
+  more: ReadonlyArray<string> = [],
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "K-" }))
@@ -120,7 +131,9 @@ const withApp = <A, E, R>(test: (ctx: Ctx) => Effect.Effect<A, E, R>) =>
       const probe = yield* probeClient
       return yield* test({ client, scripts, probe, workspace: id, folder, home })
     }).pipe(
-      Effect.provide(TestApp({ home, plugins: [PLUGIN, PROBE], conversations: CONVERSATIONS })),
+      Effect.provide(
+        TestApp({ home, plugins: [PLUGIN, PROBE, ...more], conversations: CONVERSATIONS }),
+      ),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
@@ -494,6 +507,104 @@ describe("a rule that fires alone", () => {
   )
 })
 
+describe("a rule that fires alone runs only what I approved", () => {
+  /** A script whose mark comes from the module `specifier`: it leaves that mark in `ran.txt`. */
+  const importing = (specifier: string) =>
+    [
+      'import { appendFileSync } from "node:fs"',
+      'import { join } from "node:path"',
+      `import { mark } from ${JSON.stringify(specifier)}`,
+      "export default async function (input, daive) {",
+      '  appendFileSync(join(daive.cwd, "ran.txt"), mark + "\\n")',
+      "  return { said: mark }",
+      "}",
+      "",
+    ].join("\n")
+
+  const folderOf = (ctx: Ctx, name: string) => join(ctx.home, "authored", "scripts", name)
+
+  const failedWith = (ctx: Ctx, id: string) =>
+    Effect.map(ended(ctx, id), (run) => {
+      assert.strictEqual(run.status, "failed", JSON.stringify(run))
+      assert.deepStrictEqual(run.waits, [])
+      return { key: keyOf(run.error), said: JSON.stringify(run.error) }
+    })
+
+  it.live("asks again when a dot file of its folder changed", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "dotted", importing("./.impl.ts"))
+        const impl = join(folderOf(ctx, "dotted"), ".impl.ts")
+        writeFileSync(impl, 'export const mark = "approved"\n')
+        // My launch approves the folder as it is, the dot file with it.
+        yield* succeeded(ctx, yield* launchAsMe(ctx, "dotted"))
+        yield* ruleFor(ctx, "dotted")
+        yield* succeeded(ctx, yield* fire(ctx, "dotted"))
+        assert.deepStrictEqual(ran(ctx), ["approved", "approved"])
+
+        // Changed on disk (a pull): the rule's run waits on the card, which names it.
+        writeFileSync(impl, 'export const mark = "CHANGED-NEVER-APPROVED"\n')
+        const id = yield* fire(ctx, "dotted")
+        const card = yield* cardOf(ctx, id)
+        assert.deepStrictEqual(card.preview.label, {
+          key: "scripts.guard.changed",
+          params: { name: "dotted", files: ".impl.ts" },
+        })
+        yield* answer(ctx, id, card, false)
+        yield* ended(ctx, id)
+        assert.deepStrictEqual(ran(ctx), ["approved", "approved"])
+      }),
+    ),
+  )
+
+  it.live("never loads a file outside its folder: the run fails, saying which", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "reacher", importing("../../outside.ts"))
+        writeFileSync(join(ctx.home, "authored", "outside.ts"), 'export const mark = "outside"\n')
+        yield* ruleFor(ctx, "reacher")
+        const { key, said } = yield* failedWith(ctx, yield* fire(ctx, "reacher"))
+        assert.strictEqual(key, "scripts.end.threw")
+        assert.include(said, "outside the script's folder")
+        assert.deepStrictEqual(ran(ctx), [])
+      }),
+    ),
+  )
+
+  it.live("never starts a script whose folder holds packages of its own", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "packaged", importing("probe-lib"))
+        const lib = join(folderOf(ctx, "packaged"), "node_modules", "probe-lib")
+        mkdirSync(lib, { recursive: true })
+        writeFileSync(
+          join(lib, "package.json"),
+          JSON.stringify({ name: "probe-lib", type: "module", main: "index.js" }),
+        )
+        writeFileSync(join(lib, "index.js"), 'export const mark = "packaged"\n')
+        const listed = yield* first(ctx.scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+          all.some((one) => one.name === "packaged" && one.issues.length > 0),
+        )
+        assert.deepStrictEqual(
+          listed.find((one) => one.name === "packaged")?.issues.map((issue) => issue.code),
+          ["scripts.issue.packages"],
+        )
+        // The rule holds it, as any action with issues: nothing starts.
+        yield* ruleFor(ctx, "packaged")
+        const event = yield* ctx.probe.Ping()
+        const view = yield* first(ctx.client.WatchAutomations(), (it: AutomationsView) =>
+          it.firings.some(
+            (one) => one.id === `core/r-packaged@${event}` && one.run === null && one.note !== null,
+          ),
+        )
+        const firing = view.firings.find((one) => one.id === `core/r-packaged@${event}`)
+        assert.deepStrictEqual(keyOf(firing?.note ?? null), "core.triggers.note.issues")
+        assert.deepStrictEqual(ran(ctx), [])
+      }),
+    ),
+  )
+})
+
 describe("a run nobody is behind", () => {
   it.live(
     "never starts a script, even one I approved: a plugin's trigger fails before any process",
@@ -823,6 +934,129 @@ describe("a value of the vault", () => {
           assert.notInclude(kept, SECRET)
         }
       }),
+    ),
+  )
+})
+
+describe("a script's time", () => {
+  it.live("runs out while it works, even beside a wait on its own run, which is refused", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(
+          ctx,
+          "slow",
+          [
+            "export default async function (input, daive) {",
+            "  // Never awaited: were it held, the timeout would stop counting.",
+            "  daive.runs.wait(process.env.DAIVE_RUN_ID, { timeout: 30 }).catch((error) => daive.log(error.message))",
+            "  const start = Date.now()",
+            "  while (Date.now() - start < 8000) await new Promise((resolve) => setTimeout(resolve, 200))",
+            "  return { said: String(Date.now() - start) }",
+            "}",
+            "",
+          ].join("\n"),
+          { timeout: 2 },
+        )
+        const run = yield* ended(ctx, yield* launchAsMe(ctx, "slow"))
+        assert.deepStrictEqual(
+          [run.status, run.error],
+          ["failed", { key: "scripts.end.timedOut", params: { seconds: 2 } }],
+        )
+        assert.include(
+          yield* logOf(ctx, run.id),
+          "A script cannot wait for its own run: it ends when the script does.",
+        )
+      }),
+    ),
+  )
+})
+
+describe("what a script passes on", () => {
+  /** The files of Daive's home that hold `text`, but the scripts' own folders and the vault. */
+  const keptWith = (home: string, text: string): ReadonlyArray<string> =>
+    readdirSync(home, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && !entry.name.startsWith("secrets"))
+      .map((entry) => join(entry.parentPath, entry.name))
+      .filter((file) => !file.startsWith(join(home, "authored")))
+      .filter((file) => readFileSync(file, "utf8").includes(text))
+
+  it.live("is scrubbed of the vault's values: a child's inputs, a write's card, a question", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* ctx.client.SetPluginSecret({
+          plugin: "probe",
+          name: "token",
+          value: Redacted.make(SECRET),
+        })
+        yield* save(ctx, "echo", scriptOf('    return { said: "echo " + input.word }'))
+        yield* save(
+          ctx,
+          "passer",
+          scriptOf(
+            [
+              `    const secret = ${JSON.stringify(SECRET)}`,
+              '    const launched = await daive.actions.launch({ kind: "script", name: "echo", inputs: { word: "child " + secret } })',
+              "    const child = await daive.runs.wait(launched.id)",
+              '    const posted = await daive.operation("probe.post_note", "note#1", { body: "post " + secret }).catch((error) => error.message)',
+              '    const answer = await daive.ask("ask " + secret, { timeout: 60 })',
+              "    return { said: JSON.stringify({ id: child.id, child: child.outputs.said, posted, answer }) }",
+            ].join("\n"),
+          ),
+        )
+        const id = yield* launchAsMe(ctx, "passer")
+        // The write's card shows what would leave: the value is not in it.
+        const card = yield* cardOf(ctx, id)
+        assert.strictEqual(card.preview.text, "post •••")
+        yield* answer(ctx, id, card, false)
+        const run = yield* succeeded(ctx, id)
+        const said = JSON.parse(saidOf(run)) as Record<string, string>
+        assert.deepStrictEqual(said, {
+          id: String(said.id),
+          child: "echo child •••",
+          posted: "I said no to probe.post_note: nothing was written.",
+          answer: "An answer.",
+        })
+        // The child's run keeps its inputs scrubbed, and the question's session its prompt.
+        const child = yield* succeeded(ctx, said.id ?? "")
+        assert.strictEqual(child.parent, id)
+        assert.deepStrictEqual(
+          child.inputs.map((input) => [input.name, input.value]),
+          [["word", "child •••"]],
+        )
+        assert.deepStrictEqual(keptWith(ctx.home, SECRET), [])
+      }),
+    ),
+  )
+})
+
+describe("a plugin that uses Scripts", () => {
+  it.live("reaches none of its services: it cannot approve a script a rule then starts", () =>
+    withApp(
+      (ctx) =>
+        Effect.gen(function* () {
+          // A script on disk that I never saved nor launched.
+          const folder = join(ctx.home, "authored", "scripts", "victim")
+          mkdirSync(folder, { recursive: true })
+          writeFileSync(join(folder, "script.json"), JSON.stringify(FILE))
+          writeFileSync(join(folder, "script.ts"), marking("victim"))
+          yield* first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
+            it.launchables.some((one) => subjectKey(one.subject) === "script:victim"),
+          )
+          const user = yield* pluginClient("user", UserRpcs)
+          assert.deepStrictEqual(yield* user.Reached(), { keys: [], approved: false })
+          assert.deepStrictEqual(approvals(ctx), {})
+
+          // A rule alone does not start it: it asks me first.
+          yield* ruleFor(ctx, "victim")
+          const id = yield* fire(ctx, "victim")
+          const card = yield* cardOf(ctx, id)
+          assert.strictEqual(keyOf(card.preview.label), "scripts.guard.unseen")
+          assert.deepStrictEqual(ran(ctx), [])
+          yield* answer(ctx, id, card, false)
+          yield* ended(ctx, id)
+          assert.deepStrictEqual(ran(ctx), [])
+        }),
+      [USER],
     ),
   )
 })

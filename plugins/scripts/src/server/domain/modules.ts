@@ -1,50 +1,127 @@
 import { CORE_SCRIPT_MODULE, SCRIPT_MODULE_PREFIX } from "../../shared/script.ts"
 
 /**
- * How a script imports Daive's modules (`daive:core`, `daive:actions`, `daive:<plugin>`): Node is
- * started with `--import` on a file of the execution's temporary folder that registers a resolve
- * hook (`node:module`'s `register`), which maps each `daive:<id>` to its file. The two files are
- * written there for each execution, from the modules of the moment.
+ * How a script imports Daive's modules (`daive:core`, `daive:actions`, `daive:<plugin>`), and how
+ * what it loads is held to what was approved: Node is started with `--import` on a file of the
+ * execution's temporary folder that installs the loader's hooks (`node:module`'s `registerHooks`,
+ * in the script's own thread, so that `import` and `require` both go through them). The two files
+ * are written there for each execution, from the modules of the moment and the files approved.
+ *
+ * The loader:
+ * - maps each `daive:<id>` to its file, an unknown one refused with the known ones;
+ * - loads a file of the script's folder only when it is one of the files approved, with the content
+ *   approved: it reads the bytes, checks their SHA-256, and hands those very bytes to Node, so that
+ *   a file changed after Daive checked the script is refused, not run;
+ * - refuses a module of the folder that imports a file outside it by a path (`./`, `../`, `/`, a
+ *   `file:` URL), or by a name that does not lead into a `node_modules` folder (a package's
+ *   `exports` or `imports` pointing back at the project's sources). Node's own modules, Daive's and
+ *   the packages Node finds in a `node_modules` above the folder (the project's) are not the
+ *   folder's: an approval does not cover them.
+ *
+ * What a module outside the folder imports (a package's own files, Daive's runtime) is its own.
+ * It is no barrier against a script written to escape it (it can read a file and evaluate it):
+ * it keeps an honest script from running code nobody approved.
  */
 
-/** The file `--import` loads: it registers the loader. */
+/** The file `--import` loads: it installs the loader. */
 export const HOOKS_FILE = "daive-hooks.mjs"
 
-/** The loader the hooks register, in its own thread. */
+/** The loader's hooks, which the hooks file installs. */
 export const LOADER_FILE = "daive-loader.mjs"
 
-/** The loader: `daive:<id>` to its module, an unknown one refused with the known ones. */
-export const LOADER_SOURCE = `// Written by Daive for one execution of a script: resolves daive:<id>.
-const PREFIX = ${JSON.stringify(SCRIPT_MODULE_PREFIX)}
-let modules = {}
-
-export const initialize = (data) => {
-  modules = data?.modules ?? {}
+/** What the loader is given for one execution. */
+export interface LoaderData {
+  /** Each module of `daive:<id>`, as a `file:` URL, by id. */
+  readonly modules: Readonly<Record<string, string>>
+  /** The script's folder, its real path (links resolved), with no final `/`. */
+  readonly folder: string
+  /** The SHA-256 of each file of the folder approved, in hex, by its `/`-separated path from it. */
+  readonly files: Readonly<Record<string, string>>
 }
 
-export const resolve = (specifier, context, next) => {
-  if (!specifier.startsWith(PREFIX)) return next(specifier, context)
-  const url = modules[specifier.slice(PREFIX.length)]
-  if (url === undefined) {
-    const known = Object.keys(modules).map((id) => PREFIX + id).join(", ") || "none"
-    const error = new Error(
-      "Daive gives no module " + specifier + " (is its plugin in the project?). Modules: " + known + ".",
-    )
-    error.code = "ERR_MODULE_NOT_FOUND"
-    throw error
-  }
-  return { url, shortCircuit: true }
+/** The loader: plain JavaScript, Node's own modules only. */
+export const LOADER_SOURCE = `// Written by Daive for one execution of a script: resolves daive:<id>, and loads from the
+// script's folder only the files approved, as they were approved.
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { registerHooks } from "node:module"
+import { fileURLToPath } from "node:url"
+
+const PREFIX = ${JSON.stringify(SCRIPT_MODULE_PREFIX)}
+
+const refusal = (message, code) => {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+const pathOf = (url) => (url.startsWith("file:") ? fileURLToPath(url) : null)
+
+/** A specifier that names a place: relative, absolute, or a URL (file:, data:). */
+const isPlace = (specifier) =>
+  specifier.startsWith("./") ||
+  specifier.startsWith("../") ||
+  specifier === "." ||
+  specifier === ".." ||
+  specifier.startsWith("/") ||
+  /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(specifier)
+
+export const install = ({ modules, folder, files }) => {
+  const inside = (path) => path !== null && path.startsWith(folder + "/")
+  const fromFolder = (path) => path.slice(folder.length + 1)
+  const approved = (file) => (Object.hasOwn(files, file) ? files[file] : undefined)
+
+  registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith(PREFIX)) {
+        const url = modules[specifier.slice(PREFIX.length)]
+        if (url === undefined) {
+          const known = Object.keys(modules).map((id) => PREFIX + id).join(", ") || "none"
+          throw refusal(
+            "Daive gives no module " + specifier + " (is its plugin in the project?). Modules: " + known + ".",
+            "ERR_MODULE_NOT_FOUND",
+          )
+        }
+        return { url, shortCircuit: true }
+      }
+      const resolved = next(specifier, context)
+      const target = pathOf(resolved.url)
+      const parent = context.parentURL === undefined ? null : pathOf(context.parentURL)
+      if (target === null || inside(target) || !inside(parent)) return resolved
+      if (!isPlace(specifier) && target.split("/").includes("node_modules")) return resolved
+      throw refusal(
+        fromFolder(parent) + " imports " + JSON.stringify(specifier) + " (" + target + "), outside the script's folder. " +
+          "A script runs its own folder's files and the project's packages only: move that file into the folder.",
+        "ERR_DAIVE_OUTSIDE_FOLDER",
+      )
+    },
+    load(url, context, next) {
+      const path = pathOf(url)
+      if (!inside(path)) return next(url, context)
+      const file = fromFolder(path)
+      const hash = approved(file)
+      let bytes = null
+      try {
+        bytes = readFileSync(path)
+      } catch {}
+      if (hash === undefined || bytes === null || createHash("sha256").update(bytes).digest("hex") !== hash) {
+        throw refusal(
+          file + " is not as approved: the script's folder changed after Daive checked it. Launch it again.",
+          "ERR_DAIVE_NOT_APPROVED",
+        )
+      }
+      return { ...next(url, context), source: bytes }
+    },
+  })
 }
 `
 
-/** The hooks file, given each module as a `file:` URL, by id. */
-export const hooksSourceOf = (modules: Readonly<Record<string, string>>): string =>
-  `// Written by Daive for one execution of a script: registers the resolver of daive:<id>.
-import { register } from "node:module"
+/** The hooks file, given what the loader needs (`LoaderData`). */
+export const hooksSourceOf = (data: LoaderData): string =>
+  `// Written by Daive for one execution of a script: installs the loader's hooks.
+import { install } from "./${LOADER_FILE}"
 
-register(new URL("./${LOADER_FILE}", import.meta.url), {
-  data: { modules: ${JSON.stringify(modules)} },
-})
+install(${JSON.stringify(data)})
 `
 
 /**

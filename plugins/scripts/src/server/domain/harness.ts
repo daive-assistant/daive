@@ -2,10 +2,11 @@ import { CORE_SCRIPT_MODULE, SCRIPT_MODULE_PREFIX } from "../../shared/script.ts
 
 /**
  * How a script runs: Node starts on the harness `daive-program.mjs`, written to a temporary folder
- * of the execution's own, with `--import` on the hooks of `daive:<id>` (`modules.ts`). The harness
- * reads the execution's context (`$DAIVE_CONTEXT`) and input (`$DAIVE_INPUT`), imports `daive:core`
- * for the `daive` argument, imports the script where it is (so its relative imports and the
- * project's `node_modules` work), calls its default export once with `(input, daive)`, writes
+ * of the execution's own, with `--import` on the loader's hooks (`modules.ts`). The harness reads
+ * the execution's context (`$DAIVE_CONTEXT`) and input (`$DAIVE_INPUT`), imports `daive:core` for
+ * the `daive` argument, imports the script where it is (its relative imports within its folder and
+ * the project's packages work; the loader refuses a file of the folder not as approved, and a file
+ * outside it that is not a package), calls its default export once with `(input, daive)`, writes
  * `{ ok, value }` or `{ ok: false, error }` to the context's `answer` file, flushes its output and
  * exits (code 1 when it threw): what the script left running (a timer, a socket) does not hold the
  * run. What it throws is its answer, not a crash; an `Error`'s stack goes to its stderr, for its

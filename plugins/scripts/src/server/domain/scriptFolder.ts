@@ -109,21 +109,43 @@ export const tsconfigToWrite = (name: string, held: string | null): string | nul
     : `${JSON.stringify(next, null, 2)}\n`
 }
 
+/** The hidden file a save writes beside the one it replaces (`.script.ts.<n>.tmp`), then moves. */
+const SAVE_TEMPORARY = /^\..+\.\d+\.tmp$/
+
 /**
  * Whether a file or folder of that name, `atRoot` of a script's folder or below, counts in its
- * digest: all of them but the dot entries (`.vscode/`, `.DS_Store`, a save's hidden temporary
- * file), `node_modules` and the root's `tsconfig.json`, which tells the editors where Daive's types
- * are and changes nothing of what runs.
+ * digest: every one, dot files included, but what Daive itself writes there and nothing runs: a
+ * save's hidden temporary file, and the root's `tsconfig.json`, which tells the editors where
+ * Daive's types are. Neither can be loaded: the loader takes only the files approved.
  */
 export const isDigested = (name: string, atRoot: boolean): boolean =>
-  !name.startsWith(".") && name !== "node_modules" && !(atRoot && name === TSCONFIG_FILE)
+  !SAVE_TEMPORARY.test(name) && !(atRoot && name === TSCONFIG_FILE)
+
+/** The folder of packages Node looks into first, from a module beside it. */
+export const PACKAGES_FOLDER = "node_modules"
+
+/**
+ * The hash of an entry a script's folder may not hold, so that what runs is what was approved: a
+ * link (to a file or a folder, which could lead anywhere) and a folder of packages (`node_modules`,
+ * which Node would read before the project's). Either is an issue: the script does not run.
+ */
+export const FOREIGN_HASH = { link: "link", packages: "packages" } as const
 
 /** The fingerprint of one file of a script's folder, by its path from the folder. */
 export interface FileFingerprint {
-  /** `/`-separated, from the folder: `script.ts`, `lib/format.ts`. */
+  /** `/`-separated, from the folder: `script.ts`, `lib/format.ts`; a folder ends with `/`. */
   readonly path: string
+  /** The SHA-256 of its content, in hex; or `FOREIGN_HASH`, `unread`, `deep`. */
   readonly hash: string
 }
+
+/** The entries of a folder, as fingerprinted, that keep it from running: its links, its packages. */
+export const foreignEntriesOf = (
+  fingerprints: ReadonlyArray<FileFingerprint>,
+): { readonly links: ReadonlyArray<string>; readonly packages: ReadonlyArray<string> } => ({
+  links: fingerprints.filter((one) => one.hash === FOREIGN_HASH.link).map((one) => one.path),
+  packages: fingerprints.filter((one) => one.hash === FOREIGN_HASH.packages).map((one) => one.path),
+})
 
 /**
  * The files that differ between two readings of a folder: changed, added or removed, by path, in

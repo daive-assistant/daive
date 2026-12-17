@@ -29,7 +29,7 @@ export default async function (input: Input) {
   if (target === null) throw new Error("Launch this script on a target.")
   // An action of the catalog, by its kind and its name: daive:actions lists them, typed.
   const run = await actions.launch({ kind: "agent", name: "review" }, { targets: [target] })
-  const ended = await runs.wait(run.id, { timeout: 1800 })
+  const ended = await runs.wait(run.id)
   await notify({ title: \`Review \${ended.status}\`, href: ended.href })
   return { status: ended.status }
 }
