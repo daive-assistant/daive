@@ -1,0 +1,899 @@
+import {
+  bindingFor,
+  type CatalogSnapshot,
+  type Choices,
+  issueText,
+  type Launchable,
+  LaunchMessages,
+  LaunchRefused,
+  labelOn,
+  type MenuContext,
+  pageField,
+  plan as planLaunch,
+  type ReadState,
+  type RunSummary,
+  readKeyOf,
+  type Subject,
+  sessionPolicyOf,
+  subjectKey,
+  type TargetLookup,
+  type TargetRef,
+  type TargetSnapshot,
+  type Text,
+  Value,
+  WORKSPACE_KIND,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import {
+  Banner,
+  Button,
+  CopyButton,
+  Dialog,
+  Disclosure,
+  Dot,
+  EmptyState,
+  type LucideIcon,
+  MiddleTruncate,
+  RadioGroup,
+  SchemaFields,
+  Select,
+  SkeletonText,
+} from "@daive/sdk/ui"
+import {
+  failureTextOf,
+  hrefOf,
+  type LaunchInput,
+  navigate,
+  PluginBoundary,
+  useActionLooks,
+  usePageContext,
+  usePath,
+} from "@daive/sdk/web"
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Cause, Exit, Option, Schema } from "effect"
+import { AsyncResult, Atom } from "effect/reactivity"
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  FolderPlus,
+  Play,
+  Quote,
+  ShieldMinus,
+  TriangleAlert,
+  Zap,
+} from "lucide-react"
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import {
+  launchAtom,
+  launchReadsAtom,
+  liveRunsAtom,
+  pageOfRunAtom,
+  refsKey,
+  sessionOfRunAtom,
+  targetsAtom,
+} from "../data/catalog.ts"
+import { lastWorkspace, rememberWorkspace } from "../data/lastWorkspace.ts"
+import { closeLaunch, useLaunchInput } from "../data/launchStore.ts"
+import { useMenuContext, useTargets } from "../data/useCatalog.ts"
+import { CatalogWebMessages } from "../messages.ts"
+import {
+  actionableNeeds,
+  actionDefOf,
+  besidesFooter,
+  busyOf,
+  choicesOf,
+  definitionIssuesOf,
+  fieldIssuesOf,
+  firstWorkspaceOf,
+  kindLabelOf,
+  launchableOf,
+  needTexts,
+  opensPage,
+  opensSession,
+  outsideInputsOf,
+  picksWorkspace,
+  placementOf,
+  type Readiness,
+  readinessOf,
+  readsToStart,
+  routeAfterLaunch,
+  sessionNamePlaceholder,
+  valuesOf,
+  workspaceOptions,
+} from "../model/launchModel.ts"
+import { menuOf, snapshotsOf } from "../model/menuModel.ts"
+import { fieldsOf } from "./launchFields.ts"
+import { SubjectTile } from "./SubjectLook.tsx"
+
+const isValue = Schema.is(Value)
+
+/** Whether a field of the form holds something (what it holds is not said). */
+const isFilled = (value: unknown) =>
+  value !== null &&
+  value !== undefined &&
+  value !== "" &&
+  !(Array.isArray(value) && value.length === 0)
+
+/** The refusal of `Launch`, when that is what failed. */
+const refusalOf = (exit: Exit.Exit<unknown, unknown>): LaunchRefused | null => {
+  if (Exit.isSuccess(exit)) return null
+  const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+  return error instanceof LaunchRefused ? error : null
+}
+
+/** The actions offered on these targets, for a dialog opened without one. */
+const SubjectPicker = ({
+  snapshots,
+  context,
+  onPick,
+}: {
+  readonly snapshots: ReadonlyArray<TargetSnapshot>
+  readonly context: MenuContext
+  readonly onPick: (subject: Subject) => void
+}) => {
+  const t = useT(CatalogWebMessages)
+  const state = menuOf(
+    snapshots.map((snapshot) => ({ _tag: "Found", snapshot })),
+    context,
+  )
+  const items =
+    state._tag === "Ready"
+      ? [...state.menu.recommended, ...state.menu.groups.flatMap((group) => group.items)].filter(
+          (item, index, all) =>
+            all.findIndex((one) => subjectKey(one.subject) === subjectKey(item.subject)) === index,
+        )
+      : []
+  if (items.length === 0) return <EmptyState icon={Zap} size="section" title={t("noActions")} />
+  return (
+    <RadioGroup
+      aria-label={t("pickAction")}
+      variant="cards"
+      value={null}
+      onChange={(key) => {
+        const item = items.find((one) => subjectKey(one.subject) === key)
+        if (item !== undefined) onPick(item.subject)
+      }}
+      options={items.map((item) => ({
+        value: subjectKey(item.subject),
+        label: <TextView text={item.label} />,
+        ...(item.enabled ? {} : { disabledReason: " " }),
+      }))}
+    />
+  )
+}
+
+/** The footer's line: ready, what is missing, or why it cannot launch; never by color alone. */
+const ReadinessLine = ({ readiness }: { readonly readiness: Readiness }) => {
+  const t = useT(CatalogWebMessages)
+  const show = useText()
+  switch (readiness._tag) {
+    case "Ready":
+      return (
+        <span className="flex items-center gap-1.5 text-success" data-testid="launch-readiness">
+          <CircleCheck aria-hidden className="size-4 shrink-0" />
+          {t("ready")}
+        </span>
+      )
+    case "Missing":
+      return (
+        <span className="flex items-center gap-1.5 text-waiting" data-testid="launch-readiness">
+          <CircleDashed aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 truncate">
+            {t("missing", { items: readiness.items.map(show).join(" · ") })}
+          </span>
+        </span>
+      )
+    case "Blocked":
+      return (
+        <span className="flex items-center gap-1.5 text-waiting" data-testid="launch-readiness">
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 truncate">
+            <TextView text={readiness.reason} />
+          </span>
+        </span>
+      )
+  }
+}
+
+/** "What will run": the kind's own preview of the action, when its plugin draws one. */
+const WhatRuns = ({
+  launchable,
+  plan,
+}: {
+  readonly launchable: Launchable
+  readonly plan: ReturnType<typeof planLaunch>
+}) => {
+  const t = useT(CatalogWebMessages)
+  const look = useActionLooks().get(launchable.subject.kind)
+  const Preview = look?.value.Preview
+  if (look === undefined || Preview === undefined) return null
+  return (
+    <Disclosure title={t("whatRuns")} defaultOpen>
+      <div className="pt-2" data-testid="launch-preview">
+        <PluginBoundary plugin={look.plugin}>
+          <Preview def={actionDefOf(launchable)} plan={plan} />
+        </PluginBoundary>
+      </div>
+    </Disclosure>
+  )
+}
+
+/** One line to mind, with its icon: what it acts on, what it reads. */
+const Note = ({
+  children,
+  icon: Icon = TriangleAlert,
+}: {
+  readonly children: ReactNode
+  readonly icon?: LucideIcon
+}) => (
+  <p className="flex items-start gap-1.5 pt-1 text-small text-warning">
+    <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
+    <span>{children}</span>
+  </p>
+)
+
+/** The workspace a dialog opened on no target launches from, picked in the dialog. */
+interface WorkspacePick {
+  readonly value: string | null
+  readonly workspaces: ReadonlyArray<Workspace>
+  readonly onChange: (workspace: string) => void
+}
+
+/** No run is read for an action that is not exclusive. */
+const NO_RUNS: ReadonlyArray<RunSummary> = []
+const noRunsAtom = Atom.make(AsyncResult.success(NO_RUNS))
+
+/** The body of the dialog once the action, its targets and the catalog are known. */
+const LaunchForm = ({
+  launchable,
+  snapshots,
+  catalog,
+  context,
+  choices,
+  setChoices,
+  pick,
+  onRefresh,
+  after,
+}: {
+  readonly launchable: Launchable
+  readonly snapshots: ReadonlyArray<TargetSnapshot>
+  readonly catalog: CatalogSnapshot
+  readonly context: MenuContext
+  /** What I chose and typed: kept by the dialog, so that picking a workspace keeps it. */
+  readonly choices: Choices
+  readonly setChoices: Dispatch<SetStateAction<Choices>>
+  readonly pick: WorkspacePick | null
+  readonly onRefresh: () => void
+  /** `LaunchInput.after`. */
+  readonly after: LaunchInput["after"]
+}) => {
+  const t = useT(CatalogWebMessages)
+  const show = useText()
+  const f = useFormatters()
+  const [reads, setReads] = useState<Readonly<Record<string, ReadState>>>({})
+  const [refused, setRefused] = useState<Text | null>(null)
+  const [busy, setBusy] = useState(false)
+  const readMany = useAtomSet(launchReadsAtom, { mode: "promiseExit" })
+  const start = useAtomSet(launchAtom, { mode: "promiseExit" })
+  const sessionOf = useAtomSet(sessionOfRunAtom, { mode: "promiseExit" })
+  const pageOf = useAtomSet(pageOfRunAtom, { mode: "promiseExit" })
+  // The runs that may hold a target, for an exclusive action only.
+  const exclusive = launchable.exclusive === true
+  const liveRead = useAtomValue(exclusive ? liveRunsAtom : noRunsAtom)
+  const runs = AsyncResult.isSuccess(liveRead) ? liveRead.value : NO_RUNS
+
+  const planned = useMemo(
+    () =>
+      planLaunch({
+        launchable,
+        targets: snapshots,
+        kinds: context.kinds,
+        workspaces: context.workspaces,
+        reads,
+        choices,
+        runs,
+      }),
+    [launchable, snapshots, context, reads, choices, runs],
+  )
+
+  // The reads the plan asks for: each once, marked pending until the server answers.
+  useEffect(() => {
+    const wanted = readsToStart(planned, reads)
+    if (wanted.length === 0) return
+    setReads((known) => ({
+      ...known,
+      ...Object.fromEntries(wanted.map((one) => [readKeyOf(one), { _tag: "Pending" } as const])),
+    }))
+    void readMany({ payload: { reads: wanted } }).then((exit) => {
+      const failed: ReadState = {
+        _tag: "Failed",
+        reason: failureTextOf(exit) ?? CatalogWebMessages.text("readFailed"),
+      }
+      setReads((known) => ({
+        ...known,
+        ...(Exit.isSuccess(exit)
+          ? Object.fromEntries(exit.value.map((result) => [result.key, result.state]))
+          : Object.fromEntries(wanted.map((one) => [readKeyOf(one), failed]))),
+      }))
+    })
+  }, [planned, reads, readMany])
+
+  const session = opensSession(launchable.subject)
+  // A session I leave unnamed takes its folder's name: the field shows it.
+  const unnamed = sessionNamePlaceholder(launchable.subject, planned.placement)
+  const fieldLabel = (kind: string, field: string) =>
+    catalog.targetKinds.find((one) => one.kind === kind)?.fields.find((one) => one.name === field)
+      ?.label ?? null
+  const [onlyTarget] = snapshots.length === 1 ? snapshots : []
+  const binding = onlyTarget === undefined ? undefined : bindingFor(launchable, onlyTarget.ref.kind)
+  // Why a field has its value, from the target ("The branch of the issue that blocks it").
+  const hintOf = (input: string): Text | undefined => {
+    const source = binding?.inputs?.[input]
+    return source?.from === "target" && source.field !== undefined
+      ? onlyTarget?.hints?.[source.field]
+      : undefined
+  }
+  const fields = fieldsOf(launchable, planned, snapshots, reads, fieldLabel).map((field) => {
+    const named =
+      unnamed !== null && field.name === "name" && field.kind === "text"
+        ? { ...field, placeholder: unnamed }
+        : field
+    const hint = hintOf(field.name)
+    return hint === undefined ? named : { ...named, help: hint }
+  })
+  const values = valuesOf(planned)
+  // What the kinds of its targets let a session use: shown, and warned about.
+  const policy = sessionPolicyOf(
+    catalog.targetKinds,
+    snapshots.map((one) => one.ref.kind),
+  )
+  const placed = placementOf(planned.placement, context.workspaces)
+  // A session names its workspace's folder: its preview says the worktree it makes in it.
+  const workspaceFolder = session
+    ? context.workspaces.find((one) => one.id === planned.placement?.workspace)?.path
+    : undefined
+  const where =
+    placed === null || workspaceFolder === undefined ? placed : { ...placed, path: workspaceFolder }
+  const pickWorkspace = planned.needs.find((need) => need._tag === "Workspace")
+  const shown = needTexts(actionableNeeds(planned.needs, pick !== null), launchable, catalog)
+  const readiness = readinessOf(planned, launchable, catalog)
+  // In the page context: what launches on what, which fields there are and whether each is
+  // filled, never what was typed in them.
+  usePageContext({
+    owner: "core",
+    kind: "launch",
+    fields: {
+      action: pageField.technical(subjectKey(launchable.subject)),
+      targets: pageField.reference(snapshots.map((snapshot) => snapshot.label)),
+      fields: pageField.technical(planned.inputs.map((input) => input.name)),
+      filled: pageField.technical(
+        planned.inputs.filter((input) => isFilled(input.value)).map((input) => input.name),
+      ),
+      readiness: pageField.technical(readiness._tag),
+      busy: pageField.technical(busy),
+    },
+  })
+  const sentences = besidesFooter(shown, readiness)
+  // It waits for a target I have not given: "Where" cannot be said yet, and not "once filled".
+  const waitsForTarget = planned.needs.some(
+    (need) => need._tag === "Target" && need.kind !== WORKSPACE_KIND,
+  )
+  // "Fix CI": the action; what it runs on is said once, under it.
+  const title = show(labelOn(launchable, onlyTarget))
+
+  const submit = async () => {
+    if (planned.request === null) return
+    setBusy(true)
+    const exit = await start({ payload: { request: planned.request } })
+    if (Exit.isSuccess(exit)) {
+      const run = exit.value.run
+      if (pick !== null && pick.value !== null) rememberWorkspace(pick.value)
+      // A session I asked for: its page, once the run opened it; the run's otherwise. Asked to
+      // stay, the dialog only closes: the caller shows the new session where it is.
+      const opened = after !== "stay" && session ? await sessionOf(run.id) : null
+      // A kind whose runs lead to a page of Daive: that page, once it has it.
+      const page =
+        after !== "stay" && opensPage(catalog, launchable.subject) ? await pageOf(run.id) : null
+      setBusy(false)
+      closeLaunch()
+      const route = routeAfterLaunch(
+        after,
+        run.id,
+        opened !== null && Exit.isSuccess(opened) ? opened.value : null,
+        page !== null && Exit.isSuccess(page) ? page.value : null,
+      )
+      if (route !== null) navigate(route)
+      return
+    }
+    setBusy(false)
+    const refusal = refusalOf(exit)
+    setRefused(refusal?.message ?? failureTextOf(exit) ?? CatalogWebMessages.text("refused"))
+    if (refusal?.needs.some((need) => need._tag === "Changed" || need._tag === "TargetGone")) {
+      // What the dialog showed is stale: read the targets and their fields again.
+      setReads({})
+      onRefresh()
+    }
+  }
+
+  // Mod+Enter launches from anywhere in the dialog.
+  const submitRef = useRef(submit)
+  submitRef.current = submit
+  const ready = planned.request !== null && !busy
+  useEffect(() => {
+    if (!ready) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return
+      event.preventDefault()
+      void submitRef.current()
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [ready])
+
+  const kindLabel = show(kindLabelOf(catalog, launchable.subject))
+  const description = show(launchable.description)
+  const issues = definitionIssuesOf(planned.needs)
+  const outsideInputs = outsideInputsOf(planned, launchable).map(show)
+  const [firstTarget] = snapshots
+  // A session opened on a workspace: its folder is said under the title, and "Workspace" has
+  // nothing left to say. Kept while a name gives no place for a moment: the header does not jump.
+  const knownFolder = useRef<string | null>(null)
+  if (workspaceFolder !== undefined) knownFolder.current = workspaceFolder
+  const presetFolder = session && pick === null && snapshots.length > 0 ? knownFolder.current : null
+  const whereShown =
+    presetFolder === null || pickWorkspace !== undefined || launchable.effects === "external"
+
+  // The focus goes where I have something to do: the first input still missing, else "Launch"
+  // (Enter launches what is ready), never the workspace picker unless it is all that is missing.
+  const body = useRef<HTMLFormElement | null>(null)
+  const primary = useRef<HTMLButtonElement & HTMLAnchorElement>(null)
+  // Once the plan says what is missing or that it is ready: "Launch" is never focused while it is
+  // disabled, or its reason would open in a tooltip that Escape closes instead of the dialog.
+  const focused = useRef(false)
+  const settled = readiness._tag === "Ready" || readiness._tag === "Missing"
+  useEffect(() => {
+    if (focused.current || !settled) return
+    const frame = requestAnimationFrame(() => {
+      focused.current = true
+      const missing = body.current?.querySelector<HTMLElement>(
+        ".field-missing input, .field-missing textarea",
+      )
+      const target = missing ?? (readiness._tag === "Ready" ? primary.current : null)
+      // Never a jump of the body: a field low in it is brought just into view.
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: "nearest" })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [settled, readiness._tag])
+
+  const fieldIssues = Object.fromEntries(
+    Object.entries(fieldIssuesOf(planned)).map(([name, issue]) => [
+      name,
+      <TextView key={name} text={issue} />,
+    ]),
+  )
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) closeLaunch()
+      }}
+      size="lg"
+      // The form itself first, never a button with a tooltip (Escape would close the tooltip);
+      // the effect above then moves the focus where there is something to do.
+      initialFocus={body}
+      tile={
+        <SubjectTile
+          subject={launchable.subject}
+          label={kindLabel}
+          title={description === "" ? undefined : description}
+        />
+      }
+      title={title}
+      description={
+        snapshots.length === 0 || pick !== null ? (
+          <span>{session ? t("sessionAnywhere") : t("launchedFromDaive")}</span>
+        ) : (
+          // What it runs on, once: "team/api!42 · Fix login redirect", or for a session on a
+          // workspace "api · its folder". The tile says the kind.
+          <span className="flex min-w-0 items-center gap-x-1.5">
+            <span className="shrink-0 font-mono text-mono-sm text-primary">
+              {f.list(snapshots.map((snapshot) => snapshot.label))}
+            </span>
+            {presetFolder !== null ? (
+              <>
+                <Dot />
+                <MiddleTruncate
+                  text={presetFolder}
+                  className="min-w-0 font-mono text-mono-sm text-tertiary"
+                />
+              </>
+            ) : firstTarget === undefined ||
+              snapshots.length > 1 ||
+              firstTarget.title === "" ||
+              firstTarget.title === firstTarget.label ? null : (
+              <>
+                <Dot />
+                <span className="min-w-0 truncate text-body text-primary">{firstTarget.title}</span>
+              </>
+            )}
+          </span>
+        )
+      }
+      footerStatus={<ReadinessLine readiness={readiness} />}
+      footer={
+        <>
+          <Button variant="secondary" onClick={closeLaunch}>
+            {t("cancel")}
+          </Button>
+          <Button
+            ref={primary}
+            variant="primary"
+            icon={Play}
+            pending={busy}
+            disabledReason={
+              readiness._tag === "Ready" ? undefined : readiness._tag === "Missing" ? (
+                t("missing", { items: readiness.items.map(show).join(" · ") })
+              ) : (
+                <TextView text={readiness.reason} />
+              )
+            }
+            onClick={() => void submit()}
+            shortcut="mod+enter"
+            showShortcut
+          >
+            {busy ? t("launching") : session ? t("createSession") : t("launch")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        ref={body}
+        tabIndex={-1}
+        className="flex flex-col gap-5 outline-hidden"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        {/* "Where": a sentence and its folder; the picker only when needed. */}
+        {whereShown ? (
+          <section
+            aria-label={session ? t("workspace") : t("where")}
+            className="flex min-w-0 flex-col gap-1.5"
+          >
+            <span className="text-body font-medium text-primary">
+              {session ? t("workspace") : t("where")}
+            </span>
+            {pick === null ? null : pick.workspaces.every((one) => !one.available) ? (
+              <Banner tone="waiting" icon={TriangleAlert}>
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {t("noWorkspace")}
+                  <Button
+                    size="sm"
+                    variant="link"
+                    icon={FolderPlus}
+                    onClick={() => {
+                      closeLaunch()
+                      navigate("/workspaces?add=1")
+                    }}
+                  >
+                    {t("addWorkspace")}
+                  </Button>
+                </span>
+              </Banner>
+            ) : (
+              <Select<string>
+                aria-label={t("workspace")}
+                value={pick.value}
+                placeholder={t("pickWorkspace")}
+                onChange={pick.onChange}
+                options={pick.workspaces
+                  .filter((one) => one.available)
+                  .map((one) => ({ value: one.id, label: one.name }))}
+              />
+            )}
+            {pickWorkspace === undefined ? null : (
+              <Select<string>
+                aria-label={t("workspace")}
+                value={choices.workspace}
+                placeholder={t("need.workspace")}
+                onChange={(workspace) => setChoices((now) => ({ ...now, workspace }))}
+                options={workspaceOptions(pickWorkspace, context.workspaces).map((one) => ({
+                  value: one.value,
+                  label: one.label,
+                  ...(one.linked ? { description: t("linked") } : {}),
+                }))}
+              />
+            )}
+            {where === null ? (
+              pick === null && pickWorkspace === undefined ? (
+                <span className="text-body text-tertiary">
+                  {t(waitsForTarget ? "whereTarget" : "whereLater")}
+                </span>
+              ) : null
+            ) : (
+              <>
+                {/* A session's preview says where it works: the folder alone, under the picker. */}
+                {session && pick !== null ? null : (
+                  <span className="text-body font-medium text-primary">
+                    {where.workspace} · <TextView text={where.checkout} />
+                  </span>
+                )}
+                <span className="group/path flex min-w-0 items-center gap-1">
+                  <MiddleTruncate
+                    text={where.path}
+                    className="min-w-0 font-mono text-mono-sm text-tertiary"
+                  />
+                  <CopyButton
+                    value={where.path}
+                    className="opacity-0 transition-opacity group-hover/path:opacity-100 focus-within:opacity-100"
+                  />
+                </span>
+              </>
+            )}
+            {launchable.effects === "external" ? <Note>{t("actsOutside")}</Note> : null}
+          </section>
+        ) : null}
+        {fields.length === 0 ? null : (
+          <SchemaFields
+            fields={fields}
+            values={values}
+            issues={fieldIssues}
+            onChange={(name, value) => {
+              if (!isValue(value)) return
+              setChoices((now) => ({ ...now, inputs: { ...now.inputs, [name]: value } }))
+            }}
+          />
+        )}
+        {session && policy !== null ? (
+          <>
+            {policy.disallowedTools === undefined && policy.daiveTools === undefined ? null : (
+              <Note icon={ShieldMinus}>
+                {[
+                  ...(policy.disallowedTools === undefined
+                    ? []
+                    : [t("policy.denied", { tools: f.list(policy.disallowedTools) })]),
+                  ...(policy.daiveTools === undefined
+                    ? []
+                    : [
+                        policy.daiveTools.length === 0
+                          ? t("policy.noDaiveTool")
+                          : t("policy.daiveTools", { tools: f.list(policy.daiveTools) }),
+                      ]),
+                ].join(" ")}
+              </Note>
+            )}
+            {policy.modes === undefined ||
+            typeof values.mode !== "string" ||
+            policy.modes.some((mode) => mode === values.mode) ? null : (
+              <Banner tone="waiting" icon={TriangleAlert}>
+                {t("policy.mode")}
+              </Banner>
+            )}
+          </>
+        ) : null}
+        {planned.readsOutside ? (
+          <Note icon={Quote}>
+            <span data-testid="launch-reads-outside">
+              {outsideInputs.length === 0
+                ? t("readsOutside")
+                : t("readsOutsideNote", { inputs: f.list(outsideInputs) })}
+            </span>
+          </Note>
+        ) : null}
+        {session ? null : <WhatRuns launchable={launchable} plan={planned} />}
+        {issues.length === 0 ? null : (
+          <div
+            role="alert"
+            className="flex flex-col gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2.5 text-small text-danger"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <span className="font-medium">{t("issuesTitle")}</span>
+              {launchable.editor === undefined ? null : (
+                <a
+                  href={hrefOf(launchable.editor)}
+                  onClick={() => closeLaunch()}
+                  className="shrink-0 font-medium underline underline-offset-2"
+                >
+                  {t("openInEditor")}
+                </a>
+              )}
+            </div>
+            <ul className="flex list-disc flex-col gap-1 pl-4">
+              {issues.map((issue, index) => (
+                <li key={index}>
+                  <TextView text={issueText(issue)} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {busyOf(planned.needs).map((need) => (
+          <Banner key={need.run} tone="waiting" icon={TriangleAlert}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <TextView text={LaunchMessages.text("busy", { target: need.target.label })} />
+              <a
+                href={hrefOf(`/runs/${need.run}`)}
+                onClick={() => closeLaunch()}
+                className="font-medium text-link underline-offset-2 hover:underline"
+              >
+                {t("seeRun")}
+              </a>
+            </span>
+          </Banner>
+        ))}
+        {sentences.length === 0 ? null : (
+          <Banner tone="waiting" icon={TriangleAlert}>
+            <ul className="flex flex-col gap-1">
+              {sentences.map((need, index) => (
+                <li key={index}>
+                  <TextView text={need} />
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        )}
+        {refused === null ? null : (
+          <Banner tone="danger" icon={CircleAlert}>
+            <TextView text={refused} />
+          </Banner>
+        )}
+      </form>
+    </Dialog>
+  )
+}
+
+/** The dialog while something it needs is not there: loading, a target gone, an action gone. */
+const LaunchState = ({ children }: { readonly children: ReactNode }) => {
+  const t = useT(CatalogWebMessages)
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) closeLaunch()
+      }}
+      title={t("launchTitle")}
+      footer={
+        <Button variant="ghost" onClick={closeLaunch}>
+          {t("cancel")}
+        </Button>
+      }
+    >
+      {children}
+    </Dialog>
+  )
+}
+
+const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
+  const t = useT(CatalogWebMessages)
+  const catalog = useMenuContext()
+  const [subject, setSubject] = useState<Subject | null>(input.subject ?? null)
+  const [choices, setChoices] = useState<Choices>(() => choicesOf(input.prefill))
+  const [picked, setPicked] = useState<string | null>(null)
+  const early = catalog === null || subject === null ? null : launchableOf(catalog.catalog, subject)
+  // Opened on no target, an action that launches from a workspace takes the one I pick here.
+  const picking = input.targets.length === 0 && early !== null && picksWorkspace(early)
+  const workspace = picking
+    ? (picked ?? firstWorkspaceOf(catalog?.context.workspaces ?? [], lastWorkspace()))
+    : null
+  const targets = useMemo<ReadonlyArray<TargetRef>>(
+    () => (workspace === null ? input.targets : [{ kind: WORKSPACE_KIND, id: workspace }]),
+    [workspace, input.targets],
+  )
+  const read = useTargets(targets)
+  const refresh = useAtomRefresh(targetsAtom(refsKey(targets)))
+  // While another workspace is read, the dialog keeps showing the last one rather than a skeleton.
+  const last = useRef<AsyncResult.AsyncResult<ReadonlyArray<TargetLookup>, unknown> | null>(null)
+  if (AsyncResult.isSuccess(read)) last.current = read
+  const lookups =
+    picking && AsyncResult.isInitial(read) && last.current !== null ? last.current : read
+
+  if (catalog === null) {
+    return (
+      <LaunchState>
+        <SkeletonText lines={4} />
+      </LaunchState>
+    )
+  }
+  const launchable = subject === null ? null : launchableOf(catalog.catalog, subject)
+  if (subject !== null && launchable === null) {
+    return (
+      <LaunchState>
+        <EmptyState
+          icon={CircleAlert}
+          size="section"
+          title={t("subjectGone")}
+          description={t("subjectGoneHint")}
+        />
+      </LaunchState>
+    )
+  }
+  if (targets.length > 0 && AsyncResult.isInitial(lookups)) {
+    return (
+      <LaunchState>
+        <SkeletonText lines={4} />
+      </LaunchState>
+    )
+  }
+  const snapshots =
+    targets.length === 0 ? [] : AsyncResult.isSuccess(lookups) ? snapshotsOf(lookups.value) : null
+  if (snapshots === null) {
+    const gone = AsyncResult.isSuccess(lookups)
+      ? lookups.value.find((one) => one._tag === "Gone")
+      : undefined
+    return (
+      <LaunchState>
+        <EmptyState
+          icon={CircleAlert}
+          size="section"
+          title={t("targetGone")}
+          description={gone?._tag === "Gone" ? <TextView text={gone.reason} /> : undefined}
+          primary={
+            <Button variant="secondary" onClick={refresh}>
+              {t("retry")}
+            </Button>
+          }
+        />
+      </LaunchState>
+    )
+  }
+  if (launchable === null) {
+    return (
+      <LaunchState>
+        <div className="flex flex-col gap-3">
+          <p className="text-small text-secondary">{t("pickAction")}</p>
+          <SubjectPicker snapshots={snapshots} context={catalog.context} onPick={setSubject} />
+        </div>
+      </LaunchState>
+    )
+  }
+  return (
+    <LaunchForm
+      launchable={launchable}
+      snapshots={snapshots}
+      catalog={catalog.catalog}
+      context={catalog.context}
+      choices={choices}
+      setChoices={setChoices}
+      pick={
+        picking
+          ? { value: workspace, workspaces: catalog.context.workspaces, onChange: setPicked }
+          : null
+      }
+      onRefresh={refresh}
+      after={input.after}
+    />
+  )
+}
+
+/**
+ * The one launch dialog of the app, opened by `Host.launch`: the action and its targets read
+ * again, what it needs asked, what will run shown, and `Launch` once nothing is missing. It
+ * launches nothing by itself. A refusal says why in the dialog; a stale plan reads everything
+ * again. Mounted once by the shell.
+ */
+export const LaunchHost = () => {
+  const input = useLaunchInput()
+  const path = usePath()
+  const [openedAt, setOpenedAt] = useState(path)
+  // The dialog belongs to the page it was opened from: leaving the page closes it.
+  useEffect(() => {
+    if (input === null) setOpenedAt(path)
+    else if (path !== openedAt) closeLaunch()
+  }, [input, path, openedAt])
+  if (input === null) return null
+  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}`
+  return <LaunchDialog key={key} input={input} />
+}
