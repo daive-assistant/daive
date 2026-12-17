@@ -7,7 +7,12 @@ import type { PluginSource } from "../../project/index.ts"
 import { Plugins } from "./application/PluginHost.ts"
 
 export { DynamicImportLoader } from "./adapters/DynamicImportLoader.ts"
-export { PLUGIN_LOG_KEY, Plugins, type RpcEndpoint } from "./application/PluginHost.ts"
+export {
+  LOAD_TIMEOUT,
+  PLUGIN_LOG_KEY,
+  Plugins,
+  type RpcEndpoint,
+} from "./application/PluginHost.ts"
 export { loadOrder, type Needs } from "./domain/loadOrder.ts"
 export {
   type PluginDeclarations,
