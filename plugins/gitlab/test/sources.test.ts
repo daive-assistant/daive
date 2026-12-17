@@ -10,7 +10,7 @@ import {
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Logger, Option, Redacted, Stream } from "effect"
-import { down, merged, pipelineFails } from "../src/sandbox/cues.ts"
+import { commitsPushed, down, merged, pipelineFails, threadReplied } from "../src/sandbox/cues.ts"
 import type { FakeMergeRequest, FakeWorld } from "../src/sandbox/state.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import { OPENED_MAX } from "../src/server/application/sources.ts"
@@ -323,6 +323,94 @@ describe("the GitLab plugin's data sources, on the store", () => {
         const after = yield* told
         assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.toReview"])
         assert.deepStrictEqual(noticeKinds(after.notices), ["toReview"])
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "tell a reply in a thread once per read, never mine, never its words",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        yield* connect(fake.url)
+
+        // I reply in Bob's thread on one of mine: no news.
+        yield* fake.change((world, now) => threadReplied(world, now, { author: "camille" }))
+        yield* core.RefreshDataSource({ id: SYNCED })
+        assert.deepStrictEqual((yield* told).events, [])
+
+        // Bob replies in it, then in another thread: one notice each read, about the merge request.
+        yield* fake.change((world, now) =>
+          threadReplied(world, now, { body: "A colleague's reply, never told." }),
+        )
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* core.RefreshDataSource({ id: SYNCED })
+        const after = yield* told
+        assert.deepStrictEqual(eventNames(after.events), ["gitlab.merge_request.threadReplied"])
+        assert.deepStrictEqual(after.events[0]?.data, { discussion: "d7004", threads: 1, count: 1 })
+        assert.deepStrictEqual(after.notices[0]?.title, {
+          key: "gitlab.notice.threadReplied.title",
+          params: { reference: "team/api!41", count: 1, threads: 1 },
+        })
+        assert.notInclude(JSON.stringify(after), "never told")
+
+        // On one I review, a reply in a thread I opened is told.
+        yield* fake.change((world, now) =>
+          threadReplied(world, now, { reference: "team/api!35", discussion: "d7005" }),
+        )
+        yield* core.RefreshDataSource({ id: SYNCED })
+        const review = yield* told
+        assert.deepStrictEqual(
+          review.notices
+            .map((one) => (isTextKey(one.title) ? String(one.title.params?.reference) : ""))
+            .sort(),
+          ["team/api!35", "team/api!41"],
+        )
+      }).pipe(Effect.provide(app), Effect.scoped),
+    60_000,
+  )
+
+  it.live(
+    "tell commits pushed to one I review, and to one of mine only when someone else pushed",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* fakeGitLab
+        const core = yield* coreClient
+        yield* connect(fake.url)
+
+        // I push to mine: no news.
+        yield* fake.change((world, now) => commitsPushed(world, now, { author: "camille" }))
+        yield* core.RefreshDataSource({ id: SYNCED })
+        assert.deepStrictEqual((yield* told).events, [])
+
+        // Bob pushes to the one of his I review: told, with the heads and the count.
+        yield* fake.change((world, now) =>
+          commitsPushed(world, now, { reference: "team/api!35", count: 2 }),
+        )
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* core.RefreshDataSource({ id: SYNCED })
+        const review = yield* told
+        assert.deepStrictEqual(eventNames(review.events), ["gitlab.merge_request.commitsPushed"])
+        const data = review.events[0]?.data ?? {}
+        assert.strictEqual(data.commits, 2)
+        assert.match(String(data.from), /^[0-9a-f]{8}$/)
+        assert.match(String(data.to), /^[0-9a-f]{8}$/)
+        assert.notStrictEqual(data.from, data.to)
+        assert.deepStrictEqual(review.notices[0]?.title, {
+          key: "gitlab.notice.commitsPushed.titleCount",
+          params: { reference: "team/api!35", count: 2 },
+        })
+
+        // Bob pushes to mine: told too.
+        yield* fake.change(commitsPushed)
+        yield* core.RefreshDataSource({ id: SYNCED })
+        const mine = yield* told
+        assert.strictEqual(mine.events.length, 2)
+        assert.include(
+          mine.notices.map((one) => (isTextKey(one.title) ? one.title.params?.reference : null)),
+          "team/api!42",
+        )
       }).pipe(Effect.provide(app), Effect.scoped),
     60_000,
   )

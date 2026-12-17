@@ -39,9 +39,13 @@ Each change is recorded as an event about the merge request, `gitlab.merge_reque
 | `conflicts` | One of mine starts to conflict with its target branch. |
 | `toReview` | I am asked to review a merge request. |
 | `newThreads` | Someone opens threads on one of mine (not me, nor a service account). |
+| `threadReplied` | Someone (not me, nor a service account) replies in a thread that was already there: any thread of one of mine, or a thread I opened or wrote in on one I review. One notice per merge request and read, however many threads got replies. |
+| `commitsPushed` | The head of a merge request moved to new commits: on one I review, unless GitLab says I or a service account pushed; on one of mine, only when GitLab says someone else pushed. |
 | `approved` | One of mine is approved. |
 | `merged` | A merge request I followed is merged. |
 | `closed` | A merge request I followed is closed without being merged. |
+
+Who pushed is read from the note GitLab writes on the merge request ("added 2 commits"), with no other request: until GitLab has written it, a push to one I review is told all the same and a push to one of mine is not. A rebase moves the head too, and is told as a push.
 
 I can mute a kind in the notification settings. A muted notice is neither kept nor shown; its event is still recorded in the journal.
 

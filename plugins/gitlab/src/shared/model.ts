@@ -238,6 +238,11 @@ export const DiscussionNote = Schema.Struct({
   url: Schema.NullOr(Schema.String),
   /** Longer than Daive shows: the rest is on GitLab. */
   cut: Schema.Boolean,
+  /**
+   * Written by GitLab itself (a push moved a thread's line, added commits); absent on the others.
+   * Never a reply, never someone's word.
+   */
+  system: Schema.optionalKey(Schema.Boolean),
 })
 export type DiscussionNote = typeof DiscussionNote.Type
 

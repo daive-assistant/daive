@@ -1,5 +1,5 @@
 import { parseReference } from "../shared/reference.ts"
-import type { FakeJob, FakeJobSpec, FakeMergeRequest, FakeWorld } from "./state.ts"
+import type { FakeDiscussion, FakeJob, FakeJobSpec, FakeMergeRequest, FakeWorld } from "./state.ts"
 import { MR_57_BRANCH } from "./world.ts"
 
 /**
@@ -338,6 +338,122 @@ export const threadsAdded = (world: FakeWorld, now: number, args: ThreadsAdded =
       ],
     }
   })
+
+/** The merge request `thread-replied` moves when it names none: mine, Bob's threads open on it. */
+export const REPLY_REFERENCE = "team/api!41"
+
+/** What `thread-replied` may say. */
+export interface ThreadReply {
+  /** `team/api!41` by default. */
+  readonly reference?: string | undefined
+  /** The discussion replied to (`d7004`): the newest unresolved one by default, else the newest. */
+  readonly discussion?: string | undefined
+  /** Who replies: `bob` by default. */
+  readonly author?: string | undefined
+  readonly body?: string | undefined
+}
+
+/** A discussion someone wrote in, not one GitLab wrote itself. */
+const isWritten = (discussion: FakeDiscussion) =>
+  discussion.notes.some((note) => note.system !== true)
+
+const isOpen = (discussion: FakeDiscussion) =>
+  discussion.notes.some((note) => note.resolvable && !note.resolved)
+
+/**
+ * Someone replies in a discussion that is already there (Bob in the newest open thread of
+ * `team/api!41` by default). A merge request without one, a discussion it does not have, or an
+ * author the world does not know changes nothing.
+ */
+export const threadReplied = (world: FakeWorld, now: number, args: ThreadReply = {}): FakeWorld => {
+  const reference = args.reference ?? REPLY_REFERENCE
+  const author = args.author ?? "bob"
+  const mr = mergeRequestOf(world, reference)
+  if (mr === undefined || (author !== world.me && world.users[author] === undefined)) return world
+  const written = mr.discussions.filter(isWritten)
+  const target =
+    args.discussion === undefined
+      ? (written.findLast(isOpen) ?? written.at(-1))
+      : written.find((discussion) => discussion.id === args.discussion)
+  const [first] = target?.notes ?? []
+  if (target === undefined || first === undefined) return world
+  return touch(world, now, reference, (held, id) => ({
+    ...held,
+    discussions: held.discussions.map((discussion) =>
+      discussion.id === target.id
+        ? {
+            ...discussion,
+            notes: [
+              ...discussion.notes,
+              {
+                id,
+                author,
+                body: args.body ?? "Any news on this one?",
+                resolvable: first.resolvable,
+                resolved: first.resolved,
+                createdAt: new Date(now).toISOString(),
+                path: null,
+                line: null,
+              },
+            ],
+          }
+        : discussion,
+    ),
+  }))
+}
+
+/** What `commits-pushed` may say. */
+export interface CommitsPush {
+  /** `team/api!42` by default. */
+  readonly reference?: string | undefined
+  /** Who pushes: `bob` by default. */
+  readonly author?: string | undefined
+  /** How many commits: 1 by default, 20 at most. */
+  readonly count?: number | undefined
+}
+
+/**
+ * Someone pushes commits to a merge request's branch (one of Bob's to `team/api!42` by default):
+ * its head moves to the newest, and GitLab writes down who pushed ("added 1 commit"), as it does.
+ * Its pipeline stays as it was. An author the world does not know changes nothing.
+ */
+export const commitsPushed = (world: FakeWorld, now: number, args: CommitsPush = {}): FakeWorld => {
+  const author = args.author ?? "bob"
+  if (author !== world.me && world.users[author] === undefined) return world
+  const count = Math.min(20, Math.max(1, Math.trunc(args.count ?? 1)))
+  return touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => {
+    const at = new Date(now).toISOString()
+    const pushed = Array.from({ length: count }, (_, index) => ({
+      sha: `${id.toString(16).padStart(6, "0")}${index.toString(16).padStart(2, "0")}${"b0a7c0de".repeat(4)}`,
+      title: `Follow-up ${index + 1}`,
+      author,
+      at,
+    })).reverse()
+    return {
+      ...mr,
+      commits: [...pushed, ...(mr.commits ?? [])],
+      discussions: [
+        ...mr.discussions,
+        {
+          id: `s${id}`,
+          notes: [
+            {
+              id,
+              author,
+              body: `added ${count} ${count === 1 ? "commit" : "commits"}`,
+              resolvable: false,
+              resolved: false,
+              createdAt: at,
+              path: null,
+              line: null,
+              system: true,
+            },
+          ],
+        },
+      ],
+    }
+  })
+}
 
 export const down = (world: FakeWorld): FakeWorld => ({ ...world, down: true })
 export const up = (world: FakeWorld): FakeWorld => ({ ...world, down: false })

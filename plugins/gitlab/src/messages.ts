@@ -56,6 +56,8 @@ export const GitLabMessages = defineMessages("gitlab", {
     "event.conflicts": "Has conflicts",
     "event.toReview": "To review",
     "event.newThreads": "New threads",
+    "event.threadReplied": "Reply in a thread",
+    "event.commitsPushed": "New commits",
     "event.approved": "Approved",
     "event.merged": "Merged",
     "event.closed": "Closed",
@@ -112,6 +114,28 @@ export const GitLabMessages = defineMessages("gitlab", {
       f.plural(p.count, {
         one: `A new thread on ${p.reference}`,
         other: `${p.count} new threads on ${p.reference}`,
+      }),
+    "notice.threadReplied": "Replies in threads",
+    "notice.threadReplied.help":
+      "Someone replies in a thread of one of my merge requests, or in a thread I opened or wrote in on one I review.",
+    "notice.threadReplied.title": (
+      p: { reference: string; count: number; threads: number },
+      f: Formatters,
+    ) =>
+      p.threads > 1
+        ? `New replies in ${p.threads} threads on ${p.reference}`
+        : f.plural(p.count, {
+            one: `A new reply in a thread on ${p.reference}`,
+            other: `${p.count} new replies in a thread on ${p.reference}`,
+          }),
+    "notice.commitsPushed": "New commits",
+    "notice.commitsPushed.help":
+      "New commits are pushed to a merge request I review, or by someone else to one of mine.",
+    "notice.commitsPushed.title": (p: { reference: string }) => `New commits on ${p.reference}`,
+    "notice.commitsPushed.titleCount": (p: { reference: string; count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `A new commit on ${p.reference}`,
+        other: `${p.count} new commits on ${p.reference}`,
       }),
     "notice.approved": "Approved",
     "notice.approved.help": "One of my merge requests is approved.",
@@ -440,6 +464,10 @@ export const GitLabMessages = defineMessages("gitlab", {
       `A colleague opens ${p.reference} and asks me for a review.`,
     "cue.threadsAdded": (p: { reference: string }) =>
       `A colleague opens two threads on ${p.reference}.`,
+    "cue.threadReplied": (p: { reference: string }) =>
+      `A colleague replies in a thread of the merge request given, ${p.reference} by default.`,
+    "cue.commitsPushed": (p: { reference: string }) =>
+      `A colleague pushes commits to the merge request given, ${p.reference} by default.`,
     "cue.gitlabDown": "GitLab stops answering.",
     "cue.gitlabUp": "GitLab answers again.",
 
