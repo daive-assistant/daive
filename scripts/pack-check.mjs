@@ -71,12 +71,15 @@ const OUTSIDE = {}
 const REQUIRED_FILES = {
   "@daive/core": ["src/web/index.html", "src/web/index.css", "src/web/main.tsx"],
   // The runtime a script's process loads by its path, found from the runner's own file (no
-  // export names it), and the declarations of `daive:core` its editors read beside it.
+  // export names it): `daive:core`, what the functions of a `daive:<plugin>` call, and what both
+  // import. Beside them, the declarations of the first two, which its editors read.
   "@daive/plugin-scripts": [
     "dist/runtime/core.js",
     "dist/runtime/core.d.ts",
+    "dist/runtime/functions.js",
+    "dist/runtime/functions.d.ts",
     "dist/runtime/index.js",
-    "dist/runtime/index.d.ts",
+    "dist/runtime/words.js",
   ],
 }
 
