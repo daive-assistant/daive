@@ -928,7 +928,7 @@ describe("child runs, the steps of a run", () => {
     ),
   )
 
-  it.live("stopping a parent stops its live steps first, each cancelled", () =>
+  it.live("stopping a parent stops its body, then its live steps, each cancelled", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
         const launched = yield* Deferred.make<string>()
@@ -961,11 +961,9 @@ describe("child runs, the steps of a run", () => {
     ),
   )
 
-  // `stopRunWith.halt` (runs/application/stopRun.ts) stops the live steps before it interrupts
-  // the parent's body: a body that follows its step (`children.follow`) sees it end, returns,
-  // and `Launcher.execute` ends the parent `succeeded`; the `cancelled` that Stop then writes is
-  // a move the status machine refuses. Stop is not final for such a run.
-  it.live.fails("stopping a parent that follows its step ends it cancelled, not succeeded", () =>
+  // A body that follows its step (`children.follow`) would see it end and return, ending the
+  // parent `succeeded`: Stop interrupts the body before it stops the steps.
+  it.live("stopping a parent that follows its step ends it cancelled, not succeeded", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
         const launched = yield* Deferred.make<string>()
@@ -1241,9 +1239,8 @@ describe("a secret of the vault", () => {
     ),
   )
 
-  // A defect's first line becomes the run's error as it is: `Launcher.execute` passes
-  // `Cause.pretty(...)` to `RunMessages.text("unexpected", { reason })` without the redactor.
-  it.live.fails("is never in the error of a run that died on a defect", () =>
+  // A defect's first line becomes the run's error: the store scrubs it before it keeps it.
+  it.live("is never in the error of a run that died on a defect", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
         yield* keepSecret
@@ -1257,9 +1254,8 @@ describe("a secret of the vault", () => {
     ),
   )
 
-  // A kind's own failure is kept and served as it came: `RunStore` writes `Run.error` with no
-  // redactor, and `WatchRun` serves it.
-  it.live.fails("is never in the error a kind failed with", () =>
+  // A kind's own failure: the store scrubs it before it keeps and serves it.
+  it.live("is never in the error a kind failed with", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
         yield* keepSecret

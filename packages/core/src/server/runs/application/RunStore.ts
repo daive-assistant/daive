@@ -6,13 +6,29 @@ import {
   RunIndexLine,
   RunMessages,
 } from "@daive/sdk/contracts"
-import { Clock, Context, Effect, type Fiber, Layer, Schema, SubscriptionRef } from "effect"
+import {
+  Clock,
+  Context,
+  Effect,
+  type Fiber,
+  Layer,
+  Schema,
+  Semaphore,
+  SubscriptionRef,
+} from "effect"
 import { Links, worktreeRef } from "../../catalog/index.ts"
 import { Events } from "../../events/index.ts"
-import { Home } from "../../platform/index.ts"
+import { Home, Redactor } from "../../platform/index.ts"
 import { entersNotice, noticeOf } from "../domain/notices.ts"
 import { runEventsOf, runScopeOf } from "../domain/runEvents.ts"
-import { branchOf, childWaitOf, indexOf, targetRefsOf, withChildWait } from "../domain/runRecord.ts"
+import {
+  branchOf,
+  childWaitOf,
+  indexOf,
+  scrubbedRun,
+  targetRefsOf,
+  withChildWait,
+} from "../domain/runRecord.ts"
 import { RunNotices } from "../ports/RunNotices.ts"
 
 /** Where a run's `produced` links start: its targets, and its worktree when it has one. */
@@ -48,10 +64,12 @@ const childWaitChanged = (before: Run | undefined, after: Run): boolean => {
 
 /**
  * The runs Daive keeps: in memory, each in `runs/<id>.json`, indexed in `runs.json`. Every change
- * is written at once, puts its `produced` links, tells the person when the run enters a status
- * that has a notice (`RunNotices`), puts a child's wait for me on its parent (`Wait.Child`), and
- * records what happened to it as events (`core.run.*`). Also holds the fibers of the runs under
- * way, so that Stop can interrupt them.
+ * is scrubbed of the vault's secrets (its error, its outputs, its waits' reasons: `scrubbedRun`),
+ * written, puts its `produced` links, tells the person when the run enters a status that has a
+ * notice (`RunNotices`), records what happened to it as events (`core.run.*`), and only then is
+ * served (`runs`): what is watched is on disk and recorded already. Changes are made one at a time.
+ * A child's wait for me is then put on its parent (`Wait.Child`). Also holds the fibers of the runs
+ * under way, so that Stop can interrupt them.
  */
 export class RunStore extends Context.Service<
   RunStore,
@@ -85,6 +103,7 @@ export class RunStore extends Context.Service<
       const links = yield* Links
       const notices = yield* RunNotices
       const events = yield* Events
+      const redactor = yield* Redactor
       yield* home.folder(RUNS_FOLDER)
       const index = yield* Effect.orDie(home.file(RUNS_INDEX_FILE, INDEX_SPEC))
       const fileOf = (id: string) => Effect.orDie(home.file(`${RUNS_FOLDER}/${id}.json`, RUN_SPEC))
@@ -97,6 +116,13 @@ export class RunStore extends Context.Service<
       }
       const runs = yield* SubscriptionRef.make<ReadonlyMap<string, Run>>(kept)
       const fibers = new Map<string, Fiber.Fiber<unknown, unknown>>()
+      /**
+       * One change at a time, whole: what it writes, notifies and records, then what it serves.
+       * Never interrupted half way, so that the file, the events and what is served agree.
+       */
+      const writing = yield* Semaphore.make(1)
+      const serialized = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.uninterruptible(writing.withPermits(1)(effect))
 
       const putLinks = (run: Run) =>
         Effect.forEach(
@@ -107,11 +133,11 @@ export class RunStore extends Context.Service<
       // `produced` links survive a restart: they are put again from what was kept.
       yield* Effect.forEach(kept.values(), putLinks, { discard: true })
 
-      const persist = (run: Run) =>
+      /** Writes `run`'s file and the index of `all`, the runs as they will be served. */
+      const persist = (run: Run, all: ReadonlyMap<string, Run>) =>
         Effect.gen(function* () {
           yield* Effect.flatMap(fileOf(run.id), (file) => file.write({ version: 1, run }))
-          const all = (yield* SubscriptionRef.get(runs)).values()
-          yield* index.write({ version: 1, runs: indexOf(all) })
+          yield* index.write({ version: 1, runs: indexOf(all.values()) })
         })
 
       const notifyOf = (before: Run | undefined, after: Run) =>
@@ -125,11 +151,11 @@ export class RunStore extends Context.Service<
        * What happened to the run, as events: scoped by the run (its parent for a step's launch and
        * return) and its root, trusted as the run is.
        */
-      const record = (before: Run | undefined, after: Run) =>
+      const record = (before: Run | undefined, after: Run, all: ReadonlyMap<string, Run>) =>
         Effect.gen(function* () {
           const happened = runEventsOf(before, after)
           if (happened.length === 0) return
-          const scope = runScopeOf(yield* SubscriptionRef.get(runs), after)
+          const scope = runScopeOf(all, after)
           for (const one of happened) {
             yield* events
               .dispatch({
@@ -157,27 +183,39 @@ export class RunStore extends Context.Service<
           ? Effect.void
           : Effect.ignore(update(child.parent, (parent, now) => withChildWait(parent, child, now)))
 
+      /**
+       * `after`, scrubbed already, kept (`before` is `undefined` for a new run): written, its links
+       * put, told, recorded, then served. Under `writing`.
+       */
+      const keep = (current: ReadonlyMap<string, Run>, before: Run | undefined, after: Run) =>
+        Effect.gen(function* () {
+          const next = new Map(current).set(after.id, after)
+          yield* persist(after, next)
+          if (after.produced.length !== (before?.produced.length ?? 0)) yield* putLinks(after)
+          yield* notifyOf(before, after)
+          yield* record(before, after, next)
+          yield* SubscriptionRef.set(runs, next)
+        })
+
       const update = Effect.fn("runs.RunStore.update")(function* (
         id: string,
         f: (run: Run, now: number) => Run,
       ): Effect.fn.Return<Run, Refused> {
-        const now = yield* Clock.currentTimeMillis
-        const result = yield* SubscriptionRef.modify(runs, (current) => {
-          const before = current.get(id)
-          if (before === undefined) return [null, current] as const
-          const after = f(before, now)
-          if (after === before) return [{ before, after }, current] as const
-          return [{ before, after }, new Map(current).set(id, after)] as const
-        })
+        const result = yield* serialized(
+          Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis
+            const current = yield* SubscriptionRef.get(runs)
+            const before = current.get(id)
+            if (before === undefined) return null
+            const after = scrubbedRun(before, f(before, now), yield* redactor.scrubber)
+            if (after !== before) yield* keep(current, before, after)
+            return { before, after }
+          }),
+        )
         if (result === null) return yield* Effect.fail(unknown(id))
         const { before, after } = result
-        if (after !== before) {
-          yield* persist(after)
-          if (after.produced.length !== before.produced.length) yield* putLinks(after)
-          yield* notifyOf(before, after)
-          yield* record(before, after)
-          yield* mirror(before, after)
-        }
+        // Outside `writing`: it changes the parent, one more change.
+        if (after !== before) yield* mirror(before, after)
         return after
       })
 
@@ -193,11 +231,13 @@ export class RunStore extends Context.Service<
           return run === undefined ? yield* Effect.fail(unknown(id)) : run
         }),
         put: Effect.fn("runs.RunStore.put")(function* (run: Run) {
-          yield* SubscriptionRef.update(runs, (current) => new Map(current).set(run.id, run))
-          yield* persist(run)
-          yield* notifyOf(undefined, run)
-          yield* record(undefined, run)
-          return run
+          return yield* serialized(
+            Effect.gen(function* () {
+              const kept = scrubbedRun(undefined, run, yield* redactor.scrubber)
+              yield* keep(yield* SubscriptionRef.get(runs), undefined, kept)
+              return kept
+            }),
+          )
         }),
         update,
         track: Effect.fn("runs.RunStore.track")(
@@ -211,29 +251,30 @@ export class RunStore extends Context.Service<
           Effect.sync(() => void fibers.delete(id)),
         ),
         remove: Effect.fn("runs.RunStore.remove")(function* (ids: ReadonlyArray<string>) {
-          const removed = yield* SubscriptionRef.modify(runs, (current) => {
-            const gone = ids.flatMap((id) => {
-              const run = current.get(id)
-              return run === undefined ? [] : [run]
-            })
-            if (gone.length === 0) return [gone, current] as const
-            const next = new Map(current)
-            for (const run of gone) next.delete(run.id)
-            return [gone, next] as const
-          })
-          if (removed.length === 0) return removed
-          const all = (yield* SubscriptionRef.get(runs)).values()
-          yield* index.write({ version: 1, runs: indexOf(all) })
-          yield* Effect.forEach(
-            removed,
-            (run) =>
-              Effect.andThen(
-                home.remove(`${RUNS_FOLDER}/${run.id}.json`),
-                links.dropProduced(run.id),
-              ),
-            { discard: true },
+          return yield* serialized(
+            Effect.gen(function* () {
+              const current = yield* SubscriptionRef.get(runs)
+              const removed = ids.flatMap((id) => {
+                const run = current.get(id)
+                return run === undefined ? [] : [run]
+              })
+              if (removed.length === 0) return removed
+              const next = new Map(current)
+              for (const run of removed) next.delete(run.id)
+              yield* index.write({ version: 1, runs: indexOf(next.values()) })
+              yield* Effect.forEach(
+                removed,
+                (run) =>
+                  Effect.andThen(
+                    home.remove(`${RUNS_FOLDER}/${run.id}.json`),
+                    links.dropProduced(run.id),
+                  ),
+                { discard: true },
+              )
+              yield* SubscriptionRef.set(runs, next)
+              return removed
+            }),
           )
-          return removed
         }),
       })
     }),

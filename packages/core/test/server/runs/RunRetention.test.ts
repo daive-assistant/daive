@@ -170,14 +170,21 @@ describe("runs kept for a settable time", () => {
       yield* Effect.gen(function* () {
         const store = yield* RunStore
         const ids = Effect.map(SubscriptionRef.get(store.runs), (runs) => [...runs.keys()].sort())
+        // The runs held change once their files are gone: read again until they do.
+        const idsOnce = (expected: ReadonlyArray<string>) =>
+          TestClock.withLive(
+            eventually(ids, (it) => JSON.stringify(it) === JSON.stringify(expected)),
+          )
         assert.deepStrictEqual(yield* ids, ["first", "second"])
         yield* TestClock.adjust("30 days")
+        // Time for a purge under way to land, had one started.
+        yield* TestClock.withLive(Effect.sleep("200 millis"))
         assert.deepStrictEqual(yield* ids, ["first", "second"])
         yield* TestClock.adjust("1 day")
-        assert.deepStrictEqual(yield* ids, ["second"])
+        assert.deepStrictEqual(yield* idsOnce(["second"]), ["second"])
         assert.isFalse(yield* TestClock.withLive(settled(() => kept(home, "first"), false)))
         yield* TestClock.adjust("20 days")
-        assert.deepStrictEqual(yield* ids, [])
+        assert.deepStrictEqual(yield* idsOnce([]), [])
         // Asked for by hand: nothing is left to purge.
         assert.deepStrictEqual(yield* (yield* RunRetention).purge, [])
       }).pipe(Effect.provide(retentionAt(home)), Effect.scoped)

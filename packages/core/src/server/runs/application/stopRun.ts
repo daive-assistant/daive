@@ -5,20 +5,22 @@ import { moved } from "../domain/runRecord.ts"
 import type { RunStore } from "./RunStore.ts"
 
 /**
- * Stop, without its kind's cancel path (the `Launcher` decides): `halt` stops the run's live
- * children first, each the same way, then interrupts its body, and its linked sessions' turns stop
- * (the sessions stay); `stop` then ends it `cancelled`. A run that ended is refused.
+ * Stop, without its kind's cancel path (the `Launcher` decides): `halt` interrupts the run's body
+ * first, so that nothing it does after can end the run another way (a body that follows its step
+ * would see the step end and return, ending the run `succeeded`); then it stops the run's live
+ * children, each the same way, and its linked sessions' turns stop (the sessions stay); `stop` then
+ * ends it `cancelled`. A run that ended is refused.
  */
 export const stopRunWith = (store: RunStore["Service"], sessions: Sessions["Service"]) => {
   const halt = (run: Run): Effect.Effect<void> =>
     Effect.gen(function* () {
+      const fiber = yield* store.fiberOf(run.id)
+      if (fiber !== undefined) yield* Fiber.interrupt(fiber)
+      yield* store.untrack(run.id)
       const children = [...(yield* SubscriptionRef.get(store.runs)).values()].filter(
         (it) => it.parent === run.id && !isEnded(it.status),
       )
       yield* Effect.forEach(children, (child) => Effect.ignore(stop(child.id)), { discard: true })
-      const fiber = yield* store.fiberOf(run.id)
-      if (fiber !== undefined) yield* Fiber.interrupt(fiber)
-      yield* store.untrack(run.id)
       // A linked session's turn stops too; the session stays.
       const now = yield* Effect.orDie(store.get(run.id))
       yield* Effect.forEach(now.sessions, (session) => Effect.ignore(sessions.interrupt(session)), {

@@ -34,7 +34,7 @@ const storeOf = (
 }
 
 describe("stopRunWith", () => {
-  it.live("stops a run's live steps first, its body, and the turns of its sessions", () =>
+  it.live("stops a run's body first, then its live steps, and the turns of its sessions", () =>
     Effect.gen(function* () {
       const step = { _tag: "Run", run: "run-1", step: "a#1" } as const
       const runs = yield* SubscriptionRef.make<ReadonlyMap<string, Run>>(
@@ -75,7 +75,7 @@ describe("stopRunWith", () => {
         ["run-1", "run-2", "run-3", "run-4"].map((id) => after.get(id)?.status),
         ["cancelled", "cancelled", "succeeded", "running"],
       )
-      assert.deepStrictEqual(order, ["run-2", "run-1"])
+      assert.deepStrictEqual(order, ["run-1", "run-2"])
       assert.deepStrictEqual(interrupted, ["s-2", "s-1"])
       assert.deepStrictEqual([...fibers.keys()], ["run-4"])
       assert.strictEqual(keyOf(after.get("run-1")?.error), "core.run.stopped")
