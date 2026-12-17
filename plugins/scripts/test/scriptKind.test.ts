@@ -1,6 +1,7 @@
 import {
   DEFAULT_WORKTREE_POLICY,
   literal,
+  type OperationInfo,
   OUTPUT_LIMITS,
   type OutputSpec,
   Refused,
@@ -90,25 +91,43 @@ const PULLED_AGAIN: ReadonlyArray<FileFingerprint> = [
 interface Disk {
   folders: Record<string, ReadonlyArray<FileFingerprint>>
   issues: ScriptInfo["issues"]
-  /** How many times a folder was read. */
-  reads: number
+  /** The writes their `script.json` declares. */
+  writes: ReadonlyArray<string>
 }
+
+/** A function of a plugin that writes, and one that reads. */
+const functionOf = (id: string, label: string, effect: "read" | "write"): OperationInfo => ({
+  id,
+  plugin: "probe",
+  kind: "probe.note",
+  label: literal(label),
+  description: label,
+  inputs: [],
+  outputs: [],
+  effect,
+  confirm: effect === "write",
+  trust: "own",
+})
+const FUNCTIONS = [
+  functionOf("probe.read_note", "Read a note", "read"),
+  functionOf("probe.post_note", "Post on a note", "write"),
+  functionOf("probe.close_note", "Close a note", "write"),
+]
 
 const infoOf = (name: string, disk: Disk): ScriptInfo => ({
   name,
-  file: FILE,
+  file: disk.writes.length === 0 ? FILE : { ...FILE, writes: disk.writes },
   digest: digestOfFingerprints(disk.folders[name] ?? []),
   issues: disk.issues,
 })
 
 const fakeScripts = (disk: Disk) => {
   const known = <A>(name: string, give: () => A) =>
-    Effect.suspend(() => {
-      disk.reads += 1
-      return disk.folders[name] === undefined
+    Effect.suspend(() =>
+      disk.folders[name] === undefined
         ? Effect.fail(new Refused({ message: ScriptMessages.text("refused.unknown", { name }) }))
-        : Effect.succeed(give())
-    })
+        : Effect.succeed(give()),
+    )
   const notUsed = Effect.die("not used by the kind")
   return Scripts.of({
     folder: "/project/scripts",
@@ -116,7 +135,11 @@ const fakeScripts = (disk: Disk) => {
     list: Effect.succeed([]),
     get: (name) => known(name, () => infoOf(name, disk)),
     folderOf: (name) => known(name, () => `/project/scripts/${name}`),
-    fingerprints: (name) => known(name, () => disk.folders[name] ?? []),
+    reading: (name) =>
+      known(name, () => ({
+        script: infoOf(name, disk),
+        fingerprints: disk.folders[name] ?? [],
+      })),
     source: () => notUsed,
     check: () => Effect.succeed([]),
     save: () => notUsed,
@@ -142,13 +165,16 @@ const withKind = <A, E>(
     readonly disk: Disk
     /** Every execution the runner was asked for: one per process that would start. */
     readonly executions: Array<ScriptExecution>
+    /** The writes each of them may make without asking me, in the same order. */
+    readonly granted: Array<ReadonlyArray<string>>
     readonly files: ReturnType<typeof memoryFiles>
     readonly approvedDigest: (name: string) => string | undefined
   }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
-    const disk: Disk = { folders: { ready: SAVED }, issues: [], reads: 0, ...world.disk }
+    const disk: Disk = { folders: { ready: SAVED }, issues: [], writes: [], ...world.disk }
     const executions: Array<ScriptExecution> = []
+    const granted: Array<ReadonlyArray<string>> = []
     const files = memoryFiles(
       world.approved === undefined
         ? {}
@@ -187,9 +213,15 @@ const withKind = <A, E>(
       ),
       Layer.succeed(
         ScriptCalls,
-        ScriptCalls.of({ open: () => Effect.succeed(() => Effect.succeed(null)) }),
+        ScriptCalls.of({
+          open: (_scope, _script, writes) =>
+            Effect.sync(() => {
+              granted.push(writes)
+              return () => Effect.succeed(null)
+            }),
+        }),
       ),
-      Layer.succeed(Catalog, fakeCatalog({}, [note])),
+      Layer.succeed(Catalog, fakeCatalog({ functions: FUNCTIONS }, [note])),
       Layer.succeed(Runs, fakeRuns(world.runs ?? [])),
       Layer.succeed(
         Workspaces,
@@ -220,6 +252,7 @@ const withKind = <A, E>(
       kind,
       disk,
       executions,
+      granted,
       files,
       approvedDigest: (name) =>
         (files.held.get(APPROVALS_FILE) as ApprovalsFile | undefined)?.scripts[name]?.digest,
@@ -236,6 +269,9 @@ const failure = (exit: Exit.Exit<void, RunFailed | RunInterrupted>) =>
         onSome: (error) => keyOf(error.message),
       })
     : null
+
+/** A plugin's trigger: nobody is behind its runs. */
+const TRIGGER = { _tag: "Trigger", trigger: "probe/alone", approved: false } as const
 
 const launched = (name: string, answers: ScopeAnswers, patch: Partial<Run> = {}) =>
   recordingScope(runOf(name, patch), answers)
@@ -254,25 +290,6 @@ describe("the script kind", () => {
         // After a restart a run of a script is interrupted: nothing follows a process that is gone.
         assert.isUndefined(kind.reattach)
         assert.isUndefined(kind.resume)
-      }),
-    ),
-  )
-})
-
-describe("a run nobody is behind", () => {
-  it.effect("never starts the script: it fails before anything is read or spawned", () =>
-    withKind({ approved: { ready: SAVED } }, ({ kind, disk, executions, files }) =>
-      Effect.gen(function* () {
-        // A plugin's trigger, and a step of its run: approved or not, never.
-        for (const patch of [{}, { parent: "run-0" }] satisfies ReadonlyArray<Partial<Run>>) {
-          const { scope, calls } = launched("ready", { behind: "nobody" }, patch)
-          const exit = yield* Effect.exit(start(kind, scope))
-          assert.strictEqual(failure(exit), "scripts.guard.nobodyBehind")
-          assert.deepStrictEqual(calls, [])
-        }
-        assert.deepStrictEqual(executions, [])
-        assert.strictEqual(disk.reads, 0)
-        assert.strictEqual(files.writes.size, 0)
       }),
     ),
   )
@@ -358,7 +375,74 @@ describe("a run I launched", () => {
   )
 })
 
-describe("a run a rule launched alone", () => {
+describe("a run a rule or a plugin launched alone", () => {
+  it.effect("starts for a plugin's trigger too when its folder is as I approved it", () =>
+    withKind(
+      { approved: { ready: SAVED }, disk: { writes: ["probe.post_note"] } },
+      ({ kind, executions, granted, files }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched("ready", { behind: "nobody" }, { launchedBy: TRIGGER })
+          yield* start(kind, scope)
+          assert.strictEqual(executions.length, 1)
+          assert.deepStrictEqual(granted, [["probe.post_note"]])
+          assert.deepStrictEqual(of("confirm"), [])
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
+  it.effect("waits on a card that names the plugin, or my automation, that started it", () =>
+    withKind(
+      {
+        disk: { folders: { ready: PULLED }, writes: ["probe.post_note"] },
+        approved: { ready: SAVED },
+        runs: [runOf("other", { id: "top", launchedBy: TRIGGER })],
+      },
+      ({ kind, executions, files }) =>
+        Effect.gen(function* () {
+          const rule = {
+            _tag: "Rule",
+            rule: "core/notes",
+            event: "e",
+            approved: true,
+            depth: 1,
+          } as const
+          const runs = [
+            launched("ready", { behind: "nobody" }, { launchedBy: TRIGGER }),
+            // A step names who launched the top of its parents, not the run above it.
+            launched(
+              "ready",
+              { behind: "nobody" },
+              { parent: "top", launchedBy: { _tag: "Run", run: "top", step: "script#1" } },
+            ),
+            launched("ready", { behind: "rule" }, { launchedBy: rule }),
+          ]
+          const said: Array<unknown> = []
+          for (const { scope, of } of runs) {
+            const exit = yield* Effect.exit(start(kind, scope))
+            assert.strictEqual(failure(exit), "scripts.guard.changedRefused")
+            said.push(
+              of("confirm")[0]?.request.preview.facts.map((fact) => [
+                keyOf(fact.label),
+                fact.value,
+              ]),
+            )
+          }
+          const rest = [
+            ["scripts.guard.files", "script.ts"],
+            ["scripts.guard.write", "probe.post_note"],
+          ]
+          assert.deepStrictEqual(said, [
+            [["scripts.guard.byPlugin", "probe/alone"], ...rest],
+            [["scripts.guard.byPlugin", "probe/alone"], ...rest],
+            [["scripts.guard.byAutomation", "notes"], ...rest],
+          ])
+          assert.deepStrictEqual(executions, [])
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
   it.effect("starts a script as I approved it, asking nothing and recording nothing", () =>
     withKind({ approved: { ready: SAVED } }, ({ kind, executions, files }) =>
       Effect.gen(function* () {
@@ -480,6 +564,151 @@ describe("a run a rule launched alone", () => {
           assert.strictEqual(of("confirm").length, 1)
           assert.deepStrictEqual(executions, [])
           assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+})
+
+describe("the writes a run may make without asking me", () => {
+  const WRITES = ["probe.post_note"]
+
+  it.effect("are those the folder declares, once I launch it as I approved it", () =>
+    withKind(
+      { disk: { writes: [...WRITES, ...WRITES] }, approved: { ready: SAVED } },
+      ({ kind, granted, files }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched("ready", { behind: "me" })
+          yield* start(kind, scope)
+          assert.deepStrictEqual(granted, [WRITES])
+          assert.deepStrictEqual(of("confirm"), [])
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
+  it.effect("are shown before my own launch approves them, by their label", () =>
+    withKind(
+      {
+        disk: { folders: { ready: PULLED }, writes: ["probe.post_note", "probe.close_note"] },
+        approved: { ready: SAVED },
+      },
+      ({ kind, executions, granted, approvedDigest, files }) =>
+        Effect.gen(function* () {
+          // No: nothing starts, and my launch approved nothing.
+          const no = launched("ready", { behind: "me", confirms: ["deny"] })
+          assert.strictEqual(
+            failure(yield* Effect.exit(start(kind, no.scope))),
+            "scripts.guard.changedRefused",
+          )
+          assert.deepStrictEqual(executions, [])
+          assert.strictEqual(files.writes.size, 0)
+
+          const yes = launched("ready", { behind: "me", confirms: ["allow"] })
+          yield* start(kind, yes.scope)
+          assert.deepStrictEqual(yes.of("confirm")[0]?.request.preview.facts, [
+            { label: { key: "scripts.guard.files" }, value: "script.ts" },
+            {
+              label: { key: "scripts.guard.write", params: { label: literal("Post on a note") } },
+              value: "probe.post_note",
+            },
+            {
+              label: { key: "scripts.guard.write", params: { label: literal("Close a note") } },
+              value: "probe.close_note",
+            },
+          ])
+          assert.deepStrictEqual(granted, [["probe.post_note", "probe.close_note"]])
+          assert.strictEqual(approvedDigest("ready"), digestOfFingerprints(PULLED))
+        }),
+    ),
+  )
+
+  it.effect("are none for a step of my run whose folder I did not approve: each asks", () =>
+    withKind(
+      {
+        disk: { folders: { ready: SAVED, other: PULLED }, writes: WRITES },
+        approved: { ready: SAVED },
+        runs: [runOf("ready", { id: "top" })],
+      },
+      ({ kind, executions, granted, files }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched("other", { behind: "me" }, { parent: "top" })
+          yield* start(kind, scope)
+          assert.strictEqual(executions.length, 1)
+          assert.deepStrictEqual(granted, [[]])
+          assert.deepStrictEqual(of("confirm"), [])
+          assert.strictEqual(files.writes.size, 0)
+        }),
+    ),
+  )
+
+  it.effect("are those of the card I said yes to, whatever the folder declared since", () =>
+    withKind(
+      { disk: { folders: { ready: PULLED }, writes: WRITES }, approved: { ready: SAVED } },
+      ({ kind, disk, executions, granted, approvedDigest }) =>
+        Effect.gen(function* () {
+          const { scope, of } = launched("ready", {
+            behind: "rule",
+            confirms: [
+              // While the card waits, a pull declares one more write.
+              () => {
+                disk.folders = { ready: PULLED_AGAIN }
+                disk.writes = ["probe.post_note", "probe.close_note"]
+                return "allow"
+              },
+              () => {
+                assert.strictEqual(executions.length, 0)
+                return "allow"
+              },
+            ],
+          })
+          yield* start(kind, scope)
+          // Asked again, on a card that names it: the first yes was not to that.
+          const named = of("confirm").map(({ request }) =>
+            request.preview.facts
+              .filter((fact) => keyOf(fact.label) === "scripts.guard.write")
+              .map((fact) => fact.value),
+          )
+          assert.deepStrictEqual(named, [WRITES, ["probe.post_note", "probe.close_note"]])
+          assert.deepStrictEqual(granted, [["probe.post_note", "probe.close_note"]])
+          assert.strictEqual(approvedDigest("ready"), digestOfFingerprints(PULLED_AGAIN))
+          // What runs is the files that card named: the loader refuses any other content.
+          assert.deepStrictEqual(executions[0]?.files, PULLED_AGAIN)
+        }),
+    ),
+  )
+
+  it.effect("are judged again by the next run: a yes is to one folder", () =>
+    withKind({ disk: { writes: WRITES }, approved: { ready: SAVED } }, ({ kind, disk, granted }) =>
+      Effect.gen(function* () {
+        yield* start(kind, launched("ready", { behind: "rule" }).scope)
+        disk.folders = { ready: PULLED }
+        const next = launched("ready", { behind: "rule" })
+        assert.strictEqual(
+          failure(yield* Effect.exit(start(kind, next.scope))),
+          "scripts.guard.changedRefused",
+        )
+        assert.strictEqual(next.of("confirm").length, 1)
+        assert.deepStrictEqual(granted, [WRITES])
+      }),
+    ),
+  )
+
+  it.effect("keep the script from launching when one is no write of this Daive", () =>
+    withKind(
+      { disk: { writes: ["probe.ghost", "probe.read_note"] }, approved: { ready: SAVED } },
+      ({ kind, executions }) =>
+        Effect.gen(function* () {
+          const defs = Option.getOrElse(yield* Stream.runHead(kind.definitions), () => [])
+          assert.deepStrictEqual(
+            defs[0]?.issues.map((issue) => [issue.at, issue.code]),
+            [
+              ["writes.0", "scripts.issue.writeUnknown"],
+              ["writes.1", "scripts.issue.writeReads"],
+            ],
+          )
+          const exit = yield* Effect.exit(start(kind, launched("ready", { behind: "me" }).scope))
+          assert.strictEqual(failure(exit), "scripts.end.hasIssues")
+          assert.deepStrictEqual(executions, [])
         }),
     ),
   )

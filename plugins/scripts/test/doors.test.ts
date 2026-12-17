@@ -73,6 +73,21 @@ describe("the doors of the scripts plugin", () => {
     assert.strictEqual(count("server/application/ScriptCalls.ts", /\.call\(/g), 1)
     assert.strictEqual(count("server/application/ScriptRunner.ts", /\bexecution\.call\(/g), 1)
     assert.strictEqual(count("server/application/ScriptRunner.ts", /\.call\(/g), 1)
+    // Approved beforehand in that one call, for the writes the kind handed over with the run.
+    const calls = codeOf(join(SRC, "server/application/ScriptCalls.ts"))
+    assert.match(calls, /\(calling\.writes\.has\(args\.id\) \? \{ approved: true \} : \{\}\)/)
+    assert.deepStrictEqual(calls.match(/approv\w*/gi), ["approved"])
+    assert.deepStrictEqual(using(/approved: true/), ["server/application/ScriptCalls.ts"])
+    // What was judged is what is handed over: the kind opens the calls, with the admission's writes.
+    assert.deepStrictEqual(using(/\bcalls\.open\(/), ["server/application/scriptKind.ts"])
+    assert.match(
+      codeOf(join(SRC, "server/application/scriptKind.ts")),
+      /const \{ script, fingerprints, writes \} = yield\* admitted\(scope\)/,
+    )
+    assert.strictEqual(
+      count("server/application/scriptKind.ts", /calls\.open\(scope, script\.name, writes\)/g),
+      1,
+    )
     // It offers none itself, and shows no preview of its own for one.
     assert.deepStrictEqual(using(/registerOperation|registerFunction|\.confirm\(/), [
       "server/application/scriptKind.ts",
@@ -109,7 +124,7 @@ describe("the doors of the scripts plugin", () => {
       "server/application/scriptKind.ts",
       "server/index.ts",
     ])
-    // The kind approves twice: my own launch, and my yes on the card of a changed script.
+    // The kind approves twice: my own launch, and my yes on the card of a script not as approved.
     assert.strictEqual(count("server/application/scriptKind.ts", /\.approve\(/g), 2)
     // The handlers approve once, in SaveScript.
     const handlers = codeOf(join(SRC, "server/index.ts"))
@@ -119,9 +134,9 @@ describe("the doors of the scripts plugin", () => {
       handlers.indexOf("DeleteScript:"),
     )
     assert.include(saveScript, ".approve(")
-    for (const file of ["server/application/ScriptCalls.ts", "server/application/Asks.ts"]) {
-      assert.notMatch(codeOf(join(SRC, file)), /approv/i, file)
-    }
+    // What answers a script's calls never reaches them (its one `approved` is told above).
+    assert.notMatch(codeOf(join(SRC, "server/application/ScriptCalls.ts")), /approv(?!ed: true)/i)
+    assert.notMatch(codeOf(join(SRC, "server/application/Asks.ts")), /approv/i)
   })
 
   it("keeps files of its own in two places only: the approvals and a script's state", () => {

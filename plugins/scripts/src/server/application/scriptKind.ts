@@ -18,17 +18,19 @@ import {
 import { Effect, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
 import type { FileFingerprint } from "../../shared/folderDigest.ts"
+import { declaredWritesOf } from "../../shared/rpcs.ts"
 import {
   actionDefOfScript,
   SCRIPT_KIND,
   SCRIPT_LIMITS,
-  type ScriptInfo,
   timeoutOf,
+  writesOf,
 } from "../../shared/script.ts"
-import { admissionOf, changedPreview } from "../domain/approvals.ts"
+import { admissionOf, startPreview } from "../domain/approvals.ts"
 import { chainProblem } from "../domain/calls.ts"
 import { Approvals } from "./Approvals.ts"
 import { ancestorsOf } from "./ancestors.ts"
+import { checkedScripts, functionsNow, withWritesIssues } from "./declaredWrites.ts"
 import { EditorFiles } from "./EditorFiles.ts"
 import { digestOfFingerprints } from "./folderFiles.ts"
 import { ScriptCalls } from "./ScriptCalls.ts"
@@ -69,22 +71,22 @@ export const returnedLine = (
  * The `script` kind of action: its definitions are the scripts' folders; a run executes the
  * script's program once, in the run's checkout, and what it returns gives the run its outputs.
  *
- * Who may start the process is decided here, first, from who is behind the run as the core judged
- * it (`RunScope.behind`), before anything is spawned:
+ * Who may start the process, and which of its writes leave without asking me, is decided here,
+ * first, before anything is spawned: from who is behind the run as the core judged it
+ * (`RunScope.behind`) and from whether the folder is as I approved it on this machine
+ * (`admissionOf`, the table). A folder that has to be asked about waits on a confirm card that
+ * names who started it, the files that changed and the writes it declares: yes approves the folder
+ * as the card read it and starts, no ends the run. A folder that changed again while the card
+ * waited is asked again: what I approve is what runs.
  *
- * - nobody (a plugin's trigger, a plugin's rule alone, a step of either): never. The run fails.
- * - me (the dialog, a firing I released): it starts, and its folder is approved as it is. A step of
- *   my run starts too, and approves nothing: what a script launched is not my gesture.
- * - a rule that fired alone (or a step of its run): only when the folder is as I approved it on
- *   this machine. Otherwise the run waits on a confirm card that names the files that changed:
- *   yes approves the folder as the card read it and starts, no ends the run. A folder that
- *   changed again while the card waited is asked again: what I approve is what runs.
+ * Everything comes from the one reading that was judged (`Scripts.reading`): the files the process
+ * may load, and the writes it may make. A `script.json` that changes later gives the run nothing.
  *
  * A script with issues does not start; a script does not launch itself, not even through another
  * script (a run of it among the run's parents), and scripts launch one
  * another `SCRIPT_LIMITS.maxDepth` deep at most. What the script then does toward the outside is
  * the core's to guard (`ScriptCalls`). A run of a script has no `reattach` nor `resume`: after a
- * restart it is `interrupted`.
+ * restart it is `interrupted`, and one I start again is judged again.
  */
 export const makeScriptKind = Effect.gen(function* () {
   const scripts = yield* Scripts
@@ -96,57 +98,22 @@ export const makeScriptKind = Effect.gen(function* () {
   const runs = yield* Runs
   const workspaces = yield* Workspaces
 
-  /** The script as its folder is now, with each file's fingerprint: refused when it cannot run. */
+  /** The script as its folder is now, in one reading, checked against the functions of now. */
   const read = (name: string) =>
     Effect.gen(function* () {
-      const script = yield* scripts.get(name)
-      const fingerprints = yield* scripts.fingerprints(name)
-      return { script, fingerprints }
-    }).pipe(Effect.mapError((refused) => failed(refused.message)))
-
-  const runnable = (script: ScriptInfo) =>
-    script.issues.length > 0
-      ? Effect.fail(failed(ScriptMessages.text("end.hasIssues")))
-      : Effect.void
-
-  /**
-   * The script a run alone may start: as I approved it, or as I said yes to on the card. Asked
-   * again when its folder is no longer what the card read.
-   */
-  const approved = (scope: RunScope, name: string) =>
-    Effect.gen(function* () {
-      while (true) {
-        const now = yield* read(name)
-        yield* runnable(now.script)
-        if (yield* approvals.isApproved(name, now.fingerprints)) return now
-        const change = yield* approvals.changeOf(name, now.fingerprints)
-        const answer = yield* scope.confirm({
-          preview: changedPreview(name, change, scriptEditorRoute(name)),
-          allow: ScriptMessages.text("guard.run"),
-          deny: ScriptMessages.text("guard.skip"),
-        })
-        if (answer === "deny") {
-          return yield* failed(
-            ScriptMessages.text(change.unseen ? "guard.unseenRefused" : "guard.changedRefused"),
-          )
-        }
-        // My yes is to the folder the card read: one that changed since is asked again.
-        const after = yield* read(name)
-        if (sameFolder(after.fingerprints, now.fingerprints)) {
-          yield* approvals.approve(name, now.fingerprints)
-        }
-      }
+      const { script, fingerprints } = yield* scripts
+        .reading(name)
+        .pipe(Effect.mapError((refused) => failed(refused.message)))
+      const functions = yield* functionsNow(catalog)
+      const checked = withWritesIssues(script, functions)
+      if (checked.issues.length > 0) return yield* failed(ScriptMessages.text("end.hasIssues"))
+      return { script, fingerprints, declared: declaredWritesOf(script.file, functions) }
     })
 
   /** The script of the run of `scope`, once it may start; fails the run otherwise. */
   const admitted = (scope: RunScope) =>
     Effect.gen(function* () {
       const name = scope.run.subject.name
-      const admission = admissionOf(scope.behind, scope.run.parent !== null)
-      // Nobody is behind it: nothing is read of the script, nothing is spawned.
-      if (admission._tag === "refuse") {
-        return yield* failed(ScriptMessages.text("guard.nobodyBehind"))
-      }
       const chain = yield* ancestorsOf(runs, scope.run)
       const problem = chain.complete
         ? chainProblem(
@@ -160,11 +127,43 @@ export const makeScriptKind = Effect.gen(function* () {
           ScriptMessages.text("guard.tooDeep", { depth: SCRIPT_LIMITS.maxDepth }),
         )
       }
-      if (admission._tag === "approved") return yield* approved(scope, name)
-      const now = yield* read(name)
-      yield* runnable(now.script)
-      if (admission.record) yield* approvals.approve(name, now.fingerprints)
-      return now
+      while (true) {
+        const now = yield* read(name)
+        const writes = writesOf(now.script.file)
+        const admission = admissionOf({
+          behind: scope.behind,
+          step: scope.run.parent !== null,
+          approved: yield* approvals.isApproved(name, now.fingerprints),
+          writes: writes.length > 0,
+        })
+        if (admission._tag === "start") {
+          if (admission.record) yield* approvals.approve(name, now.fingerprints)
+          return { ...now, writes: admission.writes ? writes : [] }
+        }
+        const change = yield* approvals.changeOf(name, now.fingerprints)
+        const answer = yield* scope.confirm({
+          preview: startPreview({
+            name,
+            change,
+            editor: scriptEditorRoute(name),
+            writes: now.declared,
+            launchedBy: (chain.runs.at(-1) ?? scope.run).launchedBy,
+          }),
+          allow: ScriptMessages.text("guard.run"),
+          deny: ScriptMessages.text("guard.skip"),
+        })
+        if (answer === "deny") {
+          return yield* failed(
+            ScriptMessages.text(change.unseen ? "guard.unseenRefused" : "guard.changedRefused"),
+          )
+        }
+        // My yes is to the folder the card read: one that changed since is asked again.
+        const after = yield* read(name)
+        if (sameFolder(after.fingerprints, now.fingerprints)) {
+          yield* approvals.approve(name, now.fingerprints)
+          return { ...now, writes }
+        }
+      }
     })
 
   /** The `{ target }` outputs written as text, as targets the catalog knows. */
@@ -192,8 +191,8 @@ export const makeScriptKind = Effect.gen(function* () {
 
   const start = (scope: RunScope) =>
     Effect.gen(function* () {
-      // The files as approved (or read for my launch): the only ones the script's process loads.
-      const { script, fingerprints } = yield* admitted(scope)
+      // As judged: the only files the script's process loads, the only writes that do not ask.
+      const { script, fingerprints, writes } = yield* admitted(scope)
       const run = scope.run
       const folder = yield* scripts
         .folderOf(script.name)
@@ -213,7 +212,7 @@ export const makeScriptKind = Effect.gen(function* () {
           inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
           target: Object.values(run.targets).flat()[0] ?? null,
           modules: yield* editorFiles.modules,
-          call: yield* calls.open(scope, script.name),
+          call: yield* calls.open(scope, script.name, writes),
           onLog: scope.log,
           timeout: timeoutOf(script.file),
         })
@@ -237,7 +236,9 @@ export const makeScriptKind = Effect.gen(function* () {
     label: ScriptMessages.text("kind"),
     plural: ScriptMessages.text("kindPlural"),
     editorOf: (def) => scriptEditorRoute(def.name),
-    definitions: scripts.changes.pipe(Stream.map((all) => all.map(actionDefOfScript))),
+    definitions: checkedScripts(scripts, catalog).pipe(
+      Stream.map((all) => all.map(actionDefOfScript)),
+    ),
     start,
   }
   return kind

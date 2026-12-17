@@ -64,6 +64,8 @@ interface Calling {
   readonly scope: RunScope
   /** The script's name. */
   readonly script: string
+  /** The functions whose write leaves without asking me: those its folder declared when admitted. */
+  readonly writes: ReadonlySet<string>
   /** How many runs it launched so far: its steps are `script#<n>`. */
   readonly steps: Ref.Ref<number>
   /** Its calls Daive holds now. */
@@ -88,7 +90,9 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  * the core's guards. Nothing here decides what a script may do toward the outside:
  *
  * - a plugin's function goes to `RunScope.call`, here and nowhere else (`test/doors.test.ts`): the
- *   core asks me before every write, on the function's own preview, whoever is behind the run;
+ *   core asks me before every write, on the function's own preview, whoever is behind the run, but
+ *   for the writes the kind hands over with the run (`writes`): those the folder declared when I
+ *   approved it. Nothing the script says, nor its `script.json` since, adds one;
  * - a launch goes to `RunScope.children.launch`: a step of this run, attended and marked as it is;
  * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`.
  *
@@ -104,8 +108,15 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
 export class ScriptCalls extends Context.Service<
   ScriptCalls,
   {
-    /** How the calls of the run of `scope`, a run of the script `script`, are answered. */
-    readonly open: (scope: RunScope, script: string) => Effect.Effect<ScriptCall>
+    /**
+     * How the calls of the run of `scope`, a run of the script `script`, are answered; `writes`:
+     * the functions whose write leaves without asking me, as the run was admitted.
+     */
+    readonly open: (
+      scope: RunScope,
+      script: string,
+      writes: ReadonlyArray<string>,
+    ) => Effect.Effect<ScriptCall>
   }
 >()("@daive/plugin-scripts/ScriptCalls") {
   static readonly layer = Layer.effect(
@@ -351,6 +362,7 @@ export class ScriptCalls extends Context.Service<
               ...(target === undefined ? {} : { target }),
               // Its preview and the run's waits show them: scrubbed as what a script keeps.
               inputs: yield* scrubbed(args.input as Readonly<Record<string, Value>>),
+              ...(calling.writes.has(args.id) ? { approved: true } : {}),
             })
             .pipe(
               Effect.mapError((failure) =>
@@ -480,10 +492,12 @@ export class ScriptCalls extends Context.Service<
       const open = Effect.fn("scripts.ScriptCalls.open")(function* (
         scope: RunScope,
         script: string,
+        writes: ReadonlyArray<string>,
       ) {
         const calling: Calling = {
           scope,
           script,
+          writes: new Set(writes),
           steps: yield* Ref.make(0),
           held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
         }

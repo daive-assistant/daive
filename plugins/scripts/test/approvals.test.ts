@@ -1,3 +1,4 @@
+import { literal } from "@daive/sdk/contracts"
 import { FileTooNew, PluginFiles } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
@@ -9,13 +10,15 @@ import {
   ApprovalsFile,
   admissionOf,
   approvalOf,
-  changedPreview,
   changeSince,
   FILES_SHOWN,
   filesLine,
   isApproved,
   START_OPERATION,
+  type Start,
   saveApprovalOf,
+  startedByOf,
+  startPreview,
   withApproval,
 } from "../src/server/domain/approvals.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
@@ -33,6 +36,9 @@ const PULLED: ReadonlyArray<FileFingerprint> = [
   { path: "script.ts", hash: "t2" },
 ]
 
+/** A write a script declares, as a card names it. */
+const LABELS = { function: "gitlab.add_labels", label: literal("Add labels") }
+
 const withApprovals = <A, E>(
   body: (files: ReturnType<typeof memoryFiles>) => Effect.Effect<A, E, Approvals>,
   seed: Readonly<Record<string, unknown>> = {},
@@ -43,18 +49,53 @@ const withApprovals = <A, E>(
   )
 }
 
-describe("who may start a script", () => {
-  it("is decided by who is behind the run, as the guards say", () => {
-    // Nobody (a plugin's trigger, a plugin's rule alone, a step of either): never.
-    assert.deepStrictEqual(admissionOf("nobody", false), { _tag: "refuse" })
-    assert.deepStrictEqual(admissionOf("nobody", true), { _tag: "refuse" })
-    // Me, from the dialog or a firing I released: it starts, and its folder is approved.
-    assert.deepStrictEqual(admissionOf("me", false), { _tag: "start", record: true })
-    // A step of my run starts, and approves nothing: a script launched it, not me.
-    assert.deepStrictEqual(admissionOf("me", true), { _tag: "start", record: false })
-    // A rule alone, and a step of its run: only as I approved it.
-    assert.deepStrictEqual(admissionOf("rule", false), { _tag: "approved" })
-    assert.deepStrictEqual(admissionOf("rule", true), { _tag: "approved" })
+describe("who may start a script, and which of its writes leave without asking", () => {
+  const me = { behind: "me", step: false } as const
+  const step = { behind: "me", step: true } as const
+  /** Nobody watching: a rule or a plugin alone, and a step of the run of either. */
+  const alone = (["rule", "nobody"] as const).flatMap((behind) =>
+    [false, true].map((one) => ({ behind, step: one })),
+  )
+  const declaring = [false, true]
+  const of = (who: Pick<Start, "behind" | "step">, approved: boolean, writes: boolean) =>
+    admissionOf({ ...who, approved, writes })
+
+  it("starts a folder as I approved it, its writes approved, whoever launched it", () => {
+    for (const who of [me, step, ...alone]) {
+      for (const writes of declaring) {
+        assert.deepStrictEqual(of(who, true, writes), {
+          _tag: "start",
+          record: false,
+          writes: true,
+        })
+      }
+    }
+  })
+
+  it("asks me before my own launch of another folder, when it declares writes", () => {
+    assert.deepStrictEqual(of(me, false, true), { _tag: "ask" })
+  })
+
+  it("starts and approves another folder I launch, when it declares none", () => {
+    assert.deepStrictEqual(of(me, false, false), { _tag: "start", record: true, writes: false })
+  })
+
+  it("starts a step of my run, approving nothing: each of its writes asks", () => {
+    for (const writes of declaring) {
+      assert.deepStrictEqual(of(step, false, writes), {
+        _tag: "start",
+        record: false,
+        writes: false,
+      })
+    }
+  })
+
+  it("asks me before a rule or a plugin alone starts a folder not as I approved it", () => {
+    for (const who of alone) {
+      for (const writes of declaring) {
+        assert.deepStrictEqual(of(who, false, writes), { _tag: "ask" })
+      }
+    }
   })
 })
 
@@ -118,13 +159,14 @@ describe("the approvals, as data", () => {
       ...PULLED,
     ]
     const since = changeSince(approvalOf(approved, "ready"), folder)
-    assert.deepStrictEqual(saveApprovalOf("d", folder, since, shown), {
+    assert.deepStrictEqual(saveApprovalOf("d", folder, since, shown, [LABELS]), {
       digest: "d",
       unseen: false,
       others: [
         { path: "lib/format.ts", changed: true },
         { path: "lib/helper.ts", changed: true },
       ],
+      writes: [LABELS],
     })
     // Approved with them: none changed since.
     const again = withApproval(approved, "ready", {
@@ -133,21 +175,24 @@ describe("the approvals, as data", () => {
       at: 2,
     })
     assert.deepStrictEqual(
-      saveApprovalOf("d", folder, changeSince(approvalOf(again, "ready"), folder), shown).others,
+      saveApprovalOf("d", folder, changeSince(approvalOf(again, "ready"), folder), shown, [])
+        .others,
       [
         { path: "lib/format.ts", changed: false },
         { path: "lib/helper.ts", changed: false },
       ],
     )
     // Never approved: every one is new to me.
-    assert.deepStrictEqual(saveApprovalOf("d", PULLED, changeSince(undefined, PULLED), shown), {
+    assert.deepStrictEqual(saveApprovalOf("d", PULLED, changeSince(undefined, PULLED), shown, []), {
       digest: "d",
       unseen: true,
       others: [{ path: "lib/helper.ts", changed: true }],
+      writes: [],
     })
     // Only what the editor shows: nothing more is approved.
     assert.deepStrictEqual(
-      saveApprovalOf("d", SAVED, changeSince(approvalOf(approved, "ready"), SAVED), shown).others,
+      saveApprovalOf("d", SAVED, changeSince(approvalOf(approved, "ready"), SAVED), shown, [])
+        .others,
       [],
     )
   })
@@ -158,30 +203,57 @@ describe("the approvals, as data", () => {
     assert.isTrue(filesLine(many).endsWith(`f${FILES_SHOWN - 1}.ts, +3`))
   })
 
-  it("draw the card a run alone waits on: what changed, and a link to the editor", () => {
-    const changed = changedPreview(
-      "ready",
-      { unseen: false, files: ["lib/helper.ts", "script.ts"] },
-      "/p/scripts/s/ready",
-    )
+  it("draw the card a run waits on: who started it, what changed, what it would write", () => {
+    const changed = startPreview({
+      name: "ready",
+      change: { unseen: false, files: ["lib/helper.ts", "script.ts"] },
+      editor: "/p/scripts/s/ready",
+      writes: [LABELS],
+      launchedBy: { _tag: "Trigger", trigger: "gitlab/pushed", approved: false },
+    })
     assert.strictEqual(changed.operation, START_OPERATION)
     assert.deepStrictEqual(changed.label, {
       key: "scripts.guard.changed",
       params: { name: "ready", files: "lib/helper.ts, script.ts" },
     })
     assert.strictEqual(changed.text, "[ready](/p/scripts/s/ready)")
-    assert.deepStrictEqual(
-      changed.facts.map((fact) => [keyOf(fact.label), fact.value]),
-      [["scripts.guard.files", "lib/helper.ts, script.ts"]],
-    )
     assert.isNull(changed.target)
+    assert.deepStrictEqual(changed.facts, [
+      { label: { key: "scripts.guard.byPlugin" }, value: "gitlab/pushed" },
+      { label: { key: "scripts.guard.files" }, value: "lib/helper.ts, script.ts" },
+      // By its label, and by the name script.json says it with.
+      {
+        label: { key: "scripts.guard.write", params: { label: literal("Add labels") } },
+        value: "gitlab.add_labels",
+      },
+    ])
 
-    const unseen = changedPreview(
-      "ready",
-      { unseen: true, files: ["script.json", "script.ts"] },
-      "/p/scripts/s/ready",
-    )
+    // My own launch: nobody else to name.
+    const unseen = startPreview({
+      name: "ready",
+      change: { unseen: true, files: ["script.json", "script.ts"] },
+      editor: "/p/scripts/s/ready",
+      writes: [],
+      launchedBy: { _tag: "Me" },
+    })
     assert.strictEqual(keyOf(unseen.label), "scripts.guard.unseen")
+    assert.deepStrictEqual(
+      unseen.facts.map((fact) => keyOf(fact.label)),
+      ["scripts.guard.files"],
+    )
+  })
+
+  it("name who started a run: my automation, or the plugin whose trigger or rule did", () => {
+    const rule = { _tag: "Rule", event: "e", approved: true, depth: 1 } as const
+    assert.deepStrictEqual(startedByOf({ ...rule, rule: "core/label-mine" }), {
+      label: { key: "scripts.guard.byAutomation" },
+      value: "label-mine",
+    })
+    assert.deepStrictEqual(startedByOf({ ...rule, rule: "gitlab/nightly", approved: false }), {
+      label: { key: "scripts.guard.byPlugin" },
+      value: "gitlab/nightly",
+    })
+    assert.isNull(startedByOf({ _tag: "Me" }))
   })
 })
 

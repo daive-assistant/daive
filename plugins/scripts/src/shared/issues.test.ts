@@ -1,6 +1,6 @@
 import { literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { scriptFileIssues } from "./issues.ts"
+import { scriptFileIssues, writesIssues } from "./issues.ts"
 import type { ScriptFile } from "./script.ts"
 
 const file: ScriptFile = {
@@ -60,6 +60,39 @@ describe("scriptFileIssues", () => {
         outputs: [output("count", "number"), output("count", "number")],
       }),
       [],
+    )
+  })
+})
+
+describe("writesIssues", () => {
+  const functions = [
+    { id: "gitlab.get_pipeline", effect: "read" },
+    { id: "gitlab.add_labels", effect: "write" },
+  ] as const
+
+  it("finds nothing in a script that declares none, or functions that write", () => {
+    assert.deepStrictEqual(writesIssues({}, functions), [])
+    assert.deepStrictEqual(writesIssues({ writes: ["gitlab.add_labels"] }, functions), [])
+  })
+
+  it("says which name is no function, and which function only reads, on its place", () => {
+    assert.deepStrictEqual(
+      writesIssues(
+        { writes: ["gitlab.add_labels", "gitlab.add_label", "gitlab.get_pipeline"] },
+        functions,
+      ),
+      [
+        {
+          code: "scripts.issue.writeUnknown",
+          params: { id: "gitlab.add_label" },
+          at: "writes.1",
+        },
+        {
+          code: "scripts.issue.writeReads",
+          params: { id: "gitlab.get_pipeline" },
+          at: "writes.2",
+        },
+      ],
     )
   })
 })

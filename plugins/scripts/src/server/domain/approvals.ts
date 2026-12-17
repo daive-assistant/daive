@@ -1,4 +1,9 @@
-import type { OperationPreview, Text } from "@daive/sdk/contracts"
+import {
+  CORE_RULES_OWNER,
+  type LaunchedBy,
+  type OperationPreview,
+  type Text,
+} from "@daive/sdk/contracts"
 import type { RunBehind } from "@daive/sdk/server"
 import { ScriptMessages } from "../../messages.ts"
 import {
@@ -7,14 +12,15 @@ import {
   ApprovalsFile,
   type FileFingerprint,
 } from "../../shared/folderDigest.ts"
-import type { SaveApproval } from "../../shared/rpcs.ts"
+import type { DeclaredWrite, SaveApproval } from "../../shared/rpcs.ts"
 import { changedFiles } from "./scriptFolder.ts"
 
 /**
- * Which scripts I approved on this machine, and what that decides. A script lives in git: a
- * colleague's change arrives by `git pull`, and code I never saw must not start alone. So a run
- * nobody watches starts a script only as I last approved its folder, every file of it: saved in
- * Daive's editor, launched by me, or answered yes on the card that says it changed. Pure.
+ * Which scripts I approved on this machine, and what that decides: which script starts with nobody
+ * watching, and which of its writes leave without asking me. A script lives in git: a colleague's
+ * change arrives by `git pull`, and code I never saw must not start alone. So a run nobody watches
+ * starts a script only as I last approved its folder, every file of it: saved in Daive's editor,
+ * launched by me, or answered yes on the card that says it changed. Pure.
  */
 
 // The file and its schema are shared with the sandbox entry, which seeds approvals.
@@ -51,29 +57,44 @@ export const withApproval = (
   scripts: { ...file.scripts, [name]: approval },
 })
 
+/** What decides the start of a script, read at that moment. */
+export interface Start {
+  readonly behind: RunBehind
+  /** The run is a step of another run. */
+  readonly step: boolean
+  /** Its folder, as it would run, is as I approved it on this machine. */
+  readonly approved: boolean
+  /** Its `script.json` declares writes it would make without asking me. */
+  readonly writes: boolean
+}
+
 /**
- * What the start of a script does, from who is behind its run:
- * - `refuse`: nobody is behind it (a plugin's trigger): nothing is spawned, ever.
- * - `start`: I am behind it. `record` when I launched this very run (the dialog, a firing I
- *   released): its folder is approved as it is. A step of my run starts too, and records nothing:
- *   what a script launches is not my gesture.
- * - `approved`: a rule fired alone: it starts only as I approved it, and asks me otherwise.
+ * What the start of a script does:
+ * - `start`: it starts. `record`: its folder is approved as it is, by my launch. `writes`: the
+ *   writes it declares leave without asking me; otherwise every write of the run asks.
+ * - `ask`: a card waits for my yes, which approves the folder as the card read it, with the writes
+ *   it declares, and starts the script.
  */
 export type Admission =
-  | { readonly _tag: "refuse" }
-  | { readonly _tag: "start"; readonly record: boolean }
-  | { readonly _tag: "approved" }
+  | { readonly _tag: "start"; readonly record: boolean; readonly writes: boolean }
+  | { readonly _tag: "ask" }
 
-/** The admission of a run launched by `behind`; `step`: it is a step of another run. */
-export const admissionOf = (behind: RunBehind, step: boolean): Admission => {
-  switch (behind) {
-    case "nobody":
-      return { _tag: "refuse" }
-    case "me":
-      return { _tag: "start", record: !step }
-    case "rule":
-      return { _tag: "approved" }
-  }
+/**
+ * The admission of a script:
+ *
+ * | who launched the run | folder as I approved it | not as I approved it |
+ * |---|---|---|
+ * | me (the dialog, a firing I released) | starts, its writes approved | asks when it declares writes; else starts, and my launch approves it |
+ * | a step of a run of mine | starts, its writes approved | starts, approves nothing: every write asks |
+ * | a rule or a plugin alone, or a step of their run | starts, its writes approved | asks |
+ *
+ * What a script launches is not my gesture: a step never approves anything by itself.
+ */
+export const admissionOf = ({ behind, step, approved, writes }: Start): Admission => {
+  if (approved) return { _tag: "start", record: false, writes: true }
+  if (behind !== "me") return { _tag: "ask" }
+  if (step) return { _tag: "start", record: false, writes: false }
+  return writes ? { _tag: "ask" } : { _tag: "start", record: true, writes: false }
 }
 
 /** The most file names a card or a sentence lists. */
@@ -104,13 +125,15 @@ export const changeSince = (
 
 /**
  * What a save approves beyond the files its editor shows (`shown`): each other file of the folder
- * read as `now`, and whether it changed since the approval `change` was measured against.
+ * read as `now`, whether it changed since the approval `change` was measured against, and the
+ * `writes` its `script.json` declares.
  */
 export const saveApprovalOf = (
   digest: string,
   now: ReadonlyArray<FileFingerprint>,
   change: Change,
   shown: ReadonlyArray<string>,
+  writes: ReadonlyArray<DeclaredWrite>,
 ): SaveApproval => {
   const changed = new Set(change.files)
   return {
@@ -119,32 +142,67 @@ export const saveApprovalOf = (
     others: now
       .filter((one) => !shown.includes(one.path))
       .map((one) => ({ path: one.path, changed: change.unseen || changed.has(one.path) })),
+    writes,
   }
 }
 
 /** The id a confirm card of a changed script names as its operation. */
 export const START_OPERATION = "scripts.start"
 
+type Fact = OperationPreview["facts"][number]
+
+/** Who started a run nobody is watching, for its card: my automation or a plugin, by its name. */
+export const startedByOf = (by: LaunchedBy): Fact | null => {
+  if (by._tag === "Trigger") {
+    return { label: ScriptMessages.text("guard.byPlugin"), value: by.trigger }
+  }
+  if (by._tag !== "Rule") return null
+  const mine = `${CORE_RULES_OWNER}/`
+  return by.rule.startsWith(mine)
+    ? { label: ScriptMessages.text("guard.byAutomation"), value: by.rule.slice(mine.length) }
+    : { label: ScriptMessages.text("guard.byPlugin"), value: by.rule }
+}
+
+/** What the card of a script that is not as I approved it is drawn from. */
+export interface StartCard {
+  readonly name: string
+  readonly change: Change
+  /** The page of its editor. */
+  readonly editor: string
+  /** The writes it declares: after my yes, each leaves without asking me. */
+  readonly writes: ReadonlyArray<DeclaredWrite>
+  /** Who launched the tree of its run. */
+  readonly launchedBy: LaunchedBy
+}
+
 /**
- * The card a run a rule launched alone waits on when its script is not as I approved it: what
- * changed, by file, and a link to its editor (`editor`, a page of Daive). Yes approves the folder
- * as the card read it and starts the script; no ends the run.
+ * The card a run waits on when its script is not as I approved it: who started it when I did not,
+ * what changed, by file, each write it would make without asking me, and a link to its editor. Yes
+ * approves all of it, as the card read it, and starts the script; no ends the run.
  */
-export const changedPreview = (name: string, change: Change, editor: string): OperationPreview => {
+export const startPreview = (card: StartCard): OperationPreview => {
+  const { name, change } = card
   const files = filesLine(change.files)
   const label: Text = ScriptMessages.text(change.unseen ? "guard.unseen" : "guard.changed", {
     name,
     files,
   })
+  const startedBy = startedByOf(card.launchedBy)
   return {
     operation: START_OPERATION,
     label,
     target: null,
     // A link and nothing else: the sentence is the label's, in the catalog.
-    text: `[${name}](${editor})`,
-    facts:
-      change.files.length === 0
+    text: `[${name}](${card.editor})`,
+    facts: [
+      ...(startedBy === null ? [] : [startedBy]),
+      ...(change.files.length === 0
         ? []
-        : [{ label: ScriptMessages.text("guard.files"), value: files }],
+        : [{ label: ScriptMessages.text("guard.files"), value: files }]),
+      ...card.writes.map((write) => ({
+        label: ScriptMessages.text("guard.write", { label: write.label }),
+        value: write.function,
+      })),
+    ],
   }
 }

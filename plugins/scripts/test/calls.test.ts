@@ -332,6 +332,8 @@ interface World {
   readonly runs?: ReadonlyArray<Run>
   readonly files?: ReturnType<typeof memoryFiles>
   readonly script?: string
+  /** The writes that leave without asking me, as the run was admitted. */
+  readonly writes?: ReadonlyArray<string>
   /** How a question to Claude is answered once it was recorded: at once by default. */
   readonly ask?: () => Effect.Effect<unknown, string>
 }
@@ -377,7 +379,7 @@ const withCalls = <A, E>(
     )
     return yield* Effect.gen(function* () {
       const calls = yield* ScriptCalls
-      const answer = yield* calls.open(scope.scope, name)
+      const answer = yield* calls.open(scope.scope, name, world.writes ?? [])
       return yield* body({
         call: (tool, args = {}) => answer({ tool, args }),
         scope,
@@ -719,7 +721,7 @@ describe("what answers a script's calls", () => {
       })
       return Effect.gen(function* () {
         const calls = yield* ScriptCalls
-        const answer = yield* calls.open(scope.scope, "ready")
+        const answer = yield* calls.open(scope.scope, "ready", [])
         const waited = (yield* answer({
           tool: CALLS.runWait,
           args: { id: "c-1", timeout: 30 },
@@ -813,6 +815,34 @@ describe("what answers a script's calls", () => {
           // It asks nothing itself: the confirmation is the core's, inside `RunScope.call`.
           assert.deepStrictEqual(scope.of("confirm"), [])
         }),
+      ),
+    )
+
+    it.effect("is approved for the writes the run was admitted with, and for no other", () =>
+      withCalls(
+        { writes: ["probe.post_note"], answers: { call: () => answered({}) } },
+        ({ call, scope }) =>
+          Effect.gen(function* () {
+            yield* call(CALLS.operation, { id: "probe.post_note", target: "note#1", input: {} })
+            yield* call(CALLS.operation, { id: "probe.read_note", target: null, input: {} })
+            yield* call(CALLS.operation, { id: "probe.close_note", target: null, input: {} })
+            // What the script says of it is an input like another: it approves nothing.
+            yield* call(CALLS.operation, {
+              id: "probe.close_note",
+              target: null,
+              input: { approved: true },
+              approved: true,
+            })
+            assert.deepStrictEqual(
+              scope.of("call").map(({ request }) => [request.function, request.approved]),
+              [
+                ["probe.post_note", true],
+                ["probe.read_note", undefined],
+                ["probe.close_note", undefined],
+                ["probe.close_note", undefined],
+              ],
+            )
+          }),
       ),
     )
 

@@ -23,13 +23,14 @@ import {
   TSCONFIG_FILE,
 } from "../../shared/script.ts"
 import {
+  FOREIGN_HASH,
   foreignEntriesOf,
   readScriptJson,
   scriptJsonOf,
   tsconfigToWrite,
 } from "../domain/scriptFolder.ts"
 import { missingFileReason, scriptIssues, unreadableIssues } from "../domain/scriptIssues.ts"
-import { digestOfFingerprints, folderFilesOf, folderFingerprintsOf } from "./folderFiles.ts"
+import { digestOfFingerprints, folderFilesOf, folderReadingOf } from "./folderFiles.ts"
 
 /** What `SaveScript` sends. */
 export interface SaveScriptInput {
@@ -49,13 +50,20 @@ export interface SaveScriptInput {
  */
 const POLL_EVERY = "3 seconds"
 
+/**
+ * A script and the fingerprint of each file of its folder, from one reading of it: `script.file` is
+ * what the fingerprinted `script.json` says, and `script.digest` is the digest of `fingerprints`.
+ */
+export interface ScriptReading {
+  readonly script: ScriptInfo
+  readonly fingerprints: ReadonlyArray<FileFingerprint>
+}
+
 /** One script's folder, read. */
-interface Loaded {
-  readonly info: ScriptInfo
+interface Loaded extends ScriptReading {
   readonly source: ScriptSource
   /** `script.json` as written, unknown keys included; `{}` when unreadable. */
   readonly raw: Readonly<Record<string, unknown>>
-  readonly fingerprints: ReadonlyArray<FileFingerprint>
 }
 
 const refused = (message: Text, issues?: ReadonlyArray<Issue>) =>
@@ -87,8 +95,8 @@ export class Scripts extends Context.Service<
     readonly get: (name: string) => Effect.Effect<ScriptInfo, Refused>
     /** Its folder, where its program is read from; refused for a script that does not exist. */
     readonly folderOf: (name: string) => Effect.Effect<string, Refused>
-    /** The fingerprint of each file of its folder now, whose digest is the script's. */
-    readonly fingerprints: (name: string) => Effect.Effect<ReadonlyArray<FileFingerprint>, Refused>
+    /** The script as its folder is now, with the fingerprints it was read with: what is judged. */
+    readonly reading: (name: string) => Effect.Effect<ScriptReading, Refused>
     /** Definition, code and digest, as the editor opens it. */
     readonly source: (name: string) => Effect.Effect<ScriptSource, Refused>
     /** The issues `file` would have as the script `name` once saved (nothing written). */
@@ -118,15 +126,23 @@ export class Scripts extends Context.Service<
 
       const load = (name: string, dir: string) =>
         Effect.gen(function* () {
+          const { fingerprints, texts } = yield* folderReadingOf(fs, path, dir, [
+            SCRIPT_FILE,
+            SCRIPT_PROGRAM,
+          ])
+          // A link is never followed for what is judged: it is an issue, and its text only shown.
+          const textOf = (file: string) =>
+            fingerprints.some((one) => one.path === file && one.hash === FOREIGN_HASH.link)
+              ? readText(path.join(dir, file))
+              : Effect.succeed(texts.get(file) ?? null)
           const hasProgram = yield* isFile(path.join(dir, SCRIPT_PROGRAM))
-          const fileText = yield* readText(path.join(dir, SCRIPT_FILE))
+          const fileText = yield* textOf(SCRIPT_FILE)
           const read =
             fileText === null
               ? ({ _tag: "Unreadable", reason: missingFileReason() } as const)
               : readScriptJson(fileText)
           const file = read._tag === "Read" ? read.file : emptyScriptFile()
-          const code = hasProgram ? ((yield* readText(path.join(dir, SCRIPT_PROGRAM))) ?? "") : ""
-          const fingerprints = yield* folderFingerprintsOf(fs, path, dir)
+          const code = hasProgram ? ((yield* textOf(SCRIPT_PROGRAM)) ?? "") : ""
           const facts = { hasProgram, ...foreignEntriesOf(fingerprints) }
           const issues =
             read._tag === "Read"
@@ -134,7 +150,7 @@ export class Scripts extends Context.Service<
               : unreadableIssues(read.reason, facts)
           const digest = digestOfFingerprints(fingerprints)
           const loaded: Loaded = {
-            info: { name, file, digest, issues },
+            script: { name, file, digest, issues },
             source: { name, file, code, digest },
             raw: read._tag === "Read" ? read.raw : {},
             fingerprints,
@@ -161,7 +177,7 @@ export class Scripts extends Context.Service<
       const readAll = Effect.gen(function* () {
         const names = (yield* namesIn(root)).filter(isScriptName)
         const loaded = yield* Effect.forEach(names, loadOne, { concurrency: 4 })
-        return loaded.flatMap((one) => (one === null ? [] : [one.info]))
+        return loaded.flatMap((one) => (one === null ? [] : [one.script]))
       })
 
       const listed = yield* SubscriptionRef.make<ReadonlyArray<ScriptInfo>>(yield* readAll)
@@ -249,7 +265,7 @@ export class Scripts extends Context.Service<
               const taken = ScriptMessages.text("refused.nameTaken", { name })
               return yield* refused(taken, [issueOf(taken, "name")])
             }
-            if (existing !== null && !force && existing.info.digest !== base) {
+            if (existing !== null && !force && existing.script.digest !== base) {
               return yield* refused(ScriptMessages.text("refused.changedOnDisk"))
             }
             if (renamed && previous !== null) {
@@ -257,7 +273,7 @@ export class Scripts extends Context.Service<
             }
             yield* writeScript(name, file, code, existing?.raw ?? {})
             yield* reread
-            return (yield* loadedOrUnknown(name)).info
+            return (yield* loadedOrUnknown(name)).script
           }),
         )
       })
@@ -277,14 +293,15 @@ export class Scripts extends Context.Service<
         changes: SubscriptionRef.changes(listed),
         list: SubscriptionRef.get(listed),
         get: Effect.fn("scripts.Scripts.get")(function* (name: string) {
-          return (yield* loadedOrUnknown(name)).info
+          return (yield* loadedOrUnknown(name)).script
         }),
         folderOf: Effect.fn("scripts.Scripts.folderOf")(function* (name: string) {
           yield* loadedOrUnknown(name)
           return dirOf(name)
         }),
-        fingerprints: Effect.fn("scripts.Scripts.fingerprints")(function* (name: string) {
-          return (yield* loadedOrUnknown(name)).fingerprints
+        reading: Effect.fn("scripts.Scripts.reading")(function* (name: string) {
+          const { script, fingerprints } = yield* loadedOrUnknown(name)
+          return { script, fingerprints }
         }),
         source: Effect.fn("scripts.Scripts.source")(function* (name: string) {
           return (yield* loadedOrUnknown(name)).source

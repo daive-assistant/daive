@@ -447,6 +447,7 @@ describe("what a save approves", () => {
           digest: saved.digest,
           unseen: false,
           others: [],
+          writes: [],
         })
 
         // A helper the editor never shows, and what an editor leaves, which does not count.
@@ -462,13 +463,14 @@ describe("what a save approves", () => {
           digest: now ?? "",
           unseen: false,
           others: [{ path: "lib/helper.ts", changed: true }],
+          writes: [],
         })
 
         // Saved again: approved with it, and no longer changed since.
         const again = yield* ctx.scripts.SaveScript({
           previous: "noted",
           name: "noted",
-          file: FILE,
+          file: { ...FILE, writes: ["probe.post_note"] },
           code: marking("v2"),
           base: now ?? null,
           force: false,
@@ -477,6 +479,7 @@ describe("what a save approves", () => {
           digest: again.digest,
           unseen: false,
           others: [{ path: "lib/helper.ts", changed: false }],
+          writes: [{ function: "probe.post_note", label: { literal: "Post on a note" } }],
         })
 
         // A folder I never approved on this machine: every file is new to me.
@@ -529,7 +532,10 @@ describe("a rule that fires alone", () => {
           assert.strictEqual(card.preview.text, "[ruled](/p/scripts/s/ruled)")
           assert.deepStrictEqual(
             card.preview.facts.map((fact) => [keyOf(fact.label), fact.value]),
-            [["scripts.guard.files", "script.ts"]],
+            [
+              ["scripts.guard.byAutomation", "r-ruled"],
+              ["scripts.guard.files", "script.ts"],
+            ],
           )
           assert.deepStrictEqual(
             [keyOf(card.allow), keyOf(card.deny)],
@@ -667,30 +673,127 @@ describe("a rule that fires alone runs only what I approved", () => {
   )
 })
 
-describe("a run nobody is behind", () => {
-  it.live(
-    "never starts a script, even one I approved: a plugin's trigger fails before any process",
-    () =>
-      withApp((ctx) =>
-        Effect.gen(function* () {
-          const saved = yield* save(ctx, "alone", marking("v1"))
-          assert.strictEqual(approvals(ctx).alone?.digest, saved.digest)
-          const id = yield* ctx.probe.Trigger({ script: "alone", workspace: ctx.workspace })
-          const run = yield* ended(ctx, id)
-          assert.strictEqual(run.launchedBy._tag, "Trigger")
-          assert.isFalse(run.attended)
-          assert.deepStrictEqual(
-            [run.status, keyOf(run.error)],
-            ["failed", "scripts.guard.nobodyBehind"],
-          )
-          // No process ever ran: the file it writes first is not there, and it logged nothing.
-          assert.deepStrictEqual(ran(ctx), [])
-          assert.strictEqual(yield* logOf(ctx, id), "")
-          // The same script, launched by me, does run.
-          yield* succeeded(ctx, yield* launchAsMe(ctx, "alone"))
-          assert.deepStrictEqual(ran(ctx), ["v1"])
-        }),
-      ),
+describe("a run a plugin launched alone", () => {
+  it.live("starts a script as I approved it; another one waits for my yes, naming the plugin", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "alone", marking("v1"))
+        const trigger = ctx.probe.Trigger({ script: "alone", workspace: ctx.workspace })
+        const run = yield* succeeded(ctx, yield* trigger)
+        assert.strictEqual(run.launchedBy._tag, "Trigger")
+        assert.isFalse(run.attended)
+        assert.deepStrictEqual(ran(ctx), ["v1"])
+
+        // Changed on disk since (a pull): nothing runs before my yes.
+        writeFileSync(join(ctx.home, "authored", "scripts", "alone", "script.ts"), marking("v2"))
+        const id = yield* trigger
+        const card = yield* cardOf(ctx, id)
+        assert.deepStrictEqual(
+          card.preview.facts.map((fact) => [keyOf(fact.label), fact.value]),
+          [
+            ["scripts.guard.byPlugin", "probe/alone"],
+            ["scripts.guard.files", "script.ts"],
+          ],
+        )
+        assert.deepStrictEqual(ran(ctx), ["v1"])
+        yield* answer(ctx, id, card, true)
+        yield* succeeded(ctx, id)
+        assert.deepStrictEqual(ran(ctx), ["v1", "v2"])
+      }),
+    ),
+  )
+})
+
+describe("the writes a script declares", () => {
+  const WRITES = { writes: ["probe.post_note"] }
+  const poster = scriptOf(
+    [
+      '    const out = await daive.operation("probe.post_note", "note#1", { body: input.word ?? "trigger" })',
+      '    return { said: "posted " + out.count }',
+    ].join("\n"),
+  )
+
+  it.live("leave without asking me once I approved the folder, told in the run's log", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        // My save approves them, with the folder.
+        yield* save(ctx, "poster", poster, WRITES)
+        const mine = yield* succeeded(ctx, yield* launchAsMe(ctx, "poster", { word: "mine" }))
+        assert.strictEqual(saidOf(mine), "posted 1")
+        assert.include(
+          yield* logOf(ctx, mine.id),
+          "write probe.post_note on note#1: approved beforehand",
+        )
+        yield* ruleFor(ctx, "poster", { word: "rule" })
+        yield* succeeded(ctx, yield* fire(ctx, "poster"))
+        yield* succeeded(
+          ctx,
+          yield* ctx.probe.Trigger({ script: "poster", workspace: ctx.workspace }),
+        )
+        assert.deepStrictEqual(
+          (yield* ctx.probe.Posted()).map((one) => one.body),
+          ["mine", "rule", "trigger"],
+        )
+      }),
+    ),
+  )
+
+  it.live("are shown on a card when the folder is not as I approved it, whoever launched", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "poster", poster)
+        // A pull adds the declaration: the write would no longer ask, so the launch does.
+        const json = join(ctx.home, "authored", "scripts", "poster", "script.json")
+        writeFileSync(
+          json,
+          JSON.stringify({ ...JSON.parse(readFileSync(json, "utf8")), ...WRITES }),
+        )
+        yield* first(ctx.scripts.WatchScripts(), (all: ReadonlyArray<ScriptInfo>) =>
+          all.some((one) => one.file.writes?.length === 1),
+        )
+        const id = yield* launchAsMe(ctx, "poster", { word: "hello" })
+        const card = yield* cardOf(ctx, id)
+        assert.strictEqual(card.preview.operation, "scripts.start")
+        assert.deepStrictEqual(card.preview.facts, [
+          { label: { key: "scripts.guard.files" }, value: "script.json" },
+          {
+            label: {
+              key: "scripts.guard.write",
+              params: { label: { literal: "Post on a note" } },
+            },
+            value: "probe.post_note",
+          },
+        ])
+        assert.deepStrictEqual(yield* ctx.probe.Posted(), [])
+        // One yes: it starts, and its write leaves without another card.
+        yield* answer(ctx, id, card, true)
+        assert.strictEqual(saidOf(yield* succeeded(ctx, id)), "posted 1")
+      }),
+    ),
+  )
+
+  it.live("are issues of the script when no function of this Daive writes by that name", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(ctx, "poster", poster, { writes: ["probe.ghost", "probe.read_note"] })
+        const codes = [
+          ["writes.0", "scripts.issue.writeUnknown"],
+          ["writes.1", "scripts.issue.writeReads"],
+        ]
+        const listed = yield* first(ctx.scripts.WatchScripts())
+        assert.deepStrictEqual(
+          listed[0]?.issues.map((issue) => [issue.at, issue.code]),
+          codes,
+        )
+        const snapshot = yield* first(ctx.client.WatchCatalog())
+        assert.deepStrictEqual(
+          snapshot.launchables
+            .find((one) => subjectKey(one.subject) === "script:poster")
+            ?.issues.map((issue) => [issue.at, issue.code]),
+          codes,
+        )
+      }),
+    ),
   )
 })
 
