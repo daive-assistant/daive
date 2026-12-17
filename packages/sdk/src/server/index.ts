@@ -21,6 +21,7 @@ import type { Notifications } from "./Notifications.ts"
 import type { PluginSettings } from "./PluginSettings.ts"
 import type { Plugins } from "./Plugins.ts"
 import type { Redactor } from "./Redactor.ts"
+import type { Rules } from "./Rules.ts"
 import type { Runs } from "./Runs.ts"
 import type { Sessions } from "./Sessions.ts"
 import type { SessionRules, SessionTools } from "./SessionTools.ts"
@@ -95,6 +96,7 @@ export type PluginEnv =
   | Catalog
   | Runs
   | Triggers
+  | Rules
   | HttpClient.HttpClient
   | FileSystem.FileSystem
   | Path.Path

@@ -1,0 +1,509 @@
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import {
+  type ActionDef,
+  type AutomationsView,
+  CORE_RPC_PATH,
+  DEFAULT_AUTOMATIONS,
+  DEFAULT_RULE_MODE,
+  type EntityRef,
+  type EventScope,
+  type Firing,
+  literal,
+  type Notification,
+  type PermissionMode,
+  type RuleSpec,
+  type Run,
+  type Session,
+  TriggerRpcs,
+} from "@daive/sdk/contracts"
+import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
+import { NodeServices, NodeSocket } from "@effect/platform-node"
+import { assert, describe, it, vi } from "@effect/vitest"
+import { Effect, FileSystem, Layer, Stream } from "effect"
+import { HttpServer } from "effect/http"
+import { RpcClient, RpcSerialization } from "effect/rpc"
+import { Catalog } from "../../../src/server/catalog/index.ts"
+import { Events } from "../../../src/server/events/index.ts"
+import {
+  AUTOMATION_WAITING_KIND,
+  AUTOMATIONS_PAGE,
+  automationNoticeKey,
+  FIRINGS_FILE_NAME,
+  RULES_FILE_NAME,
+} from "../../../src/server/triggers/index.ts"
+import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { first, keyOf } from "../../helpers.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
+import { makeRepo } from "../workspaces/repos.ts"
+
+// Real git on real repositories: slower than the default 5 s when the machine is busy.
+vi.setConfig({ testTimeout: 60_000 })
+
+/**
+ * The automations over WebSocket, the real app on an ephemeral port, its Claude Code scripted.
+ * The core serves `TriggerRpcs` within `CoreRpcs`; this client speaks that group alone on the
+ * same socket path, as the Automations page does.
+ */
+const triggersClient = Effect.gen(function* () {
+  const address = yield* HttpServer.addressFormattedWith((it) => Effect.succeed(it))
+  const protocol = yield* Layer.build(
+    RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(
+        NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
+          headers: { origin: address },
+        }),
+      ),
+      Layer.provide(RpcSerialization.layerJson),
+    ),
+  )
+  return yield* RpcClient.make(TriggerRpcs).pipe(Effect.provide(protocol))
+})
+
+/** A thing of the test plugin `probe`, in the workspace the test added. */
+const thingKind = (workspace: string): TargetKind<{ readonly id: string }> => ({
+  kind: "thing",
+  label: literal("Thing"),
+  plural: literal("Things"),
+  trust: "own",
+  fields: {},
+  identify: ({ id }) => ({
+    id,
+    label: `thing#${id}`,
+    title: `Thing ${id}`,
+    url: null,
+    href: null,
+    name: `thing-${id}`,
+  }),
+  values: () => ({}),
+  resolve: (id) => Effect.succeed({ id }),
+  workspaceFor: () => ({ _tag: "Found", workspace }),
+})
+
+const thing = (id: string): EntityRef => ({ kind: "probe.thing", id })
+const THING = thing("1")
+
+const definition = (name: string): ActionDef => ({
+  name,
+  label: literal(name),
+  description: literal(name),
+  inputs: [],
+  outputs: [],
+  bindings: [{ kind: "probe.thing" }],
+  effects: name === "post" ? "external" : "read",
+  issues: [],
+})
+
+/** A write of `probe` on a thing: asked every time, whoever launched the run. */
+const postOperation: OperationSpec<{ readonly id: string }> = {
+  id: "post",
+  kind: "thing",
+  label: literal("Post"),
+  description: "Posts on a thing.",
+  inputs: [],
+  outputs: [],
+  effect: "write",
+  trust: "own",
+  run: () => Effect.succeed({}),
+}
+
+/**
+ * The kind `probe`: `open` opens one session asking for the mode that does the most without me;
+ * `quick` ends at once; `hold` runs until stopped; `post` writes on its thing.
+ */
+const probeKind: ActionKind = {
+  kind: "probe",
+  label: literal("Probe"),
+  definitions: Stream.concat(
+    Stream.make(["open", "quick", "hold", "post"].map(definition)),
+    Stream.never,
+  ),
+  start: (scope) => {
+    switch (scope.run.subject.name) {
+      case "open":
+        return Effect.asVoid(Effect.orDie(scope.openSession({ permissionMode: "auto" })))
+      case "hold":
+        return Effect.never
+      case "post":
+        return Effect.ignore(scope.operate({ operation: "probe.post", inputs: {} }))
+      default:
+        return Effect.void
+    }
+  },
+}
+
+const registerProbe = (workspace: string) =>
+  Effect.gen(function* () {
+    const catalog = yield* Catalog
+    yield* catalog.registerTargetKind("probe", thingKind(workspace))
+    yield* catalog.registerActionKind("probe", probeKind)
+    yield* catalog.registerOperation("probe", postOperation)
+  })
+
+/** A fresh `<root>/home`, with the repository `api` in the person's home folder. */
+const withApp = <A, E, R>(test: (home: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "daive-rules-rpc-" }),
+    )
+    yield* fs.makeDirectory(`${root}/home/user-home`, { recursive: true })
+    yield* makeRepo(`${root}/home/user-home`, "api").pipe(Effect.provide(WorkspacePortsAt(root)))
+    return yield* test(`${root}/home`)
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** The app on `home`, with the workspace `api` (added when it is not there yet) and `probe`. */
+const onApp = <A, E, R>(home: string, test: (workspace: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const listed = yield* first(client.WatchWorkspaces())
+    const id = listed[0]?.id ?? (yield* client.AddWorkspace({ path: "~/api" })).id
+    yield* registerProbe(id)
+    return yield* test(id)
+  }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+
+/** A rule of mine (owner `core`) that launches `name` of `probe` on `custom.ping`. */
+const rule = (name: string, patch: Partial<RuleSpec> = {}): RuleSpec => ({
+  id: "r-1",
+  name: "Ping",
+  enabled: true,
+  on: ["custom.ping"],
+  where: {},
+  subject: { kind: "probe", name },
+  inputs: {},
+  mode: "auto",
+  ...patch,
+})
+
+/** Records `custom.ping` about `entity` (none: `null`), with `scope`; its id. */
+const ping = (entity: EntityRef | null = THING, scope?: EventScope) =>
+  Effect.flatMap(Events, (events) =>
+    events.dispatch({
+      name: "custom.ping",
+      data: {},
+      source: { owner: "probe" },
+      trust: "own",
+      ...(entity === null ? {} : { entity }),
+      ...(scope === undefined ? {} : { scope }),
+    }),
+  ).pipe(Effect.map((dispatched) => dispatched.event.id))
+
+/** The firing of my rule `id` for `event`, once it settled. */
+const firingOf = (event: string, id = "r-1") =>
+  Effect.gen(function* () {
+    const client = yield* triggersClient
+    const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
+      it.firings.some((one) => one.id === `core/${id}@${event}` && one.status !== "launching"),
+    ).pipe(Effect.timeout("10 seconds"))
+    return view.firings.find((one) => one.id === `core/${id}@${event}`) as Firing
+  })
+
+/** The run `id` once `when` holds of it. */
+const runWhen = (id: string, when: (run: Run) => boolean) =>
+  Effect.flatMap(coreClient, (client) => first(client.WatchRun({ id }), when))
+
+const running = (run: Run) => run.status === "running"
+
+/** The mode of the session the run `run` opened. */
+const modeOf = (run: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const opened = yield* runWhen(run, (it) => it.sessions.length > 0)
+    const all = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+      all.some((one) => one.id === opened.sessions[0]),
+    )
+    return all.find((one) => one.id === opened.sessions[0])?.permissionMode as PermissionMode
+  })
+
+/** The core's notice about my rule `id` once `when` holds of it. */
+const noticeOf = (id: string, when: (notice: Notification) => boolean) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const key = automationNoticeKey(`core/${id}`)
+    const all = yield* first(client.WatchNotifications(), (all: ReadonlyArray<Notification>) =>
+      all.some((one) => one.key === key && when(one)),
+    )
+    return all.find((one) => one.key === key && when(one)) as Notification
+  })
+
+const setGuardrails = (patch: Partial<typeof DEFAULT_AUTOMATIONS>) =>
+  Effect.flatMap(coreClient, (client) =>
+    client.SetPreferences({ patch: { automations: { ...DEFAULT_AUTOMATIONS, ...patch } } }),
+  )
+
+describe("automations over WebSocket", () => {
+  it.live("a new automation asks first: it waits, tells me, and runs on my go-ahead", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          assert.strictEqual(DEFAULT_RULE_MODE, "queue")
+          const saved = yield* client.SaveRule({ rule: rule("open", { mode: DEFAULT_RULE_MODE }) })
+          assert.deepStrictEqual([saved.owner, saved.mode], ["core", "queue"])
+
+          const event = yield* ping()
+          const waits = yield* firingOf(event)
+          assert.deepStrictEqual([waits.status, waits.run], ["queued", null])
+          const told = yield* noticeOf("r-1", (one) => one.readAt === null)
+          assert.deepStrictEqual(
+            [told.source, told.kind, told.href, keyOf(told.title)],
+            ["core", AUTOMATION_WAITING_KIND, AUTOMATIONS_PAGE, "core.triggers.notice.waiting"],
+          )
+
+          // My go-ahead: launched as released by me, attended, its session in the kind's own mode.
+          const { run } = yield* client.RunQueuedFiring({ id: waits.id })
+          const ran = yield* runWhen(run, (it) => it.sessions.length > 0)
+          assert.deepStrictEqual(ran.launchedBy, {
+            _tag: "Rule",
+            rule: "core/r-1",
+            event,
+            approved: true,
+            depth: 1,
+            released: true,
+          })
+          assert.isTrue(ran.attended)
+          assert.strictEqual(yield* modeOf(run), "auto")
+          const launched = yield* firingOf(event)
+          assert.deepStrictEqual([launched.status, launched.run], ["launched", run])
+          // Nothing waits any more: the notice is read.
+          const read = yield* noticeOf("r-1", (one) => one.readAt !== null)
+          assert.isNotNull(read.readAt)
+          // Twice: refused, saying why.
+          const again = yield* Effect.flip(client.RunQueuedFiring({ id: waits.id }))
+          assert.strictEqual(keyOf(again), "core.triggers.release.notWaiting")
+        }),
+      ),
+    ),
+  )
+
+  it.live("alone, it launches as a rule I saved, its sessions in my default mode at most", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* client.SaveRule({ rule: rule("open") })
+          const event = yield* ping()
+          const fired = yield* firingOf(event)
+          assert.strictEqual(fired.status, "launched")
+          const run = yield* runWhen(fired.run ?? "", (it) => it.sessions.length > 0)
+          assert.deepStrictEqual(run.launchedBy, {
+            _tag: "Rule",
+            rule: "core/r-1",
+            event,
+            approved: true,
+            depth: 1,
+          })
+          assert.isTrue(run.attended)
+          assert.strictEqual(yield* modeOf(run.id), "default")
+        }),
+      ),
+    ),
+  )
+
+  it.live("fires nothing on what Daive made happen, nor on what happened before the rule", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          const before = yield* ping()
+          yield* client.SaveRule({ rule: rule("quick", { mode: "queue" }) })
+          const own = yield* ping(THING, { byDaive: true })
+          const after = yield* ping()
+          // Read in order: once the last one fired, the others were read.
+          yield* firingOf(after)
+          const view = yield* first(client.WatchAutomations())
+          assert.deepStrictEqual(
+            view.firings.map((one) => one.event.id),
+            [after],
+          )
+          assert.notInclude([before, own], view.firings[0]?.event.id)
+        }),
+      ),
+    ),
+  )
+
+  it.live("holds to the guardrails: the pause, the cap of the day, of a run, the depth", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* client.SaveRule({ rule: rule("quick") })
+          const ended = (run: Run) => run.status === "succeeded"
+
+          yield* setGuardrails({ paused: true })
+          const paused = yield* firingOf(yield* ping())
+          assert.deepStrictEqual(
+            [paused.status, keyOf(paused.note)],
+            ["queued", "core.triggers.note.paused"],
+          )
+
+          yield* setGuardrails({ perRuleDay: 1 })
+          const once = yield* firingOf(yield* ping())
+          assert.strictEqual(once.status, "launched")
+          yield* runWhen(once.run ?? "", ended)
+          const twice = yield* firingOf(yield* ping())
+          assert.deepStrictEqual(
+            [twice.status, keyOf(twice.note)],
+            ["queued", "core.triggers.note.capReached"],
+          )
+
+          yield* setGuardrails({ perRun: 1 })
+          const tree = { run: "r-x", root: "r-x" }
+          const inRun = yield* firingOf(yield* ping(THING, tree))
+          assert.strictEqual(inRun.status, "launched")
+          yield* runWhen(inRun.run ?? "", ended)
+          const againInRun = yield* firingOf(yield* ping(THING, tree))
+          assert.deepStrictEqual(
+            [againInRun.status, keyOf(againInRun.note)],
+            ["skipped", "core.triggers.note.perRun"],
+          )
+
+          yield* setGuardrails({ depth: 3 })
+          const deep = yield* firingOf(yield* ping(THING, { depth: 3 }))
+          assert.deepStrictEqual(
+            [deep.status, deep.depth, keyOf(deep.note)],
+            ["skipped", 4, "core.triggers.note.depth"],
+          )
+        }),
+      ),
+    ),
+  )
+
+  it.live("never twice on the same target, and few runs launched alone at once", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* client.SaveRule({ rule: rule("hold") })
+          const held = yield* firingOf(yield* ping())
+          assert.strictEqual(held.status, "launched")
+          yield* runWhen(held.run ?? "", running)
+          const busy = yield* firingOf(yield* ping())
+          assert.deepStrictEqual(
+            [busy.status, busy.run, keyOf(busy.note)],
+            ["skipped", held.run, "core.triggers.note.busy"],
+          )
+
+          yield* setGuardrails({ atOnce: 1 })
+          const crowded = yield* firingOf(yield* ping(thing("2")))
+          assert.deepStrictEqual(
+            [crowded.status, keyOf(crowded.note)],
+            ["queued", "core.triggers.note.atOnce"],
+          )
+        }),
+      ),
+    ),
+  )
+
+  it.live("a plan that needs me waits; a write from a rule's run waits for my yes", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* client.SaveRule({ rule: rule("post") })
+          // About no thing, and no workspace of its own: nothing to plan it on.
+          const nowhere = yield* firingOf(yield* ping(null))
+          assert.deepStrictEqual([nowhere.status, nowhere.run], ["queued", null])
+          assert.isNotNull(nowhere.note)
+
+          const fired = yield* firingOf(yield* ping())
+          assert.strictEqual(fired.status, "launched")
+          const asking = yield* runWhen(fired.run ?? "", (it) =>
+            it.waits.some((wait) => wait._tag === "Confirm"),
+          )
+          assert.deepStrictEqual([asking.status, asking.waitingForMe], ["waiting", true])
+        }),
+      ),
+    ),
+  )
+
+  it.live("my rules: what waits is dismissed, and goes with a rule deleted", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          const client = yield* triggersClient
+          yield* client.SaveRule({ rule: rule("quick", { mode: "queue" }) })
+          const dismissed = yield* firingOf(yield* ping())
+          yield* client.DismissFirings({ ids: [dismissed.id] })
+          const skipped = yield* firingOf(dismissed.event.id)
+          assert.deepStrictEqual(
+            [skipped.status, keyOf(skipped.note)],
+            ["skipped", "core.triggers.note.dismissed"],
+          )
+
+          const left = yield* firingOf(yield* ping())
+          assert.strictEqual(left.status, "queued")
+          yield* client.DeleteRule({ id: "r-1" })
+          const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
+            it.firings.every((one) => one.status !== "queued"),
+          )
+          assert.deepStrictEqual(view.rules, [])
+          assert.strictEqual(
+            keyOf(view.firings.find((one) => one.id === left.id)?.note),
+            "core.triggers.note.dismissed",
+          )
+        }),
+      ),
+    ),
+  )
+
+  it.live(
+    "fires once per event across a restart, and a cut launch waits for me",
+    () =>
+      withApp((home) =>
+        Effect.gen(function* () {
+          const firstRun = yield* onApp(home, () =>
+            Effect.gen(function* () {
+              const client = yield* triggersClient
+              yield* client.SaveRule({ rule: rule("quick") })
+              const event = yield* ping()
+              const fired = yield* firingOf(event)
+              yield* runWhen(fired.run ?? "", (run) => run.status === "succeeded")
+              return { event, fired }
+            }),
+          )
+
+          // Read again from the start, and a launch a stop cut, as the files hold them.
+          const rulesPath = join(home, RULES_FILE_NAME)
+          const held = JSON.parse(readFileSync(rulesPath, "utf8"))
+          writeFileSync(rulesPath, JSON.stringify({ ...held, readUpTo: { at: 0, id: "" } }))
+          const firingsPath = join(home, FIRINGS_FILE_NAME)
+          const kept = JSON.parse(readFileSync(firingsPath, "utf8"))
+          const cut = {
+            ...firstRun.fired,
+            id: "core/r-1@cut",
+            event: { ...firstRun.fired.event, id: "cut" },
+            status: "launching",
+            run: null,
+          }
+          // The first launch made its run, but the stop came before it was settled.
+          const launching = kept.firings.map((one: Firing) =>
+            one.id === firstRun.fired.id ? { ...one, status: "launching", run: null } : one,
+          )
+          writeFileSync(firingsPath, JSON.stringify({ ...kept, firings: [cut, ...launching] }))
+
+          yield* onApp(home, () =>
+            Effect.gen(function* () {
+              const recovered = yield* firingOf("cut")
+              assert.deepStrictEqual(
+                [recovered.status, keyOf(recovered.note)],
+                ["queued", "core.triggers.note.interrupted"],
+              )
+              // Its run was made: launched, never offered to run a second time.
+              const made = yield* firingOf(firstRun.event)
+              assert.deepStrictEqual([made.status, made.run], ["launched", firstRun.fired.run])
+              const next = yield* ping()
+              yield* firingOf(next)
+              const view = yield* first((yield* triggersClient).WatchAutomations())
+              assert.strictEqual(
+                view.firings.filter((one) => one.event.id === firstRun.event).length,
+                1,
+              )
+            }),
+          )
+        }),
+      ),
+    // Two Daives start one after the other.
+    90_000,
+  )
+})

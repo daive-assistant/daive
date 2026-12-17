@@ -50,6 +50,7 @@ import {
   SettingsLive,
 } from "../settings/index.ts"
 import { type DataSources, StoreLive, type Stores } from "../store/index.ts"
+import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import {
   type BusyCheckouts,
   type FolderBrowser,
@@ -58,6 +59,7 @@ import {
   WorkspacesLive,
   type Worktrees,
 } from "../workspaces/index.ts"
+import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
@@ -108,6 +110,8 @@ export type CoreServices =
   | RunStore
   | RunLog
   | RunRetention
+  | Rules
+  | TriggerEngine
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -157,6 +161,7 @@ export const makeApp = <E1, E2>(
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.merge(ConditionsLive, SessionEventsOfCore)),
+    Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
     Layer.provideMerge(RunsLive.pipe(Layer.provideMerge(RunNoticesLive))),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
     Layer.provideMerge(
