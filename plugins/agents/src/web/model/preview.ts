@@ -1,4 +1,12 @@
-import { type Effects, type Effort, type PlacementRule, WORKSPACE_KIND } from "@daive/sdk/contracts"
+import {
+  type Effects,
+  type Effort,
+  type PlacementRule,
+  type PlannedInput,
+  type Trust,
+  textOf,
+  WORKSPACE_KIND,
+} from "@daive/sdk/contracts"
 import {
   type AgentDocument,
   type Autonomy,
@@ -54,3 +62,42 @@ export const launchSummaryOf = (document: AgentDocument): LaunchSummary => {
     ready: document.instructions.trim() !== "",
   }
 }
+
+/** A piece of the instructions: text, or the name of the input a placeholder puts there. */
+export type Segment = { readonly text: string } | { readonly input: string }
+
+/** The instructions cut at their placeholders (`{{ name }}`): text and input names alternate. */
+export const segmentsOf = (instructions: string): ReadonlyArray<Segment> => {
+  const parts: Array<Segment> = []
+  let at = 0
+  for (const match of instructions.matchAll(/\{\{\s*([^{}\s]*)\s*\}\}/g)) {
+    const start = match.index
+    if (start > at) parts.push({ text: instructions.slice(at, start) })
+    parts.push({ input: match[1] ?? "" })
+    at = start + match[0].length
+  }
+  if (at < instructions.length) parts.push({ text: instructions.slice(at) })
+  return parts
+}
+
+/** A piece of "What Claude will read": text, a value with who wrote it, or a value still missing. */
+export type ReadPart =
+  | { readonly text: string }
+  | { readonly name: string; readonly value: string; readonly trust: Trust }
+  | { readonly missing: string }
+
+/**
+ * The instructions as Claude will read them with the launch dialog's values: a value given is put
+ * in, apart, with its trust (written by others, it is quoted as untrusted); a value not ready (not
+ * given yet, still read from its target, left empty, or not of its type) stays its placeholder.
+ */
+export const readPartsOf = (
+  instructions: string,
+  inputs: ReadonlyArray<Pick<PlannedInput, "name" | "value" | "trust" | "state">>,
+): ReadonlyArray<ReadPart> =>
+  segmentsOf(instructions).map((part): ReadPart => {
+    if ("text" in part) return part
+    const input = inputs.find((one) => one.name === part.input)
+    if (input === undefined || input.state !== "ready") return { missing: part.input }
+    return { name: part.input, value: textOf(input.value), trust: input.trust }
+  })

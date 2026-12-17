@@ -8,7 +8,7 @@ import { useT, useText } from "@daive/sdk/i18n/react"
 import { type IconComponent, useTargetKindIcon } from "@daive/sdk/web"
 import { Folder } from "lucide-react"
 import { AgentMessages } from "../../messages.ts"
-import { MODELS } from "../../shared/document.ts"
+import { type Autonomy, MODELS } from "../../shared/document.ts"
 
 /**
  * A kind no active plugin describes, in words: its last segment, `_` as spaces, capital first
@@ -70,4 +70,10 @@ export const useModelLabel = () => {
 export const useEffortTag = () => {
   const t = useT(AgentMessages)
   return (effort: Effort): string => t("tag.effort", { level: t(`effort.${effort}`) })
+}
+
+/** An autonomy in words: "Ask me", "Auto", "Plan first". */
+export const useAutonomyLabel = () => {
+  const t = useT(AgentMessages)
+  return (autonomy: Autonomy): string => t(`autonomy.${autonomy}`)
 }
