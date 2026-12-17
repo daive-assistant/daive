@@ -1,7 +1,7 @@
 {
   "id": "scripts",
   "name": "Scripts",
-  "description": "The scripts I write: TypeScript programs that read targets, call operations and launch actions, launched by me or by an automation.",
+  "description": "The scripts I write: TypeScript programs that read targets, call the functions of the plugins and launch actions, launched by me or by an automation.",
   "category": "automations",
   "actionKinds": ["script"]
 }

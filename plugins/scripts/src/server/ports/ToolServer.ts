@@ -2,7 +2,7 @@ import { Context, type Effect, type Scope } from "effect"
 
 /**
  * What a script asked Daive, as the runtime sends it (`src/runtime/index.ts`): the call's name
- * (`core.<name>` or `@operation`) and its arguments, as JSON.
+ * (`core.<name>` or `@function`) and its arguments, as JSON.
  */
 export interface ToolAsk {
   readonly tool: string

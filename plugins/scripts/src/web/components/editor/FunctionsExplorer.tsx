@@ -326,7 +326,7 @@ const EntryRow = ({
   readonly specifier: string
   readonly depth: number
   readonly onInsert: FunctionsExplorerProps["onInsert"]
-  /** It calls an operation that writes: every call asks me first. */
+  /** It writes: a call asks me first, unless the script declares it and I approved the folder. */
   readonly writes: boolean
 }) => {
   const t = useT(ScriptMessages)

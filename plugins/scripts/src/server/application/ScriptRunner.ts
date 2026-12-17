@@ -24,18 +24,18 @@ import {
   stringsIn,
 } from "../domain/harness.ts"
 import {
-  coreModuleUrlOf,
   HOOKS_FILE,
   hooksSourceOf,
   LOADER_FILE,
   LOADER_SOURCE,
   modulesOf,
+  runtimeModulesOf,
 } from "../domain/modules.ts"
 import { type ToolAnswer, type ToolAsk, ToolServer } from "../ports/ToolServer.ts"
 import { pausableDeadline, runChild } from "./childRun.ts"
 
 /**
- * How the run answers one call of its script (`daive:core`, an operation): its value, or why not
+ * How the run answers one call of its script (`daive:core`, a function of a plugin): its value, or why not
  * as an English sentence the script's author reads. The runner knows no call: it hands each one
  * over as it came, its time out of the script's timeout.
  */
@@ -110,12 +110,8 @@ const failed = (message: Text, exit: ScriptFailed["exit"] = null) =>
 /** What a call is answered with when its answer died: Daive's failure, not the script's. */
 const CALL_DIED = "Daive could not answer this call."
 
-/**
- * The runtime's `daive:core`, found from this file's own URL under its extension (`.ts` in a
- * checkout, `.js` in a package). Never imported by the server: Node loads it in the script's
- * process.
- */
-const CORE_MODULE_URL = coreModuleUrlOf(import.meta.url)
+/** The runtime's own modules, found from this file's URL: Node loads them in the script's process. */
+const RUNTIME_MODULES = runtimeModulesOf(import.meta.url)
 
 /**
  * Executes one script on the harness (`domain/harness.ts`), in place: Node (the server's own)
@@ -192,7 +188,7 @@ export class ScriptRunner extends Context.Service<
                 },
         }
         const modules = modulesOf(
-          CORE_MODULE_URL,
+          RUNTIME_MODULES,
           execution.modules,
           (file) => pathToFileURL(file).href,
         )

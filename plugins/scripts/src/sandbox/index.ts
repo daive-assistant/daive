@@ -76,7 +76,7 @@ export const REVIEW_AND_TELL: SeededScript = {
 }
 
 /**
- * « Summarize »: on a merge request, it reads it with the GitLab plugin's operation, then asks
+ * « Summarize »: on a merge request, it reads it with the GitLab plugin's function, then asks
  * Claude for a summary, which is its output.
  */
 export const SUMMARIZE: SeededScript = {
@@ -100,10 +100,11 @@ export const SUMMARIZE: SeededScript = {
     effects: "read",
   },
   code: [
-    'import { ask, log, operation, target } from "daive:core"',
+    'import { ask, log, target } from "daive:core"',
+    'import { readMergeRequest } from "daive:gitlab"',
     "",
     "export default async function () {",
-    '  const read = await operation("gitlab.read_merge_request", target, {})',
+    "  const read = await readMergeRequest(target)",
     "  const summary = await ask(",
     '    "Summarize this merge request in two sentences for its reviewer.\\n\\n" + read.merge_request,',
     "  )",

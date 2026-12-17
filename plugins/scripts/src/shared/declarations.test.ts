@@ -1,4 +1,4 @@
-import { literal } from "@daive/sdk/contracts"
+import { literal, t } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { EDITOR_FILE_HEADER, inputDeclarationsOf, inputsTypeOf, tsTypeOf } from "./declarations.ts"
 
@@ -63,9 +63,26 @@ describe("the declarations of a script's inputs", () => {
     )
   })
 
+  it("lets a caller leave out an input with a default, which the program receives filled", () => {
+    const inputs = [
+      { name: "depth", type: "number" as const, label: literal("Depth"), default: 2 },
+      { name: "note", type: "text" as const, label: t("hello.input.note"), required: false },
+    ]
+    assert.strictEqual(
+      inputsTypeOf(inputs),
+      "{\n  /** Depth */\n  readonly depth: number\n  readonly note?: string\n}",
+    )
+    assert.strictEqual(
+      inputsTypeOf(inputs, { received: false }),
+      "{\n  /** Depth */\n  readonly depth?: number\n  readonly note?: string\n}",
+    )
+  })
+
   it("indents nested fields as asked", () => {
     assert.strictEqual(
-      inputsTypeOf([{ name: "dry", type: "boolean", label: literal("Dry run") }], "    "),
+      inputsTypeOf([{ name: "dry", type: "boolean", label: literal("Dry run") }], {
+        indent: "    ",
+      }),
       "{\n    /** Dry run */\n    readonly dry: boolean\n  }",
     )
   })

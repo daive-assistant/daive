@@ -28,7 +28,7 @@ import {
   stringsIn,
 } from "../src/server/domain/harness.ts"
 import { keepTail, LOG_CUT, linesOf, splitLines } from "../src/server/domain/log.ts"
-import { coreModuleUrlOf, modulesOf } from "../src/server/domain/modules.ts"
+import { modulesOf, runtimeModulesOf } from "../src/server/domain/modules.ts"
 import type { ToolAsk } from "../src/server/ports/ToolServer.ts"
 import type { FileFingerprint } from "../src/shared/folderDigest.ts"
 import { SCRIPT_LIMITS, SCRIPT_PROGRAM } from "../src/shared/script.ts"
@@ -223,23 +223,25 @@ const until = (ready: Effect.Effect<boolean>) =>
   })
 
 describe("the runner's pure parts", () => {
-  it("finds daive:core beside the server, under the running file's extension", () => {
-    assert.strictEqual(
-      coreModuleUrlOf("file:///repo/plugins/scripts/src/server/application/ScriptRunner.ts"),
-      "file:///repo/plugins/scripts/src/runtime/core.ts",
+  it("finds the runtime's modules beside the server, under the running file's extension", () => {
+    assert.deepStrictEqual(
+      runtimeModulesOf("file:///repo/plugins/scripts/src/server/application/ScriptRunner.ts"),
+      {
+        core: "file:///repo/plugins/scripts/src/runtime/core.ts",
+        "@functions": "file:///repo/plugins/scripts/src/runtime/functions.ts",
+      },
     )
-    assert.strictEqual(
-      coreModuleUrlOf(
-        "file:///p/node_modules/@daive/plugin-scripts/dist/server/application/ScriptRunner.js",
-      ),
-      "file:///p/node_modules/@daive/plugin-scripts/dist/runtime/core.js",
-    )
+    const packed = "file:///p/node_modules/@daive/plugin-scripts/dist"
+    assert.deepStrictEqual(runtimeModulesOf(`${packed}/server/application/ScriptRunner.js`), {
+      core: `${packed}/runtime/core.js`,
+      "@functions": `${packed}/runtime/functions.js`,
+    })
   })
 
   it("gives the modules by id, daive:core always the runtime's", () => {
     assert.deepStrictEqual(
       modulesOf(
-        "file:///core.ts",
+        { core: "file:///core.ts" },
         { actions: "/m/actions.ts", core: "/m/fake.ts" },
         (file) => `file://${file}`,
       ),
@@ -641,19 +643,19 @@ describe("ScriptRunner, the calls to Daive", () => {
           Effect.gen(function* () {
             yield* Ref.update(asked, (held) => [...held, ask])
             if (ask.tool === "core.state_get") return { value: 41 }
-            if (ask.tool === "@operation") return yield* Effect.fail("No, I said Cancel.")
+            if (ask.tool === "@function") return yield* Effect.fail("No, I said Cancel.")
             return null
           })
         const code = exported(
           `  await notify({ title: "Hello" })
   const kept = await state.get("count")
   try {
-    await operation("demo.write", "thing 7", { text: "hi" })
+    await callFunction("demo.write", "thing 7", { text: "hi" })
   } catch (error) {
     console.log("refused: " + error.message)
   }
   return { count: kept + 1 }`,
-          `import { notify, operation, state } from "daive:core"\n`,
+          `import { notify, state } from "daive:core"\nimport { callFunction } from "daive:@functions"\n`,
         )
         const { exit, log } = yield* run(folder, code, { call })
         assert.isTrue(Exit.isSuccess(exit), log)
@@ -663,7 +665,7 @@ describe("ScriptRunner, the calls to Daive", () => {
           { tool: "core.notify", args: { title: "Hello" } },
           { tool: "core.state_get", args: { key: "count" } },
           {
-            tool: "@operation",
+            tool: "@function",
             args: { id: "demo.write", target: "thing 7", input: { text: "hi" } },
           },
         ])
@@ -756,8 +758,8 @@ describe("ScriptRunner, the calls to Daive", () => {
           const demo = path.join(modules, "demo.ts")
           yield* fs.writeFileString(
             demo,
-            `import { operation } from "daive:core"
-export const echo = (text: string) => operation("demo.echo", null, { text })
+            `import { callFunction } from "daive:@functions"
+export const echo = (text: string) => callFunction("demo.echo", null, { text })
 `,
           )
           const call: ScriptCall = (ask) =>

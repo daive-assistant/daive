@@ -166,7 +166,9 @@ describe("the doors of the scripts plugin", () => {
 
   it("never imports the runtime: it mirrors the names of its calls", () => {
     assert.deepStrictEqual(using(/from\s+"[^"]*runtime\/[^"]*"/), [])
-    const runtime = readFileSync(join(SRC, "runtime/core.ts"), "utf8")
+    const runtime = ["core.ts", "functions.ts"]
+      .map((file) => readFileSync(join(SRC, "runtime", file), "utf8"))
+      .join("\n")
     const sent = new Set([
       ...[...runtime.matchAll(/\bcore\("([a-z_]+)"/g)].map((match) => `core.${match[1]}`),
       ...[...runtime.matchAll(/callTool\("(@[a-z]+)"/g)].map((match) => match[1] ?? ""),

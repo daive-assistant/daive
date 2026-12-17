@@ -12,7 +12,8 @@
  * waits on Daive (a confirmation, a run to end, Claude's answer) is held open until it is answered:
  * nothing here polls or cuts it.
  *
- * The calls `daive:core` makes (`core.ts`), and what each one's `args` are:
+ * The calls `daive:core` makes (`core.ts`), then the one of the plugins' functions
+ * (`functions.ts`), and what each one's `args` are:
  *
  * | tool | args | value |
  * |---|---|---|
@@ -29,17 +30,17 @@
  * | `core.state_delete` | `{ key }` | nothing |
  * | `core.state_all` | `{}` | the values by key |
  * | `core.ask` | `{ prompt, timeout, model?, effort?, schema? }` | the text, or the checked JSON value with `schema` |
- * | `@operation` | `{ id, target, input }` (`target` a reference, or `null` for the run's own) | the operation's outputs |
+ * | `@function` | `{ id, target, input }` (`target` a reference, or `null` for the run's own) | the function's outputs |
  *
  * `targets` are references (`team/api!42`), never objects. The generated modules (`daive:actions`,
- * `daive:<plugin>`) call `daive:core`, never this file.
+ * `daive:<plugin>`) call `daive:core` and `functions.ts`, never this file.
  */
 
 import { request } from "node:http"
 
 /** What a call failed with: its message is Daive's, in English. */
 export class ScriptToolError extends Error {
-  /** The call, `core.<name>` or `@operation`. */
+  /** The call, `core.<name>` or `@function`. */
   readonly tool: string
   constructor(tool: string, message: string) {
     super(message)
