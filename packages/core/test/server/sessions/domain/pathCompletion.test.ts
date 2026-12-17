@@ -19,7 +19,7 @@ describe("splitQuery", () => {
 
 describe("startsLike", () => {
   it("ignores case and accents, and hides dot files until a dot is typed", () => {
-    assert.isTrue(startsLike("Été.md", "ete"))
+    assert.isTrue(startsLike("Café.md", "cafe"))
     assert.isTrue(startsLike("README.md", "read"))
     assert.isFalse(startsLike(".env", ""))
     assert.isTrue(startsLike(".env", "."))

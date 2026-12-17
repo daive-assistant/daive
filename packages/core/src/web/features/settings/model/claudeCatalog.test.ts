@@ -112,8 +112,8 @@ describe("the other keys", () => {
 
 describe("the search", () => {
   it("finds every word, accents and case aside", () => {
-    assert.isTrue(matchesSearch("reflexion resume", "Résumés de la réflexion"))
+    assert.isTrue(matchesSearch("cafe resume", "Résumés of the café"))
     assert.isTrue(matchesSearch("prompt", "Suggestions", "promptSuggestionEnabled"))
-    assert.isFalse(matchesSearch("vim hooks", "Raccourcis", "editorMode vim"))
+    assert.isFalse(matchesSearch("vim hooks", "Shortcuts", "editorMode vim"))
   })
 })

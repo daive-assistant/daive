@@ -35,12 +35,10 @@ describe("references in a text", () => {
 
   it("filters by the group's label and the item's path, accents folded", () => {
     const groups = [
-      { label: "Lancement", items: [{ path: "start.mr" }, { path: "start.scope" }] },
-      { label: "Mémoire", items: [{ path: "memory.findings" }] },
+      { label: "Launch", items: [{ path: "start.mr" }, { path: "start.scope" }] },
+      { label: "Résumé", items: [{ path: "memory.findings" }] },
     ]
-    expect(filterReferenceGroups(groups, "memoire").map((group) => group.label)).toEqual([
-      "Mémoire",
-    ])
+    expect(filterReferenceGroups(groups, "resume").map((group) => group.label)).toEqual(["Résumé"])
     expect(filterReferenceGroups(groups, "scope")[0]?.items).toEqual([{ path: "start.scope" }])
     expect(filterReferenceGroups(groups, "")).toBe(groups)
   })

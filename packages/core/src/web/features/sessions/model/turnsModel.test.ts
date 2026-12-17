@@ -27,11 +27,11 @@ const end = (costUsd: number | null, error: string | null = null) =>
 const conversation = itemsOf(
   entries(
     new AssistantText({ text: "Hello" }),
-    new UserMessage({ text: "\n  Corrige l'arrondi\nmerci" }),
+    new UserMessage({ text: "\n  Fix the rounding\nthanks" }),
     edit("e1", "/work/api/a.ts"),
     edit("e2", "/work/api/a.ts"),
     new ToolUse({ id: "w", tool: "Write", input: { file_path: "/work/api/b.ts", content: "" } }),
-    new ToolResult({ id: "w", isError: false, text: "Écrit" }),
+    new ToolResult({ id: "w", isError: false, text: "Café written" }),
     end(0.25),
     new UserMessage({ text: "Run the tests" }),
     new ToolUse({ id: "b", tool: "Bash", input: { command: "pnpm vitest run" } }),
@@ -47,7 +47,7 @@ describe("turnsOf", () => {
       turns.map((turn) => [turn.number, turn.firstLine, turn.answer.length]),
       [
         [1, null, 1],
-        [2, "Corrige l'arrondi", 4],
+        [2, "Fix the rounding", 4],
         [3, "Run the tests", 2],
         [4, "", 0],
       ],
@@ -83,8 +83,8 @@ describe("searchTurns", () => {
   const turns = turnsOf(conversation, { underWay: false, cut: false })
 
   it("finds a text whatever its case and accents, in messages, calls and results", () => {
-    assert.deepStrictEqual(searchTurns(turns, "ARRONDI"), [{ turn: "turn-2", seq: 2 }])
-    assert.deepStrictEqual(searchTurns(turns, "ecrit"), [{ turn: "turn-2", seq: 5 }])
+    assert.deepStrictEqual(searchTurns(turns, "ROUNDING"), [{ turn: "turn-2", seq: 2 }])
+    assert.deepStrictEqual(searchTurns(turns, "cafe"), [{ turn: "turn-2", seq: 5 }])
     assert.deepStrictEqual(searchTurns(turns, "vitest"), [{ turn: "turn-8", seq: 9 }])
     // The path of a call, relative to where the session works.
     assert.deepStrictEqual(searchTurns(turns, "b.ts", "/work/api"), [{ turn: "turn-2", seq: 5 }])
@@ -93,7 +93,7 @@ describe("searchTurns", () => {
 
   it("finds nothing for a blank query", () => {
     assert.deepStrictEqual(searchTurns(turns, "  "), [])
-    assert.strictEqual(searchable("Éléphant"), "elephant")
+    assert.strictEqual(searchable("Éclair"), "eclair")
   })
 })
 
@@ -139,9 +139,9 @@ describe("stepHit", () => {
 
 describe("matchRangesOf", () => {
   it("finds the query case and accents aside, at its offsets in the text", () => {
-    assert.deepStrictEqual(matchRangesOf("Réglé, puis REGLE", "regle"), [
-      [0, 5],
-      [12, 17],
+    assert.deepStrictEqual(matchRangesOf("Café, then CAFE", "cafe"), [
+      [0, 4],
+      [11, 15],
     ])
     assert.deepStrictEqual(matchRangesOf("npm test", "  "), [])
     assert.deepStrictEqual(matchRangesOf("abc", "d"), [])

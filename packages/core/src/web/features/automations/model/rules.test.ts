@@ -1,16 +1,25 @@
-import { type Firing, type FiringStatus, literal, type Rule } from "@daive/sdk/contracts"
+import {
+  type Firing,
+  type FiringStatus,
+  literal,
+  type Rule,
+  type TargetLookup,
+} from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   type ConditionWording,
   conditionLinesOf,
   firingRulesOf,
   firingsOfRule,
+  firingTargetsOf,
   historyOf,
   isDismissable,
+  isUnknownRule,
   lastFiringsOf,
   pluginEditorOf,
   ruleConditionsOf,
   rulesByOwner,
+  targetLabelsOf,
   waitingCountOf,
   waitingOf,
 } from "./rules.ts"
@@ -130,5 +139,55 @@ describe("the firings of the Automations page", () => {
 
   it("dismisses here only what waits of my own rules", () => {
     expect(firings.map(isDismissable)).toEqual([true, false, false, false])
+  })
+})
+
+describe("the targets of the firings", () => {
+  const mergeRequest = (id: string) => ({ kind: "gitlab.merge_request", id })
+
+  it("lists each target once, in the order the firings come", () => {
+    const targets = firingTargetsOf([
+      firing("a", "queued", 1, { target: mergeRequest("1042") }),
+      firing("b", "skipped", 2, { target: null }),
+      firing("c", "launched", 3, { target: mergeRequest("7") }),
+      firing("d", "launched", 4, { target: mergeRequest("1042") }),
+    ])
+    expect(targets).toEqual([mergeRequest("1042"), mergeRequest("7")])
+  })
+
+  it("labels the targets found, and leaves out those gone or without a label", () => {
+    const found = (id: string, label: string): TargetLookup => ({
+      _tag: "Found",
+      snapshot: {
+        ref: mergeRequest(id),
+        label,
+        title: "",
+        url: null,
+        href: null,
+        stages: [],
+        name: id,
+        branch: null,
+        values: {},
+        workspace: { _tag: "Found", workspace: "api" },
+        readAt: 0,
+      },
+    })
+    const labels = targetLabelsOf([
+      found("1042", "team/api!42"),
+      found("7", "  "),
+      { _tag: "Gone", ref: mergeRequest("8"), reason: literal("gone") },
+    ])
+    expect([...labels]).toEqual([["gitlab.merge_request:1042", "team/api!42"]])
+  })
+})
+
+describe("a rule the page is asked for", () => {
+  it("is unknown when no rule and no firing kept has its key", () => {
+    const rules = [rule("fix-ci")]
+    const firings = [firing("a", "launched", 1, { owner: "gitlab", rule: "old" })]
+    expect(isUnknownRule("core/fix-ci", rules, firings)).toBe(false)
+    expect(isUnknownRule("gitlab/old", rules, firings)).toBe(false)
+    expect(isUnknownRule("core/missing", rules, firings)).toBe(true)
+    expect(isUnknownRule("missing", [], [])).toBe(true)
   })
 })

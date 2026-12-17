@@ -88,6 +88,9 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "history.filter": "The firings of one automation",
     "history.all": "Every automation",
     "history.clear": "Show all",
+    "rule.notFound": "No such automation",
+    "rule.notFoundHelp": (p: { rule: string }) =>
+      `Daive knows no automation or firing named ${p.rule}: it may have been deleted.`,
 
     "event.unknown": "an event Daive does not know",
     "condition.yes": "yes",

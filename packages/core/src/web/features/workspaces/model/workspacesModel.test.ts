@@ -88,7 +88,7 @@ describe("a workspace's row", () => {
 
 describe("the sessions of a workspace page", () => {
   const sessions = Array.from({ length: 25 }, (_, n) =>
-    session(`s${n}`, { title: n === 3 ? "Été refactor" : `Session ${n}`, updatedAt: n }),
+    session(`s${n}`, { title: n === 3 ? "Café refactor" : `Session ${n}`, updatedAt: n }),
   )
 
   it("shows the latest first, a page at a time", () => {
@@ -98,7 +98,7 @@ describe("the sessions of a workspace page", () => {
   })
 
   it("searches titles, case and accents ignored", () => {
-    const page = sessionsPageOf(sessions, inWorkspace("api"), "  ete ", 10)
+    const page = sessionsPageOf(sessions, inWorkspace("api"), "  cafe ", 10)
     expect(page.shown.map((one) => one.id)).toEqual(["s3"])
     expect(page.total).toBe(25)
   })

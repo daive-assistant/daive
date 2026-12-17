@@ -12,6 +12,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Option, Redacted, Stream } from "effect"
 import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
+import { DRAFT_EVERY_MS } from "../../../src/server/sessions/index.ts"
 import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
 import {
   ClaudeCodeCalls,
@@ -307,10 +308,10 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
-          const seen: Array<{ readonly at: number; readonly draft: SessionDraft | null }> = []
+          const seen: Array<{ readonly draft: SessionDraft | null }> = []
           const watching = yield* Effect.forkChild(
             Stream.runForEach(client.WatchSessionDraft({ id }), (draft) =>
-              Effect.sync(() => void seen.push({ at: Date.now(), draft })),
+              Effect.sync(() => void seen.push({ draft })),
             ),
           )
           // Nothing is being written yet.
@@ -320,19 +321,22 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           const started = Date.now()
           yield* client.SendToSession({ id, text: "/conversation chatty" })
           const entries = yield* conversationOf(client.WatchSession({ id }))
-          const elapsed = Date.now() - started
           yield* Effect.sleep("150 millis")
+          // Everything the client received was shown by the server inside this window.
+          const window = Date.now() - started
           yield* Fiber.interrupt(watching)
 
           // The conversation holds whole blocks only.
           assert.strictEqual(entries.filter((one) => one.startsWith("AssistantText")).length, 30)
           const shown = seen.filter(({ draft }) => draft !== null)
           assert.isAtLeast(shown.length, 1)
-          assert.isAtMost(shown.length, 1 + Math.ceil((elapsed / 1000) * 10))
-          for (const [index, one] of shown.entries()) {
-            const before = shown[index - 1]
-            if (before !== undefined) assert.isAtLeast(one.at - before.at, 90)
-          }
+          // The server shows one at most every `DRAFT_EVERY_MS`, so a run of `window` ms holds at
+          // most `1 + ceil(window / DRAFT_EVERY_MS)` of them. The gap between two received drafts is
+          // not asserted: it is measured on the client, where a loaded machine bunches or delays
+          // arrivals (two drafts 30 ms apart though the server spaced them), and the `at` of a draft
+          // is when its content was written, not when the server showed it. The count over the whole
+          // run holds whatever the delivery jitter, since a draft is received after it was shown.
+          assert.isAtMost(shown.length, 1 + Math.ceil(window / DRAFT_EVERY_MS))
           // A draft is the beginning of a block, and none stays once the turn ended.
           assert.match(shown[0]?.draft?.text ?? "", /^w0-0 /)
           assert.isNull(seen.at(-1)?.draft)

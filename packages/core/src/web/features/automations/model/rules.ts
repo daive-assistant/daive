@@ -11,6 +11,9 @@ import {
   type RuleMode,
   type RuleScalar,
   ruleKeyOf,
+  type TargetLookup,
+  type TargetRef,
+  targetKey,
 } from "@daive/sdk/contracts"
 
 /** The key of a firing's status in the feature's catalog. */
@@ -94,6 +97,44 @@ export const firingRulesOf = (
     if (!seen.has(key)) seen.set(key, firing.ruleName)
   }
   return [...seen].map(([key, name]) => ({ key, name }))
+}
+
+/**
+ * Whether `key` (`<owner>/<id>`) names no rule: it is neither one of `rules` nor the rule of any
+ * firing kept (a deleted rule's firings stay, and are still its history).
+ */
+export const isUnknownRule = (
+  key: string,
+  rules: ReadonlyArray<Rule>,
+  firings: ReadonlyArray<Firing>,
+): boolean =>
+  !rules.some((one) => ruleKeyOf(one) === key) &&
+  !firings.some((one) => ruleKeyOfFiring(one) === key)
+
+/** The targets of these firings, each once, in the order they first come. */
+export const firingTargetsOf = (firings: ReadonlyArray<Firing>): ReadonlyArray<TargetRef> => {
+  const seen = new Map<string, TargetRef>()
+  for (const firing of firings) {
+    if (firing.target === null) continue
+    const key = targetKey(firing.target)
+    if (!seen.has(key)) seen.set(key, { kind: firing.target.kind, id: firing.target.id })
+  }
+  return [...seen.values()]
+}
+
+/**
+ * The label of each target found (`team/api!42`), by `targetKey`. A target that is gone, or has
+ * no label, is not there: its row says its kind and id.
+ */
+export const targetLabelsOf = (
+  lookups: ReadonlyArray<TargetLookup>,
+): ReadonlyMap<string, string> => {
+  const labels = new Map<string, string>()
+  for (const lookup of lookups) {
+    if (lookup._tag === "Found" && lookup.snapshot.label.trim() !== "")
+      labels.set(targetKey(lookup.snapshot.ref), lookup.snapshot.label)
+  }
+  return labels
 }
 
 /**

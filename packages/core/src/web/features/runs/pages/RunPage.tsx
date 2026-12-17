@@ -129,16 +129,47 @@ const describeRefusal = (cause: unknown) => <TextView text={causeTextOf(Cause.fa
 const RunLog = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
   const log = useAtomValue(runLogAtom(run.id))
-  const raw = AsyncResult.isSuccess(log) ? log.value : ""
-  const text = printedOf(raw, run.sessions)
   const running = isRunUnderWay(run.status)
-  if (text.trim() === "" && raw !== "") return null
-  if (text === "" && run.sessions.length > 0) return null
+  const title = running ? t("printing") : t("printed")
+  if (AsyncResult.isInitial(log)) {
+    return (
+      <Section title={title}>
+        <SkeletonText lines={3} />
+      </Section>
+    )
+  }
+  // A failure after a success keeps what was already read, with the failure above it.
+  const read = AsyncResult.isSuccess(log)
+    ? Option.some(log.value)
+    : Option.map(log.previousSuccess, (one) => one.value)
+  const failed = AsyncResult.isFailure(log)
+  if (failed && Option.isNone(read)) {
+    return (
+      <Section title={title}>
+        <ErrorState
+          title={t("logLoadFailed")}
+          message={<TextView text={causeTextOf(log.cause)} />}
+        />
+      </Section>
+    )
+  }
+  const raw = Option.getOrElse(read, () => "")
+  const text = printedOf(raw, run.sessions)
+  if (!failed) {
+    if (text.trim() === "" && raw !== "") return null
+    if (text === "" && run.sessions.length > 0) return null
+  }
   return (
-    <Section title={running ? t("printing") : t("printed")}>
+    <Section title={title}>
+      {failed ? (
+        <ErrorState
+          title={t("logLoadFailed")}
+          message={<TextView text={causeTextOf(log.cause)} />}
+        />
+      ) : null}
       <LogView
         text={text}
-        aria-label={running ? t("printing") : t("printed")}
+        aria-label={title}
         empty={running ? t("nothingYet") : t("nothingWritten")}
       />
     </Section>

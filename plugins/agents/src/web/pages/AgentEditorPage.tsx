@@ -668,12 +668,17 @@ export const AgentNewPage = () => {
   const template = templateId === null ? undefined : templateOf(templateId)
   const source = from === null ? undefined : all?.find((one) => one.name === from)
   const waiting = from !== null && all === null && AsyncResult.isInitial(agents)
+  // A copy needs the agents: when they could not be read, say so rather than "not found".
+  const unreadable = from !== null && all === null && AsyncResult.isFailure(agents)
   const missing =
-    (from !== null && !waiting && (source === undefined || source.document === null)) ||
+    (from !== null &&
+      !waiting &&
+      !unreadable &&
+      (source === undefined || source.document === null)) ||
     (templateId !== null && template === undefined)
 
   useEffect(() => {
-    if (started.current || waiting || missing) return
+    if (started.current || waiting || missing || unreadable) return
     started.current = true
     const taken = new Set((all ?? []).map((one) => one.name))
     // What a proposal of the author put in the editor, if it is there.
@@ -696,8 +701,25 @@ export const AgentNewPage = () => {
       if (proposed !== null) setStored(null)
       navigate(draftRoute(exit.value.id, claude), { replace: true })
     })
-  }, [waiting, missing, all, source, template, from, stored, create, setStored, t, text, claude])
+  }, [
+    waiting,
+    missing,
+    unreadable,
+    all,
+    source,
+    template,
+    from,
+    stored,
+    create,
+    setStored,
+    t,
+    text,
+    claude,
+  ])
 
+  if (unreadable && AsyncResult.isFailure(agents)) {
+    return <Unreadable cause={<TextView text={causeTextOf(agents.cause)} />} />
+  }
   if (missing) return <NotFound />
   if (failure !== null) {
     return (
