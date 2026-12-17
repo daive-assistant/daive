@@ -1,0 +1,93 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { ActionKindInfo, Launchable } from "../actions/Action.ts"
+import { OperationInfo, SessionToolInfo } from "../actions/Operation.ts"
+import { Link } from "../targets/Link.ts"
+import {
+  RelatedSection,
+  TargetKindInfo,
+  TargetRef,
+  TargetSnapshot,
+  TargetSummary,
+} from "../targets/Target.ts"
+import { Refused } from "../values/Refused.ts"
+import { Text } from "../values/Text.ts"
+import { WorkspaceId } from "../workspaces/Workspace.ts"
+import { ReadRequest, ReadState } from "./Launch.ts"
+
+/** Everything the planner, the menus and the editors read of the catalog, in one snapshot. */
+export const CatalogSnapshot = Schema.Struct({
+  targetKinds: Schema.Array(TargetKindInfo),
+  actionKinds: Schema.Array(ActionKindInfo),
+  /** Every registered operation. */
+  operations: Schema.Array(OperationInfo),
+  /**
+   * The plugins' own session tools that have a label or that an action may name; the operations'
+   * tools are `operations`.
+   */
+  tools: Schema.Array(SessionToolInfo),
+  /** Every action, with its issues. */
+  launchables: Schema.Array(Launchable),
+})
+export type CatalogSnapshot = typeof CatalogSnapshot.Type
+
+export const TargetLookup = Schema.TaggedUnion({
+  Found: { snapshot: TargetSnapshot },
+  Gone: { ref: TargetRef, reason: Text },
+})
+export type TargetLookup = typeof TargetLookup.Type
+
+export const ReadResult = Schema.Struct({ key: Schema.String, state: ReadState })
+export type ReadResult = typeof ReadResult.Type
+
+/** A link of a target, with its other end summarised ("Its workspace", "Produced by"). */
+export const LinkedTarget = Schema.Struct({ link: Link, other: TargetSummary })
+export type LinkedTarget = typeof LinkedTarget.Type
+
+/**
+ * The catalog, as the web reads it: what can be launched, on what, and the targets themselves.
+ * Launching is the runs' job (`RunRpcs`), which depends on the catalog, not the reverse.
+ */
+export class CatalogRpcs extends RpcGroup.make(
+  Rpc.make("WatchCatalog", { success: CatalogSnapshot, stream: true }),
+  /** Snapshots of targets, read again from their sources (the dialog, the palette, a reference chip). */
+  Rpc.make("ListTargets", {
+    payload: { refs: Schema.Array(TargetRef) },
+    success: Schema.Array(TargetLookup),
+    error: Refused,
+  }),
+  /**
+   * The snapshots of these targets, then again each time the snapshot of one changes (a pipeline
+   * fails while I look): the next step and the actions follow the target.
+   */
+  Rpc.make("WatchTargets", {
+    payload: { refs: Schema.Array(TargetRef) },
+    success: Schema.Array(TargetLookup),
+    error: Refused,
+    stream: true,
+  }),
+  /** What every kind that parses makes of `text` (`team/api!42`, a URL). */
+  Rpc.make("ListParsedTargets", {
+    payload: { text: Schema.String },
+    success: Schema.Array(TargetSummary),
+    error: Refused,
+  }),
+  /** Performs a plan's reads: lazy fields. Each result is `Done` or `Failed`, never an RPC error. */
+  Rpc.make("ListLaunchReads", {
+    payload: { reads: Schema.Array(ReadRequest) },
+    success: Schema.Array(ReadResult),
+  }),
+  /** The sections of a workspace page: published targets linked `in` it, one section per kind. */
+  Rpc.make("WatchRelatedTargets", {
+    payload: { workspace: WorkspaceId },
+    success: Schema.Array(RelatedSection),
+    error: Refused,
+    stream: true,
+  }),
+  /** The links of a target, both directions, with the other end summarised. */
+  Rpc.make("ListLinks", {
+    payload: { target: TargetRef },
+    success: Schema.Array(LinkedTarget),
+    error: Refused,
+  }),
+) {}

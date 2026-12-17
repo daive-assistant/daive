@@ -1,0 +1,79 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
+import { TargetRef } from "../targets/Target.ts"
+import { Refused } from "../values/Refused.ts"
+import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
+
+/**
+ * Runs and launch. Starting a run is the runs context's job, and runs depends on the catalog, not
+ * the reverse. "Run again" has no RPC: the web opens the launch dialog prefilled from
+ * `Run.request`.
+ */
+export class RunRpcs extends RpcGroup.make(
+  /**
+   * The one way to start anything from the web: the server plans again from the request, on
+   * targets it reads again, and refuses when what would run differs from what the dialog showed.
+   */
+  Rpc.make("Launch", {
+    payload: { request: LaunchRequest },
+    success: Schema.Struct({ run: RunSummary }),
+    error: LaunchRefused,
+  }),
+  Rpc.make("WatchRuns", { payload: RunFilter, success: Schema.Array(RunSummary), stream: true }),
+  Rpc.make("WatchRun", {
+    payload: { id: Schema.String },
+    success: Run,
+    error: Refused,
+    stream: true,
+  }),
+  /** Its log from `from` (a byte offset), then each chunk as it comes. */
+  Rpc.make("WatchRunLog", {
+    payload: { id: Schema.String, from: Schema.Number },
+    success: LogChunk,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * Final: the run ends `cancelled`. For a run whose kind has a path of its own for that, and that
+   * runs, waits or is interrupted, it is `AbandonRun`; during an abandon, it ends it at once.
+   */
+  Rpc.make("StopRun", { payload: { id: Schema.String }, error: Refused }),
+  /**
+   * Interrupts the body like Stop (its live children stopped first) and moves the run to
+   * `interrupted`, `paused`, with the reason "Paused by me": no notice, and it does not wait for
+   * me; Resume takes it up again when its kind can. Refused, with why, unless it runs or waits
+   * (`canPause`).
+   */
+  Rpc.make("PauseRun", { payload: { id: Schema.String }, error: Refused }),
+  /**
+   * Accepted from `running`, `waiting`, `failed` and `interrupted` (`ABANDONABLE`), else refused
+   * with why. Stops the body and the live children, then, when its kind has a path of its own for
+   * that, runs it with the run `running` and `abandoning`, and ends `cancelled` whatever the path
+   * did (its failure as `error`); without one, ends `cancelled` at once. During the path, a second
+   * Abandon or Stop ends it at once.
+   */
+  Rpc.make("AbandonRun", { payload: { id: Schema.String }, error: Refused }),
+  /** Resume: refused, with why, when the run or its kind cannot. */
+  Rpc.make("ResumeRun", { payload: { id: Schema.String }, success: RunSummary, error: Refused }),
+  /**
+   * My answer to a `Confirm` wait of a run: `allow` lets the write leave, else it is cancelled.
+   * Refused when the run has no such wait (answered already, or cut by a restart).
+   */
+  Rpc.make("AnswerWait", {
+    payload: { run: Schema.String, wait: Schema.String, allow: Schema.Boolean },
+    error: Refused,
+  }),
+  /** Takes a failed or interrupted run out of "waiting for me" without resuming it. */
+  Rpc.make("DismissRun", { payload: { id: Schema.String }, error: Refused }),
+  Rpc.make("ListRanHere", { payload: { target: TargetRef }, success: RanHere, error: Refused }),
+  /**
+   * What the session `session` works on (`SessionTarget`), then again each time a link or its run
+   * changes (the merge request its work opened); none for a session Daive does not hold.
+   */
+  Rpc.make("WatchSessionTargets", {
+    payload: { session: Schema.String },
+    success: Schema.Array(SessionTarget),
+    stream: true,
+  }),
+) {}
