@@ -213,7 +213,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
 
     "limits.title": "Automations",
     "limits.intro":
-      "What holds an automation back from starting alone: beyond a limit, its launch waits for my go-ahead.",
+      "What holds an automation back from starting alone: beyond a limit, its launch waits for my go-ahead. A launch a plugin makes by itself keeps to the same limits: beyond, it is refused.",
     "limits.seeAutomations": "See the automations",
     "limits.readFailed": "My limits could not be read",
     "limits.failed": "This change could not be saved.",
@@ -221,14 +221,14 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "limits.pauseHint": "Everything at once, nothing lost.",
     "limits.paused": "Pause every automation",
     "limits.pausedHelp":
-      "Nothing starts alone any more: each launch waits for my go-ahead on the Automations page.",
+      "Nothing starts alone any more: an automation's launch waits for my go-ahead on the Automations page, and what a plugin starts by itself is refused.",
     "limits.capsTitle": "Limits",
     "limits.capsHint": "Each one holds back an automation that acts alone.",
     "limits.perRuleDay": "Starts alone per day, per automation",
     "limits.perRuleDayHelp": "Beyond, its launches wait for my go-ahead until the next day.",
     "limits.atOnce": "Runs launched alone at once",
     "limits.atOnceHelp":
-      "Beyond, a new launch waits for my go-ahead: twenty failed pipelines do not start twenty runs.",
+      "Beyond, a new launch waits for my go-ahead (a plugin's own is refused): twenty failed pipelines do not start twenty runs.",
     "limits.perRun": "Starts alone for one run",
     "limits.perRunHelp":
       "Beyond, an automation no longer starts on what happens to that run or its steps.",

@@ -156,7 +156,8 @@ export interface RunChildren {
  * the top of its parents; a parent that is gone counts as `nobody`):
  * - `me`: I launched it, or released its firing, or it is a step of such a run.
  * - `rule`: a rule I saved fired alone, with no go-ahead of mine, or it is a step of such a run.
- * - `nobody`: a plugin's trigger, or a plugin's rule that fired alone, or a step of either.
+ * - `nobody`: a plugin's trigger, or a plugin's rule that fired alone, or a step of either; and
+ *   whatever run a plugin's Resume (`Runs.resume`) enters again, mine too.
  */
 export type RunBehind = "me" | "rule" | "nobody"
 
@@ -254,7 +255,11 @@ export class Runs extends Context.Service<
     readonly log: (id: string) => Effect.Effect<string, Refused>
     /**
      * The core's Resume of a run, `interrupted` or `failed`, by its kind's `resume`: for a plugin
-     * that offers its own way to go on (a cap raised for one run), checked as `ResumeRun`.
+     * that offers its own way to go on (a cap raised for one run), checked as `ResumeRun`. A run
+     * launched alone (a rule's or a trigger's), or a step of one, goes on alone again: like a launch
+     * alone, it is refused with why while automations are paused or their cap at once is reached.
+     * Whoever launched it, its body is entered with nobody behind it (`RunBehind`): a plugin's
+     * Resume is never my gesture.
      */
     readonly resume: (id: string) => Effect.Effect<RunSummary, Refused>
   }

@@ -430,8 +430,8 @@ export const readMergeRequest = (gitlab: GitLab["Service"]): OperationSpec<Merge
 })
 
 /**
- * Registers the merge request kind and its two operations, each a function of the scripts too, for as long as the plugin is loaded;
- * the settings and my username they read are kept current here.
+ * Registers the merge request kind and its two operations, each a function of the scripts too, for
+ * as long as the plugin is loaded; the settings and my username they read are kept current here.
  */
 export const registerKind = (input: {
   readonly sources: Sources

@@ -441,14 +441,14 @@ describe("the line a write leaves in the log", () => {
   })
 })
 
-describe("a run a rule launched alone", () => {
+describe("a run launched alone", () => {
   const rule = { _tag: "Rule", rule: "core/r", event: "e", approved: true, depth: 1 } as const
 
-  it("is one the engine fired with no go-ahead of mine", () => {
+  it("is one a rule fired with no go-ahead of mine, or a plugin's trigger", () => {
     assert.isTrue(isLaunchedAlone(rule))
+    assert.isTrue(isLaunchedAlone({ _tag: "Trigger", trigger: "t", approved: false }))
     assert.isFalse(isLaunchedAlone({ ...rule, released: true }))
     assert.isFalse(isLaunchedAlone({ _tag: "Me" }))
-    assert.isFalse(isLaunchedAlone({ _tag: "Trigger", trigger: "t", approved: false }))
     assert.isFalse(isLaunchedAlone({ _tag: "Run", run: "run-1", step: "a#1" }))
   })
 
