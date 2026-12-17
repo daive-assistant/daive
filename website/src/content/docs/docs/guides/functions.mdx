@@ -29,8 +29,9 @@ export default defineConfig({
 })
 ```
 
-The scripts plugin writes one module per plugin with functions, from the catalog: `daive:tracker`
-holds `readIssue` and `comment`, typed from their inputs and outputs. A script is a folder with a
+The scripts plugin writes one module per plugin with functions or a store, from the catalog:
+`daive:tracker` holds `readIssue` and `comment`, typed from their inputs and outputs, and `store`,
+which reads the issues the plugin keeps without calling the tracker. A script is a folder with a
 `script.json` and a `script.ts`; this one launches on an issue (`bindings`) and comments on it.
 
 In a project, a script's folder is `scripts/<name>/`, in git. The sandbox never writes in the
@@ -77,12 +78,12 @@ A script may name, in `script.json`, the writes it makes without asking you:
   "writes": ["tracker.comment"]
 ```
 
-They hold only for the folder as you approved it: saved in the editor, or said yes to on the card
-that its first launch shows, with each write named. Once approved, the script comments without
-asking, whoever launches it, an automation or a plugin included. Change a file of the folder, and it
-asks again; a write it does not name always asks. The plugin that brings the function has nothing to
-do for this, and cannot skip the question itself. A script runs with your rights; it is not a
-sandbox.
+They hold only for the folder as you approved it: saved in the editor, or said yes to (**Run it**)
+on the card that your launch shows while the folder is not as you approved it, with each write
+named. Once approved, the script comments without asking, whoever launches it, an automation or a
+plugin included. Change a file of the folder, and it asks again; a write it does not name always
+asks. The plugin that brings the function has nothing to do for this, and cannot skip the question
+itself. A script runs with your rights; it is not a sandbox.
 
 ## A tool for every session
 
@@ -178,8 +179,9 @@ And the conversation of the sandbox calls it before it comments:
 ## Try it
 
 Start `pnpm sandbox --seed ready`. It prints its home (`home /…/daive-sandbox-…`). Put the two files
-of the script in `<home>/authored/scripts/note-issue/`, beside the three scripts the base `ready`
-puts there for the scripts plugin.
+of the script in `<home>/authored/scripts/note-issue/`, beside the four scripts the base `ready`
+puts there for the scripts plugin (**Ready for review**, written for GitLab, shows problems in this
+project, which has no GitLab).
 
 - Pin **Export to CSV**, bind the conversation `comments` as on the last page, and open a new session
   on the issue: the call of `tracker_pinned` answers
@@ -188,7 +190,8 @@ puts there for the scripts plugin.
   waits for you on "Post this comment on issue #2". **Send**, and its log reads
   `[daive] write tracker.comment on #2: confirmed`.
 - Add `writes` to its `script.json` and launch it again: this time the run waits before it starts,
-  on a card that names the write. Say yes: the comment leaves without asking, its log reads
+  on a card, "The script note-issue changed since I last ran or saved it.", that names the file
+  that changed and the write. **Run it**: the comment leaves without asking, its log reads
   `approved beforehand`, and the next launch asks nothing.
 
 Next: [Start an action alone](/daive/docs/guides/automate/).
