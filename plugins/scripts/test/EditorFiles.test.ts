@@ -259,6 +259,11 @@ describe("the editors' files", () => {
         )
         const schema = JSON.parse(yield* fs.readFileString(`${types}/script.schema.json`))
         assert.strictEqual(schema.title, "script.json")
+        assert.deepStrictEqual(schema.properties.writes, {
+          type: "array",
+          items: { type: "string" },
+        })
+        assert.notInclude(schema.required, "writes")
         // What Daive writes for the editors is no part of the script.
         const scripts = yield* Scripts
         assert.strictEqual((yield* scripts.get("ready")).digest, saved.digest)

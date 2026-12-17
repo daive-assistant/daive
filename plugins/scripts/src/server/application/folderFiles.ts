@@ -56,8 +56,29 @@ export const folderFingerprintsOf = (
   path: Path.Path,
   dir: string,
 ): Effect.Effect<ReadonlyArray<FileFingerprint>> =>
+  Effect.map(folderReadingOf(fs, path, dir, []), (reading) => reading.fingerprints)
+
+/** One reading of a folder: each file's fingerprint, and the text of those asked for. */
+export interface FolderReading {
+  readonly fingerprints: ReadonlyArray<FileFingerprint>
+  /** By path; a file that could not be read, or is not one (a link), is not there. */
+  readonly texts: ReadonlyMap<string, string>
+}
+
+/**
+ * The fingerprints of `dir` (`folderFingerprintsOf`), with the text of each file of `wanted`: the
+ * very bytes its fingerprint was made from, so that what is read of a file is what was judged,
+ * even when the file changes meanwhile.
+ */
+export const folderReadingOf = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  dir: string,
+  wanted: ReadonlyArray<string>,
+): Effect.Effect<FolderReading> =>
   Effect.gen(function* () {
     const found: Array<FileFingerprint> = []
+    const texts = new Map<string, string>()
     // `leftOut`: the folder is one the digest leaves out (`.vscode/`…): only its links and
     // folders of packages count.
     const visit = (relative: string, depth: number, leftOut: boolean): Effect.Effect<void> =>
@@ -78,18 +99,20 @@ export const folderFingerprintsOf = (
             if (depth < MAX_DEPTH) yield* visit(inFolder, depth + 1, !counts)
             else if (counts) found.push({ path: `${inFolder}/`, hash: "deep" })
           } else if (!counts) {
-            continue
           } else if (info === null || info.type !== "File") {
             // Unreadable, or a pipe or a socket: never read, which could wait forever.
             found.push({ path: inFolder, hash: "unread" })
           } else {
             const bytes = yield* fs.readFile(at).pipe(Effect.orElseSucceed(() => null))
             found.push({ path: inFolder, hash: bytes === null ? "unread" : sha256(bytes) })
+            if (bytes !== null && wanted.includes(inFolder)) {
+              texts.set(inFolder, new TextDecoder().decode(bytes))
+            }
           }
         }
       })
     yield* visit("", 0, false)
-    return found
+    return { fingerprints: found, texts }
   })
 
 /** The digest of a folder from its files' fingerprints: one file added, removed or changed, and it differs. */

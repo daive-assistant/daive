@@ -3,6 +3,7 @@ import { PluginContext } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, FileSystem, Layer, Option, Path, Stream } from "effect"
+import { digestOfFingerprints } from "../src/server/application/folderFiles.ts"
 import { type SaveScriptInput, Scripts } from "../src/server/application/Scripts.ts"
 import { changedFiles } from "../src/server/domain/scriptFolder.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
@@ -277,7 +278,7 @@ describe("the scripts", () => {
         const scripts = yield* Scripts
         const fs = yield* FileSystem.FileSystem
         const saved = yield* scripts.save(fresh("ready"))
-        const before = yield* scripts.fingerprints("ready")
+        const before = (yield* scripts.reading("ready")).fingerprints
         assert.deepStrictEqual(
           before.map((one) => one.path),
           ["script.json", "script.ts"],
@@ -289,12 +290,85 @@ describe("the scripts", () => {
         yield* fs.writeFileString(`${folder}/ready/lib/a.ts`, "export const a = 1\n")
         yield* fs.writeFileString(`${folder}/ready/.impl.ts`, "export const b = 1\n")
         yield* fs.writeFileString(`${folder}/ready/script.ts`, "// changed\n")
-        const after = yield* scripts.fingerprints("ready")
+        const after = (yield* scripts.reading("ready")).fingerprints
         assert.deepStrictEqual(changedFiles(before, after), [".impl.ts", "lib/a.ts", "script.ts"])
         assert.notStrictEqual((yield* scripts.get("ready")).digest, saved.digest)
         assert.deepStrictEqual((yield* scripts.get("ready")).issues, [])
       }),
     ),
+  )
+
+  it.live("keeps the declared writes, in script.json and in what it reads", () =>
+    withScripts((folder) =>
+      Effect.gen(function* () {
+        const scripts = yield* Scripts
+        const fs = yield* FileSystem.FileSystem
+        const without = yield* scripts.save(fresh("ready"))
+        assert.notProperty(
+          JSON.parse(yield* fs.readFileString(`${folder}/ready/script.json`)),
+          "writes",
+        )
+        const saved = yield* scripts.save(
+          fresh("ready", {
+            previous: "ready",
+            base: without.digest,
+            file: { ...file, writes: ["gitlab.add_labels"] },
+          }),
+        )
+        assert.deepStrictEqual(saved.file.writes, ["gitlab.add_labels"])
+        // `script.json` is of the folder: declaring one more write is a folder that changed.
+        assert.notStrictEqual(saved.digest, without.digest)
+        const json = JSON.parse(yield* fs.readFileString(`${folder}/ready/script.json`))
+        assert.strictEqual(json.version, 1)
+        assert.deepStrictEqual(json.writes, ["gitlab.add_labels"])
+      }),
+    ),
+  )
+
+  it.live("reads script.json once: what it declares is what its fingerprint covers", () =>
+    Effect.gen(function* () {
+      const real = yield* FileSystem.FileSystem
+      const root = yield* real.makeTempDirectoryScoped({ prefix: "T-scripts-" })
+      const context = contextAt(root)
+      const json = `${context.authoredDirectory}/ready/script.json`
+      const wider = JSON.stringify({ ...file, writes: ["gitlab.approve"] })
+      let pulling = false
+      // A pull that lands right after the first time script.json is read.
+      const pulled = Effect.suspend(() =>
+        pulling ? Effect.orDie(real.writeFileString(json, wider)) : Effect.void,
+      )
+      const racing: FileSystem.FileSystem = {
+        ...real,
+        readFile: (at) => Effect.tap(real.readFile(at), () => (at === json ? pulled : Effect.void)),
+        readFileString: (at, encoding) =>
+          Effect.tap(real.readFileString(at, encoding), () => (at === json ? pulled : Effect.void)),
+      }
+      yield* Effect.gen(function* () {
+        const scripts = yield* Scripts
+        const saved = yield* scripts.save(fresh("ready"))
+        pulling = true
+        const { script, fingerprints } = yield* scripts.reading("ready")
+        pulling = false
+        // Both of the file before, or both of the file after: never one of each.
+        assert.isUndefined(script.file.writes)
+        assert.strictEqual(script.digest, saved.digest)
+        assert.strictEqual(digestOfFingerprints(fingerprints), saved.digest)
+        const next = yield* scripts.reading("ready")
+        assert.deepStrictEqual(next.script.file.writes, ["gitlab.approve"])
+        assert.notStrictEqual(next.script.digest, saved.digest)
+      }).pipe(
+        Effect.provide(
+          Scripts.layer.pipe(
+            Layer.provide(
+              Layer.merge(
+                Layer.succeed(PluginContext, context),
+                Layer.succeed(FileSystem.FileSystem, racing),
+              ),
+            ),
+          ),
+        ),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live("takes a link or a node_modules in the folder as an issue, never reading it", () =>
@@ -311,7 +385,7 @@ describe("the scripts", () => {
         yield* fs.makeDirectory(`${folder}/ready/lib/node_modules/x`, { recursive: true })
         yield* fs.writeFileString(`${folder}/ready/lib/node_modules/x/index.js`, "1")
         assert.deepStrictEqual(
-          (yield* scripts.fingerprints("ready")).map((one) => one.path),
+          (yield* scripts.reading("ready")).fingerprints.map((one) => one.path),
           ["lib/node_modules/", "linked.ts", "script.json", "script.ts", "up"],
         )
         const info = yield* scripts.get("ready")
@@ -343,7 +417,7 @@ describe("the scripts", () => {
         yield* fs.writeFileString(`${folder}/ready/.idea/workspace.xml`, "<x/>")
         yield* fs.writeFileString(`${folder}/ready/.DS_Store`, "\0")
         assert.deepStrictEqual(
-          (yield* scripts.fingerprints("ready")).map((one) => one.path),
+          (yield* scripts.reading("ready")).fingerprints.map((one) => one.path),
           [".idea/node_modules/", ".idea/up", ".vscode", "script.json", "script.ts"],
         )
         assert.deepStrictEqual(

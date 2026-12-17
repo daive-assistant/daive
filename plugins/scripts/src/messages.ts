@@ -16,6 +16,10 @@ export const ScriptMessages = defineMessages("scripts", {
       "The name takes lower case letters, digits and dashes, and starts with a letter or a digit.",
     "issue.descriptionEmpty": "One sentence says what the script does.",
     "issue.outputFile": "A script does not give a file as an output: pick another type.",
+    "issue.writeUnknown": (p: { id: string }) =>
+      `It declares the write ${p.id}, which no plugin of this project offers.`,
+    "issue.writeReads": (p: { id: string }) =>
+      `${p.id} does not write: only a function that writes is declared here.`,
     "issue.noProgram": (p: { file: string }) => `The file ${p.file} is missing.`,
     "issue.link": (p: { path: string }) =>
       `${p.path} is a link: the folder holds its own files, so that what runs is what I approved.`,
@@ -56,8 +60,6 @@ export const ScriptMessages = defineMessages("scripts", {
     "end.noResult": "The script ended without giving its result.",
 
     // What keeps a script from starting.
-    "guard.nobodyBehind":
-      "A script starts only when I launched it, or when one of my automations did: this run was launched by a plugin.",
     /** `files`: the names of the files that changed, joined. */
     "guard.changed": (p: { name: string; files: string }) =>
       `The script ${p.name} changed since I last ran or saved it (${p.files}).`,
@@ -67,6 +69,10 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.changedRefused": "Not started: the script changed since I last ran or saved it.",
     "guard.unseenRefused": "Not started: I never ran or saved this script on this machine.",
     "guard.files": "Files",
+    /** `label`: what the function does, as its plugin says it (a nested Text). */
+    "guard.write": (p: { label: string }) => `Without asking me again: ${p.label}`,
+    "guard.byAutomation": "Started by my automation",
+    "guard.byPlugin": "Started by a plugin",
     "guard.run": "Run it",
     "guard.skip": "Do not run",
     "guard.launchesItself": "A script does not launch itself, not even through another script.",
@@ -136,7 +142,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "list.errorTitle": "The scripts could not be read",
     "empty.title": "No script yet",
     "empty.description":
-      "A script ties things together: it reads targets, calls the plugins' operations and launches agents.",
+      "A script ties things together: it reads targets, calls the plugins' functions and launches agents.",
 
     "menu.edit": "Edit",
     "menu.launch": "Launch",
@@ -273,7 +279,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "editor.howOutputs":
       "What it returns ends its run: its declared outputs are read from it, and what it prints goes to the run's log.",
     "editor.howEnv":
-      "It sees only the essentials of the environment (PATH, HOME, the language) and the DAIVE_ variables: never a secret nor a plugin's setting. It reaches a plugin through its operations, and a write asks me first.",
+      "It sees only the essentials of the environment (PATH, HOME, the language) and the DAIVE_ variables: never a secret nor a plugin's setting. It reaches a plugin through its functions, and a write asks me first, unless script.json declares it and I approved the folder.",
     "editor.howEnd":
       "Past its time limit, Daive stops it with everything it started. An error it throws is a failure.",
     "editor.howRuntime":
@@ -330,7 +336,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "functions.params": "Parameters",
     "functions.deprecated": "deprecated",
     "functions.writes": "asks me first",
-    "functions.writesHelp": "It writes: every call shows me what leaves and waits for my yes.",
+    "functions.writesHelp":
+      "It writes: each call shows me what leaves and waits for my yes, unless script.json declares it and I approved the folder.",
 
     // The file changed on disk while I edit it.
     "conflict.title": "The file changed",

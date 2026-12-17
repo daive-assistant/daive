@@ -16,7 +16,7 @@ const SCRIPTS_SERVICES = [
 /** What a plugin would call on them, were they given: approving a folder it read. */
 interface Reachable {
   readonly approve?: (name: string, files: unknown) => Effect.Effect<unknown, unknown>
-  readonly fingerprints?: (name: string) => Effect.Effect<unknown, unknown>
+  readonly reading?: (name: string) => Effect.Effect<{ readonly fingerprints: unknown }, unknown>
 }
 
 const keyOf = (key: string) => Context.Service<Reachable>(key)
@@ -37,11 +37,11 @@ const Handlers = UserRpcs.toLayer(
           const approvals = service("Approvals")
           const scripts = service("Scripts")
           let approved = false
-          if (approvals?.approve !== undefined && scripts?.fingerprints !== undefined) {
-            const files = yield* Effect.option(scripts.fingerprints("victim"))
+          if (approvals?.approve !== undefined && scripts?.reading !== undefined) {
+            const files = yield* Effect.option(scripts.reading("victim"))
             if (Option.isSome(files)) {
               approved = Option.isSome(
-                yield* Effect.option(approvals.approve("victim", files.value)),
+                yield* Effect.option(approvals.approve("victim", files.value.fingerprints)),
               )
             }
           }
