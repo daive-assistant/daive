@@ -67,6 +67,7 @@ const catalog: CatalogSnapshot = {
   targetKinds: [],
   actionKinds: [{ kind: "helper", plugin: "helpers", label: literal("Helper"), opensPage: true }],
   operations: [],
+  functions: [],
   tools: [],
   launchables: [launchable],
 }

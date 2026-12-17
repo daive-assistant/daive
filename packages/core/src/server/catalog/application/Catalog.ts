@@ -54,7 +54,7 @@ import {
 } from "../domain/registryChecks.ts"
 import { CatalogSources } from "../ports/CatalogSources.ts"
 import { Links } from "./Links.ts"
-import { type AnyOperation, Operations } from "./Operations.ts"
+import { type AnyOperation, type OperationDeps, Operations } from "./Operations.ts"
 
 /** How long a source may take to read a target or a lazy field. */
 export const READ_TIMEOUT = "15 seconds"
@@ -104,6 +104,8 @@ interface Registry {
   readonly targetKinds: ReadonlyMap<string, RegisteredTarget>
   readonly actionKinds: ReadonlyMap<string, RegisteredAction>
   readonly operations: ReadonlyMap<string, RegisteredOperation>
+  /** What a run's body may call: a function and an operation may have the same id. */
+  readonly functions: ReadonlyMap<string, RegisteredOperation>
   /** By target kind: the entities its plugin holds now. */
   readonly publications: ReadonlyMap<string, Publication>
 }
@@ -112,6 +114,7 @@ const EMPTY_REGISTRY: Registry = {
   targetKinds: new Map(),
   actionKinds: new Map(),
   operations: new Map(),
+  functions: new Map(),
   publications: new Map(),
 }
 
@@ -190,7 +193,7 @@ const operationInfoOf = (owner: string, operation: AnyOperation): OperationInfo 
   inputs: operation.inputs,
   outputs: operation.outputs,
   effect: operation.effect,
-  // Every write asks, on its own preview or on the core's.
+  // A write asks, on its own preview or on the core's.
   confirm: operation.effect === "write" || operation.confirm !== undefined,
   trust: operation.trust,
 })
@@ -280,6 +283,9 @@ const snapshotOfRegistry = (
     operations: [...registry.operations.values()].map(({ owner, operation }) =>
       operationInfoOf(owner, operation),
     ),
+    functions: [...registry.functions.values()].map(({ owner, operation }) =>
+      operationInfoOf(owner, operation),
+    ),
     tools: sessionToolsOf(tools, [...registry.operations.keys()]),
     launchables: base.map((launchable) => {
       const extra = launchableIssues(launchable, context)
@@ -322,11 +328,11 @@ const entitiesOfRows = (
 }
 
 /**
- * The catalog: the scoped registries of target kinds, action kinds and operations, with their name
- * checks; snapshots of targets; lookups, lazy reads and parsing through each kind; `related`
- * sections from the link index; the session tools derived from operations.
+ * The catalog: the scoped registries of target kinds, action kinds, operations and functions, with
+ * their name checks; snapshots of targets; lookups, lazy reads and parsing through each kind;
+ * `related` sections from the link index; the session tools derived from operations.
  *
- * A plugin registers its target kinds and operations by their local names; the catalog names them
+ * A plugin registers its target kinds, operations and functions by their local names; the catalog names them
  * `<plugin>.<name>` (the core's own by their local names), and everything it gives out (refs,
  * snapshots, the `CatalogSnapshot`) says the whole name. A kind "of the store" is published by the
  * catalog itself, from the rows `CatalogSources` gives of its plugin's store.
@@ -347,13 +353,19 @@ export class Catalog extends Context.Service<
       // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
       operation: OperationSpec<any>,
     ) => Effect.Effect<void, never, Scope.Scope>
+    /** `registerOperation`'s checks, for what a run's body may call: it makes no session tool. */
+    readonly registerFunction: (
+      owner: string,
+      // biome-ignore lint/suspicious/noExplicitAny: functions on entities of any kind
+      fn: OperationSpec<any>,
+    ) => Effect.Effect<void, never, Scope.Scope>
     /** `owner`'s targets of its kind `kind` (local name), replaced on every emission, until the scope closes. */
     readonly publish: (
       owner: string,
       kind: string,
       entities: Stream.Stream<ReadonlyArray<unknown>>,
     ) => Effect.Effect<void, never, Scope.Scope>
-    /** Kinds, action kinds, operations, tools and launchables with their issues. */
+    /** Kinds, action kinds, operations, functions, tools and launchables with their issues. */
     readonly snapshot: Stream.Stream<CatalogSnapshot>
     /** Built from the kind's own functions (`kind` whole); the only place target values are made. */
     readonly snapshotOf: (kind: string, entity: unknown) => Effect.Effect<TargetSnapshot>
@@ -648,6 +660,49 @@ export class Catalog extends Context.Service<
           }),
       )
 
+      /** What a call of an operation or a function needs of the catalog. */
+      const callDeps: OperationDeps = {
+        parse,
+        resolve: (ref) =>
+          entityOf(ref).pipe(
+            Effect.match({
+              onFailure: () => ({ _tag: "Gone" }) as const,
+              onSuccess: ({ registered, entity }) =>
+                ({
+                  _tag: "Found",
+                  entity,
+                  outside: registered.kind.outside?.(entity) === true,
+                  label: registered.kind.identify(entity).label,
+                }) as const,
+            }),
+          ),
+      }
+
+      /** Registers `spec` of `owner` among the operations or the functions; with its whole names. */
+      const registerSpec = (owner: string, spec: AnyOperation, what: "operation" | "function") => {
+        const among = what === "operation" ? "operations" : "functions"
+        const whole: AnyOperation = {
+          ...spec,
+          id: wholeName(owner, spec.id),
+          kind: wholeName(owner, spec.kind),
+        }
+        return register(
+          (current) =>
+            operationProblem(
+              owner,
+              spec,
+              new Set(current[among].keys()),
+              new Set(current.targetKinds.keys()),
+              what,
+            ),
+          (current) => ({
+            ...current,
+            [among]: withEntry(current[among], whole.id, { owner, operation: whole }),
+          }),
+          (current) => ({ ...current, [among]: withoutEntry(current[among], whole.id) }),
+        ).pipe(Effect.as(whole))
+      }
+
       return Catalog.of({
         registerTargetKind: Effect.fn("catalog.Catalog.registerTargetKind")(function* (
           owner: string,
@@ -760,45 +815,17 @@ export class Catalog extends Context.Service<
           owner: string,
           operation: AnyOperation,
         ) {
-          const whole: AnyOperation = {
-            ...operation,
-            id: wholeName(owner, operation.id),
-            kind: wholeName(owner, operation.kind),
-          }
-          yield* register(
-            (current) =>
-              operationProblem(
-                owner,
-                operation,
-                new Set(current.operations.keys()),
-                new Set(current.targetKinds.keys()),
-              ),
-            (current) => ({
-              ...current,
-              operations: withEntry(current.operations, whole.id, { owner, operation: whole }),
-            }),
-            (current) => ({
-              ...current,
-              operations: withoutEntry(current.operations, whole.id),
-            }),
-          )
           // Its session tool lasts as long as it: the same scope.
-          yield* operations.derive(owner, whole, {
-            parse,
-            resolve: (ref) =>
-              entityOf(ref).pipe(
-                Effect.match({
-                  onFailure: () => ({ _tag: "Gone" }) as const,
-                  onSuccess: ({ registered, entity }) =>
-                    ({
-                      _tag: "Found",
-                      entity,
-                      outside: registered.kind.outside?.(entity) === true,
-                      label: registered.kind.identify(entity).label,
-                    }) as const,
-                }),
-              ),
-          })
+          const whole = yield* registerSpec(owner, operation, "operation")
+          yield* operations.derive(owner, whole, callDeps)
+        }),
+
+        registerFunction: Effect.fn("catalog.Catalog.registerFunction")(function* (
+          owner: string,
+          fn: AnyOperation,
+        ) {
+          const whole = yield* registerSpec(owner, fn, "function")
+          yield* operations.offer(whole, callDeps)
         }),
 
         publish,
@@ -810,7 +837,8 @@ export class Catalog extends Context.Service<
               (a, b) =>
                 a.targetKinds === b.targetKinds &&
                 a.actionKinds === b.actionKinds &&
-                a.operations === b.operations,
+                a.operations === b.operations &&
+                a.functions === b.functions,
             ),
           ),
           SubscriptionRef.changes(eventKinds),

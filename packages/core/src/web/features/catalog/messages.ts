@@ -79,7 +79,7 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     launchedFromDaive: "Launched from Daive, on the workspace I pick.",
     sessionAnywhere: "A conversation with Claude Code, in a workspace I pick.",
     actsOutside:
-      "Acts outside this machine (a forge, an API): what it writes is written for real, each write asked first.",
+      "Acts outside this machine (a forge, an API): what it writes is written for real. Each write asks me first, unless the action as I approved it declares it.",
     readsOutside: "Reads outside text",
     readsOutsideNote: (p: { inputs: string }) =>
       `Reads outside text: ${p.inputs}, quoted as untrusted.`,

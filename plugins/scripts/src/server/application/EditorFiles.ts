@@ -61,14 +61,14 @@ const nodeTypesFolder = (): string | null => {
 }
 
 /** What the catalog says that the modules are made from. */
-type CatalogPart = Pick<CatalogSnapshot, "launchables" | "operations">
+type CatalogPart = Pick<CatalogSnapshot, "launchables" | "functions">
 
 /**
  * What the editors of the scripts are given, all made from the catalog and the scripts of the
  * moment, and each file written only when its text changed:
  *
  * - the generated modules in the plugin's data folder (`modules/actions.ts` for `daive:actions`,
- *   `modules/<plugin>.ts` for each plugin with operations), which a script imports and the runner
+ *   `modules/<plugin>.ts` for each plugin with functions), which a script imports and the runner
  *   maps by id;
  * - beside the scripts, `.types/` (git-ignored): each script's TypeScript project and `Input`, the
  *   global `Daive`, the schema of `script.json`, so that VS Code completes a script; written once
@@ -84,7 +84,7 @@ export class EditorFiles extends Context.Service<
      * `daive:core` is not one: it is the runtime's own (`CORE_MODULE_FILE`).
      */
     readonly modules: Effect.Effect<Readonly<Record<string, string>>>
-    /** The module each plugin with operations gives scripts now. */
+    /** The module each plugin with functions gives scripts now. */
     readonly scriptModules: Effect.Effect<ReadonlyArray<ScriptModule>>
     /**
      * What the web editor completes the script `script` with; `null`: a script not saved yet.
@@ -112,7 +112,7 @@ export class EditorFiles extends Context.Service<
       const typeRoots = nodeTypesFolder()
       const writing = yield* Semaphore.make(1)
 
-      const seenCatalog = yield* Ref.make<CatalogPart>({ launchables: [], operations: [] })
+      const seenCatalog = yield* Ref.make<CatalogPart>({ launchables: [], functions: [] })
       const pluginNames = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
       const written = yield* Ref.make<Readonly<Record<string, string>>>({})
 
@@ -133,13 +133,13 @@ export class EditorFiles extends Context.Service<
           id: ACTIONS_SCRIPT_MODULE,
           source: actionsModuleSourceOf(part.launchables),
         },
-        ...pluginsWithOperations(part.operations).map((plugin) => ({
+        ...pluginsWithOperations(part.functions).map((plugin) => ({
           id: plugin,
-          source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, part.operations),
+          source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, part.functions),
         })),
       ]
 
-      /** The modules, written; a module whose plugin has no operation any more goes. */
+      /** The modules, written; a module whose plugin has no function any more goes. */
       const writeModules = Effect.gen(function* () {
         const made = modulesOf(yield* Ref.get(seenCatalog), yield* Ref.get(pluginNames))
         const files: Record<string, string> = {}
@@ -203,11 +203,11 @@ export class EditorFiles extends Context.Service<
         Stream.map(
           (snapshot): CatalogPart => ({
             launchables: snapshot.launchables,
-            operations: snapshot.operations,
+            functions: snapshot.functions,
           }),
         ),
         Stream.changesWith(
-          (a, b) => a.launchables === b.launchables && a.operations === b.operations,
+          (a, b) => a.launchables === b.launchables && a.functions === b.functions,
         ),
         Stream.runForEach((part) => Effect.andThen(Ref.set(seenCatalog, part), writeAll)),
         Effect.forkScoped,
@@ -254,8 +254,8 @@ export class EditorFiles extends Context.Service<
         scriptModules: Effect.gen(function* () {
           const part = yield* Ref.get(seenCatalog)
           const names = yield* Ref.get(pluginNames)
-          return pluginsWithOperations(part.operations).map((plugin) =>
-            scriptModuleOfPlugin(plugin, names.get(plugin) ?? plugin, part.operations),
+          return pluginsWithOperations(part.functions).map((plugin) =>
+            scriptModuleOfPlugin(plugin, names.get(plugin) ?? plugin, part.functions),
           )
         }),
         types: Effect.fn("scripts.EditorFiles.types")(function* (script: string | null) {

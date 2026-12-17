@@ -53,12 +53,13 @@ const review: Launchable = {
 }
 
 const snapshotOf = (
-  operations: ReadonlyArray<OperationInfo>,
+  functions: ReadonlyArray<OperationInfo>,
   launchables: ReadonlyArray<Launchable> = [],
 ): CatalogSnapshot => ({
   targetKinds: [],
   actionKinds: [],
-  operations,
+  operations: [],
+  functions,
   tools: [],
   launchables,
 })
@@ -166,7 +167,7 @@ const save = (name: string) =>
 
 describe("the editors' files", () => {
   it.live(
-    "writes daive:actions and a module per plugin with operations, which the runner maps by id",
+    "writes daive:actions and a module per plugin with functions, which the runner maps by id",
     () =>
       withEditorFiles(({ modulesFolder, catalog }) =>
         Effect.gen(function* () {

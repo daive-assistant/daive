@@ -1,8 +1,9 @@
 /**
- * The catalog context: the registries of target kinds, action kinds and operations, scoped to the
- * plugin that registers them and named by its local names; target snapshots, lookups and reads; the
- * link index; the session tools derived from operations; the server side of the planner. It knows
- * neither the store nor the events: the app gives it what it reads of them (`CatalogSources`).
+ * The catalog context: the registries of target kinds, action kinds, operations and functions,
+ * scoped to the plugin that registers them and named by its local names; target snapshots, lookups
+ * and reads; the link index; the session tools derived from operations; the server side of the
+ * planner. It knows neither the store nor the events: the app gives it what it reads of them
+ * (`CatalogSources`).
  */
 import { Layer } from "effect"
 import { Catalog } from "./application/Catalog.ts"
@@ -38,7 +39,6 @@ export {
   runCall,
   type TargetChoice,
   takesTarget,
-  unattendedWrite,
 } from "./application/Operations.ts"
 export { Planner, type Prepared, READ_ROUNDS } from "./application/Planner.ts"
 export { type ProducedBy, type PublishedTarget, worktreeRef } from "./domain/linkIndex.ts"

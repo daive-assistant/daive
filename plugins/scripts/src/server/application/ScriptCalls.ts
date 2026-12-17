@@ -87,16 +87,15 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  * run: each call is closed over the run's `RunScope`, so that everything it does is the run's, under
  * the core's guards. Nothing here decides what a script may do toward the outside:
  *
- * - an operation goes to `RunScope.operate`, here and nowhere else (`test/doors.test.ts`): the core
- *   asks me before every write, on the operation's own preview, and refuses one in a run nobody is
- *   behind before any preview;
+ * - a plugin's function goes to `RunScope.call`, here and nowhere else (`test/doors.test.ts`): the
+ *   core asks me before every write, on the function's own preview, whoever is behind the run;
  * - a launch goes to `RunScope.children.launch`: a step of this run, attended and marked as it is;
  * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`.
  *
  * What it adds is what a script reads: a call that gave it text written outside (a target's field,
  * a run that read some, a state key such a run set) marks the run (`RunScope.markOutside`), so
  * that the sessions and the children it opens next start marked; what it keeps (its state) and
- * what it passes on (a child's inputs, an operation's inputs, a question to Claude) are scrubbed of
+ * what it passes on (a child's inputs, a function's inputs, a question to Claude) are scrubbed of
  * the vault's values. A script holds `SCRIPT_LIMITS.callsAtOnce` calls at once at most, its
  * questions to Claude `SCRIPT_LIMITS.asksAtOnce`; it never launches a script that runs above it,
  * nor waits for its own run or one above it. No call writes the approvals. Its errors are English:
@@ -128,7 +127,7 @@ export class ScriptCalls extends Context.Service<
 
       /**
        * `value` with every string of it, keys included, scrubbed of the vault's values: what a
-       * script keeps (its state) and what it passes on (a child's inputs, an operation's inputs, a
+       * script keeps (its state) and what it passes on (a child's inputs, a function's inputs, a
        * question to Claude) never carries one.
        */
       const scrubbed = <A extends Value>(value: A) =>
@@ -336,19 +335,19 @@ export class ScriptCalls extends Context.Service<
           return targetOf(found)
         })
 
-      // --- operations ---------------------------------------------------------------------------
+      // --- the plugins' functions ---------------------------------------------------------------
 
       const operation = (calling: Calling, args: OperationArgs) =>
         Effect.gen(function* () {
-          const info = (yield* snapshotNow).operations.find((one) => one.id === args.id)
+          const info = (yield* snapshotNow).functions.find((one) => one.id === args.id)
           const target =
             args.target === null || info?.targetless === true
               ? undefined
               : yield* refOf(yield* current(calling), args.target, info?.kind)
           // The one door: the core checks it, asks me before a write, marks what it read.
-          const operated = yield* calling.scope
-            .operate({
-              operation: args.id,
+          const called = yield* calling.scope
+            .call({
+              function: args.id,
               ...(target === undefined ? {} : { target }),
               // Its preview and the run's waits show them: scrubbed as what a script keeps.
               inputs: yield* scrubbed(args.input as Readonly<Record<string, Value>>),
@@ -361,7 +360,7 @@ export class ScriptCalls extends Context.Service<
               ),
             )
           return Object.fromEntries(
-            Object.entries(operated.outputs).map(([name, output]) => [name, output.value]),
+            Object.entries(called.outputs).map(([name, output]) => [name, output.value]),
           )
         })
 

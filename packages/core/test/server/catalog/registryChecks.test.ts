@@ -140,12 +140,25 @@ describe("operationProblem", () => {
     assert.include(operationProblem("tracker", operation, none, kinds), "did not register")
   })
 
+  it("holds a function to the same, and names it as one", () => {
+    const ids = new Set(["forge.read_merge_request"])
+    assert.isNull(operationProblem("forge", operation, none, kinds, "function"))
+    assert.strictEqual(
+      operationProblem("forge", operation, ids, kinds, "function"),
+      'The function "forge.read_merge_request" is registered twice.',
+    )
+    assert.include(
+      operationProblem("forge", operation, none, none, "function"),
+      'The function "forge.read_merge_request" works on "merge_request"',
+    )
+  })
+
   it("takes a read or a write, and refuses any other effect, which would ask nothing", () => {
     assert.isNull(operationProblem("forge", { ...operation, effect: "write" }, none, kinds))
     for (const effect of ["Write", "delete", "", null, undefined, 1]) {
       assert.include(
         operationProblem("forge", { ...operation, effect }, none, kinds),
-        'an operation is a "read" or a "write"',
+        'its effect is "read" or "write"',
         String(effect),
       )
     }
