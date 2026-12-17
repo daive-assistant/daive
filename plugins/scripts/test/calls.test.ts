@@ -15,6 +15,7 @@ import {
   PluginFiles,
   Redactor,
   Runs,
+  StoreRefused,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
@@ -81,6 +82,11 @@ describe("the calls a script makes, as text", () => {
       "core.state_delete",
       "core.state_all",
       "core.ask",
+      "core.stores",
+      "core.store_get",
+      "core.store_rows",
+      "core.store_count",
+      "core.store_refresh",
       "@function",
     ])
   })
@@ -305,6 +311,19 @@ const CATALOG: Partial<CatalogSnapshot> = {
   functions: [
     operationInfo("probe.read_note"),
     operationInfo("probe.post_note", { effect: "write", confirm: true }),
+  ],
+  stores: [
+    {
+      plugin: "probe",
+      kinds: [{ kind: "probe.note", id: "string", fields: { body: "string" } }],
+      sources: [
+        {
+          source: "probe.synced",
+          label: ScriptMessages.text("kind"),
+          kinds: ["probe.note"],
+        },
+      ],
+    },
   ],
   launchables: [
     {
@@ -896,6 +915,88 @@ describe("what answers a script's calls", () => {
     )
   })
 
+  describe("the plugins' stores", () => {
+    const rowOf = (id: string, body: string) => ({ id, data: { body }, fetchedAt: 4 })
+
+    it.effect("are read through the run's scope, by whole names, the vault's values out", () =>
+      withCalls(
+        {
+          answers: {
+            stores: {
+              get: (_kind, id) =>
+                Effect.succeed(id === "1" ? Option.some(rowOf("1", `a ${SECRET}`)) : Option.none()),
+              rows: () => Effect.succeed([rowOf("1", `b ${SECRET}`)]),
+              count: () => Effect.succeed(7),
+              refresh: () => Effect.void,
+            },
+          },
+        },
+        ({ call, scope }) =>
+          Effect.gen(function* () {
+            assert.deepStrictEqual(yield* call(CALLS.stores), [
+              {
+                plugin: "probe",
+                kinds: [{ kind: "probe.note", id: "string", fields: { body: "string" } }],
+                sources: [{ source: "probe.synced", label: "Script", kinds: ["probe.note"] }],
+              },
+            ])
+            const query = { kind: "probe.note", where: { body: "x" }, source: "probe.synced" }
+            assert.deepStrictEqual(
+              yield* call(CALLS.storeGet, { kind: "probe.note", id: "1" }),
+              rowOf("1", "a •••"),
+            )
+            assert.isNull(yield* call(CALLS.storeGet, { kind: "probe.note", id: "2" }))
+            assert.deepStrictEqual(yield* call(CALLS.storeRows, { ...query, limit: 5 }), [
+              rowOf("1", "b •••"),
+            ])
+            assert.strictEqual(yield* call(CALLS.storeCount, query), 7)
+            assert.isNull(yield* call(CALLS.storeRefresh, { source: "probe.synced" }))
+            assert.deepStrictEqual(
+              scope.of("store").map(({ read, args }) => [read, ...args]),
+              [
+                ["get", "probe.note", "1"],
+                ["get", "probe.note", "2"],
+                ["rows", { ...query, limit: 5 }],
+                ["count", query],
+                ["refresh", "probe.synced"],
+              ],
+            )
+          }),
+      ),
+    )
+
+    it.effect("throw the store's own reason in the script, and say when rows are too many", () =>
+      withCalls(
+        {
+          answers: {
+            stores: {
+              rows: ({ limit }) =>
+                limit === 1
+                  ? Effect.fail(
+                      new StoreRefused({
+                        message: literal("Not for a program."),
+                        reason: "No plugin keeps probe.ghost.",
+                      }),
+                    )
+                  : Effect.succeed([rowOf("1", "x".repeat(SCRIPT_LIMITS.rowsBytes))]),
+            },
+          },
+        },
+        ({ call }) =>
+          Effect.gen(function* () {
+            assert.strictEqual(
+              yield* errorOf(call(CALLS.storeRows, { kind: "probe.ghost", limit: 1 })),
+              "No plugin keeps probe.ghost.",
+            )
+            assert.strictEqual(
+              yield* errorOf(call(CALLS.storeRows, { kind: "probe.note" })),
+              "These rows are larger than the 8388608 bytes one call gives: ask for fewer, with a smaller limit or a narrower where.",
+            )
+          }),
+      ),
+    )
+  })
+
   describe("a script's state", () => {
     it.effect("is kept per script in the plugin's data, scrubbed of the vault's values", () =>
       withCalls({}, ({ call, files, scope }) =>
@@ -1075,6 +1176,11 @@ describe("what answers a script's calls", () => {
             [CALLS.stateDelete, { key: "k" }],
             [CALLS.stateAll, {}],
             [CALLS.ask, { prompt: "x" }],
+            [CALLS.stores, {}],
+            [CALLS.storeGet, { kind: "probe.note", id: "1" }],
+            [CALLS.storeRows, { kind: "probe.note" }],
+            [CALLS.storeCount, { kind: "probe.note" }],
+            [CALLS.storeRefresh, { source: "probe.synced" }],
             [CALLS.function, { id: "probe.post_note", target: "note#1", input: {} }],
           ]
           assert.deepStrictEqual(

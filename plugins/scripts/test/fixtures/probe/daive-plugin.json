@@ -1,7 +1,7 @@
 {
   "id": "probe",
   "name": "Probe",
-  "description": "A test plugin with notes written outside, a read and a write on them, an action that opens a session, a secret, and what launches a script alone.",
+  "description": "A test plugin with notes written outside, a read and a write on them, a store that keeps them, an action that opens a session, a secret, and what launches a script alone.",
   "category": "work",
   "actionKinds": ["probe"]
 }

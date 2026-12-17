@@ -31,7 +31,7 @@ import {
 import {
   actionsModuleSourceOf,
   pluginModuleSourceOf,
-  pluginsWithModule,
+  pluginOffersOf,
 } from "../domain/generatedModules.ts"
 import { runtimeModulesOf } from "../domain/modules.ts"
 import { folderFilesOf } from "./folderFiles.ts"
@@ -62,20 +62,20 @@ const nodeTypesFolder = (): string | null => {
 }
 
 /** What the catalog says that the modules are made from. */
-type CatalogPart = Pick<CatalogSnapshot, "launchables" | "functions">
+type CatalogPart = Pick<CatalogSnapshot, "launchables" | "functions" | "stores">
 
 /**
  * What the editors of the scripts are given, all made from the catalog and the scripts of the
  * moment, and each file written only when its text changed:
  *
  * - the generated modules in the plugin's data folder (`modules/actions.ts` for `daive:actions`,
- *   `modules/<plugin>.ts` for each plugin with functions), which a script imports and the runner
+ *   `modules/<plugin>.ts` for each plugin with functions or a store), which a script imports and the runner
  *   maps by id;
  * - beside the scripts, `.types/` (git-ignored): each script's TypeScript project and `Input`, the
  *   global `Daive`, the schema of `script.json`, so that VS Code completes a script; written once
  *   the project has a script;
  * - for the web editor, the same types as text (`ListScriptTypes`), and each plugin's module as a
- *   list of functions (`ListScriptModules`).
+ *   list: its functions and its store (`ListScriptModules`).
  */
 export class EditorFiles extends Context.Service<
   EditorFiles,
@@ -85,7 +85,7 @@ export class EditorFiles extends Context.Service<
      * `daive:core` is not one: it is the runtime's own (`RUNTIME_MODULE_FILES`).
      */
     readonly modules: Effect.Effect<Readonly<Record<string, string>>>
-    /** The module each plugin with functions gives scripts now. */
+    /** The module each plugin with functions or a store gives scripts now. */
     readonly scriptModules: Effect.Effect<ReadonlyArray<ScriptModule>>
     /**
      * What the web editor completes the script `script` with; `null`: a script not saved yet.
@@ -113,7 +113,11 @@ export class EditorFiles extends Context.Service<
       const typeRoots = nodeTypesFolder()
       const writing = yield* Semaphore.make(1)
 
-      const seenCatalog = yield* Ref.make<CatalogPart>({ launchables: [], functions: [] })
+      const seenCatalog = yield* Ref.make<CatalogPart>({
+        launchables: [],
+        functions: [],
+        stores: [],
+      })
       const pluginNames = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
       const written = yield* Ref.make<Readonly<Record<string, string>>>({})
 
@@ -134,13 +138,13 @@ export class EditorFiles extends Context.Service<
           id: ACTIONS_SCRIPT_MODULE,
           source: actionsModuleSourceOf(part.launchables),
         },
-        ...pluginsWithModule(part.functions).map((plugin) => ({
+        ...pluginOffersOf(part).map(([plugin, offer]) => ({
           id: plugin,
-          source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, part.functions),
+          source: pluginModuleSourceOf(plugin, names.get(plugin) ?? plugin, offer),
         })),
       ]
 
-      /** The modules, written; a module whose plugin has no function any more goes. */
+      /** The modules, written; a module whose plugin gives nothing any more goes. */
       const writeModules = Effect.gen(function* () {
         const made = modulesOf(yield* Ref.get(seenCatalog), yield* Ref.get(pluginNames))
         const files: Record<string, string> = {}
@@ -207,10 +211,12 @@ export class EditorFiles extends Context.Service<
           (snapshot): CatalogPart => ({
             launchables: snapshot.launchables,
             functions: snapshot.functions,
+            stores: snapshot.stores,
           }),
         ),
         Stream.changesWith(
-          (a, b) => a.launchables === b.launchables && a.functions === b.functions,
+          (a, b) =>
+            a.launchables === b.launchables && a.functions === b.functions && a.stores === b.stores,
         ),
         Stream.runForEach((part) => Effect.andThen(Ref.set(seenCatalog, part), writeAll)),
         Effect.forkScoped,
@@ -257,8 +263,8 @@ export class EditorFiles extends Context.Service<
         scriptModules: Effect.gen(function* () {
           const part = yield* Ref.get(seenCatalog)
           const names = yield* Ref.get(pluginNames)
-          return pluginsWithModule(part.functions).map((plugin) =>
-            scriptModuleOfPlugin(plugin, names.get(plugin) ?? plugin, part.functions),
+          return pluginOffersOf(part).map(([plugin, offer]) =>
+            scriptModuleOfPlugin(plugin, names.get(plugin) ?? plugin, offer),
           )
         }),
         types: Effect.fn("scripts.EditorFiles.types")(function* (script: string | null) {

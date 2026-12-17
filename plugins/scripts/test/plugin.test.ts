@@ -278,7 +278,7 @@ const marking = (mark: string) =>
 /** A script whose body is `body`, with `input` and `daive`, and that says what it threw. */
 const scriptOf = (body: string) =>
   [
-    'import { postNote, readNote } from "daive:probe"',
+    'import { postNote, readNote, store } from "daive:probe"',
     "",
     "export default async function (input, daive) {",
     "  try {",
@@ -1046,6 +1046,80 @@ describe("text written outside", () => {
         // A key a marked run set marks the run that reads it later.
         assert.deepStrictEqual(yield* reading("keep"), ["kept", true])
         assert.deepStrictEqual(yield* reading("state"), ["kept", true])
+      }),
+    ),
+  )
+})
+
+describe("the store of a plugin", () => {
+  it.live("gives a script its rows, typed names or whole ones, and marks the run", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* save(
+          ctx,
+          "rows",
+          scriptOf(
+            [
+              "    await store.refresh('synced')",
+              "    const second = await store.note.rows({ where: { body: 'A second note.' }, source: 'synced' })",
+              "    const listed = await daive.stores.list()",
+              "    const wrong = (read) => read.catch((error) => error.message)",
+              "    return { said: JSON.stringify({",
+              "      ids: second.map((row) => row.id),",
+              "      posts: (await store.note.get('2')).data.posts,",
+              "      none: await store.note.get('9'),",
+              "      count: await store.note.count(),",
+              "      whole: (await daive.stores.rows({ kind: 'probe.note', limit: 1 })).map((row) => row.id),",
+              "      sources: listed.find((one) => one.plugin === 'probe').sources,",
+              "      field: await wrong(store.note.rows({ where: { title: 'x' } })),",
+              "      type: await wrong(store.note.count({ where: { posts: 'x' } })),",
+              "      kind: await wrong(daive.stores.get('probe.ghost', '1')),",
+              "      source: await wrong(store.refresh('ghost')),",
+              "    }) }",
+            ].join("\n"),
+          ),
+        )
+        const run = yield* succeeded(ctx, yield* launchAsMe(ctx, "rows"))
+        const said = JSON.parse(saidOf(run))
+        assert.deepStrictEqual(
+          { ...said, field: "", type: "", kind: "", source: "" },
+          {
+            ids: ["2"],
+            posts: 0,
+            none: null,
+            count: 2,
+            whole: ["1"],
+            sources: [{ source: "probe.synced", label: "The notes", kinds: ["probe.note"] }],
+            field: "",
+            type: "",
+            kind: "",
+            source: "",
+          },
+        )
+        // The core's own sentences, in English.
+        assert.match(said.field, /probe\.note.*title|title.*probe\.note/)
+        assert.match(said.type, /posts/)
+        assert.match(said.kind, /probe\.ghost/)
+        assert.match(said.source, /probe\.ghost/)
+        assert.isTrue(run.readOutside)
+        const modules = yield* ctx.scripts.ListScriptModules()
+        assert.deepStrictEqual(
+          modules.map((one) => [
+            one.specifier,
+            one.functions.map((fn) => [fn.function, fn.writes]),
+            one.store?.kinds.map((kind) => kind.kind),
+          ]),
+          [
+            [
+              "daive:probe",
+              [
+                ["probe.read_note", false],
+                ["probe.post_note", true],
+              ],
+              ["probe.note"],
+            ],
+          ],
+        )
       }),
     ),
   )

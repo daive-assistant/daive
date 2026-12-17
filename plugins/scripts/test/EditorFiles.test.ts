@@ -1,6 +1,10 @@
+import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import {
   type CatalogSnapshot,
+  type DeclaredStore,
   isTextKey,
   type Launchable,
   literal,
@@ -16,6 +20,13 @@ import { Effect, Exit, FileSystem, Layer, Option, SubscriptionRef } from "effect
 import { EditorFiles, RUNTIME_MODULE_FILES } from "../src/server/application/EditorFiles.ts"
 import { Scripts } from "../src/server/application/Scripts.ts"
 import type { ScriptFile } from "../src/shared/script.ts"
+
+/** The workspace's TypeScript. */
+const TSC = join(
+  dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
+  "bin",
+  "tsc",
+)
 
 /** The runtime's `daive:core`, and what the plugins' functions call. */
 const CORE_FILE = RUNTIME_MODULE_FILES.core ?? ""
@@ -43,6 +54,24 @@ const readMr: OperationInfo = {
   trust: "outside",
 }
 
+const STORE: DeclaredStore = {
+  plugin: "gitlab",
+  kinds: [
+    { kind: "gitlab.project", id: "number", fields: {} },
+    {
+      kind: "gitlab.merge_request",
+      id: "string",
+      fields: {
+        project: { ref: "gitlab.project" },
+        state: "string",
+        draft: "boolean",
+        labels: "string[]",
+      },
+    },
+  ],
+  sources: [{ source: "gitlab.synced", label: literal("Synced"), kinds: ["gitlab.merge_request"] }],
+}
+
 const review: Launchable = {
   subject: { kind: "agent", name: "review" },
   digest: "d",
@@ -59,12 +88,13 @@ const review: Launchable = {
 const snapshotOf = (
   functions: ReadonlyArray<OperationInfo>,
   launchables: ReadonlyArray<Launchable> = [],
+  stores: ReadonlyArray<DeclaredStore> = [],
 ): CatalogSnapshot => ({
   targetKinds: [],
   actionKinds: [],
   operations: [],
   functions,
-  stores: [],
+  stores,
   tools: [],
   launchables,
   unlisted: [],
@@ -207,6 +237,84 @@ describe("the editors' files", () => {
           assert.deepStrictEqual(yield* editor.scriptModules, [])
         }),
       ),
+  )
+
+  it.live(
+    "types a script by what the plugins declare: a wrong field, value, source or input is an error",
+    () =>
+      withEditorFiles(
+        ({ scriptsFolder }) =>
+          Effect.gen(function* () {
+            const editor = yield* EditorFiles
+            const fs = yield* FileSystem.FileSystem
+            yield* save("ready")
+            yield* fs.writeFileString(
+              `${scriptsFolder}/ready/script.ts`,
+              [
+                'import { stores } from "daive:core"',
+                'import { readMergeRequest, store } from "daive:gitlab"',
+                "",
+                "export default async function () {",
+                '  const mine = await store.merge_request.rows({ where: { state: "opened", labels: "bug", project: 4 }, source: "synced", limit: 50 })',
+                "  const state: string | null | undefined = mine[0]?.data.state",
+                "  const labels: ReadonlyArray<string> = mine[0]?.data.labels ?? []",
+                '  const known = await store.merge_request.get("7")',
+                "  const iid = known?.data.iid",
+                "  // @ts-expect-error no such field",
+                '  await store.merge_request.rows({ where: { sate: "opened" } })',
+                "  // @ts-expect-error a boolean field",
+                '  await store.merge_request.count({ where: { draft: "yes" } })',
+                "  // @ts-expect-error the id of a project is a number",
+                '  await store.merge_request.count({ where: { project: "4" } })',
+                "  // @ts-expect-error no such source",
+                '  await store.merge_request.rows({ source: "sync" })',
+                "  // @ts-expect-error a string id",
+                "  await store.merge_request.get(7)",
+                "  // @ts-expect-error a state is a string",
+                "  const wrong: number | null | undefined = mine[0]?.data.state",
+                "  // @ts-expect-error no such source to read again",
+                '  await store.refresh("everything")',
+                "  // @ts-expect-error it takes no such input",
+                "  await readMergeRequest(null, { fresher: true })",
+                '  await store.refresh("synced")',
+                "  await readMergeRequest(null, { fresh: true })",
+                '  const count = await stores.count({ kind: "gitlab.merge_request" })',
+                "  return { state, labels, iid, wrong, count }",
+                "}",
+                "",
+              ].join("\n"),
+            )
+            yield* waitFor(
+              Effect.map(editor.modules, (modules) => Object.keys(modules).includes("gitlab")),
+            )
+            yield* editor.sync
+            // As VS Code reads it: the script's own project, with the modules as written.
+            const said = yield* Effect.promise(
+              () =>
+                new Promise<string>((resolve) =>
+                  execFile(
+                    process.execPath,
+                    [TSC, "-p", `${scriptsFolder}/ready/tsconfig.json`],
+                    (_error, stdout) => resolve(stdout),
+                  ),
+                ),
+            )
+            assert.strictEqual(said, "")
+          }),
+        snapshotOf(
+          [
+            {
+              ...readMr,
+              inputs: [
+                { name: "fresh", type: "boolean", label: literal("Fresh"), required: false },
+              ],
+            },
+          ],
+          [review],
+          [STORE],
+        ),
+      ),
+    30_000,
   )
 
   it.live("writes no .types in a project with no script", () =>

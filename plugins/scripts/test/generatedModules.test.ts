@@ -3,7 +3,13 @@ import { stripTypeScriptTypes } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { type Launchable, literal, type OperationInfo, t } from "@daive/sdk/contracts"
+import {
+  type DeclaredStore,
+  type Launchable,
+  literal,
+  type OperationInfo,
+  t,
+} from "@daive/sdk/contracts"
 import { afterAll, describe, expect, it } from "@effect/vitest"
 import {
   actionStorePathOf,
@@ -12,8 +18,10 @@ import {
   hasPluginModule,
   pascalOf,
   pluginModuleSourceOf,
-  pluginsWithModule,
+  pluginOffersOf,
 } from "../src/server/domain/generatedModules.ts"
+import { pluginOfferOf } from "../src/shared/rpcs.ts"
+import { outlineOf } from "../src/web/model/library.ts"
 
 const readMr: OperationInfo = {
   id: "gitlab.read_merge_request",
@@ -92,6 +100,52 @@ const launchable = (kind: string, name: string, label = literal(name)): Launchab
   issues: [],
 })
 
+/** A store of `gitlab`: a kind it reads, one that kind owns, and one named as `store.refresh`. */
+const STORE: DeclaredStore = {
+  plugin: "gitlab",
+  kinds: [
+    { kind: "gitlab.project", id: "number", fields: { path: "string" } },
+    {
+      kind: "gitlab.merge_request",
+      id: "string",
+      fields: {
+        project: { ref: "gitlab.project" },
+        author: { ref: "gitlab.user" },
+        state: "string",
+        draft: "boolean",
+        labels: "string[]",
+      },
+    },
+    {
+      kind: "gitlab.discussion",
+      id: "string",
+      fields: { mergeRequest: { ref: "gitlab.merge_request", owner: true }, resolved: "boolean" },
+    },
+    { kind: "gitlab.refresh", id: "string", fields: {} },
+  ],
+  sources: [
+    {
+      source: "gitlab.synced",
+      label: literal("Synced"),
+      kinds: ["gitlab.merge_request", "gitlab.project"],
+    },
+    { source: "gitlab.people", label: literal("People"), kinds: ["gitlab.user"] },
+  ],
+}
+
+/** The module of `plugin` over `functions`, and `store` when it declares one. */
+const sourceOf = (
+  plugin: string,
+  name: string,
+  functions: ReadonlyArray<OperationInfo>,
+  store?: DeclaredStore,
+) =>
+  pluginModuleSourceOf(
+    plugin,
+    name,
+    pluginOfferOf(plugin, { functions, stores: store === undefined ? [] : [store] }),
+  )
+
 const folder = mkdtempSync(join(tmpdir(), "T-generated-modules-"))
 afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
@@ -102,7 +156,10 @@ const calls: Array<ReadonlyArray<unknown>> = []
 const STUB = join(folder, "runtime.mjs")
 writeFileSync(
   STUB,
-  `export const callFunction = async (...args) => { globalThis.__daiveCalls.push(args); return { ok: true } }\n`,
+  `export const callFunction = async (...args) => { globalThis.__daiveCalls.push(args); return { ok: true } }
+const recorded = (name) => async (...args) => { globalThis.__daiveCalls.push([name, ...args]) }
+export const stores = Object.fromEntries(["get", "rows", "count", "refresh"].map((name) => [name, recorded(name)]))
+`,
 )
 
 /**
@@ -127,7 +184,15 @@ describe("names in the generated modules", () => {
   })
 
   it("gives a module to a plugin with functions, never under one of Daive's own ids", () => {
-    expect(pluginsWithModule([postReview, create, readMr])).toEqual(["gitlab", "tracker"])
+    const idsOf = (offers: Parameters<typeof pluginOffersOf>[0]) =>
+      pluginOffersOf(offers).map(([plugin]) => plugin)
+    expect(idsOf({ functions: [postReview, create, readMr], stores: [] })).toEqual([
+      "gitlab",
+      "tracker",
+    ])
+    // A store alone makes a module; neither makes none.
+    expect(idsOf({ functions: [], stores: [STORE] })).toEqual(["gitlab"])
+    expect(idsOf({ functions: [], stores: [{ ...STORE, kinds: [] }] })).toEqual([])
     expect(hasPluginModule("core")).toBe(false)
     expect(hasPluginModule("actions")).toBe(false)
     expect(hasPluginModule("../x")).toBe(false)
@@ -159,7 +224,7 @@ describe("daive:actions", () => {
 
 describe("daive:<plugin>", () => {
   it("gives each function of the plugin, typed, calling it by its own name", async () => {
-    const source = pluginModuleSourceOf("gitlab", "GitLab", [readMr, postReview, create])
+    const source = sourceOf("gitlab", "GitLab", [readMr, postReview, create])
     expect(source).toContain("export const readMergeRequest = (")
     expect(source).toContain("export const postReview = (")
     expect(source).not.toContain("tracker")
@@ -185,7 +250,7 @@ describe("daive:<plugin>", () => {
   })
 
   it("says in its doc that a write asks me first, how it stops asking, and that outside text is data", () => {
-    const source = pluginModuleSourceOf("gitlab", "GitLab", [readMr, postReview])
+    const source = sourceOf("gitlab", "GitLab", [readMr, postReview])
     const docOf = (name: string) => {
       const at = source.indexOf(`export const ${name} =`)
       return source.slice(source.lastIndexOf("/**", at), at)
@@ -228,7 +293,7 @@ describe("daive:<plugin>", () => {
         },
       ],
     }
-    const source = pluginModuleSourceOf("gitlab", "GitLab", [resolve, list])
+    const source = sourceOf("gitlab", "GitLab", [resolve, list])
     // The core fills a default: the call may leave it out, and needs no input when all have one.
     expect(source).toContain("  readonly discussion: string\n  readonly resolved?: boolean\n}")
     expect(source).toContain(
@@ -238,7 +303,7 @@ describe("daive:<plugin>", () => {
   })
 
   it("takes no target for a targetless function, and renames a reserved word on export", async () => {
-    const source = pluginModuleSourceOf("tracker", "Tracker", [create])
+    const source = sourceOf("tracker", "Tracker", [create])
     expect(source).toContain("const delete_ = (input: {\n}")
     expect(source).toContain("export { delete_ as delete }")
     expect(source).toContain("Deletes *\\/ things.")
@@ -251,13 +316,58 @@ describe("daive:<plugin>", () => {
 
   it("keeps the first of two functions that would have one name", () => {
     const twin: OperationInfo = { ...postReview, id: "gitlab.post__review" }
-    const source = pluginModuleSourceOf("gitlab", "GitLab", [postReview, twin])
+    const source = sourceOf("gitlab", "GitLab", [postReview, twin])
     expect(source.match(/export const postReview =/g)?.length).toBe(1)
     expect(source).not.toContain("gitlab.post__review")
   })
 
-  it("is an empty module for a plugin with no function", async () => {
-    const loaded = await load("empty", pluginModuleSourceOf("gitlab", "GitLab", []))
-    expect(Object.keys(loaded)).toEqual([])
+  it("reads the plugin's store by its local names, calling stores of daive:core by whole ones", async () => {
+    const loaded = await load("store", sourceOf("gitlab", "GitLab", [postReview], STORE))
+    expect(Object.keys(loaded).toSorted()).toEqual(["postReview", "store"])
+    const store = loaded.store as Record<string, unknown> & {
+      readonly merge_request: Record<string, (...args: ReadonlyArray<unknown>) => Promise<unknown>>
+      readonly refresh: (source: string) => Promise<void>
+    }
+    // A kind named as the store's own `refresh` gives way to it.
+    expect(Object.keys(store)).toEqual(["project", "merge_request", "discussion", "refresh"])
+    calls.length = 0
+    await store.merge_request.rows?.({ where: { state: "opened" }, source: "synced", limit: 50 })
+    await store.merge_request.rows?.()
+    await store.merge_request.count?.({ where: { draft: true } })
+    await store.merge_request.get?.("7")
+    await store.refresh("synced")
+    expect(calls).toEqual([
+      [
+        "rows",
+        {
+          kind: "gitlab.merge_request",
+          where: { state: "opened" },
+          source: "gitlab.synced",
+          limit: 50,
+        },
+      ],
+      ["rows", { kind: "gitlab.merge_request" }],
+      ["count", { kind: "gitlab.merge_request", where: { draft: true } }],
+      ["get", "gitlab.merge_request", "7"],
+      ["refresh", "gitlab.synced"],
+    ])
+  })
+
+  it("types a source by the kinds it reads, and those they own", () => {
+    const source = sourceOf("gitlab", "GitLab", [], STORE)
+    expect(source).toContain(
+      'readonly where?: DiscussionWhere; readonly source?: "synced"; readonly limit?: number',
+    )
+    expect(source).toContain('refresh: (source: "synced" | "people"): Promise<void>')
+    expect(source).not.toContain("@functions")
+  })
+
+  it("is listed by the editor's panel, the kinds of the store as objects", () => {
+    const outline = outlineOf("daive:gitlab", sourceOf("gitlab", "GitLab", [postReview], STORE))
+    const named = outline.groups
+      .filter((group) => group.kind === "namespace")
+      .map((group) => [group.name, group.entries.map((entry) => entry.name)])
+    expect(named).toContainEqual(["store", ["refresh"]])
+    expect(named).toContainEqual(["store.merge_request", ["rows", "get", "count"]])
   })
 })

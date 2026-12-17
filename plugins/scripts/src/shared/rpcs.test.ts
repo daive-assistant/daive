@@ -1,6 +1,6 @@
-import { literal, type OperationInfo } from "@daive/sdk/contracts"
+import { type DeclaredStore, literal, type OperationInfo } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { functionNameOf, scriptModuleOfPlugin } from "./rpcs.ts"
+import { functionNameOf, pluginOfferOf, scriptModuleOfPlugin } from "./rpcs.ts"
 import { isStarter, SCRIPT_STARTERS, starterOf } from "./starters.ts"
 
 const info = (id: string, effect: "read" | "write", targetless?: boolean): OperationInfo => ({
@@ -29,14 +29,29 @@ describe("functionNameOf", () => {
 
 describe("scriptModuleOfPlugin", () => {
   it("makes a plugin's module of its own functions, a write said as one", () => {
-    const module = scriptModuleOfPlugin("gitlab", "GitLab", [
+    const functions = [
       info("gitlab.read_merge_request", "read"),
       info("other.read_thing", "read"),
       info("gitlab.post_review", "write"),
       info("gitlab.create_issue", "write", true),
       // A twin by its name in the module: the module exports the first, and so does the list.
       info("gitlab.create__issue", "read"),
-    ])
+      info("gitlab.store", "read"),
+    ]
+    const store: DeclaredStore = {
+      plugin: "gitlab",
+      kinds: [{ kind: "gitlab.merge_request", id: "string", fields: { state: "string" } }],
+      sources: [],
+    }
+    const offer = pluginOfferOf("gitlab", {
+      functions,
+      stores: [{ ...store, plugin: "other" }, store],
+    })
+    const module = scriptModuleOfPlugin("gitlab", "GitLab", offer)
+    // The module's `store` is the plugin's rows: a function of that name gives way to it.
+    assert.strictEqual(module.store, store)
+    assert.isTrue(pluginOfferOf("gitlab", { functions, stores: [] }).functions.has("store"))
+    assert.isNull(pluginOfferOf("gitlab", { functions, stores: [{ ...store, kinds: [] }] }).store)
     assert.strictEqual(module.specifier, "daive:gitlab")
     assert.strictEqual(module.name, "GitLab")
     assert.deepStrictEqual(
