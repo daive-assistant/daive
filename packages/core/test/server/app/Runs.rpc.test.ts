@@ -730,17 +730,27 @@ const chain =
       yield* Stream.runDrain(scope.children.follow(next.id))
     })
 
-/** The runs of the tree under `top` (`top` first, each step after its parent), once all ended. */
-const treeOf = (ctx: Ctx, top: string) =>
+/**
+ * The runs of the chain under `top`, `steps` deep (`top` first, each step after its parent), once
+ * all ended, the last with no step of its own. Each wait is for one step's work: down the chain as
+ * each step is launched, then each run's end from the deepest up. The top's end alone would wait
+ * for the whole chain, every launch of a step included, at once.
+ */
+const treeOf = (ctx: Ctx, top: string, steps: number) =>
   Effect.gen(function* () {
-    const tree: Array<Run> = []
-    let parent: string | undefined = top
-    while (parent !== undefined) {
-      const run: Run = yield* runWhen(ctx, parent, statusIs("succeeded", "failed", "cancelled"))
-      tree.push(run)
-      const [next]: ReadonlyArray<string> = yield* listed(ctx, { parent })
-      parent = next
+    const ids = [top]
+    let last = top
+    for (let depth = 0; depth < steps; depth++) {
+      const [next] = yield* listed(ctx, { parent: last }, (found) => found.length > 0)
+      assert.isDefined(next)
+      ids.push(next)
+      last = next
     }
+    const tree: Array<Run> = []
+    for (const id of ids.toReversed()) {
+      tree.unshift(yield* runWhen(ctx, id, statusIs("succeeded", "failed", "cancelled")))
+    }
+    assert.deepStrictEqual(yield* listed(ctx, { parent: last }), [])
     return tree
   })
 
@@ -1003,7 +1013,7 @@ describe("child runs, the steps of a run", () => {
       Effect.gen(function* () {
         const opened: Array<Opened> = []
         yield* registerAcme({ nest: chain(18, opened) })
-        const tree = yield* treeOf(ctx, yield* launch(ctx, "nest"))
+        const tree = yield* treeOf(ctx, yield* launch(ctx, "nest"), 18)
         assert.lengthOf(tree, 19)
         assert.isTrue(tree.every((run) => run.status === "succeeded" && run.attended))
         const [top, ...steps] = tree
@@ -1038,7 +1048,7 @@ describe("the mode of a rule's run launched alone", () => {
 
         // Alone: every session of the tree in my default mode, whatever its kind asks for.
         const alone = yield* launcher.launchByRule(ruleOn(acme("lead")), firing)
-        const capped = yield* treeOf(ctx, alone.id)
+        const capped = yield* treeOf(ctx, alone.id, 2)
         assert.deepStrictEqual(modesOf(capped), ["default", "default", "default"])
         // Attended all the same: a rule I saved launches as I would.
         assert.isTrue(capped.every((run) => run.attended && run.status === "succeeded"))
@@ -1058,10 +1068,14 @@ describe("the mode of a rule's run launched alone", () => {
           event: "ev-2",
           released: true,
         })
-        assert.deepStrictEqual(modesOf(yield* treeOf(ctx, released.id)), ["auto", "auto", "auto"])
+        assert.deepStrictEqual(modesOf(yield* treeOf(ctx, released.id, 2)), [
+          "auto",
+          "auto",
+          "auto",
+        ])
 
         // A launch of mine is not capped either.
-        const mine = yield* treeOf(ctx, yield* launch(ctx, "lead"))
+        const mine = yield* treeOf(ctx, yield* launch(ctx, "lead"), 2)
         assert.deepStrictEqual(modesOf(mine), ["auto", "auto", "auto"])
       }),
     ),
@@ -1105,7 +1119,7 @@ describe("the mode of a rule's run launched alone", () => {
           })
 
         // Nobody behind a trigger's run nor its step: my default mode, unattended.
-        const tree = yield* treeOf(ctx, (yield* alone("lead")).id)
+        const tree = yield* treeOf(ctx, (yield* alone("lead")).id, 1)
         assert.deepStrictEqual(
           openedBy(opened, tree).map((one) => [one?.mode, one?.unattended]),
           [
