@@ -43,7 +43,7 @@ Each change is recorded as an event about the merge request, `gitlab.merge_reque
 | `merged` | A merge request I followed is merged. |
 | `closed` | A merge request I followed is closed without being merged. |
 
-I can mute a kind in the notification settings. A muted notice is kept and not shown.
+I can mute a kind in the notification settings. A muted notice is neither kept nor shown; its event is still recorded in the journal.
 
 ## Where to go next
 
