@@ -11,6 +11,7 @@ import {
   NO_CHOICES,
   plan,
   type Run,
+  type SessionEntry,
   subjectKey,
   type TargetLookup,
   WORKSPACE_KIND,
@@ -19,6 +20,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Path, Schema, Stream } from "effect"
 import sandbox, {
+  COUNT_OPEN,
   folderOf,
   LIST_TARGETS,
   REVIEW_AND_TELL,
@@ -35,7 +37,7 @@ import { APPROVALS_FILE, ApprovalsFile } from "../src/server/domain/approvals.ts
 import { scriptJsonOf, scriptTsconfigOf } from "../src/server/domain/scriptFolder.ts"
 import { fingerprintsOfTexts } from "../src/shared/folderDigest.ts"
 import { scriptFileIssues } from "../src/shared/issues.ts"
-import { ScriptRpcs } from "../src/shared/rpcs.ts"
+import { type ScriptDraftState, ScriptRpcs } from "../src/shared/rpcs.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
 
 // The real app and real processes of Node: slower than the default under load.
@@ -347,5 +349,97 @@ describe("the scripts plugin in the sandbox", () => {
         assert.strictEqual(Object.keys(after.scripts).length, 4)
       }),
     ),
+  )
+
+  it.live(
+    "writes « Count my open merge requests » with Claude in a draft, which I test, then save",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const scripts = yield* pluginClient("scripts", ScriptRpcs)
+          const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          yield* mergeRequestRead
+          const { id } = yield* scripts.CreateScriptDraft({
+            file: {
+              version: 1,
+              description: "",
+              inputs: [],
+              outputs: [],
+              bindings: [],
+              effects: "read",
+            },
+            code: "",
+            from: null,
+            origin: "claude",
+          })
+          const { session } = yield* scripts.OpenScriptAuthor({
+            script: null,
+            draft: id,
+            title: "Claude",
+          })
+          yield* core.SendToSession({ id: session, text: "Count my open merge requests." })
+          const entries = yield* core.WatchSession({ id: session }).pipe(
+            Stream.takeUntil((entry: SessionEntry) => entry.event._tag === "TurnFinished"),
+            Stream.runCollect,
+            Effect.timeout("30 seconds"),
+          )
+          // Its last check finds nothing: this project gives daive:gitlab.
+          const checks = [...entries].flatMap(({ event }) =>
+            event._tag === "ToolResult" && event.text.includes('"notChecked"')
+              ? [JSON.parse(event.text) as { readonly problems: ReadonlyArray<unknown> }]
+              : [],
+          )
+          assert.deepStrictEqual(
+            checks.map((one) => one.problems.length),
+            [1, 0],
+          )
+          const drafted = yield* until(
+            scripts.WatchScriptDraft({ id }),
+            (state: ScriptDraftState) => state._tag === "Draft" && state.code === COUNT_OPEN.code,
+          )
+          assert.deepStrictEqual(drafted._tag === "Draft" ? drafted.issues : null, [])
+
+          // I test it as the editor shows it: a run of its own, on a workspace.
+          const { subject } = yield* scripts.TestScript({
+            script: null,
+            draft: id,
+            file: COUNT_OPEN.file,
+            code: COUNT_OPEN.code,
+          })
+          const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+            it.unlisted.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+          )
+          const launchable = snapshot.unlisted.find(
+            (one) => subjectKey(one.subject) === subjectKey(subject),
+          )
+          if (launchable === undefined) return yield* Effect.die("no test")
+          const planned = plan({
+            launchable,
+            targets: (yield* workspaceRead).flatMap((one) =>
+              one._tag === "Found" ? [one.snapshot] : [],
+            ),
+            kinds: snapshot.targetKinds,
+            workspaces: yield* until(core.WatchWorkspaces(), (all) => all.length > 0),
+            reads: {},
+            choices: NO_CHOICES,
+          })
+          if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+          const tested = yield* ended((yield* core.Launch({ request: planned.request })).run.id)
+          assert.strictEqual(tested.status, "succeeded", JSON.stringify(tested.error))
+          assert.isAbove(Number(tested.outputs.count), 0)
+
+          // Saved, it is a script of mine, approved as saved.
+          const saved = yield* scripts.SaveScriptDraft({
+            id,
+            name: COUNT_OPEN.name,
+            file: COUNT_OPEN.file,
+            code: COUNT_OPEN.code,
+            digest: drafted._tag === "Draft" ? drafted.digest : "",
+          })
+          yield* offered(COUNT_OPEN.name)
+          assert.strictEqual(approvalsOn(home).scripts[COUNT_OPEN.name]?.digest, saved.digest)
+        }),
+      ),
   )
 })
