@@ -1,7 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { literal } from "../values/Text.ts"
-import { DEFAULT_PREFERENCES, Preferences, SettingsField, settingsIssues } from "./Settings.ts"
+import {
+  AUTOMATIONS_AT_ONCE,
+  DEFAULT_AUTOMATIONS,
+  DEFAULT_PREFERENCES,
+  KEEP_RUNS_DAYS,
+  Preferences,
+  SettingsField,
+  settingsIssues,
+} from "./Settings.ts"
 
 const label = literal("Field")
 
@@ -134,5 +142,50 @@ describe("DEFAULT_PREFERENCES", () => {
       muted: [],
       unmuted: [],
     })
+  })
+
+  it("reads preferences written before the runs and automations keys with their defaults", () => {
+    const { runs: _runs, automations: _automations, ...before } = DEFAULT_PREFERENCES
+    const read = Schema.decodeUnknownSync(Preferences)(before)
+    assert.deepStrictEqual(read.runs, { keepDays: 30 })
+    assert.deepStrictEqual(read.automations, {
+      paused: false,
+      perRuleDay: 10,
+      perRun: 20,
+      depth: 3,
+      atOnce: 3,
+    })
+    assert.deepStrictEqual(read.automations, DEFAULT_AUTOMATIONS)
+  })
+
+  it("gives a guardrail a file does not name its default, and keeps the others", () => {
+    const read = Schema.decodeUnknownSync(Preferences)({
+      ...DEFAULT_PREFERENCES,
+      runs: {},
+      automations: { paused: true, perRuleDay: 4 },
+    })
+    assert.deepStrictEqual(read.runs, { keepDays: KEEP_RUNS_DAYS.default })
+    assert.deepStrictEqual(read.automations, {
+      ...DEFAULT_AUTOMATIONS,
+      paused: true,
+      perRuleDay: 4,
+    })
+  })
+
+  it("keeps the guardrails and the days within their bounds", () => {
+    const takes = (patch: Record<string, unknown>) =>
+      Schema.decodeUnknownOption(Preferences)({ ...DEFAULT_PREFERENCES, ...patch })._tag === "Some"
+    const automations = (patch: Record<string, unknown>) =>
+      takes({ automations: { ...DEFAULT_AUTOMATIONS, ...patch } })
+    assert.isTrue(automations({ atOnce: AUTOMATIONS_AT_ONCE.max, depth: 5, perRun: 100 }))
+    assert.isFalse(automations({ atOnce: AUTOMATIONS_AT_ONCE.max + 1 }))
+    assert.isFalse(automations({ atOnce: 0 }))
+    assert.isFalse(automations({ depth: 6 }))
+    assert.isFalse(automations({ perRuleDay: 1.5 }))
+    assert.isFalse(automations({ perRun: 101 }))
+    assert.isFalse(automations({ paused: "yes" }))
+    assert.isTrue(takes({ runs: { keepDays: KEEP_RUNS_DAYS.max } }))
+    assert.isFalse(takes({ runs: { keepDays: 0 } }))
+    assert.isFalse(takes({ runs: { keepDays: KEEP_RUNS_DAYS.max + 1 } }))
   })
 })

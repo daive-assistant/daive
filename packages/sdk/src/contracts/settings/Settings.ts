@@ -137,6 +137,52 @@ export type PluginSettingsState = typeof PluginSettingsState.Type
 /** The park delay of a session, in minutes: its bounds and its default. */
 export const PARK_AFTER_MINUTES = { min: 1, max: 24 * 60, default: 10 } as const
 
+/** How many days an ended run is kept, counted from its end: its bounds and its default. */
+export const KEEP_RUNS_DAYS = { min: 1, max: 3650, default: 30 } as const
+
+/**
+ * The guardrails of the firing engine (Settings › Automations): how many times a rule may start
+ * alone in a day, and for one run's tree; how many rules may follow one another; how many runs
+ * launched alone may be under way at once.
+ */
+export const AUTOMATIONS_PER_RULE_DAY = { min: 1, max: 100, default: 10 } as const
+export const AUTOMATIONS_PER_RUN = { min: 1, max: 100, default: 20 } as const
+export const AUTOMATIONS_DEPTH = { min: 1, max: 5, default: 3 } as const
+export const AUTOMATIONS_AT_ONCE = { min: 1, max: 10, default: 3 } as const
+
+/** A whole number within `bounds`; a file written before it reads as its default. */
+const bounded = (bounds: {
+  readonly min: number
+  readonly max: number
+  readonly default: number
+}) =>
+  Schema.Int.check(Schema.isBetween({ minimum: bounds.min, maximum: bounds.max })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(bounds.default)),
+  )
+
+/** The guardrails of the firing engine: a pause, and its caps. */
+export const Automations = Schema.Struct({
+  /** Nothing starts alone: each firing of a rule that would waits for my go-ahead. */
+  paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Starts of one rule alone in a day; beyond, its firings wait for me. */
+  perRuleDay: bounded(AUTOMATIONS_PER_RULE_DAY),
+  /** Starts alone for one run's tree; beyond, they are skipped. */
+  perRun: bounded(AUTOMATIONS_PER_RUN),
+  /** Rules that follow one another, a rule's run firing the next; beyond, skipped. */
+  depth: bounded(AUTOMATIONS_DEPTH),
+  /** Runs launched alone that are under way together; beyond, the firings wait for me. */
+  atOnce: bounded(AUTOMATIONS_AT_ONCE),
+})
+export type Automations = typeof Automations.Type
+
+export const DEFAULT_AUTOMATIONS: Automations = {
+  paused: false,
+  perRuleDay: AUTOMATIONS_PER_RULE_DAY.default,
+  perRun: AUTOMATIONS_PER_RUN.default,
+  depth: AUTOMATIONS_DEPTH.default,
+  atOnce: AUTOMATIONS_AT_ONCE.default,
+}
+
 /** Nothing muted, nothing turned on, no notice of the browser's own. */
 const DEFAULT_NOTIFICATION_PREFERENCES = {
   browser: false,
@@ -176,6 +222,15 @@ export const Preferences = Schema.Struct({
     /** The kinds off by default (`NoticeKind.defaultOn: false`) that I turned on. */
     unmuted: Schema.Array(Schema.String),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_NOTIFICATION_PREFERENCES))),
+  /**
+   * What is kept of the runs (Settings › Runs): an ended run is deleted (its file, its log, its
+   * line, what its kind kept of it) this many days after its end.
+   */
+  runs: Schema.Struct({ keepDays: bounded(KEEP_RUNS_DAYS) }).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  /** The guardrails of the rules that fire on events (Settings › Automations). */
+  automations: Automations.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 })
 export type Preferences = typeof Preferences.Type
 
@@ -190,6 +245,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
     parkAfterMinutes: PARK_AFTER_MINUTES.default,
   },
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
+  runs: { keepDays: KEEP_RUNS_DAYS.default },
+  automations: DEFAULT_AUTOMATIONS,
 }
 
 const isHttpUrl = (text: string): boolean => {
