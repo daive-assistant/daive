@@ -27,6 +27,41 @@ daive is not published on npm yet. Until the first release, you run it from the
 
 </Steps>
 
+## A project of your own
+
+Until the first release, a project of your own lives beside the clone, in a folder and a git
+repository of its own, and depends on the clone by links:
+
+```json title="package.json"
+{
+  "name": "my-project",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@daive/core": "link:../daive/packages/core",
+    "@daive/plugin-agents": "link:../daive/plugins/agents",
+    "@daive/plugin-gitlab": "link:../daive/plugins/gitlab",
+    "@daive/plugin-scripts": "link:../daive/plugins/scripts"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "link:../daive/packages/sandbox"
+  }
+}
+```
+
+Add a [`daive.config.ts`](/daive/docs/concepts/projects/) that lists the plugins, and a
+`.gitignore` with `node_modules/`, `.daive/` and `.daive-sandbox.json`: daive refuses to start
+while git would commit its state. Run `pnpm install` in the clone, then in the project.
+
+- `pnpm exec daive sandbox --seed ready` shows the project on a made-up world, with a scripted
+  Claude Code. Nothing of yours is touched.
+- `pnpm exec daive start` runs it for real, with the real Claude Code. It prints the link that
+  opens it, keeps this machine's state and secrets in `.daive/`, and what you write (`agents/`,
+  `scripts/`) in the project, to commit.
+
+A plugin written inside such a project is not covered yet; [Write a plugin](/daive/docs/guides/start/)
+builds one in a project under `examples/` of the clone.
+
 Once daive is released, a project will only need `@daive/core` and its plugins as dependencies.
 
 To write a plugin of your own, follow [Write a plugin](/daive/docs/guides/start/).
