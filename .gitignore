@@ -9,3 +9,5 @@ dist/
 .daive/
 .daive-dev.json
 .daive-sandbox.json
+# The worktrees a coding agent makes: other checkouts of this repository.
+.claude/worktrees/
