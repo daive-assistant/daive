@@ -139,6 +139,8 @@ interface RunOptions {
   readonly files?: ReadonlyArray<FileFingerprint>
   /** Seconds, by the wall clock: its ceiling, the default one without it. */
   readonly ceiling?: number
+  /** Where its packages are found from: the folder itself without it. */
+  readonly packagesFrom?: string
 }
 
 /** A call nothing answers. */
@@ -181,6 +183,7 @@ const executionOf = (
       onLog: (line) => Ref.update(log, (held) => [...held, line]),
       timeout: options.timeout ?? 20,
       ...(options.ceiling === undefined ? {} : { ceiling: options.ceiling }),
+      ...(options.packagesFrom === undefined ? {} : { packagesFrom: options.packagesFrom }),
     }
     return { execution, cwd }
   })
@@ -954,6 +957,45 @@ import { b } from "./lib/b.ts"
         assert.include(refusalOf(named.exit), "outside the script's folder")
       }),
     ),
+  )
+})
+
+describe("ScriptRunner, a copy of a script's folder kept elsewhere", () => {
+  it.live(
+    "finds the project's packages as from the script's place, and its own files in the copy",
+    () =>
+      withRunner((folder) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // The project, with a package; the copy lives outside it (a test, under Daive's home).
+          const project = path.join(folder, "project")
+          const lib = path.join(project, "node_modules", "some-lib")
+          yield* fs.makeDirectory(lib, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(lib, "package.json"),
+            JSON.stringify({ name: "some-lib", type: "module", exports: "./index.js" }),
+          )
+          yield* fs.writeFileString(path.join(lib, "index.js"), "export const two = 2\n")
+          const code = exported(
+            "  return { count: two + three }",
+            'import { two } from "some-lib"\nimport { three } from "./lib/three.ts"\n',
+          )
+          const beside = { "lib/three.ts": "export const three: number = 3\n" }
+          const copied = yield* run(folder, code, {
+            beside,
+            packagesFrom: path.join(project, "scripts", "counter"),
+          })
+          assert.isTrue(Exit.isSuccess(copied.exit), copied.log)
+          if (Exit.isSuccess(copied.exit))
+            assert.deepStrictEqual(copied.exit.value.outputs, { count: 5 })
+
+          // Where it is, the copy has no package above it.
+          const alone = yield* run(folder, code, { beside })
+          assert.isTrue(Exit.isFailure(alone.exit))
+          assert.include(JSON.stringify(failureOf(alone.exit).message), "some-lib")
+        }),
+      ),
   )
 })
 
