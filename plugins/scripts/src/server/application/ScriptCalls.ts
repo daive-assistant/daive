@@ -10,6 +10,7 @@ import {
 } from "@daive/sdk/contracts"
 import {
   Catalog,
+  type JsonFile,
   Notifications,
   PluginFiles,
   Redactor,
@@ -43,6 +44,7 @@ import {
   runInfoOf,
   STATE_FULL,
   STATE_SPEC,
+  type StateFile,
   StateKeyArgs,
   StateSetArgs,
   StoreGetArgs,
@@ -66,6 +68,31 @@ import { Asks } from "./Asks.ts"
 import { ancestorsOf } from "./ancestors.ts"
 import type { ScriptCall } from "./ScriptRunner.ts"
 
+/**
+ * Whose state a run keeps: `own`, the script's own file; `copy`, a copy of it held in memory for
+ * this run alone, which it reads and changes without touching the script's (a test).
+ */
+export type StateKept = "own" | "copy"
+
+/** What `ScriptCalls.open` answers the calls of. */
+export interface CallsOf {
+  /** The script's name: what its notices and its guards name. */
+  readonly script: string
+  /** The functions whose write leaves without asking me, as the run was admitted. */
+  readonly writes: ReadonlyArray<string>
+  readonly state: StateKept
+}
+
+/** A state held in memory, as a file of it reads and writes. */
+const heldState = (start: StateFile) =>
+  Effect.map(
+    Ref.make(start),
+    (ref): Pick<JsonFile<StateFile>, "read" | "update"> => ({
+      read: Ref.get(ref),
+      update: (f) => Ref.updateAndGet(ref, f),
+    }),
+  )
+
 /** One run of a script, as its calls are answered. */
 interface Calling {
   readonly scope: RunScope
@@ -77,6 +104,8 @@ interface Calling {
   readonly steps: Ref.Ref<number>
   /** Its calls Daive holds now. */
   readonly held: Ref.Ref<Held>
+  /** Its state, as it reads and changes it. */
+  readonly state: Effect.Effect<Pick<JsonFile<StateFile>, "read" | "update">, string>
 }
 
 /** The calls of a script Daive holds now: all of them, and the questions to Claude among them. */
@@ -117,15 +146,8 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
 export class ScriptCalls extends Context.Service<
   ScriptCalls,
   {
-    /**
-     * How the calls of the run of `scope`, a run of the script `script`, are answered; `writes`:
-     * the functions whose write leaves without asking me, as the run was admitted.
-     */
-    readonly open: (
-      scope: RunScope,
-      script: string,
-      writes: ReadonlyArray<string>,
-    ) => Effect.Effect<ScriptCall>
+    /** How the calls of the run of `scope`, a run of `of.script`, are answered. */
+    readonly open: (scope: RunScope, of: CallsOf) => Effect.Effect<ScriptCall>
   }
 >()("@daive/plugin-scripts/ScriptCalls") {
   static readonly layer = Layer.effect(
@@ -400,10 +422,13 @@ export class ScriptCalls extends Context.Service<
 
       // --- state --------------------------------------------------------------------------------
 
-      const stateOf = (calling: Calling) =>
+      /** The script's own state file: its state, or what a test's copy starts from. */
+      const stateFile = (script: string) =>
         files
-          .file(stateFileOf(calling.script), STATE_SPEC)
+          .file(stateFileOf(script), STATE_SPEC)
           .pipe(Effect.mapError(() => "This script's state was written by a newer Daive."))
+
+      const stateOf = (calling: Calling) => calling.state
 
       /** `key` as it is kept: checked, and scrubbed as every string a script keeps. */
       const keptKey = (key: string) => {
@@ -529,17 +554,23 @@ export class ScriptCalls extends Context.Service<
         }
       }
 
-      const open = Effect.fn("scripts.ScriptCalls.open")(function* (
-        scope: RunScope,
-        script: string,
-        writes: ReadonlyArray<string>,
-      ) {
+      const open = Effect.fn("scripts.ScriptCalls.open")(function* (scope: RunScope, of: CallsOf) {
         const calling: Calling = {
           scope,
-          script,
-          writes: new Set(writes),
+          script: of.script,
+          writes: new Set(of.writes),
           steps: yield* Ref.make(0),
           held: yield* Ref.make<Held>({ calls: 0, asks: 0 }),
+          // A copy is read once, at its first use, as the script's state is then.
+          state:
+            of.state === "own"
+              ? stateFile(of.script)
+              : yield* Effect.cached(
+                  Effect.flatMap(
+                    Effect.flatMap(stateFile(of.script), (file) => file.read),
+                    heldState,
+                  ),
+                ),
         }
         const isAsk = (ask: ToolAsk) => ask.tool === CALLS.ask
         // A call past the most a script holds at once is refused at once, not queued.

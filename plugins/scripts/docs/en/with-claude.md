@@ -11,7 +11,7 @@ Claude can write a script with me: I say what it should do, Claude writes its fi
 
 **New script** and **Create with Claude** each open a **draft**: a new script that has no name yet, kept on disk under Daive's home, never in the project. Its folder holds `script.json`, `script.ts` and whatever Claude writes beside them, such as a helper. The **Scripts** page lists my drafts under **Drafts**, with their title and when they last changed: **Resume** opens one again, the bin throws it away, with what Claude wrote in it.
 
-A draft is not a script yet: no menu, no automation and no other script can launch it. I can try it with **Test**, in the editor's bar.
+A draft is not a script yet: no menu, no automation and no other script can launch it. I can try it with **Test**, in the editor's bar (see [Try it before saving](test.md)).
 
 **Create the script** names the draft and saves it: its whole folder becomes `scripts/<name>/`, the draft goes, and the conversation follows the script there. Like a save, it approves the folder as it is, helpers included: the editor names them beside the button. So Daive does not save it while Claude is in a turn, nor when a file changed since the editor showed it: I look at what changed, then save again.
 

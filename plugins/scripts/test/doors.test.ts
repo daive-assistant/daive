@@ -85,9 +85,22 @@ describe("the doors of the scripts plugin", () => {
       /const \{ script, fingerprints, writes \} = yield\* admitted\(scope\)/,
     )
     assert.strictEqual(
-      count("server/application/scriptKind.ts", /calls\.open\(scope, script\.name, writes\)/g),
+      count(
+        "server/application/scriptKind.ts",
+        /calls\.open\(scope, \{ script: script\.name, writes, state: "own" \}\)/g,
+      ),
       1,
     )
+    // A test of what the editor shows is approved by nothing: its every write asks, its state is
+    // a copy of the script's.
+    assert.strictEqual(
+      count(
+        "server/application/scriptKind.ts",
+        /calls\.open\(scope, \{ script: owner, writes: \[\], state: "copy" \}\)/g,
+      ),
+      1,
+    )
+    assert.strictEqual(count("server/application/scriptKind.ts", /calls\.open\(/g), 2)
     // It offers none itself, and shows no preview of its own for one.
     assert.deepStrictEqual(using(/registerOperation|registerFunction|\.confirm\(/), [
       "server/application/scriptKind.ts",
@@ -152,7 +165,7 @@ describe("the doors of the scripts plugin", () => {
     ])
     assert.match(
       codeOf(join(SRC, "server/application/ScriptCalls.ts")),
-      /\.file\(stateFileOf\(calling\.script\), STATE_SPEC\)/,
+      /\.file\(stateFileOf\(script\), STATE_SPEC\)/,
     )
     assert.strictEqual(count("server/application/ScriptCalls.ts", /\.file\(/g), 1)
   })
