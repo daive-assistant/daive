@@ -1,5 +1,6 @@
-import { useT } from "@daive/sdk/i18n/react"
-import { CodeBlock, IconButton, SearchField, SkeletonText } from "@daive/sdk/ui"
+import type { DeclaredStore } from "@daive/sdk/contracts"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import { Button, CodeBlock, IconButton, SearchField, SkeletonText } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import {
@@ -9,13 +10,15 @@ import {
   Info,
   Package,
   PanelRightClose,
+  Plus,
   ShieldAlert,
+  ShieldCheck,
   SquareFunction,
   Type,
 } from "lucide-react"
 import { type ReactNode, useMemo, useState } from "react"
 import { ScriptMessages } from "../../../messages.ts"
-import type { ScriptTypeLibrary } from "../../../shared/rpcs.ts"
+import { type ScriptTypeLibrary, STORE_EXPORT } from "../../../shared/rpcs.ts"
 import { CORE_SCRIPT_MODULE, scriptModuleOf } from "../../../shared/script.ts"
 import { scriptModulesAtom } from "../../data/scripts.ts"
 import {
@@ -27,6 +30,7 @@ import {
   searchOutline,
   summaryOf,
 } from "../../model/library.ts"
+import { fieldTypeOf, kindNamed, localOf, sourcesOf, storeReadOf } from "../../model/stores.ts"
 
 /** The modules a script imports by `daive:<id>`: what the explorer lists. */
 const MODULE = /^daive:([a-z0-9][a-z0-9-]*)$/
@@ -36,12 +40,19 @@ const CORE = scriptModuleOf(CORE_SCRIPT_MODULE)
 /** `daive:gitlab` and `postReview`: the key of a function that writes. */
 const writeKey = (specifier: string, name: string) => `${specifier}#${name}`
 
+/** What a call of a function does when the script runs: it reads, it asks me, or it is declared. */
+type WriteState = "reads" | "asks" | "declared"
+
 export interface FunctionsExplorerProps {
   /** The modules as `ListScriptTypes` gives them; `null` while they load. */
   readonly libraries: ReadonlyArray<ScriptTypeLibrary> | null
   readonly failed: boolean
   /** A click on a function: its call goes at the caret, with its import. */
   readonly onInsert: (entry: LibraryEntry, specifier: string) => void
+  /** A click on a read of a store: `snippet` goes at the caret, with `imports` from `specifier`. */
+  readonly onSnippet: (snippet: string, imports: string, specifier: string) => void
+  /** The writes the script declares as the editor shows it (`writes` of its `script.json`). */
+  readonly declared: ReadonlyArray<string>
   readonly onClose: () => void
 }
 
@@ -49,26 +60,41 @@ export interface FunctionsExplorerProps {
  * "Functions": what the script can call, module › object › function, searchable. Each row is its
  * call (a click inserts it at the caret, with its import when the file has none), its signature,
  * and the first sentence of its doc; "i" unfolds the rest (parameters, an example). A plugin's
- * function that writes says that it asks me first. Read from the modules' own sources, as the
- * code editor completes them.
+ * function that writes says whether it asks me first, or goes without asking because the script
+ * declares it. A plugin's store tells each kind of row: its fields, the data sources that hold it,
+ * and a read to insert. Read from the modules' own sources, as the code editor completes them.
  */
 export const FunctionsExplorer = ({
   libraries,
   failed,
   onInsert,
+  onSnippet,
+  declared,
   onClose,
 }: FunctionsExplorerProps) => {
   const t = useT(ScriptMessages)
   const [query, setQuery] = useState("")
   const modules = useAtomValue(scriptModulesAtom)
+  // The functions that write, by module and exported name: the function each one is.
   const writes = useMemo(
     () =>
-      new Set(
+      new Map(
         AsyncResult.isSuccess(modules)
           ? modules.value.flatMap((module) =>
               module.functions
                 .filter((one) => one.writes)
-                .map((one) => writeKey(module.specifier, one.name)),
+                .map((one) => [writeKey(module.specifier, one.name), one.function] as const),
+            )
+          : [],
+      ),
+    [modules],
+  )
+  const stores = useMemo(
+    () =>
+      new Map(
+        AsyncResult.isSuccess(modules)
+          ? modules.value.flatMap((module) =>
+              module.store === null ? [] : [[module.specifier, module.store] as const],
             )
           : [],
       ),
@@ -96,8 +122,10 @@ export const FunctionsExplorer = ({
   )
   const total = outlines.reduce((n, one) => n + countOf(one), 0)
   const searching = query.trim() !== ""
-  const writesOf = (specifier: string, entry: LibraryEntry) =>
-    entry.owner === null && writes.has(writeKey(specifier, entry.name))
+  const writeStateOf = (specifier: string, entry: LibraryEntry): WriteState => {
+    const id = entry.owner === null ? writes.get(writeKey(specifier, entry.name)) : undefined
+    return id === undefined ? "reads" : declared.includes(id) ? "declared" : "asks"
+  }
 
   return (
     <aside
@@ -146,7 +174,9 @@ export const FunctionsExplorer = ({
                 outline={outline}
                 searching={searching}
                 onInsert={onInsert}
-                writes={writesOf}
+                onSnippet={onSnippet}
+                writes={writeStateOf}
+                store={stores.get(outline.specifier) ?? null}
               />
             ))}
           </ul>
@@ -159,7 +189,7 @@ export const FunctionsExplorer = ({
   )
 }
 
-type Writes = (specifier: string, entry: LibraryEntry) => boolean
+type Writes = (specifier: string, entry: LibraryEntry) => WriteState
 
 /** A row that folds what is under it. */
 const Fold = ({
@@ -210,12 +240,17 @@ const ModuleNode = ({
   outline,
   searching,
   onInsert,
+  onSnippet,
   writes,
+  store,
 }: {
   readonly outline: LibraryOutline
   readonly searching: boolean
   readonly onInsert: FunctionsExplorerProps["onInsert"]
+  readonly onSnippet: FunctionsExplorerProps["onSnippet"]
   readonly writes: Writes
+  /** The store the module exports, as its plugin declares it. */
+  readonly store: DeclaredStore | null
 }) => (
   <Fold
     depth={0}
@@ -247,6 +282,15 @@ const ModuleNode = ({
           forced={searching}
           onInsert={onInsert}
           writes={writes}
+          details={
+            store === null ? null : (
+              <StoreDetails
+                group={group.name}
+                store={store}
+                onInsert={(snippet, imports) => onSnippet(snippet, imports, outline.specifier)}
+              />
+            )
+          }
         />
       ),
     )}
@@ -266,12 +310,15 @@ const GroupNode = ({
   forced,
   onInsert,
   writes,
+  details,
 }: {
   readonly group: LibraryGroup
   readonly specifier: string
   readonly forced: boolean
   readonly onInsert: FunctionsExplorerProps["onInsert"]
   readonly writes: Writes
+  /** Shown first when it is open: what a group of a store reads. */
+  readonly details: ReactNode
 }) => {
   const t = useT(ScriptMessages)
   const Icon = GROUP_ICONS[group.kind]
@@ -295,6 +342,7 @@ const GroupNode = ({
       icon={<Icon aria-hidden className="size-3.5 shrink-0 text-tertiary" />}
       label={label}
     >
+      {details}
       {group.entries.map((entry) => (
         <EntryRow
           key={entry.name}
@@ -326,8 +374,8 @@ const EntryRow = ({
   readonly specifier: string
   readonly depth: number
   readonly onInsert: FunctionsExplorerProps["onInsert"]
-  /** It writes: a call asks me first, unless the script declares it and I approved the folder. */
-  readonly writes: boolean
+  /** Whether it writes, and whether a call asks me first or the script declares it. */
+  readonly writes: WriteState
 }) => {
   const t = useT(ScriptMessages)
   const [details, setDetails] = useState(false)
@@ -362,13 +410,21 @@ const EntryRow = ({
                 {t("functions.deprecated")}
               </span>
             ) : null}
-            {writes ? (
+            {writes === "asks" ? (
               <span
                 title={t("functions.writesHelp")}
                 className="flex shrink-0 items-center gap-0.5 font-sans text-caption text-waiting"
               >
                 <ShieldAlert aria-hidden className="size-3" />
                 {t("functions.writes")}
+              </span>
+            ) : writes === "declared" ? (
+              <span
+                title={t("functions.declaredHelp")}
+                className="flex shrink-0 items-center gap-0.5 font-sans text-caption text-success"
+              >
+                <ShieldCheck aria-hidden className="size-3" />
+                {t("functions.declared")}
               </span>
             ) : null}
           </span>
@@ -397,7 +453,7 @@ const EntryDetails = ({
 }: {
   readonly entry: LibraryEntry
   readonly depth: number
-  readonly writes: boolean
+  readonly writes: WriteState
 }) => {
   const t = useT(ScriptMessages)
   const params = Object.entries(entry.doc.params)
@@ -409,7 +465,11 @@ const EntryDetails = ({
       <code className="block rounded-md border border-subtle bg-raised px-2 py-1.5 font-mono text-[11.5px] leading-[17px] break-words whitespace-pre-wrap text-primary">
         {entry.signature}
       </code>
-      {writes ? <p className="text-small text-secondary">{t("functions.writesHelp")}</p> : null}
+      {writes === "reads" ? null : (
+        <p className="text-small text-secondary">
+          {t(writes === "asks" ? "functions.writesHelp" : "functions.declaredHelp")}
+        </p>
+      )}
       {entry.doc.text === "" ? null : (
         <p className="text-small whitespace-pre-line text-secondary">{entry.doc.text}</p>
       )}
@@ -436,5 +496,96 @@ const EntryDetails = ({
         </div>
       ))}
     </div>
+  )
+}
+
+/**
+ * What a group of a store reads, before its calls: for `store.<kind>`, the fields a query narrows
+ * by, the data sources that hold its rows, and a read to insert; for `store` itself, the sources
+ * its `refresh` reads again.
+ */
+const StoreDetails = ({
+  group,
+  store,
+  onInsert,
+}: {
+  /** The group's name in the module: `store.merge_request`, or `store`. */
+  readonly group: string
+  readonly store: DeclaredStore
+  readonly onInsert: (snippet: string, imports: string) => void
+}) => {
+  const t = useT(ScriptMessages)
+  if (group === STORE_EXPORT) {
+    return store.sources.length === 0 ? null : (
+      <li style={{ paddingLeft: "32px" }} className="flex flex-col gap-1 pt-0.5 pr-2 pb-1.5">
+        <StoreHeading>{t("functions.storeSources")}</StoreHeading>
+        <SourceList sources={store.sources} />
+      </li>
+    )
+  }
+  if (!group.startsWith(`${STORE_EXPORT}.`)) return null
+  const kind = kindNamed(store, group.slice(STORE_EXPORT.length + 1))
+  if (kind === undefined) return null
+  const fields = Object.entries(kind.fields)
+  const sources = sourcesOf(store, kind)
+  const read = storeReadOf(store, kind)
+  return (
+    <li style={{ paddingLeft: "32px" }} className="flex flex-col gap-2 pt-0.5 pr-2 pb-2">
+      <div className="flex flex-col gap-1">
+        <StoreHeading>{t("functions.storeFields")}</StoreHeading>
+        {fields.length === 0 ? (
+          <p className="text-caption text-tertiary">{t("functions.storeNoFields")}</p>
+        ) : (
+          <ul className="flex flex-wrap gap-x-2.5 gap-y-0.5">
+            {fields.map(([name, field]) => (
+              <li key={name} className="font-mono text-mono-sm">
+                <span className="text-primary">{name}</span>
+                <span className="text-tertiary">: {fieldTypeOf(field)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {sources.length === 0 ? null : (
+        <div className="flex flex-col gap-1">
+          <StoreHeading>{t("functions.storeSources")}</StoreHeading>
+          <SourceList sources={sources} />
+        </div>
+      )}
+      <div className="flex flex-col items-start gap-1">
+        <code className="block w-full rounded-md border border-subtle bg-raised px-2 py-1.5 font-mono text-[11.5px] leading-[17px] break-words whitespace-pre-wrap text-primary">
+          {`import { ${read.imports} } from "${scriptModuleOf(store.plugin)}"\n${read.example}`}
+        </code>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={Plus}
+          onClick={() => onInsert(read.snippet, read.imports)}
+        >
+          {t("functions.storeInsert", { kind: localOf(kind.kind) })}
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+const StoreHeading = ({ children }: { readonly children: ReactNode }) => (
+  <span className="font-medium text-caption text-tertiary uppercase tracking-wide">{children}</span>
+)
+
+/** The data sources, each by the name a query gives as `source`, and what it reads. */
+const SourceList = ({ sources }: { readonly sources: DeclaredStore["sources"] }) => {
+  const text = useText()
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {sources.map((one) => (
+        <li key={one.source} className="flex min-w-0 items-baseline gap-1.5 text-small">
+          <code className="shrink-0 font-mono text-mono-sm text-primary">
+            "{localOf(one.source)}"
+          </code>
+          <span className="min-w-0 truncate text-secondary">{text(one.label)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

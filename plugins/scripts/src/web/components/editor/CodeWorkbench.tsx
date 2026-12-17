@@ -22,7 +22,12 @@ import { type ReactNode, type RefObject, useCallback, useMemo, useState } from "
 import { ScriptMessages } from "../../../messages.ts"
 import { inputDeclarationsOf } from "../../../shared/declarations.ts"
 import type { ScriptTypes } from "../../../shared/rpcs.ts"
-import { CORE_SCRIPT_MODULE, SCRIPT_PROGRAM, scriptModuleOf } from "../../../shared/script.ts"
+import {
+  CORE_SCRIPT_MODULE,
+  SCRIPT_PROGRAM,
+  scriptModuleOf,
+  writesOf,
+} from "../../../shared/script.ts"
 import type { Draft } from "../../model/draft.ts"
 import { type LibraryEntry, snippetOf, takesDaive } from "../../model/library.ts"
 import { FunctionsExplorer } from "./FunctionsExplorer.tsx"
@@ -119,6 +124,12 @@ export const CodeWorkbench = ({
     },
     [draft.code, editor],
   )
+  const insertSnippet = useCallback(
+    (snippet: string, imports: string, specifier: string) =>
+      editor.current?.insertSnippet(snippet, { name: imports, specifier }),
+    [editor],
+  )
+  const declared = useMemo(() => writesOf(draft.file), [draft.file])
 
   return (
     <div className="flex h-full min-h-0 min-w-0">
@@ -169,6 +180,8 @@ export const CodeWorkbench = ({
             libraries={libraries}
             failed={typesFailed}
             onInsert={insert}
+            onSnippet={insertSnippet}
+            declared={declared}
             onClose={() => toggleFunctions(false)}
           />
         </div>
