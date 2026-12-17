@@ -43,7 +43,7 @@ const entry = (
 
 const all = [
   entry("fix-ci", "Fix the CI", ["gitlab.merge_request"]),
-  entry("implement", "Implémenter", []),
+  entry("implement", "Résumé the issue", []),
   entry("broken", "Broken", [], { issues: [{ code: "agents.issue.labelEmpty", at: "label" }] }),
 ]
 
@@ -80,7 +80,7 @@ describe("the list of agents", () => {
   it("searches the key, the title, the instructions and the inputs, accents aside", () => {
     const names = (query: string) =>
       filterAgents(all, { ...NO_FILTER, query }).map((one) => one.name)
-    assert.deepStrictEqual(names("implementer"), ["implement"])
+    assert.deepStrictEqual(names("resume"), ["implement"])
     assert.deepStrictEqual(names("fix"), ["fix-ci"])
     assert.deepStrictEqual(names("work branch"), ["broken", "fix-ci", "implement"])
     assert.deepStrictEqual(names("nothing like it"), [])

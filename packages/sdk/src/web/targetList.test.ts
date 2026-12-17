@@ -258,9 +258,9 @@ describe("frameModel", () => {
 
 describe("matchesFilter", () => {
   it("needs every word, folded, in the reference, the title or the name", () => {
-    const item = target("42", [], "Corriger la redirection")
-    expect(matchesFilter(item, "acme#42 redirection")).toBe(true)
-    expect(matchesFilter(item, "REDIRECTION corriger")).toBe(true)
+    const item = target("42", [], "Fix the redirect")
+    expect(matchesFilter(item, "acme#42 redirect")).toBe(true)
+    expect(matchesFilter(item, "REDIRECT fix")).toBe(true)
     expect(matchesFilter(item, "login")).toBe(false)
     expect(matchesFilter(item, "  ")).toBe(true)
   })

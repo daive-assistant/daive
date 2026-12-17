@@ -108,7 +108,7 @@ const byNewest = (a: RunSummary, b: RunSummary) => b.createdAt - a.createdAt
 const byAttention = (a: RunSummary, b: RunSummary) =>
   Number(b.waitingForMe) - Number(a.waitingForMe) || byNewest(a, b)
 
-/** Lower case, without accents: "Écrire" matches "ecr". */
+/** Lower case, without accents: "Résumé" matches "resu". */
 const folded = (text: string): string =>
   text
     .normalize("NFD")

@@ -33,7 +33,7 @@ describe("the session tools picker", () => {
 
   it("matches its words, id and plugin, accents aside", () => {
     expect(toolMatches(tool({}), "Lint", "linter")).toBe(true)
-    expect(toolMatches(tool({}), "Vérifier", "verifier acme")).toBe(true)
+    expect(toolMatches(tool({}), "Résumé", "resume acme")).toBe(true)
     expect(toolMatches(tool({}), "Lint", "deploy")).toBe(false)
     expect(toolMatches(tool({}), "Lint", "  ")).toBe(true)
   })

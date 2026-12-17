@@ -5,7 +5,7 @@ const BRANCHES = [
   { label: "main" },
   { label: "feat/login-page" },
   { label: "fix/main-crash" },
-  { label: "Été/release", keywords: ["summer"] },
+  { label: "Café/release", keywords: ["summer"] },
   { label: "domain" },
 ]
 
@@ -25,20 +25,20 @@ describe("rankOptions", () => {
   })
 
   it("tells where the label matched, ignoring case and accents", () => {
-    const [first] = rankOptions(BRANCHES, "ete")
-    expect(first?.option.label).toBe("Été/release")
-    expect(first?.ranges).toEqual([[0, 3]])
+    const [first] = rankOptions(BRANCHES, "cafe")
+    expect(first?.option.label).toBe("Café/release")
+    expect(first?.ranges).toEqual([[0, 4]])
     expect(rankOptions(BRANCHES, "LOGIN")[0]?.ranges).toEqual([[5, 10]])
   })
 
   it("finds an option by a keyword, after the labels", () => {
     expect(
       rankOptions(BRANCHES, "summer").map((entry) => [entry.option.label, entry.ranges]),
-    ).toEqual([["Été/release", []]])
+    ).toEqual([["Café/release", []]])
   })
 
   it("folds accents and case", () => {
-    expect(foldText("Ébène")).toBe("ebene")
+    expect(foldText("Éclair")).toBe("eclair")
   })
 })
 

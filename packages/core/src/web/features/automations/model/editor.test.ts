@@ -142,7 +142,7 @@ describe("the editor of an automation", () => {
 
   it("makes a new id of the name, never one taken nor the editor's route", () => {
     expect(newRuleId("Fix the pipeline!", [])).toBe("fix-the-pipeline")
-    expect(newRuleId("Révision rapide", [])).toBe("revision-rapide")
+    expect(newRuleId("Résumé review", [])).toBe("resume-review")
     expect(newRuleId("Fix", ["fix"])).toBe("fix-2")
     expect(newRuleId("Fix", ["fix", "fix-2"])).toBe("fix-3")
     expect(newRuleId("New", [])).toBe(`${NEW_RULE_ID}-2`)

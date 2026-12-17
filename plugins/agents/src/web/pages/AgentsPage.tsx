@@ -39,7 +39,7 @@ import {
   VerdictBadge,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Exit } from "effect"
+import { Cause, Exit, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
   Bot,
@@ -752,7 +752,16 @@ export const AgentsPage = () => {
   const kinds = AsyncResult.isSuccess(catalog) ? catalog.value.targetKinds : []
   const callables = AsyncResult.isSuccess(catalog) ? callablesOf(catalog.value) : []
   const byAgent = runsByAgent(AsyncResult.isSuccess(runs) ? runs.value : NO_RUNS)
-  const draftList = AsyncResult.isSuccess(drafts) ? drafts.value : []
+  // Drafts as last read, kept through a failure; a failure with none read is told, not "no drafts".
+  const draftList = AsyncResult.isSuccess(drafts)
+    ? drafts.value
+    : AsyncResult.isFailure(drafts)
+      ? Option.match(drafts.previousSuccess, { onNone: () => [], onSome: (one) => one.value })
+      : []
+  const draftsFailure =
+    AsyncResult.isFailure(drafts) && Option.isNone(drafts.previousSuccess) ? (
+      <TextView text={causeTextOf(drafts.cause)} />
+    ) : undefined
 
   useEffect(() => {
     if (saved === null) return
@@ -794,6 +803,8 @@ export const AgentsPage = () => {
       <div className="flex flex-col gap-8">
         <DraftsSection
           drafts={draftList}
+          loading={AsyncResult.isInitial(drafts)}
+          failure={draftsFailure}
           routeOf={(id) => draftRoute(id)}
           icon={Bot}
           originOf={(origin) =>

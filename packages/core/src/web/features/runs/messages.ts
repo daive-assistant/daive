@@ -133,6 +133,7 @@ export const RunsWebMessages = defineMessages("web.runs", {
     printed: "What it printed",
     nothingYet: "Nothing printed yet.",
     nothingWritten: "Nothing was written.",
+    logLoadFailed: "The log could not be read.",
     more: "More actions",
     copyId: "Copy the ID",
     seeActionRuns: "See the runs of this action",

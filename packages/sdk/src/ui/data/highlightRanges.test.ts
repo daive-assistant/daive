@@ -31,10 +31,10 @@ describe("segmentsOf", () => {
 
 describe("rangesOf", () => {
   it("finds every match, accents and case aside", () => {
-    expect(rangesOf("Implémenter l'issue", "IMPLEMENT")).toEqual([[0, 9]])
-    expect(rangesOf("ci et ci", "ci")).toEqual([
+    expect(rangesOf("Résumé the issue", "RESUME")).toEqual([[0, 6]])
+    expect(rangesOf("ci and ci", "ci")).toEqual([
       [0, 2],
-      [6, 8],
+      [7, 9],
     ])
   })
 
