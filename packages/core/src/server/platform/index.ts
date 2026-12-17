@@ -30,6 +30,7 @@ export {
 } from "./Config.ts"
 export { Confinement } from "./Confinement.ts"
 export {
+  absolutePath,
   BASE_ALLOW,
   CLAUDE_CODE_ALLOW,
   claudeCodeEnvOf,

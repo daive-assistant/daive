@@ -42,14 +42,27 @@ export const CLAUDE_CODE_ALLOW: ReadonlyArray<string | RegExp> = [
 const allowed = (name: string, allow: ReadonlyArray<string | RegExp>) =>
   allow.some((rule) => (typeof rule === "string" ? rule === name : rule.test(name)))
 
-/** The variables of `env` that `allow` names, and only those. */
+/**
+ * The absolute folders of `path`. A relative one (`./node_modules/.bin`, which `pnpm exec` puts
+ * first) or an empty one (the current folder) is found from the child's own folder: a worktree
+ * whose branch commits `node_modules/.bin/git` would run in place of git.
+ */
+export const absolutePath = (path: string): string =>
+  path
+    .split(":")
+    .filter((folder) => folder.startsWith("/"))
+    .join(":")
+
+/** The variables of `env` that `allow` names, and only those; `PATH` without relative folders. */
 export const pick = (
   env: Environment,
   allow: ReadonlyArray<string | RegExp>,
 ): Record<string, string> => {
   const picked: Record<string, string> = {}
   for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined && allowed(name, allow)) picked[name] = value
+    if (value !== undefined && allowed(name, allow)) {
+      picked[name] = name === "PATH" ? absolutePath(value) : value
+    }
   }
   return picked
 }
