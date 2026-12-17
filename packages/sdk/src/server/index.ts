@@ -53,6 +53,14 @@ export class PluginContext extends Context.Service<
      * files: its versioned JSON files through `PluginFiles`, anything else with `writeAtomically`.
      */
     readonly dataDirectory: string
+    /**
+     * A folder of its own for what the person writes with it and keeps with the project (an
+     * agent, a rule): `<project>/<id>/`, in git with the project; under the home of a sandbox or
+     * a test, never in a project. Not created for it: it makes the folder when it first writes
+     * there, so a plugin that writes nothing leaves none. An id that is a folder a project keeps
+     * for itself (`src`, `plugins`, `fixtures`, `node_modules`) is refused at load.
+     */
+    readonly authoredDirectory: string
     readonly mode: AppMode
   }
 >()("@daive/sdk/server/PluginContext") {}

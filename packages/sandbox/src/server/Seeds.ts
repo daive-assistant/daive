@@ -160,6 +160,14 @@ export const Seeds = (
           profile: options.profile,
           remoteUrl: world.remoteOf(id),
           dataDirectory: yield* home.dataOf(id),
+          // A plugin whose id is refused there was not loaded: its seed has nowhere to write.
+          authoredDirectory: yield* home
+            .authoredOf(id)
+            .pipe(
+              Effect.catch(() =>
+                Effect.die(new Error(`${id} has no folder for what the person writes with it`)),
+              ),
+            ),
           userHome: isolatedUserHome(home.directory),
           repos: { create: repo },
           workspaces: {

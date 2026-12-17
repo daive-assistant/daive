@@ -9,6 +9,11 @@ export const Tick = Schema.Struct({ id: Schema.Number, parity: Schema.String })
 export class TallyRpcs extends RpcGroup.make(
   /** The counter goes up by one at its source: the store sees it at its next read. */
   Rpc.make("Bump", { success: Schema.Number }),
+  /**
+   * Flips the parity of the tick `id` at its source: by the plugin itself (`own`, through its
+   * store's `writing`, as a write of its own to the service would), or by someone else.
+   */
+  Rpc.make("Flip", { payload: { id: Schema.Number, own: Schema.Boolean } }),
   /** Makes the reads of the counter fail, or succeed again. */
   Rpc.make("Break", { payload: { broken: Schema.Boolean } }),
   /** The ticks its store holds, by id; with `parity`, those of that parity alone. */

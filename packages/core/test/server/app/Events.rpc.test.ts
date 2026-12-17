@@ -35,6 +35,13 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
                 data: { record: { parity: "string" }, required: ["parity"] },
               },
               {
+                name: "tally.tick.flipped",
+                owner: "tally",
+                entity: "tally.tick",
+                version: 1,
+                data: { record: { parity: "string" }, required: ["parity"] },
+              },
+              {
                 name: "tally.reset",
                 owner: "tally",
                 entity: undefined,

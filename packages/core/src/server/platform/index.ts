@@ -23,12 +23,17 @@ export {
 } from "./childEnvAllowList.ts"
 export { claudeFolderOf } from "./claudeFolder.ts"
 export {
+  AUTHORED_FOLDER,
+  AuthoredFolderReserved,
   type FileSpec,
   Home,
   HomeFileTooNew,
+  type HomeOptions,
+  isReservedFolder,
   type JsonFile,
   PID_FILE,
   PLUGINS_DATA_FOLDER,
+  RESERVED_PROJECT_FOLDERS,
 } from "./Home.ts"
 export { type Caller, isLocal, LocalOnly } from "./LocalOnly.ts"
 export { MODEL_TEXTS } from "./ModelTexts.ts"
