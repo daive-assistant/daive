@@ -105,6 +105,12 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
               { source: "core", kind: "session.waiting", level: "attention", defaultOn: undefined },
               { source: "core", kind: "session.finished", level: "success", defaultOn: undefined },
               { source: "core", kind: "session.failed", level: "error", defaultOn: undefined },
+              {
+                source: "core",
+                kind: "session.overslept",
+                level: "attention",
+                defaultOn: undefined,
+              },
               { source: "core", kind: "run.waiting", level: "attention", defaultOn: undefined },
               { source: "core", kind: "run.succeeded", level: "success", defaultOn: undefined },
               { source: "core", kind: "run.failed", level: "error", defaultOn: undefined },

@@ -4,6 +4,7 @@ import {
   NewNotification,
   type PermissionRequest,
   requestWaitOf,
+  type Session,
   SessionsMessages,
   type Text,
 } from "@daive/sdk/contracts"
@@ -12,7 +13,12 @@ import { NotificationCenter, sessionNoticeKey, sessionNoticeKind } from "../noti
 import { type SessionNoticeKind, SessionNotices } from "../sessions/index.ts"
 
 /** What the notice says of the session: what it waits for, or how its turn ended. */
-const bodyOf = (kind: SessionNoticeKind, request?: PermissionRequest): Text => {
+const bodyOf = (session: Session, kind: SessionNoticeKind, request?: PermissionRequest): Text => {
+  if (kind === "overslept") {
+    return SessionsMessages.text("overslept", {
+      dueAt: session.sleep?.deadline ?? session.updatedAt,
+    })
+  }
   const wait = kind === "waiting" && request !== undefined ? requestWaitOf(request) : null
   if (wait?._tag === "permission") {
     return SessionsMessages.text("waitingApproval", { tool: wait.tool })
@@ -28,7 +34,7 @@ const hrefOf = (session: string, request?: PermissionRequest): string =>
 
 /**
  * The `SessionNotices` that reaches the person: each notice is a notification of the core
- * (`session.waiting`, `session.finished`, `session.failed`), one per session, its latest state
+ * (`session.waiting`, `session.finished`, `session.failed`, `session.overslept`), one per session, its latest state
  * in place of the one before. The app wires it: sessions know nothing of notifications. A kind the
  * person muted is not shown, as for any notification.
  */
@@ -44,7 +50,7 @@ export const SessionNoticesLive = Layer.effect(
             new NewNotification({
               kind: sessionNoticeKind(kind),
               title: literal(session.title),
-              body: bodyOf(kind, request),
+              body: bodyOf(session, kind, request),
               level,
               href: hrefOf(session.id, request),
               key: sessionNoticeKey(session.id),

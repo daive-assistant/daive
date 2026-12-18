@@ -87,6 +87,8 @@ import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
+import { SessionSleepTool } from "./SessionSleepTool.ts"
+import { JournalCursorLive, SessionWakesLive } from "./SessionWakesLive.ts"
 import { FillWriteNotes, WriteNotesHolder, WriteNotesLive } from "./WriteNotes.ts"
 
 /**
@@ -190,7 +192,9 @@ export interface MakeAppOptions<E1, E2> {
  * of Claude reached is told once (`QuotaNoticesLive`), what waits for me is ranked from the sessions,
  * the runs and the notifications (`AttentionInputsLive`), and
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
- * them (`SessionEventsOfCore`). The catalog reads the rows of a target kind
+ * them (`SessionEventsOfCore`). Claude's sleep is wired here too: its tool (`SessionSleepTool`),
+ * what it reads of the journal (`JournalCursorLive`), and what wakes it, the alarms of the clock and
+ * the events (`SessionWakesLive`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
  * the stores through `RunStoreReadsLive`.
@@ -206,10 +210,13 @@ export const makeApp = <E1, E2>(
   const writes = new WriteNotesHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
-    Layer.provideMerge(Layer.merge(DevReloads, FillWriteNotes(writes))),
+    // The sleeps' alarms are set again once the plugins declared their kinds of event.
+    Layer.provideMerge(Layer.mergeAll(DevReloads, FillWriteNotes(writes), SessionWakesLive)),
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
-    Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
+    Layer.provideMerge(
+      Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore, SessionSleepTool),
+    ),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
     // The tree of the work reads the sessions and the runs.
     Layer.provideMerge(WorkLive),
@@ -228,7 +235,11 @@ export const makeApp = <E1, E2>(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),
         Layer.provideMerge(
-          Layer.merge(SessionNoticesLive, WriteNotesLive(writes, options.plugins)),
+          Layer.mergeAll(
+            SessionNoticesLive,
+            WriteNotesLive(writes, options.plugins),
+            JournalCursorLive,
+          ),
         ),
       ),
     ),

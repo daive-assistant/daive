@@ -15,7 +15,16 @@ import {
   type SubscriptionRef,
 } from "effect"
 import type { HttpRouter } from "effect/http"
-import type { EntityRef, FakeWrite, TargetRef, Text, Value, Workspace } from "../contracts/index.ts"
+import {
+  type EntityRef,
+  type FakeWrite,
+  SLEEP_TOOL_NAME,
+  type SleepUntilParameters,
+  type TargetRef,
+  type Text,
+  type Value,
+  type Workspace,
+} from "../contracts/index.ts"
 import type { AnyPluginHandle, SecretRef, SettingsOf, ToolRef } from "../plugin/index.ts"
 
 /**
@@ -469,6 +478,14 @@ function background(background?: BackgroundStep): Step {
         // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
         then: background.then,
       }
+}
+
+/**
+ * The core's own tools, as a scripted conversation calls them (`step.callDaive`): `sleepUntil`,
+ * Claude's sleep (`core_sleep_until`).
+ */
+export const coreTools: { readonly sleepUntil: ToolRef<SleepUntilParameters> } = {
+  sleepUntil: { _tag: "ToolRef", fullName: SLEEP_TOOL_NAME },
 }
 
 /** Builds a step without its `_tag`: `step.say("Done.")`. */

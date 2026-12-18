@@ -1,9 +1,12 @@
 import {
+  conversation,
+  coreTools,
   defineCue,
   defineSandboxPlugin,
   FakeStore,
   FakeWrites,
   SandboxControl,
+  step,
 } from "@daive/sdk/sandbox"
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
@@ -115,6 +118,27 @@ const ROUTES = ["/", "/merge-requests", "/mr/*"]
  * asks); the core's own `ready` workspace, `api`, has the fake's `team/api` as its remote, so that a
  * merge request of it finds its workspace. `empty` leaves it to be connected.
  */
+/**
+ * Claude pushes a fix, then sleeps until the pipeline of `team/api!42` fails, 45 minutes at most
+ * (`daive happen pipeline-fails` wakes it); woken, it reads why.
+ */
+const SLEEPS_ON_PIPELINE = conversation("sleeps-on-pipeline", {
+  turns: [
+    [
+      step.say("I pushed the fix. I will wait for the pipeline of team/api!42."),
+      step.callDaive(coreTools.sleepUntil, {
+        minutes: 45,
+        event: "gitlab.merge_request.pipelineFinished",
+        about: "team/api!42",
+        where: "pipeline:failed",
+        note: "read the failed jobs, fix, push again",
+      }),
+      step.say("Asleep until it fails, 45 minutes at most."),
+    ],
+    [step.say("Woken up: I read the failed jobs of team/api!42.")],
+  ],
+})
+
 export default defineSandboxPlugin(GitLabPlugin, {
   remote: { routes },
   seed: (seed) =>
@@ -129,6 +153,7 @@ export default defineSandboxPlugin(GitLabPlugin, {
       })
       yield* seed.settings.secret(GitLabPlugin.settings.token, FAKE_TOKEN)
     }),
+  conversations: [SLEEPS_ON_PIPELINE],
   cues: [
     defineCue({
       name: "pipeline-fails",

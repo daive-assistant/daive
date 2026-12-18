@@ -66,6 +66,25 @@ sentences for a person. A tool that `writes` declares `confirm`, with the previe
 writes: every call asks you, whatever the session's mode, and a plugin that registers one without
 it does not load.
 
+## Claude sleeps until something happens
+
+Instead of polling or waiting in a shell, Claude can end its turn with Daive's own tool
+`sleep_until`: until an event that a plugin declares happens (the pipeline of a merge request
+fails), or until a deadline, a week at most. The session's process closes and frees its place; the
+session keeps what it waits for and until when. When the event happens, or at the deadline, Daive
+wakes it up with a message that says why, and the note Claude left itself.
+
+- **Your message wins.** Write to a sleeping session and its wake-up is cancelled: Claude reads
+  that first, then what you wrote. Stopping it cancels it too.
+- **A wake-up is a start nobody launched.** It opens in your default mode at most, waits for a place
+  beside the one always left for you, and waits while the automations are paused. Twenty-four wakes
+  in a row without a message of yours, and Claude can no longer sleep.
+- **Daive keeps the sleep across a restart.** A deadline passed while Daive was off wakes the session
+  when Daive is back; more than a day late, it waits for you instead, and you are told.
+- An event Claude asks for that already happened since its turn began is answered at once: Claude
+  does not sleep. A session with tasks still running in its background does not sleep either: those
+  tasks wake it already.
+
 ## Secrets never reach a session
 
 A secret lives in the vault, never in a session's environment, its transcript or a log. A tool that

@@ -1,5 +1,6 @@
 import type {
   DeclaredResult,
+  EventMatch,
   MoveTo,
   PastSession,
   PermissionDecision,
@@ -9,10 +10,13 @@ import type {
   SessionEntry,
   SessionOptions,
   SessionSlashCommand,
+  SessionSleep,
   SessionSpec,
+  Wake,
 } from "@daive/sdk/contracts"
 import type { SessionRelocation } from "@daive/sdk/server"
 import { Context, type Effect, type Option, type Stream } from "effect"
+import type { SleepRefusal } from "../domain/sleep.ts"
 
 /** Who sends a message, and whether it may wait for a place (`Preferences.sessions.atOnce`). */
 export interface SendOptions {
@@ -21,6 +25,23 @@ export interface SendOptions {
   /** It never waits for a place: the body of a live run sends it. */
   readonly now?: boolean | undefined
 }
+
+/** Claude's call of `sleep_until`, checked by the tool (`app/SessionSleepTool.ts`). */
+export interface SleepCall {
+  /** The deadline, in minutes from now (1 to 10,080). */
+  readonly minutes: number
+  /** The event it waits for; `null`: the deadline alone. */
+  readonly until: EventMatch | null
+  /** What the event is about, as its plugin says it (`team/api!42`). */
+  readonly about: string | null
+  /** The events from the start of the turn, or from now. */
+  readonly since: "turn" | "now"
+  /** What to do on waking, for Claude itself. */
+  readonly note: string
+}
+
+/** What came of a call of `sleep_until`: armed, or why not. */
+export type SleepOutcome = { readonly _tag: "Armed"; readonly sleep: SessionSleep } | SleepRefusal
 
 /**
  * The sessions of Claude Code this Daive holds, whole: the core's own service, which its RPCs, its
@@ -103,6 +124,28 @@ export class HeldSessions extends Context.Service<
     readonly close: (id: string, worktree: "keep" | "remove") => Effect.Effect<void, Refused>
     /** What the session `id` declared last (its structured output), if it declared anything. */
     readonly result: (id: string) => Effect.Effect<Option.Option<DeclaredResult>, Refused>
+    /**
+     * Claude's call of `sleep_until` in the session `id`: arms its sleep, which falls asleep when
+     * the turn ends (its process then closes), or says why not (`SleepRefusal`). A second call in
+     * the same turn replaces the first.
+     */
+    readonly sleep: (id: string, call: SleepCall) => Effect.Effect<SleepOutcome, Refused>
+    /**
+     * The sleep `sleepId` of the session `id` is due, by `wake` (its event, its deadline): written,
+     * and it starts once a place is free beside mine and the automations are not paused. A deadline
+     * more than a day late leaves it overslept, and tells me. Two causes at once: the first wins;
+     * another sleep, or none: nothing.
+     */
+    readonly wake: (id: string, sleepId: string, wake: Wake) => Effect.Effect<void>
+    /**
+     * "Wake now": the sleeping session `id` wakes up at once, in its own mode, on my place. Refused
+     * `core.sessions.notAsleep` when it does not sleep.
+     */
+    readonly wakeNow: (id: string) => Effect.Effect<void, Refused>
+    /** The session `id` no longer waits ("×", "Discard"); Claude is not told. */
+    readonly cancelSleep: (id: string) => Effect.Effect<void, Refused>
+    /** Whether the event the sleep `sleepId` waits for is no longer declared: its deadline alone wakes it. */
+    readonly loseSleep: (id: string, sleepId: string, lost: boolean) => Effect.Effect<void>
     /**
      * Moves the session `id` to the folder `cwd`, where the document it is about moved (a draft
      * saved under its name): what Claude Code keeps of it follows, so that its next message

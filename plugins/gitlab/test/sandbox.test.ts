@@ -296,4 +296,57 @@ describe("the sandbox of the GitLab plugin", () => {
       }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "empty" })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live(
+    "lets Claude sleep until the pipeline of `team/api!42` fails, and wakes it then",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          const sandbox = yield* sandboxClient
+          const core = yield* coreClient
+          const ref = { kind: "gitlab.merge_request", id: "1042" }
+          yield* until(core.WatchTargets({ refs: [ref] }), (all: ReadonlyArray<TargetLookup>) =>
+            all.every((one) => one._tag === "Found"),
+          )
+          const { home } = yield* sandbox.ListSandboxInfo()
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: join(home, "repos", "api"),
+          })
+          const sessionWhen = (when: (one: Session) => boolean) =>
+            until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+              all.some((one) => one.id === id && when(one)),
+            ).pipe(Effect.map((all) => all.find((one) => one.id === id)))
+          yield* core.SendToSession({ id, text: "/conversation sleeps-on-pipeline" })
+          const asleep = yield* sessionWhen((one) => one.sleep?.state === "asleep" && !one.live)
+          assert.strictEqual(asleep?.sleep?.about, "team/api!42")
+          assert.deepStrictEqual(asleep?.sleep?.until, {
+            name: "gitlab.merge_request.pipelineFinished",
+            entity: ref,
+            where: "pipeline:failed",
+          })
+
+          // It fails: Claude wakes up, told why, with its note.
+          yield* sandbox.Happen({ cue: "pipeline-fails" })
+          yield* sessionWhen(
+            (one) => (one.sleep ?? null) === null && one.status === "idle" && one.wakesInARow === 1,
+          )
+          const texts = yield* core.WatchSession({ id }).pipe(
+            Stream.filter(({ event }) => event._tag === "UserMessage"),
+            Stream.take(2),
+            Stream.runCollect,
+            Effect.map((all) =>
+              [...all].map(({ event }) => (event._tag === "UserMessage" ? event.text : "")),
+            ),
+          )
+          const woke = texts[1] ?? ""
+          assert.include(
+            woke,
+            "Why now: gitlab.merge_request.pipelineFinished on 1042 (pipeline: failed)",
+          )
+          assert.include(woke, "Your note: read the failed jobs, fix, push again")
+        }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })

@@ -167,6 +167,21 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
     },
   },
   delay: { delay: { _tag: "Compacting", since: 1 } },
+  sleep: {
+    sleep: {
+      id: "s-1",
+      until: null,
+      about: null,
+      deadline: 2,
+      from: { at: 0, id: "" },
+      state: "asleep",
+      since: 1,
+      held: null,
+      lost: false,
+      wake: null,
+    },
+  },
+  wakesInARow: { wakesInARow: 1 },
 }
 
 describe("keepById", () => {

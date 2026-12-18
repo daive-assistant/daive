@@ -91,6 +91,7 @@ describe("NotificationCenter", () => {
               `${CORE_SOURCE}/${sessionNoticeKind("waiting")}`,
               `${CORE_SOURCE}/${sessionNoticeKind("finished")}`,
               `${CORE_SOURCE}/${sessionNoticeKind("failed")}`,
+              `${CORE_SOURCE}/${sessionNoticeKind("overslept")}`,
               ...Object.values(RUN_NOTICE_KIND).map((kind) => `${CORE_SOURCE}/${kind}`),
               `${CORE_SOURCE}/${QUOTA_REACHED_KIND}`,
               `${CORE_SOURCE}/automation.waiting`,

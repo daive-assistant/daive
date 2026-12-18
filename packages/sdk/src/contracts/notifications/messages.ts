@@ -15,6 +15,9 @@ export const NotificationsMessages = defineMessages("core.notifications", {
     sessionFinishedHelp: "A session finished its answer.",
     sessionFailedLabel: "Session failed",
     sessionFailedHelp: "A session's answer stopped on an error.",
+    sessionOversleptLabel: "Session overslept",
+    sessionOversleptHelp:
+      "A sleeping session was due long ago, while Daive was off or the machine slept: it waits for me to wake it.",
     quotaReachedLabel: "Claude's limit reached",
     quotaReachedHelp:
       "Claude's usage limit is reached: the turns of my sessions wait for it to reset.",

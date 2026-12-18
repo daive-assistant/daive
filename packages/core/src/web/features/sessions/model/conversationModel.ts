@@ -300,6 +300,9 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
       case "TaskEnded":
         items.push({ kind: "taskEnd", seq, event })
         break
+      case "SleepCancelled":
+        // Not a row of the conversation: the session's state says it no longer sleeps.
+        break
       default:
         // A kind of event this fold does not know would be skipped without a word: it fails here.
         event satisfies never

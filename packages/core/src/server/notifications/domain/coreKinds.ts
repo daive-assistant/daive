@@ -1,7 +1,7 @@
 import { type NoticeKind, NotificationsMessages, TriggersMessages } from "@daive/sdk/contracts"
 
 /** What a notice about a session says: it waits for the person, its turn ended, or it failed. */
-export type SessionNoticeOf = "waiting" | "finished" | "failed"
+export type SessionNoticeOf = "waiting" | "finished" | "failed" | "overslept"
 
 /** The kind of the core's notice about a session: `session.waiting`, `session.finished`… */
 export const sessionNoticeKind = (of: SessionNoticeOf): string => `session.${of}`
@@ -46,6 +46,12 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     label: NotificationsMessages.text("sessionFailedLabel"),
     help: NotificationsMessages.text("sessionFailedHelp"),
     level: "error",
+  },
+  {
+    kind: sessionNoticeKind("overslept"),
+    label: NotificationsMessages.text("sessionOversleptLabel"),
+    help: NotificationsMessages.text("sessionOversleptHelp"),
+    level: "attention",
   },
   {
     kind: RUN_NOTICE_KIND.waiting,

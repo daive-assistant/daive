@@ -39,7 +39,12 @@ export {
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
 export type { CoreTool } from "./application/CoreTool.ts"
 export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
-export { HeldSessions, type SendOptions } from "./application/HeldSessions.ts"
+export {
+  HeldSessions,
+  type SendOptions,
+  type SleepCall,
+  type SleepOutcome,
+} from "./application/HeldSessions.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { PausedTurns } from "./application/PausedTurns.ts"
 export { refusedForSession } from "./application/Permissions.ts"
@@ -53,6 +58,7 @@ export {
   type RegisteredTool,
   ToolRegistry,
 } from "./application/ToolRegistry.ts"
+export { SESSION_MODEL_TEXTS, SLEEP_TEXTS } from "./domain/ModelTexts.ts"
 export { isMine } from "./domain/mine.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export {
@@ -67,6 +73,12 @@ export {
   SESSIONS_FILE_SPEC,
   SessionsFile,
 } from "./domain/sessionsFile.ts"
+export {
+  afterCursor,
+  alarmSinceOf,
+  OVERSLEPT_MS,
+  type SleepRefusal,
+} from "./domain/sleep.ts"
 export {
   type Ask,
   type AskOutcome,
@@ -88,6 +100,7 @@ export {
   type StructuredOutput,
   type TurnRefused,
 } from "./ports/ClaudeCode.ts"
+export { JournalCursor, type JournalReads } from "./ports/JournalCursor.ts"
 export {
   type SessionNoticeKind,
   type SessionNoticeLevel,
