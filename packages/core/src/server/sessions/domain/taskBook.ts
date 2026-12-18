@@ -962,8 +962,7 @@ export const holdupOf = (book: TaskBook): SessionHoldup | null => {
     if (agent === undefined) break
     const inner = oldest(
       open.filter(
-        (call) =>
-          call.owner === agent.id || (call.owner === null && call.ownerCall === at.toolUse),
+        (call) => call.owner === agent.id || (call.owner === null && call.ownerCall === at.toolUse),
       ),
     )
     if (inner === null) break
@@ -987,3 +986,36 @@ export const runningInBackground = (book: TaskBook): number =>
     if (task === undefined || task.force < SETTLED) return true
     return relation(entry.run, task.run) === "newer"
   }).length
+
+/** Where the task `id` stands: unknown to the book, alive, or ended. */
+export const taskStanding = (book: TaskBook, id: string): "unknown" | "alive" | "ended" => {
+  const task = book.tasks.get(id)
+  return task === undefined ? "unknown" : task.force === ALIVE ? "alive" : "ended"
+}
+
+/** The live tasks the task `id` started, and theirs, the deepest first: what stops before it. */
+export const liveDescendants = (book: TaskBook, id: string): ReadonlyArray<string> => {
+  const found: Array<string> = []
+  const seen = new Set<string>([id])
+  const visit = (parent: string) => {
+    for (const task of book.tasks.values()) {
+      if (task.parent !== parent || seen.has(task.id)) continue
+      seen.add(task.id)
+      visit(task.id)
+      if (task.force === ALIVE) found.push(task.id)
+    }
+  }
+  visit(id)
+  return found
+}
+
+/** How many tasks live, whatever their track: what closing the process would end. */
+export const liveTasks = (book: TaskBook): number =>
+  [...book.tasks.values()].filter((task) => task.force === ALIVE).length
+
+/** Whether what the call `toolUse` ran went to the background: its answer or its task says so. */
+export const wentToBackground = (book: TaskBook, toolUse: string): boolean =>
+  book.calls.get(toolUse)?.settled === "background" ||
+  [...book.tasks.values()].some(
+    (task) => task.toolUse === toolUse && task.force === ALIVE && backgroundOf(task),
+  )

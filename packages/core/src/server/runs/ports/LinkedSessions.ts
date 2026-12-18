@@ -22,6 +22,11 @@ export class LinkedSessions extends Context.Service<
     readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
     /** Ends the turn under way of the session `id`; the session stays. */
     readonly interrupt: (id: string) => Effect.Effect<void, Refused>
+    /**
+     * Ends the turn under way of the session `id`, and closes its process if tasks still live in
+     * it, stopped by me; the session stays. A run's Stop and Pause.
+     */
+    readonly halt: (id: string) => Effect.Effect<void, Refused>
     /** Stops holding the session `id`; a worktree Daive owns for it is kept or removed. */
     readonly close: (id: string, worktree: "keep" | "remove") => Effect.Effect<void, Refused>
     /** The session `id` as the kind of its run holds it (`RunScope.openSession`). */

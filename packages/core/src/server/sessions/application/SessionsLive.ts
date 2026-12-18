@@ -100,6 +100,7 @@ import {
   SESSIONS_FILE_SPEC,
   SESSIONS_FILE_VERSION,
 } from "../domain/sessionsFile.ts"
+import { liveTasks } from "../domain/taskBook.ts"
 import { resumedTitleOf } from "../domain/titles.ts"
 import {
   type AskOutcome,
@@ -1115,6 +1116,8 @@ export const SessionsService = Layer.effectContext(
           plugins: spec.isolated === true ? [] : yield* registry.claudePlugins,
           ...(spec.isolated === true ? { isolated: true } : {}),
           ...(configRoot === undefined ? {} : { configRoot }),
+          // Stopping a turn stops the turn alone: its tasks of the background go on.
+          perTaskStopAffordance: true,
           ask: ask(one),
         } satisfies ConversationRequest
       })
@@ -1143,7 +1146,10 @@ export const SessionsService = Layer.effectContext(
         }
         one.process = process
         // A process that opens tells its tasks again, from none.
-        yield* taskBooks.open(one.session.id)
+        yield* taskBooks.open(one.session.id, {
+          stopTask: conversation.stopTask,
+          background: conversation.background,
+        })
         // In the scope of the service, not the process's: it closes the process once it exited.
         yield* Effect.forkIn(
           follow(one, process).pipe(
@@ -1530,6 +1536,15 @@ export const SessionsService = Layer.effectContext(
       interrupt: Effect.fn("sessions.HeldSessions.interrupt")((id) =>
         Effect.flatMap(find(id), interruptTurn),
       ),
+
+      halt: Effect.fn("sessions.HeldSessions.halt")(function* (id) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        yield* interruptTurn(one)
+        // What still lives would go on in a folder nobody works in: its process closes, mine.
+        const left = liveTasks(yield* taskBooks.book(id))
+        if (left > 0 || (one.session.background ?? 0) > 0) yield* closeProcess(one, "me")
+      }),
 
       remove: Effect.fn("sessions.HeldSessions.remove")((id) => Effect.flatMap(find(id), release)),
 

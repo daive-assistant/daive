@@ -1,5 +1,13 @@
 import { fileURLToPath } from "node:url"
-import { isTextKey, type SessionEntry, type Text } from "@daive/sdk/contracts"
+import {
+  isTextKey,
+  keyedAfter,
+  type SessionEntry,
+  type SessionHoldup,
+  type SessionTask,
+  type SessionTasksChange,
+  type Text,
+} from "@daive/sdk/contracts"
 import { Effect, Option, Stream } from "effect"
 
 /**
@@ -76,3 +84,30 @@ export const eventually = <A, E, R>(
 
 /** The folder of Tally, the core's test plugin with a store, an event and a notice. */
 export const TALLY = `${FIXTURE_PLUGINS}/tally`
+
+/** The tasks of a session as a reader of `WatchSessionTasks` holds them. */
+export interface HeldTasks {
+  readonly tasks: ReadonlyMap<string, SessionTask>
+  readonly holdup: SessionHoldup | null
+}
+
+/** The tasks a watch of a session's tasks holds once `when` accepts them. */
+export const tasksWhen = <E, R>(
+  watch: Stream.Stream<SessionTasksChange, E, R>,
+  when: (held: HeldTasks) => boolean,
+): Effect.Effect<HeldTasks, E, R> =>
+  first(
+    Stream.scan(
+      watch,
+      (): HeldTasks => ({ tasks: new Map(), holdup: null }),
+      (held, change): HeldTasks => ({
+        tasks: keyedAfter(held.tasks, change),
+        holdup: change.holdup,
+      }),
+    ),
+    when,
+  )
+
+/** The task labelled `label` among those held. */
+export const taskLabelled = (held: HeldTasks, label: string): SessionTask | undefined =>
+  [...held.tasks.values()].find((task) => task.label === label)

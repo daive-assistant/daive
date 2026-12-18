@@ -9,6 +9,7 @@ import { PathCompletions } from "./application/PathCompletions.ts"
 import { Quota } from "./application/Quota.ts"
 import { SessionCommands } from "./application/SessionCommands.ts"
 import { SessionsService } from "./application/SessionsLive.ts"
+import { SessionTasks } from "./application/SessionTasks.ts"
 import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
@@ -43,6 +44,7 @@ export { refusedForSession } from "./application/Permissions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
 export { createInWorkspace, MAX_PROCESSES, PauseTiming } from "./application/SessionsLive.ts"
+export { type SentTasks, SessionTasks } from "./application/SessionTasks.ts"
 export {
   type ClaudePluginFolder,
   type RegisteredTool,
@@ -91,12 +93,17 @@ export { SessionHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context: `HeldSessions` (the sessions, whole: the core's own), the
- * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@` and the `SessionCommands` I run myself.
+ * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself
+ * and the `SessionTasks` of each session.
  * Needs the `ClaudeCode` and `SessionNotices` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
  * `ChildProcessSpawner`.
  */
-export const SessionsLive = Layer.merge(PathCompletions.layer, SessionCommands.layer).pipe(
+export const SessionsLive = Layer.mergeAll(
+  PathCompletions.layer,
+  SessionCommands.layer,
+  SessionTasks.layer,
+).pipe(
   Layer.provideMerge(
     SessionsService.pipe(
       Layer.provideMerge(ToolRegistry.layer),

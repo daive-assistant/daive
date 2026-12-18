@@ -31,6 +31,8 @@ import {
   first,
   GREETER,
   keyOf,
+  taskLabelled,
+  tasksWhen,
 } from "../../helpers.ts"
 
 /** A folder that exists and that git knows, for sessions to work in. */
@@ -110,8 +112,26 @@ const WATCHES = conversation("watches", {
   ],
 })
 
+/** An agent in the background, then a command Claude waits on: a turn to stop under it. */
+const REVIEWS = conversation("reviews", {
+  turns: [
+    [
+      step.task({ kind: "agent", label: "Reviewer", steps: [step.waitCue("never")] }),
+      step.task({
+        kind: "shell",
+        label: "sleep 60",
+        background: false,
+        steps: [step.waitCue("never")],
+      }),
+      step.say("Done waiting."),
+    ],
+  ],
+})
+
+const CONVERSATIONS = [CHATTY, LEAKY, TALKS, WATCHES, REVIEWS]
+
 // Real sockets and timers: run on the live clock instead of TestClock.
-layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTestServices: true })(
+layer(TestApp({ conversations: CONVERSATIONS }), { excludeTestServices: true })(
   "sessions over WebSocket",
   (it) => {
     describe("a conversation", () => {
@@ -556,6 +576,38 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           // Now it is done.
           const done = yield* sessionWhen(id, (one) => one.status === "idle")
           assert.strictEqual(sessionActivityOf(done), "ready")
+        }),
+      )
+      it.effect("a stopped turn leaves its agent alive", () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FOLDER,
+            title: "Reviews",
+          })
+          yield* client.SendToSession({ id, text: "/conversation reviews" })
+          yield* tasksWhen(
+            client.WatchSessionTasks({ id }),
+            (held) => taskLabelled(held, "Reviewer") !== undefined,
+          )
+          yield* sessionWhen(id, (one) => one.background === 1)
+
+          // Stop stops the turn, and nothing else.
+          yield* client.InterruptSession({ id })
+          const turn = yield* conversationOf(client.WatchSession({ id }))
+          assert.notInclude(turn, "AssistantText: Done waiting.")
+          const idle = yield* sessionWhen(id, (one) => one.status === "idle")
+          assert.strictEqual(idle.background, 1)
+          assert.isTrue(idle.live)
+          const held = yield* tasksWhen(
+            client.WatchSessionTasks({ id }),
+            (all) => taskLabelled(all, "Reviewer") !== undefined,
+          )
+          assert.strictEqual(taskLabelled(held, "Reviewer")?.state, "working")
+          // Claude Code was told that its tasks outlive a stopped turn.
+          const { opened } = yield* ClaudeCodeCalls
+          assert.isTrue(opened.find((one) => one.sessionId === id)?.perTaskStopAffordance)
         }),
       )
     })

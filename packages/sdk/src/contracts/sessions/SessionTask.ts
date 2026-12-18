@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { KeyedChange } from "../values/KeyedChange.ts"
 
 /**
  * The work a session does besides its conversation, as Claude Code tells it: its tasks (a
@@ -86,3 +87,13 @@ export const SESSION_TASK_LIMITS = {
   thread: 2_000,
   outputBytes: 8_192,
 } as const
+
+/**
+ * What changed in the tasks of a session, and what Claude waits on now (`WatchSessionTasks`): the
+ * first of a stream is a reset, then each change by key. `holdup` is always whole.
+ */
+export const SessionTasksChange = Schema.Struct({
+  ...KeyedChange(SessionTask).fields,
+  holdup: Schema.NullOr(SessionHoldup),
+})
+export type SessionTasksChange = typeof SessionTasksChange.Type
