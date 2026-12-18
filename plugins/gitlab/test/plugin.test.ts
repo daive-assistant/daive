@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
-import { type DataSourceStatus, dataSourceId, isTextKey, type Text } from "@daive/sdk/contracts"
+import { type DataSourceStatus, dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Redacted, Stream } from "effect"
+import { Effect, Redacted } from "effect"
 import { down, up } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import {

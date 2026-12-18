@@ -20,7 +20,13 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { ClaudeCodeCalls, coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
+import {
+  ClaudeCodeCalls,
+  coreClient,
+  HeldSessions,
+  Scripted,
+  TestApp,
+} from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"

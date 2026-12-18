@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Stream } from "effect"
+import { Effect } from "effect"
 import { type AgentDocument, AgentRpcs, DOCUMENT_VERSION } from "../src/shared/index.ts"
 
 /** A project with this plugin and the GitLab plugin, whose sandbox the test runs. */

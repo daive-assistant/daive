@@ -6,10 +6,9 @@ import {
   dataSourceId,
   isTextKey,
   type Notification,
-  type Text,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Logger, Option, Redacted, Stream } from "effect"
+import { Effect, Layer, Logger, Redacted } from "effect"
 import { commitsPushed, down, merged, pipelineFails, threadReplied } from "../src/sandbox/cues.ts"
 import type { FakeMergeRequest, FakeWorld } from "../src/sandbox/state.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
