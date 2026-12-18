@@ -5,11 +5,18 @@ import {
   type Checkout,
   CORE_EVENT_KINDS,
   CORE_EVENTS_OWNER,
+  type EntityRef,
+  type Firing,
+  type FiringEvent,
+  firingIdOf,
+  isFiringWaiting,
+  type LaunchRefused,
   type LaunchRequest,
   launchableIn,
   literal,
   type NewNotification,
   NO_CHOICES,
+  type Need,
   type PlannedPlacement,
   plan,
   Refused,
@@ -17,6 +24,7 @@ import {
   RunRpcs,
   type RunStatus,
   type Subject,
+  type Text,
   type Workspace,
   worktreeFolderOf,
   worktreePathFor,
@@ -290,6 +298,112 @@ export const runWhen = (id: string, when: (run: Run) => boolean) =>
 /** The run `id` once it ended well or not. */
 export const runEnded = (id: string) =>
   runWhen(id, (run) => run.status === "succeeded" || run.status === "failed")
+
+/** The run `id` once its status is one of `statuses`, within 10 seconds. */
+export const waitStatus = (id: string, ...statuses: ReadonlyArray<RunStatus>) =>
+  runWhen(id, (run) => statuses.includes(run.status))
+
+/*
+ * The guard tests' words for what came of what they start. A launch, a rule's firing or a
+ * plugin's launch alone either `started` (its run is on its way), is `held` (it waits: for my
+ * go-ahead, for a place), was `skipped` (a guardrail, or the same action already there), or was
+ * `refused` (to whoever asked, with why). How the core keeps that (a refusal, a firing's state, a
+ * run that waits) is read here alone: a change that turns a refusal into a wait changes these
+ * functions and the one assertion that says so, never the rest of a test.
+ */
+
+/** What came of a launch: its run when there is one, and why it did not start when it did not. */
+export interface Launched {
+  readonly outcome: "started" | "held" | "refused"
+  readonly run: Run | null
+  readonly needs: ReadonlyArray<Need>
+  readonly message: Text | null
+}
+
+/** Launches with `launching` (mine, a rule's, a plugin's alone) and says what came of it. */
+export const launch = <R>(launching: Effect.Effect<Run, LaunchRefused, R>) =>
+  launching.pipe(
+    Effect.map(
+      (run): Launched => ({ outcome: "started", run, needs: [], message: null }),
+    ),
+    Effect.catchTag("LaunchRefused", (refused) =>
+      Effect.succeed<Launched>({
+        outcome: "refused",
+        run: null,
+        needs: refused.needs,
+        message: refused.message,
+      }),
+    ),
+  )
+
+/** The run of `launched`, which must have one. */
+export const runOf = (launched: Launched): Run => {
+  if (launched.run === null) throw new Error(`no run: ${launched.outcome}`)
+  return launched.run
+}
+
+/** What came of one event for one rule, as the tests read it. */
+export interface Fired {
+  readonly outcome: "started" | "held" | "skipped"
+  readonly id: string
+  readonly event: FiringEvent
+  readonly target: EntityRef | null
+  readonly root: string | null
+  readonly depth: number
+  /** The run it launched, or the run already there that made it skip. */
+  readonly run: string | null
+  readonly note: Text | null
+  readonly released: boolean
+  readonly settledAt: number
+}
+
+/**
+ * What came of `firing`; `null` while it is launching. It waits for my go-ahead: held. Otherwise a
+ * firing that was skipped always says why, and one that launched names its run and says nothing.
+ */
+export const firedOf = (firing: Firing): Fired | null => {
+  const outcome = isFiringWaiting(firing)
+    ? "held"
+    : firing.note !== null
+      ? "skipped"
+      : firing.run !== null
+        ? "started"
+        : null
+  if (outcome === null) return null
+  return {
+    outcome,
+    id: firing.id,
+    event: firing.event,
+    target: firing.target,
+    root: firing.root,
+    depth: firing.depth,
+    run: firing.run,
+    note: firing.note,
+    released: firing.released === true,
+    settledAt: firing.settledAt,
+  }
+}
+
+/**
+ * What came of `event` for the rule `rule` of `owner`, once it settled (10 seconds at most), read
+ * from `firings` (every firing kept, at once and on every change).
+ */
+export const fire = <E, R>(
+  firings: Stream.Stream<ReadonlyArray<Firing>, E, R>,
+  event: string,
+  rule = "r-1",
+  owner = "acme",
+) =>
+  firings.pipe(
+    Stream.map((all) => {
+      const found = all.find((one) => one.id === firingIdOf({ owner, id: rule }, event))
+      return found === undefined ? null : firedOf(found)
+    }),
+    Stream.filter((fired): fired is Fired => fired !== null),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.timeout("10 seconds"),
+  )
 
 /** The run `id` as its file of `home` keeps it, once `when` holds of it (two seconds at most). */
 export const onDisk = (home: string, id: string, when: (run: Run) => boolean) =>

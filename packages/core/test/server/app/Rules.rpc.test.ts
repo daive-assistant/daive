@@ -35,6 +35,7 @@ import {
 import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
+import { fire, firedOf } from "../runs/runsKit.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
 // Real git on real repositories: slower than the default 5 s when the machine is busy.
@@ -189,14 +190,12 @@ const ping = (entity: EntityRef | null = THING, scope?: EventScope) =>
     }),
   ).pipe(Effect.map((dispatched) => dispatched.event.id))
 
-/** The firing of my rule `id` for `event`, once it settled. */
+/** What came of `event` for my rule `id`, once it settled. */
 const firingOf = (event: string, id = "r-1") =>
   Effect.gen(function* () {
     const client = yield* triggersClient
-    const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
-      it.firings.some((one) => one.id === `core/${id}@${event}` && one.status !== "launching"),
-    ).pipe(Effect.timeout("10 seconds"))
-    return view.firings.find((one) => one.id === `core/${id}@${event}`) as Firing
+    const firings = client.WatchAutomations().pipe(Stream.map((view) => view.firings))
+    return yield* fire(firings, event, id, "core")
   })
 
 /** The run `id` once `when` holds of it. */
@@ -244,7 +243,7 @@ describe("automations over WebSocket", () => {
 
           const event = yield* ping()
           const waits = yield* firingOf(event)
-          assert.deepStrictEqual([waits.status, waits.run], ["queued", null])
+          assert.deepStrictEqual([waits.outcome, waits.run], ["held", null])
           const told = yield* noticeOf("r-1", (one) => one.readAt === null)
           assert.deepStrictEqual(
             [told.source, told.kind, told.href, keyOf(told.title)],
@@ -266,7 +265,7 @@ describe("automations over WebSocket", () => {
           assert.isTrue(ran.attended)
           assert.strictEqual(yield* modeOf(run), "auto")
           const launched = yield* firingOf(event)
-          assert.deepStrictEqual([launched.status, launched.run], ["launched", run])
+          assert.deepStrictEqual([launched.outcome, launched.run], ["started", run])
           // Nothing waits any more: the notice is read.
           const read = yield* noticeOf("r-1", (one) => one.readAt !== null)
           assert.isNotNull(read.readAt)
@@ -286,7 +285,7 @@ describe("automations over WebSocket", () => {
           yield* client.SaveRule({ rule: rule("open") })
           const event = yield* ping()
           const fired = yield* firingOf(event)
-          assert.strictEqual(fired.status, "launched")
+          assert.strictEqual(fired.outcome, "started")
           const run = yield* runWhen(fired.run ?? "", (it) => it.sessions.length > 0)
           assert.deepStrictEqual(run.launchedBy, {
             _tag: "Rule",
@@ -336,35 +335,35 @@ describe("automations over WebSocket", () => {
           yield* setGuardrails({ paused: true })
           const paused = yield* firingOf(yield* ping())
           assert.deepStrictEqual(
-            [paused.status, keyOf(paused.note)],
-            ["queued", "core.triggers.note.paused"],
+            [paused.outcome, keyOf(paused.note)],
+            ["held", "core.triggers.note.paused"],
           )
 
           yield* setGuardrails({ perRuleDay: 1 })
           const once = yield* firingOf(yield* ping())
-          assert.strictEqual(once.status, "launched")
+          assert.strictEqual(once.outcome, "started")
           yield* runWhen(once.run ?? "", ended)
           const twice = yield* firingOf(yield* ping())
           assert.deepStrictEqual(
-            [twice.status, keyOf(twice.note)],
-            ["queued", "core.triggers.note.capReached"],
+            [twice.outcome, keyOf(twice.note)],
+            ["held", "core.triggers.note.capReached"],
           )
 
           yield* setGuardrails({ perRun: 1 })
           const tree = { run: "r-x", root: "r-x" }
           const inRun = yield* firingOf(yield* ping(THING, tree))
-          assert.strictEqual(inRun.status, "launched")
+          assert.strictEqual(inRun.outcome, "started")
           yield* runWhen(inRun.run ?? "", ended)
           const againInRun = yield* firingOf(yield* ping(THING, tree))
           assert.deepStrictEqual(
-            [againInRun.status, keyOf(againInRun.note)],
+            [againInRun.outcome, keyOf(againInRun.note)],
             ["skipped", "core.triggers.note.perRun"],
           )
 
           yield* setGuardrails({ depth: 3 })
           const deep = yield* firingOf(yield* ping(THING, { depth: 3 }))
           assert.deepStrictEqual(
-            [deep.status, deep.depth, keyOf(deep.note)],
+            [deep.outcome, deep.depth, keyOf(deep.note)],
             ["skipped", 4, "core.triggers.note.depth"],
           )
         }),
@@ -379,19 +378,19 @@ describe("automations over WebSocket", () => {
           const client = yield* triggersClient
           yield* client.SaveRule({ rule: rule("hold") })
           const held = yield* firingOf(yield* ping())
-          assert.strictEqual(held.status, "launched")
+          assert.strictEqual(held.outcome, "started")
           yield* runWhen(held.run ?? "", running)
           const busy = yield* firingOf(yield* ping())
           assert.deepStrictEqual(
-            [busy.status, busy.run, keyOf(busy.note)],
+            [busy.outcome, busy.run, keyOf(busy.note)],
             ["skipped", held.run, "core.triggers.note.busy"],
           )
 
           yield* setGuardrails({ atOnce: 1 })
           const crowded = yield* firingOf(yield* ping(thing("2")))
           assert.deepStrictEqual(
-            [crowded.status, keyOf(crowded.note)],
-            ["queued", "core.triggers.note.atOnce"],
+            [crowded.outcome, keyOf(crowded.note)],
+            ["held", "core.triggers.note.atOnce"],
           )
         }),
       ),
@@ -406,11 +405,11 @@ describe("automations over WebSocket", () => {
           yield* client.SaveRule({ rule: rule("post") })
           // About no thing, and no workspace of its own: nothing to plan it on.
           const nowhere = yield* firingOf(yield* ping(null))
-          assert.deepStrictEqual([nowhere.status, nowhere.run], ["queued", null])
+          assert.deepStrictEqual([nowhere.outcome, nowhere.run], ["held", null])
           assert.isNotNull(nowhere.note)
 
           const fired = yield* firingOf(yield* ping())
-          assert.strictEqual(fired.status, "launched")
+          assert.strictEqual(fired.outcome, "started")
           const asking = yield* runWhen(fired.run ?? "", (it) =>
             it.waits.some((wait) => wait._tag === "Confirm"),
           )
@@ -430,20 +429,22 @@ describe("automations over WebSocket", () => {
           yield* client.DismissFirings({ ids: [dismissed.id] })
           const skipped = yield* firingOf(dismissed.event.id)
           assert.deepStrictEqual(
-            [skipped.status, keyOf(skipped.note)],
+            [skipped.outcome, keyOf(skipped.note)],
             ["skipped", "core.triggers.note.dismissed"],
           )
 
-          const left = yield* firingOf(yield* ping())
-          assert.strictEqual(left.status, "queued")
+          const next = yield* ping()
+          const left = yield* firingOf(next)
+          assert.strictEqual(left.outcome, "held")
           yield* client.DeleteRule({ id: "r-1" })
           const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
-            it.firings.every((one) => one.status !== "queued"),
+            it.firings.every((one) => firedOf(one)?.outcome !== "held"),
           )
           assert.deepStrictEqual(view.rules, [])
-          assert.strictEqual(
-            keyOf(view.firings.find((one) => one.id === left.id)?.note),
-            "core.triggers.note.dismissed",
+          const gone = yield* firingOf(next)
+          assert.deepStrictEqual(
+            [gone.outcome, keyOf(gone.note)],
+            ["skipped", "core.triggers.note.dismissed"],
           )
         }),
       ),
@@ -472,10 +473,11 @@ describe("automations over WebSocket", () => {
           writeFileSync(rulesPath, JSON.stringify({ ...held, readUpTo: { at: 0, id: "" } }))
           const firingsPath = join(home, FIRINGS_FILE_NAME)
           const kept = JSON.parse(readFileSync(firingsPath, "utf8"))
+          const stored = kept.firings.find((one: Firing) => one.id === firstRun.fired.id)
           const cut = {
-            ...firstRun.fired,
+            ...stored,
             id: "core/r-1@cut",
-            event: { ...firstRun.fired.event, id: "cut" },
+            event: { ...stored.event, id: "cut" },
             status: "launching",
             run: null,
           }
@@ -489,12 +491,12 @@ describe("automations over WebSocket", () => {
             Effect.gen(function* () {
               const recovered = yield* firingOf("cut")
               assert.deepStrictEqual(
-                [recovered.status, keyOf(recovered.note)],
-                ["queued", "core.triggers.note.interrupted"],
+                [recovered.outcome, keyOf(recovered.note)],
+                ["held", "core.triggers.note.interrupted"],
               )
               // Its run was made: launched, never offered to run a second time.
               const made = yield* firingOf(firstRun.event)
-              assert.deepStrictEqual([made.status, made.run], ["launched", firstRun.fired.run])
+              assert.deepStrictEqual([made.outcome, made.run], ["started", firstRun.fired.run])
               const next = yield* ping()
               yield* firingOf(next)
               const view = yield* first((yield* triggersClient).WatchAutomations())
