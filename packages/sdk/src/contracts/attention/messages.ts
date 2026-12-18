@@ -31,6 +31,8 @@ export const AttentionMessages = defineMessages("core.attention", {
       p.branch === "" ? p.workspace : `${p.workspace} · ${p.branch}`,
     /** A session a run opened: the run it is part of. */
     "context.forRun": (p: { run: string }) => `for ${p.run}`,
+    /** A snooze asked of a line that no longer waits for me. */
+    "snooze.gone": "That no longer waits for me.",
     "because.expiring": (p: { at: number }, f: Formatters) =>
       `Claude stops at ${f.time(p.at)} if I say nothing`,
     "because.blocking": (p: { at: number }, f: Formatters) =>

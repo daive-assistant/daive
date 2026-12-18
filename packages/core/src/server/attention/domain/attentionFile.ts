@@ -44,6 +44,19 @@ export const ATTENTION_FILE_SPEC = {
 export const hiddenOf = (file: AttentionFile): ReadonlySet<string> =>
   new Set(file.hidden.map((entry) => entry.id))
 
+/** The file as it is kept after a write: what is over gone, at most 500 of each, the oldest first out. */
+const tidied = (file: AttentionFile, now: number): AttentionFile => ({
+  version: ATTENTION_FILE_VERSION,
+  snoozed: file.snoozed
+    .filter((entry) => entry.until > now)
+    .toSorted((a, b) => a.at - b.at)
+    .slice(-ATTENTION_FILE_MAX),
+  hidden: file.hidden
+    .filter((entry) => now - entry.at < HIDDEN_KEPT_MS)
+    .toSorted((a, b) => a.at - b.at)
+    .slice(-ATTENTION_FILE_MAX),
+})
+
 /**
  * The file with `ids` hidden at `now`: one entry each (hiding again keeps the first), a hidden
  * entry older than 30 days gone, a snooze come back gone, at most 500 of each, the oldest first
@@ -56,13 +69,33 @@ export const withHidden = (
 ): AttentionFile => {
   const known = hiddenOf(file)
   const added = [...new Set(ids)].filter((id) => !known.has(id)).map((id) => ({ id, at: now }))
-  const hidden = [...file.hidden, ...added]
-    .filter((entry) => now - entry.at < HIDDEN_KEPT_MS)
-    .toSorted((a, b) => a.at - b.at)
-    .slice(-ATTENTION_FILE_MAX)
-  const snoozed = file.snoozed
-    .filter((entry) => entry.until > now)
-    .toSorted((a, b) => a.at - b.at)
-    .slice(-ATTENTION_FILE_MAX)
-  return { version: ATTENTION_FILE_VERSION, snoozed, hidden }
+  return tidied({ ...file, hidden: [...file.hidden, ...added] }, now)
+}
+
+/** The lines snoozed, with the moment each comes back; one that is over is not in it. Pure. */
+export const snoozesOf = (file: AttentionFile, now: number): ReadonlyMap<string, number> =>
+  new Map(file.snoozed.filter((entry) => entry.until > now).map((entry) => [entry.id, entry.until]))
+
+/**
+ * The soonest moment a snoozed line comes back, after `now`; `null` when none is asleep. This is
+ * when the clock rings `desk/snooze`. Pure.
+ */
+export const nextSnoozeOf = (file: AttentionFile, now: number): number | null => {
+  const times = [...snoozesOf(file, now).values()]
+  return times.length === 0 ? null : Math.min(...times)
+}
+
+/**
+ * The file with `id` snoozed until `until` (snoozing again moves it), or, with `null` or a moment
+ * that is not after `now`, brought back. What is over is gone, as in `withHidden`. Pure.
+ */
+export const withSnooze = (
+  file: AttentionFile,
+  id: string,
+  until: number | null,
+  now: number,
+): AttentionFile => {
+  const others = file.snoozed.filter((entry) => entry.id !== id)
+  const added = until === null || until <= now ? [] : [{ id, until, at: now }]
+  return tidied({ ...file, snoozed: [...others, ...added] }, now)
 }

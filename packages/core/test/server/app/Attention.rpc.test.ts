@@ -3,6 +3,7 @@ import {
   Allow,
   type AttentionView,
   type CatalogSnapshot,
+  isTextKey,
   literal,
   ME_GRANT,
   NO_CHOICES,
@@ -80,6 +81,44 @@ layer(TestApp(), { excludeTestServices: true })("what waits for me over WebSocke
 
         yield* client.AnswerPermission({ id, requestId: request?.id ?? "", decision: new Allow() })
         yield* viewWhen((view) => lineOf(view, id) === undefined)
+      }),
+    )
+  })
+
+  describe("a line I snooze", () => {
+    it.effect("goes aside until its time, comes back when I say so, and is refused once gone", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: FOLDER,
+          title: "Lint",
+        })
+        yield* client.SendToSession({ id, text: "/conversation asks-permission" })
+        const view = yield* viewWhen((view) => lineOf(view, id) !== undefined)
+        const line = lineOf(view, id)
+        const until = Date.now() + 3_600_000
+
+        yield* client.SnoozeAttention({ id: line?.id ?? "", until })
+        const aside = yield* viewWhen((view) => lineOf(view, id) === undefined)
+        const asleep = aside.snoozed.find((item) => item.id === line?.id)
+        assert.strictEqual(asleep?.snoozedUntil, until)
+
+        yield* client.SnoozeAttention({ id: line?.id ?? "", until: null })
+        const back = yield* viewWhen((view) => lineOf(view, id) !== undefined)
+        assert.isNull(lineOf(back, id)?.snoozedUntil)
+        assert.lengthOf(back.snoozed, 0)
+
+        const refused = yield* Effect.flip(
+          client.SnoozeAttention({ id: `request:${id}:gone`, until }),
+        )
+        assert.strictEqual(refused._tag, "Refused")
+        const message = refused._tag === "Refused" ? refused.message : undefined
+        assert.isTrue(message !== undefined && isTextKey(message))
+        assert.strictEqual(
+          message !== undefined && isTextKey(message) ? message.key : null,
+          "core.attention.snooze.gone",
+        )
       }),
     )
   })
