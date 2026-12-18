@@ -819,7 +819,7 @@ const descriptionOf = (row: MergeRequestRow, input: Readonly<Record<string, Valu
     if (update._tag === "InHtmlBlock") {
       return yield* refused(
         GitLabMessages.text("description.inHtmlBlock"),
-        `A line sits inside an HTML block of the description, where Daive cannot keep a mention from notifying: a new line, or one with an @. Put a blank line before it, or take the @ out. Nothing was sent. The line: ${update.line}`,
+        `A line sits inside an HTML block of the description, where Daive cannot keep a mention from notifying: a new line, or one with an @ (or a tag such as <select>) that may not have acted until now. Put a blank line before it, or take that out. Nothing was sent. The line: ${update.line}`,
       )
     }
     return update
@@ -838,7 +838,7 @@ export const updateDescription = (
       id: "update_description",
       label: GitLabMessages.text("function.updateDescription"),
       description:
-        "Replace the description of a merge request. It is written over the description Daive read (get_merge_request gives it): when GitLab's has changed since, nothing is sent and it is refused, so that nobody's edit is lost; call again once Daive has read it again. A line already in it is sent as it is, but for its quick actions and mentions, which are escaped, as they are on a new or changed line; a line with an @ inside an HTML block is refused. Nothing is sent when nothing changes. Asks the person first, unless the script was approved with this write.",
+        "Replace the description of a merge request. It is written over the description Daive read (get_merge_request gives it): when GitLab's has changed since, nothing is sent and it is refused, so that nobody's edit is lost; call again once Daive has read it again. A line already in it is sent as it is, mentions included; on a new or changed line, quick actions and mentions are escaped, as they are on a line already there that could start to act because the lines around it changed. A new line inside an HTML block is refused. Nothing is sent when nothing changes. Asks the person first, unless the script was approved with this write.",
       inputs: [
         {
           name: "description",
