@@ -5,7 +5,9 @@
  *
  * The published packages (`@daive/sdk`, `@daive/core`, `@daive/sandbox` and the repository's own
  * plugins, `@daive/plugin-agents`, `@daive/plugin-gitlab` and `@daive/plugin-scripts`) carry their
- * license and the Node they ask for, and no `private` flag. Everything else (the root, the examples, every plugin of an example) is private. In the repository every `exports` points at `src`, which Node
+ * license, the Node they ask for and where their sources are (`repository`, with their folder),
+ * publish as public, and have no `private` flag. Everything else (the root, the examples, every
+ * plugin of an example) is private. In the repository every `exports` points at `src`, which Node
  * runs as it is; an installed package holds JavaScript, so `publishConfig` names `dist`, the
  * mirror of `src` that `scripts/build-packages.mjs` emits before a pack (`prepack`). The mirror is
  * mechanical: this rule computes it, and a manifest that says anything else fails. What a packed
@@ -31,6 +33,9 @@ export const NODE = ">=22.18"
 
 /** The license every published package names. */
 export const LICENSE = "MIT"
+
+/** Where every published package says its sources are, with its own folder as `directory`. */
+export const REPOSITORY = "git+https://github.com/daive-assistant/daive.git"
 
 /** What a published package's `prepack` runs: its own build, from its own folder. */
 export const PREPACK = "node ../../scripts/build-packages.mjs ."
@@ -194,6 +199,13 @@ export const manifestViolations = (
     versions.add(String(json.version))
     if (record(json.engines).node !== NODE) fail(`asks for Node ${NODE} ("engines")`)
     if (json.license !== LICENSE) fail(`names its license, ${LICENSE}`)
+    if (!same(json.repository, { type: "git", url: REPOSITORY, directory: folder })) {
+      fail(`says where its sources are: ${REPOSITORY}, "directory" ${folder} ("repository")`)
+    }
+    if (record(json.publishConfig).access !== "public") {
+      fail('publishes as public ("publishConfig.access")')
+    }
+    if (!fileExists(`${folder}/README.md`)) fail("has a README.md, which its page on npm shows")
     for (const problem of builtViolations({ folder, json, built, plugin }, sources)) fail(problem)
 
     for (const group of ["dependencies", "peerDependencies"] as const) {

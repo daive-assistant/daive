@@ -13,6 +13,7 @@ import {
   PREPACK,
   PUBLISHED,
   publishedOf,
+  REPOSITORY,
   REQUIRED_EXPORTS,
   targetsOf,
   workspaceManifests,
@@ -124,11 +125,12 @@ describe("the manifest rules reject", () => {
       name: "@daive/demo",
       version: "1.0.0",
       license: LICENSE,
+      repository: { type: "git", url: REPOSITORY, directory: folder },
       engines: { node: NODE },
       exports: { "./a": "./src/a.ts" },
       files: ["dist"],
       scripts: { prepack: PREPACK },
-      publishConfig: { exports: { "./a": "./dist/a.js" } },
+      publishConfig: { access: "public", exports: { "./a": "./dist/a.js" } },
       dependencies: { effect: "catalog:", "@daive/other": "workspace:*" },
       ...over,
     },
@@ -154,6 +156,21 @@ describe("the manifest rules reject", () => {
     )
     assert.match(check(good({ private: true }))[0] ?? "", /is private/)
     assert.deepStrictEqual(check(good(), { ...other, json: { private: true } }), [])
+  })
+
+  it("no place for its sources or another package's, no public access, no README", () => {
+    const elsewhere = { type: "git", url: REPOSITORY, directory: "packages/other" }
+    assert.match(check(good({ repository: undefined }))[0] ?? "", /says where its sources are/)
+    assert.match(check(good({ repository: elsewhere }))[0] ?? "", /"directory" packages\/demo/)
+    assert.match(
+      check(good({ publishConfig: { exports: { "./a": "./dist/a.js" } } }))[0] ?? "",
+      /publishes as public/,
+    )
+    const withoutReadme = (path: string) => !path.endsWith("README.md")
+    assert.match(
+      manifestViolations([good()], ["packages/demo"], withoutReadme, {})[0] ?? "",
+      /has a README\.md/,
+    )
   })
 
   it("another Node, another license or none, two versions", () => {
@@ -191,7 +208,10 @@ describe("the manifest rules reject", () => {
         [
           good({
             exports: { "./a": "./src/a.ts", "./gone": "./src/gone.ts" },
-            publishConfig: { exports: { "./a": "./dist/a.js", "./gone": "./dist/gone.js" } },
+            publishConfig: {
+              access: "public",
+              exports: { "./a": "./dist/a.js", "./gone": "./dist/gone.js" },
+            },
           }),
         ],
         ["packages/demo"],
@@ -242,7 +262,8 @@ describe("the manifest rules reject", () => {
       /builds before it is packed: node \.\.\/\.\.\/scripts\/build-packages\.mjs \./,
     )
     assert.match(
-      check(good({ publishConfig: { exports: { "./a": "./src/a.ts" } } }))[0] ?? "",
+      check(good({ publishConfig: { access: "public", exports: { "./a": "./src/a.ts" } } }))[0] ??
+        "",
       /"publishConfig\.exports" is the mirror of "exports": \{"\.\/a":"\.\/dist\/a\.js"\}/,
     )
     assert.match(
@@ -251,7 +272,13 @@ describe("the manifest rules reject", () => {
     )
     assert.match(
       check(
-        good({ publishConfig: { exports: { "./a": "./dist/a.js" }, bin: { x: "./x.js" } } }),
+        good({
+          publishConfig: {
+            access: "public",
+            exports: { "./a": "./dist/a.js" },
+            bin: { x: "./x.js" },
+          },
+        }),
       )[0] ?? "",
       /publishes a "bin" it does not have/,
     )
