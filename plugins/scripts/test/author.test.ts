@@ -7,6 +7,7 @@ import {
   isEnded,
   isTextKey,
   type Launchable,
+  newDraftId,
   plan,
   type Refused,
   type Run,
@@ -179,6 +180,7 @@ describe("the scripts' Author, docked beside the editor", () => {
     withApp(({ scripts, core, home }) =>
       Effect.gen(function* () {
         const { id } = yield* scripts.CreateScriptDraft({
+          id: newDraftId(Date.now(), Math.random()),
           file: FILE,
           code: CODE,
           from: null,

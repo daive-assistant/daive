@@ -35,6 +35,7 @@ import {
   type PageProps,
   SessionDock,
   useAutosave,
+  useDraftPage,
   useHost,
   useLaunch,
   usePageContext,
@@ -43,7 +44,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -75,7 +76,12 @@ import {
 } from "react"
 import { ScriptMessages } from "../../messages.ts"
 import { writesIssues } from "../../shared/issues.ts"
-import { declaredWritesOf, type ScriptSource, type ScriptTypes } from "../../shared/rpcs.ts"
+import {
+  declaredWritesOf,
+  type ScriptDraftState,
+  type ScriptSource,
+  type ScriptTypes,
+} from "../../shared/rpcs.ts"
 import { SCRIPT_KIND, SCRIPT_PROGRAM, type ScriptInfo, writesOf } from "../../shared/script.ts"
 import { isStarter, SCRIPT_STARTERS } from "../../shared/starters.ts"
 import { useAuthorDock, useAuthorWriting } from "../components/AuthorDock.tsx"
@@ -125,12 +131,14 @@ import {
   reduceBuffer,
 } from "../model/buffer.ts"
 import {
+  type Draft,
   draftIssues,
   hasShapeIssues,
   issueShows,
   issuesAt,
   launchIssuesOf,
   newDraft,
+  sameDraft,
   unplacedIssues,
 } from "../model/draft.ts"
 import {
@@ -334,61 +342,40 @@ const SavedScript = ({ name, claude }: { readonly name: string; readonly claude:
   )
 }
 
+/** What a new script starts from, as the address of "New script" says it. */
+type StartState =
+  | { readonly _tag: "Loading" }
+  | { readonly _tag: "Failed"; readonly message: Text }
+  | { readonly _tag: "Ready"; readonly draft: Draft }
+
 /**
- * `/p/scripts/new` (`?starter=<id>`, `?from=<name>`, `?claude=1`): makes a draft on disk at once,
- * from a starter (the blank one without it) or a copy of the script `from`, then opens its editor,
- * Claude unfolded beside it for "Create with Claude".
+ * What the editor of a new script shows before its draft is made: a starter (the blank one without
+ * `starter`), or the script `from`, read once (and again on `retry`).
  */
-export const NewScriptPage = () => {
-  const t = useT(ScriptMessages)
-  const query = useQuery()
-  const from = query.get("from")
-  const starter = query.get("starter")
-  const claude = query.get("claude") === "1"
-  usePageContext({ owner: PLUGIN_ID, kind: "page", fields: { page: pageField.technical("new") } })
+const useStart = (starter: string | null, from: string | null) => {
   const read = useAtomSet(scriptSourceAtom, { mode: "promiseExit" })
-  const create = useAtomSet(createScriptDraftAtom, { mode: "promiseExit" })
-  const [failure, setFailure] = useState<Text | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  // Made once per attempt, though the effect runs twice in development.
-  const started = useRef(-1)
-  useEffect(() => {
-    if (started.current === attempt) return
-    started.current = attempt
-    void (async () => {
-      let draft = newDraft(starter ?? undefined)
-      if (from !== null) {
-        const source = await read({ payload: { name: from } })
-        if (Exit.isFailure(source)) return setFailure(failureOf(source))
-        draft = { name: "", file: source.value.file, code: source.value.code }
-      }
-      const exit = await create({
-        payload: {
-          file: draft.file,
-          code: draft.code,
-          from,
-          origin: originOf({ claude, from, starter }),
-        },
-      })
-      if (Exit.isFailure(exit)) return setFailure(failureOf(exit))
-      navigate(draftRoute(exit.value.id, claude), { replace: true })
-    })()
-  }, [attempt, from, starter, claude, read, create])
-  if (failure !== null) {
-    if (from !== null && isUnknown(failure)) return <NotFound name={from} />
-    return (
-      <EditorFailure
-        barTitle={t("editor.newTitle")}
-        title={t("draft.createFailed")}
-        message={failure}
-        onRetry={() => {
-          setFailure(null)
-          setAttempt((n) => n + 1)
-        }}
-      />
+  const [copied, setCopied] = useState<{ readonly from: string; readonly state: StartState }>()
+  const load = useCallback(() => {
+    if (from === null) return
+    setCopied({ from, state: { _tag: "Loading" } })
+    void read({ payload: { name: from } }).then((exit) =>
+      setCopied({
+        from,
+        state: Exit.isSuccess(exit)
+          ? { _tag: "Ready", draft: { name: "", file: exit.value.file, code: exit.value.code } }
+          : { _tag: "Failed", message: failureOf(exit) },
+      }),
     )
-  }
-  return <EditorSkeleton title={t("editor.newTitle")} />
+  }, [from, read])
+  useEffect(load, [load])
+  const blank = useMemo(() => newDraft(starter ?? undefined), [starter])
+  const state: StartState =
+    from === null
+      ? { _tag: "Ready", draft: blank }
+      : copied?.from === from
+        ? copied.state
+        : { _tag: "Loading" }
+  return { state, retry: load }
 }
 
 /** A draft that is no more: discarded, or saved from another tab (its script is then a link away). */
@@ -418,15 +405,27 @@ const DraftGone = ({ savedAs }: { readonly savedAs: string | null }) => {
   )
 }
 
+/** Nothing is followed while the draft is not on disk yet. */
+const notMade: Atom.Atom<AsyncResult.AsyncResult<ScriptDraftState, unknown>> = Atom.make(
+  AsyncResult.initial<ScriptDraftState, unknown>(),
+)
+
 /**
- * `/p/scripts/d/:id` (`?claude=1`): the editor of a draft on disk, followed live as Claude writes
- * it beside; what I type is written there too, and "Create the script" names it.
+ * `/p/scripts/new` (`?starter=<id>`, `?from=<name>`, `?claude=1`) and `/p/scripts/d/:id`: the
+ * editor of a draft, followed live as Claude writes it beside; what I type is written there too,
+ * and "Create the script" names it. "New script" writes nothing as it opens: my first change, or
+ * my first message to Claude, makes the draft, which then has its own address.
  */
 export const ScriptDraftPage = ({ params }: PageProps) => {
   const t = useT(ScriptMessages)
-  const id = params.id ?? ""
-  const query = useQuery()
-  const atom = scriptDraftAtom(id)
+  const claude = useQuery().get("claude") === "1"
+  const { id, start, onMade } = useDraftPage(params.id ?? null, (one) => draftRoute(one, claude))
+  const from = start?.get("from") ?? null
+  const starter = start?.get("starter") ?? null
+  const begun = useStart(starter, from)
+  // Just made, its folder is not followed yet: what its making wrote.
+  const [made, setMade] = useState<DraftOnDisk | null>(null)
+  const atom = start === null ? scriptDraftAtom(id) : notMade
   const result = useAtomValue(atom)
   const retry = useAtomRefresh(atom)
   const leaving = useAtomValue(leavingDraftAtom)
@@ -439,9 +438,12 @@ export const ScriptDraftPage = ({ params }: PageProps) => {
     ? result.value
     : AsyncResult.isFailure(result)
       ? Option.getOrUndefined(Option.map(result.previousSuccess, (one) => one.value))
-      : undefined
-  if (watched === undefined) {
-    if (AsyncResult.isInitial(result)) return <EditorSkeleton title={t("editor.newTitle")} />
+      : made !== null && made.id === id
+        ? made
+        : undefined
+  const barTitle = t("editor.newTitle")
+  if (watched === undefined && start === null) {
+    if (AsyncResult.isInitial(result)) return <EditorSkeleton title={barTitle} />
     const cause = AsyncResult.isFailure(result) ? result.cause : null
     // A draft that does not exist is refused; any other failure says why.
     if (cause !== null && Option.getOrUndefined(Cause.findErrorOption(cause)) instanceof Refused) {
@@ -449,29 +451,48 @@ export const ScriptDraftPage = ({ params }: PageProps) => {
     }
     return (
       <EditorFailure
-        barTitle={t("editor.newTitle")}
+        barTitle={barTitle}
         title={t("draft.loadFailed")}
         message={cause === null ? { literal: "" } : causeTextOf(cause)}
         onRetry={retry}
       />
     )
   }
-  if (watched._tag === "Gone") {
+  if (watched?._tag === "Gone") {
     // Saved or discarded from here: where it leads is on its way.
-    if (leaving === id) {
-      return <EditorSkeleton title={t("editor.newTitle")} />
-    }
+    if (leaving === id) return <EditorSkeleton title={barTitle} />
     return <DraftGone savedAs={watched.savedAs} />
+  }
+  if (watched === undefined) {
+    if (begun.state._tag === "Loading") return <EditorSkeleton title={barTitle} />
+    if (begun.state._tag === "Failed") {
+      const { message } = begun.state
+      if (from !== null && isUnknown(message)) return <NotFound name={from} />
+      return <EditorFailure barTitle={barTitle} message={message} onRetry={begun.retry} />
+    }
   }
   return (
     <Editor
       key={id}
-      initial={diskOfDraft(watched)}
+      initial={
+        watched !== undefined
+          ? diskOfDraft(watched)
+          : { digest: "", draft: begun.state._tag === "Ready" ? begun.state.draft : newDraft() }
+      }
       savedName={null}
       info={undefined}
       reload={undefined}
-      draft={watched}
-      claude={query.get("claude") === "1"}
+      draft={{
+        id,
+        onDisk: watched ?? null,
+        from,
+        origin: originOf({ claude, from, starter }),
+        onMade: (one) => {
+          setMade(one)
+          onMade()
+        },
+      }}
+      claude={claude}
     />
   )
 }
@@ -490,10 +511,20 @@ interface EditorProps {
   /** Reads the script again, as it is on disk now. */
   readonly reload: (() => Promise<Disk | null>) | undefined
   /**
-   * A draft on disk, as its watch reads it now: what I type is written there a moment after
-   * (Claude reads it), what Claude writes shows at once, and "Create the script" names it.
+   * A draft, as its watch reads it now: what I type is written there a moment after (Claude reads
+   * it), what Claude writes shows at once, and "Create the script" names it. While it is not
+   * `onDisk`, the first write makes it, under its `id`, and gives it (`onMade`): `from`, the script
+   * it copies, and `origin`, what the list says it was made from.
    */
-  readonly draft?: DraftOnDisk | undefined
+  readonly draft?:
+    | {
+        readonly id: string
+        readonly onDisk: DraftOnDisk | null
+        readonly from: string | null
+        readonly origin: string | null
+        readonly onMade: (made: DraftOnDisk) => void
+      }
+    | undefined
   /** Claude unfolded beside the editor ("Create with Claude", `?claude=1`). */
   readonly claude: boolean
 }
@@ -505,6 +536,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   const launch = useLaunch()
   const isNew = savedName === null
   const draftId = draft?.id ?? null
+  const onDisk = draft?.onDisk ?? null
+  const unmade = draft !== undefined && onDisk === null
   const subject: AuthorSubject = draftId !== null ? { draft: draftId } : { script: savedName ?? "" }
 
   // The buffer, against the folder as it is read.
@@ -550,12 +583,12 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
 
   // A draft follows its watch: what Claude writes shows at once, or as a conflict over my changes.
   // The digest of its whole folder is what its first save names: the folder I was shown.
-  const folderDigest = useRef(draft?.digest ?? "")
+  const folderDigest = useRef(onDisk?.digest ?? "")
   useEffect(() => {
-    if (draft === undefined) return
-    folderDigest.current = draft.digest
-    dispatch({ _tag: "Disk", disk: diskOfDraft(draft) })
-  }, [draft])
+    if (onDisk === null) return
+    folderDigest.current = onDisk.digest
+    dispatch({ _tag: "Disk", disk: diskOfDraft(onDisk) })
+  }, [onDisk])
 
   const scripts = useAtomValue(scriptsAtom)
   const taken = useMemo(
@@ -587,8 +620,8 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   )
   const diskIssues = dirty
     ? []
-    : draft !== undefined
-      ? draft.issues.filter(namedLater)
+    : onDisk !== null
+      ? onDisk.issues.filter(namedLater)
       : info !== undefined
         ? info.issues
         : []
@@ -643,30 +676,68 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   }, [writing])
 
   // A draft is written as I type, a moment after: Claude reads what I wrote. Not over a version of
-  // Claude's I did not settle, nor while "Create the script" saves it.
+  // Claude's I did not settle, nor while "Create the script" saves it. A new one is made by its
+  // first write, at once: writes go one at a time, and the draft's id is known before, so that
+  // there is one, whatever I do meanwhile.
+  const createDraft = useAtomSet(createScriptDraftAtom, { mode: "promiseExit" })
   const writeDraft = useAtomSet(writeScriptDraftAtom, { mode: "promiseExit" })
+  const [makeFailure, setMakeFailure] = useState<Text | null>(null)
+  const makeFailureRef = useRef<Text | null>(null)
   const autosave = useAutosave({
     key: JSON.stringify(buffer),
     dirty: draftId !== null && dirty && state.conflict === null && !saving,
+    ...(unmade ? { delay: 0 } : {}),
     save: async () => {
       const now = stateRef.current
-      if (draftId === null || !isDirty(now)) return true
+      // Asked by a message to Claude or by "Create the script", a new one is made as it is.
+      if (draft === undefined || (!unmade && !isDirty(now))) return true
       if (now.conflict !== null) return false
+      const { id } = draft
       const sent = now.buffer
-      const exit = await writeDraft({
-        payload: { id: draftId, file: sent.file, code: sent.code, base: now.base.digest },
-      })
-      if (Exit.isFailure(exit) || exit.value._tag === "Gone") return false
-      folderDigest.current = exit.value.digest
-      dispatch({ _tag: "Wrote", digest: exit.value.base, draft: sent })
+      const create = async (): Promise<DraftOnDisk | null> => {
+        const exit = await createDraft({
+          payload: {
+            id,
+            file: sent.file,
+            code: sent.code,
+            from: draft.from,
+            origin: draft.origin,
+          },
+        })
+        makeFailureRef.current = Exit.isFailure(exit) ? failureOf(exit) : null
+        setMakeFailure(makeFailureRef.current)
+        return Exit.isSuccess(exit) ? exit.value : null
+      }
+      const write = async (base: string): Promise<DraftOnDisk | null> => {
+        const exit = await writeDraft({
+          payload: { id, file: sent.file, code: sent.code, base },
+        })
+        return Exit.isSuccess(exit) && exit.value._tag === "Draft" ? exit.value : null
+      }
+      let wrote = unmade ? await create() : await write(now.base.digest)
+      // Made already by an answer that never came back: what I typed since is written over it.
+      if (unmade && wrote !== null && !sameDraft(diskOfDraft(wrote).draft, sent)) {
+        wrote = await write(wrote.base)
+      }
+      if (wrote === null) return false
+      folderDigest.current = wrote.digest
+      dispatch({ _tag: "Wrote", digest: wrote.base, draft: sent })
+      if (unmade) draft.onMade(wrote)
       return true
     },
   })
+  /** The draft on disk before something is done with it: `null`, or why it could not be made. */
+  const { flush } = autosave
+  const ensureMade = useCallback(
+    async (): Promise<Text | null> =>
+      (await flush()) ? null : (makeFailureRef.current ?? ScriptMessages.text("draft.notWritten")),
+    [flush],
+  )
 
   // Closing the tab loses what is not saved: the browser asks. A draft writes it as it goes, but
   // not over a version of Claude's I did not settle, nor after a write that failed.
   const unwritten =
-    dirty && (draftId === null || state.conflict !== null || autosave.state === "failed")
+    dirty && (draftId === null || unmade || state.conflict !== null || autosave.state === "failed")
   useEffect(() => {
     if (!unwritten) return
     const warn = (unload: BeforeUnloadEvent) => {
@@ -711,6 +782,15 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       return null
     }
     if (isNew && named === undefined) {
+      // A copy brings its script's other files: the note beside the button names them once they
+      // are in the draft, before I approve them.
+      if (unmade && draft.from !== null) {
+        const failure = await ensureMade()
+        if (failure !== null) {
+          host.toast({ tone: "danger", title: failure })
+          return null
+        }
+      }
       setRefusal(null)
       setNaming(true)
       return null
@@ -719,9 +799,10 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     let shown = current
     if (draftId !== null) {
       // What I typed last is written first: the folder saved is the one the editor shows.
-      if (!(await autosave.flush()) || stateRef.current.conflict !== null) {
+      const failure = await ensureMade()
+      if (failure !== null || stateRef.current.conflict !== null) {
         setSaving(false)
-        return stateRef.current.conflict === null ? ScriptMessages.text("draft.notWritten") : null
+        return stateRef.current.conflict === null ? failure : null
       }
       shown = stateRef.current.buffer
     }
@@ -798,6 +879,13 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       return
     }
     setTesting(true)
+    // A test is of a draft or of a script: its run's page leads back to it.
+    const failure = unmade ? await ensureMade() : null
+    if (failure !== null) {
+      setTesting(false)
+      host.toast({ tone: "danger", title: failure })
+      return
+    }
     const exit = await makeTest({
       payload: { script: savedName, draft: draftId, file: current.file, code: current.code },
     })
@@ -854,9 +942,9 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     owner: PLUGIN_ID,
     kind: "page",
     fields: {
-      page: pageField.technical(draftId !== null ? "draft" : "editor"),
+      page: pageField.technical(unmade ? "new" : draftId !== null ? "draft" : "editor"),
       ...(savedName === null ? {} : { script: pageField.reference(savedName) }),
-      ...(draftId === null ? {} : { draft: pageField.technical(draftId) }),
+      ...(draftId === null || unmade ? {} : { draft: pageField.technical(draftId) }),
       section: pageField.technical(section),
       state: pageField.technical(isNew ? "new" : dirty ? "modified" : "saved"),
     },
@@ -880,7 +968,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   const [discarding, setDiscarding] = useState(false)
 
   const menu: ReadonlyArray<MenuEntry> = [
-    draftId === null
+    draftId === null || unmade
       ? {
           key: "discard",
           label: t("editor.discardChanges"),
@@ -933,8 +1021,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
   // `git pull`, another editor changed it) is saved, and so approved, with nothing edited.
   const read = useSaveApproval(savedName, info?.digest)
   const draftApproval = useMemo(
-    () => (draft === undefined ? null : AsyncResult.success(draftApprovalOf(draft))),
-    [draft],
+    () =>
+      draftId === null
+        ? null
+        : AsyncResult.success(draftApprovalOf(onDisk ?? { digest: "", others: [] })),
+    [draftId, onDisk],
   )
   const approval = draftApproval === null ? read : { result: draftApproval, refresh: () => {} }
   const unapproved =
@@ -962,9 +1053,11 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
           state={
             state.conflict !== null
               ? "failed"
-              : !dirty && autosave.state === "failed"
-                ? "saved"
-                : autosave.state
+              : unmade && (autosave.state === "idle" || (!dirty && autosave.state === "failed"))
+                ? "unborn"
+                : !dirty && autosave.state === "failed"
+                  ? "saved"
+                  : autosave.state
           }
         />
       ) : dirty ? (
@@ -1011,7 +1104,7 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       {(
         draft === undefined
           ? info === undefined
-          : declaredWrites.length === 0 && draft.others.length === 0
+          : declaredWrites.length === 0 && (onDisk?.others ?? []).length === 0
       ) ? null : (
         <SaveApprovalNote
           result={approval.result}
@@ -1060,8 +1153,30 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
       />
     ) : null
 
+  const notMadeYet = unmade && dirty && makeFailure !== null
   const notices = (
     <>
+      {notMadeYet ? (
+        <Banner
+          tone="danger"
+          icon={TriangleAlert}
+          actions={
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RotateCcw}
+              onClick={() => void autosave.flush()}
+            >
+              {t("draft.retry")}
+            </Button>
+          }
+        >
+          <span className="font-medium">{t("draft.createFailed")}</span>
+          <span className="block break-words">
+            <TextView text={makeFailure} />
+          </span>
+        </Banner>
+      ) : null}
       {gone ? (
         <Banner
           tone="danger"
@@ -1131,11 +1246,16 @@ const Editor = ({ initial, savedName, info, gone = false, reload, draft, claude 
     </>
   )
   const hasNotices =
-    gone || refusal !== null || state.conflict !== null || stale || unplaced.length > 0
+    notMadeYet ||
+    gone ||
+    refusal !== null ||
+    state.conflict !== null ||
+    stale ||
+    unplaced.length > 0
 
   const panes: PaneProps = { draft: buffer, change, errorAt }
   // Claude's turn ended: what it wrote is on disk, and so is what a save would approve.
-  const dock = useAuthorDock(subject, claude, approval.refresh)
+  const dock = useAuthorDock(subject, claude, approval.refresh, unmade ? ensureMade : undefined)
 
   const code = (
     <CodeWorkbench

@@ -10,6 +10,7 @@ import {
   type Firing,
   isEnded,
   NO_CHOICES,
+  newDraftId,
   plan,
   type Run,
   type SessionEntry,
@@ -420,6 +421,7 @@ describe("the scripts plugin in the sandbox", () => {
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           yield* mergeRequestRead
           const { id } = yield* scripts.CreateScriptDraft({
+            id: newDraftId(Date.now(), Math.random()),
             file: {
               version: 1,
               description: "",

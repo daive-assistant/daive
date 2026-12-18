@@ -1,7 +1,8 @@
-import type { Session } from "@daive/sdk/contracts"
+import { Refused, type Session, type Text } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { heldSessionsAtom, type SessionDockProps } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ShieldAlert } from "lucide-react"
 import { useCallback, useMemo } from "react"
@@ -44,12 +45,14 @@ const NotApproved = ({ subject }: { readonly subject: AuthorSubject }) => {
 /**
  * Claude docked beside the editor, tied to the draft or the script it shows: it writes that folder
  * itself while the editor follows it; the other conversations about the same folder are in its
- * menu. `claude` unfolds it ("Create with Claude", `?claude=1`).
+ * menu. `claude` unfolds it ("Create with Claude", `?claude=1`). `before`: what my first message
+ * waits for (the draft made on disk), or why it cannot go.
  */
 export const useAuthorDock = (
   subject: AuthorSubject,
   claude: boolean,
   onTurnEnded?: () => void,
+  before?: () => Promise<Text | null>,
 ): Omit<SessionDockProps, "children" | "className"> => {
   const t = useT(ScriptMessages)
   const open = useAtomSet(openScriptAuthorAtom, { mode: "promiseExit" })
@@ -58,16 +61,19 @@ export const useAuthorDock = (
   const script = "script" in subject ? subject.script : null
   const draft = "draft" in subject ? subject.draft : null
   const start = useCallback(
-    (fresh: boolean) =>
-      open({
+    async (fresh: boolean) => {
+      const refusal = (await before?.()) ?? null
+      if (refusal !== null) return Exit.fail(new Refused({ message: refusal }))
+      return open({
         payload: {
           script,
           ...(draft === null ? {} : { draft }),
           title,
           ...(fresh ? { fresh: true } : {}),
         },
-      }),
-    [open, title, script, draft],
+      })
+    },
+    [open, title, script, draft, before],
   )
   const pickable = useMemo(() => (session: Session) => isAuthorOf(session, label), [label])
   return {

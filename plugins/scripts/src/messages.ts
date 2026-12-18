@@ -439,6 +439,7 @@ export const ScriptMessages = defineMessages("scripts", {
     "draft.copyOf": (p: { name: string }) => `Copy of ${p.name}`,
     "draft.fromStarter": (p: { title: string }) => `Starter: ${p.title}`,
     "draft.createFailed": "The draft could not be created",
+    "draft.retry": "Try again",
     "draft.loadFailed": "This draft could not be read.",
     "draft.discard": "Discard the draft",
     "draft.discardTitle": "Discard this draft?",

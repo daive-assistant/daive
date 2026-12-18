@@ -16,7 +16,7 @@ export const draftRoute = (id: string, claude = false): string =>
   pluginRoute(PLUGIN_ID, `/d/${encodeURIComponent(id)}${claude ? "?claude=1" : ""}`)
 
 /**
- * "New script": a draft made at once, from a starter (`starter`, the blank one without it) or a
+ * "New script": the editor of a draft not made yet (my first change makes it), from a starter (`starter`, the blank one without it) or a
  * copy of the script `from`; `claude` ("Create with Claude") unfolds Claude beside it.
  */
 export const newRoute = (

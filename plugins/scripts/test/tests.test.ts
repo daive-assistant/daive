@@ -7,6 +7,7 @@ import {
   type ConfirmWait,
   isEnded,
   isTextKey,
+  newDraftId,
   plan,
   type Refused,
   type Run,
@@ -286,6 +287,7 @@ describe("Test, in the editor", () => {
       withApp((ctx) =>
         Effect.gen(function* () {
           const { id } = yield* ctx.scripts.CreateScriptDraft({
+            id: newDraftId(Date.now(), Math.random()),
             file: { ...FILE, writes: [] },
             code: codeOf("draft"),
             from: null,

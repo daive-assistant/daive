@@ -21,7 +21,7 @@ import type { Disk } from "./buffer.ts"
 /** How the server's Author marks its sessions: their origin's plugin and kind. */
 const AUTHOR = { plugin: "scripts", kind: "author" } as const
 
-/** What the Author docked beside the editor is tied to: a draft on disk, or a script of mine. */
+/** What the Author docked beside the editor is tied to: a draft, or a script of mine. */
 export type AuthorSubject = { readonly draft: string } | { readonly script: string }
 
 /** Its sessions' origin label: `draft:<id>` for a draft, the script's name for a script. */
@@ -72,7 +72,7 @@ export const diskOfDraft = (draft: DraftOnDisk): Disk => ({
  * the writes it declares and the other files of the folder (the helpers Claude wrote), all new to
  * me. Nothing to say of a draft that has neither.
  */
-export const draftApprovalOf = (draft: DraftOnDisk): SaveApproval => ({
+export const draftApprovalOf = (draft: Pick<DraftOnDisk, "digest" | "others">): SaveApproval => ({
   digest: draft.digest,
   unseen: true,
   approved: false,
