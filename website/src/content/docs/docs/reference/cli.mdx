@@ -7,7 +7,7 @@ sidebar:
 
 | Command | What it does |
 | --- | --- |
-| `daive dev` | Runs the project, and starts its server again as its sources change, even after it failed. Uses the real Claude Code. |
+| `daive dev` | Runs the project, and follows its sources as they change: a plugin written in the project whose server side changed is reloaded in place, the rest starts the server again, even after it failed. Uses the real Claude Code. |
 | `daive start` | Builds the interface once and serves it. Uses the real Claude Code. |
 | `daive build` | Builds the project's web interface. |
 | `daive sandbox` | Runs the project on a home of its own, against a fake world and a scripted Claude Code. Needs `@daive/sandbox`. |
@@ -26,7 +26,26 @@ they stop.
 
 - `--home <folder>`: the sandbox's home. By default, a temporary folder, removed when it stops.
 - `--keep`: keep the temporary home when it stops.
-- `--watch`: start its server again as the project's sources change, even after it failed.
+- `--watch`: follow the project's sources as they change, as `daive dev` does: reload a plugin
+  written in the project in place, start the server again for the rest, even after it failed.
+
+## Reloading a plugin
+
+Under `daive dev` and `daive sandbox --watch`, a save in the server side of a plugin written in the
+project (outside `node_modules`) reloads that plugin alone, in the running server: its sessions,
+its runs and its page stay, and its page reconnects to the new version. The command says what
+happened, in one line:
+
+- `hello reloaded in 140 ms (src/server/index.ts).`
+- `hello kept its previous version: SyntaxError: Unexpected token (src/server/sync.ts:88).` The
+  change did not load; what ran keeps running, and the next save tries again.
+- `hello could not load: …` The new version imported but its layer broke: its pages and tools are
+  off until a save fixes it.
+
+The server starts again instead when the plugin is busy (a run of its kind, or a call of one of its
+tools, is under way), when another plugin depends on it, when what changed is not a plugin's server
+side (`daive.config.ts`, the core, a plugin's manifest), and after 100 reloads, to free their
+memory. A plugin installed from npm is never reloaded: the server starts again.
 - `--built`: build its interface for production and serve it from its server, as an installed Daive
   always does. What the Devtools' tab "Speed" measures: a development build would falsify it.
 - `--seed <name>`: what a new home is seeded with: `empty`, `ready`, `heavy`, or a seed of the
