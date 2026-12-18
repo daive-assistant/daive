@@ -60,17 +60,58 @@ export const redrawDelayOf = (deadline: number | null, now: number): number | nu
   return left > RING_WINDOW ? Math.min(left - RING_WINDOW, LONGEST_WAIT) : RING_REDRAW
 }
 
+/** How deep a chain of parents is followed to its root, as the server does. */
+const ROOT_DEPTH = 16
+
+/** What tells the thing a line belongs to: each session's run, each run's parent. */
+export interface ThingLookup {
+  readonly runOfSession: (session: string) => string | null
+  readonly parentOf: (run: string) => string | null
+}
+
+/** The run of which `id` is a step, as far as the runs known say, else `id`. */
+const rootOf = (lookup: ThingLookup, id: string): string => {
+  let current = id
+  for (let depth = 0; depth < ROOT_DEPTH; depth++) {
+    const parent = lookup.parentOf(current)
+    if (parent === null) return current
+    current = parent
+  }
+  return current
+}
+
+/** The root run a line belongs to: its run's, or its session's run's; `null` for none. */
+export const rootRunOf = (item: AttentionItem, lookup: ThingLookup): string | null => {
+  const source = item.source
+  if (source._tag === "Run") return rootOf(lookup, source.id)
+  const session =
+    source._tag === "Request" ? source.session : source._tag === "Session" ? source.id : null
+  const run = session === null ? null : lookup.runOfSession(session)
+  return run === null ? null : rootOf(lookup, run)
+}
+
+/** The key of the core's notices about the run `id` (`run:<id>`). */
+const RUN_KEY = "run:"
+
 /**
- * Whether a notification has a line on the desk: a core notice is a line itself (`notice:<id>`), or
- * its line leads to the same place. A plugin's never does: no line of a plugin's in v1.
+ * Whether a notification has a line on the desk: a core notice is a line itself (`notice:<id>`),
+ * its line leads to the same place, or it is about a run (`run:<root>`) and a line belongs to that
+ * run: one of its waits, a step's, or a request of a session it opened. A plugin's never does: no
+ * line of a plugin's in v1.
  */
 export const noticeHasLine = (
   items: ReadonlyArray<AttentionItem>,
-  notification: Pick<Notification, "id" | "source" | "href">,
-): boolean =>
-  notification.source === "core" &&
-  items.some(
+  notification: Pick<Notification, "id" | "source" | "href" | "key">,
+  lookup: ThingLookup,
+): boolean => {
+  if (notification.source !== "core") return false
+  const run = notification.key?.startsWith(RUN_KEY) === true
+    ? notification.key.slice(RUN_KEY.length)
+    : null
+  return items.some(
     (item) =>
       item.id === `notice:${notification.id}` ||
-      (notification.href !== null && item.href === notification.href),
+      (notification.href !== null && item.href === notification.href) ||
+      (run !== null && rootRunOf(item, lookup) === run),
   )
+}

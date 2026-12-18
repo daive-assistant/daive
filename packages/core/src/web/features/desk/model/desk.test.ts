@@ -1,6 +1,13 @@
 import { AttentionItem, type AttentionTier, literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { shownLinesOf, TIER_SHOWN, tierGroupsOf, waitingCountOf, withWaitingMark } from "./desk.ts"
+import {
+  shownLinesOf,
+  TIER_SHOWN,
+  tierGroupsOf,
+  waitDetailOf,
+  waitingCountOf,
+  withWaitingMark,
+} from "./desk.ts"
 
 const item = (id: string, tier: AttentionTier) =>
   new AttentionItem({
@@ -58,5 +65,39 @@ describe("the desk's model", () => {
     const whole = shownLinesOf(order, new Set(["review"]), null)
     assert.lengthOf(whole.lines, order.length)
     assert.strictEqual(whole.more.size, 0)
+  })
+})
+
+describe("a run's detail", () => {
+  it("says what a Confirm does, why a Reply or a Kind waits, and nothing of the others", () => {
+    const preview = {
+      operation: "post_review",
+      label: literal("Post a review with 3 comments"),
+      target: null,
+      text: null,
+      facts: [],
+    }
+    assert.deepStrictEqual(
+      waitDetailOf({ _tag: "Confirm", id: "w", since: 0, preview, allow: null, deny: null }),
+      literal("Post a review with 3 comments"),
+    )
+    assert.deepStrictEqual(
+      waitDetailOf({ _tag: "Reply", id: "w", since: 0, session: "s", reason: literal("blocked") }),
+      literal("blocked"),
+    )
+    assert.deepStrictEqual(
+      waitDetailOf({
+        _tag: "Kind",
+        id: "w",
+        since: 0,
+        reason: literal("a form"),
+        forMe: true,
+        until: null,
+      }),
+      literal("a form"),
+    )
+    assert.isNull(
+      waitDetailOf({ _tag: "Session", id: "w", since: 0, session: "s", request: "r" }),
+    )
   })
 })

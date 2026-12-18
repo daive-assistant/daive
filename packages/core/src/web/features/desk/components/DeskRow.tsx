@@ -1,8 +1,9 @@
 import { type AttentionItem, type AttentionTier, becauseOf, plainLine } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Row, type Tone, useNow } from "@daive/sdk/ui"
-import { sessionAtom } from "@daive/sdk/web"
+import { runAtom, sessionAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
 import {
   CircleAlert,
   CircleCheck,
@@ -14,6 +15,7 @@ import {
 import type { ComponentType } from "react"
 import { inputSummary } from "../../sessions/index.ts"
 import { DeskWebMessages } from "../messages.ts"
+import { waitDetailOf } from "../model/desk.ts"
 import { DeskCard, type DeskCardActions } from "./DeskCard.tsx"
 
 /** How long a line's detail may be. */
@@ -56,6 +58,20 @@ const RequestDetail = ({
 }
 
 /**
+ * What a run's wait asks, in one line: what a Confirm does (`preview.label`), why a Reply or a
+ * Kind waits.
+ */
+const RunDetail = ({ run, wait }: { readonly run: string; readonly wait: string }) => {
+  const text = useText()
+  const result = useAtomValue(runAtom(run))
+  if (!AsyncResult.isSuccess(result)) return null
+  const waiting = result.value.waits.find((one) => one.id === wait)
+  if (waiting === undefined) return null
+  const said = waitDetailOf(waiting)
+  return said === null ? null : <>{plainLine(text(said), DETAIL_MAX)}</>
+}
+
+/**
  * One thing that waits for me: what it is, what waits, where, and when it stops or since when;
  * the first line also says why it is first. A click opens it in place, where I answer it
  * (`DeskCard`); once it no longer waits, it says so, greyed, and can no longer be answered.
@@ -84,6 +100,8 @@ export const DeskRow = ({
   const detail =
     item.source._tag === "Request" ? (
       <RequestDetail session={item.source.session} request={item.source.request} />
+    ) : item.source._tag === "Run" && item.source.wait !== null ? (
+      <RunDetail run={item.source.id} wait={item.source.wait} />
     ) : null
   const where = item.context === null ? null : text(item.context)
   const title = text(item.title)
