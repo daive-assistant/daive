@@ -72,6 +72,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "dock.openFull": "Open the session in full",
     "dock.sessions": "Other conversations",
     "dock.status.idle": "Idle",
+    "dock.status.paused": "Paused",
     "dock.status.running": "Working",
     "dock.status.waiting": "Waiting for me",
     "dock.status.failed": "Failed",

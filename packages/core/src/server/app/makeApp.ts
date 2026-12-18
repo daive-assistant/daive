@@ -34,6 +34,7 @@ import {
 import {
   type HeldSessions,
   type PathCompletions,
+  type PausedTurns,
   type Quota,
   type SessionCommands,
   SessionsLive,
@@ -71,6 +72,7 @@ import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
+import { QuotaNoticesLive } from "./QuotaNoticesLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
@@ -88,6 +90,7 @@ export type CoreServices =
   | ToolRegistry
   | Quota
   | PathCompletions
+  | PausedTurns
   | SessionCommands
   | Preferences
   | PluginSettingsStore
@@ -154,7 +157,8 @@ export interface MakeAppOptions<E1, E2> {
  *
  * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
  * they tell the person through the notifications (`SessionNoticesLive`, `RunNoticesLive`), a
- * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), and
+ * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), the limit
+ * of Claude reached is told once (`QuotaNoticesLive`), and
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
  * them (`SessionEventsOfCore`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
@@ -171,7 +175,7 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
-    Layer.provideMerge(Layer.merge(ConditionsLive, SessionEventsOfCore)),
+    Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
     Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
     Layer.provideMerge(
       RunsLive.pipe(

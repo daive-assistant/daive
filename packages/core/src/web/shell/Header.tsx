@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ActiveSessionsMenu, QuotaGauges } from "../features/sessions/index.ts"
+import {
+  ActiveSessionsMenu,
+  QuotaGauges,
+  QuotaPill,
+  useQuotaReached,
+} from "../features/sessions/index.ts"
 import { appInfoAtom } from "./appInfo.ts"
 
 /**
@@ -9,10 +14,11 @@ import { appInfoAtom } from "./appInfo.ts"
  */
 export const Header = () => {
   const info = useAtomValue(appInfoAtom)
+  const reached = useQuotaReached()
   return (
     <header className="@container flex h-9 shrink-0 items-center justify-end gap-3 px-2 empty:hidden @md:gap-5">
       <ActiveSessionsMenu />
-      <QuotaGauges />
+      {reached === null ? <QuotaGauges /> : <QuotaPill reached={reached} />}
       {AsyncResult.isSuccess(info) ? (
         <span className="truncate text-small text-secondary" title={info.value.project.root}>
           {info.value.project.name}

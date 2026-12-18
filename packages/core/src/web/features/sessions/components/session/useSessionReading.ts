@@ -1,4 +1,4 @@
-import type { Session, SessionDraft, SessionEntry } from "@daive/sdk/contracts"
+import { isPaused, type Session, type SessionDraft, type SessionEntry } from "@daive/sdk/contracts"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type RefObject, useCallback, useEffect, useMemo, useState } from "react"
@@ -70,9 +70,10 @@ export const useSessionReading = (
     [entries, promptFromAction],
   )
   const underWay = session.status === "running" || session.status === "waiting"
+  const paused = isPaused(session)
   const turns = useMemo(
-    () => turnsOf(items, { underWay, cut: session.status === "interrupted" }),
-    [items, underWay, session.status],
+    () => turnsOf(items, { underWay, paused, cut: session.status === "interrupted" }),
+    [items, underWay, paused, session.status],
   )
   const plan = useMemo(() => planOf(callsOf(items)), [items])
   const waiting = firstWaiting(session)

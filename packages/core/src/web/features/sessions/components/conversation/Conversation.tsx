@@ -1,4 +1,11 @@
-import type { PermissionDecision, Session, SessionDraft, Text, Value } from "@daive/sdk/contracts"
+import {
+  isPaused,
+  type PermissionDecision,
+  type Session,
+  type SessionDraft,
+  type Text,
+  type Value,
+} from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { useSlots } from "@daive/sdk/web"
 import { ArrowDown, ChevronRight, LoaderCircle } from "lucide-react"
@@ -465,7 +472,8 @@ export const Conversation = ({
   const from = liveFrom(items, underWay)
   const shown = shownDraft(draft, items)
   const waiting = session.pending.length > 0
-  const working = session.status === "running" && shown === null && !waiting
+  // A turn that waits for Claude's usage limit does not work: its banner says so.
+  const working = session.status === "running" && !isPaused(session) && shown === null && !waiting
   const tail =
     shown === null && !working ? null : (
       <>

@@ -2,6 +2,7 @@ import {
   branchFor,
   type FolderListing,
   type GitFile,
+  isPaused,
   isUnderWay,
   remotePathOf,
   type Session,
@@ -51,7 +52,8 @@ export const sessionCountsOf = (
   for (const session of sessions) {
     if (session.workspace !== workspace) continue
     total++
-    if (session.status === "running") working++
+    // A turn that waits for Claude's usage limit is under way, but does not work.
+    if (session.status === "running" && !isPaused(session)) working++
     if (session.status === "waiting") waiting++
   }
   return { total, working, waiting }
@@ -352,7 +354,7 @@ export const LATEST_SESSIONS = 5
 const urgencyOf = (session: Session): number =>
   session.pending.length > 0 || session.status === "waiting"
     ? 0
-    : session.status === "running"
+    : session.status === "running" && !isPaused(session)
       ? 1
       : 2
 

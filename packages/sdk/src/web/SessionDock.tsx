@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
-import type { Session, SessionStatus, Text } from "../contracts/index.ts"
+import { isPaused, type Session, type SessionStatus, type Text } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import {
   IconButton,
@@ -71,7 +71,10 @@ const writeFolded = (id: string, folded: boolean): void => {
   }
 }
 
-const TONES: Readonly<Record<SessionStatus, "neutral" | "working" | "waiting" | "danger">> = {
+const TONES: Readonly<
+  Record<SessionStatus | "paused", "neutral" | "working" | "waiting" | "danger">
+> = {
+  paused: "neutral",
   idle: "neutral",
   running: "working",
   waiting: "waiting",
@@ -237,19 +240,23 @@ export const SessionDock = (props: SessionDockProps) => {
     pickable === undefined || !AsyncResult.isSuccess(sessions)
       ? []
       : sessions.value.filter(pickable).toSorted((a, b) => b.updatedAt - a.updatedAt)
-  const options: ReadonlyArray<SelectOption<string>> = others.map((one) => ({
-    value: one.id,
-    label: (
-      <span className="flex min-w-0 items-center gap-2">
-        <StatusDot tone={TONES[one.status]} pulse={one.status === "running"} label="" />
-        <span className="truncate">{one.title}</span>
-      </span>
-    ),
-    description:
-      one.lastWords === null
-        ? t(`dock.status.${one.status}`)
-        : `${t(`dock.status.${one.status}`)} · ${one.lastWords}`,
-  }))
+  const options: ReadonlyArray<SelectOption<string>> = others.map((one) => {
+    // A turn that waits for Claude's usage limit does not work: it has its own word and tone.
+    const status = isPaused(one) ? "paused" : one.status
+    return {
+      value: one.id,
+      label: (
+        <span className="flex min-w-0 items-center gap-2">
+          <StatusDot tone={TONES[status]} pulse={status === "running"} label="" />
+          <span className="truncate">{one.title}</span>
+        </span>
+      ),
+      description:
+        one.lastWords === null
+          ? t(`dock.status.${status}`)
+          : `${t(`dock.status.${status}`)} · ${one.lastWords}`,
+    }
+  })
 
   const dock = folded ? (
     <div

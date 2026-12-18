@@ -12,6 +12,8 @@ export { NoticeKinds } from "./application/NoticeKinds.ts"
 export { NotificationCenter } from "./application/NotificationCenter.ts"
 export {
   CORE_NOTICE_KINDS,
+  QUOTA_REACHED_KEY,
+  QUOTA_REACHED_KIND,
   RUN_NOTICE_KIND,
   type SessionNoticeOf,
   sessionNoticeKey,

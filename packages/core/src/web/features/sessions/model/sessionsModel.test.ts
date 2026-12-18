@@ -228,6 +228,14 @@ describe("rowDetailOf", () => {
     )
   })
 
+  it("says a turn waits for Claude's usage limit, until when, not that it works", () => {
+    const pause = { window: "session", model: null, since: 1, until: 99, refusals: 1 } as const
+    assert.deepStrictEqual(rowDetailOf(session("1", "a", "running", { pause })), {
+      kind: "paused",
+      until: 99,
+    })
+  })
+
   it("says it works, failed, was cut or stopped, and nothing at rest", () => {
     assert.deepStrictEqual(rowDetailOf(session("1", "a", "running")), { kind: "working" })
     assert.deepStrictEqual(rowDetailOf(session("1", "a", "failed")), { kind: "failed" })
@@ -252,6 +260,15 @@ describe("activeSummaryOf", () => {
         session("4", "d", "idle", { live: true }),
       ]),
       { total: 4, working: 1, waiting: 2, waitingFor: "mixed" },
+    )
+  })
+
+  it("does not count as working a turn that waits for Claude's usage limit", () => {
+    const pause = { window: "session", model: null, since: 1, until: 99, refusals: 1 } as const
+    assert.strictEqual(
+      activeSummaryOf([session("1", "a", "running", { pause }), session("2", "b", "running")])
+        .working,
+      1,
     )
   })
 

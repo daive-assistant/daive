@@ -116,6 +116,7 @@ import {
 } from "../ports/SessionNotices.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
 import { HeldSessions } from "./HeldSessions.ts"
+import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
@@ -257,8 +258,7 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  * - After a restart, a session that was working comes back `interrupted` (or `waiting`, on what
  *   it parked), and nothing starts again by itself.
  */
-export const SessionsService = Layer.effect(
-  HeldSessions,
+export const SessionsService = Layer.effectContext(
   Effect.gen(function* () {
     const claude = yield* ClaudeCode
     const registry = yield* ToolRegistry
@@ -823,7 +823,8 @@ export const SessionsService = Layer.effect(
                 : SessionsMessages.text("quotaStillRefused", { at: now, until: pause.until }),
           }),
         )
-        if (closing) yield* closeProcess(one)
+        // "Try now" may have taken the process meanwhile: it is not closed under its feet.
+        if (closing && !one.resuming && one.process === process) yield* closeProcess(one)
       })
 
     /** What the process of `one` tells, as it comes. */
@@ -1183,7 +1184,7 @@ export const SessionsService = Layer.effect(
      * and the first message that waited, else "continue", goes to it. No place: it stays paused.
      * The flag goes up before anything that waits, so that a second call leaves at once.
      */
-    const resumePaused = (one: Held) =>
+    const resumePaused = (one: Held, quiet: boolean) =>
       Effect.gen(function* () {
         const pause = one.session.pause ?? null
         if (!one.turn || pause === null || one.resuming) return
@@ -1214,11 +1215,14 @@ export const SessionsService = Layer.effect(
             updatedAt: yield* Clock.currentTimeMillis,
           })
         }).pipe(
-          // No place for its process: it stays paused, and the next pass tries again.
+          // No place for its process: it stays paused, and the next pass tries again. What I ask
+          // for myself ("Try now") is told why it did not go.
           Effect.catch((error: Refused) =>
-            isTextKey(error.message) && error.message.key === "core.sessions.tooManyProcesses"
-              ? Effect.void
-              : Effect.logWarning("A paused turn could not resume.", error.message),
+            !quiet
+              ? Effect.fail(error)
+              : isTextKey(error.message) && error.message.key === "core.sessions.tooManyProcesses"
+                ? Effect.void
+                : Effect.logWarning("A paused turn could not resume.", error.message),
           ),
           Effect.ensuring(
             Effect.sync(() => {
@@ -1226,6 +1230,15 @@ export const SessionsService = Layer.effect(
             }),
           ),
         )
+      })
+
+    /** "Try now": sends the paused turn of `one` before its time. Refused again, it stays paused. */
+    const retryPaused = (one: Held) =>
+      Effect.gen(function* () {
+        if (!one.turn || (one.session.pause ?? null) === null) {
+          return yield* refused(SessionsMessages.text("notPaused"))
+        }
+        yield* resumePaused(one, false)
       })
 
     /** Resumes the paused turns whose limit reset a minute ago: mine first, then the oldest. */
@@ -1245,7 +1258,7 @@ export const SessionsService = Layer.effect(
         })
         for (const id of dueToResume(paused, now, timing.margin, timing.atMost)) {
           const one = held.get(id)
-          if (one !== undefined) yield* resumePaused(one)
+          if (one !== undefined) yield* resumePaused(one, true)
         }
       }).pipe(
         // Noted, never the end of the loop that closes idle processes and parks requests.
@@ -1603,7 +1616,14 @@ export const SessionsService = Layer.effect(
       }),
     })
 
-    return sessions
+    const pauses = PausedTurns.of({
+      retry: Effect.fn("sessions.PausedTurns.retry")(function* (id) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        yield* retryPaused(yield* find(id))
+      }),
+    })
+
+    return Context.make(HeldSessions, sessions).pipe(Context.add(PausedTurns, pauses))
   }),
 )
 

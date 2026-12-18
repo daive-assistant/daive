@@ -116,6 +116,15 @@ export class SessionRpcs extends RpcGroup.make(
     payload: { id: Schema.String, message: Schema.String },
     error: Refused,
   }),
+  /**
+   * Sends the paused turn of the session `id` now, without waiting for the limit to reset. Refused
+   * again by Claude, it stays paused. A session whose turn is not paused is refused
+   * `core.sessions.notPaused`.
+   */
+  Rpc.make("RetryPausedTurn", {
+    payload: { id: Schema.String },
+    error: Refused,
+  }),
   /** Ends the turn under way; the session stays, for the next message. */
   Rpc.make("InterruptSession", {
     payload: { id: Schema.String },

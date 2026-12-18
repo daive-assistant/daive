@@ -458,6 +458,14 @@ export const sessionActivityOf = (
  */
 export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped" | "paused"
 
+/**
+ * Whether the turn of a session waits for Claude's usage limit to reset (`Session.pause`): its
+ * status is still `running`, but nothing works.
+ */
+export const isPaused = (
+  session: Pick<Session, "status"> & { readonly pause?: TurnPause | null | undefined },
+): boolean => session.status === "running" && session.pause !== undefined && session.pause !== null
+
 export const sessionStatusLookOf = (
   session: Pick<Session, "status" | "pending" | "started" | "background"> & {
     readonly stoppedAt?: number | null | undefined
@@ -467,9 +475,7 @@ export const sessionStatusLookOf = (
   if (session.pending.length > 0) {
     return session.pending.every((request) => request.parkedAt !== undefined) ? "parked" : "waiting"
   }
-  if (session.status === "running" && session.pause !== undefined && session.pause !== null) {
-    return "paused"
-  }
+  if (isPaused(session)) return "paused"
   if (session.status !== "idle") return session.status
   if (worksInBackground(session)) return "running"
   if (!session.started) return "new"

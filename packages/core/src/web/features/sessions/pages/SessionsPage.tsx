@@ -102,6 +102,10 @@ const Detail = ({ detail }: { readonly detail: RowDetail }) => {
       )
     case "working":
       return <span className="text-working">{t("rowWorking")}</span>
+    case "paused":
+      return (
+        <span className="text-secondary">{t("rowPaused", { time: f.time(detail.until) })}</span>
+      )
     case "failed":
       return <span className="text-danger">{t("rowFailed")}</span>
     case "interrupted":

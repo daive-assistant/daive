@@ -35,6 +35,15 @@ export const SessionsMessages = defineMessages("core.sessions", {
     /** Claude refused again after the announced time, or while the pause held. */
     quotaStillRefused: (p: { at: number; until: number }, f: Formatters) =>
       `Still refused at ${f.time(p.at)}. Resumes at ${f.time(p.until)}.`,
+    notPaused: "This turn is not waiting for Claude's usage limit.",
+    /** The notification `quota.reached`: `until` is when the limit resets (epoch ms). */
+    quotaReachedTitle: (p: { until: number }, f: Formatters) =>
+      `Claude's usage limit is reached until ${f.time(p.until)}`,
+    quotaReachedBody: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} turn resumes then.`,
+        other: `${p.count} turns resume then.`,
+      }),
     quotaResumed: "Claude's usage limit reset. The turn goes on.",
     quotaUnknownReset:
       "Claude Code did not say when the limit resets. Send a message to try again.",

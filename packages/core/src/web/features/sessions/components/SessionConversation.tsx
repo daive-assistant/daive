@@ -1,4 +1,9 @@
-import type { PermissionDecision, SessionOptions, Text } from "@daive/sdk/contracts"
+import {
+  isPaused,
+  type PermissionDecision,
+  type SessionOptions,
+  type Text,
+} from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import {
@@ -210,9 +215,10 @@ const LiveConversation = ({
   const items = useMemo(() => itemsOf(entries ?? [], { promptFromAction: false }), [entries])
   const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
   const underWay = session?.status === "running" || session?.status === "waiting"
+  const paused = session !== undefined && isPaused(session)
   const turns = useMemo(
-    () => turnsOf(items, { underWay, cut: session?.status === "interrupted" }),
-    [items, underWay, session?.status],
+    () => turnsOf(items, { underWay, paused, cut: session?.status === "interrupted" }),
+    [items, underWay, paused, session?.status],
   )
   const [opened, openTurn] = useOpenedTurns(id)
   const full = useMemo(() => fullTurns(turns, opened, null), [turns, opened])

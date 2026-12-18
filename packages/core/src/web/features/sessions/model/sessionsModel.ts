@@ -1,5 +1,6 @@
 import {
   type Effort,
+  isPaused,
   isUnderWay,
   type PermissionMode,
   type QueuedMessage,
@@ -338,6 +339,7 @@ export type RowDetail =
   | { readonly kind: "waiting"; readonly awaited: Awaited }
   | { readonly kind: "parked"; readonly awaited: Awaited; readonly since: number }
   | { readonly kind: "working" }
+  | { readonly kind: "paused"; readonly until: number }
   | { readonly kind: "failed" }
   | { readonly kind: "interrupted" }
   | { readonly kind: "stopped"; readonly at: number }
@@ -394,8 +396,10 @@ export const rowDetailOf = (session: Session): RowDetail | null => {
   // Its turn over, tasks still run in its background: it works.
   if (session.status === "idle" && worksInBackground(session)) return { kind: "working" }
   switch (session.status) {
-    case "running":
-      return { kind: "working" }
+    case "running": {
+      const until = pausedUntilOf(session)
+      return until === null ? { kind: "working" } : { kind: "paused", until }
+    }
     case "failed":
       return { kind: "failed" }
     case "interrupted":
@@ -431,7 +435,10 @@ export const activeSummaryOf = (
   )
   return {
     total: sessions.length,
-    working: sessions.filter((session) => sessionActivityOf(session) === "working").length,
+    // A turn that waits for Claude's usage limit under way, but does not work.
+    working: sessions.filter(
+      (session) => sessionActivityOf(session) === "working" && !isPaused(session),
+    ).length,
     waiting: waiting.length,
     waitingFor: kinds.size > 1 ? "mixed" : kinds.has("answer") ? "answer" : "approval",
   }

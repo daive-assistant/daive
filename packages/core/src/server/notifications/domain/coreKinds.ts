@@ -20,6 +20,10 @@ export const RUN_NOTICE_KIND = {
   interrupted: "run.interrupted",
 } as const
 
+/** The notice kind of the limit of Claude being reached, and the key of its one notification. */
+export const QUOTA_REACHED_KIND = "quota.reached"
+export const QUOTA_REACHED_KEY = "quota"
+
 /**
  * The notice kinds of the core itself, source `core`: those of its sessions and of its runs. A
  * notification of the core names one of these.
@@ -66,6 +70,12 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     label: NotificationsMessages.text("runInterruptedLabel"),
     help: NotificationsMessages.text("runInterruptedHelp"),
     level: "attention",
+  },
+  {
+    kind: QUOTA_REACHED_KIND,
+    label: NotificationsMessages.text("quotaReachedLabel"),
+    help: NotificationsMessages.text("quotaReachedHelp"),
+    level: "info",
   },
   {
     kind: "automation.waiting",
