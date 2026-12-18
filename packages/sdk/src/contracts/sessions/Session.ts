@@ -4,6 +4,7 @@ import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputForm } from "../actions/OutputForm.ts"
 import { isRequired, OutputSpec } from "../actions/Specs.ts"
 import { StoredGrant } from "../launch/Grant.ts"
+import { ReceiptSummary } from "../receipts/Receipt.ts"
 import { RunResult } from "../runs/RunResult.ts"
 import {
   ANY_KIND,
@@ -402,6 +403,12 @@ export class Session extends Schema.Class<Session>("Session")({
    * absent or `null` otherwise. Cleared by a restart.
    */
   pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
+  /**
+   * What Daive saw done in the whole conversation, as of its last turn's end: files, commands and
+   * the one flag (`ReceiptSummary`), never a command's text. Kept with the session, so a restart
+   * still has it; `null` before a turn ended, and in a file that had none.
+   */
+  receipt: Schema.NullOr(ReceiptSummary).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 }) {}
 
 /** `RequestWait` as a schema: what the request a session waits on asks of me. */
@@ -548,6 +555,7 @@ export const SESSION_DEFAULTS = {
   lastWords: null,
   lastTool: null,
   context: null,
+  receipt: null,
 } as const satisfies Partial<Session>
 
 /** What can change on a held session (`SetSessionOptions`): the next turn uses it. */

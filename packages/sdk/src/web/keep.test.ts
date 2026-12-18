@@ -99,6 +99,7 @@ const session = (id: string, more: Partial<Session> = {}) =>
     lastWords: null,
     lastTool: null,
     context: null,
+    receipt: null,
     ...more,
   })
 
@@ -152,6 +153,17 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
     },
   },
   pause: { pause: { window: "session", model: null, since: 1, until: 2, refusals: 0 } },
+  receipt: {
+    receipt: {
+      signal: "stale",
+      files: 1,
+      ran: 1,
+      failed: 0,
+      editedAfter: ["a.ts"],
+      editedAfterCount: 1,
+      check: { checks: ["test"], outcome: "passed", by: "claude", at: 1 },
+    },
+  },
 }
 
 describe("keepById", () => {
