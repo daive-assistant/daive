@@ -6,6 +6,8 @@ import { Text } from "../values/Text.ts"
  * Why a queued run does not start now, as `admit` deduces it: never written in a run.
  * - `Approval`: it waits for my yes to its plan (a rule that asks, a plan that changed).
  * - `KindMissing`: the plugin of its action kind is not here; it goes by itself when it comes back.
+ * - `Reloading`: the plugin of its action kind is being swapped for its new code; it goes by itself
+ *   once the swap ends.
  * - `Paused`: the whole queue (`all`), or only what starts alone (`alone`).
  * - `Unreachable`: its target did not answer `UNREACHABLE_TRIES` times; it waits for my Retry.
  * - `Later`: not before `at` (my "not before", or a target that did not answer yet).
@@ -17,6 +19,7 @@ import { Text } from "../values/Text.ts"
 export const HoldReason = Schema.TaggedUnion({
   Approval: { note: Schema.NullOr(Text) },
   KindMissing: { kind: Schema.String },
+  Reloading: { plugin: Schema.String },
   Paused: { only: Schema.Literals(["all", "alone"]) },
   Unreachable: { note: Schema.NullOr(Text) },
   Later: { at: Schema.Number, note: Schema.NullOr(Text) },
@@ -68,6 +71,8 @@ export const GateState = Schema.Struct({
   runs: Schema.Array(GateRun),
   /** The action kinds registered now. */
   kinds: Schema.Array(Schema.String),
+  /** The action kinds of the runs whose plugin is being swapped now, each with that plugin. */
+  reloading: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   limits: GateLimits,
 })
 export type GateState = typeof GateState.Type

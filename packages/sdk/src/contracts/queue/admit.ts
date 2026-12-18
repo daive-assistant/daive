@@ -52,7 +52,10 @@ export const isStepIn =
  *   nothing changed in any of them for `STUCK_MS`: the folders of the loop are lifted for its steps.
  *   Targets are never lifted.
  */
-export const admit = ({ runs, kinds, limits }: GateState, now: number): Admission => {
+export const admit = (
+  { runs, kinds, reloading = {}, limits }: GateState,
+  now: number,
+): Admission => {
   const byId = new Map(runs.map((run) => [run.id, run]))
   const { ancestorsOf, leaves, lent } = placesOf(
     runs.map((run) => ({ id: run.id, parent: run.parent, busy: isBusy(run) })),
@@ -144,7 +147,10 @@ export const admit = ({ runs, kinds, limits }: GateState, now: number): Admissio
     const reasons: Array<HoldReason> = []
     const { hold } = run
     if (hold?.approval === true) reasons.push({ _tag: "Approval", note: hold.note })
-    if (!kinds.includes(run.kind)) reasons.push({ _tag: "KindMissing", kind: run.kind })
+    // Its plugin is swapped: its kind is gone a moment, or its code would wait in the plugin's gate.
+    const swapped = Object.hasOwn(reloading, run.kind) ? reloading[run.kind] : undefined
+    if (swapped !== undefined) reasons.push({ _tag: "Reloading", plugin: swapped })
+    else if (!kinds.includes(run.kind)) reasons.push({ _tag: "KindMissing", kind: run.kind })
     // A pause starts nothing new: what started goes on, its steps included.
     if (!isStep(run) && limits.paused) reasons.push({ _tag: "Paused", only: "all" })
     else if (!isStep(run) && run.alone && limits.alonePaused) {

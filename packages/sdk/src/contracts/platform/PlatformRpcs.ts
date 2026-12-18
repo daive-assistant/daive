@@ -17,6 +17,8 @@ export const AppInfoView = Schema.Struct({
   port: Schema.NullOr(Schema.Number),
   /** When this server started, epoch milliseconds. */
   startedAt: Schema.Number,
+  /** Whether a `daive` command watches its sources (`dev`, `sandbox --watch`): it can restart it. */
+  watched: Schema.optionalKey(Schema.Boolean),
 })
 export type AppInfoView = typeof AppInfoView.Type
 

@@ -841,6 +841,20 @@ describe("admit: named cases", () => {
     ])
   })
 
+  it("holds a run whose plugin is swapped, and lets it go once the swap ended", () => {
+    const runs = [run("a"), run("s", { kind: "script" })]
+    // Its kind is withdrawn while the swap runs: the swap is said, not the plugin missing.
+    const swapping: GateState = {
+      ...world(runs),
+      kinds: ["script"],
+      reloading: { agent: "agents" },
+    }
+    const during = admit(swapping, NOW)
+    assert.deepStrictEqual(during.held.get("a"), [{ _tag: "Reloading", plugin: "agents" }])
+    assert.strictEqual(during.start, "s")
+    assert.strictEqual(admit(world(runs), NOW).start, "a")
+  })
+
   it("the extra steps of a tree go after the roots that wait", () => {
     const state = world(
       [working("p"), working("c1", { parent: "p" }), run("c2", { parent: "p" }), run("r")],
