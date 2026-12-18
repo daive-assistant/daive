@@ -1,6 +1,6 @@
 /**
  * Runs: the list and the page of a run (`routes.ts`), their entry in the sidebar (`nav.ts`), the
- * widgets the host gives plugins (`Host.WhatRanHere`, `ActivityBadge`, `RecentRuns`), and what
+ * widgets the host gives plugins (`Host.WhatRanHere`, `ActivityBadge`, `RecentRuns`, `RunTile`), and what
  * other features mount of runs: what a session works on and the run that opened it, the targets
  * of a workspace, the status of a run a notice is about, a run's wait answered in place and what
  * can be done to a run; the pill of the queue, in the header.
@@ -12,6 +12,7 @@ export { RecentRuns } from "./components/RecentRuns.tsx"
 export { RelatedSections } from "./components/RelatedSections.tsx"
 export { RunOriginChip } from "./components/RunOriginChip.tsx"
 export { RunRow } from "./components/RunRow.tsx"
+export { RunTile } from "./components/RunTile.tsx"
 export { WaitView } from "./components/WaitView.tsx"
 export { WhatRanHere } from "./components/WhatRanHere.tsx"
 export {

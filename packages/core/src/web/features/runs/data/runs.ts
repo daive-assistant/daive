@@ -13,10 +13,12 @@ import {
   reconnecting,
   watchAtom,
   watchStream,
+  workAtom,
+  workChildrenAtom,
 } from "@daive/sdk/web"
 import { Effect, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { badgeOf } from "../model/runsModel.ts"
+import { badgeOf, progressOf, type RunProgress } from "../model/runsModel.ts"
 
 /** How many runs the lists follow. */
 export const RUNS_FOLLOWED = 500
@@ -31,12 +33,6 @@ export const runsAtom = watchAtom(
   { limit: RUNS_FOLLOWED },
   { keep: keepRuns },
 ).pipe(Atom.keepAlive)
-
-/** The runs, once read; empty before. */
-const knownRunsAtom = Atom.make((get): ReadonlyArray<RunSummary> => {
-  const result = get(runsAtom)
-  return AsyncResult.isSuccess(result) ? result.value : []
-})
 
 /**
  * The sidebar's count: the top runs under way or waiting for me, as the list counts them; in the
@@ -88,21 +84,26 @@ export const targetActivityAtom = Atom.family((key: string) =>
 /** The key of `targetActivityAtom` for a target. */
 export const activityKey = (target: TargetRef): string => targetKey(target)
 
-/** The runs a run launched as its steps (`RunFilter.parent`). */
-export const childRunsAtom = Atom.family((parent: string) =>
-  watchAtom(DaiveClient, "WatchRuns", { parent, limit: RUNS_FOLLOWED }),
-)
-
-/**
- * What the step tree of the run `id` reads: its own steps, followed by parent, and every run the
- * list follows (the steps of its steps, found by their `parent`).
- */
-export const stepRunsAtom = Atom.family((id: string) =>
-  Atom.make((get): AsyncResult.AsyncResult<ReadonlyArray<RunSummary>, unknown> => {
-    const children = get(childRunsAtom(id))
-    if (!AsyncResult.isSuccess(children)) return children
-    return AsyncResult.success([...children.value, ...get(knownRunsAtom)])
-  }),
+/** How far the run `id` went: what it started directly, done, waiting, and in all; `null` when nothing. */
+export const runProgressAtom = Atom.family((id: string) =>
+  Atom.make((get): RunProgress | null => {
+    const root = { _tag: "Run", id } as const
+    const [top] = get(workChildrenAtom(root, null))
+    if (top === undefined) return null
+    const result = get(workAtom(root))
+    if (!AsyncResult.isSuccess(result)) return null
+    return progressOf(get(workChildrenAtom(root, top)).map((child) => result.value.get(child)))
+  }).pipe(
+    Atom.withEquality(
+      (a: RunProgress | null, b: RunProgress | null) =>
+        a === b ||
+        (a !== null &&
+          b !== null &&
+          a.done === b.done &&
+          a.total === b.total &&
+          a.waiting === b.waiting),
+    ),
+  ),
 )
 
 /** A run's log: read from the start on every subscription, then followed. */
@@ -145,6 +146,8 @@ export const relatedTargetsAtom = Atom.family((workspace: string) =>
 )
 
 export const stopRunAtom = DaiveClient.mutation("StopRun")
+/** Stops a node of the tree of work: a run, a session's turn, a task, my command. */
+export const stopWorkAtom = DaiveClient.mutation("StopWork")
 export const resumeRunAtom = DaiveClient.mutation("ResumeRun")
 export const pauseRunAtom = DaiveClient.mutation("PauseRun")
 export const abandonRunAtom = DaiveClient.mutation("AbandonRun")

@@ -47,7 +47,6 @@ import {
   useActionLooks,
   useLaunch,
   usePageContext,
-  useSlots,
   VerdictBadge,
   workAtom,
 } from "@daive/sdk/web"
@@ -81,7 +80,7 @@ import { AnswersLine } from "../components/AnswersLine.tsx"
 import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
-import { StepTree } from "../components/StepTree.tsx"
+import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
 import { useNow } from "../components/useNow.ts"
 import { WaitList } from "../components/WaitView.tsx"
@@ -91,6 +90,7 @@ import {
   pauseRunAtom,
   resumeRunAtom,
   runLogAtom,
+  runProgressAtom,
   stopRunAtom,
 } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
@@ -599,6 +599,26 @@ const Conversations = ({ run }: { readonly run: Run }) => {
   })
 }
 
+/**
+ * "Steps": what the run started, as a tree (its steps, its sessions and their tasks), the levels
+ * past the second folded; nothing when it started nothing.
+ */
+const RunSteps = ({ run }: { readonly run: Run }) => {
+  const t = useT(RunsWebMessages)
+  const progress = useAtomValue(runProgressAtom(run.id))
+  if (progress === null) return null
+  return (
+    <Section title={t("steps")} count={progress.total}>
+      <div
+        data-testid="run-steps"
+        className="rounded-xl border border-default bg-raised p-1 shadow-xs"
+      >
+        <RunWorkTree run={run.id} label={t("steps")} />
+      </div>
+    </Section>
+  )
+}
+
 /** "Abandoning", above what the abandon path waits for. */
 const AbandoningBanner = () => {
   const t = useT(RunsWebMessages)
@@ -654,7 +674,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
         </Section>
       )}
       <KindPanel run={run} />
-      <StepTree run={run.id} />
+      <RunSteps run={run} />
       <RunLog run={run} />
     </div>
   )
@@ -720,16 +740,6 @@ const RunTitle = ({ run }: { readonly run: Run }) => {
 
 /** The words of a run's label, for the window's title. */
 const useLabel = (label: Text): string => useText()(label)
-
-/** The plugins' controls of a run (`WebPlugin.runActions`), each in its own boundary. */
-const PluginRunActions = ({ run }: { readonly run: Run }) => {
-  const { runActions } = useSlots()
-  return runActions.map(({ plugin, value }) => (
-    <PluginBoundary key={value.id} plugin={plugin}>
-      <value.component run={run} />
-    </PluginBoundary>
-  ))
-}
 
 /** The header and the body of a run once read. */
 const RunView = ({

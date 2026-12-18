@@ -6,6 +6,7 @@ import {
   isRunUnderWay,
   isTextKey,
   isWaitForMe,
+  isWorkAlive,
   type LaunchRequest,
   launchableIn,
   Refused,
@@ -16,6 +17,7 @@ import {
   type TargetRef,
   type Text,
   type Value,
+  type WorkNode,
 } from "@daive/sdk/contracts"
 
 /** The core's own action kind, a plain session: its runs hide from the list unless asked. */
@@ -275,6 +277,26 @@ export const againOf = (
 export const asksMe = (run: Pick<RunSummary, "waitingForMe" | "parent" | "waits">): boolean =>
   run.waitingForMe || (run.parent !== null && run.waits.some(isWaitForMe))
 
+/** How far a run went: what it started directly, ended, waiting (on me or the world), and in all. */
+export interface RunProgress {
+  readonly done: number
+  readonly total: number
+  readonly waiting: number
+}
+
+/** How far a run went, from the nodes it started directly (`undefined` for one not read); `null` for none. Pure. */
+export const progressOf = (
+  children: ReadonlyArray<Pick<WorkNode, "state"> | undefined>,
+): RunProgress | null => {
+  const known = children.filter((child) => child !== undefined)
+  if (known.length === 0) return null
+  return {
+    done: known.filter((child) => !isWorkAlive(child.state)).length,
+    total: known.length,
+    waiting: known.filter((child) => child.state === "needsMe" || child.state === "waiting").length,
+  }
+}
+
 /** A row of a tree of runs: the run and how deep it sits. */
 export interface RunTreeRow {
   readonly run: RunSummary
@@ -300,36 +322,6 @@ export const ranHereRows = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<RunT
     for (const child of (children.get(run.id) ?? []).toSorted(byNewest)) visit(child, depth + 1)
   }
   for (const run of roots.toSorted(byNewest)) visit(run, 0)
-  return rows
-}
-
-/**
- * The steps of the run `root`, as a tree: its children at depth 0, theirs under each, oldest
- * first (the order they were launched in). `runs` may hold any run: only `root`'s descendants are
- * kept, each once.
- */
-export const stepRowsOf = (
-  root: string,
-  runs: ReadonlyArray<RunSummary>,
-): ReadonlyArray<RunTreeRow> => {
-  const unique = [...new Map(runs.map((run) => [run.id, run])).values()]
-  const children = new Map<string, Array<RunSummary>>()
-  for (const run of unique) {
-    if (run.parent === null) continue
-    children.set(run.parent, [...(children.get(run.parent) ?? []), run])
-  }
-  const rows: Array<RunTreeRow> = []
-  const seen = new Set<string>([root])
-  const visit = (parent: string, depth: number) => {
-    const steps = (children.get(parent) ?? []).toSorted((a, b) => a.createdAt - b.createdAt)
-    for (const step of steps) {
-      if (seen.has(step.id)) continue
-      seen.add(step.id)
-      rows.push({ run: step, depth })
-      visit(step.id, depth + 1)
-    }
-  }
-  visit(root, 0)
   return rows
 }
 
