@@ -13,9 +13,11 @@ import {
   type PermissionDecision,
   PermissionRequest,
   type QuotaWindow,
+  type ReceiptBook,
   Refused,
   ResultDeclared,
   RunResult,
+  receiptBook,
   SESSION_DEFAULTS,
   Session,
   SessionEntry,
@@ -34,6 +36,7 @@ import {
   TurnFinished,
   type TurnPause,
   UserMessage,
+  VOCABULARY_ONLY,
   worksInBackground,
 } from "@daive/sdk/contracts"
 import type { SessionCall, SessionTool } from "@daive/sdk/server"
@@ -186,6 +189,11 @@ interface Held {
   /** Its conversation, as far as this Daive saw or read it. */
   readonly entries: Array<SessionEntry>
   readonly feed: PubSub.PubSub<SessionEntry>
+  /**
+   * What it did, followed entry by entry (`ReceiptBook`); its summary is `Session.receipt`, set
+   * when a turn ends. A new one reads the entries again when its folder changes.
+   */
+  receipts: ReceiptBook
   /** The block Claude is writing, kept apart from the entries. */
   readonly draft: DraftCell
   /**
@@ -374,10 +382,16 @@ export const SessionsService = Layer.effectContext(
           ...(rebuilt ? { rebuilt: true as const } : {}),
         })
         one.entries.push(entry)
+        one.receipts.add(entry)
         const before = { lastWords: one.session.lastWords, lastTool: one.session.lastTool }
         const last = foldLastOfTurn(before, event)
         // Shown with the session's next publish: a turn's text and tool calls never write the file alone.
         if (last !== before) one.session = new Session({ ...one.session, ...last })
+        // A live turn's end, and only that: what was read back has no end to tell. Set before the
+        // entry goes out, so that whoever waits for the end of the turn reads the right summary.
+        if (event._tag === "TurnFinished" && !rebuilt) {
+          one.session = new Session({ ...one.session, receipt: one.receipts.summary() })
+        }
         yield* PubSub.publish(one.feed, entry)
         yield* PubSub.publish(events, { sessionId: one.session.id, entry })
       })
@@ -415,6 +429,7 @@ export const SessionsService = Layer.effectContext(
           session,
           spec,
           entries: [],
+          receipts: receiptBook({ folder: session.cwd, known: VOCABULARY_ONLY }),
           feed: yield* PubSub.unbounded<SessionEntry>(),
           draft: yield* makeDraftCell(scope),
           slashCommands: yield* SubscriptionRef.make<ReadonlyArray<SessionSlashCommand> | null>(
@@ -1702,6 +1717,14 @@ export const SessionsService = Layer.effectContext(
                 ...(origin.href === undefined ? {} : { href: origin.href }),
               })
         const title = origin?.title?.trim() || undefined
+        // Its folder tells a path relative or outside: a new book reads the conversation again.
+        let receipt = one.session.receipt
+        if (from !== cwd) {
+          yield* one.load
+          one.receipts = receiptBook({ folder: cwd, known: VOCABULARY_ONLY })
+          for (const entry of one.entries) one.receipts.add(entry)
+          if (receipt !== null) receipt = one.receipts.summary()
+        }
         one.spec = new SessionSpec({
           ...one.spec,
           cwd,
@@ -1711,6 +1734,7 @@ export const SessionsService = Layer.effectContext(
         yield* update(one, {
           cwd,
           origin: moved,
+          receipt,
           ...(title === undefined ? {} : { title }),
           updatedAt: yield* Clock.currentTimeMillis,
         })

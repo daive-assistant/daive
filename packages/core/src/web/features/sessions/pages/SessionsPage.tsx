@@ -2,6 +2,7 @@ import {
   type PastSession,
   pageField,
   type Session,
+  sessionActivityOf,
   sessionStatusLookOf,
   type Text,
   type Workspace,
@@ -28,6 +29,7 @@ import {
   hrefOf,
   loadableOf,
   navigate,
+  ReceiptMark,
   StateMark,
   sessionMarkOf,
   usePageContext,
@@ -153,6 +155,9 @@ const SessionRow = ({ session }: { readonly session: Session }) => {
       href={hrefOf(`/sessions/${session.id}`)}
       leading={<StateMark {...sessionMarkOf(look, awaited ?? null)} iconOnly />}
       title={session.title}
+      badges={
+        <ReceiptMark receipt={session.receipt} working={sessionActivityOf(session) === "working"} />
+      }
       meta={meta.length === 0 ? undefined : meta}
       trailing={
         <span className="flex items-center gap-1.5 text-small text-tertiary">

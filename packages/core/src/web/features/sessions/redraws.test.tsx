@@ -60,6 +60,7 @@ const session = (
     lastWords: null,
     lastTool: null,
     context: null,
+    receipt: null,
   })
 
 /** A conversation of `turns` turns: my message, Claude's answer, its end. */

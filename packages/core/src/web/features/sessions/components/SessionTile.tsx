@@ -1,7 +1,18 @@
-import type { Session, SessionOptions, Text } from "@daive/sdk/contracts"
+import {
+  type Session,
+  type SessionOptions,
+  sessionActivityOf,
+  type Text,
+} from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
-import { connectionLostAtom, failureTextOf, Seen, type SessionTileProps } from "@daive/sdk/web"
+import {
+  connectionLostAtom,
+  failureTextOf,
+  ReceiptMark,
+  Seen,
+  type SessionTileProps,
+} from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Sparkles } from "lucide-react"
 import {
@@ -233,7 +244,13 @@ const LiveTile = ({
           status={
             // A session that never had a message says nothing yet.
             session.started || session.status !== "idle" ? (
-              <SessionStatus session={session} />
+              <>
+                <SessionStatus session={session} />
+                <ReceiptMark
+                  receipt={session.receipt}
+                  working={sessionActivityOf(session) === "working"}
+                />
+              </>
             ) : null
           }
           actions={actions}

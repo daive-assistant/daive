@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import {
   ME_GRANT,
   type Receipt,
+  type ReceiptSummary,
   receiptsOf,
   type SessionEntry,
   VOCABULARY_ONLY,
@@ -10,6 +11,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Stream } from "effect"
 import { HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { eventually } from "../../helpers.ts"
 
 // Two Daives one after the other: more than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
@@ -28,6 +30,12 @@ const entriesUntil = (id: string, last: (entry: SessionEntry) => boolean) =>
     const sessions = yield* HeldSessions
     return yield* sessions.watch(id).pipe(Stream.takeUntil(last), Stream.runCollect)
   })
+
+/** A summary with the hour of its check set to 0: the hour is the clock's. */
+const timeless = (summary: ReceiptSummary | null | undefined) =>
+  summary === null || summary === undefined || summary.check === null
+    ? summary
+    : { ...summary, check: { ...summary.check, at: 0 } }
 
 const shape = (receipt: Receipt | undefined) => ({
   signal: receipt?.signal,
@@ -54,6 +62,21 @@ describe("the receipt of a scripted conversation", () => {
         editedAfter: ["billing/invoice.mjs"],
       }
 
+      const expectedSummary = {
+        signal: "stale" as const,
+        files: 3,
+        ran: 1,
+        failed: 0,
+        editedAfter: ["billing/invoice.mjs"],
+        editedAfterCount: 1,
+        check: {
+          checks: ["test" as const],
+          outcome: "passed" as const,
+          by: "claude" as const,
+          at: 0,
+        },
+      }
+
       const id = yield* Effect.gen(function* () {
         const sessions = yield* HeldSessions
         const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Receipts" })
@@ -65,6 +88,10 @@ describe("the receipt of a scripted conversation", () => {
         const [receipt] = receiptsIn([...entries], folder)
         assert.deepStrictEqual(shape(receipt), expected)
         assert.isNumber(receipt?.costUsd)
+        // The session keeps the summary of its whole conversation, ready before its end was told.
+        const summary = (yield* sessions.get(id)).receipt
+        assert.isNumber(summary?.check?.at)
+        assert.deepStrictEqual(timeless(summary), expectedSummary)
         return id
       }).pipe(Effect.provide(daive), Effect.scoped)
 
@@ -84,6 +111,13 @@ describe("the receipt of a scripted conversation", () => {
         assert.deepStrictEqual(shape(receipt), expected)
         assert.isNull(receipt?.costUsd)
         assert.isNull(receipt?.commands[0]?.at)
+        // Kept in `sessions.json`, as states and references: never the command.
+        const kept = (yield* (yield* HeldSessions).get(id)).receipt
+        assert.isNumber(kept?.check?.at)
+        assert.deepStrictEqual(timeless(kept), expectedSummary)
+        const file = yield* (yield* FileSystem.FileSystem).readFileString(`${home}/sessions.json`)
+        assert.match(file, /"signal": "stale"/)
+        assert.notInclude(file, "node --test")
       }).pipe(Effect.provide(daive), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -95,6 +129,8 @@ describe("the receipt of a scripted conversation", () => {
       const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
       yield* Effect.gen(function* () {
         const sessions = yield* HeldSessions
+        /** The signal the session keeps after each conversation. */
+        const kept = new Map<string, string | undefined>()
         const play = (conversation: string) =>
           Effect.gen(function* () {
             const { id } = yield* sessions.create({
@@ -107,10 +143,12 @@ describe("the receipt of a scripted conversation", () => {
             )
             yield* sessions.send(id, `/conversation ${conversation}`)
             const entries = yield* Fiber.join(ended)
+            kept.set(conversation, (yield* sessions.get(id)).receipt?.signal)
             return receiptsIn([...entries], folder)[0]
           })
         const fresh = yield* play("edit-and-test")
         assert.strictEqual(fresh?.signal, "fresh")
+        assert.strictEqual(kept.get("edit-and-test"), "fresh")
         assert.deepStrictEqual(
           fresh?.files.map((file) => file.path),
           ["src/billing/invoice.ts"],
@@ -129,6 +167,35 @@ describe("the receipt of a scripted conversation", () => {
         const subagent = yield* play("subagent-after")
         assert.strictEqual(subagent?.signal, "unclear")
         assert.isTrue(subagent?.subagentAfter)
+        // What each session keeps is what the page computes.
+        assert.strictEqual(kept.get("check-piped"), "unclear")
+        assert.strictEqual(kept.get("lint-after-edit"), "stale")
+        assert.strictEqual(kept.get("subagent-after"), "unclear")
+      }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("a session moved to another folder reads its conversation again for its summary", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-receipts-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      const moved = yield* fs.makeTempDirectoryScoped({ prefix: "daive-moved-" })
+      yield* Effect.gen(function* () {
+        const sessions = yield* HeldSessions
+        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Moved" })
+        const ended = yield* Effect.forkScoped(
+          entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
+        )
+        yield* sessions.send(id, "/conversation edit-after-check")
+        yield* Fiber.join(ended)
+        // Its turn ended: it rests before it can be moved.
+        const before = (yield* eventually(sessions.get(id), (now) => now.status === "idle")).receipt
+        assert.strictEqual(before?.signal, "stale")
+        const after = (yield* sessions.relocate(id, moved)).receipt
+        assert.strictEqual(after?.signal, "stale")
+        assert.strictEqual(after?.files, 3)
+        assert.deepStrictEqual(after?.editedAfter, ["billing/invoice.mjs"])
       }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
