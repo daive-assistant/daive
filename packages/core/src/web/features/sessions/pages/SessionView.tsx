@@ -165,6 +165,8 @@ export const SessionView = ({
   const { items, turns, search, jump, scrollToSeq, scroller } = reading
   const showTurn = reading.showTurn
   const toggleOverview = useCallback(() => toggleSide(OVERVIEW_SIDE), [toggleSide])
+  // `+ N more` under the line « Now »: every piece of work, in the overview, which it never closes.
+  const openOverview = useCallback(() => chooseSide(OVERVIEW_SIDE), [chooseSide])
   usePageContext(
     sessionPartOf(
       session,
@@ -235,7 +237,7 @@ export const SessionView = ({
   )
   useShortcut(
     {
-      id: "session.overview",
+      id: "core.sessionOverview",
       keys: ["o"],
       scope: "target",
       group: SessionsWebMessages.text("shortcutsGroup"),
@@ -336,6 +338,7 @@ export const SessionView = ({
         reading={reading}
         seen={tab === "conversation"}
         wanted={wanted?.seq ?? null}
+        onOverview={openOverview}
       />
     </div>
   )

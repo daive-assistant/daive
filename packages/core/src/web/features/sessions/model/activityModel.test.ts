@@ -8,20 +8,14 @@ import {
   type WorkspaceGit,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import {
-  changesCountOf,
-  contextFillOf,
-  editedFilesOf,
-  subagentsOf,
-  usageOf,
-} from "./activityModel.ts"
+import { changesCountOf, contextFillOf, editedFilesOf, usageOf } from "./activityModel.ts"
 import { itemsOf, runningCallOf } from "./conversationModel.ts"
 import { entries, request } from "./testing.ts"
 
 const call = (id: string, tool: string) => new ToolUse({ id, tool, input: {} })
 
-describe("subagentsOf", () => {
-  it("lists the subagents Claude sent, and whether they are back", () => {
+describe("runningCallOf", () => {
+  it("says the last call still without a result, not one that waits for my yes", () => {
     const items = itemsOf(
       entries(
         new UserMessage({ text: "go" }),
@@ -34,10 +28,7 @@ describe("subagentsOf", () => {
         new PermissionAsked({ request: request("p") }),
       ),
     )
-    assert.deepStrictEqual(subagentsOf(items), [
-      { seq: 3, description: "Find the webhooks", state: "done" },
-    ])
-    // It does not run yet either: what runs is the last call still without a result.
+    // The call that waits for my yes does not run yet: what runs is the last one without a result.
     assert.strictEqual(runningCallOf(items, true)?.use.id, "1")
   })
 })

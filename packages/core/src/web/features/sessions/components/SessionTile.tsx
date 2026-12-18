@@ -190,13 +190,15 @@ const LiveTile = ({
       receipt: lastReceipt !== null,
       rerun: rerun?.open === true,
     })
-    if (action === null) return
-    event.preventDefault()
+    // The keys of the line « Now » are its body's own.
+    if (action === null || event.defaultPrevented) return
     if (action === "rerun") void rerun?.run()
     else if (action === "receipt") {
       if (lastReceipt !== null) toggleLine(id, lastReceipt)
     } else if (action === "search") search.start()
-    else reading.jump(action === "next" ? 1 : -1)
+    else if (action === "next" || action === "previous") reading.jump(action === "next" ? 1 : -1)
+    else return
+    event.preventDefault()
   }
 
   const onOptions = async (options: SessionOptions) =>

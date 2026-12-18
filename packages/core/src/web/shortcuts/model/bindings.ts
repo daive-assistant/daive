@@ -35,6 +35,12 @@ export type CoreShortcutId =
   | "send"
   | "newLine"
   | "stop"
+  | "sessionComposer"
+  | "sessionNeedsMe"
+  | "sessionBackground"
+  | "sessionWork"
+  | "sessionStopTask"
+  | "sessionOverview"
   | "primary"
   | "save"
 
@@ -69,6 +75,14 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   { id: "send", keys: ["enter"], scope: "editor", group: "session" },
   { id: "newLine", keys: ["shift+enter"], scope: "editor", group: "session" },
   { id: "stop", keys: ["escape"], scope: "editor", group: "session" },
+  // A session's page (and a tile with the focus): registered there as `core.<id>`, never in a field.
+  { id: "sessionComposer", keys: ["i"], scope: "target", group: "session" },
+  { id: "sessionNeedsMe", keys: ["."], scope: "target", group: "session" },
+  { id: "sessionBackground", keys: ["b"], scope: "target", group: "session" },
+  { id: "sessionWork", keys: ["w"], scope: "target", group: "session" },
+  // In the rows of the tasks under way, which handle it: the first press arms, the second stops.
+  { id: "sessionStopTask", keys: ["x"], scope: "list", group: "session" },
+  { id: "sessionOverview", keys: ["o"], scope: "target", group: "session" },
   { id: "primary", keys: ["mod+enter"], scope: "editor", group: "dialogs" },
   { id: "save", keys: ["mod+s"], scope: "editor", group: "dialogs" },
 ]

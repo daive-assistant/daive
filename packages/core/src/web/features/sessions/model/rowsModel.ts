@@ -59,8 +59,11 @@ export type Row =
     }
 
 export interface RowsOptions {
-  /** A tool whose card a plugin shows open: its calls stand on their own line too. */
-  readonly standsAlone: (tool: string) => boolean
+  /**
+   * A call that stands on its own line: one that started a task (its line is the task's), one of
+   * a tool whose card a plugin shows open.
+   */
+  readonly standsAlone: (call: ToolItem) => boolean
   /** Whether the run `key` is open: what I chose, else `byDefault` (open while one of its calls runs). */
   readonly isOpen: (key: string, byDefault: boolean) => boolean
   readonly writing: WritingPlace | null
@@ -80,12 +83,12 @@ const isAnswer = (item: Item): item is AnswerItem =>
   item.kind === "assistant" || item.kind === "thinking"
 
 /** Whether `item` is a call that may join a group. */
-const groupable = (item: Item, standsAlone: (tool: string) => boolean): item is ToolItem =>
+const groupable = (item: Item, standsAlone: (call: ToolItem) => boolean): item is ToolItem =>
   item.kind === "tool" &&
   !asks(item) &&
   !isRequestTool(item.use.tool) &&
   !STANDS_ALONE.has(item.use.tool) &&
-  !standsAlone(item.use.tool)
+  !standsAlone(item)
 
 /** Whether `a` and `b` hold the very same objects, in the same order. */
 const sameObjects = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) =>
@@ -129,7 +132,7 @@ const sameRow = (a: Row, b: Row): boolean => {
 /** The keys of the runs of `answer`, in order: what a turn reads of my folds. */
 export const runKeysOf = (
   answer: ReadonlyArray<Item>,
-  standsAlone: (tool: string) => boolean,
+  standsAlone: (call: ToolItem) => boolean,
 ): ReadonlyArray<string> => {
   const keys: Array<string> = []
   let first: ToolItem | null = null
@@ -437,7 +440,10 @@ export const shownRows = (
   const slices: Array<Shown> = before.filter((slice) => slice.toSeq !== Number.POSITIVE_INFINITY)
   slices.push({ fromSeq: seqs[start] ?? Number.NEGATIVE_INFINITY, toSeq: Number.POSITIVE_INFINITY })
   if (wanted !== null && !slices.some((slice) => isIn(wanted, slice))) {
-    const at = Math.max(0, seqs.findLastIndex((seq) => seq <= wanted))
+    const at = Math.max(
+      0,
+      seqs.findLastIndex((seq) => seq <= wanted),
+    )
     const from = Math.max(0, at - ROWS_STEP)
     slices.push(sliceOf(seqs, from, Math.min(count - 1, from + ROWS_SHOWN - 1)))
   }

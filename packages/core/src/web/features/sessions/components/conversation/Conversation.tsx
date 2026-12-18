@@ -1,8 +1,7 @@
-import { isPaused, type Receipt, type Session, type Value } from "@daive/sdk/contracts"
+import type { Receipt, Session, Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { TONE_DOT_TEXT } from "@daive/sdk/ui"
 import { splitStable } from "@daive/sdk/ui/content"
-import { useSeen, useSeenAtomValue, useSlots, WORK_LOOK } from "@daive/sdk/web"
+import { useSeen, useSeenAtomValue, useSlots } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { ArrowDown, ChevronRight, ChevronUp } from "lucide-react"
 import {
@@ -28,13 +27,13 @@ import {
   writingAtom,
   writingPlaceAtom,
 } from "../../data/sessions.ts"
+import { taskCallsAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import {
   type Item,
   isRequestTool,
   liveFrom,
   type RequestItem,
-  runningCallOf,
   type ToolItem,
 } from "../../model/conversationModel.ts"
 import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
@@ -46,12 +45,11 @@ import {
   type Shown,
   seqOfRow,
   showEarlier,
-  showStart,
   shownParts,
   shownRows,
+  showStart,
   type WritingPlace,
 } from "../../model/rowsModel.ts"
-import { lookOf } from "../../model/toolLooks.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
@@ -67,6 +65,7 @@ import {
   useSessionFacts,
 } from "./SessionActions.tsx"
 import { TaskEndLine } from "./TaskEndLine.tsx"
+import { TaskLine } from "./TaskLine.tsx"
 import { RunHeader, ToolCard } from "./ToolCard.tsx"
 import { TurnStatusIcon } from "./TurnLine.tsx"
 
@@ -143,7 +142,8 @@ export const useFollow = (
     const holdNow = () => {
       if (isHeld === undefined) return
       const now =
-        isHeld(() => pressed) && (pressed || selectionOf(document.getSelection()) !== ignored.current)
+        isHeld(() => pressed) &&
+        (pressed || selectionOf(document.getSelection()) !== ignored.current)
       if (now === holding.current) return
       holding.current = now
       setHeld(now)
@@ -223,29 +223,6 @@ export const useFollow = (
   return { atBottom, held, toBottom }
 }
 
-const WorkingIcon = WORK_LOOK.working.icon
-
-/** "Claude is working", and on what when a tool runs (the working state's line). */
-const Working = ({ answer }: { readonly answer: ReadonlyArray<Item> }) => {
-  const t = useT(SessionsWebMessages)
-  const { cwd } = useSessionFacts()
-  const running = runningCallOf(answer, true)
-  const look = running === null ? null : lookOf(running.use.tool, running.use.input, null, cwd)
-  return (
-    <p role="status" className="flex items-center gap-1.5 text-small text-secondary">
-      <WorkingIcon
-        aria-hidden
-        className={`size-3.5 shrink-0 motion-safe:animate-spin ${TONE_DOT_TEXT[WORK_LOOK.working.tone]}`}
-      />
-      <span className="min-w-0 truncate">
-        {look === null
-          ? t("working")
-          : t("workingOn", { verb: t(look.verb), subject: look.subject })}
-      </span>
-    </p>
-  )
-}
-
 /** A block of an answer, marked when the search shows it. */
 const Marked = ({ seq, children }: { readonly seq: number; readonly children: ReactNode }) => {
   const hit = useContext(ShownHit) === seq
@@ -267,6 +244,14 @@ const Marked = ({ seq, children }: { readonly seq: number; readonly children: Re
 /** The prefix of the DOM ids of the conversation drawn: a call's row, named by its group's header. */
 const RowIds = createContext("")
 
+const NO_TASK_CALLS: ReadonlySet<string> = new Set()
+
+/**
+ * The calls of the conversation that started a task its session knows (`taskCallsAtom`): they
+ * stand alone in every density and draw the task's line. The same set while none comes or goes.
+ */
+const TaskCalls = createContext<ReadonlySet<string>>(NO_TASK_CALLS)
+
 /** No request: nothing stands. */
 const NO_REQUEST: PendingState = { state: "closed", request: null }
 
@@ -286,6 +271,7 @@ const ToolRow = ({
   readonly onToggle: () => void
 }) => {
   const session = useContext(ConversationSession)
+  const task = useContext(TaskCalls).has(item.use.id)
   const request = item.request
   const pending = useRequestState(session, request)
   const state = request === null ? null : stateOfItem(request, pending)
@@ -300,9 +286,14 @@ const ToolRow = ({
       </Marked>
     )
   }
-  return (
+  const card = request === null ? null : <RequestCard item={request} />
+  return task ? (
+    <TaskLine item={item} open={open} onToggle={onToggle}>
+      {card}
+    </TaskLine>
+  ) : (
     <ToolCard item={item} ended={ended} open={open} onToggle={onToggle}>
-      {request === null ? null : <RequestCard item={request} />}
+      {card}
     </ToolCard>
   )
 }
@@ -508,7 +499,7 @@ interface Anchor {
 
 /**
  * A turn in full: my message on the right (or the action's card), then the answer beside
- * Claude's mark, its rows 10 px apart, its receipt's line, the working line last. Drawn again only
+ * Claude's mark, its rows 10 px apart, its receipt's line last. Drawn again only
  * when its turn, where calls may still run (`from`), what is written in it, the search hit or the
  * entry I was sent to in it (`hit`), whether I follow its end (`atBottom`), its receipt or my folds
  * of its groups change; its rows only when they do. A long answer draws `ROWS_SHOWN` rows at a time
@@ -520,7 +511,6 @@ const TurnView = memo(function TurnView({
   writing,
   hit,
   atBottom,
-  working,
   receipt,
   receiptLast,
   editedBefore,
@@ -533,7 +523,6 @@ const TurnView = memo(function TurnView({
   readonly hit: number | null
   /** I follow the end of the conversation, and this is its last turn. */
   readonly atBottom: boolean
-  readonly working: boolean
   /** The line under its answer; `null`: it shows none. */
   readonly receipt: Receipt | null
   /** It is the last turn's: in color. */
@@ -545,9 +534,12 @@ const TurnView = memo(function TurnView({
 }) {
   const session = useContext(ConversationSession)
   const { toolCards } = useSlots()
+  const taskCalls = useContext(TaskCalls)
+  // A call that started a task stands alone in every density; so does one a plugin shows open.
   const standsAlone = useCallback(
-    (tool: string) => toolCards.get(tool)?.value.open === true,
-    [toolCards],
+    (call: ToolItem) =>
+      toolCards.get(call.use.tool)?.value.open === true || taskCalls.has(call.use.id),
+    [toolCards, taskCalls],
   )
   const runs = useMemo(() => runKeysOf(turn.answer, standsAlone), [turn.answer, standsAlone])
   // What I chose for its groups alone: a fold elsewhere does not draw it again.
@@ -610,7 +602,7 @@ const TurnView = memo(function TurnView({
   return (
     <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
       {message === null ? null : <RowView key={message.key} row={message} ended last={false} />}
-      {answer.length === 0 && !working && receipt === null ? null : (
+      {answer.length === 0 && receipt === null ? null : (
         <div className="flex gap-3">
           <ClaudeMark />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -655,7 +647,6 @@ const TurnView = memo(function TurnView({
                 onShow={onShow}
               />
             )}
-            {working ? <Working answer={turn.answer} /> : null}
           </div>
         </div>
       )}
@@ -790,8 +781,8 @@ const holds = (turn: Turn, seq: number) =>
 
 /**
  * The conversation of a session: its turns, the old ones folded into their line, the block Claude
- * is writing in its place and the one working line in the last answer, and "Latest messages" when
- * I scrolled up. Its rows read their session's facts and do its `actions` by context.
+ * is writing in its place, and "Latest messages" when I scrolled up (where it stands now is the
+ * line « Now », under it). Its rows read their session's facts and do its `actions` by context.
  */
 export const Conversation = ({
   session,
@@ -847,8 +838,7 @@ export const Conversation = ({
     [scroller],
   )
   const waiting = session.pending.length > 0
-  // A turn that waits for Claude's usage limit does not work: its banner says so.
-  const working = session.status === "running" && !isPaused(session) && writing === null && !waiting
+  const taskCalls = useAtomValue(taskCallsAtom(id))
   // The search hit, else the entry I was sent to: the turn that holds it draws its slice.
   const place = hit ?? wanted
   const hitTurn = useMemo(
@@ -880,50 +870,49 @@ export const Conversation = ({
       <SessionFactsContext value={facts ?? NO_FACTS_OF(session)}>
         <SessionActionsContext value={actions}>
           <RowIds value={ids}>
-            <ShownHit value={hit}>
-              <div className="relative min-h-0 flex-1">
-                <div
-                  ref={scroller}
-                  data-conversation-scroll=""
-                  tabIndex={-1}
-                  className="@container h-full overflow-y-auto overscroll-contain px-4 py-4 outline-hidden [scrollbar-gutter:stable]"
-                >
+            <TaskCalls value={taskCalls}>
+              <ShownHit value={hit}>
+                <div className="relative min-h-0 flex-1">
                   <div
-                    ref={content}
-                    role="log"
-                    aria-label={t("tabConversation")}
-                    aria-live="off"
-                    className="mx-auto flex max-w-3xl flex-col gap-4"
+                    ref={scroller}
+                    data-conversation-scroll=""
+                    tabIndex={-1}
+                    className="@container h-full overflow-y-auto overscroll-contain px-4 py-4 outline-hidden [scrollbar-gutter:stable]"
                   >
-                    {items.length === 0 ? empty : null}
-                    {turns.map((turn, index) =>
-                      full[index] === true ? (
-                        <TurnView
-                          key={turn.key}
-                          turn={turn}
-                          from={lastSeqOf(turn) >= from ? from : Number.POSITIVE_INFINITY}
-                          writing={writing !== null && writing.turn === turn.key ? writing : null}
-                          hit={hitTurn === turn.key ? place : null}
-                          atBottom={index === last && atBottom && !held}
-                          working={index === last && working}
-                          receipt={
-                            showsReceipt(receipts[index], index, turns.length, underWay)
-                              ? receipts[index]
-                              : null
-                          }
-                          receiptLast={index === last}
-                          editedBefore={edited[index] === true}
-                          onShow={onShow}
-                        />
-                      ) : (
-                        <FoldedTurn key={turn.key} turn={turn} />
-                      ),
-                    )}
-                    {alone === null && !(working && turns.length === 0) ? null : (
-                      <div className="flex gap-3">
-                        <ClaudeMark />
-                        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-                          {alone === null ? null : (
+                    <div
+                      ref={content}
+                      role="log"
+                      aria-label={t("tabConversation")}
+                      aria-live="off"
+                      className="mx-auto flex max-w-3xl flex-col gap-4"
+                    >
+                      {items.length === 0 ? empty : null}
+                      {turns.map((turn, index) =>
+                        full[index] === true ? (
+                          <TurnView
+                            key={turn.key}
+                            turn={turn}
+                            from={lastSeqOf(turn) >= from ? from : Number.POSITIVE_INFINITY}
+                            writing={writing !== null && writing.turn === turn.key ? writing : null}
+                            hit={hitTurn === turn.key ? place : null}
+                            atBottom={index === last && atBottom && !held}
+                            receipt={
+                              showsReceipt(receipts[index], index, turns.length, underWay)
+                                ? receipts[index]
+                                : null
+                            }
+                            receiptLast={index === last}
+                            editedBefore={edited[index] === true}
+                            onShow={onShow}
+                          />
+                        ) : (
+                          <FoldedTurn key={turn.key} turn={turn} />
+                        ),
+                      )}
+                      {alone === null ? null : (
+                        <div className="flex gap-3">
+                          <ClaudeMark />
+                          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                             <AnswerBlock
                               key={`answer-${alone.turn}-${alone.rank}`}
                               turn={alone.turn}
@@ -931,33 +920,32 @@ export const Conversation = ({
                               landed={null}
                               writing={alone}
                             />
-                          )}
-                          {working && turns.length === 0 ? <Working answer={items} /> : null}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                    <LiveCommand />
+                      )}
+                      <LiveCommand />
+                    </div>
                   </div>
+                  {atBottom && !(held && underWay) ? null : (
+                    <button
+                      type="button"
+                      onClick={() => toBottom()}
+                      className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-tooltip/90 px-3 py-1.5 text-small font-medium text-tooltip-fg shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <ArrowDown aria-hidden className="size-3.5" />
+                      {held && underWay ? (
+                        <StillWriting session={id} />
+                      ) : waiting ? (
+                        t("latestWaiting")
+                      ) : (
+                        t("latest")
+                      )}
+                    </button>
+                  )}
+                  <FinishedWriting items={items} />
                 </div>
-                {atBottom && !(held && underWay) ? null : (
-                  <button
-                    type="button"
-                    onClick={() => toBottom()}
-                    className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-tooltip/90 px-3 py-1.5 text-small font-medium text-tooltip-fg shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <ArrowDown aria-hidden className="size-3.5" />
-                    {held && underWay ? (
-                      <StillWriting session={id} />
-                    ) : waiting ? (
-                      t("latestWaiting")
-                    ) : (
-                      t("latest")
-                    )}
-                  </button>
-                )}
-                <FinishedWriting items={items} />
-              </div>
-            </ShownHit>
+              </ShownHit>
+            </TaskCalls>
           </RowIds>
         </SessionActionsContext>
       </SessionFactsContext>

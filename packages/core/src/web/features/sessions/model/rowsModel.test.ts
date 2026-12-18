@@ -2,8 +2,8 @@ import {
   AssistantText,
   AssistantThinking,
   PermissionAsked,
-  SessionNotice,
   type SessionEvent,
+  SessionNotice,
   ToolResult,
   ToolUse,
   TurnFinished,
@@ -22,9 +22,9 @@ import {
   runKeysOf,
   type Shown,
   showEarlier,
-  showStart,
   shownParts,
   shownRows,
+  showStart,
   type Writing,
   writingOf,
 } from "./rowsModel.ts"
@@ -140,13 +140,42 @@ describe("rowsOf", () => {
     )
     assert.deepStrictEqual(keys(rowsOf(turn, OPTIONS)), ["1", "run-2", "5", "call-6", "call-7"])
     assert.deepStrictEqual(
-      keys(rowsOf(turn, { ...OPTIONS, standsAlone: (tool) => tool === "agent_propose_agent" })),
+      keys(
+        rowsOf(turn, {
+          ...OPTIONS,
+          standsAlone: (call) => call.use.tool === "agent_propose_agent",
+        }),
+      ),
       ["1", "run-2", "5", "6", "call-7"],
     )
     assert.deepStrictEqual(
       runKeysOf(turn.answer, () => false),
       ["run-2"],
     )
+  })
+
+  it("keeps the call that started a task on its own line, among calls that group", () => {
+    const turn = lastTurn(
+      new UserMessage({ text: "go" }),
+      use("a"),
+      use("b"),
+      use("w", "Bash", { command: "pnpm test --watch", run_in_background: true }),
+      use("c"),
+      use("d"),
+      use("e"),
+    )
+    const tasks = new Set(["w"])
+    const standsAlone = (call: { readonly use: ToolUse }) => tasks.has(call.use.id)
+    // Without its task, it is one of five calls in a row; with it, it cuts them in two.
+    assert.deepStrictEqual(keys(rowsOf(turn, OPTIONS)), ["1", "run-2"])
+    assert.deepStrictEqual(keys(rowsOf(turn, { ...OPTIONS, standsAlone })), [
+      "1",
+      "call-2",
+      "call-3",
+      "4",
+      "run-5",
+    ])
+    assert.deepStrictEqual(runKeysOf(turn.answer, standsAlone), ["run-5"])
   })
 
   it("ranks the blocks of text and thinking, whatever comes between", () => {
@@ -315,7 +344,12 @@ describe("shownRows", () => {
     Array.from({ length: count }, (_, index) => ({
       kind: "item" as const,
       key: `${index + 1}` as const,
-      item: { kind: "notice" as const, seq: index + 1, level: "info" as const, text: { literal: "" } },
+      item: {
+        kind: "notice" as const,
+        seq: index + 1,
+        level: "info" as const,
+        text: { literal: "" },
+      },
     }))
   const drawnCount = (rows: ReadonlyArray<Row>, shown: ReadonlyArray<Shown>) =>
     shownParts(rows, shown).reduce((sum, part) => sum + part.rows.length, 0)

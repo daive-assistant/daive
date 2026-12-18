@@ -4,11 +4,11 @@ import { IconButton, MiddleTruncate, toast } from "@daive/sdk/ui"
 import { type Contributed, hrefOf, PluginBoundary, type SessionPanel } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUpRight, Bot, CircleCheck, CircleX, Copy, LoaderCircle, X } from "lucide-react"
+import { ArrowUpRight, Copy, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useMemo, useRef } from "react"
 import { workspacesAtom } from "../../../workspaces/index.ts"
 import { SessionsWebMessages } from "../../messages.ts"
-import { editedFilesOf, subagentsOf, usageOf } from "../../model/activityModel.ts"
+import { editedFilesOf, usageOf } from "../../model/activityModel.ts"
 import type { Item } from "../../model/conversationModel.ts"
 import { OVERVIEW_SIDE } from "../../model/sideModel.ts"
 import { ContextGauge } from "./ContextGauge.tsx"
@@ -36,7 +36,7 @@ const Section = ({
 )
 
 /**
- * The session's overview, the core's own side (`o`): the subagents Claude sent, the files it
+ * The session's overview, the core's own side (`o`): the files Claude
  * edited here (from the receipts of 18), its context and cost, the plugins' panels, and its details
  * (folder, workspace, ID). It draws its whole self, bar included; Escape closes it.
  */
@@ -63,7 +63,6 @@ export const OverviewSide = ({
   const text = useText()
   const f = useFormatters()
   const workspaces = useAtomValue(workspacesAtom)
-  const subagents = useMemo(() => subagentsOf(items), [items])
   const usage = useMemo(() => usageOf(items), [items])
   const edited = useMemo(() => editedFilesOf(receipts), [receipts])
   const underWay = session.status === "running" || session.status === "waiting"
@@ -116,51 +115,6 @@ export const OverviewSide = ({
         <IconButton size="sm" icon={X} label={t("overviewClose")} onClick={onClose} />
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
-        {subagents.length === 0 ? null : (
-          <Section title={t("activitySubagents")} count={subagents.length}>
-            <ul className="flex flex-col gap-1">
-              {subagents.map((one) => {
-                const Icon =
-                  one.state === "running"
-                    ? LoaderCircle
-                    : one.state === "failed"
-                      ? CircleX
-                      : CircleCheck
-                return (
-                  <li key={one.seq}>
-                    <button
-                      type="button"
-                      title={t("activityReveal")}
-                      onClick={() => reveal(one.seq)}
-                      className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left text-small text-primary hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-focus"
-                    >
-                      <Bot aria-hidden className="size-3.5 shrink-0 text-working-dot" />
-                      <span className="min-w-0 flex-1 truncate">{one.description}</span>
-                      {/* Still: the page has one sign that turns, its status. */}
-                      <Icon
-                        aria-hidden
-                        className={`size-3.5 shrink-0 ${
-                          one.state === "running"
-                            ? "text-working-dot"
-                            : one.state === "failed"
-                              ? "text-danger-dot"
-                              : "text-success-dot"
-                        }`}
-                      />
-                      <span className="sr-only">
-                        {one.state === "running"
-                          ? t("toolRunning")
-                          : one.state === "failed"
-                            ? t("toolFailed")
-                            : t("toolDone")}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </Section>
-        )}
         {fileCount === 0 ? null : (
           <Section title={t("overviewFiles")} count={fileCount}>
             <ul className="flex flex-col gap-0.5" data-testid="overview-files">
@@ -189,7 +143,9 @@ export const OverviewSide = ({
             </ul>
             {fileCount > FILES_SHOWN ? (
               <p className="text-small text-tertiary">
-                {t("overviewFilesMore", { count: fileCount - Math.min(FILES_SHOWN, edited.files.length) })}
+                {t("overviewFilesMore", {
+                  count: fileCount - Math.min(FILES_SHOWN, edited.files.length),
+                })}
               </p>
             ) : null}
             <p className="text-small text-secondary">
@@ -230,7 +186,10 @@ export const OverviewSide = ({
         <Section title={t("overviewDetails")}>
           <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 text-small">
             <dt className="text-secondary">{t("folder")}</dt>
-            <dd className="min-w-0 truncate font-mono text-mono-sm text-primary" title={session.cwd}>
+            <dd
+              className="min-w-0 truncate font-mono text-mono-sm text-primary"
+              title={session.cwd}
+            >
               {session.cwd}
             </dd>
             <dd>

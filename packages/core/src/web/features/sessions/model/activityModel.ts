@@ -1,5 +1,5 @@
 /**
- * The overview of a session (`OverviewSide`): its subagents, the files Claude edited, what its
+ * The overview of a session (`OverviewSide`): the files Claude edited, what its
  * answers cost and took and how full its context is, from its conversation and its receipts
  * alone. Pure.
  */
@@ -10,35 +10,6 @@ import {
   type WorkspaceGit,
 } from "@daive/sdk/contracts"
 import type { Item } from "./conversationModel.ts"
-import { isFailedResult } from "./toolLooks.ts"
-
-/** The tools that send a subagent: told apart, under "Subagents". */
-const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["Task", "Agent"])
-
-/** A subagent Claude sent, for the overview: what it was sent to do, and whether it is back. */
-export interface SubagentOf {
-  readonly seq: number
-  readonly description: string
-  readonly state: "running" | "done" | "failed"
-}
-
-/** The subagents of `items`, in the order they were sent. */
-export const subagentsOf = (items: ReadonlyArray<Item>): ReadonlyArray<SubagentOf> =>
-  items.flatMap((item) => {
-    if (item.kind !== "tool" || !SUBAGENT_TOOLS.has(item.use.tool)) return []
-    const input = item.use.input
-    const description =
-      typeof input === "object" && input !== null && "description" in input
-        ? String((input as { readonly description: unknown }).description)
-        : ""
-    return [
-      {
-        seq: item.seq,
-        description,
-        state: item.result === null ? "running" : isFailedResult(item.result) ? "failed" : "done",
-      },
-    ]
-  })
 
 /**
  * What the answers of a conversation took: their time (`null` when none told one) and the turns,

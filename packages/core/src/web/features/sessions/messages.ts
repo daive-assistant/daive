@@ -302,13 +302,11 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     effortNotTaken: "This model takes no effort.",
     effortDefaultLabel: "Default effort",
     effortLabel: (p: { effort: string }) => `${p.effort} effort`,
-    activityReveal: "Show it in the conversation",
     changesCountHint: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
         one: `${p.count} file changed in its folder, by Claude or not`,
         other: `${p.count} files changed in its folder, by Claude or not`,
       }),
-    activitySubagents: "Subagents",
     usageUnderWay: "under way",
     endStopped: (p: { time: string }) => `Stopped by me at ${p.time}`,
     usageCost: "Estimated cost",
@@ -444,5 +442,63 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     overviewDetails: "Details",
     overviewWorkspace: "Workspace",
     overviewId: "ID",
+    nowLost: (p: { time: string }) => `Connection lost. This is what I knew at ${p.time}.`,
+    nowNeedsMe: (p: { tool: string; subject: string }) =>
+      p.subject === ""
+        ? `Claude waits for my answer · ${p.tool}`
+        : `Claude waits for my answer · ${p.tool} ${p.subject}`,
+    nowNeedsMeMany: (p: { count: number }, f: Formatters) => `${f.number(p.count)} answers wait`,
+    nowTaskAsks: (p: { label: string; tool: string }) => `${p.label} asks to use ${p.tool}`,
+    nowRunning: (p: { label: string }) => `Running ${p.label}`,
+    nowAgentWorking: (p: { label: string }) => `${p.label} is working`,
+    nowSendToBackground: "Send to background",
+    nowPausedIn: (p: { time: string; duration: string }) =>
+      `Claude's usage limit is reached. Resumes at ${p.time}, in ${p.duration}.`,
+    nowPaused: (p: { time: string }) => `Claude's usage limit is reached. Resumes at ${p.time}.`,
+    nowRetrying: (p: { attempt: number; of: number }) =>
+      `Claude did not answer. Trying again, ${p.attempt} of ${p.of}`,
+    nowRetryingIn: (p: { duration: string }) => `in ${p.duration}`,
+    nowCompacting: "Making room in the conversation",
+    nowInterrupted: "Daive restarted in the middle of an answer.",
+    nowWorkingOn: (p: { verb: string; subject: string }) =>
+      `Claude ${p.verb.charAt(0).toLowerCase()}${p.verb.slice(1)}${p.subject === "" ? "" : ` ${p.subject}`}`,
+    nowThinking: "Claude is thinking",
+    nowBackground: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Waiting for 1 task. I can still write.",
+        other: `Waiting for ${f.number(p.count)} tasks. I can still write.`,
+      }),
+    nowReady: "Ready",
+    nowNew: "Ready for my first message",
+    nowReceiptHint: "What the last answer did (r)",
+    nowTasks: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 task", other: `${f.number(p.count)} tasks` }),
+    nowRowsShow: "Show the tasks under way",
+    nowRowsHide: "Hide the tasks under way",
+    nowRows: "Tasks under way",
+    nowMore: (p: { count: number }, f: Formatters) => `+ ${f.number(p.count)} more`,
+    nowElsewhere: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 other task", other: `${f.number(p.count)} other tasks` }),
+    nowElsewhereHint:
+      "Started where this conversation does not show: inside a workflow, or by a peer agent.",
+    nowStop: "Stop",
+    nowStopConfirm: "Stop it?",
+    nowStopping: "Stopping",
+    nowShowTask: "Show it in the conversation",
+    nowTurnTime: "Time of this answer",
+    nowPlanHint: "The plan's steps",
+    taskWorking: "Working",
+    taskPaused: "Paused",
+    taskInside: (p: { count: number }, f: Formatters) => `${f.number(p.count)} inside`,
+    titleNeedsMe: "Needs me",
+    titleWorking: "Working",
+    titleReady: "Ready",
+    titleFailed: "Failed",
+    titleStopped: "Stopped",
+    documentTitle: (p: { word: string; title: string }) => `${p.word} · ${p.title}`,
+    shortcutComposer: "Go to the message field",
+    shortcutNeedsMe: "Go to what waits for me",
+    shortcutBackground: "Send what Claude waits on to the background",
+    shortcutWork: "Go to the tasks under way",
   },
 })

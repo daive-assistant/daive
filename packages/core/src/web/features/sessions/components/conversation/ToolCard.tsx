@@ -9,9 +9,7 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
-  CircleDashed,
   CircleDot,
-  CircleX,
   FilePen,
   FilePlus,
   FileText,
@@ -200,7 +198,7 @@ const stringOf = (input: Readonly<Record<string, unknown>>, key: string) => {
 }
 
 /** The body of a call, by its kind, in titled blocks. */
-const Body = ({
+export const CallBody = ({
   use,
   result,
   kind,
@@ -318,7 +316,7 @@ const Body = ({
  * What Daive kept of a call of one of its tools: how long it took, and what its program wrote
  * to its log; nothing for another tool.
  */
-const CallDetails = ({ result }: { readonly result: ToolResult | null }) => {
+export const CallDetails = ({ result }: { readonly result: ToolResult | null }) => {
   const t = useT(SessionsWebMessages)
   const details = result?.details
   if (details === undefined) return null
@@ -411,54 +409,10 @@ export const CallLine = ({
 }
 
 /**
- * A subagent Claude sent (`Task`, `Agent`), as a card: "Subagent", what it was sent to do in
- * words, how it stands, and its report once it gave one, folded when long. What it did on the way
- * stays out of the conversation, as Claude Code keeps it.
- */
-const SubagentCard = ({ item, ended }: { readonly item: ToolItem; readonly ended: boolean }) => {
-  const t = useT(SessionsWebMessages)
-  const hit = useContext(ShownHit) === item.seq
-  const { cwd } = useSessionFacts()
-  const look = lookOf(item.use.tool, item.use.input, item.result, cwd)
-  const state = callStateOf(item, ended)
-  const Icon =
-    state === "running"
-      ? LoaderCircle
-      : state === "ok"
-        ? CircleCheck
-        : state === "error"
-          ? CircleX
-          : state === "asks"
-            ? ShieldQuestionMark
-            : CircleDashed
-  return (
-    <section
-      data-seq={item.seq}
-      aria-label={`${t("verbSubagent")} · ${look.subject}`}
-      className={`flex min-w-0 flex-col gap-1.5 rounded-lg border border-default bg-sunken/40 px-3 py-2 text-small ${hit ? "ring-2 ring-focus/50 ring-offset-2 ring-offset-raised data-search-marked:ring-0 data-search-marked:ring-offset-0" : ""}`}
-    >
-      <header className="flex min-w-0 items-center gap-2">
-        <Bot aria-hidden className="size-3.5 shrink-0 text-working-dot" />
-        <span className="shrink-0 font-medium text-primary">{t("verbSubagent")}</span>
-        <span className="min-w-0 truncate text-secondary">{look.subject}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-tertiary">
-          <Icon aria-hidden className={`size-3.5 ${STATE_ICON[state]}`} />
-          {t(STATE_LABEL[state])}
-        </span>
-      </header>
-      {item.result === null || item.result.text.trim() === "" ? null : item.result.isError ? (
-        <Output result={item.result} />
-      ) : (
-        <Markdown source={item.result.text} variant="compact" fold={{ maxHeight: 120 }} />
-      )}
-    </section>
-  )
-}
-
-/**
  * A call of a tool: its line, and its body once opened (`open`, kept by its row). A plugin's
  * `toolCards` draws the body of its tools (and of any tool it chose to draw), under the same line.
- * Its request shows under it. A subagent is a card of its own. In a group (`grouped`), the line
+ * Its request shows under it. The call that started a task is the task's line (`TaskLine`). In a
+ * group (`grouped`), the line
  * sits in the group's box; the same node either way, so that a group that forms keeps it.
  */
 export const ToolCard = ({
@@ -485,14 +439,6 @@ export const ToolCard = ({
   const facts = useSessionFacts()
   const hit = useContext(ShownHit) === item.seq
   const kind = lookOf(item.use.tool, item.use.input, item.result, facts.cwd).kind
-  if (kind === "subagent" && custom === undefined) {
-    return (
-      <div id={id} className="flex min-w-0 flex-col gap-1.5">
-        <SubagentCard item={item} ended={ended} />
-        {children === undefined || children === null ? null : <div>{children}</div>}
-      </div>
-    )
-  }
   return (
     <div
       id={id}
@@ -505,7 +451,7 @@ export const ToolCard = ({
         <div className="mt-1.5 mb-1 ml-5">
           {custom?.value.card === undefined ? (
             <>
-              <Body use={item.use} result={item.result} kind={kind} cwd={facts.cwd} />
+              <CallBody use={item.use} result={item.result} kind={kind} cwd={facts.cwd} />
               <CallDetails result={item.result} />
             </>
           ) : (

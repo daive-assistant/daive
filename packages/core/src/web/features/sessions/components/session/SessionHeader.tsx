@@ -1,13 +1,6 @@
 import { CORE_SOURCE, type Session, type SessionOptions, type Text } from "@daive/sdk/contracts"
-import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import {
-  IconButton,
-  Menu,
-  SegmentedControl,
-  toast,
-  Tooltip,
-  useDocumentTitle,
-} from "@daive/sdk/ui"
+import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { IconButton, Menu, SegmentedControl, Tooltip, toast, useDocumentTitle } from "@daive/sdk/ui"
 import { type Contributed, hrefOf, type SessionSide } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
@@ -26,6 +19,7 @@ import {
 import { type ReactNode, useState } from "react"
 import { RunOriginChip } from "../../../runs/index.ts"
 import { workspaceGitAtom, workspacesAtom, worktreeRouteOf } from "../../../workspaces/index.ts"
+import { nowTitleAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { changesCountOf } from "../../model/activityModel.ts"
 import { closeChoiceOf } from "../../model/sessionsModel.ts"
@@ -35,7 +29,7 @@ import { SessionStatus } from "../SessionStatus.tsx"
 import { ContextMeter } from "./ContextMeter.tsx"
 import { OptionsButton } from "./OptionsButton.tsx"
 import { SideToggles } from "./SessionSides.tsx"
-import { type SearchState, SearchField, TurnsMenu } from "./TurnsMenu.tsx"
+import { SearchField, type SearchState, TurnsMenu } from "./TurnsMenu.tsx"
 
 export type SessionTab = "conversation" | "changes"
 
@@ -200,7 +194,12 @@ export const SessionHeader = ({
   const f = useFormatters()
   const [closing, setClosing] = useState(false)
   const { refused } = closeChoiceOf(session)
-  useDocumentTitle(session.title)
+  // The tab says where the session stands, as the line « Now » does: `Needs me · Sign the webhooks`.
+  const word = useAtomValue(nowTitleAtom(session.id))
+  const say = useText()
+  useDocumentTitle(
+    word === null ? session.title : t("documentTitle", { word: say(word), title: session.title }),
+  )
   const copy = (value: string) => {
     void navigator.clipboard
       .writeText(value)
@@ -213,15 +212,20 @@ export const SessionHeader = ({
       className="@container relative z-20 flex shrink-0 flex-col border-b border-default bg-canvas"
     >
       <div className="flex h-11 min-w-0 items-center gap-2 px-3">
-        <IconButton size="sm" icon={ArrowLeft} label={t("backToSessions")} href={hrefOf("/sessions")} />
+        <IconButton
+          size="sm"
+          icon={ArrowLeft}
+          label={t("backToSessions")}
+          href={hrefOf("/sessions")}
+        />
         <h1 className="min-w-0 flex-1 truncate text-title text-primary" title={session.title}>
           {session.title}
         </h1>
         <span className="flex shrink-0 items-center @max-[36rem]:hidden">
-          <SessionStatus session={session} />
+          <SessionStatus session={session} still />
         </span>
         <span className="hidden shrink-0 items-center @max-[36rem]:flex">
-          <SessionStatus session={session} iconOnly />
+          <SessionStatus session={session} iconOnly still />
         </span>
         <span className="ml-2 flex min-w-0 shrink items-center gap-1 @max-[36rem]:ml-0">
           <OptionsButton session={session} onChange={onOptions} />

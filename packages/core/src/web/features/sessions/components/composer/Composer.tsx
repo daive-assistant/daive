@@ -30,14 +30,13 @@ import { composerTextAtom } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { commandQueryOf } from "../../model/commandModel.ts"
 import { mentionAt, replaceMention } from "../../model/mentionModel.ts"
+import { REFUSED_MS } from "../../model/nowModel.ts"
 import { composerStateOf, firstLine, putBack, takeQueued } from "../../model/sessionsModel.ts"
 import { composerCommandOf } from "../../model/shellModel.ts"
 import { useSessionCommands } from "../conversation/Commands.tsx"
-import { ERROR_MILLIS } from "../session/Strips.tsx"
-import { AwaitsPlaceBanner, useStartNow } from "./AwaitsPlaceBanner.tsx"
+import { useRetryPausedTurn } from "../now/NowDock.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
-import { PauseBanner, useRetryPausedTurn } from "./PauseBanner.tsx"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
 export interface ComposerActions {
@@ -168,7 +167,6 @@ export const Composer = ({
   const queued = session?.queued ?? []
   const paused = session !== null && isPaused(session)
   const retry = useRetryPausedTurn(session?.id)
-  const startNow = useStartNow(session?.id)
   const empty = text.trim() === ""
   const { mentions, completions, plugins } = useSlots()
   const say = useText()
@@ -255,7 +253,7 @@ export const Composer = ({
 
   useEffect(() => {
     if (error === null) return
-    const timer = setTimeout(() => setError(null), ERROR_MILLIS)
+    const timer = setTimeout(() => setError(null), REFUSED_MS)
     return () => clearTimeout(timer)
   }, [error])
 
@@ -355,17 +353,6 @@ export const Composer = ({
         void send()
       }}
     >
-      {session !== null && paused ? (
-        <PauseBanner
-          session={session}
-          onTryNow={retry}
-          onStop={() => void stop()}
-          busy={pending !== null}
-        />
-      ) : null}
-      {session !== null && (session.awaitsPlace ?? null) !== null ? (
-        <AwaitsPlaceBanner session={session} onStartNow={startNow} />
-      ) : null}
       {queued.length === 0 ? null : (
         <QueueRows
           queued={queued}

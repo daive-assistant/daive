@@ -146,6 +146,18 @@ describe("pressKey", () => {
     expect(late.match).toBeNull()
   })
 
+  it("ends `g w` before `w` alone, and lets `w` alone go to the tasks", () => {
+    const both = [binding("goWorkspaces", "g w"), binding("sessionWork", "w")]
+    const first = pressKey(both, null, press("g", { at: 1000 }))
+    expect(first.match).toBeNull()
+    expect(pressKey(both, first.pending, press("w", { at: 1200 })).match?.id).toBe("goWorkspaces")
+    expect(pressKey(both, null, press("w", { at: 3000 })).match?.id).toBe("sessionWork")
+    // The page's keys come from the core's table: `w` and `g w` are both in it.
+    const ids = CORE_BINDINGS.map((one) => one.id)
+    expect(ids).toContain("sessionWork")
+    expect(ids).toContain("goWorkspaces")
+  })
+
   it("tells Shift with a letter from the letter alone", () => {
     const both = [binding("rerun", "shift+r"), binding("receipt", "r")]
     expect(pressKey(both, null, press("R", { shift: true })).match?.id).toBe("rerun")

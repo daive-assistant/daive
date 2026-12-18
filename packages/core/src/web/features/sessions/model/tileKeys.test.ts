@@ -45,6 +45,16 @@ describe("tileKeyAction", () => {
     assert.isNull(tileKeyAction(press("r", { rerun: true })))
   })
 
+  it("takes the keys of the line « Now » outside a field, as the page does", () => {
+    assert.strictEqual(tileKeyAction(press("i")), "composer")
+    assert.strictEqual(tileKeyAction(press(".")), "needsMe")
+    assert.strictEqual(tileKeyAction(press("b")), "background")
+    assert.strictEqual(tileKeyAction(press("w")), "work")
+    assert.isNull(tileKeyAction(press("b", { typing: true })))
+    assert.isNull(tileKeyAction(press("w", { mod: true })))
+    assert.isNull(tileKeyAction(press("w", { alt: true })))
+  })
+
   it("leaves any other key alone", () => {
     assert.isNull(tileKeyAction(press("Escape")))
     assert.isNull(tileKeyAction(press("[", { mod: true })))
