@@ -129,12 +129,15 @@ export const hold = (first: Server, options: HoldOptions) => {
       if (ended) void close(closer).catch(() => {})
       else closers.push(closer)
     },
-    /** Starts the server again for a change of `path`: the one that runs stops first. */
-    changed: (path: string) => {
+    /**
+     * Starts the server again, `why` ending the line that says so ("<path> changed"): the one that
+     * runs stops first.
+     */
+    changed: (why: string) => {
       if (stopping) return
       const running = current.child.exitCode === null && current.child.signalCode === null
       if (!waiting && !running) return
-      say(`\n${what} starts again: ${path} changed.\n`)
+      say(`\n${what} starts again: ${why}.\n`)
       if (waiting) follow(current.next({ _tag: "Reload" }))
       else current.reload()
     },

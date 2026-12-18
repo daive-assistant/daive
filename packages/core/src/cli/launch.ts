@@ -16,6 +16,10 @@ import { Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { loadProject } from "../loadProject.ts"
 import {
+  batchOf,
+  type Change,
+  changeOf,
+  type LocalPlugin,
   PROJECT_CONFIG_FILE,
   PROJECT_STATE_FOLDER,
   type ProjectDescriptor,
@@ -33,7 +37,7 @@ import {
   type Asked,
   ENTRIES,
   entryUrlOf,
-  isServerSource,
+  restartWhyOf,
   SANDBOX_DEVTOOLS,
   type ServerVariables,
   sandboxServerEnv,
@@ -231,10 +235,14 @@ interface Watched {
 }
 
 /** The plugins `project` lists that are someone's sources rather than installed. */
-const ownPluginsOf = (project: ProjectDescriptor): ReadonlyArray<string> =>
+const ownPluginsOf = (project: ProjectDescriptor): ReadonlyArray<LocalPlugin> =>
   project.plugins
-    .map(({ directory }) => realpathSync(directory))
-    .filter((folder) => !isInstalled(folder))
+    .map((plugin) => ({
+      id: plugin.id,
+      directory: realpathSync(plugin.directory),
+      server: plugin.entries.server !== undefined,
+    }))
+    .filter(({ directory }) => !isInstalled(directory))
 
 /**
  * The folders a watched sandbox of `project` starts again for: its folder, and each plugin it
@@ -244,7 +252,9 @@ const sandboxWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> =>
   const root = realpathSync(project.root)
   return [
     root,
-    ...ownPluginsOf(project).filter((folder) => !`${folder}${sep}`.startsWith(`${root}${sep}`)),
+    ...ownPluginsOf(project)
+      .map(({ directory }) => directory)
+      .filter((folder) => !`${folder}${sep}`.startsWith(`${root}${sep}`)),
   ].map((folder) => ({ folder, recursive: true }))
 }
 
@@ -256,25 +266,37 @@ const sandboxWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> =>
  */
 const devWatchedOf = (project: ProjectDescriptor): ReadonlyArray<Watched> => [
   { folder: realpathSync(project.root), recursive: false },
-  ...[...ownPluginsOf(project), ...serverSources()].map((folder) => ({ folder, recursive: true })),
+  ...[...ownPluginsOf(project).map(({ directory }) => directory), ...serverSources()].map(
+    (folder) => ({ folder, recursive: true }),
+  ),
 ]
 
 /**
- * Tells `changed` once a source of `watched` changes (`isServerSource`), a save at a time. Gives
- * what stops the watching.
+ * Tells `changed` what a save made of the sources of `watched`: every path seen while the sources
+ * stay still (`WATCH_SETTLE_MS`) goes through `changeOf`, the whole through `batchOf`, so a
+ * `git checkout` is one batch. Nothing is told for a batch that changes nothing. Gives what stops
+ * the watching.
  */
 const watchSources = (
   watched: ReadonlyArray<Watched>,
-  changed: (path: string) => void,
+  plugins: ReadonlyArray<LocalPlugin>,
+  mode: "dev" | "sandbox",
+  changed: (why: string) => void,
 ): (() => void) => {
   let timer: NodeJS.Timeout | null = null
+  let seen: Array<Change> = []
   const watchers: Array<FSWatcher> = watched.map(({ folder, recursive }) =>
     watch(folder, { recursive }, (_event, file) => {
-      if (file === null || !isServerSource(file)) return
+      if (file === null) return
+      const change = changeOf(folder, file, plugins, mode)
+      if (change._tag === "None") return
+      seen.push(change)
       if (timer !== null) clearTimeout(timer)
       timer = setTimeout(() => {
         timer = null
-        changed(join(folder, file))
+        const why = restartWhyOf(batchOf(seen))
+        seen = []
+        if (why !== null) changed(why)
       }, WATCH_SETTLE_MS)
     }),
   )
@@ -315,7 +337,8 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
   // `dev` outlives a server that fails while I edit: the next save starts it again.
   const run = hold(serve(), { watching: mode === "dev", what: "The server" })
   if (watching !== null) run.closing(watching.close)
-  if (mode === "dev") run.closing(watchSources(devWatchedOf(project), run.changed))
+  if (mode === "dev")
+    run.closing(watchSources(devWatchedOf(project), ownPluginsOf(project), "dev", run.changed))
 
   const url = `http://localhost:${webPort}`
   const runFile = join(launch.runFiles, RUN_FILE)
@@ -445,7 +468,10 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
     { watching, what: "The sandbox's server" },
   )
   if (interfaceBuild !== null) run.closing(interfaceBuild.close)
-  if (watching) run.closing(watchSources(sandboxWatchedOf(project), run.changed))
+  if (watching)
+    run.closing(
+      watchSources(sandboxWatchedOf(project), ownPluginsOf(project), "sandbox", run.changed),
+    )
 
   said("sandbox", [
     `open ${accessLinkOf(webUrl, token)}`,

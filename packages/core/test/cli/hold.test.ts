@@ -87,12 +87,12 @@ describe("a run that watches its sources", () => {
       "The server stopped (code 1): it starts again at the next change of a source.",
     ])
     expect(started.length).toBe(1)
-    run.changed("/project/src/server.ts")
+    run.changed("/project/src/server.ts changed")
     expect(said.at(-1)).toBe("The server starts again: /project/src/server.ts changed.")
     expect(started.length).toBe(2)
     expect(await settled(() => isReady(1))).toBe(true)
     // A change while it runs stops it, then starts it as it was.
-    run.changed("/project/src/other.ts")
+    run.changed("/project/src/other.ts changed")
     expect(await settled(() => started.length === 3)).toBe(true)
     expect(started[1]?.exitCode).toBe(INTERRUPTED_EXIT_CODE)
     expect(await settled(() => isReady(2))).toBe(true)
@@ -108,7 +108,7 @@ describe("a run that watches its sources", () => {
     expect(said).toEqual([
       "The server stopped (SIGKILL): it starts again at the next change of a source.",
     ])
-    run.changed("/project/src/server.ts")
+    run.changed("/project/src/server.ts changed")
     expect(started.length).toBe(2)
     expect(code()).toBeNull()
   })
@@ -122,7 +122,7 @@ describe("a run that watches its sources", () => {
       expect(closed()).toBe(1)
       expect(started.length).toBe(1)
       // A change after it ended starts nothing.
-      run.changed("/project/src/server.ts")
+      run.changed("/project/src/server.ts changed")
       expect(started.length).toBe(1)
     }
   })

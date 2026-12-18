@@ -1,3 +1,5 @@
+import type { Batch } from "../project/index.ts"
+
 /**
  * The commands of `daive`, as a table: what each one is, and which entry point of the server it
  * starts. Pure: the table is what a test reads to hold that only `dev` and `start` ever reach the
@@ -227,15 +229,16 @@ export const sandboxServerEnv = (
 }
 
 /**
- * Whether a change of `file` (a path inside a watched folder) may change what a server runs: a
- * source, outside what only the browser loads, the tests, what is built and what is installed.
- * A hidden file or folder never is: the run files the command writes in the project
- * (`.daive-sandbox.json`, `.daive-dev.json`) would otherwise start the server again at once.
+ * Why the server starts again for `batch`, to end the line that says so, `null` when it does not.
+ * A plugin to load again starts it again too, until the server loads one itself.
  */
-export const isServerSource = (file: string): boolean => {
-  const path = file.replaceAll("\\", "/")
-  if (!/\.(ts|json|ya?ml)$/.test(path)) return false
-  if (/(^|\/)\./.test(path)) return false
-  if (/(^|\/)(node_modules|web|test|dist)\//.test(path)) return false
-  return !/\.test\.tsx?$/.test(path)
+export const restartWhyOf = (batch: Batch): string | null => {
+  switch (batch._tag) {
+    case "None":
+      return null
+    case "Restart":
+      return batch.why
+    case "Reload":
+      return `${batch.plugins.map(({ id, files }) => `${id} (${files.join(", ")})`).join("; ")} changed`
+  }
 }
