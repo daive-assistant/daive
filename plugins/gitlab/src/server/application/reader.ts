@@ -121,7 +121,7 @@ export const makeReader = (rest: GitLabRest) => {
   /**
    * The open merge requests GitLab gives for one sync query, as it narrows them (`listScopeOf`):
    * from a project, else a group of that path, else every one I can see; the most recently updated
-   * first, `MAX_PAGES` of 100 at most, with what GitLab says they total.
+   * first, five pages of 100 at most, with what GitLab says they total.
    */
   const listOf = (connection: Connection, scope: ListScope) => {
     const params = {
@@ -131,7 +131,7 @@ export const makeReader = (rest: GitLabRest) => {
       order_by: "updated_at",
       ...scope.params,
     }
-    const listFrom = (path: string) => rest.list(connection, path, RestMergeRequests, params)
+    const listFrom = (path: string) => rest.pages(connection, path, RestMergeRequests, params)
     if (scope.path === null) return listFrom("/merge_requests")
     const segment = projectSegment(scope.path)
     return listFrom(`/projects/${segment}/merge_requests`).pipe(
@@ -241,7 +241,7 @@ export const makeReader = (rest: GitLabRest) => {
               () => Effect.succeed(null),
             ),
           ),
-          diffStats: rest.list(connection, `${path}/diffs`, RestDiffs).pipe(
+          diffStats: rest.pages(connection, `${path}/diffs`, RestDiffs).pipe(
             Effect.map((page) => (page.truncated ? null : diffStatsOf(page.items))),
             Effect.catchIf(
               (error) =>
@@ -251,7 +251,7 @@ export const makeReader = (rest: GitLabRest) => {
               () => Effect.succeed(null),
             ),
           ),
-          discussions: rest.list(connection, `${path}/discussions`, RestDiscussions),
+          discussions: rest.pages(connection, `${path}/discussions`, RestDiscussions),
           reviewers: rest.get(connection, `${path}/reviewers`, RestReviewers).pipe(
             Effect.map((found): RestReviewers | null => found),
             Effect.catchIf(
@@ -362,7 +362,7 @@ export const makeReader = (rest: GitLabRest) => {
           const [head, jobs] = yield* Effect.all(
             [
               rest.get(connection, base, RestPipeline),
-              rest.list(connection, `${base}/jobs`, RestJobs, { include_retried: "false" }).pipe(
+              rest.pages(connection, `${base}/jobs`, RestJobs, { include_retried: "false" }).pipe(
                 Effect.map((page) => ({ items: page.items, truncated: page.truncated })),
                 Effect.catchIf(
                   (error) => error.reason === "forbidden",
@@ -390,7 +390,7 @@ export const makeReader = (rest: GitLabRest) => {
     projectId: number,
     iid: number,
   ): Effect.Effect<MergeRequestCommits, RemoteError> =>
-    rest.list(connection, `${mergeRequestPath(projectId, iid)}/commits`, RestCommits).pipe(
+    rest.pages(connection, `${mergeRequestPath(projectId, iid)}/commits`, RestCommits).pipe(
       Effect.map((page) => {
         const read = commitsOf(page)
         const origin = originOf(connection.url)
@@ -443,7 +443,7 @@ export const makeReader = (rest: GitLabRest) => {
     name: string,
   ): Effect.Effect<boolean, RemoteError> =>
     rest
-      .list(connection, `/projects/${projectId}/labels`, RestLabels, {
+      .pages(connection, `/projects/${projectId}/labels`, RestLabels, {
         search: name,
         include_ancestor_groups: "true",
       })

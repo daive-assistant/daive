@@ -309,7 +309,7 @@ describe("gitlab_post_review, called by a session", () => {
         assert.include(said, '"posted"')
         assert.match(said, /merge_requests\/42#note_\d+/)
         assert.deepStrictEqual(
-          fake.writes.map((one) => [one.kind, one.mr]),
+          fake.writes.map((one) => [one.kind, one.entity?.id]),
           [
             ["merge_request.discussion", "1042"],
             ["merge_request.discussion", "1042"],
@@ -615,7 +615,10 @@ describe("the functions of the merge request kind, called by an action", () => {
             [6204, "smoke", "deploy", "manual"],
           ],
         )
-        assert.deepStrictEqual(ctx.fake.writes, [])
+        assert.deepStrictEqual(
+          ctx.fake.writes.map(({ kind, entity, body }) => ({ kind, mr: entity?.id, body })),
+          [],
+        )
         assert.isFalse(ctx.fake.requests.some((one) => one.method !== "GET"))
       }),
     ),
@@ -687,9 +690,10 @@ describe("the functions of the merge request kind, called by an action", () => {
         const result = yield* resultOf(ctx, allowed)
         assert.sameMembers(result.outputs?.labels as Array<string>, ["docs", "backend"])
         assert.strictEqual(result.preview?.operation, "gitlab.add_labels")
-        assert.deepStrictEqual(ctx.fake.writes, [
-          { kind: "merge_request.update", mr: "1042", body: { add_labels: "docs,backend" } },
-        ])
+        assert.deepStrictEqual(
+          ctx.fake.writes.map(({ kind, entity, body }) => ({ kind, mr: entity?.id, body })),
+          [{ kind: "merge_request.update", mr: "1042", body: { add_labels: "docs,backend" } }],
+        )
       }),
     ),
   )
