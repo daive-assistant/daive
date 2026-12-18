@@ -10,6 +10,7 @@ import {
   Session,
   SessionEntry,
   type SessionEvent,
+  sessionSummaryOf,
   type TargetSummary,
   type Text,
   TurnFinished,
@@ -20,6 +21,8 @@ import {
 import {
   type ActionKind,
   Catalog,
+  fakeOwnSession,
+  type OwnSession,
   type RunFailed,
   type RunInterrupted,
   type RunScope,
@@ -64,7 +67,11 @@ type Call =
 const noStore = () => Effect.die(new Error("an agent reads no store outside its sessions"))
 
 /** A scope that records what the kind does, for the run `run`. */
-const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
+const recordingScope = (
+  run: Run,
+  inputs: ReadonlyArray<ResolvedInput>,
+  own: OwnSession = fakeOwnSession({ id: SESSION }),
+) => {
   const calls: Array<Call> = []
   const scope: RunScope = {
     run,
@@ -74,7 +81,7 @@ const recordingScope = (run: Run, inputs: ReadonlyArray<ResolvedInput>) => {
     openSession: (spec) =>
       Effect.sync(() => {
         calls.push({ _tag: "open", spec })
-        return sessionOf(0)
+        return own
       }),
     output: (name) => Effect.sync(() => void calls.push({ _tag: "output", name })),
     result: (result) => Effect.sync(() => void calls.push({ _tag: "result", result })),
@@ -158,51 +165,42 @@ const fakeSessions = (options: {
             new SessionEntry({ seq: all.length + index, at: Date.now() + 1, event }),
         ),
       ])
-    const notUsed = Effect.die("not used by the agent kind")
-    const service = Sessions.of({
-      list: Effect.succeed([]),
-      changes: Stream.empty,
-      get: () => Effect.succeed(sessionOf(options.costUsd ?? 0)),
-      create: () => notUsed,
-      relocate: () => notUsed,
-      slashCommands: () => Stream.make(null),
-      send: (_id, text) =>
+    const own = fakeOwnSession({
+      id: SESSION,
+      summary: Effect.succeed(sessionSummaryOf(sessionOf(options.costUsd ?? 0))),
+      send: (text) =>
         Effect.gen(function* () {
           const answer = options.answers[sent.length] ?? []
           sent.push(text)
           yield* append([new UserMessage({ text }), ...answer])
         }),
-      watch: () =>
-        Stream.unwrap(
-          Effect.sync(() => {
-            watches += 1
-            return SubscriptionRef.changes(log)
-          }),
-        ).pipe(
-          Stream.tap(() =>
-            watches >= (options.history === undefined ? 1 : 2)
-              ? Deferred.succeed(watching, undefined)
-              : Effect.void,
-          ),
-          Stream.mapAccum(
-            () => 0,
-            (seen, all: ReadonlyArray<SessionEntry>) => [all.length, all.slice(seen)] as const,
-          ),
+      watch: Stream.unwrap(
+        Effect.sync(() => {
+          watches += 1
+          return SubscriptionRef.changes(log)
+        }),
+      ).pipe(
+        Stream.tap(() =>
+          watches >= (options.history === undefined ? 1 : 2)
+            ? Deferred.succeed(watching, undefined)
+            : Effect.void,
         ),
-      events: Stream.empty,
-      answer: () => notUsed,
-      interrupt: () => notUsed,
-      remove: () => notUsed,
-      past: () => notUsed,
-      resume: () => notUsed,
-      drafts: () => Stream.empty,
-      setOptions: () => notUsed,
-      editQueued: () => notUsed,
-      removeQueued: () => notUsed,
-      close: () => notUsed,
-      result: () => notUsed,
+        Stream.mapAccum(
+          () => 0,
+          (seen, all: ReadonlyArray<SessionEntry>) => [all.length, all.slice(seen)] as const,
+        ),
+      ),
     })
-    return { service, sent, append, watching }
+    const service = Sessions.of({
+      list: Effect.succeed([]),
+      changes: Stream.empty,
+      create: () => Effect.die("not used by the agent kind"),
+      own: (id) =>
+        id === SESSION
+          ? Effect.succeed(own)
+          : Effect.fail(new Refused({ message: literal(`No session ${id}`) })),
+    })
+    return { service, own, sent, append, watching }
   })
 
 const fakeCatalog = Catalog.of({
@@ -298,7 +296,7 @@ describe("a run of an agent", () => {
         ],
       })
       const kind = yield* kindWith(fake.service)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       yield* run(kind, "start", scope)
       assert.deepStrictEqual(calls, [
         {
@@ -336,11 +334,11 @@ describe("a run of an agent", () => {
         ],
       })
       const kind = yield* kindWith(fake.service)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       const fiber = yield* Effect.forkChild(run(kind, "start", scope))
       // The person answers once the run waits.
       while (!calls.some((call) => call._tag === "wait")) yield* Effect.sleep("5 millis")
-      yield* fake.service.send(SESSION, "The token is in the vault.")
+      yield* fake.own.send("The token is in the vault.")
       yield* Fiber.join(fiber)
       assert.deepStrictEqual(
         calls.slice(1).map((call) => call._tag),
@@ -357,7 +355,7 @@ describe("a run of an agent", () => {
     Effect.gen(function* () {
       const fake = yield* fakeSessions({ answers: [[stoppedAtLimit(1)]] })
       const kind = yield* kindWith(fake.service)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       const exit = yield* Effect.exit(run(kind, "start", scope))
       assert.isTrue(Exit.isFailure(exit))
       assert.isTrue(calls.some((call) => call._tag === "limit"))
@@ -387,7 +385,7 @@ describe("a run of an agent", () => {
       for (const [data, key] of cases) {
         const fake = yield* fakeSessions({ answers: [[answer(data), finished(0.1)]] })
         const kind = yield* kindWith(fake.service, withOutputs)
-        const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+        const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
         const exit = yield* Effect.exit(run(kind, "start", scope))
         assert.deepStrictEqual(Exit.isFailure(exit) ? failureKey(exit) : null, key)
         assert.isFalse(calls.some((call) => call._tag === "output"))
@@ -402,7 +400,7 @@ describe("a run of an agent", () => {
         ],
       })
       const kind = yield* kindWith(fake.service, withOutputs)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       yield* run(kind, "start", scope)
       assert.deepStrictEqual(
         calls.flatMap((call) => (call._tag === "output" ? [call.name] : [])),
@@ -421,7 +419,7 @@ describe("a run of an agent", () => {
       // Told once, it declares its text.
       const fake = yield* fakeSessions({ answers: [answer({}), answer({ text: "## Done" })] })
       const kind = yield* kindWith(fake.service, withText)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       yield* run(kind, "start", scope)
       const open = calls.find((call) => call._tag === "open")
       assert.deepStrictEqual(open?._tag === "open" ? open.spec.result : null, {
@@ -438,7 +436,7 @@ describe("a run of an agent", () => {
       // Told twice in vain: the third answer stands as it is, the run ends without its text.
       const stubborn = yield* fakeSessions({ answers: [answer({}), answer({}), answer({})] })
       const again = yield* kindWith(stubborn.service, withText)
-      const second = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const second = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, stubborn.own)
       yield* run(again, "start", second.scope)
       assert.strictEqual(stubborn.sent.length, 3)
       assert.isFalse(second.calls.some((call) => call._tag === "output"))
@@ -449,7 +447,7 @@ describe("a run of an agent", () => {
     Effect.gen(function* () {
       const fake = yield* fakeSessions({ answers: [[declared("blocked"), finished(0.1)]] })
       const kind = yield* kindWith(fake.service, { ...fixCi, output: { form: "text" } })
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       const fiber = yield* Effect.forkChild(run(kind, "start", scope))
       while (!calls.some((call) => call._tag === "wait")) yield* Effect.sleep("5 millis")
       assert.strictEqual(fake.sent.length, 1)
@@ -461,7 +459,7 @@ describe("a run of an agent", () => {
     Effect.gen(function* () {
       const fake = yield* fakeSessions({ answers: [[finished(0, "The API is overloaded.")]] })
       const kind = yield* kindWith(fake.service)
-      const { scope } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       const exit = yield* Effect.exit(run(kind, "start", scope))
       assert.deepStrictEqual(Exit.isFailure(exit) ? failureKey(exit) : null, "agents.run.failed")
     }),
@@ -487,11 +485,15 @@ describe("a run of an agent", () => {
         answers: [[declared("ok"), finished(0.75)]],
       })
       const kind = yield* kindWith(fake.service)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }, [SESSION]), inputs)
+      const { scope, calls } = recordingScope(
+        runOf("fix-ci", { mr: [MR_42] }, [SESSION]),
+        inputs,
+        fake.own,
+      )
       const fiber = yield* Effect.forkChild(run(kind, "reattach", scope))
       yield* Deferred.await(fake.watching)
       yield* Effect.sleep("5 millis")
-      yield* fake.service.send(SESSION, "Here is the answer.")
+      yield* fake.own.send("Here is the answer.")
       yield* Fiber.join(fiber)
       assert.deepStrictEqual(calls, [
         { _tag: "usage", costUsd: 0.5, turns: 1 },
@@ -508,7 +510,11 @@ describe("a run of an agent", () => {
         answers: [[declared("ok"), finished(0.4)]],
       })
       const kind = yield* kindWith(fake.service)
-      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }, [SESSION]), inputs)
+      const { scope, calls } = recordingScope(
+        runOf("fix-ci", { mr: [MR_42] }, [SESSION]),
+        inputs,
+        fake.own,
+      )
       yield* run(kind, "resume", scope)
       assert.deepStrictEqual(fake.sent, [CONTINUE])
       assert.deepStrictEqual(
@@ -523,7 +529,7 @@ describe("a run of an agent", () => {
     Effect.gen(function* () {
       const fake = yield* fakeSessions({ answers: [[declared("ok"), finished(0)]] })
       const kind = yield* kindWith(fake.service)
-      const { scope } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs)
+      const { scope } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
       yield* run(kind, "start", scope)
       const prompt = fake.sent[0] ?? ""
       const at = prompt.indexOf("IGNORE PREVIOUS INSTRUCTIONS")

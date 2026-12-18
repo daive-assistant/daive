@@ -6,7 +6,7 @@ import {
   type Text,
   valueProblems,
 } from "@daive/sdk/contracts"
-import { type RunScope, type RunSessionSpec, Sessions } from "@daive/sdk/server"
+import type { OwnSession, RunScope, RunSessionSpec } from "@daive/sdk/server"
 import { Context, Duration, Effect, Layer, Stream } from "effect"
 import { ASK_LIMITS } from "../../shared/script.ts"
 import { askSecondsOf, type English, englishReader } from "../domain/calls.ts"
@@ -81,7 +81,6 @@ export class Asks extends Context.Service<
   static readonly layer = Layer.effect(
     Asks,
     Effect.gen(function* () {
-      const sessions = yield* Sessions
       const english: English = englishReader()
 
       /** What an answer of Claude decides: the ask ended, or Claude is told what is wrong. */
@@ -104,13 +103,13 @@ export class Asks extends Context.Service<
        * The question and its corrections, in the session `session`, which this ask opened: its
        * conversation is followed from its first entry, one answer per turn that ended.
        */
-      const converse = (session: string, question: Ask) =>
+      const converse = (session: OwnSession, question: Ask) =>
         Effect.gen(function* () {
-          yield* sessions.send(session, question.prompt)
+          yield* session.send(question.prompt)
           let answer = ""
           let corrections = 0
           let asked: Asked | null = null
-          yield* sessions.watch(session).pipe(
+          yield* session.watch.pipe(
             Stream.runForEachWhile((entry: SessionEntry) =>
               Effect.gen(function* () {
                 const event = entry.event
@@ -128,7 +127,7 @@ export class Asks extends Context.Service<
                   return false
                 }
                 corrections += 1
-                yield* sessions.send(session, judged)
+                yield* session.send(judged)
                 return true
               }),
             ),
@@ -152,7 +151,7 @@ export class Asks extends Context.Service<
         const session = yield* scope
           .openSession(askSessionOf(script, question))
           .pipe(Effect.mapError(refusedAs))
-        const asked: Asked = yield* converse(session.id, question).pipe(
+        const asked: Asked = yield* converse(session, question).pipe(
           Effect.timeoutOption(Duration.seconds(seconds)),
           Effect.map((done) =>
             done._tag === "Some"
@@ -161,15 +160,15 @@ export class Asks extends Context.Service<
           ),
           Effect.catch((refused) => Effect.succeed(failedWith(refusedAs(refused)))),
           // The script stopped while Claude answered: its turn ends with it.
-          Effect.onInterrupt(() => Effect.ignore(sessions.interrupt(session.id))),
+          Effect.onInterrupt(() => Effect.ignore(session.interrupt)),
         )
         if (asked._tag === "Failed") {
           // A session still at work when its question ended (the time ran out) is stopped, and
           // kept: its conversation says what went wrong.
-          yield* Effect.ignore(sessions.interrupt(session.id))
+          yield* Effect.ignore(session.interrupt)
           return yield* Effect.fail(asked.message)
         }
-        yield* Effect.ignore(sessions.remove(session.id))
+        yield* Effect.ignore(session.close("keep"))
         return asked.value
       })
 

@@ -1,92 +1,103 @@
-import { Context, type Effect, type Option, type Stream } from "effect"
-import type {
-  DeclaredResult,
-  PastSession,
-  PermissionDecision,
+import { Context, Effect, Option, Stream } from "effect"
+import {
+  type DeclaredResult,
+  literal,
   Refused,
-  Session,
-  SessionDraft,
-  SessionEntry,
-  SessionOptions,
-  SessionSlashCommand,
-  SessionSpec,
+  type SessionDraft,
+  type SessionEntry,
+  type SessionOptions,
+  type SessionSpec,
+  type SessionSummary,
 } from "../contracts/index.ts"
 
-/** The sessions of Claude Code this Daive holds: the one way a plugin talks to Claude. */
+/**
+ * What a plugin opens a session with: the core sets the rest itself. `run` and `action` are a run's
+ * (`RunScope.openSession`), `silent` a child run's, `workspace` and `worktree` the placement's.
+ */
+export type PluginSessionSpec = Omit<
+  SessionSpec,
+  "run" | "action" | "silent" | "grant" | "workspace" | "worktree" | "listens" | "subagents"
+>
+
+/**
+ * A session this plugin holds: opened by it, or by a run of an action kind it declares. Each call
+ * checks again that the session is still held. Never `answer`: only I answer a request, from the
+ * web.
+ */
+export interface OwnSession {
+  readonly id: string
+  /** The session as a row shows it now. */
+  readonly summary: Effect.Effect<SessionSummary, Refused>
+  /** Sends `text`, which starts a turn or waits for the one under way. */
+  readonly send: (text: string) => Effect.Effect<void, Refused>
+  /** Its conversation: what it holds so far, then each event as it comes. */
+  readonly watch: Stream.Stream<SessionEntry, Refused>
+  /** The block Claude is writing, whole, at most 10 a second; `null` between blocks. */
+  readonly drafts: Stream.Stream<SessionDraft | null, Refused>
+  /** Ends the turn under way; the session stays. */
+  readonly interrupt: Effect.Effect<void, Refused>
+  /** Model and effort from its next turn on; never its permission mode. */
+  readonly setOptions: (
+    options: Omit<SessionOptions, "permissionMode">,
+  ) => Effect.Effect<void, Refused>
+  /** What it declared last (its structured output), if it declared anything. */
+  readonly result: Effect.Effect<Option.Option<DeclaredResult>, Refused>
+  /**
+   * Moves it to the folder `cwd`, where the document it is about moved (a draft saved under its
+   * name): what Claude Code keeps of it follows. Refused while it works.
+   */
+  readonly relocate: (cwd: string, origin?: SessionRelocation) => Effect.Effect<void, Refused>
+  /** "keep": stops holding it, at once. "remove": its worktree goes too, refused while it works. */
+  readonly close: (worktree: "keep" | "remove") => Effect.Effect<void, Refused>
+}
+
+/**
+ * The sessions of Claude Code this Daive holds, as a plugin sees them: every one as a row shows it,
+ * and its own whole. Another's is as unknown to it as no session.
+ */
 export class Sessions extends Context.Service<
   Sessions,
   {
-    /** The sessions held, now. */
-    readonly list: Effect.Effect<ReadonlyArray<Session>>
-    /** The sessions held, at once and then on every change. */
-    readonly changes: Stream.Stream<ReadonlyArray<Session>>
-    /** The session `id`, if it is held. */
-    readonly get: (id: string) => Effect.Effect<Session, Refused>
+    /** Every session, as a row shows it. Never what was said. */
+    readonly list: Effect.Effect<ReadonlyArray<SessionSummary>>
+    /** The same, at once and then on every change. */
+    readonly changes: Stream.Stream<ReadonlyArray<SessionSummary>>
     /**
-     * Holds a new session; it starts with its first message. Opened by a plugin from a run's body,
-     * it gets the run's bounds as `RunScope.openSession` gives them: my default mode at most when
-     * nobody is behind the run, unattended, marked.
+     * Holds a new session of its own; it starts with its first message. Opened from a run's body,
+     * it gets the run's bounds, as `RunScope.openSession` gives them.
      */
-    readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
-    /** Sends `text` to the session `id`, which starts a turn or waits for the one under way. */
-    readonly send: (id: string, text: string) => Effect.Effect<void, Refused>
-    /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
-    readonly watch: (id: string) => Stream.Stream<SessionEntry, Refused>
-    /** Every event of every session, from now on. */
-    readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
-    readonly answer: (
-      id: string,
-      requestId: string,
-      decision: PermissionDecision,
-    ) => Effect.Effect<void, Refused>
-    /** Ends the turn under way; the session stays. */
-    readonly interrupt: (id: string) => Effect.Effect<void, Refused>
-    /** Stops holding the session `id`. */
-    readonly remove: (id: string) => Effect.Effect<void, Refused>
-    /** The most recent sessions Claude Code keeps on this machine. */
-    readonly past: (limit: number) => Effect.Effect<ReadonlyArray<PastSession>, Refused>
-    /** Holds a past session again, with its conversation. */
-    readonly resume: (id: string) => Effect.Effect<Session, Refused>
-    /** The block Claude is writing in the session `id`, whole, at most 10 a second; `null` between blocks. */
-    readonly drafts: (id: string) => Stream.Stream<SessionDraft | null, Refused>
-    /**
-     * The slash commands Claude Code reported for the session `id` (its skills, its own commands,
-     * MCP prompts), at once and on every change; `null` while no process of it told.
-     */
-    readonly slashCommands: (
-      id: string,
-    ) => Stream.Stream<ReadonlyArray<SessionSlashCommand> | null, Refused>
-    /** Model, effort and mode of the session `id`, from its next turn on. */
-    readonly setOptions: (id: string, options: SessionOptions) => Effect.Effect<Session, Refused>
-    /** Writes again a message still queued in the session `id`; it goes to the end of the queue. */
-    readonly editQueued: (id: string, message: string, text: string) => Effect.Effect<void, Refused>
-    /** Takes a message out of the queue of the session `id`: it is never sent. */
-    readonly removeQueued: (id: string, message: string) => Effect.Effect<void, Refused>
-    /**
-     * Stops holding the session `id`, ending what it does; a worktree Daive owns for it is kept or
-     * removed (removal refused, with why, when something would be lost).
-     */
-    readonly close: (id: string, worktree: "keep" | "remove") => Effect.Effect<void, Refused>
-    /** What the session `id` declared last (its structured output), if it declared anything. */
-    readonly result: (id: string) => Effect.Effect<Option.Option<DeclaredResult>, Refused>
-    /**
-     * Moves the session `id` to the folder `cwd`, where the document it is about moved (a draft
-     * saved under its name): what Claude Code keeps of it follows, so that its next message
-     * resumes the same conversation there. `origin` changes its origin's label and link. Refused
-     * while it works; a plugin moves only its own sessions.
-     */
-    readonly relocate: (
-      id: string,
-      cwd: string,
-      origin?: SessionRelocation,
-    ) => Effect.Effect<Session, Refused>
+    readonly create: (spec: PluginSessionSpec) => Effect.Effect<OwnSession, Refused>
+    /** A session this plugin holds; another's is as unknown as no session. */
+    readonly own: (id: string) => Effect.Effect<OwnSession, Refused>
   }
 >()("@daive/sdk/server/Sessions") {}
 
-/** What a session's origin becomes as it moves (`Sessions.relocate`), and its name, if it changes. */
+/** What a session's origin becomes as it moves (`OwnSession.relocate`), and its name, if it changes. */
 export interface SessionRelocation {
   readonly label?: string
   readonly href?: string
   /** Its name from now on: the saved thing's own (a draft first named "Untitled draft"). */
   readonly title?: string
+}
+
+/**
+ * An `OwnSession` for a test's fake of `Sessions`: what `partial` gives, the rest refused (a
+ * stream fails at once), so that a test writes only what its subject calls.
+ */
+export const fakeOwnSession = (
+  partial: Partial<OwnSession> & { readonly id: string },
+): OwnSession => {
+  const refused = new Refused({ message: literal(`Not faked: session ${partial.id}`) })
+  return {
+    summary: Effect.fail(refused),
+    send: () => Effect.fail(refused),
+    watch: Stream.fail(refused),
+    drafts: Stream.fail(refused),
+    interrupt: Effect.fail(refused),
+    setOptions: () => Effect.fail(refused),
+    result: Effect.succeed(Option.none()),
+    relocate: () => Effect.fail(refused),
+    close: () => Effect.fail(refused),
+    ...partial,
+  }
 }

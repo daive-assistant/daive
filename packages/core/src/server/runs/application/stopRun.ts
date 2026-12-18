@@ -1,7 +1,7 @@
 import { isEnded, Refused, type Run, RunMessages } from "@daive/sdk/contracts"
-import type { Sessions } from "@daive/sdk/server"
 import { Effect, Fiber, SubscriptionRef } from "effect"
 import { moved } from "../domain/runRecord.ts"
+import type { LinkedSessions } from "../ports/LinkedSessions.ts"
 import type { RunStore } from "./RunStore.ts"
 
 /**
@@ -11,7 +11,7 @@ import type { RunStore } from "./RunStore.ts"
  * children, each the same way, and its linked sessions' turns stop (the sessions stay); `stop` then
  * ends it `cancelled`. A run that ended is refused.
  */
-export const stopRunWith = (store: RunStore["Service"], sessions: Sessions["Service"]) => {
+export const stopRunWith = (store: RunStore["Service"], sessions: LinkedSessions["Service"]) => {
   const halt = (run: Run): Effect.Effect<void> =>
     Effect.gen(function* () {
       const fiber = yield* store.fiberOf(run.id)

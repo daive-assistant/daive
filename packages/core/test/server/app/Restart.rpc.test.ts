@@ -14,13 +14,13 @@ import {
   type TargetLookup,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
-import { type ActionKind, RunInterrupted, type RunScope, Sessions } from "@daive/sdk/server"
+import { type ActionKind, RunInterrupted, type RunScope } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { ClaudeCodeCalls, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
+import { ClaudeCodeCalls, coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -40,7 +40,7 @@ describe("a restart of Daive", () => {
         const daive = TestApp({ home })
 
         const [working, quiet] = yield* Effect.gen(function* () {
-          const sessions = yield* Sessions
+          const sessions = yield* HeldSessions
           const working = yield* sessions.create({ cwd: folder, title: "Working" })
           const quiet = yield* sessions.create({ cwd: folder, title: "Quiet" })
           yield* sessions.send(working.id, "hang")
@@ -52,7 +52,7 @@ describe("a restart of Daive", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
 
         yield* Effect.gen(function* () {
-          const sessions = yield* Sessions
+          const sessions = yield* HeldSessions
           const back = yield* sessions.get(working)
           assert.strictEqual(back.status, "interrupted")
           assert.isFalse(back.live)
@@ -98,7 +98,7 @@ describe("a restart of Daive", () => {
         const daive = TestApp({ home })
 
         const id = yield* Effect.gen(function* () {
-          const sessions = yield* Sessions
+          const sessions = yield* HeldSessions
           ;(yield* Scripted).turnFault = "quota"
           const session = yield* sessions.create({ cwd: folder, title: "Paused" })
           yield* sessions.send(session.id, "hello")
@@ -108,7 +108,7 @@ describe("a restart of Daive", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
 
         yield* Effect.gen(function* () {
-          const back = yield* (yield* Sessions).get(id)
+          const back = yield* (yield* HeldSessions).get(id)
           assert.strictEqual(back.status, "interrupted")
           assert.isNull(back.pause ?? null)
         }).pipe(Effect.provide(daive), Effect.scoped)
@@ -127,7 +127,7 @@ describe("a restart of Daive", () => {
         /** The `TurnFinished` that ends the next answer of `id`, after `text`. */
         const answer = (id: string, text: string) =>
           Effect.gen(function* () {
-            const sessions = yield* Sessions
+            const sessions = yield* HeldSessions
             const ends = yield* sessions.watch(id).pipe(
               Stream.filter((entry) => entry.event._tag === "TurnFinished" && !entry.rebuilt),
               Stream.take(1),
@@ -140,7 +140,7 @@ describe("a restart of Daive", () => {
           })
 
         const id = yield* Effect.gen(function* () {
-          const session = yield* (yield* Sessions).create({ cwd: folder, title: "Costs" })
+          const session = yield* (yield* HeldSessions).create({ cwd: folder, title: "Costs" })
           const first = yield* answer(session.id, "hello")
           assert.strictEqual(first?.costUsd, 0.01)
           assert.strictEqual(first?.reportedUsd, 0.01)
@@ -161,7 +161,7 @@ describe("a restart of Daive", () => {
           assert.strictEqual(again?.reportedUsd, 0.02)
           assert.strictEqual(again?.costUsd, 0.02)
           // The session's own total follows its TurnFinished.
-          const sessions = yield* Sessions
+          const sessions = yield* HeldSessions
           const total = yield* sessions.get(id).pipe(
             Effect.map((session) => session.costUsd),
             Effect.repeat({ until: (usd) => usd !== 0.01, schedule: Schedule.spaced("10 millis") }),
@@ -180,7 +180,7 @@ describe("a restart of Daive", () => {
       const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
       const daive = TestApp({ home })
       const id = yield* Effect.gen(function* () {
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const one = yield* sessions.create({ cwd: folder, title: "What I first asked" })
         yield* sessions.send(one.id, "hi")
         return one.id
@@ -189,7 +189,7 @@ describe("a restart of Daive", () => {
       yield* fs.remove(`${home}/sessions.json`)
 
       yield* Effect.gen(function* () {
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const [past] = yield* sessions.past(10)
         assert.strictEqual(past?.id, id)
         assert.strictEqual(past?.title, "What I first asked")

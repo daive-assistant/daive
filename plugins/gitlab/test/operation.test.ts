@@ -1,5 +1,12 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  HeldSessions,
+  pluginClient,
+  TestApp,
+  textKeyOf,
+  until,
+} from "@daive/sandbox/testing"
 import {
   Allow,
   type CatalogSnapshot,
@@ -20,7 +27,6 @@ import {
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Option, Redacted, Stream, SubscriptionRef } from "effect"
@@ -84,7 +90,7 @@ const connect = (url: string, allowWrites: boolean) =>
  * write (as an action's tools do): a read is given to every session, a write only when named.
  */
 const session = Effect.gen(function* () {
-  const { id } = yield* (yield* Sessions).create({
+  const { id } = yield* (yield* HeldSessions).create({
     cwd: PLUGIN,
     permissionMode: "auto",
     tools: ["gitlab_post_review"],

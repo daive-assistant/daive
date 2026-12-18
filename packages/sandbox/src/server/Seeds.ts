@@ -1,5 +1,6 @@
 import {
   DataSources,
+  HeldSessions,
   Home,
   isolatedUserHome,
   PluginSettingsStore,
@@ -9,7 +10,7 @@ import {
 import { type Refused, SessionSpec } from "@daive/sdk/contracts"
 import { isLiteral } from "@daive/sdk/i18n"
 import type { RepoSpec, SeedContext } from "@daive/sdk/sandbox"
-import { type ChildEnv, Sessions } from "@daive/sdk/server"
+import type { ChildEnv } from "@daive/sdk/server"
 import { Clock, Effect, type FileSystem, Layer, type Path, Redacted } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
@@ -64,7 +65,7 @@ export const Seeds = (
   | Home
   | DataSources
   | Workspaces
-  | Sessions
+  | HeldSessions
   | PluginSettingsStore
   | Secrets
   | ChildEnv
@@ -81,7 +82,7 @@ export const Seeds = (
       const world = yield* SandboxWorld
       const sources = yield* DataSources
       const workspaces = yield* Workspaces
-      const sessions = yield* Sessions
+      const sessions = yield* HeldSessions
       const settings = yield* PluginSettingsStore
       const secrets = yield* Secrets
       const gitContext = yield* Effect.context<

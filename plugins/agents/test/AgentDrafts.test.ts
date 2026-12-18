@@ -3,9 +3,9 @@ import {
   isTextKey,
   newDraftId,
   type Refused,
-  type Session,
+  type SessionSummary,
 } from "@daive/sdk/contracts"
-import { DRAFT_DAIVE_FOLDER, PluginContext, Sessions } from "@daive/sdk/server"
+import { DRAFT_DAIVE_FOLDER, fakeOwnSession, PluginContext, Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from "effect"
@@ -69,47 +69,39 @@ const keyOf = (refused: Refused) => (isTextKey(refused.message) ? refused.messag
 
 /** Sessions as the drafts read them: the authors held now, and where they were moved. */
 const fakeSessions = () => {
-  let held: ReadonlyArray<Session> = []
+  let held: ReadonlyArray<SessionSummary> = []
   const moved: Array<{ readonly id: string; readonly cwd: string; readonly label?: string }> = []
-  const notUsed = Effect.die("not used by the drafts")
   const service = Sessions.of({
     list: Effect.sync(() => held),
     changes: Stream.empty,
-    get: () => notUsed,
-    create: () => notUsed,
-    send: () => notUsed,
-    watch: () => Stream.empty,
-    events: Stream.empty,
-    answer: () => notUsed,
-    interrupt: () => notUsed,
-    remove: () => notUsed,
-    past: () => notUsed,
-    resume: () => notUsed,
-    drafts: () => Stream.empty,
-    slashCommands: () => Stream.make(null),
-    setOptions: () => notUsed,
-    editQueued: () => notUsed,
-    removeQueued: () => notUsed,
-    close: () => notUsed,
-    result: () => notUsed,
-    relocate: (id, cwd, origin) =>
-      Effect.sync(() => {
-        moved.push({ id, cwd, ...(origin?.label === undefined ? {} : { label: origin.label }) })
-        return held.find((one) => one.id === id) as Session
-      }),
+    create: () => Effect.die("not used by the drafts"),
+    own: (id) =>
+      Effect.succeed(
+        fakeOwnSession({
+          id,
+          relocate: (cwd, origin) =>
+            Effect.sync(() => {
+              moved.push({
+                id,
+                cwd,
+                ...(origin?.label === undefined ? {} : { label: origin.label }),
+              })
+            }),
+        }),
+      ),
   })
   return {
     service,
     moved,
-    hold: (sessions: ReadonlyArray<Session>) => {
+    hold: (sessions: ReadonlyArray<SessionSummary>) => {
       held = sessions
     },
   }
 }
 
 /** An author's session about `label`, as far as the drafts read one. */
-const authorAbout = (id: string, label: string, status: Session["status"]) =>
-  ({ id, status, origin: { plugin: "agents", kind: "author", label } }) as unknown as Session
+const authorAbout = (id: string, label: string, status: SessionSummary["status"]) =>
+  ({ id, status, origin: { plugin: "agents", kind: "author", label } }) as unknown as SessionSummary
 
 /** The drafts and the store, on a temporary home: drafts in its data, agents in its project. */
 const withDrafts = <A, E>(

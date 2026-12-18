@@ -49,6 +49,7 @@ export {
 export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
 export {
   HANG_CUE,
+  HeldSessions,
   SCRIPTED_MODEL,
   ScriptedClaudeCode,
   ScriptedHub,

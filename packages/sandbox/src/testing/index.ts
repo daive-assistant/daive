@@ -38,6 +38,7 @@ export {
   AccessToken,
   accessHeaders,
   coreClient,
+  HeldSessions,
   pluginClient,
   TestApp,
   type TestAppOptions,

@@ -1,0 +1,87 @@
+import type {
+  DeclaredResult,
+  PastSession,
+  PermissionDecision,
+  Refused,
+  Session,
+  SessionDraft,
+  SessionEntry,
+  SessionOptions,
+  SessionSlashCommand,
+  SessionSpec,
+} from "@daive/sdk/contracts"
+import type { SessionRelocation } from "@daive/sdk/server"
+import { Context, type Effect, type Option, type Stream } from "effect"
+
+/**
+ * The sessions of Claude Code this Daive holds, whole: the core's own service, which its RPCs, its
+ * runs (through `LinkedSessions`) and the sandbox use. A plugin never gets it: it gets the SDK's
+ * `Sessions`, narrower, built for it by `pluginSessionsOf`. `heldSessionsAtom` of the web is the
+ * same sessions, as the interface lists them.
+ */
+export class HeldSessions extends Context.Service<
+  HeldSessions,
+  {
+    /** The sessions held, now. */
+    readonly list: Effect.Effect<ReadonlyArray<Session>>
+    /** The sessions held, at once and then on every change. */
+    readonly changes: Stream.Stream<ReadonlyArray<Session>>
+    /** The session `id`, if it is held. */
+    readonly get: (id: string) => Effect.Effect<Session, Refused>
+    /** Holds a new session; it starts with its first message. */
+    readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
+    /** Sends `text` to the session `id`, which starts a turn or waits for the one under way. */
+    readonly send: (id: string, text: string) => Effect.Effect<void, Refused>
+    /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
+    readonly watch: (id: string) => Stream.Stream<SessionEntry, Refused>
+    /** Every event of every session, from now on. */
+    readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
+    /** My answer to a request of the session `id`: the web's alone. */
+    readonly answer: (
+      id: string,
+      requestId: string,
+      decision: PermissionDecision,
+    ) => Effect.Effect<void, Refused>
+    /** Ends the turn under way; the session stays. */
+    readonly interrupt: (id: string) => Effect.Effect<void, Refused>
+    /** Stops holding the session `id`. */
+    readonly remove: (id: string) => Effect.Effect<void, Refused>
+    /** The most recent sessions Claude Code keeps on this machine. */
+    readonly past: (limit: number) => Effect.Effect<ReadonlyArray<PastSession>, Refused>
+    /** Holds a past session again, with its conversation. */
+    readonly resume: (id: string) => Effect.Effect<Session, Refused>
+    /** The block Claude is writing in the session `id`, whole, at most 10 a second; `null` between blocks. */
+    readonly drafts: (id: string) => Stream.Stream<SessionDraft | null, Refused>
+    /**
+     * The slash commands Claude Code reported for the session `id` (its skills, its own commands,
+     * MCP prompts), at once and on every change; `null` while no process of it told.
+     */
+    readonly slashCommands: (
+      id: string,
+    ) => Stream.Stream<ReadonlyArray<SessionSlashCommand> | null, Refused>
+    /** Model, effort and mode of the session `id`, from its next turn on. */
+    readonly setOptions: (id: string, options: SessionOptions) => Effect.Effect<Session, Refused>
+    /** Writes again a message still queued in the session `id`; it goes to the end of the queue. */
+    readonly editQueued: (id: string, message: string, text: string) => Effect.Effect<void, Refused>
+    /** Takes a message out of the queue of the session `id`: it is never sent. */
+    readonly removeQueued: (id: string, message: string) => Effect.Effect<void, Refused>
+    /**
+     * Stops holding the session `id`, ending what it does; a worktree Daive owns for it is kept or
+     * removed (removal refused, with why, when something would be lost).
+     */
+    readonly close: (id: string, worktree: "keep" | "remove") => Effect.Effect<void, Refused>
+    /** What the session `id` declared last (its structured output), if it declared anything. */
+    readonly result: (id: string) => Effect.Effect<Option.Option<DeclaredResult>, Refused>
+    /**
+     * Moves the session `id` to the folder `cwd`, where the document it is about moved (a draft
+     * saved under its name): what Claude Code keeps of it follows, so that its next message
+     * resumes the same conversation there. `origin` changes its origin's label and link. Refused
+     * while it works.
+     */
+    readonly relocate: (
+      id: string,
+      cwd: string,
+      origin?: SessionRelocation,
+    ) => Effect.Effect<Session, Refused>
+  }
+>()("@daive/core/server/sessions/HeldSessions") {}

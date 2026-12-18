@@ -1,9 +1,9 @@
 import { literal, Refused, type Run } from "@daive/sdk/contracts"
-import type { Sessions } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, type Fiber, SubscriptionRef } from "effect"
 import type { RunStore } from "../../../src/server/runs/application/RunStore.ts"
 import { stopRunWith } from "../../../src/server/runs/application/stopRun.ts"
+import type { LinkedSessions } from "../../../src/server/runs/index.ts"
 import { keyOf } from "../../helpers.ts"
 import { storedRun } from "./runsKit.ts"
 
@@ -66,7 +66,7 @@ describe("stopRunWith", () => {
       const interrupted: Array<string> = []
       const sessions = {
         interrupt: (id: string) => Effect.sync(() => void interrupted.push(id)),
-      } as unknown as Sessions["Service"]
+      } as unknown as LinkedSessions["Service"]
       const { stop } = stopRunWith(storeOf(runs, fibers), sessions)
 
       yield* stop("run-1")

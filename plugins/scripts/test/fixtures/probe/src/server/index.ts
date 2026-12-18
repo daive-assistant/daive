@@ -170,21 +170,18 @@ const definitionOf = (name: string): ActionDef => ({
   outputs:
     name === "say"
       ? [{ name: "said", type: "string", label: literal("Said"), description: "The word." }]
-      : [{ name: "mode", type: "string", label: literal("Mode"), description: "Its session's." }],
+      : [],
   bindings: [{ kind: WORKSPACE_KIND }],
   effects: "read",
   issues: [],
 })
 
 /**
- * The kind `probe`: `open` opens one session asking for the mode that does the most without me,
- * and says the mode the core gave it; `say` gives back the word it was given.
+ * The kind `probe`: `open` opens one session asking for the mode that does the most without me
+ * (the core decides the mode it gets); `say` gives back the word it was given.
  */
 const bodies: Readonly<Record<string, (scope: RunScope) => Effect.Effect<void>>> = {
-  open: (scope) =>
-    Effect.flatMap(Effect.orDie(scope.openSession({ permissionMode: "auto" })), (session) =>
-      scope.output("mode", session.permissionMode),
-    ),
+  open: (scope) => Effect.asVoid(Effect.orDie(scope.openSession({ permissionMode: "auto" }))),
   say: (scope) =>
     scope.output("said", scope.inputs.find((input) => input.name === "word")?.value ?? null),
 }

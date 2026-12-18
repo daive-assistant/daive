@@ -363,6 +363,63 @@ export class Session extends Schema.Class<Session>("Session")({
   pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
 }) {}
 
+/** `RequestWait` as a schema: what the request a session waits on asks of me. */
+export const RequestWaitSchema = Schema.Union([
+  Schema.TaggedStruct("permission", { tool: Schema.String }),
+  Schema.TaggedStruct("question", {}),
+  Schema.TaggedStruct("plan", {}),
+])
+
+/**
+ * A session as a row shows it: its state, its name, where it works, what it cost. Never a word of
+ * the conversation (no request's content, no queued message, no result, no last words): what a
+ * plugin reads of the sessions it does not hold (`Sessions.list` of the SDK).
+ */
+export const SessionSummary = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  status: SessionStatus,
+  /** What the first request that waits asks of me (`requestWaitOf`); `null` when none waits. */
+  waitingFor: Schema.NullOr(RequestWaitSchema),
+  workspace: Schema.NullOr(WorkspaceId),
+  worktree: Schema.NullOr(WorktreeLink),
+  cwd: Schema.String,
+  run: Schema.NullOr(Schema.String),
+  origin: Schema.NullOr(SessionOrigin),
+  model: Schema.NullOr(Schema.String),
+  /** How many tasks its process runs in the background; absent: none. */
+  background: Schema.optionalKey(Schema.Number),
+  costUsd: Schema.Number,
+  context: Schema.NullOr(ContextUsage),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+  readOutside: Schema.Boolean,
+})
+export type SessionSummary = typeof SessionSummary.Type
+
+/** What `session` shows as a row: `SessionSummary`, and nothing it said. */
+export const sessionSummaryOf = (session: Session): SessionSummary => {
+  const waiting = session.pending[0]
+  return {
+    id: session.id,
+    title: session.title,
+    status: session.status,
+    waitingFor: waiting === undefined ? null : requestWaitOf(waiting),
+    workspace: session.workspace,
+    worktree: session.worktree,
+    cwd: session.cwd,
+    run: session.run,
+    origin: session.origin,
+    model: session.model,
+    ...(session.background === undefined ? {} : { background: session.background }),
+    costUsd: session.costUsd,
+    context: session.context,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    readOutside: session.readOutside,
+  }
+}
+
 /**
  * The one derived state of a session: a request that waits for me wins over the rest.
  */

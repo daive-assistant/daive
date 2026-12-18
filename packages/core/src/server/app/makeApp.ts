@@ -1,4 +1,3 @@
-import type { Sessions } from "@daive/sdk/server"
 import { Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
@@ -33,6 +32,7 @@ import {
   RunsLive,
 } from "../runs/index.ts"
 import {
+  type HeldSessions,
   type PathCompletions,
   type Quota,
   type SessionCommands,
@@ -67,6 +67,7 @@ import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
+import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
@@ -83,7 +84,7 @@ export type CoreServices =
   | Redactor
   | Confinement
   | Plugins
-  | Sessions
+  | HeldSessions
   | ToolRegistry
   | Quota
   | PathCompletions
@@ -173,7 +174,9 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(Layer.merge(ConditionsLive, SessionEventsOfCore)),
     Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
     Layer.provideMerge(
-      RunsLive.pipe(Layer.provideMerge(Layer.merge(RunNoticesLive, RunStoreReadsLive))),
+      RunsLive.pipe(
+        Layer.provideMerge(Layer.mergeAll(RunNoticesLive, RunStoreReadsLive, LinkedSessionsLive)),
+      ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
     Layer.provideMerge(

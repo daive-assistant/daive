@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   coreClient,
+  HeldSessions,
   pluginClient,
   SandboxTestApp,
   sandboxClient,
@@ -20,7 +21,6 @@ import {
   type TargetLookup,
   type Text,
 } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
@@ -217,7 +217,7 @@ describe("the sandbox of the GitLab plugin", () => {
 
           // A session of the sandbox works under its home: in the workspace's folder.
           const { home } = yield* sandbox.ListSandboxInfo()
-          const { id } = yield* (yield* Sessions).create({
+          const { id } = yield* (yield* HeldSessions).create({
             cwd: join(home, "repos", "api"),
             permissionMode: "auto",
             tools: ["gitlab_post_review"],

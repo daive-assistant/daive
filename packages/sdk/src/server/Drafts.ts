@@ -22,7 +22,7 @@ import {
   isUnderWay,
   newDraftId,
   Refused,
-  type Session,
+  type SessionSummary,
   type Text,
 } from "../contracts/index.ts"
 import { writeAtomically } from "./Files.ts"
@@ -158,11 +158,11 @@ export interface Drafts {
   ) => Effect.Effect<string, Refused>
   readonly discard: (id: string) => Effect.Effect<void, Refused>
   /** The plugin's author sessions about the draft `id`, held now. */
-  readonly authors: (id: string) => Effect.Effect<ReadonlyArray<Session>>
+  readonly authors: (id: string) => Effect.Effect<ReadonlyArray<SessionSummary>>
   /**
    * Saves the draft `id` for the first time: `save` reads it and keeps it where the thing lives
    * (a file, a folder named after it) and says where it went; then the draft goes (or moves to
-   * `moveTo`) and its author sessions follow (`Sessions.relocate`, with the thing's label and
+   * `moveTo`) and its author sessions follow (`OwnSession.relocate`, with the thing's label and
    * link): the conversation goes on there. Refused while one of them is in a turn (it writes in
    * the folder that moves). A session that cannot follow is logged; the save stands. `save` may
    * say more than the promotion (the thing it stored): `promote` gives it back as it is.
@@ -508,11 +508,16 @@ export const makeDrafts = (
         }
         for (const author of held) {
           yield* sessions
-            .relocate(author.id, done.cwd, {
-              label: done.label,
-              ...(done.href === undefined ? {} : { href: done.href }),
-              ...(done.title === undefined ? {} : { title: done.title }),
-            })
+            .own(author.id)
+            .pipe(
+              Effect.flatMap((own) =>
+                own.relocate(done.cwd, {
+                  label: done.label,
+                  ...(done.href === undefined ? {} : { href: done.href }),
+                  ...(done.title === undefined ? {} : { title: done.title }),
+                }),
+              ),
+            )
             .pipe(
               Effect.catch((error) =>
                 Effect.logWarning("An author's session did not follow its draft", error),

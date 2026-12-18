@@ -1,6 +1,6 @@
 import { isUnderWay, type Session } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { Effect, Layer, Option, Ref } from "effect"
+import { HeldSessions } from "../sessions/index.ts"
 import { BusyCheckouts } from "../workspaces/index.ts"
 
 /** Whether `path` is `session`'s folder or its worktree, whatever it does. */
@@ -17,7 +17,7 @@ export const worksIn = (session: Session, path: string): boolean =>
  * above the sessions, fills it once they exist: before then no folder is busy, as no session runs.
  */
 export class BusyCheckoutsHolder {
-  readonly sessions = Ref.makeUnsafe<Option.Option<Sessions["Service"]>>(Option.none())
+  readonly sessions = Ref.makeUnsafe<Option.Option<HeldSessions["Service"]>>(Option.none())
 }
 
 export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
@@ -42,6 +42,6 @@ export const BusyCheckoutsLive = (holder: BusyCheckoutsHolder) =>
 export const FillBusyCheckouts = (holder: BusyCheckoutsHolder) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      yield* Ref.set(holder.sessions, Option.some(yield* Sessions))
+      yield* Ref.set(holder.sessions, Option.some(yield* HeldSessions))
     }),
   )

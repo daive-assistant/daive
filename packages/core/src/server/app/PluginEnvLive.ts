@@ -5,9 +5,6 @@ import {
   eventKindOf,
   PluginsMessages,
   Refused,
-  SessionOrigin,
-  SessionSpec,
-  SessionsMessages,
   SettingsMessages,
 } from "@daive/sdk/contracts"
 import * as Sdk from "@daive/sdk/server"
@@ -22,6 +19,7 @@ import {
   Schema,
   Scope,
   Stream,
+  SubscriptionRef,
 } from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcessSpawner } from "effect/process"
@@ -30,13 +28,14 @@ import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
 import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
-import { RunBody, RunLog, Runs, runsFacetOf } from "../runs/index.ts"
-import { ToolRegistry } from "../sessions/index.ts"
+import { RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
+import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
 import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 import { heldRequests } from "./heldRequests.ts"
+import { pluginSessionsOf } from "./pluginSessions.ts"
 
 /**
  * A file `name` of a plugin's data folder, as the home names it (`data/<id>/<name>`). A name that
@@ -100,7 +99,8 @@ export const PluginEnvLive = Layer.effect(
     const path = yield* Path.Path
     const childEnv = yield* Sdk.ChildEnv
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const sessions = yield* Sdk.Sessions
+    const sessions = yield* HeldSessions
+    const runStore = yield* RunStore
     const registry = yield* ToolRegistry
     const workspaces = yield* Workspaces
     const settingsStore = yield* PluginSettingsStore
@@ -168,42 +168,6 @@ export const PluginEnvLive = Layer.effect(
         git: (id) => workspaces.git(id),
       }),
     )
-
-    const sessionsOf = (id: string): Sdk.Sessions["Service"] => ({
-      ...sessions,
-      // A session a plugin opens is its own: `origin.plugin` is its id, whatever it says. The run
-      // of a session is the core's to set, never a plugin's. Opened from a run's body, it gets
-      // the run's bounds, as one the body opens through `openSession`: a body cannot open one
-      // in a mode, or a trust, the run may not have.
-      create: ({ run: _run, action: _action, ...spec }) =>
-        Effect.gen(function* () {
-          const body = yield* RunBody
-          const bounds = body === null ? null : yield* body.bounds(spec.permissionMode)
-          return yield* sessions.create(
-            new SessionSpec({
-              ...spec,
-              ...(bounds?.permissionMode === undefined
-                ? {}
-                : { permissionMode: bounds.permissionMode }),
-              ...(bounds?.unattended === true ? { unattended: true } : {}),
-              ...(bounds?.readOutside === true ? { readOutside: true } : {}),
-              origin: new SessionOrigin({
-                ...(spec.origin ?? { kind: "session" }),
-                plugin: id,
-              }),
-            }),
-          )
-        }),
-      // It moves only the sessions it opened: another's is as unknown to it as no session.
-      relocate: (session, cwd, origin) =>
-        Effect.flatMap(sessions.get(session), (found) =>
-          found.origin?.plugin === id
-            ? sessions.relocate(session, cwd, origin)
-            : Effect.fail(
-                new Refused({ message: SessionsMessages.text("unknown", { id: session }) }),
-              ),
-        ),
-    })
 
     /** Its values as `PluginSettings.read` decodes them: defaults, then saved, then fixed. */
     const settingsOf = (id: string): Sdk.PluginSettings["Service"] => ({
@@ -374,7 +338,15 @@ export const PluginEnvLive = Layer.effect(
             mode: info.mode,
           }),
           Context.add(Sdk.PluginFiles, files),
-          Context.add(Sdk.Sessions, sessionsOf(id)),
+          Context.add(
+            Sdk.Sessions,
+            pluginSessionsOf(id, {
+              held: sessions,
+              runOf: (run) =>
+                Effect.map(SubscriptionRef.get(runStore.runs), (runs) => runs.get(run)),
+              ownerOfKind: (kind) => Effect.map(Ref.get(declaredKinds), (held) => held.get(kind)),
+            }),
+          ),
           Context.add(Sdk.SessionTools, {
             register: (tool) => registry.register(id, tool),
             names: registry.names,

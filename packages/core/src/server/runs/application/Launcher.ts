@@ -56,7 +56,6 @@ import {
   RunFailed,
   type RunScope,
   type RunStores,
-  Sessions,
   type TriggerLaunch,
 } from "@daive/sdk/server"
 import {
@@ -106,6 +105,7 @@ import {
   writeLineOf,
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunStore } from "./RunStore.ts"
@@ -301,7 +301,7 @@ export class Launcher extends Context.Service<
       const catalog = yield* Catalog
       const operations = yield* Operations
       const workspaces = yield* Workspaces
-      const sessions = yield* Sessions
+      const sessions = yield* LinkedSessions
       const runLog = yield* RunLog
       const storeReads = yield* RunStoreReads
       const preferences = yield* Preferences
@@ -655,7 +655,7 @@ export class Launcher extends Context.Service<
               sessions: [...current.sessions, session.id],
               updatedAt: now,
             }))
-            return session
+            return sessions.own(session.id)
           }),
         output: (name, value) => setOutput(run.id, specs, name, value),
         result: (result) =>

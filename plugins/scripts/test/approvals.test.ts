@@ -1,4 +1,4 @@
-import { literal, type Session } from "@daive/sdk/contracts"
+import { literal, type SessionSummary } from "@daive/sdk/contracts"
 import { FileTooNew, PluginFiles } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
@@ -42,7 +42,7 @@ const LABELS = { function: "gitlab.add_labels", label: literal("Add labels") }
 const withApprovals = <A, E>(
   body: (files: ReturnType<typeof memoryFiles>) => Effect.Effect<A, E, Approvals>,
   seed: Readonly<Record<string, unknown>> = {},
-  sessions: () => ReadonlyArray<Session> = () => [],
+  sessions: () => ReadonlyArray<SessionSummary> = () => [],
 ) => {
   const files = memoryFiles(seed)
   return body(files).pipe(
@@ -325,7 +325,7 @@ describe("the approvals, as a file of this machine", () => {
   )
 
   it.effect("approves nothing while Claude is in a turn in the script, and says why", () => {
-    let sessions: ReadonlyArray<Session> = [authorOf("ready", "running")]
+    let sessions: ReadonlyArray<SessionSummary> = [authorOf("ready", "running")]
     return withApprovals(
       (files) =>
         Effect.gen(function* () {

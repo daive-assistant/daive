@@ -1,7 +1,7 @@
-import { Sessions } from "@daive/sdk/server"
 import { Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { childSessionsToClose, rootsOver } from "../domain/childSessions.ts"
 import { RUN_ATTRIBUTE } from "../domain/spans.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunStore } from "./RunStore.ts"
 
 /**
@@ -16,7 +16,7 @@ import { RunStore } from "./RunStore.ts"
 export const ChildSessionsLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const store = yield* RunStore
-    const sessions = yield* Sessions
+    const sessions = yield* LinkedSessions
     const layerScope = yield* Effect.scope
 
     const close = Effect.fn("runs.ChildSessions.close")(function* (root: string) {

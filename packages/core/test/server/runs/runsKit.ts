@@ -24,6 +24,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { Effect, FileSystem, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
+import { LinkedSessionsLive } from "../../../src/server/app/LinkedSessionsLive.ts"
 import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
 import { AppInfo, Home, Redactor } from "../../../src/server/platform/index.ts"
@@ -192,7 +193,7 @@ export const runsApp = (
   kept: Seen = seen(),
 ) => {
   const services = RunsLive.pipe(
-    Layer.provideMerge(Layer.mergeAll(RecordedNotices(kept), NoStoreReads)),
+    Layer.provideMerge(Layer.mergeAll(RecordedNotices(kept), NoStoreReads, LinkedSessionsLive)),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),
     Layer.provideMerge(SessionsLive),
     Layer.provideMerge(

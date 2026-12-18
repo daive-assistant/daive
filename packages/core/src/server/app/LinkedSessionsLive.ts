@@ -1,0 +1,27 @@
+import { Effect, Layer } from "effect"
+import { LinkedSessions } from "../runs/index.ts"
+import { HeldSessions } from "../sessions/index.ts"
+import { ownSessionOf } from "./pluginSessions.ts"
+
+/**
+ * The runs' port to the sessions (`LinkedSessions`), wired on the core's `HeldSessions`: `runs/`
+ * may not import `sessions/`, so the app hands over what the launcher, the runs' reads, a step's
+ * closing and a stop use. The session a run opens is its kind's (`own`), checked again at each
+ * call that it is still held.
+ */
+export const LinkedSessionsLive = Layer.effect(
+  LinkedSessions,
+  Effect.gen(function* () {
+    const held = yield* HeldSessions
+    return LinkedSessions.of({
+      list: held.list,
+      changes: held.changes,
+      get: held.get,
+      create: held.create,
+      events: held.events,
+      interrupt: held.interrupt,
+      close: held.close,
+      own: (id) => ownSessionOf(held, id, held.get(id)),
+    })
+  }),
+)

@@ -2,12 +2,12 @@ import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  HeldSessions,
   pluginClient,
   SandboxScripted,
   SandboxTestApp,
   sandboxClient,
 } from "@daive/sandbox/testing"
-import { Sessions } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Stream } from "effect"
 import { SEEDED_COUNT, WAVES_FILE } from "../src/sandbox/index.ts"
@@ -22,7 +22,7 @@ const USER_HOME = "user-home"
 /** What a session of the sandbox said and called, until its turn ended. */
 const turnOf = (id: string) =>
   Effect.gen(function* () {
-    const sessions = yield* Sessions
+    const sessions = yield* HeldSessions
     return yield* sessions.watch(id).pipe(
       Stream.map(({ event }) => event),
       Stream.takeUntil((event) => event._tag === "TurnFinished"),
@@ -36,7 +36,7 @@ describe("the sandbox of the hello example", () => {
     Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const sandbox = yield* sandboxClient
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const hub = yield* SandboxScripted
 
         const cues = yield* sandbox.ListCues()

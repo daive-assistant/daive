@@ -10,7 +10,6 @@ import {
   Workspaces,
 } from "@daive/core/composition"
 import { isTextKey, SANDBOX_RPC_PATH, type Text } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -37,6 +36,7 @@ import {
 import {
   accessHeaders,
   coreClient,
+  HeldSessions,
   SandboxScripted,
   SandboxTestApp,
   type SandboxTestAppOptions,
@@ -127,7 +127,7 @@ const firstWords = (
   spec: { readonly title: string; readonly action?: string },
 ) =>
   Effect.gen(function* () {
-    const sessions = yield* Sessions
+    const sessions = yield* HeldSessions
     const session = yield* sessions.create({ cwd: folder, ...spec })
     const said = sessions.watch(session.id).pipe(
       Stream.map(({ event }) => (event._tag === "AssistantText" ? event.text : null)),
@@ -160,7 +160,7 @@ describe("the sandbox", () => {
             workspaces.map((one) => one.id),
             ["api"],
           )
-          const sessions = yield* (yield* Sessions).list
+          const sessions = yield* (yield* HeldSessions).list
           assert.sameMembers(
             sessions.map((one) => one.title),
             ["Look around the API", "Add a version endpoint", "Greet the visitors"],
@@ -194,7 +194,7 @@ describe("the sandbox", () => {
             yield* fs.readFileString(join(home, "repos", "api", "NOTES.md")),
             "mine\n",
           )
-          assert.strictEqual((yield* (yield* Sessions).list).length, 3)
+          assert.strictEqual((yield* (yield* HeldSessions).list).length, 3)
         }).pipe(Effect.provide(sandbox({ home, seed: "empty" })), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two sandboxes start one after the other, with git: more than the default 5 s under a full run.
@@ -277,7 +277,7 @@ describe("the sandbox", () => {
       yield* Effect.gen(function* () {
         const client = yield* sandboxClient
         const folder = yield* folderInHome(client)
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const hub = yield* SandboxScripted
         const finished = (id: string) =>
           sessions.watch(id).pipe(
@@ -458,7 +458,7 @@ describe("the sandbox", () => {
         yield* Effect.gen(function* () {
           const client = yield* sandboxClient
           const folder = yield* folderInHome(client)
-          const sessions = yield* Sessions
+          const sessions = yield* HeldSessions
           const session = yield* sessions.create({ cwd: folder, title: "Faults" })
           const errors = sessions.watch(session.id).pipe(
             Stream.map(({ event }) => (event._tag === "TurnFinished" ? event : null)),

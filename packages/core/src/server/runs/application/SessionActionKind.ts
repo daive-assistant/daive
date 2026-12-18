@@ -13,7 +13,7 @@ import {
   WORKSPACE_KIND,
   WORKTREE_KIND,
 } from "@daive/sdk/contracts"
-import { type ActionKind, RunFailed, Sessions } from "@daive/sdk/server"
+import { type ActionKind, RunFailed } from "@daive/sdk/server"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import { Catalog, CORE_OWNER } from "../../catalog/index.ts"
 import { Preferences } from "../../settings/index.ts"
@@ -170,7 +170,6 @@ export const SESSION_EDITOR = "/settings/sessions"
  * session lives on after the run succeeded.
  */
 export const sessionActionKind = (
-  sessions: Sessions["Service"],
   preferences: Preferences["Service"],
   catalog: Catalog["Service"],
   /** What a model calls a target of each kind, now (`TargetKindInfo.modelName`). */
@@ -222,7 +221,7 @@ export const sessionActionKind = (
           ? typed
           : yield* defaultFirstMessage(scope.run.targets, modelNames)
       if (first !== null) {
-        yield* sessions.send(session.id, first).pipe(Effect.mapError(asFailed))
+        yield* session.send(first).pipe(Effect.mapError(asFailed))
       }
     }),
 })
@@ -249,7 +248,6 @@ export const defaultFirstMessage = (
 export const SessionActionKindLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const catalog = yield* Catalog
-    const sessions = yield* Sessions
     const preferences = yield* Preferences
     const modelNames = Stream.runHead(catalog.snapshot).pipe(
       Effect.map(
@@ -263,7 +261,7 @@ export const SessionActionKindLive = Layer.effectDiscard(
     )
     yield* catalog.registerActionKind(
       CORE_OWNER,
-      sessionActionKind(sessions, preferences, catalog, modelNames),
+      sessionActionKind(preferences, catalog, modelNames),
     )
   }),
 )
