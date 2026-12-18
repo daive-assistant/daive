@@ -22,6 +22,12 @@ describe("keyParts", () => {
     expect(keyParts("Alt+k", false)[0]).toEqual({ glyph: "Alt", name: "keyAlt" })
   })
 
+  it("names the right-hand modifiers held alone", () => {
+    expect(keyParts("right-alt", true)).toEqual([{ glyph: "Right ⌥", name: "keyRightOption" }])
+    expect(keyParts("right-alt", false)).toEqual([{ glyph: "Right Alt", name: "keyRightAlt" }])
+    expect(keyParts("right-meta", true)).toEqual([{ glyph: "Right ⌘", name: "keyRightCommand" }])
+  })
+
   it("keeps a plus key and a single symbol", () => {
     expect(keyParts("Mod++", true).map((part) => part.glyph)).toEqual(["⌘", "+"])
     expect(keyParts("+", false).map((part) => part.glyph)).toEqual(["+"])

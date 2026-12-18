@@ -179,6 +179,34 @@ describe("mergeSlots", () => {
     assert.strictEqual(told.length, 1)
   })
 
+  it("keeps the strips of sessions and the actions of runs in the plugin's namespace", () => {
+    const { slots, told } = merged([
+      plugin("acme", {
+        sessionStrips: [
+          { id: "acme.review", component: Card },
+          { id: "zeta.steal", component: Card },
+        ],
+        runActions: [
+          { id: "acme", component: Card },
+          { id: "other", component: Card },
+        ],
+      }),
+      plugin("zeta", { sessionStrips: [{ id: "zeta", component: Card }] }),
+    ])
+    assert.deepStrictEqual(
+      slots.sessionStrips.map(({ plugin, value }) => `${plugin}:${value.id}`),
+      ["acme:acme.review", "zeta:zeta"],
+    )
+    assert.deepStrictEqual(
+      slots.runActions.map(({ plugin, value }) => `${plugin}:${value.id}`),
+      ["acme:acme"],
+    )
+    assert.deepStrictEqual(told, [
+      'The plugin acme gives the session strip "zeta.steal", outside its namespace: left out.',
+      'The plugin acme gives the run action "other", outside its namespace: left out.',
+    ])
+  })
+
   it("keeps each plugin's settings section", () => {
     const { slots } = merged([plugin("acme", { settingsSection: Card }), plugin("zeta", {})])
     assert.deepStrictEqual([...slots.settingsSections.keys()], ["acme"])

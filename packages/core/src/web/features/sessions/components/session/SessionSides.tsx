@@ -1,10 +1,16 @@
 import type { Session } from "@daive/sdk/contracts"
 import { useText } from "@daive/sdk/i18n/react"
 import { IconButton } from "@daive/sdk/ui"
-import { type Contributed, PluginBoundary, type SessionSide, useShortcut } from "@daive/sdk/web"
+import {
+  type Contributed,
+  PluginBoundary,
+  type SessionSide,
+  type SideOpen,
+  useShortcut,
+} from "@daive/sdk/web"
 import { createContext, useContext } from "react"
 import { SessionsWebMessages } from "../../messages.ts"
-import { baseNameOf, fileOfCall, fileSidesOf } from "../../model/sideModel.ts"
+import { baseNameOf, fileSidesOf, sideOpenOfCall } from "../../model/sideModel.ts"
 
 /**
  * What a session's page lends the cards of its conversation: the sides that can show a file, and
@@ -18,7 +24,8 @@ export interface SessionSideApi {
    * a little visible then.
    */
   readonly open: string | null
-  readonly openFile: (side: string, file: string) => void
+  /** Asks the side `side` to open `open`: its `onOpen` says whether the page splits for it. */
+  readonly openFile: (side: string, open: SideOpen) => void
 }
 
 export const SessionSideContext = createContext<SessionSideApi | null>(null)
@@ -31,14 +38,18 @@ export const SessionSideContext = createContext<SessionSideApi | null>(null)
 export const OpenFileInSide = ({
   tool,
   input,
+  toolUse,
 }: {
   readonly tool: string
   readonly input: unknown
+  /** The call's id: the side is told which call edited the file. */
+  readonly toolUse: string
 }) => {
   const api = useContext(SessionSideContext)
   const text = useText()
-  const file = fileOfCall(tool, input)
-  if (api === null || file === null) return null
+  const request = sideOpenOfCall(tool, input, toolUse)
+  if (api === null || request === null) return null
+  const file = request.path
   const sides = fileSidesOf(api.sides)
   if (sides.length === 0) return null
   return (
@@ -57,7 +68,8 @@ export const OpenFileInSide = ({
               ? ""
               : `${text(value.openFileLabel)} · ${baseNameOf(file)}`
           }
-          onClick={() => api.openFile(value.id, file)}
+          // A new request each click: asking twice for the same file goes there twice.
+          onClick={() => api.openFile(value.id, { ...request })}
         />
       ))}
     </span>
@@ -132,12 +144,12 @@ export const SideToggles = ({
 export const SidePane = ({
   side,
   session,
-  file,
+  open,
   onClose,
 }: {
   readonly side: Contributed<SessionSide>
   readonly session: Session
-  readonly file: string | null
+  readonly open: SideOpen | null
   readonly onClose: () => void
 }) => {
   const text = useText()
@@ -150,7 +162,7 @@ export const SidePane = ({
       className="flex h-full min-w-0 flex-col border-l border-subtle bg-canvas outline-hidden"
     >
       <PluginBoundary plugin={side.plugin}>
-        <value.component session={session} folder={session.cwd} file={file} onClose={onClose} />
+        <value.component session={session} folder={session.cwd} open={open} onClose={onClose} />
       </PluginBoundary>
     </aside>
   )

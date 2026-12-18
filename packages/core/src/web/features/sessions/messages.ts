@@ -183,6 +183,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     editQueued: "Edit",
     editQueuedHint: "Take it back into the field: sent again, it goes to the end of the queue.",
     removeQueued: "Remove",
+    undoInsert: "Undo",
     mentionList: "Suggestions for @",
     mentionPaths: "Files and folders",
     mentionSearching: "Searching",

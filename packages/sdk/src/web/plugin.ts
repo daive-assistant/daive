@@ -184,6 +184,29 @@ export interface SessionSide {
   /** Whether the session has this side; every session without it. */
   readonly when?: ((session: Session) => boolean) | undefined
   readonly component: ComponentType<SessionSideProps>
+  /**
+   * Asked before the page splits for it, from its control or a card: `split` opens the side (its
+   * component receives `open`), `handled` leaves the page as it is (the plugin opened the file
+   * elsewhere: a window of its own). The side splits the page without it.
+   */
+  readonly onOpen?: ((request: SideOpenRequest) => "split" | "handled") | undefined
+}
+
+/**
+ * What a side is asked to open: a file, where in it, against what. Each request is a new object:
+ * asking twice for the same file goes there twice.
+ */
+export interface SideOpen {
+  /** Absolute, or relative to the session's folder. */
+  readonly path: string
+  /** From 1. */
+  readonly line?: number
+  /** From 1. */
+  readonly column?: number
+  /** A git revision to show the file against. */
+  readonly diffWith?: string
+  /** The call of a tool that edited it, by its id. */
+  readonly toolUse?: string
 }
 
 /** What a side receives where it is drawn. */
@@ -191,13 +214,33 @@ export interface SessionSideProps {
   readonly session: Session
   /** The session's folder: its worktree when it has one. */
   readonly folder: string
-  /**
-   * The file a card asked it to show (the path the tool call named: absolute most of the time),
-   * `null` when none was asked. A new file arrives as a new value.
-   */
-  readonly file: string | null
+  /** What a card asked it to open, `null` when nothing was asked. A new request, a new object. */
+  readonly open: SideOpen | null
   /** Closes the side. */
   readonly onClose: () => void
+}
+
+/** What `SessionSide.onOpen` is told: the side is asked to open, on a file or on nothing. */
+export interface SideOpenRequest {
+  readonly session: Session
+  readonly folder: string
+  readonly open: SideOpen | null
+}
+
+/** A strip of a plugin above a session's composer (`WebPlugin.sessionStrips`). */
+export interface SessionStrip {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`). */
+  readonly id: string
+  readonly component: ComponentType<{ readonly session: Session }>
+  /** Whether the session shows it now; every session without it. */
+  readonly when?: ((session: Session) => boolean) | undefined
+}
+
+/** A control of a plugin in a run's header (`WebPlugin.runActions`). */
+export interface RunAction {
+  /** In the plugin's namespace (`<id>` or `<id>.<x>`). */
+  readonly id: string
+  readonly component: ComponentType<{ readonly run: Run }>
 }
 
 /** A result of the command palette. */
@@ -329,12 +372,38 @@ export const MENTION_PREFIX = /^[a-z][a-z0-9-]{0,31}$/
 /** A keyboard shortcut, listed in the `?` sheet. */
 export interface ShortcutSpec {
   readonly id: string
-  /** `mod+k`, `?`, `g s` (a sequence), `x`. */
+  /**
+   * `mod+k`, `?`, `g s` (a sequence), `x`; `shift+r` is not `r`. Physical keys, whatever the
+   * layout: `digit1` to `digit9` (the keypad's too), `f8`, `right-meta`, `right-ctrl`, `right-alt`.
+   */
   readonly keys: ReadonlyArray<string>
   readonly scope: "global" | "list" | "target" | "editor"
   readonly group: Text
   readonly label: Text
+  /** The press; with `onRelease`, its start. */
   readonly run: () => void
+  /**
+   * The end of the press: the key or one of its modifiers comes up, or the press is lost (the
+   * window loses the focus, the page is hidden, the shortcut is removed). Once per press. With it,
+   * a key held down does not run `run` again.
+   */
+  readonly onRelease?: ((held: HeldKey) => void) | undefined
+  /**
+   * A key held, never a dialog's: it also works in a text field. A modifier alone is bound only
+   * this way, by its physical name (`right-meta`, `right-ctrl`, `right-alt`).
+   */
+  readonly hold?: boolean | undefined
+}
+
+/** How a press of a shortcut with `onRelease` ended. */
+export interface HeldKey {
+  readonly heldMs: number
+  /** Ended by losing the focus, the page or the shortcut, not by the key coming up. */
+  readonly lost: boolean
+  /** Another key was pressed meanwhile. */
+  readonly used: boolean
+  /** A click was made meanwhile (showing, not another key). */
+  readonly clicked: boolean
 }
 
 /** What a plugin's settings section receives, below the form generated from its fields. */
@@ -344,7 +413,8 @@ export interface SettingsSectionProps {
 
 /**
  * The web side of a plugin, the default export of its web entry. Everything is optional: a plugin
- * contributes what it has. Ids of `sessionSides`, `palette`, `mentions` and `composerCompletions`
+ * contributes what it has. Ids of `sessionSides`, `sessionStrips`, `runActions`, `palette`,
+ * `mentions` and `composerCompletions`
  * and keys of `targetLooks` (a kind's full name, `<id>.<kind>`) are in the plugin's own namespace
  * (`<id>` or `<id>.<x>`); the app leaves the others out. Keys of `actionLooks` are action kinds,
  * whose names are global (`agent`): the first plugin that gives one keeps it.
@@ -376,6 +446,10 @@ export interface WebPlugin {
    * opened from a control in the session's header; ids in the plugin's namespace.
    */
   readonly sessionSides?: ReadonlyArray<SessionSide>
+  /** Strips above a session's composer, ids in the plugin's namespace. */
+  readonly sessionStrips?: ReadonlyArray<SessionStrip>
+  /** Controls in a run's header, ids in the plugin's namespace. */
+  readonly runActions?: ReadonlyArray<RunAction>
   readonly palette?: ReadonlyArray<PaletteProvider>
   /** `@` shortcuts of a session's composer (`@note-…`), ids in the plugin's namespace. */
   readonly mentions?: ReadonlyArray<MentionProvider>

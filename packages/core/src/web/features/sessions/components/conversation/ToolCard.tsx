@@ -405,7 +405,7 @@ export const CallLine = ({
           className={`size-3 shrink-0 text-disabled transition group-hover:text-secondary motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
         />
       </button>
-      <OpenFileInSide tool={item.use.tool} input={item.use.input} />
+      <OpenFileInSide tool={item.use.tool} input={item.use.input} toolUse={item.use.id} />
     </div>
   )
 }

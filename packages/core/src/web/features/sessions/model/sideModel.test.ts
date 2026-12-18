@@ -1,5 +1,5 @@
 import type { Session } from "@daive/sdk/contracts"
-import { assert, describe, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import {
   availableSidesOf,
   baseNameOf,
@@ -8,7 +8,9 @@ import {
   OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
+  sideOpenOfCall,
   sidesOf,
+  splitsFor,
   withOpenSide,
 } from "./sideModel.ts"
 
@@ -110,5 +112,32 @@ describe("fileSidesOf", () => {
     const takes = side("takes", { openFileLabel: "Open in it" })
     assert.deepStrictEqual(fileSidesOf([side("plain"), takes]), [takes])
     assert.deepStrictEqual(fileSidesOf([]), [])
+  })
+})
+
+describe("what a card asks a side to open", () => {
+  it("names the file of the call, and the call", () => {
+    expect(sideOpenOfCall("Edit", { file_path: "/w/a.ts" }, "toolu_1")).toEqual({
+      path: "/w/a.ts",
+      toolUse: "toolu_1",
+    })
+    expect(sideOpenOfCall("Bash", { command: "ls" }, "toolu_2")).toBeNull()
+  })
+
+  it("splits the page unless the side handled it, or when it fails", () => {
+    const told: Array<unknown> = []
+    expect(splitsFor(undefined, null)).toBe(true)
+    expect(splitsFor(() => "split", null)).toBe(true)
+    expect(splitsFor(() => "handled", null)).toBe(false)
+    expect(
+      splitsFor(
+        () => {
+          throw new Error("no window")
+        },
+        null,
+        (error) => told.push(error),
+      ),
+    ).toBe(true)
+    expect(told).toHaveLength(1)
   })
 })
