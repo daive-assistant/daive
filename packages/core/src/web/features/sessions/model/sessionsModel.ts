@@ -238,6 +238,10 @@ export const sessionTabOf = (route: string): "conversation" | "changes" =>
 export const sessionTabRoute = (id: string, tab: "conversation" | "changes"): string =>
   tab === "changes" ? `/sessions/${id}/changes` : `/sessions/${id}`
 
+/** The session's page with the task `task` open beside (`?task=`), from a tile or a panel. */
+export const taskPageRoute = (id: string, task: string): string =>
+  `${sessionTabRoute(id, "conversation")}?task=${encodeURIComponent(task)}`
+
 /**
  * What the composer holds once a turn is stopped:
  * the queued texts, oldest first, then what I was typing.

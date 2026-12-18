@@ -4,6 +4,7 @@ import {
   DataList,
   DateField,
   Duration,
+  Elapsed,
   Highlight,
   InlineStatus,
   KindIcon,
@@ -32,6 +33,8 @@ const Demo = ({
 export const DataSection = () => {
   const t = useT(MoreGalleryMessages)
   const [deadline, setDeadline] = useState<string | null>("2026-12-14")
+  // Since when the samples of `Elapsed` count: a minute and twelve seconds before the page opened.
+  const [since] = useState(() => Date.now() - 72_000)
   const priorities = [
     t("priorityNone"),
     t("priorityUrgent"),
@@ -117,6 +120,22 @@ export const DataSection = () => {
               className="font-mono text-mono"
             />
           </div>
+        </Demo>
+        <Demo label="Elapsed">
+          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-body">
+            <dt className="text-caption text-tertiary">{t("elapsedCounting")}</dt>
+            <dd>
+              <Elapsed from={since} className="text-primary" />
+            </dd>
+            <dt className="text-caption text-tertiary">{t("elapsedFrozen")}</dt>
+            <dd>
+              <Elapsed from={since} frozen className="text-secondary" />
+            </dd>
+            <dt className="text-caption text-tertiary">{t("elapsedUntil")}</dt>
+            <dd>
+              <Elapsed from={since} until={since + 3 * 60_000 + 4_000} className="text-secondary" />
+            </dd>
+          </dl>
         </Demo>
         <Demo label={t("syncs")}>
           <div className="flex flex-col gap-2">

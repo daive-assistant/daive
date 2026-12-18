@@ -240,4 +240,60 @@ describe("the side of a task", () => {
     await click(overview?.querySelector('[data-work-id="task:s1/a1"] [data-row]'))
     assert.isNotNull(container.querySelector('[data-side="task:a1"]'))
   })
+
+  it("says when the work under way cannot be read, and reads it again on Try again", async () => {
+    localStorage.clear()
+    const fake = makeFakeDaive()
+    fake.failing("WatchWork", new Error("The work could not be listed"))
+    await fake.setSessions([session({ background: 1 })])
+    await fake.addEntries("s1", startedBy([receivers]))
+    await fake.changeTasks("s1", { reset: true, put: [receivers], gone: [], holdup: null })
+    const { container } = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    await click(buttonOf(container, "Open the overview"))
+    const work = () => container.querySelector('[data-testid="overview-work"]')
+    assert.include(work()?.textContent ?? "", "The work under way cannot be read.")
+    // The conversation stays whole.
+    assert.isNotNull(container.querySelector('[data-task-call="call-a1"]'))
+
+    fake.failing("WatchWork", null)
+    await fake.emit("WatchWork", {
+      reset: true,
+      put: [
+        {
+          id: "session:s1",
+          parent: null,
+          kind: "session",
+          title: { literal: "Sign the outgoing webhooks" },
+          detail: null,
+          state: "working",
+          why: null,
+          startedAt: 0,
+          endedAt: null,
+          progress: null,
+          usage: null,
+          href: null,
+          can: [],
+        },
+        {
+          id: "task:s1/a1",
+          parent: "session:s1",
+          kind: "agent",
+          title: { literal: "Check the receivers" },
+          detail: null,
+          state: "working",
+          why: null,
+          startedAt: 0,
+          endedAt: null,
+          progress: null,
+          usage: null,
+          href: null,
+          can: [],
+        },
+      ] satisfies ReadonlyArray<WorkNode>,
+      gone: [],
+    })
+    await click(buttonOf(work(), "Try again"))
+    assert.notInclude(work()?.textContent ?? "", "cannot be read")
+    assert.include(work()?.textContent ?? "", "Check the receivers")
+  })
 })

@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef } from "react"
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef } from "react"
 import {
   composerTextAtom,
   interruptSessionAtom,
@@ -26,7 +26,7 @@ import {
 import { SessionsWebMessages } from "../messages.ts"
 import { sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
-import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
+import { MODES, sessionTabRoute, taskPageRoute } from "../model/sessionsModel.ts"
 import type { Thread, Tick } from "../model/threads.ts"
 import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
@@ -248,7 +248,7 @@ const Body = ({
         }
   const overview = onOverview ?? (() => navigate(sessionTabRoute(id, "conversation")))
   // A thread of the margin opens its task beside, on the page; a tile or a panel opens the page
-  // on the call that started it.
+  // with that task beside (a run's thread: on the call that started it).
   const { openTurn, scrollToSeq } = reading
   const turnsNow = useRef(turns)
   turnsNow.current = turns
@@ -256,7 +256,11 @@ const Body = ({
     (thread: Thread, tick: Tick | null) => {
       if (onOpenWork !== undefined) return onOpenWork(thread.id, tick)
       if (surface !== "page") {
-        navigate(`${sessionTabRoute(id, "conversation")}?at=${thread.from}`)
+        navigate(
+          thread.id.startsWith("run:")
+            ? `${sessionTabRoute(id, "conversation")}?at=${thread.from}`
+            : taskPageRoute(id, thread.id),
+        )
         return
       }
       const turn = turnsNow.current.find(
@@ -268,13 +272,17 @@ const Body = ({
     },
     [onOpenWork, surface, id, openTurn, scrollToSeq],
   )
-  // A task's « Open » (its end line, its row under the line): beside, where the page has a side.
+  // A task's « Open » (its end line, its row under the line): beside, where the page has a side;
+  // from a tile or a panel, the session's page opens with that side.
   const openWorkNow = useRef(onOpenWork)
   openWorkNow.current = onOpenWork
-  const hasSide = onOpenWork !== undefined
-  const openTask = useMemo(
-    () => (hasSide ? (task: string) => openWorkNow.current?.(task, null) : null),
-    [hasSide],
+  const openTask = useCallback(
+    (task: string) => {
+      const open = openWorkNow.current
+      if (open !== undefined) open(task, null)
+      else navigate(taskPageRoute(id, task))
+    },
+    [id],
   )
   // In a tile, the keys of the line act only while it has the focus.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

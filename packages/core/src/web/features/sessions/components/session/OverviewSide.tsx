@@ -7,7 +7,7 @@ import {
   workRefOf,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { IconButton, MiddleTruncate, TwoStepButton, toast } from "@daive/sdk/ui"
+import { Button, ErrorState, IconButton, MiddleTruncate, TwoStepButton, toast } from "@daive/sdk/ui"
 import {
   type Contributed,
   failureTextOf,
@@ -15,10 +15,12 @@ import {
   PluginBoundary,
   type SessionPanel,
   WorkTree,
+  workAtom,
+  workReadAtom,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUpRight, Copy, Square, X } from "lucide-react"
+import { ArrowUpRight, Copy, RotateCw, Square, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react"
 import { workspacesAtom } from "../../../workspaces/index.ts"
 import { stopWorkAtom } from "../../data/work.ts"
@@ -113,6 +115,9 @@ export const OverviewSide = ({
   const workspaces = useAtomValue(workspacesAtom)
   const stopWork = useAtomSet(stopWorkAtom, { mode: "promiseExit" })
   const root = useMemo(() => ({ _tag: "Session", id: session.id }) as const, [session.id])
+  // The work that cannot be read says so here, with a way to read it again.
+  const workRead = useAtomValue(workReadAtom(root))
+  const readWorkAgain = useAtomRefresh(workAtom(root))
   const onStop = async (node: WorkNode): Promise<Text | null> =>
     failureTextOf(await stopWork({ payload: { id: node.id } }))
   const onSelect = (node: string) => {
@@ -176,13 +181,24 @@ export const OverviewSide = ({
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
         <Section title={t("overviewWork")}>
           <div data-testid="overview-work">
-            <WorkTree
-              label={t("overviewWorkLabel")}
-              root={root}
-              under={sessionWorkId(session.id)}
-              onSelect={onSelect}
-              onStop={onStop}
-            />
+            {workRead === "failed" ? (
+              <ErrorState
+                title={t("overviewWorkFailed")}
+                secondary={
+                  <Button size="sm" icon={RotateCw} onClick={readWorkAgain}>
+                    {t("overviewWorkRetry")}
+                  </Button>
+                }
+              />
+            ) : (
+              <WorkTree
+                label={t("overviewWorkLabel")}
+                root={root}
+                under={sessionWorkId(session.id)}
+                onSelect={onSelect}
+                onStop={onStop}
+              />
+            )}
           </div>
         </Section>
         {fileCount === 0 ? null : (

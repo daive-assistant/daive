@@ -5,6 +5,9 @@ export const MoreGalleryMessages = defineMessages("components.gallery.more", {
   en: {
     data: "Data",
     dataList: "Key and value list",
+    elapsedCounting: "Counting",
+    elapsedFrozen: "Frozen, the connection lost",
+    elapsedUntil: "Ended: the time it took",
     priorities: "Priorities",
     priorityNone: "No priority",
     priorityUrgent: "Urgent",

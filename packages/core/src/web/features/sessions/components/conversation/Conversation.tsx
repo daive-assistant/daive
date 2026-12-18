@@ -48,6 +48,7 @@ import {
 import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
 import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
 import {
+  ROWS_SHOWN,
   type Row,
   rowsOf,
   runKeysOf,
@@ -667,7 +668,8 @@ const TurnView = memo(function TurnView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` counts what I asked for, kept in `slices`.
   const drawn = useMemo(() => {
     const next = shownRows(answer, { atBottom, before: slices.current, wanted: hit })
-    slices.current = next
+    // Folded short by another density, it is drawn whole; its slices wait for it to be long again.
+    if (answer.length > ROWS_SHOWN || slices.current.length === 0) slices.current = next
     return next
   }, [answer, atBottom, asked, hit])
   const parts = useMemo(() => shownParts(answer, drawn), [answer, drawn])
