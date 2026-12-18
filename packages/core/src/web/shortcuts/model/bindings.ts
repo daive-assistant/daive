@@ -42,6 +42,8 @@ export type CoreShortcutId =
   | "sessionWork"
   | "sessionStopTask"
   | "sessionOverview"
+  | "sessionNextThread"
+  | "sessionPreviousThread"
   | "primary"
   | "save"
 
@@ -85,6 +87,9 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   // In the rows of the tasks under way, which handle it: the first press arms, the second stops.
   { id: "sessionStopTask", keys: ["x"], scope: "list", group: "session" },
   { id: "sessionOverview", keys: ["o"], scope: "target", group: "session" },
+  // The threads in the margin that pass where I read: `t` the next, `Shift+T` the previous.
+  { id: "sessionNextThread", keys: ["t"], scope: "target", group: "session" },
+  { id: "sessionPreviousThread", keys: ["shift+t"], scope: "target", group: "session" },
   { id: "primary", keys: ["mod+enter"], scope: "editor", group: "dialogs" },
   { id: "save", keys: ["mod+s"], scope: "editor", group: "dialogs" },
 ]

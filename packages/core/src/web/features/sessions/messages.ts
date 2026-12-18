@@ -490,6 +490,8 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     taskWorking: "Working",
     taskPaused: "Paused",
     taskInside: (p: { count: number }, f: Formatters) => `${f.number(p.count)} inside`,
+    threadsWorking: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 task working", other: `${f.number(p.count)} tasks working` }),
     titleNeedsMe: "Needs me",
     titleWorking: "Working",
     titleReady: "Ready",
@@ -500,5 +502,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     shortcutNeedsMe: "Go to what waits for me",
     shortcutBackground: "Send what Claude waits on to the background",
     shortcutWork: "Go to the tasks under way",
+    shortcutNextThread: "Open the next thread in the margin, where I read",
+    shortcutPreviousThread: "Open the previous thread in the margin, where I read",
   },
 })

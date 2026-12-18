@@ -169,6 +169,18 @@ describe("pressKey", () => {
     expect(pressKey(bindings, null, press("?", { shift: true })).match?.id).toBe("sheet")
   })
 
+  it("opens the next thread on `t` and the previous on `Shift+T`, both in the core's table", () => {
+    const both = [binding("sessionNextThread", "t"), binding("sessionPreviousThread", "shift+t")]
+    expect(pressKey(both, null, press("t")).match?.id).toBe("sessionNextThread")
+    expect(pressKey(both, null, press("T", { shift: true })).match?.id).toBe(
+      "sessionPreviousThread",
+    )
+    expect(pressKey(both, null, press("t", { inField: true })).match).toBeNull()
+    const ids = CORE_BINDINGS.map((one) => one.id)
+    expect(ids).toContain("sessionNextThread")
+    expect(ids).toContain("sessionPreviousThread")
+  })
+
   it("reads a physical key whatever it types, the keypad's too", () => {
     const digits = [binding("one", "digit1"), binding("five", "alt+digit5")]
     // A French keyboard types `&` on the key of 1.

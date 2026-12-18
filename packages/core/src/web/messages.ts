@@ -138,6 +138,8 @@ export const ShellMessages = defineMessages("core.shell", {
     shortcutSessionWork: "Go to the tasks under way: ↑ ↓, Enter shows one, Esc comes back",
     shortcutSessionStopTask: "Stop the task of the row: press twice",
     shortcutSessionOverview: "Open or close the overview",
+    shortcutSessionNextThread: "Open the next thread in the margin, where I read",
+    shortcutSessionPreviousThread: "Open the previous thread in the margin, where I read",
     shortcutPrimary: "Primary action: launch, save, answer",
     shortcutSave: "Save",
   },
