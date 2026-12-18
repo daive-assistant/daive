@@ -86,8 +86,16 @@ export interface RowsOptions {
 /** A call whose request the person still has to answer. */
 const asks = (tool: ToolItem) => tool.request !== null && tool.request.answer === null
 
-/** The calls that stand on their own line, never in a group: the plan, a subagent. */
-const STANDS_ALONE: ReadonlySet<string> = new Set(["TodoWrite", "Task", "Agent"])
+/**
+ * The calls that stand on their own line, never in a group: the plan, a subagent, a launch Claude
+ * drafted (its card, then its runs, show under it).
+ */
+const STANDS_ALONE: ReadonlySet<string> = new Set([
+  "TodoWrite",
+  "Task",
+  "Agent",
+  "mcp__daive__core_launch",
+])
 
 const isAnswer = (item: Item): item is AnswerItem =>
   item.kind === "assistant" || item.kind === "thinking"

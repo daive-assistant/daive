@@ -340,5 +340,17 @@ export const RunsWebMessages = defineMessages("web.runs", {
     originOf: (p: { action: string }) => `Opened by “${p.action}”`,
     relatedFailed: "The targets of this workspace could not be read.",
     seeAllOfKind: "See all",
+    "card.told": "Claude has read it",
+    "card.owed": "Claude will be told",
+    "card.again": "Launch again",
+    "card.peek": "Show its conversation",
+    "card.unpeek": "Hide its conversation",
+    "card.lost": "This run is no longer kept.",
+    "card.count": (p: { count: number; state: string }) =>
+      `${p.count} ${p.state.toLowerCase()}`,
+    "card.runs": (p: { action: string; count: number }) => `${p.action} · ${p.count} runs`,
+    "card.loading": "Reading the runs it launched",
+    "card.loadFailed": "The runs it launched could not be read.",
+    "card.stopFailed": "The run could not be stopped.",
   },
 })

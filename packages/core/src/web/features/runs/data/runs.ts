@@ -65,6 +65,22 @@ export const waitingRunsAtom = watchAtom(
   { keep: keepRuns },
 ).pipe(Atom.keepAlive)
 
+/** How many runs launched from one session its cards and its chip follow. */
+export const SESSION_RUNS_FOLLOWED = 200
+
+/**
+ * The runs launched from the session `session` (`LaunchedBy.Session`), followed: what its launch
+ * cards show, each run as it changes.
+ */
+export const sessionRunsAtom = Atom.family((session: string) =>
+  watchAtom(
+    DaiveClient,
+    "WatchRuns",
+    { session, limit: SESSION_RUNS_FOLLOWED },
+    { keep: keepRuns },
+  ),
+)
+
 /** What Daive does on each target now, by `targetKey`: the two subscriptions above, merged. */
 export const activityAtom = Atom.make((get): ReadonlyMap<string, TargetActivity> => {
   const busy = get(busyRunsAtom)
