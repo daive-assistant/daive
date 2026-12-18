@@ -38,7 +38,7 @@ const FieldBase = {
   section: Schema.optionalKey(Text),
 }
 
-/** A field of a plugin's settings tab, declared statically (`defineServerPlugin({ settings })`). */
+/** A field of a plugin's settings tab, declared statically (a `setting` of `@daive/sdk/plugin`). */
 export const SettingsField = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("text"),

@@ -2,9 +2,8 @@ import type { ShortcutSpec } from "@daive/sdk/web"
 import { type Binding, type Pending, parseKeys, pressKey } from "./model/keys.ts"
 
 /**
- * The one registry of shortcuts: what the core, the pages
- * (`useShortcut`) and the plugins (`defineWebPlugin({ shortcuts })`) register while they are
- * mounted. The `?` sheet lists it; one listener on `window` runs it.
+ * The one registry of shortcuts: what the core, the pages (`useShortcut`) and the plugins
+ * (`defineWebPlugin(plugin, { shortcuts })`) register while they are mounted. The `?` sheet lists it; one listener on `window` runs it.
  */
 const registered = new Set<ShortcutSpec>()
 const listeners = new Set<() => void>()

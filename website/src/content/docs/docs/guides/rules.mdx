@@ -17,11 +17,13 @@ page for a plugin it could not load, in the server's log for a mistake at run ti
 | `daive-plugin.json` holds an `id` (lower case, digits, dashes), a `name`, a `description` and one of the `category` values. | The project is refused: `…/daive.config.ts lists "./plugins/tracker", which is refused. The daive-plugin.json of …/plugins/tracker is not a manifest: Expected "claude" \| "automations" \| "work" \| "knowledge" \| "interfaces" \| "tooling" \| "contributing" at ["category"]` |
 | A plugin imports `@daive/sdk/*`, `effect` and its own files; its server side also Node and its own dependencies; its web side `react`, `@effect/atom-react` and `lucide-react`; its sandbox entry never its server side. Never `@daive/core`. | In Daive's repository, its architecture tests fail. |
 | What it shares with Daive (`effect`, `react`, `@daive/sdk`) is one copy, the project's: a published plugin has them as peers. | The project is refused, naming the two copies and asking for one version in every `package.json`. |
+| Each side is written with the plugin's handle (`definePlugin` of `@daive/sdk/plugin`), whose id is its manifest's. | The plugin fails, on the Plugins page: `Its server side is declared for trackr; its manifest says tracker.` A web side so declared is not shown, and a sandbox entry stops the sandbox, with the same words. |
 
 ## What it declares
 
 What a plugin declares (settings, store, events, notices) is data, checked when it loads; what it
-does with them is code.
+does with them is code. Its settings are declared in its handle, by name: a name mistyped where
+they are read, or a value they do not take where a seed saves it, is an error of `pnpm typecheck`.
 
 | Rule | When it is broken |
 | --- | --- |

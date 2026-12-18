@@ -80,49 +80,47 @@ export class TrackerRpcs extends RpcGroup.make(
 
 ## Settings and a secret
 
-A plugin declares its settings as data; Daive draws their form under **Settings › Plugins** and
-keeps what you save. A `secret` field goes to the vault, never to a
-settings file, and the plugin reads it with `PluginSettings.secret`. See
+A plugin declares its settings in its handle, each by its name with `setting`; Daive draws their
+form under **Settings › Plugins** and keeps what you save. A `secret` goes to the vault, never to
+a settings file. The server reads the others typed, `settings.read(TrackerPlugin.settings)`, and a
+secret alone, `settings.secret(TrackerPlugin.settings.token)`. See
 [Settings](/daive/docs/concepts/settings/).
 
-```ts title="plugins/tracker/src/server/settings.ts"
-import type { SettingsField } from "@daive/sdk/contracts"
+```ts title="plugins/tracker/src/shared/plugin.ts"
+import { definePlugin, setting } from "@daive/sdk/plugin"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerRpcs } from "./rpcs.ts"
 
-export const SETTINGS: ReadonlyArray<SettingsField> = [
-  {
-    type: "text",
-    name: "url",
-    label: TrackerMessages.text("url"),
-    help: TrackerMessages.text("urlHelp"),
-    format: "url",
-    required: true,
+export const TrackerPlugin = definePlugin("tracker", {
+  rpcs: TrackerRpcs,
+  settings: {
+    url: setting.url({
+      label: TrackerMessages.text("url"),
+      help: TrackerMessages.text("urlHelp"),
+      required: true,
+    }),
+    project: setting.text({
+      label: TrackerMessages.text("project"),
+      help: TrackerMessages.text("projectHelp"),
+      required: true,
+    }),
+    token: setting.secret({
+      label: TrackerMessages.text("token"),
+      help: TrackerMessages.text("tokenHelp"),
+      required: true,
+    }),
   },
-  {
-    type: "text",
-    name: "project",
-    label: TrackerMessages.text("project"),
-    help: TrackerMessages.text("projectHelp"),
-    required: true,
-  },
-  {
-    type: "secret",
-    name: "token",
-    label: TrackerMessages.text("token"),
-    help: TrackerMessages.text("tokenHelp"),
-    required: true,
-  },
-]
+})
 ```
 
-The server provides `Pins` to its handlers, and declares the settings.
+The server provides `Pins` to its handlers; the settings come with the handle.
 
 ```ts title="plugins/tracker/src/server/index.ts"
 import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { TrackerRpcs } from "../shared/rpcs.ts"
 import { Pins } from "./pins.ts"
-import { SETTINGS } from "./settings.ts"
 
 const SAMPLE = [
   { id: 1, title: "The login page forgets me", state: "open", assignee: "ada" },
@@ -144,10 +142,8 @@ const Handlers = TrackerRpcs.toLayer(
   }),
 )
 
-export default defineServerPlugin({
-  rpcs: TrackerRpcs,
+export default defineServerPlugin(TrackerPlugin, {
   layer: Handlers.pipe(Layer.provide(Pins.layer)),
-  settings: SETTINGS,
 })
 ```
 
@@ -185,9 +181,9 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Pin, PinOff } from "lucide-react"
 import type { ReactNode } from "react"
 import { TrackerMessages } from "../messages.ts"
-import { TrackerRpcs } from "../shared/rpcs.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 
-const TrackerClient = pluginClient("tracker", TrackerRpcs)
+const TrackerClient = pluginClient(TrackerPlugin)
 
 const issuesAtom = watchAtom(TrackerClient, "WatchIssues", undefined)
 const togglePinAtom = TrackerClient.mutation("TogglePin")

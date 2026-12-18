@@ -149,14 +149,14 @@ const GUIDE_TEST = {
 import { pluginClient, TestApp } from "@daive/sandbox/testing"
 import { assert, layer } from "@effect/vitest"
 import { Effect } from "effect"
-import { TrackerRpcs } from "../src/shared/rpcs.ts"
+import { TrackerPlugin } from "../src/shared/plugin.ts"
 
 const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
 
 layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the tracker", (it) => {
   it.effect("answers with its issues", () =>
     Effect.gen(function* () {
-      const client = yield* pluginClient("tracker", TrackerRpcs)
+      const client = yield* pluginClient(TrackerPlugin)
       const issues = yield* client.ListIssues()
       assert.isNotEmpty(issues)
     }),

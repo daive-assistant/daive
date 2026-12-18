@@ -47,18 +47,15 @@ export const NOTICES: ReadonlyArray<NoticeKind> = [
 ]
 ```
 
-In `src/server/index.ts`, import both and pass them to `defineServerPlugin`, beside the settings
-and the store:
+In `src/server/index.ts`, import both and pass them to `defineServerPlugin`, beside the store:
 
 ```ts title="plugins/tracker/src/server/index.ts"
 import { EVENTS, NOTICES } from "./events.ts"
 ```
 
 ```ts title="plugins/tracker/src/server/index.ts"
-export default defineServerPlugin({
-  rpcs: TrackerRpcs,
+export default defineServerPlugin(TrackerPlugin, {
   layer: Live.pipe(Layer.provide(Pins.layer)),
-  settings: SETTINGS,
   store: TRACKER_STORE,
   events: EVENTS,
   notices: NOTICES,
@@ -168,6 +165,7 @@ import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daiv
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 ```
 

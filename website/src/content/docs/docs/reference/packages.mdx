@@ -17,14 +17,15 @@ daive publishes three packages, plus one package per plugin.
 
 | Entry | What it is |
 | --- | --- |
+| `@daive/sdk/plugin` | `definePlugin` (a plugin's handle: its id, its RPCs, its settings), `setting`, `valuesOf`, `SettingsOf`. |
 | `@daive/sdk/contracts` | Shared schemas and call groups, `Text`. |
 | `@daive/sdk/i18n` | `defineMessages`, `Formatters`. |
 | `@daive/sdk/i18n/react` | `useT`, `useText`, `TextView`, `useFormatters`. |
 | `@daive/sdk/ui` | Components and theme tokens. |
 | `@daive/sdk/ui/content` | Markdown and diffs. |
-| `@daive/sdk/server` | `defineServerPlugin`, the services a plugin receives, and the helpers for a remote service. |
-| `@daive/sdk/web` | `defineWebPlugin`, `pluginClient`, `watchAtom`, the core's components such as `ActionsMenu`. |
-| `@daive/sdk/sandbox` | `defineSandboxPlugin`: a fake service, a seed, cues, scripted conversations. |
+| `@daive/sdk/server` | `defineServerPlugin(handle, …)`, the services a plugin receives, and the helpers for a remote service. |
+| `@daive/sdk/web` | `defineWebPlugin(handle, …)`, `pluginClient(handle)`, `watchAtom`, the core's components such as `ActionsMenu`. |
+| `@daive/sdk/sandbox` | `defineSandboxPlugin(handle, …)`: a fake service, a seed, cues, scripted conversations. |
 | `@daive/sdk/theme.css` | The theme. |
 
 ## Other entry points
@@ -34,7 +35,7 @@ daive publishes three packages, plus one package per plugin.
 | `@daive/core` | `defineConfig`, for a project's `daive.config.ts`. |
 | `@daive/core/vite` | The build of the web interface. |
 | `@daive/core/testing` | `TestApp` and its clients; a plugin imports them from `@daive/sandbox/testing`. |
-| `@daive/sandbox/testing` | `TestApp`, `SandboxTestApp`, `coreClient`, `pluginClient`, `sandboxClient`; `until` (the first element of a `Watch…` stream that a test accepts) and `textKeyOf` (the key of a `Text`, or of a refusal's message). |
+| `@daive/sandbox/testing` | `TestApp`, `SandboxTestApp`, `coreClient`, `pluginClient(handle)`, `sandboxClient`; `until` (the first element of a `Watch…` stream that a test accepts) and `textKeyOf` (the key of a `Text`, or of a refusal's message). |
 
 ## Plugins
 

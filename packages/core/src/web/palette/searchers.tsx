@@ -59,7 +59,7 @@ const useReport = (id: string, found: Found, report: Report) => {
   useEffect(() => () => report(id, null), [id, report])
 }
 
-/** A plugin's provider (`defineWebPlugin({ palette })`), searched on its own atom. */
+/** A plugin's provider (`defineWebPlugin(plugin, { palette })`), searched on its own atom. */
 export const ProviderSearch = ({
   contributed,
   query,

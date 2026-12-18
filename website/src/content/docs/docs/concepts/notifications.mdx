@@ -11,12 +11,12 @@ when you click it. The core's own are about your sessions (`session.waiting`, `s
 
 ## Kinds
 
-A plugin declares its kinds of notice, each with a label and a help line shown in the notification
-settings:
+A plugin declares its kinds of notice on its server side (`Forge` is its
+[handle](/daive/docs/concepts/plugins/)), each with a label and a help line shown in the
+notification settings:
 
 ```ts title="src/server/index.ts"
-export default defineServerPlugin({
-  rpcs: ForgeRpcs,
+export default defineServerPlugin(Forge, {
   layer: Live,
   notices: [
     {

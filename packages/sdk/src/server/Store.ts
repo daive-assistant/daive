@@ -5,7 +5,7 @@ import { type DataSourceStatus, Text } from "../contracts/index.ts"
  * A plugin's store: what it reads of an outside service, kept by the core so that a page opens at
  * once, a restart tells nothing twice and a change is told once.
  *
- * The plugin declares it as data (`defineStore`, given to `defineServerPlugin({ store })`): its
+ * The plugin declares it as data (`defineStore`, for `defineServerPlugin(plugin, { store })`): its
  * kinds of rows, and the data sources that read them. A row is one JSON object, which the plugin
  * decodes with its own schemas; the declaration only names the properties the store itself reads.
  * The reading is code: the plugin's layer gives each source its reader (`Store.source`) and opens
@@ -95,7 +95,7 @@ export const StoreSpec = Schema.Struct({
 export type StoreSpec = typeof StoreSpec.Type
 
 /**
- * The store of a plugin, for `defineServerPlugin({ store })`.
+ * The store of a plugin, for `defineServerPlugin(plugin, { store })`.
  *
  * ```ts
  * export const FORGE_STORE = defineStore({
