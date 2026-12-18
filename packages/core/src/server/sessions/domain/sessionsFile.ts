@@ -10,12 +10,17 @@ export const SESSIONS_FILE_VERSION = 2
  * parked for the person (durable waits), every known secret scrubbed out of them. The session is
  * kept without what the person queued nor its pending requests (`queued: []`, `pending: []`): a
  * restart drops them. A parked request still quotes what Claude asked to run, so the file is the
- * person's alone (`0600`).
+ * person's alone (`0600`). Neither its tasks nor what slows it down are kept (`delay: null`).
  */
 export const SavedSession = Schema.Struct({
   session: Session,
   spec: SessionSpec,
   parked: Schema.Array(PermissionRequest),
+  /**
+   * How many tasks of its background restarts of Daive cut, which Claude Code no longer reports:
+   * said again at each opening until my next message in it. Absent: none. No label is kept.
+   */
+  cut: Schema.optionalKey(Schema.Number),
 })
 export type SavedSession = typeof SavedSession.Type
 

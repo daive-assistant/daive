@@ -20,7 +20,9 @@ import {
   RunResult,
   receiptBook,
   SESSION_DEFAULTS,
+  SESSION_TASK_LIMITS,
   Session,
+  type SessionDelay,
   SessionEntry,
   type SessionEvent,
   SessionNotice,
@@ -31,6 +33,7 @@ import {
   SessionsMessages,
   SPAN_ATTRIBUTES,
   SPAN_NAMES,
+  TaskEnded,
   type Text,
   type ToolCallDetails,
   ToolResult,
@@ -70,6 +73,7 @@ import {
   restingStatus,
   statusAfterRestart,
 } from "../domain/activity.ts"
+import { cleanOutput } from "../domain/commandOutput.ts"
 import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"
@@ -104,7 +108,7 @@ import {
   SESSIONS_FILE_SPEC,
   SESSIONS_FILE_VERSION,
 } from "../domain/sessionsFile.ts"
-import { liveTasks } from "../domain/taskBook.ts"
+import { liveTasks, type TaskReport } from "../domain/taskBook.ts"
 import { resumedTitleOf } from "../domain/titles.ts"
 import {
   type AskOutcome,
@@ -235,6 +239,11 @@ interface Held {
   resumedFrom: TurnPause | null
   /** Its paused turn is being resumed: a second resume leaves at once. */
   resuming: boolean
+  /**
+   * How many tasks of its background restarts of Daive cut (`SavedSession.cut`): said after the
+   * transcript read back at each opening, until my next message.
+   */
+  cut: number
 }
 
 /**
@@ -336,7 +345,7 @@ export const SessionsService = Layer.effectContext(
       )
       yield* file.write({
         version: SESSIONS_FILE_VERSION,
-        sessions: all.map(({ session, spec, waits }) => ({
+        sessions: all.map(({ session, spec, waits, cut }) => ({
           // References and states only: no queued text, no words of Claude,
           // no tool input but what is parked, scrubbed; a restart drops them anyway.
           session: new Session({
@@ -345,12 +354,14 @@ export const SessionsService = Layer.effectContext(
             pending: [],
             lastWords: null,
             lastTool: null,
+            delay: null,
           }),
           spec,
           parked: keptOf(
             [...waits.values()].map(({ wait }) => wait),
             now,
           ).map((request) => scrubbedRequest(request, scrub)),
+          ...(cut > 0 ? { cut } : {}),
         })),
       })
     })
@@ -431,6 +442,7 @@ export const SessionsService = Layer.effectContext(
       spec: SessionSpec,
       known: boolean,
       parked: ReadonlyArray<PermissionRequest> = [],
+      cut = 0,
     ) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
@@ -462,6 +474,7 @@ export const SessionsService = Layer.effectContext(
           refused: null,
           resumedFrom: null,
           resuming: false,
+          cut,
         }
         // What Claude Code keeps of it, for a session that started before this Daive did.
         if (!known) {
@@ -515,6 +528,20 @@ export const SessionsService = Layer.effectContext(
                       )
                 }),
               ),
+              // Tasks a restart cut, which Claude Code no longer reports: said until my next message.
+              Effect.andThen(
+                Effect.suspend(() =>
+                  one.cut === 0
+                    ? Effect.void
+                    : append(
+                        one,
+                        new SessionNotice({
+                          level: "info",
+                          text: SessionsMessages.text("tasksCutByRestart", { count: one.cut }),
+                        }),
+                      ),
+                ),
+              ),
             ),
           )
         }
@@ -545,8 +572,8 @@ export const SessionsService = Layer.effectContext(
         yield* denyAsks(one)
         yield* Scope.close(process.scope, Exit.void)
         yield* taskBooks.close(one.session.id, cause)
-        // What ran in its background ended with it.
-        yield* update(one, { live: false, background: 0 })
+        // What ran in its background ended with it, and nothing slows down a process that is gone.
+        yield* update(one, { live: false, background: 0, delay: null })
       })
 
     /** Gives the answered waits of `one` to the turn that starts: it ends them. */
@@ -581,6 +608,7 @@ export const SessionsService = Layer.effectContext(
           pending,
           queued: [],
           pause: null,
+          delay: null,
           updatedAt: one.idleSince,
           stoppedAt: stopped ? one.idleSince : null,
         })
@@ -839,6 +867,31 @@ export const SessionsService = Layer.effectContext(
         })
       })
 
+    /** `one` is no longer slowed down by `kind`, if it was. */
+    const clearDelay = (one: Held, kind: SessionDelay["_tag"]) =>
+      Effect.suspend(() =>
+        one.session.delay?._tag === kind ? update(one, { delay: null }) : Effect.void,
+      )
+
+    /**
+     * The line of a report of a task of `one` (`TaskEnded`): why Claude goes on by itself. Its
+     * texts come from Claude or a command: scrubbed, then cut.
+     */
+    const reportTask = (one: Held, report: TaskReport) =>
+      Effect.gen(function* () {
+        const scrub = yield* redactor.scrubber
+        const text = (value: string, limit: number) => scrub(value).slice(0, limit)
+        yield* append(
+          one,
+          new TaskEnded({
+            ...report,
+            label: text(report.label, SESSION_TASK_LIMITS.label),
+            summary:
+              report.summary === null ? null : text(report.summary, SESSION_TASK_LIMITS.summary),
+          }),
+        )
+      })
+
     /**
      * The process of `one` runs `count` tasks in the background now. While one runs, it works:
      * never closed, and a turn that ended meanwhile tells me it finished once they all ended.
@@ -886,7 +939,13 @@ export const SessionsService = Layer.effectContext(
         yield* one.draft.offer(null)
         const closing = one.process === process && !worksInBackground(one.session)
         // Its place is given back in the same breath: who sees the pause sees no process.
-        yield* update(one, { pause, costUsd, updatedAt: now, ...(closing ? { live: false } : {}) })
+        yield* update(one, {
+          pause,
+          delay: null,
+          costUsd,
+          updatedAt: now,
+          ...(closing ? { live: false } : {}),
+        })
         yield* append(
           one,
           new SessionNotice({
@@ -916,7 +975,10 @@ export const SessionsService = Layer.effectContext(
             event._tag === "ToolUse")
         ) {
           one.resumedFrom = null
-          if ((one.session.pause ?? null) !== null) yield* update(one, { pause: null })
+          // What slowed it down is behind it too.
+          if ((one.session.pause ?? null) !== null || (one.session.delay ?? null) !== null) {
+            yield* update(one, { pause: null, delay: null })
+          }
         }
         switch (event._tag) {
           case "TurnRefused":
@@ -952,18 +1014,66 @@ export const SessionsService = Layer.effectContext(
           case "TaskAnswered":
           case "CallAnswered":
           case "TaskRetrying": {
-            // Kept in the session's book, which counts what runs in the background.
+            // Kept in the session's book, which counts what runs in the background. Its reports
+            // go in the conversation before what follows: Claude goes on after them.
             const applied = yield* taskBooks.apply(one.session.id, event)
+            yield* Effect.forEach(applied.reports, (report) => reportTask(one, report), {
+              discard: true,
+            })
             return yield* backgroundChanged(one, applied.background)
           }
-          // What slows the session down is not the conversation's.
-          case "Compacting":
+          // What slows the session down is the session's, not the conversation's; what Claude
+          // Code made of the conversation is a notice in it.
+          case "Compacting": {
+            if (event.error !== null) {
+              yield* append(
+                one,
+                new SessionNotice({
+                  level: "error",
+                  text: SessionsMessages.text("compactFailed", {
+                    error: yield* outside(cleanOutput(event.error)),
+                  }),
+                }),
+              )
+            }
+            const now = yield* Clock.currentTimeMillis
+            if (event.on) return yield* update(one, { delay: { _tag: "Compacting", since: now } })
+            return yield* clearDelay(one, "Compacting")
+          }
           case "Compacted":
-          case "Retrying":
-            return
+            yield* append(
+              one,
+              new SessionNotice({
+                level: "info",
+                text:
+                  event.before === null || event.after === null
+                    ? SessionsMessages.text("compactedPlain")
+                    : SessionsMessages.text("compacted", {
+                        before: event.before,
+                        after: event.after,
+                      }),
+              }),
+            )
+            return yield* clearDelay(one, "Compacting")
+          case "Retrying": {
+            const now = yield* Clock.currentTimeMillis
+            return yield* update(one, {
+              delay: {
+                _tag: "Retrying",
+                attempt: event.attempt,
+                of: event.of,
+                at: now + event.inMs,
+                status: event.status,
+              },
+            })
+          }
           case "TurnFinished":
-            // What Claude still waited on in this turn ended with it.
+            // What Claude still waited on in this turn ended with it, and so did what slowed it
+            // down (shown with the next publish, which the end of the turn makes).
             yield* taskBooks.turnOver(one.session.id)
+            if ((one.session.delay ?? null) !== null) {
+              one.session = new Session({ ...one.session, delay: null })
+            }
             break
           case "ToolResult": {
             yield* taskBooks.apply(one.session.id, event)
@@ -1249,6 +1359,8 @@ export const SessionsService = Layer.effectContext(
     const sendTo = (one: Held, text: string) =>
       Effect.gen(function* () {
         yield* one.load
+        // My message: what a restart cut is no longer said (published with what follows).
+        one.cut = 0
         if (one.turn) {
           const at = yield* Clock.currentTimeMillis
           one.queue = Queue.enqueue(one.queue, { id: crypto.randomUUID(), text, at })
@@ -1415,7 +1527,7 @@ export const SessionsService = Layer.effectContext(
     // What the last Daive held. A session that was working was cut by the restart, unless it
     // waited on requests, which it kept parked, or for Claude's usage limit to reset: its turn
     // still waits, and goes on by itself, once the runs had the time to follow theirs again.
-    for (const { session, spec, parked } of (yield* file.read).sessions) {
+    for (const { session, spec, parked, cut } of (yield* file.read).sessions) {
       const pause = isUnderWay(session.status) ? (session.pause ?? null) : null
       // A restart empties the queues.
       const one = yield* hold(
@@ -1427,10 +1539,13 @@ export const SessionsService = Layer.effectContext(
           background: 0,
           pending: [],
           pause,
+          delay: null,
         }),
         spec,
         !session.started,
         parked,
+        // What ran in its background when the last Daive stopped: Daive never sees its end.
+        (cut ?? 0) + (session.background ?? 0),
       )
       if (pause !== null) {
         one.turn = true

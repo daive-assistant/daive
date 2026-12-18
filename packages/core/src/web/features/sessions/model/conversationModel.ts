@@ -7,6 +7,7 @@ import {
   type RunResult,
   ranCommandOf,
   type SessionEntry,
+  type TaskEnded,
   type Text,
   type ToolResult,
   type ToolUse,
@@ -76,6 +77,9 @@ export type Item =
       /** When I stopped it ("Stop"), epoch milliseconds; `null` when it ended by itself. */
       readonly stoppedAt: number | null
     }
+
+  /** A task of the background reported its end: why Claude goes on by itself. */
+  | { readonly kind: "taskEnd"; readonly seq: number; readonly event: TaskEnded }
 
 export type ToolItem = Extract<Item, { readonly kind: "tool" }>
 
@@ -293,6 +297,12 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
       case "SessionNotice":
         items.push({ kind: "notice", seq, level: event.level, text: event.text })
         break
+      case "TaskEnded":
+        items.push({ kind: "taskEnd", seq, event })
+        break
+      default:
+        // A kind of event this fold does not know would be skipped without a word: it fails here.
+        event satisfies never
     }
   }
   return {

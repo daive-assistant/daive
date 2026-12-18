@@ -1,8 +1,12 @@
-import { ME_GRANT } from "@daive/sdk/contracts"
+import { ME_GRANT, type Session, type TaskEnded } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, describe, layer } from "@effect/vitest"
-import { Effect } from "effect"
-import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { Effect, Fiber, Stream } from "effect"
+import {
+  WORK_CHECKS_END,
+  WORK_TESTS_END,
+} from "../../../src/server/sessions/adapters/scripted/conversations/workUnderWay.ts"
+import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import {
   conversation as conversationOf,
   FIXTURE_PLUGINS,
@@ -66,8 +70,34 @@ const MANY = conversation("tasks-many", {
   ],
 })
 
+/** The cue that ends the watch of the checks. */
+const CHECKS_END = "reports-checks-end"
+
+/**
+ * The API tried again, the conversation made room for, and a watch of the checks in the
+ * background: once it ends, Claude answers by itself.
+ */
+const REPORTS = conversation("tasks-reports", {
+  turns: [
+    [
+      step.retry({ attempt: 1, of: 10, inMs: 400, status: 529 }),
+      step.compact({ before: 162_000, after: 24_000 }),
+      step.task({
+        kind: "monitor",
+        label: "Watch the checks",
+        detail: "gh pr checks --watch",
+        steps: [step.waitCue({ name: CHECKS_END })],
+        end: { state: "done", summary: "The checks passed." },
+        // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
+        then: [step.say("The checks passed. I merge the last fixup.")],
+      }),
+      step.say("I watch the checks."),
+    ],
+  ],
+})
+
 // Real sockets and timers: run on the live clock instead of TestClock.
-layer(TestApp({ conversations: [WAITS, NESTS, MANY] }), { excludeTestServices: true })(
+layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS] }), { excludeTestServices: true })(
   "the tasks of a session",
   (it) => {
     describe("what they are", () => {
@@ -180,25 +210,129 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY] }), { excludeTestServices: t
       )
     })
 
-    describe("many", () => {
-      it.effect("keeps the 200 that ended last", () =>
+    describe("what the conversation says", () => {
+      it.effect(
+        "says why it is slowed down, that it made room, and a report's line before Claude goes on",
+        () =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            const hub = yield* Scripted
+            const { id } = yield* (yield* HeldSessions).create({
+              grant: ME_GRANT,
+              cwd: FIXTURE_PLUGINS,
+            })
+            // What slows it down, as each change of the session tells it.
+            const delays = yield* client.WatchSessions().pipe(
+              Stream.map(
+                (all: ReadonlyArray<Session>) =>
+                  all.find((one) => one.id === id)?.delay?._tag ?? null,
+              ),
+              Stream.changes,
+              Stream.takeUntil((delay) => delay === "Retrying"),
+              Stream.runCollect,
+              Effect.forkChild,
+            )
+            yield* client.SendToSession({ id, text: "/conversation tasks-reports" })
+            const turn = yield* conversationOf(client.WatchSession({ id }))
+            assert.deepStrictEqual(
+              turn.map((line) => line.replace(/scripted-task-\d+/, "<id>")),
+              [
+                "UserMessage: /conversation tasks-reports",
+                "SessionNotice: core.sessions.compacted",
+                "ToolUse",
+                "ToolResult: Command running in background with ID: <id>.",
+                "AssistantText: I watch the checks.",
+                "TurnFinished",
+              ],
+            )
+            assert.include([...(yield* Fiber.join(delays))], "Retrying")
+            // Its turn ended: nothing slows it down any more.
+            const after = yield* (yield* HeldSessions).get(id)
+            assert.strictEqual(after.delay ?? null, null)
+
+            // The watch ends: its line comes first, then what Claude says of it by itself.
+            while (!hub.waitedFor.includes(CHECKS_END)) yield* Effect.sleep("5 millis")
+            yield* hub.happen(CHECKS_END)
+            const entries = yield* client.WatchSession({ id }).pipe(
+              Stream.takeUntil(
+                ({ event }) =>
+                  event._tag === "AssistantText" && event.text.startsWith("The checks"),
+              ),
+              Stream.runCollect,
+            )
+            const tail = [...entries].slice(-2).map(({ event }) => event._tag)
+            assert.deepStrictEqual(tail, ["TaskEnded", "AssistantText"])
+            const line = [...entries].at(-2)?.event as TaskEnded
+            assert.deepStrictEqual(
+              [line.kind, line.label, line.state, line.cause, line.summary],
+              ["monitor", "Watch the checks", "done", null, "The checks passed."],
+            )
+          }),
+      )
+    })
+
+    describe("the work under way of the sandbox", () => {
+      it.effect("writes the line of the checks' end before Claude answers it by itself", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
+          const hub = yield* Scripted
           const { id } = yield* (yield* HeldSessions).create({
             grant: ME_GRANT,
             cwd: FIXTURE_PLUGINS,
           })
-          yield* client.SendToSession({ id, text: "/conversation tasks-many" })
-          yield* conversationOf(client.WatchSession({ id }))
-          const held = yield* tasksWhen(
-            client.WatchSessionTasks({ id }),
-            (all) =>
-              all.tasks.size === 200 &&
-              [...all.tasks.values()].every((task) => task.state === "done"),
+          yield* client.SendToSession({ id, text: "/conversation work-under-way" })
+          for (const cue of [WORK_CHECKS_END, WORK_TESTS_END]) {
+            while (!hub.waitedFor.includes(cue)) yield* Effect.sleep("5 millis")
+            yield* hub.happen(cue)
+          }
+          const entries = [
+            ...(yield* client.WatchSession({ id }).pipe(
+              Stream.takeUntil(
+                ({ event }) =>
+                  event._tag === "AssistantText" && event.text.startsWith("The checks passed"),
+              ),
+              Stream.runCollect,
+            )),
+          ]
+          const line = entries.findIndex(
+            ({ event }) => event._tag === "TaskEnded" && event.label === "Watch the checks",
           )
-          assert.isUndefined(taskLabelled(held, "job 0"))
-          assert.isDefined(taskLabelled(held, "job 209"))
+          // Its line is there before Claude answers it, on its own.
+          assert.isAbove(line, -1)
+          assert.isBelow(line, entries.length - 1)
+          assert.include(
+            entries.map(({ event }) =>
+              event._tag === "SessionNotice" && "key" in event.text ? event.text.key : null,
+            ),
+            "core.sessions.compacted",
+          )
         }),
+      )
+    })
+
+    describe("many", () => {
+      // 210 tasks, each its report's line in the conversation: more than the default under load.
+      it.effect(
+        "keeps the 200 that ended last",
+        () =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            const { id } = yield* (yield* HeldSessions).create({
+              grant: ME_GRANT,
+              cwd: FIXTURE_PLUGINS,
+            })
+            yield* client.SendToSession({ id, text: "/conversation tasks-many" })
+            yield* conversationOf(client.WatchSession({ id }))
+            const held = yield* tasksWhen(
+              client.WatchSessionTasks({ id }),
+              (all) =>
+                all.tasks.size === 200 &&
+                [...all.tasks.values()].every((task) => task.state === "done"),
+            )
+            assert.isUndefined(taskLabelled(held, "job 0"))
+            assert.isDefined(taskLabelled(held, "job 209"))
+          }),
+        20_000,
       )
     })
   },

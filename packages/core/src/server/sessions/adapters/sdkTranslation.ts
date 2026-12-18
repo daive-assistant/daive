@@ -22,6 +22,9 @@ import {
   PermissionRequest,
   QuotaWindow,
   resultJsonSchemaOf,
+  type SessionEvent,
+  SessionNotice,
+  SessionsMessages,
   TOOL_RESULT_LIMIT,
   ToolResult,
   ToolUse,
@@ -140,6 +143,26 @@ export const toolResults = (message: unknown): ReadonlyArray<ToolResult> =>
 /** What the person wrote and what the tools returned in `message`, a user's of a transcript. */
 export const userEvents = (message: unknown): ReadonlyArray<UserMessage | ToolResult> =>
   userBlocks(message, true)
+
+/**
+ * What a message of a transcript (`getSessionMessages`) is in the conversation: Claude's, or what
+ * the person wrote and the tools returned. Two of the user's are none of mine, which Claude Code
+ * marks outside its types (read with care, and nothing changes when they are absent): a task's
+ * report (`origin.kind` `task-notification`), told as a notice, and the summary of a compaction
+ * (`isCompactSummary`), told as one too.
+ */
+export const transcriptEventsOf = (message: unknown): ReadonlyArray<SessionEvent> => {
+  const record = looseOf(message)
+  if (record.type === "assistant") return assistantEvents(record.message)
+  if (record.type !== "user") return []
+  if (looseOf(record.origin).kind === "task-notification") {
+    return [new SessionNotice({ level: "info", text: SessionsMessages.text("taskReportedPast") })]
+  }
+  if (record.isCompactSummary === true) {
+    return [new SessionNotice({ level: "info", text: SessionsMessages.text("compactedPlain") })]
+  }
+  return userEvents(record.message)
+}
 
 /**
  * The blocks Claude is writing, from the streamed events of a process (`includePartialMessages`):
@@ -768,6 +791,8 @@ const approverOf =
       reason: tool === ASK_USER_QUESTION ? null : (options.decisionReason ?? null),
       preview: null,
       grants: [...grantsOf(suggestions)],
+      // A subagent asks: the same card, which says who asks.
+      ...(typeof options.agentID === "string" ? { task: options.agentID } : {}),
     })
     const outcome = await Effect.runPromise(ask(request), {
       signal: AbortSignal.any([options.signal, closing]),

@@ -46,6 +46,18 @@ const REFUSED_THEN_LONG = conversation("refusedThenLong", {
   ],
 })
 
+/** Two tasks in the background that never end, and the turn that started them ends. */
+const TWO_WATCHES = conversation("twoWatches", {
+  turns: [
+    [
+      step.task({ kind: "monitor", label: "Watch the checks", steps: [step.waitCue({ name: "never" })] }),
+      step.task({ kind: "shell", label: "pnpm dev", steps: [step.waitCue({ name: "never" })] }),
+      step.say("Both run in the background."),
+    ],
+    [step.say("Noted.")],
+  ],
+})
+
 /** How long a Daive that restarted resumes no paused turn, in these tests. */
 const AFTER_START_MS = 1_500
 
@@ -233,6 +245,70 @@ describe("a restart of Daive", () => {
           )
           assert.strictEqual(total, 0.02)
         }).pipe(Effect.provide(daive), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    "says the tasks a restart cut at each opening until my next message, and never after",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        const daive = TestApp({ home, conversations: [TWO_WATCHES] })
+        const CUT = "core.sessions.tasksCutByRestart"
+        /** What Daive says of `id` at its opening: its notices, as their keys and counts. */
+        const toldAtOpening = (id: string) =>
+          Effect.gen(function* () {
+            const sessions = yield* HeldSessions
+            const back = yield* sessions.get(id)
+            assert.deepStrictEqual([back.background ?? 0, back.live], [0, false])
+            // What it reads back and says at once; nothing more comes, nothing works.
+            const entries = yield* sessions
+              .watch(id)
+              .pipe(Stream.interruptWhen(Effect.sleep("500 millis")), Stream.runCollect)
+            return entries
+              .filter((entry) => !entry.rebuilt && entry.event._tag === "SessionNotice")
+              .map((entry) =>
+                entry.event._tag === "SessionNotice" && "key" in entry.event.text
+                  ? [entry.event.text.key, entry.event.text.params?.count]
+                  : null,
+              )
+          })
+
+        const id = yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Cut" })
+          yield* sessions.send(session.id, "/conversation twoWatches")
+          yield* eventually(
+            sessions.get(session.id),
+            (it) => it.background === 2 && it.status === "idle",
+          )
+          return session.id
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        // Daive saw no end: it says how many, at each opening, until I write.
+        for (let restart = 0; restart < 2; restart++) {
+          const told = yield* toldAtOpening(id).pipe(Effect.provide(daive), Effect.scoped)
+          assert.deepStrictEqual(told, [[CUT, 2]])
+        }
+        yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          const ended = yield* sessions.watch(id).pipe(
+            Stream.filter((entry) => entry.event._tag === "TurnFinished" && !entry.rebuilt),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.forkScoped,
+          )
+          yield* sessions.send(id, "go on")
+          yield* Fiber.join(ended)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+        // My message said it was read: never again.
+        assert.deepStrictEqual(
+          yield* toldAtOpening(id).pipe(Effect.provide(daive), Effect.scoped),
+          [],
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

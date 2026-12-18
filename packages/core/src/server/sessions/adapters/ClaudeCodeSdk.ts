@@ -19,7 +19,6 @@ import {
   type ConversationEvent,
 } from "../ports/ClaudeCode.ts"
 import {
-  assistantEvents,
   DraftBlocks,
   eventsOf,
   modeInEffectOf,
@@ -30,8 +29,8 @@ import {
   slashCommandsOf,
   TOOLS_SERVER,
   toolAnswerOf,
+  transcriptEventsOf,
   unreadOf,
-  userEvents,
   userMessageOf,
 } from "./sdkTranslation.ts"
 import { moveTranscript } from "./transcripts.ts"
@@ -260,11 +259,10 @@ export const ClaudeCodeSdk = {
             catch: claudeCodeErrorOf,
           }).pipe(
             Effect.map((messages) =>
-              messages.flatMap((message): ReadonlyArray<SessionEvent> => {
-                if (message.parent_tool_use_id !== null) return []
-                if (message.type === "assistant") return assistantEvents(message.message)
-                return message.type === "user" ? userEvents(message.message) : []
-              }),
+              messages.flatMap(
+                (message): ReadonlyArray<SessionEvent> =>
+                  message.parent_tool_use_id !== null ? [] : transcriptEventsOf(message),
+              ),
             ),
           ),
         ),
