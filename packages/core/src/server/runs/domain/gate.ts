@@ -1,14 +1,17 @@
 import {
+  type Claims,
   type GateLimits,
   type GateRun,
   type GateState,
   isEnded,
   isLabelledRef,
+  isLiteral,
   type PlanChange,
   type Preferences,
   type ResolvedInput,
   type Run,
   subjectKey,
+  type Text,
   type Value,
 } from "@daive/sdk/contracts"
 import { startedAlone } from "./grants.ts"
@@ -41,10 +44,17 @@ export const ancestorRunsOf = (runs: ReadonlyMap<string, Run>, id: string): Read
   return chain
 }
 
-/** `run` as the gate sees it: facts only. `leaving`: elected, its start under way. */
-export const gateRunOf = (run: Run, leaving: boolean): GateRun => ({
+/**
+ * `run` as the gate sees it: facts only. `leaving`: elected, its start under way. `parent`: the run
+ * it is a step of for the gate, its own parent unless said.
+ */
+export const gateRunOf = (
+  run: Run,
+  leaving: boolean,
+  parent: string | null = run.parent,
+): GateRun => ({
   id: run.id,
-  parent: run.parent,
+  parent,
   kind: run.subject.kind,
   subject: subjectKey(run.subject),
   status: leaving && run.status === "queued" ? "preparing" : run.status,
@@ -66,25 +76,44 @@ export const limitsOf = (preferences: Preferences): GateLimits => ({
 })
 
 /**
+ * The parent of `run` for the gate: its own; for a root a session launched, the live run (preparing,
+ * running or waiting) that session belongs to (S1), so that it is a step of it and takes the place
+ * its parent lends while it waits for it.
+ */
+const gateParentOf = (run: Run, liveOfSession: ReadonlyMap<string, string>): string | null => {
+  if (run.parent !== null || run.launchedBy._tag !== "Session") return run.parent
+  const live = liveOfSession.get(run.launchedBy.session)
+  return live === undefined || live === run.id ? null : live
+}
+
+/**
  * What the gate decides on: every run not ended, and every ended run whose root has not ended (its
- * folder and target stay its family's); the runs in `leaving` as `preparing`.
+ * folder and target stay its family's); the runs in `leaving` as `preparing`; a run a session of a
+ * live run launched, as a step of that run.
  */
 export const gateStateOf = (
   runs: ReadonlyMap<string, Run>,
   leaving: ReadonlySet<string>,
   kinds: ReadonlyArray<string>,
   preferences: Preferences,
-): GateState => ({
-  runs: [...runs.values()]
-    .filter((run) => {
-      if (!isEnded(run.status)) return true
-      const root = rootOf(runs, run.id)
-      return root !== undefined && !isEnded(root.status)
-    })
-    .map((run) => gateRunOf(run, leaving.has(run.id))),
-  kinds: [...kinds],
-  limits: limitsOf(preferences),
-})
+): GateState => {
+  const liveOfSession = new Map<string, string>()
+  for (const run of runs.values()) {
+    if (run.status !== "preparing" && run.status !== "running" && run.status !== "waiting") continue
+    for (const session of run.sessions) liveOfSession.set(session, run.id)
+  }
+  return {
+    runs: [...runs.values()]
+      .filter((run) => {
+        if (!isEnded(run.status)) return true
+        const root = rootOf(runs, run.id)
+        return root !== undefined && !isEnded(root.status)
+      })
+      .map((run) => gateRunOf(run, leaving.has(run.id), gateParentOf(run, liveOfSession))),
+    kinds: [...kinds],
+    limits: limitsOf(preferences),
+  }
+}
 
 /** The queued roots of the gate's runs, in the order of their ranks: the page moves the same. */
 export { queuedRootsOf } from "@daive/sdk/contracts"
@@ -138,11 +167,27 @@ export const CHANGE_MAX = 60
 /** The lines of a plan's change shown. */
 export const CHANGES_AT_MOST = 5
 
-/** `text` cut to `CHANGE_MAX` characters, an ellipsis last when it was longer. */
-export const cutChange = (text: string): string => {
+/** `text` cut to `max` characters, an ellipsis last when it was longer. */
+export const cutTo = (text: string, max: number): string => {
   const chars = Array.from(text)
-  return chars.length > CHANGE_MAX ? `${chars.slice(0, CHANGE_MAX - 1).join("")}…` : text
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text
 }
+
+/** `text` cut to `CHANGE_MAX` characters, an ellipsis last when it was longer. */
+export const cutChange = (text: string): string => cutTo(text, CHANGE_MAX)
+
+/** The characters a hold's note keeps of a text from outside (a `literal`). */
+export const NOTE_MAX = 200
+
+/** A hold's note: a text from outside cut to `NOTE_MAX` characters; a key as it is. */
+export const cutNote = (note: Text): Text =>
+  isLiteral(note) && Array.from(note.literal).length > NOTE_MAX
+    ? { literal: cutTo(note.literal, NOTE_MAX) }
+    : note
+
+/** Whether two plans take the same folder, target and Claude. */
+export const sameClaims = (a: Claims, b: Claims): boolean =>
+  a.folder === b.folder && a.target === b.target && a.claude === b.claude
 
 const shown = (value: Value | undefined): string =>
   value === undefined || value === null

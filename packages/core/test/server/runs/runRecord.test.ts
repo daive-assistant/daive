@@ -541,6 +541,18 @@ describe("a queued run", () => {
       { what: "note", before: "***", after: `${"x".repeat(59)}…` },
     ])
   })
+
+  it("cuts a note from outside to 200 characters, once scrubbed; a key stays as it is", () => {
+    // The secret straddles the cut: scrubbed first, no piece of it is left.
+    const said = `${"y".repeat(190)}${SECRET_TEXT}${"z".repeat(300)}`
+    const outside = runOf("queued", { hold: { ...hold, tries: 1, note: literal(said) } })
+    const kept = scrubbedRun(undefined, outside, (text) => text.replaceAll(SECRET_TEXT, "***"))
+    const note = kept.hold?.note
+    assert.deepStrictEqual(note, literal(`${"y".repeat(190)}***${"z".repeat(6)}…`))
+    const keyed = { key: "core.queue.planChanged" }
+    const mine = runOf("queued", { hold: { ...hold, approval: true, note: keyed } })
+    assert.deepStrictEqual(scrubbedRun(undefined, mine, (text) => text).hold?.note, keyed)
+  })
 })
 
 describe("the index", () => {

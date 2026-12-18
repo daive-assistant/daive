@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   admit,
+  DEFAULT_PREFERENCES,
   type HoldReason,
   literal,
   ME_GRANT,
@@ -13,6 +14,8 @@ import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
+import { gateStateOf } from "../../../src/server/runs/domain/gate.ts"
+import { holdOf } from "../../../src/server/runs/domain/runRecord.ts"
 import { Gate, Launcher, REPLAN_AFTER_MS, RunStore } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { keyOf } from "../../helpers.ts"
@@ -87,7 +90,10 @@ const onIssue = (name: string, patch: Partial<ActionDef> = {}): ActionDef => ({
   ...patch,
 })
 
-/** Registers the issue kind and the actions `work` and `write`, whose runs work until released. */
+/**
+ * Registers the issue kind and the actions `work`, `write` and `only` (one run at a time on an
+ * issue: `exclusive`), whose runs work until released.
+ */
 const registerAcme = (world: Tracker, body: ActionKind["start"]) =>
   Effect.gen(function* () {
     const catalog = yield* Catalog
@@ -96,7 +102,11 @@ const registerAcme = (world: Tracker, body: ActionKind["start"]) =>
       kind: "acme",
       label: literal("Acme"),
       definitions: Stream.concat(
-        Stream.make([onIssue("work"), onIssue("write", { effects: "local" })]),
+        Stream.make([
+          onIssue("work"),
+          onIssue("write", { effects: "local" }),
+          onIssue("only", { exclusive: true }),
+        ]),
         Stream.never,
       ),
       start: body,
@@ -171,6 +181,52 @@ const aged = (id: string) =>
         : { ...run, hold: { ...run.hold, since: run.hold.since - 2 * REPLAN_AFTER_MS } },
     ),
   )
+
+/** A run of `acme:work` with `status`, as the store keeps it, and `patch`. */
+const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run => ({
+  id,
+  subject: { kind: "acme", name: "work" },
+  digest: "digest",
+  label: literal("work"),
+  targets: {},
+  placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/w/api" },
+  launchedBy: ME,
+  parent: null,
+  paused: false,
+  abandoning: false,
+  sessions: [],
+  status,
+  waits: [],
+  waitingForMe: false,
+  readOutside: false,
+  result: null,
+  produced: [],
+  error: null,
+  exit: null,
+  limit: null,
+  usage: null,
+  hold: status === "queued" ? holdOf({ createdAt: 2 }) : null,
+  claims: { folder: "api", target: null, claude: true },
+  group: null,
+  createdAt: 2,
+  startedAt: status === "queued" ? null : 2,
+  endedAt: null,
+  updatedAt: 2,
+  grant: ME_GRANT,
+  request: {
+    subject: { kind: "acme", name: "work" },
+    targets: {},
+    inputs: {},
+    workspace: null,
+    seen: "",
+  },
+  inputs: [],
+  outputs: {},
+  fromParent: null,
+  page: null,
+  outputForm: null,
+  ...patch,
+})
 
 /** The runs app on a home whose folder `api` is the workspace's. */
 const withApp = <A, E>(
@@ -407,6 +463,112 @@ describe("the queue's gate", () => {
         assert.deepStrictEqual([started.inputs[0]?.value, started.grant.behind], ["after", "rule"])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
+  )
+
+  it("counts a run a session of a live run launched as its step: it takes the place it lends", () => {
+    // One place, taken by an agent whose session launched a run that it waits for.
+    const preferences = { ...DEFAULT_PREFERENCES, runs: { ...DEFAULT_PREFERENCES.runs, atOnce: 1 } }
+    const agent = kept("agent", "running", { sessions: ["s-1"] })
+    const fromSession = (session: string) =>
+      kept(`from-${session}`, "queued", {
+        launchedBy: { _tag: "Session", session, toolUse: "call-1", by: "claude" },
+      })
+    const asked = fromSession("s-1")
+    const runs = new Map([agent, asked].map((run) => [run.id, run]))
+    const state = gateStateOf(runs, new Set(), ["acme"], preferences)
+    assert.strictEqual(state.runs.find((run) => run.id === asked.id)?.parent, agent.id)
+    // A step of its family: its folder is its own, its place the one its parent lends.
+    assert.strictEqual(admit(state, 10).start, asked.id)
+
+    // A session no live run holds launched it: a root, which waits for a place and the folder.
+    const other = fromSession("s-2")
+    const alone = gateStateOf(
+      new Map([agent, other].map((run) => [run.id, run])),
+      new Set(),
+      ["acme"],
+      preferences,
+    )
+    assert.isNull(alone.runs.find((run) => run.id === other.id)?.parent)
+    assert.deepStrictEqual(tags(admit(alone, 10).held.get(other.id) ?? []), ["Folder", "Slot"])
+    // Its live run ended: a root again.
+    const ended = new Map(
+      [kept("agent", "succeeded", { sessions: ["s-1"], endedAt: 5 }), asked].map((run) => [
+        run.id,
+        run,
+      ]),
+    )
+    assert.isNull(
+      gateStateOf(ended, new Set(), ["acme"], preferences).runs.find((run) => run.id === asked.id)
+        ?.parent,
+    )
+  })
+
+  it.live("plans an exclusive run again after its wait without finding itself busy", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body } = releases()
+      return Effect.gen(function* () {
+        yield* registerAcme(world, body)
+        yield* queue({ paused: true })
+        const run = (yield* mine(workspaces, "only", "5")).run as Run
+        assert.isNotNull(run.claims.target)
+        yield* aged(run.id)
+        yield* queue({ paused: false })
+        const started = yield* waitStatus(run.id, "running")
+        assert.deepStrictEqual([started.status, started.error], ["running", null])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
+  it.live(
+    "admits again on its new folder a run started alone whose plan changed; Start now too",
+    () =>
+      withApp((home, workspaces) => {
+        const world = tracker()
+        const { body } = releases()
+        return Effect.gen(function* () {
+          yield* registerAcme(world, body)
+          const holder = (yield* mine(workspaces, "write", "1")).run as Run
+          yield* waitStatus(holder.id, "running")
+          yield* queue({ paused: true })
+          const store = yield* RunStore
+          /** A run a rule launched alone on `id`, aged, admitted on an older plan: no folder. */
+          const stale = (id: string, event: string) =>
+            Effect.gen(function* () {
+              world.bodies.set(id, "before")
+              const run = (yield* alone("write", id, event)).run as Run
+              yield* store.update(run.id, (it) => ({
+                ...it,
+                claims: { ...it.claims, folder: null },
+              }))
+              yield* aged(run.id)
+              world.bodies.set(id, "after")
+              return run
+            })
+
+          // Start now, risk-free on its old plan: planned again, it takes `api`, which another
+          // family holds. It does not start; pressed again, I am told the risk.
+          const pressed = yield* stale("8", "ev-8")
+          const gate = yield* Gate
+          yield* gate.setStart(pressed.id, { _tag: "Now", over: false })
+          const replanned = yield* store.get(pressed.id)
+          assert.deepStrictEqual(
+            [replanned.status, replanned.claims.folder, replanned.inputs[0]?.value],
+            ["queued", "api", "after"],
+          )
+          const risk = yield* Effect.flip(gate.setStart(pressed.id, { _tag: "Now", over: false }))
+          assert.strictEqual(keyOf(risk.message), "core.queue.folderRisk")
+
+          // The gate the same: planned again on `api`, it waits for the folder.
+          const admitted = yield* stale("9", "ev-9")
+          yield* queue({ paused: false })
+          yield* heldFor(admitted.id, (reasons) => tags(reasons).includes("Folder"))
+          assert.deepStrictEqual(
+            [(yield* store.get(admitted.id)).status, (yield* store.get(pressed.id)).status],
+            ["queued", "queued"],
+          )
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      }),
   )
 
   it.live("starts a run now past its place, and past a folder only once I was told", () =>

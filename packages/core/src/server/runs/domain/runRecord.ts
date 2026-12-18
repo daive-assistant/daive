@@ -20,7 +20,7 @@ import {
   type Value,
   type Wait,
 } from "@daive/sdk/contracts"
-import { cutChange } from "./gate.ts"
+import { cutChange, cutNote } from "./gate.ts"
 
 /** How many lines `runs.json` keeps, the newest. */
 export const INDEX_LIMIT = 2000
@@ -491,11 +491,12 @@ export const scrubbedRun = (before: Run | undefined, after: Run, scrub: Scrub): 
 }
 
 /**
- * `hold` with its note through `scrub`, and each value of its changes scrubbed then cut to
- * `CHANGE_MAX` characters; itself when nothing changed.
+ * `hold` with its note through `scrub`, then cut (a text from outside, to `NOTE_MAX` characters),
+ * and each value of its changes scrubbed then cut to `CHANGE_MAX` characters; itself when nothing
+ * changed. Cut once scrubbed: a cut never leaves a piece of a secret the scrub would not know.
  */
 const scrubbedHold = (hold: Hold, scrub: Scrub): Hold => {
-  const note = hold.note === null ? null : scrubbedText(hold.note, scrub)
+  const note = hold.note === null ? null : cutNote(scrubbedText(hold.note, scrub))
   const changes = hold.changes.map((change) => {
     const before = cutChange(scrub(change.before))
     const after = cutChange(scrub(change.after))
