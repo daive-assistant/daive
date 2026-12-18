@@ -1,7 +1,7 @@
 import { literal } from "@daive/sdk/i18n"
 import { type LoadedPlugin, type PluginPage, pluginRoute } from "@daive/sdk/web"
 import { assert, describe, it } from "@effect/vitest"
-import { pluginPageFor, routeFor } from "./match.ts"
+import { pluginFrameOf, pluginPageFor, routeFor } from "./match.ts"
 import { coreRoutes } from "./routes.ts"
 
 const page = (path: string): PluginPage => ({
@@ -77,5 +77,18 @@ describe("a plugin's page", () => {
     assert.isNull(pluginPageFor(plugins, "acme", "/nowhere"))
     assert.isNull(pluginPageFor(plugins, "missing", "/"))
     assert.isNull(pluginPageFor([plugin("bare", [])], "bare", "/"))
+  })
+})
+
+describe("what keeps a plugin's page mounted", () => {
+  it("is its own path, or the frame it shares, never another plugin's", () => {
+    const draft = { ...page("/d/:id"), frame: "draft" }
+    assert.strictEqual(
+      pluginFrameOf("acme", { ...page("/new"), frame: "draft" }),
+      pluginFrameOf("acme", draft),
+    )
+    assert.notStrictEqual(pluginFrameOf("acme", draft), pluginFrameOf("other", draft))
+    assert.notStrictEqual(pluginFrameOf("acme", draft), pluginFrameOf("acme", page("/d/:id")))
+    assert.notStrictEqual(pluginFrameOf("acme", page("draft")), pluginFrameOf("acme", draft))
   })
 })

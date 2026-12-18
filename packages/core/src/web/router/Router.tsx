@@ -16,7 +16,7 @@ import { AsyncResult } from "effect/reactivity"
 import { ShellMessages } from "../messages.ts"
 import { usePlugins } from "../plugins/PluginsProvider.tsx"
 import { PageFrame, PageLoading } from "../shell/PageFrame.tsx"
-import { pluginPageFor, routeFor } from "./match.ts"
+import { pluginFrameOf, pluginPageFor, routeFor } from "./match.ts"
 import { NotFoundPage } from "./NotFoundPage.tsx"
 
 /** The route shown, in the page context: its pattern and its title. */
@@ -78,7 +78,7 @@ const PluginRoute = ({ plugin, rest }: { readonly plugin: string; readonly rest:
   if (found === null) return notFound
   const { page, params } = found
   return (
-    <PageFrame key={`${plugin}:${page.path}`} title={page.title} layout={page.layout}>
+    <PageFrame key={pluginFrameOf(plugin, page)} title={page.title} layout={page.layout}>
       <RoutePart pattern={pluginRoute(plugin, page.path)} title={page.title} />
       <PageMarkContext value={experimental ? <ExperimentalMark /> : null}>
         <PluginBoundary plugin={plugin} resetKey={rest}>

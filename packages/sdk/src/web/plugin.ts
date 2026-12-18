@@ -36,6 +36,12 @@ export interface PluginPage {
   readonly title: Text
   /** `scroll` (default): the page scrolls; `fill`: its panes manage their own scroll. */
   readonly layout?: "scroll" | "fill"
+  /**
+   * Pages of one `frame`, with the same `component`, are one page: going from one to another keeps
+   * it mounted, its state and the focus with it, whatever their parameters (a new draft's editor,
+   * whose address changes once the draft exists). Each path its own page otherwise.
+   */
+  readonly frame?: string
 }
 
 /** A count next to an entry of the sidebar. `waiting`: what it counts waits for me. */
