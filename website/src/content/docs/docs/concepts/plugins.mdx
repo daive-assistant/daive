@@ -14,8 +14,8 @@ one step by step, follow [Write a plugin](/daive/docs/guides/start/).
 | Part | What it is |
 | --- | --- |
 | `daive-plugin.json` | Its manifest: `id`, `name`, `description`, `category`; optionally the plugins it needs (`dependencies`) or uses when present (`uses`), and the action kinds it registers (`actionKinds`). |
-| `shared` | `definePlugin`, of `@daive/sdk/plugin`: its **handle**, its id and what it declares once for every side: its RPCs and its `settings`. |
-| `server` | `defineServerPlugin(handle, …)`: the layer that answers its RPCs, and what it declares as data: `store`, `events`, `notices`. |
+| `shared` | `definePlugin`, of `@daive/sdk/plugin`: its **handle**, its id and what it declares once for every side, as data: its RPCs, its `settings`, its `store`, its `events` and its `notices`. |
+| `server` | `defineServerPlugin(handle, { layer })`: the layer that answers its RPCs, reads its sources and records what happens. |
 | `web` | `defineWebPlugin(handle, …)`: its pages and its entry in the sidebar; `pluginClient(handle)` calls its RPCs. |
 | `messages` | Its message catalogs: every sentence it shows, in English. |
 | `sandbox` | `defineSandboxPlugin(handle, …)`: a fake of its service, a seed, cues and scripted conversations. |

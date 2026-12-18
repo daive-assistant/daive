@@ -11,56 +11,48 @@ and tells you that an issue was closed with a **notification**.
 ## Declaring them
 
 An event is a name, some data and what it happened to, kept 30 days; every plugin and every
-automation can follow it. A plugin declares the kinds it records, with local names: in full they are
-`tracker.issue.closed` and `tracker.issue.assigned`. An event about a row of the store names the
-kind of that row as its `entity`. A notification kind is declared too, so you can mute it. See
-[Events](/daive/docs/concepts/events/) and [Notifications](/daive/docs/concepts/notifications/).
+automation can follow it. A plugin declares the events it records in its handle. Grouped under a
+kind of its store, each is about a row of that kind: in full they are `tracker.issue.closed` and
+`tracker.issue.assigned`. An event that tells you declares its **notice** in it, which you can
+mute; it is named as the event is (`closed`). See [Events](/daive/docs/concepts/events/) and
+[Notifications](/daive/docs/concepts/notifications/).
 
-```ts title="plugins/tracker/src/server/events.ts"
-import type { EventDeclaration, NoticeKind } from "@daive/sdk/contracts"
+```ts title="plugins/tracker/src/shared/events.ts"
+import { event, field } from "@daive/sdk/plugin"
 import { TrackerMessages } from "../messages.ts"
 
-export const EVENTS: ReadonlyArray<EventDeclaration> = [
-  {
-    name: "issue.closed",
-    label: TrackerMessages.text("closedEvent"),
-    description: "An open issue of the project was closed.",
-    entity: "issue",
+export const EVENTS = {
+  issue: {
+    closed: event({
+      label: TrackerMessages.text("closedEvent"),
+      description: "An open issue of the project was closed.",
+      notice: {
+        level: "info",
+        label: TrackerMessages.text("closedNotice"),
+        help: TrackerMessages.text("closedNoticeHelp"),
+      },
+    }),
+    assigned: event({
+      label: TrackerMessages.text("assignedEvent"),
+      description: "An open issue of the project was given to someone.",
+      fields: { assignee: field.string() },
+    }),
   },
-  {
-    name: "issue.assigned",
-    label: TrackerMessages.text("assignedEvent"),
-    description: "An open issue of the project was given to someone.",
-    fields: { assignee: "string" },
-    required: ["assignee"],
-    entity: "issue",
-  },
-]
-
-export const NOTICES: ReadonlyArray<NoticeKind> = [
-  {
-    kind: "closed",
-    label: TrackerMessages.text("closedNotice"),
-    help: TrackerMessages.text("closedNoticeHelp"),
-    level: "info",
-  },
-]
+}
 ```
 
-In `src/server/index.ts`, import both and pass them to `defineServerPlugin`, beside the store:
+The handle declares them, in `src/shared/plugin.ts`: an import, and one line after `store`:
 
-```ts title="plugins/tracker/src/server/index.ts"
-import { EVENTS, NOTICES } from "./events.ts"
+```ts title="plugins/tracker/src/shared/plugin.ts"
+import { EVENTS } from "./events.ts"
 ```
 
-```ts title="plugins/tracker/src/server/index.ts"
-export default defineServerPlugin(TrackerPlugin, {
-  layer: Live.pipe(Layer.provide(Pins.layer)),
-  store: TRACKER_STORE,
+```ts title="plugins/tracker/src/shared/plugin.ts"
   events: EVENTS,
-  notices: NOTICES,
-})
 ```
+
+Now `TrackerPlugin.events.issue.closed` names the event wherever the plugin records or tells it: a
+name or a field mistyped is TypeScript's error.
 
 ## Telling
 
@@ -70,17 +62,20 @@ The source's `applied` receives what a read changed: per kind, the rows `added`,
 change is one the plugin wrote itself. `applied` runs with no services of its own, so `makeTell`
 takes `Journal` and `Notifications` first.
 
-`Journal.append` records an event about a row. Its `key` names the occurrence: the same key is
-recorded once, and `append` says whether it recorded it, so a notification is sent once too.
+`Journal.append` records an event about a row, by the row's id; its data is what the event
+declares. Its `key` names the occurrence: the same key is recorded once, and `append` says whether
+it recorded it, so a notification is sent once too. `Notifications.notify` tells the event, by its
+notice.
 
 ```ts title="plugins/tracker/src/server/tell.ts"
-import { entityRefOf, NewNotification } from "@daive/sdk/contracts"
 import { type Applied, Journal, Notifications } from "@daive/sdk/server"
 import { Effect, Option, Schema } from "effect"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 
 const decode = Schema.decodeUnknownOption(RemoteIssue)
+const { assigned, closed } = TrackerPlugin.events.issue
 
 /** Records what a read changed in the issues, and tells me when one was closed. */
 export const makeTell = Effect.gen(function* () {
@@ -93,32 +88,27 @@ export const makeTell = Effect.gen(function* () {
         const was = Option.getOrUndefined(decode(before.data))
         const now = Option.getOrUndefined(decode(after.data))
         if (was === undefined || now === undefined) continue
-        const entity = entityRefOf("tracker", "issue", now.id)
         if (now.assignee !== null && now.assignee !== was.assignee) {
-          yield* journal.append({
-            name: "issue.assigned",
-            entity,
+          yield* journal.append(assigned, {
+            id: now.id,
             data: { assignee: now.assignee },
             key: `${now.id}:assigned:${now.updatedAt}`,
           })
         }
         if (was.state === "open" && now.state === "closed") {
-          const recorded = yield* journal.append({
-            name: "issue.closed",
-            entity,
+          const recorded = yield* journal.append(closed, {
+            id: now.id,
+            data: {},
             key: `${now.id}:closed:${now.updatedAt}`,
           })
           if (!recorded || applied.mine("issue", now.id)) continue
           yield* notifications
-            .notify(
-              new NewNotification({
-                kind: "closed",
-                title: TrackerMessages.text("closedTitle", { id: now.id }),
-                href: "/p/tracker",
-                key: String(now.id),
-                entity,
-              }),
-            )
+            .notify(closed, {
+              title: TrackerMessages.text("closedTitle", { id: now.id }),
+              href: "/p/tracker",
+              key: String(now.id),
+              id: now.id,
+            })
             .pipe(Effect.ignore)
         }
       }

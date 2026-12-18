@@ -17,8 +17,8 @@ thing Daive keeps outside "one JSON file per thing": what you write stays in fil
 
 A plugin declares its **kinds** of rows and its **data sources** as data:
 
-```ts title="src/server/store.ts"
-import { defineStore, ref } from "@daive/sdk/server"
+```ts title="src/shared/store.ts"
+import { defineStore, ref } from "@daive/sdk/plugin"
 
 export const FORGE_STORE = defineStore({
   kinds: {
@@ -36,11 +36,10 @@ export const FORGE_STORE = defineStore({
 })
 ```
 
-The server side declares it, beside its layer (`Forge` is the plugin's
-[handle](/daive/docs/concepts/plugins/)):
+The plugin's [handle](/daive/docs/concepts/plugins/) declares it:
 
-```ts title="src/server/index.ts"
-export default defineServerPlugin(Forge, { layer: Live, store: FORGE_STORE })
+```ts title="src/shared/plugin.ts"
+export const Forge = definePlugin("forge", { rpcs: ForgeRpcs, store: FORGE_STORE })
 ```
 
 A row is a JSON object that the plugin decodes with its own schemas; the declaration names only the

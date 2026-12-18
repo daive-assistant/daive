@@ -30,7 +30,6 @@ settings it declares, typed (`seed.settings.save`, a value they do not take is a
 `src/shared/` and `src/messages.ts`, never the server side.
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
-import { entityRefOf } from "@daive/sdk/contracts"
 import {
   conversation,
   defineCue,
@@ -135,7 +134,7 @@ const routes = Layer.unwrap(
             }
             yield* writes.record({
               kind: "comment.create",
-              entity: entityRefOf("tracker", "issue", id ?? ""),
+              entity: TrackerPlugin.entityOf("issue", id ?? ""),
               body: body.value,
             })
             comments += 1
