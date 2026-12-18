@@ -46,8 +46,8 @@ export const draftWordsOf = (
 }
 
 /**
- * The drafts of new agents: a folder `<data>/drafts/<id>/` holding `agent.json`, made at once by
- * "New agent", written by the editor and by Claude, saved once into the project's agents (the
+ * The drafts of new agents: a folder `<data>/drafts/<id>/` holding `agent.json`, made by my
+ * first change of a new agent (or my first message to Claude about it), written by the editor and by Claude, saved once into the project's agents (the
  * store, `<project>/agents/<name>.json`) where its author follows it.
  */
 export class AgentDrafts extends Context.Service<
@@ -55,10 +55,12 @@ export class AgentDrafts extends Context.Service<
   {
     readonly drafts: Drafts
     readonly changes: Stream.Stream<ReadonlyArray<DraftSummary>>
-    readonly create: (
-      document: AgentDocument,
-      origin: string | null,
-    ) => Effect.Effect<{ readonly id: string }, Refused>
+    /** Makes the draft `id`, or gives the one already there as it is. */
+    readonly create: (input: {
+      readonly id: string
+      readonly document: AgentDocument
+      readonly origin: string | null
+    }) => Effect.Effect<{ readonly id: string; readonly entry: AgentEntry }, Refused>
     readonly watch: (id: string) => Stream.Stream<AgentDraftState, Refused>
     readonly write: (
       id: string,
@@ -91,15 +93,17 @@ export class AgentDrafts extends Context.Service<
           changedAt,
         )
 
-      const create = Effect.fn("agents.AgentDrafts.create")(function* (
-        document: AgentDocument,
-        origin: string | null,
-      ) {
+      const create = Effect.fn("agents.AgentDrafts.create")(function* (input: {
+        readonly id: string
+        readonly document: AgentDocument
+        readonly origin: string | null
+      }) {
         const made = yield* drafts.create({
-          files: [{ path: DRAFT_FILE, content: textOf(document) }],
-          origin,
+          id: input.id,
+          files: [{ path: DRAFT_FILE, content: textOf(input.document) }],
+          origin: input.origin,
         })
-        return { id: made.id }
+        return { id: made.id, entry: entryIn(made.folder, made.files, made.changedAt) }
       })
 
       const discard = Effect.fn("agents.AgentDrafts.discard")(function* (id: string) {

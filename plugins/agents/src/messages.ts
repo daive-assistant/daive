@@ -561,6 +561,7 @@ export const AgentMessages = defineMessages("agents", {
     "dock.placeholder": "Describe what the agent should do, or what to change",
 
     "draft.createFailed": "The draft could not be created",
+    "draft.retry": "Try again",
     "draft.brokenDescription":
       "Its file does not read as an agent: Claude may be writing it, or the JSON is broken.",
     "draft.discard": "Discard the draft",

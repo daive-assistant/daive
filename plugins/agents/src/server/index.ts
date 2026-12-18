@@ -26,7 +26,7 @@ const Handlers = AgentRpcs.toLayer(
         followRename(previous, document, store.save(document, previous, base)),
       DeleteAgent: ({ name }) => store.remove(name),
       WatchAgentDrafts: () => drafts.changes,
-      CreateAgentDraft: ({ document, origin }) => drafts.create(document, origin),
+      CreateAgentDraft: (input) => drafts.create(input),
       WatchAgentDraft: ({ id }) => drafts.watch(id),
       WriteAgentDraft: ({ id, document, base }) => drafts.write(id, document, base),
       DiscardAgentDraft: ({ id }) => drafts.discard(id),

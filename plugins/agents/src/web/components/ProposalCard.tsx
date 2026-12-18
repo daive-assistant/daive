@@ -1,4 +1,4 @@
-import { issueText, type Text } from "@daive/sdk/contracts"
+import { issueText, newDraftId, type Text } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, Disclosure, PromptBlock, StatusBadge } from "@daive/sdk/ui"
 import {
@@ -13,19 +13,20 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Bot, Check, SquarePen } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { AgentMessages } from "../../messages.ts"
-import { AgentDocument, emptyDocument } from "../../shared/document.ts"
+import { AgentDocument } from "../../shared/document.ts"
 import { agentIssues, environmentIssues } from "../../shared/issues.ts"
 import {
   agentDraftAtom,
   agentsAtom,
+  createAgentDraftAtom,
   draftKey,
   saveAgentAtom,
   savedAgentAtom,
 } from "../data/atoms.ts"
-import { changedSections, draftOfNew, draftOfSaved, sameDocument } from "../model/editor.ts"
-import { editorRoute, newRoute } from "../routes.ts"
+import { changedSections, draftOfSaved, sameDocument } from "../model/editor.ts"
+import { draftRoute, editorRoute } from "../routes.ts"
 import { useTaglines, useWhereWords } from "./editor/Aside.tsx"
 import { PlaceholderChip } from "./editor/parts.tsx"
 import { SECTION_TITLES } from "./editor/words.ts"
@@ -69,8 +70,11 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
       ? undefined
       : entries.find((one) => one.name === previous && one.document !== null)
   const current = entry?.document ?? null
-  // A change of an agent goes to its editor; a new one, or one that is gone, to "New agent".
-  const setDraft = useAtomSet(agentDraftAtom(draftKey(current === null ? null : previous)))
+  // A change of an agent goes to its editor; a new one, or one that is gone, to a draft of its own.
+  const setDraft = useAtomSet(agentDraftAtom(draftKey(previous ?? proposal?.document.name ?? "")))
+  const createDraft = useAtomSet(createAgentDraftAtom, { mode: "promiseExit" })
+  // The same until it is made: clicked twice, or again after a failure, it is one draft.
+  const draftId = useRef(newDraftId(Date.now(), Math.random()))
 
   if (proposal === null) {
     return <p className="text-small text-secondary">{t("proposal.unreadable")}</p>
@@ -89,14 +93,21 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
   const same = twin !== null && sameDocument(twin, document)
   const label = document.label === "" ? document.name : document.label
 
-  const openInEditor = () => {
-    const base =
-      current !== null && entry !== undefined
-        ? draftOfSaved(current, entry.digest)
-        : // Against an empty agent: the editor keeps a draft only while it differs.
-          { ...draftOfNew(document), saved: emptyDocument() }
-    setDraft({ draft: { ...base, document }, touched: [], showAll: true, origin: null })
-    navigate(current === null ? newRoute() : editorRoute(current.name))
+  const openInEditor = async () => {
+    if (current !== null && entry !== undefined) {
+      const base = draftOfSaved(current, entry.digest)
+      setDraft({ draft: { ...base, document }, touched: [], showAll: true, origin: null })
+      navigate(editorRoute(current.name))
+      return
+    }
+    // What Claude proposes is nowhere else: the draft is made with it, then opened.
+    const exit = await createDraft({ payload: { id: draftId.current, document, origin: null } })
+    if (Exit.isFailure(exit)) {
+      setFailure(failureTextOf(exit))
+      return
+    }
+    draftId.current = newDraftId(Date.now(), Math.random())
+    navigate(draftRoute(exit.value.id))
   }
 
   const onSave = async () => {
@@ -218,7 +229,12 @@ export const ProposalCard = ({ use }: ToolCardProps) => {
           </>
         ) : (
           <>
-            <Button variant="secondary" size="sm" icon={SquarePen} onClick={openInEditor}>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={SquarePen}
+              onClick={() => void openInEditor()}
+            >
               {t("proposal.open")}
             </Button>
             <Button

@@ -1,4 +1,10 @@
-import { draftLabelOf, isTextKey, type Refused, type Session } from "@daive/sdk/contracts"
+import {
+  draftLabelOf,
+  isTextKey,
+  newDraftId,
+  type Refused,
+  type Session,
+} from "@daive/sdk/contracts"
 import { DRAFT_DAIVE_FOLDER, PluginContext, Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -55,6 +61,9 @@ const agent: AgentDocument = {
   inputs: [],
   bindings: [],
 }
+
+/** The id the web gives a new draft before it is made. */
+const newId = () => newDraftId(Date.now(), Math.random())
 
 const keyOf = (refused: Refused) => (isTextKey(refused.message) ? refused.message.key : null)
 
@@ -141,7 +150,11 @@ describe("the drafts of new agents", () => {
           const drafts = yield* AgentDrafts
           const store = yield* AgentStore
           const fs = yield* FileSystem.FileSystem
-          const { id } = yield* drafts.create({ ...agent, name: "", label: "" }, "template:review")
+          const { id } = yield* drafts.create({
+            id: newId(),
+            document: { ...agent, name: "", label: "" },
+            origin: "template:review",
+          })
           assert.isTrue(yield* fs.exists(`${data}/drafts/${id}/${DRAFT_FILE}`))
           assert.isFalse(yield* fs.exists(agents))
           assert.deepStrictEqual(
@@ -196,7 +209,7 @@ describe("the drafts of new agents", () => {
       Effect.gen(function* () {
         const drafts = yield* AgentDrafts
         const fs = yield* FileSystem.FileSystem
-        const { id } = yield* drafts.create(agent, null)
+        const { id } = yield* drafts.create({ id: newId(), document: agent, origin: null })
         const refused = yield* Effect.flip(drafts.promote(id, { ...agent, name: "Bad Name" }))
         assert.strictEqual(keyOf(refused), "agents.refused.invalid")
         assert.isTrue(yield* fs.exists(`${data}/drafts/${id}/${DRAFT_FILE}`))
@@ -209,13 +222,57 @@ describe("the drafts of new agents", () => {
     withDrafts(() =>
       Effect.gen(function* () {
         const drafts = yield* AgentDrafts
-        const { id } = yield* drafts.create(agent, null)
+        const { id } = yield* drafts.create({ id: newId(), document: agent, origin: null })
         yield* drafts.discard(id)
         assert.deepStrictEqual(yield* drafts.drafts.list, [])
         const gone = yield* drafts.watch(id).pipe(Stream.runCollect)
         assert.deepStrictEqual([...gone], [{ _tag: "Gone", savedAs: null }])
         const unknown = yield* Effect.flip(drafts.entry(id))
         assert.strictEqual(keyOf(unknown), "core.draft.unknown")
+      }),
+    ),
+  )
+
+  it.live("makes a draft once, however often and however fast it is asked", () =>
+    withDrafts(({ data }) =>
+      Effect.gen(function* () {
+        const drafts = yield* AgentDrafts
+        const fs = yield* FileSystem.FileSystem
+        const id = newId()
+        const typed = { ...agent, label: "Review it" }
+        // My first keystroke and the next one at once: one draft, which holds one of them whole.
+        const both = yield* Effect.all(
+          [agent, typed].map((document) => drafts.create({ id, document, origin: null })),
+          { concurrency: "unbounded" },
+        )
+        assert.deepStrictEqual(yield* fs.readDirectory(`${data}/drafts`), [id])
+        const digest = (yield* drafts.entry(id)).digest
+        assert.deepStrictEqual(
+          both.map((one) => [one.id, one.entry.digest]),
+          [
+            [id, digest],
+            [id, digest],
+          ],
+        )
+
+        // Claude wrote in it since: asked again (an answer lost), it is given as it is.
+        const claudes = { ...agent, description: "Claude wrote this." }
+        const now = yield* drafts.write(id, claudes, digest)
+        const again = yield* drafts.create({ id, document: typed, origin: null })
+        assert.deepStrictEqual(
+          [again.entry.digest, again.entry.document?.description],
+          [now.digest, "Claude wrote this."],
+        )
+
+        // Thrown away, it does not come back; a path is no id.
+        yield* drafts.discard(id)
+        for (const bad of [id, "../../x"]) {
+          const refused = yield* Effect.flip(
+            drafts.create({ id: bad, document: agent, origin: null }),
+          )
+          assert.strictEqual(keyOf(refused), "core.draft.unknown")
+        }
+        assert.deepStrictEqual(yield* fs.readDirectory(`${data}/drafts`), [])
       }),
     ),
   )
