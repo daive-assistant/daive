@@ -376,6 +376,18 @@ describe("optionsOf", () => {
     assert.deepStrictEqual(isolated.env, { HOME: "/home", ENABLE_CLAUDEAI_MCP_SERVERS: "false" })
   })
 
+  it("takes the project's configuration from the workspace's folder in a worktree", () => {
+    assert.notProperty(optionsOf(request(), {}, closing, serve), "projectConfigRoot")
+    const inWorktree = optionsOf(
+      { ...request(), cwd: "/repo/.claude/worktrees/mr-12", configRoot: "/repo" },
+      {},
+      closing,
+      serve,
+    )
+    assert.strictEqual(inWorktree.cwd, "/repo/.claude/worktrees/mr-12")
+    assert.strictEqual(inWorktree.projectConfigRoot, "/repo")
+  })
+
   it("gives no MCP server but Daive's own, and only when the session has tools", () => {
     const bare = optionsOf(request(), { HOME: "/home" }, closing, serve)
     assert.isUndefined(bare.mcpServers)

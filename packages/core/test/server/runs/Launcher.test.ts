@@ -318,6 +318,11 @@ describe("Launcher.launch", () => {
           branch: "amp-12",
           owned: true,
         })
+        // Claude Code runs the workspace's own configuration, never what the branch carries.
+        yield* (yield* Sessions).send(session.id, "hi")
+        const opened = kept.claude.opened.findLast((one) => one.sessionId === session.id)
+        assert.strictEqual(opened?.cwd, done.placement.path)
+        assert.strictEqual(opened?.configRoot, folder)
       }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
     }),
   )

@@ -457,7 +457,8 @@ const toolOptions = (tools: ReadonlyArray<BoundTool>, serve: ToolsServer) =>
 /**
  * The options of the process `request` asks for. No `settingSources`: every setting, as the CLI,
  * so a session reads the Claude Code configuration of the project it runs in (user, project and
- * local settings); an isolated one reads none, and no claude.ai connector (`SessionSpec.isolated`).
+ * local settings), taken from `configRoot` in a worktree; an isolated one reads none, and no
+ * claude.ai connector (`SessionSpec.isolated`).
  */
 export const optionsOf = (
   request: ConversationRequest,
@@ -471,6 +472,7 @@ export const optionsOf = (
     ...(request.isolated === true ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
   },
   ...(request.isolated === true ? { settingSources: [] } : {}),
+  ...(request.configRoot === undefined ? {} : { projectConfigRoot: request.configRoot }),
   ...(request.resume
     ? { resume: request.sessionId }
     : {
