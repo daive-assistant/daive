@@ -14,6 +14,29 @@ export const PluginsMessages = defineMessages("core.plugins", {
       `Its ${p.side} side is declared for ${p.declared}; its manifest says ${p.manifest}.`,
     authoredReserved: (p: { id: string }) =>
       `Its id ${p.id} is the name of a folder a project keeps for itself: what I write with it would land there. Its author must give it another id.`,
+    /** The state of a plugin whose swap waits for what of it runs. */
+    stateWaits: "Reload waits",
+    /** The state of a plugin whose change did not load: its previous version runs. */
+    statePrevious: "Previous version",
+    reloadedAt: (p: { at: number; ms: number }, f: Formatters) =>
+      `Reloaded at ${f.time(p.at)} in ${f.duration(p.ms)}`,
+    reloadKept: (p: { error: string }) =>
+      `My change did not load: ${p.error}. It runs its previous version.`,
+    reloadHeld: (p: { first: string; more: number }) =>
+      p.more === 0
+        ? `It reloads once ${p.first} ends.`
+        : `It reloads once ${p.first} and ${p.more} more end.`,
+    reloadFailed: (p: { error: string }) =>
+      `Neither my change nor its previous version loads: ${p.error}.`,
+    storeChanged: "Its store's declaration changed: its rows are read again in full.",
+    needsRestart: (p: { others: string }) =>
+      `Other plugins use it (${p.others}): restart Daive to load it.`,
+    notWatched: "Daive reloads a plugin only under daive dev or daive sandbox --watch.",
+    /** Reload of a plugin that is not one of the project's own, or has no server side. */
+    notReloadable: "This plugin does not reload in place: restart Daive to load it.",
+    /** Restart Daive on a server no `daive` command watches. */
+    restartNotWatched: "Daive restarts itself only under daive dev or daive sandbox --watch.",
+    unknownPlugin: (p: { id: string }) => `The project lists no plugin ${p.id}.`,
     "category.claude": "Claude",
     "category.automations": "Automations",
     "category.work": "Work",

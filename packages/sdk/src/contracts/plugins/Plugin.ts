@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { Refused } from "../values/Refused.ts"
 import { Text } from "../values/Text.ts"
 import { PluginManifest } from "./Manifest.ts"
 
@@ -23,6 +24,35 @@ export const ReloadBusy = Schema.Struct({
 })
 export type ReloadBusy = typeof ReloadBusy.Type
 
+/**
+ * What came of a plugin's last swap for its sources as they are:
+ * - `reloaded`: its new code runs.
+ * - `kept`: its new code did not load, or its layer broke; its previous version still runs.
+ * - `held`: something of it runs (`busy`); the swap goes by itself once that ends.
+ * - `failed`: neither its new code nor its previous version loads.
+ */
+export const ReloadOutcome = Schema.Literals(["reloaded", "kept", "held", "failed"])
+export type ReloadOutcome = typeof ReloadOutcome.Type
+
+/** A plugin's last swap, as its row on the Plugins page tells it. Kept in memory: a restart drops it. */
+export class PluginReload extends Schema.Class<PluginReload>("PluginReload")({
+  /** The generation of the code that runs: 0 as started. */
+  generation: Schema.Int,
+  outcome: ReloadOutcome,
+  /** When the swap began, epoch ms. */
+  at: Schema.Number,
+  /** How long it took; `null` when nothing was swapped (`held`). */
+  ms: Schema.NullOr(Schema.Number),
+  /** The files that changed, from its folder: the last 5. */
+  files: Schema.Array(Schema.String),
+  /** Why its new code did not load: one line of the plugin's own words, shown as a literal. */
+  error: Schema.NullOr(Schema.String),
+  /** What of it runs and holds the swap. */
+  busy: Schema.Array(ReloadBusy),
+  /** Whether its store's declaration changed: its rows are read again in full. */
+  storeChanged: Schema.Boolean,
+}) {}
+
 /** A plugin the project lists, and what this Daive does with it: listed is active. */
 export class Plugin extends Schema.Class<Plugin>("Plugin")({
   manifest: PluginManifest,
@@ -32,6 +62,10 @@ export class Plugin extends Schema.Class<Plugin>("Plugin")({
   /** Whether it has a server side, a web side. */
   server: Schema.Boolean,
   web: Schema.Boolean,
+  /** Whether a save of its server side swaps it in place: a plugin of the project, watched. */
+  reloadable: Schema.optionalKey(Schema.Boolean),
+  /** Its last swap since the server started; `null` or absent before the first. */
+  reload: Schema.optionalKey(Schema.NullOr(PluginReload)),
 }) {}
 
 /** Under the core's own path, so that one prefix is all a proxy has to forward. */
@@ -44,4 +78,15 @@ export const pluginRpcPath = (id: string) => `${PLUGIN_RPC_PREFIX}/${id}`
 export class PluginRpcs extends RpcGroup.make(
   /** Every plugin the project lists, by name, at once and then on every change. */
   Rpc.make("WatchPlugins", { success: Schema.Array(Plugin), stream: true }),
+  /**
+   * Swaps the plugin `id` for its sources as they are, as a save does: what came of it. Refused
+   * when the server is not watched, or when the plugin cannot be swapped in place.
+   */
+  Rpc.make("ReloadPlugin", {
+    payload: { id: Schema.String },
+    success: PluginReload,
+    error: Refused,
+  }),
+  /** Asks the `daive` command that watches this server to start it again. */
+  Rpc.make("RestartDaive", { success: Schema.Void, error: Refused }),
 ) {}
