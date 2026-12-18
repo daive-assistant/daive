@@ -12,6 +12,7 @@ import {
   isLabelledRef,
   isRequired,
   isRunUnderWay,
+  isUnderWay,
   type LabelledRef,
   type Launchable,
   type LaunchedBy,
@@ -932,13 +933,14 @@ export class Launcher extends Context.Service<
       // followed again (it may have been part way through a write).
       const kept = [...(yield* SubscriptionRef.get(store.runs)).values()]
       /**
-       * Stops the turns of `run`'s sessions that wait for Claude's usage limit: the restart left
-       * nothing to go on for, and nobody spends for a run that is no more.
+       * Stops the turns of `run`'s sessions that wait for Claude's usage limit, or that one resumed
+       * before the run was given up (its kind's plugin never came back): the restart left nothing
+       * to go on for, and nobody spends for a run that is no more.
        */
       const stopPausedOf = (run: Run) =>
         Effect.gen(function* () {
           for (const session of yield* sessions.list) {
-            if (!run.sessions.includes(session.id) || (session.pause ?? null) === null) continue
+            if (!run.sessions.includes(session.id) || !isUnderWay(session.status)) continue
             yield* Effect.ignore(sessions.interrupt(session.id))
           }
         })
