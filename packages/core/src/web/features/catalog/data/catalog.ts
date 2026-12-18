@@ -66,6 +66,8 @@ export const holderRunAtom = (
 ): Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> => (id === null ? noRunAtom : runAtom(id))
 
 export const launchAtom = DaiveClient.mutation("Launch")
+/** My answer to a launch Claude drafted in a session: `Launch` or `Decline`. */
+export const answerLaunchAtom = DaiveClient.mutation("AnswerLaunch")
 export const launchReadsAtom = DaiveClient.mutation("ListLaunchReads")
 
 /**

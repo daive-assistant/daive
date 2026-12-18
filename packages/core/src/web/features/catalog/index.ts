@@ -6,6 +6,7 @@
  */
 
 export { ActionsMenu } from "./components/ActionsMenu.tsx"
+export { LaunchCard } from "./components/LaunchCard.tsx"
 export { LaunchHost } from "./components/LaunchDialog.tsx"
 export { NextStepButton } from "./components/NextStepButton.tsx"
 export {
