@@ -1,4 +1,4 @@
-import type { Session } from "@daive/sdk/contracts"
+import { isPaused, type Session } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton } from "@daive/sdk/ui"
 import { type Contributed, PluginBoundary, type SessionPanel } from "@daive/sdk/web"
@@ -48,7 +48,8 @@ export const ActivityPanel = ({
   const text = useText()
   const f = useFormatters()
   const underWay = session.status === "running" || session.status === "waiting"
-  const running = underWay ? runningCallOf(items, true) : null
+  // Its process closed while it waits for Claude's limit: no call runs.
+  const running = underWay && !isPaused(session) ? runningCallOf(items, true) : null
   const look =
     running === null ? null : lookOf(running.use.tool, running.use.input, null, session.cwd)
   const tools = toolsUsedOf(items)
@@ -99,9 +100,11 @@ export const ActivityPanel = ({
             <p className="text-small text-secondary">
               {session.pending.length > 0
                 ? t("activityAwaiting")
-                : session.status === "running"
-                  ? t("activityThinking")
-                  : t("activityNothing")}
+                : isPaused(session)
+                  ? t("activityPaused")
+                  : session.status === "running"
+                    ? t("activityThinking")
+                    : t("activityNothing")}
             </p>
           )}
         </PanelSection>

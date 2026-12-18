@@ -7,10 +7,10 @@ import { type Item, inputSummary, statedPurpose } from "./conversationModel.ts"
 import { relativePath } from "./toolLooks.ts"
 
 /**
- * How a turn went: under way, ended, ended on an error, or cut short by a restart of Daive (its
- * session came back `interrupted`).
+ * How a turn went: under way, waiting for Claude's usage limit to reset, ended, ended on an error,
+ * or cut short by a restart of Daive (its session came back `interrupted`).
  */
-export type TurnStatus = "running" | "done" | "failed" | "unfinished"
+export type TurnStatus = "running" | "paused" | "done" | "failed" | "unfinished"
 
 /**
  * A message of mine (or the action's first one) and all that answered it until the next; or,
@@ -57,9 +57,9 @@ const pathOf = (input: unknown): string | null => {
 
 const statusOf = (
   answer: ReadonlyArray<Item>,
-  last: { readonly running: boolean; readonly cut: boolean },
+  last: { readonly running: boolean; readonly paused: boolean; readonly cut: boolean },
 ): TurnStatus => {
-  if (last.running) return "running"
+  if (last.running) return last.paused ? "paused" : "running"
   if (answer.some((item) => item.kind === "end" && item.error !== null)) return "failed"
   return last.cut ? "unfinished" : "done"
 }
@@ -67,11 +67,16 @@ const statusOf = (
 /**
  * The turns of `items`: each starts at a message (mine, or the action's first), but the first,
  * which holds what came before it, if anything. The last is `running` while the session is
- * `underWay`, `unfinished` once a restart `cut` it.
+ * `underWay` (`paused` when it waits for the limit of Claude), `unfinished` once a restart `cut` it.
  */
 export const turnsOf = (
   items: ReadonlyArray<Item>,
-  last: { readonly underWay: boolean; readonly cut: boolean },
+  last: {
+    readonly underWay: boolean
+    /** Its turn waits for Claude's usage limit to reset. */
+    readonly paused?: boolean
+    readonly cut: boolean
+  },
 ): ReadonlyArray<Turn> => {
   const groups: Array<Array<Item>> = []
   for (const item of items) {
@@ -108,7 +113,9 @@ export const turnsOf = (
       edits: edited.size,
       status: statusOf(
         answer,
-        isLast ? { running: last.underWay, cut: last.cut } : { running: false, cut: false },
+        isLast
+          ? { running: last.underWay, paused: last.paused === true, cut: last.cut }
+          : { running: false, paused: false, cut: false },
       ),
       answer,
     }

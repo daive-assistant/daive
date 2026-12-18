@@ -1,4 +1,10 @@
-import { type QueuedMessage, ranCommandOf, type Session, type Text } from "@daive/sdk/contracts"
+import {
+  isPaused,
+  type QueuedMessage,
+  ranCommandOf,
+  type Session,
+  type Text,
+} from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton, Tooltip } from "@daive/sdk/ui"
 import { type Completion, useSlots } from "@daive/sdk/web"
@@ -24,6 +30,7 @@ import { useSessionCommands } from "../conversation/Commands.tsx"
 import { ERROR_MILLIS } from "../session/Strips.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
+import { PauseBanner, useRetryPausedTurn } from "./PauseBanner.tsx"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
 export interface ComposerActions {
@@ -45,23 +52,28 @@ const queuedLine = (text: string): string => {
 /** The messages queued behind the turn under way, as rows: each taken back or removed. */
 const QueueRows = ({
   queued,
+  paused,
   onRemove,
   onEdit,
 }: {
   readonly queued: ReadonlyArray<QueuedMessage>
+  /** The turn waits for Claude's usage limit: the first message relaunches it. */
+  readonly paused: boolean
   readonly onRemove: (message: QueuedMessage) => void
   readonly onEdit: (message: QueuedMessage) => void
 }) => {
   const t = useT(SessionsWebMessages)
   return (
     <ul aria-label={t("queuedList")} className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-      {queued.map((message) => (
+      {queued.map((message, index) => (
         <li
           key={message.id}
           className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-2.5 text-small"
         >
           <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
-          <span className="shrink-0 font-medium text-secondary">{t("queued")}</span>
+          <span className="shrink-0 font-medium text-secondary">
+            {paused && index === 0 ? t("queuedResumes") : t("queued")}
+          </span>
           <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
             {queuedLine(message.text)}
           </span>
@@ -141,6 +153,8 @@ export const Composer = ({
   const field = useRef<HTMLTextAreaElement | null>(null)
   const state = composerStateOf({ session: session ?? NOT_MADE, connected })
   const queued = session?.queued ?? []
+  const paused = session !== null && isPaused(session)
+  const retry = useRetryPausedTurn(session?.id)
   const empty = text.trim() === ""
   const { mentions, completions } = useSlots()
   const say = useText()
@@ -275,6 +289,12 @@ export const Composer = ({
       event.preventDefault()
       return
     }
+    if (paused && event.key === "Enter" && event.altKey && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      // "Try now" from the keyboard: why it did not go shows above the box.
+      void retry().then(setError)
+      return
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
       event.preventDefault()
       void send()
@@ -302,9 +322,18 @@ export const Composer = ({
         void send()
       }}
     >
+      {session !== null && paused ? (
+        <PauseBanner
+          session={session}
+          onTryNow={retry}
+          onStop={() => void stop()}
+          busy={pending !== null}
+        />
+      ) : null}
       {queued.length === 0 ? null : (
         <QueueRows
           queued={queued}
+          paused={paused}
           onRemove={async (message) => setError(await actions.removeQueued(message.id))}
           onEdit={edit}
         />

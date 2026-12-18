@@ -84,6 +84,15 @@ describe("a workspace's row", () => {
     ]
     expect(sessionCountsOf(sessions, "api")).toEqual({ total: 3, working: 1, waiting: 1 })
   })
+
+  it("does not count as working a turn that waits for Claude's usage limit", () => {
+    const pause = { window: "session", model: null, since: 1, until: 9, refusals: 1 } as const
+    const sessions = [
+      session("a", { status: "running", pause }),
+      session("b", { status: "running" }),
+    ]
+    expect(sessionCountsOf(sessions, "api").working).toBe(1)
+  })
 })
 
 describe("the sessions of a workspace page", () => {

@@ -104,6 +104,7 @@ export const shownSessionsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.
 
 export const sendToSessionAtom = DaiveClient.mutation("SendToSession")
 export const answerPermissionAtom = DaiveClient.mutation("AnswerPermission")
+export const retryPausedTurnAtom = DaiveClient.mutation("RetryPausedTurn")
 export const interruptSessionAtom = DaiveClient.mutation("InterruptSession")
 export const setSessionOptionsAtom = DaiveClient.mutation("SetSessionOptions")
 export const removeQueuedMessageAtom = DaiveClient.mutation("RemoveQueuedMessage")

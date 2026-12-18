@@ -3,13 +3,14 @@ import { Effect } from "effect"
 import { Workspaces } from "../../workspaces/index.ts"
 import { HeldSessions } from "../application/HeldSessions.ts"
 import { PathCompletions } from "../application/PathCompletions.ts"
+import { PausedTurns } from "../application/PausedTurns.ts"
 import { Quota } from "../application/Quota.ts"
 import { SessionCommands } from "../application/SessionCommands.ts"
 import { createInWorkspace } from "../application/SessionsLive.ts"
 
 /**
  * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota`, the paths of `@`
- * to `PathCompletions`, the commands I run myself to `SessionCommands`.
+ * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`.
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
@@ -18,6 +19,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const quota = yield* Quota
     const paths = yield* PathCompletions
     const commands = yield* SessionCommands
+    const pauses = yield* PausedTurns
     return SessionRpcs.of({
       WatchSessions: () => sessions.changes,
       CreateSession: ({ workspace, title }) =>
@@ -28,6 +30,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
       SendToSession: ({ id, text }) => sessions.send(id, text),
       WatchSession: ({ id }) => sessions.watch(id),
       AnswerPermission: ({ id, requestId, decision }) => sessions.answer(id, requestId, decision),
+      RetryPausedTurn: ({ id }) => pauses.retry(id),
       InterruptSession: ({ id }) => sessions.interrupt(id),
       RemoveSession: ({ id }) => sessions.remove(id),
       ListPastSessions: ({ limit }) => sessions.past(limit),

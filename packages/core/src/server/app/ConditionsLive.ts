@@ -1,7 +1,9 @@
-import { CORE_SOURCE, type Run, type Session } from "@daive/sdk/contracts"
-import { Effect, Layer, Stream, SubscriptionRef } from "effect"
+import { CORE_SOURCE, type Run, reachedOf, type Session } from "@daive/sdk/contracts"
+import { Clock, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import {
   NotificationCenter,
+  QUOTA_REACHED_KEY,
+  QUOTA_REACHED_KIND,
   RUN_NOTICE_KIND,
   sessionNoticeKey,
   sessionNoticeKind,
@@ -25,7 +27,8 @@ const runsWaitingIn = (runs: ReadonlyMap<string, Run>): ReadonlySet<string> =>
  * Unread ends with its condition: once a session no longer waits for the person (they answered,
  * its turn was stopped, it was closed), the notice that said it waits is read; so is a run's,
  * once the run no longer waits for them (answered, stopped, ended). What is told of it next (it
- * finished, it failed) is another notice, which stays unread. The app wires it: sessions, runs
+ * finished, it failed) is another notice, which stays unread. The notice that Claude's limit is
+ * reached is read once the last turn that waited for it resumed or ended. The app wires it: sessions, runs
  * and notifications know nothing of each other.
  */
 export const ConditionsLive = Layer.effectDiscard(
@@ -54,6 +57,22 @@ export const ConditionsLive = Layer.effectDiscard(
               }),
             { discard: true },
           )
+        }),
+      ),
+    )
+    let limited = false
+    yield* Effect.forkScoped(
+      Stream.runForEach(sessions.changes, (all) =>
+        Effect.gen(function* () {
+          const now = reachedOf(all, yield* Clock.currentTimeMillis) !== null
+          const ended = limited && !now
+          limited = now
+          if (!ended) return
+          yield* center.conditionEnded({
+            source: CORE_SOURCE,
+            key: QUOTA_REACHED_KEY,
+            kind: QUOTA_REACHED_KIND,
+          })
         }),
       ),
     )

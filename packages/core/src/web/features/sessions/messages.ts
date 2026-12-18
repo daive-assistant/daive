@@ -232,6 +232,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     rowPlan: "Proposes a plan",
     rowConfirm: "Wants to act outside",
     rowParked: (p: { time: string }) => `Waiting since ${p.time}`,
+    rowPaused: (p: { time: string }) => `Waiting for Claude's usage limit, until ${p.time}.`,
     rowWorking: "Claude is working on my request.",
     rowFailed: "The last answer failed.",
     rowInterrupted: "Cut by a restart: resume it on its page.",
@@ -239,6 +240,17 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     statusIdle: "Ready",
     statusStopped: "Stopped",
     statusPaused: "Paused",
+    pauseLimit: (p: { time: string }) => `Claude's usage limit is reached. Resumes at ${p.time}`,
+    pauseIn: (p: { duration: string }) => `, in ${p.duration}`,
+    pauseTryNow: "Try now",
+    pauseStop: "Stop",
+    queuedResumes: "Queued · Resumes the turn",
+    quotaReached: (p: { time: string }) => `Limit reached · back at ${p.time}`,
+    quotaReachedLong: (p: { time: string; count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Claude's usage limit is reached: ${p.count} turn resumes at ${p.time}.`,
+        other: `Claude's usage limit is reached: ${p.count} turns resume at ${p.time}.`,
+      }),
     statusPausedUntil: (p: { time: string }) => `Paused · ${p.time}`,
     statusParked: "Waiting for me",
     statusParkedSince: (p: { time: string }) => `Waiting for me since ${p.time}`,
@@ -280,6 +292,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     activityRunning: "Running",
     activityReveal: "Show it in the conversation",
     activityThinking: "Claude is working.",
+    activityPaused: "Waiting for Claude's usage limit to reset.",
     changesCountHint: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
         one: `${p.count} file changed in its folder, by Claude or not`,
@@ -323,6 +336,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     turnEdits: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} file edited`, other: `${p.count} files edited` }),
     turnRunning: "Running",
+    turnPaused: "Paused for Claude's usage limit",
     turnDone: "Done",
     turnFailed: "Failed",
     turnUnfinished: "Cut by a restart",

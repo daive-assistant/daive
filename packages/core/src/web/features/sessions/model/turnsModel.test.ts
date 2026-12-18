@@ -75,6 +75,11 @@ describe("turnsOf", () => {
     ])
     assert.strictEqual(status({ underWay: true, cut: false })[3], "running")
     assert.strictEqual(status({ underWay: false, cut: true })[3], "unfinished")
+    // Under way but waiting for Claude's usage limit: not a spinner.
+    assert.strictEqual(
+      turnsOf(conversation, { underWay: true, paused: true, cut: false })[3]?.status,
+      "paused",
+    )
     assert.deepStrictEqual(turnsOf([], { underWay: false, cut: false }), [])
   })
 })
