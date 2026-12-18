@@ -81,6 +81,7 @@ const view = (
       paused: false,
       alonePaused: false,
       quotaUntil: null,
+      quotaYield: null,
       ...limits,
     },
   },
@@ -200,9 +201,23 @@ describe("reasonText", () => {
     expect(reasonText({ _tag: "Slot", working: 4, atOnce: 4, alone: false }, "q", context)).toEqual(
       text("reason.slot", { n: 4 }),
     )
-    expect(reasonText({ _tag: "Quota", resetsAt: NOW }, "q", context)).toEqual(
+    expect(reasonText({ _tag: "Quota", resetsAt: NOW, yielding: null }, "q", context)).toEqual(
       text("reason.quota", { at: NOW }),
     )
+    expect(
+      reasonText(
+        { _tag: "Quota", resetsAt: NOW, yielding: { window: "session", utilization: 84.6 } },
+        "q",
+        context,
+      ),
+    ).toEqual(text("reason.quotaYieldSession", { percent: 84, at: NOW }))
+    expect(
+      reasonText(
+        { _tag: "Quota", resetsAt: NOW, yielding: { window: "week", utilization: 90 } },
+        "q",
+        context,
+      ),
+    ).toEqual(text("reason.quotaYieldWeek", { percent: 90, at: NOW }))
     expect(reasonText({ _tag: "Later", at: NOW, note: null }, "q", context)).toEqual(
       text("reason.later", { at: NOW }),
     )

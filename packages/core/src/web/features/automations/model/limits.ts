@@ -1,4 +1,4 @@
-// The limits of the automations (Settings › Automations): the pause and the four caps, as the
+// The limits of the automations (Settings › Automations): the pause and the caps, as the
 // form reads them and as `SetPreferences` takes them. Pure.
 
 import {
@@ -6,6 +6,7 @@ import {
   AUTOMATIONS_DEPTH,
   AUTOMATIONS_PER_RULE_DAY,
   AUTOMATIONS_PER_RUN,
+  AUTOMATIONS_QUOTA_YIELD_AT,
   type Automations,
   type Preferences,
 } from "@daive/sdk/contracts"
@@ -16,6 +17,7 @@ export const LIMITS = [
   { key: "atOnce", bounds: AUTOMATIONS_AT_ONCE },
   { key: "perRun", bounds: AUTOMATIONS_PER_RUN },
   { key: "depth", bounds: AUTOMATIONS_DEPTH },
+  { key: "quotaYieldAt", bounds: AUTOMATIONS_QUOTA_YIELD_AT },
 ] as const
 
 export type LimitKey = (typeof LIMITS)[number]["key"]
@@ -25,6 +27,7 @@ const BOUNDS: Readonly<Record<LimitKey, { readonly min: number; readonly max: nu
   atOnce: AUTOMATIONS_AT_ONCE,
   perRun: AUTOMATIONS_PER_RUN,
   depth: AUTOMATIONS_DEPTH,
+  quotaYieldAt: AUTOMATIONS_QUOTA_YIELD_AT,
 }
 
 /** What the form holds: each cap as typed. */
@@ -36,6 +39,7 @@ export const typedLimitsOf = (automations: Automations): TypedLimits => ({
   atOnce: String(automations.atOnce),
   perRun: String(automations.perRun),
   depth: String(automations.depth),
+  quotaYieldAt: String(automations.quotaYieldAt),
 })
 
 /** A whole number typed within `bounds`, or `null`. */
@@ -66,9 +70,14 @@ export const limitsOf = (typed: TypedLimits): Omit<Automations, "paused"> | null
   const atOnce = read("atOnce")
   const perRun = read("perRun")
   const depth = read("depth")
-  return perRuleDay === null || atOnce === null || perRun === null || depth === null
+  const quotaYieldAt = read("quotaYieldAt")
+  return perRuleDay === null ||
+    atOnce === null ||
+    perRun === null ||
+    depth === null ||
+    quotaYieldAt === null
     ? null
-    : { perRuleDay, atOnce, perRun, depth }
+    : { perRuleDay, atOnce, perRun, depth, quotaYieldAt }
 }
 
 /** The `SetPreferences` patch for a change of the limits: the server replaces `automations` whole. */

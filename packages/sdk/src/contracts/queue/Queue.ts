@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Claims, Hold, RunStatus } from "../runs/Run.ts"
+import { QuotaKind } from "../sessions/Quota.ts"
 import { Text } from "../values/Text.ts"
 
 /**
@@ -11,7 +12,9 @@ import { Text } from "../values/Text.ts"
  * - `Paused`: the whole queue (`all`), or only what starts alone (`alone`).
  * - `Unreachable`: its target did not answer `UNREACHABLE_TRIES` times; it waits for my Retry.
  * - `Later`: not before `at` (my "not before", or a target that did not answer yet).
- * - `Quota`: its kind opens a session and Claude's limit is reached until `resetsAt`.
+ * - `Quota`: its kind opens a session and Claude's limit is reached until `resetsAt`; or, with
+ *   `yielding`, it starts alone and leaves the room to my work: that window is past the share I
+ *   set (`automations.quotaYieldAt`) until `resetsAt`.
  * - `Target`: another family holds the same target of an `exclusive` action.
  * - `Folder`: another family writes in this folder (`run` took it).
  * - `Slot`: the places are taken; `alone`: those of what starts alone.
@@ -23,7 +26,10 @@ export const HoldReason = Schema.TaggedUnion({
   Paused: { only: Schema.Literals(["all", "alone"]) },
   Unreachable: { note: Schema.NullOr(Text) },
   Later: { at: Schema.Number, note: Schema.NullOr(Text) },
-  Quota: { resetsAt: Schema.Number },
+  Quota: {
+    resetsAt: Schema.Number,
+    yielding: Schema.NullOr(Schema.Struct({ window: QuotaKind, utilization: Schema.Number })),
+  },
   Target: { run: Schema.String },
   Folder: { folder: Schema.String, run: Schema.String },
   Slot: { working: Schema.Number, atOnce: Schema.Number, alone: Schema.Boolean },
@@ -50,6 +56,17 @@ export const GateRun = Schema.Struct({
 })
 export type GateRun = typeof GateRun.Type
 
+/**
+ * What starts alone and opens Claude leaves to my work: the window (`window`) at `utilization`
+ * percent, past the share I set, and its reset at `until`.
+ */
+export const QuotaYield = Schema.Struct({
+  until: Schema.Number,
+  window: QuotaKind,
+  utilization: Schema.Number,
+})
+export type QuotaYield = typeof QuotaYield.Type
+
 /** The limits of the gate: places, pauses and Claude's limit. */
 export const GateLimits = Schema.Struct({
   /** Places for every run (`runs.atOnce`). */
@@ -62,6 +79,8 @@ export const GateLimits = Schema.Struct({
   alonePaused: Schema.Boolean,
   /** Until when Claude's limit is reached; `null`: not reached, or unknown. */
   quotaUntil: Schema.NullOr(Schema.Number),
+  /** What starts alone and opens Claude leaves the room to me; `null`: no, or unknown. */
+  quotaYield: Schema.NullOr(QuotaYield),
 })
 export type GateLimits = typeof GateLimits.Type
 

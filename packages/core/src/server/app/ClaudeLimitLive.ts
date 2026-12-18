@@ -10,6 +10,9 @@ export const ClaudeLimitLive = Layer.effect(
   ClaudeLimit,
   Effect.gen(function* () {
     const quota = yield* Quota
-    return ClaudeLimit.of({ windows: quota.latest })
+    return ClaudeLimit.of({
+      reading: quota.latest,
+      readIfOlderThan: quota.readIfOlderThan,
+    })
   }),
 )

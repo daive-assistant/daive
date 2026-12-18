@@ -26,7 +26,16 @@ describe("the limits of Settings › Automations", () => {
   it("reads the four caps together, or none while one is wrong", () => {
     const typed = typedLimitsOf(DEFAULT_AUTOMATIONS)
     expect(limitsDirty(typed, DEFAULT_AUTOMATIONS)).toBe(false)
-    expect(limitsOf(typed)).toEqual({ perRuleDay: 10, atOnce: 3, perRun: 20, depth: 3 })
+    expect(limitsOf(typed)).toEqual({
+      perRuleDay: 10,
+      atOnce: 3,
+      perRun: 20,
+      depth: 3,
+      quotaYieldAt: 80,
+    })
+    // The share left to my work reads from 50 to 100.
+    expect(invalidLimitsOf({ ...typed, quotaYieldAt: "49" })).toEqual(["quotaYieldAt"])
+    expect(invalidLimitsOf({ ...typed, quotaYieldAt: "100" })).toEqual([])
     const changed = { ...typed, atOnce: "5", depth: "6" }
     expect(limitsDirty(changed, DEFAULT_AUTOMATIONS)).toBe(true)
     expect(invalidLimitsOf(changed)).toEqual(["depth"])
@@ -36,6 +45,7 @@ describe("the limits of Settings › Automations", () => {
       atOnce: 5,
       perRun: 20,
       depth: 5,
+      quotaYieldAt: 80,
     })
   })
 })

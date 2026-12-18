@@ -15,7 +15,7 @@ import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import { gateStateOf, quotaUntilOf } from "../../../src/server/runs/domain/gate.ts"
+import { gateStateOf } from "../../../src/server/runs/domain/gate.ts"
 import { holdOf } from "../../../src/server/runs/domain/runRecord.ts"
 import { Gate, Launcher, REPLAN_AFTER_MS, RunStore } from "../../../src/server/runs/index.ts"
 import { Quota } from "../../../src/server/sessions/index.ts"
@@ -136,13 +136,13 @@ const mine = (workspaces: ReadonlyArray<Workspace>, name: string, id: string, ki
     return yield* launch((yield* Launcher).launch(request, ME))
   })
 
-const ruleOf = (name: string): Rule => ({
+const ruleOf = (name: string, kind = "acme"): Rule => ({
   id: "r-1",
   name: "On a new issue",
   enabled: true,
   on: ["acme.issue.opened"],
   where: {},
-  subject: { kind: "acme", name },
+  subject: { kind, name },
   inputs: {},
   owner: "core",
   since: 0,
@@ -155,6 +155,12 @@ const ruleOf = (name: string): Rule => ({
 const alone = (name: string, id: string, event: string) =>
   Effect.flatMap(Launcher, (launcher) =>
     launch(launcher.launchByRule(ruleOf(name), { event, depth: 1, target: issue(id) })),
+  )
+
+/** A rule's launch of `chat:ask` alone, on the issue `id`: it opens a session of Claude. */
+const aloneChat = (id: string, event: string) =>
+  Effect.flatMap(Launcher, (launcher) =>
+    launch(launcher.launchByRule(ruleOf("ask", "chat"), { event, depth: 1, target: issue(id) })),
   )
 
 /** Why the gate holds the run `id` now; none when it may start. */
@@ -545,17 +551,80 @@ describe("the queue's gate", () => {
     }),
   )
 
-  it("tells until when Claude's limit is reached from the windows last read", () => {
-    const window = (kind: QuotaWindow["kind"], utilization: number, resetsAt: number | null) =>
-      new QuotaWindow({ kind, model: kind === "model" ? "Fable" : null, utilization, resetsAt })
-    assert.isNull(quotaUntilOf(null, 10))
-    assert.isNull(quotaUntilOf([window("session", 99, 50), window("week", 64, 90)], 10))
-    // A model's own window holds nothing; one reset already, nothing either.
-    assert.isNull(quotaUntilOf([window("model", 100, 50), window("session", 100, 5)], 10))
-    assert.isNull(quotaUntilOf([window("session", 100, null)], 10))
-    // The latest reset among those reached.
-    assert.strictEqual(quotaUntilOf([window("session", 100, 50), window("week", 100, 90)], 10), 90)
-  })
+  it.live("leaves the room to my work above the share: a rule waits, my launch goes", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body, release } = releases()
+      const kept = seen()
+      return Effect.gen(function* () {
+        yield* registerAcme(world, body)
+        yield* registerChat(body)
+        // The session's window is at 84 %, and nobody read it yet: the gate reads it for a rule.
+        const window = (kind: QuotaWindow["kind"], utilization: number, resetsAt: number) =>
+          new QuotaWindow({ kind, model: null, utilization, resetsAt })
+        const resetsAt = Date.now() + 3_600_000
+        kept.claude.quotaWindows = [
+          window("session", 84, resetsAt),
+          window("week", 38, resetsAt + 86_400_000),
+        ]
+        const rule = (yield* aloneChat("1", "ev-1")).run as Run
+        assert.isTrue(rule.claims.claude)
+        const reasons = yield* heldFor(rule.id, (it) => it.length > 0)
+        assert.deepStrictEqual(reasons, [
+          { _tag: "Quota", resetsAt, yielding: { window: "session", utilization: 84 } },
+        ])
+        // Mine goes, and so does a rule that does not open Claude.
+        const talk = (yield* mine(workspaces, "ask", "2", "chat")).run as Run
+        yield* waitStatus(talk.id, "running")
+        const work = (yield* alone("work", "3", "ev-3")).run as Run
+        yield* waitStatus(work.id, "running")
+        // I raise the share past it: the rule goes.
+        const preferences = yield* Preferences
+        const current = yield* preferences.get
+        yield* preferences.set({ automations: { ...current.automations, quotaYieldAt: 90 } })
+        yield* waitStatus(rule.id, "running")
+        yield* release(rule.id)
+        yield* release(talk.id)
+        yield* release(work.id)
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("starts everything when the quota cannot be read, and never yields at 100", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body, release } = releases()
+      const kept = seen()
+      return Effect.gen(function* () {
+        yield* registerAcme(world, body)
+        yield* registerChat(body)
+        kept.claude.quotaUnreadable = true
+        const rule = (yield* aloneChat("1", "ev-1")).run as Run
+        yield* waitStatus(rule.id, "running")
+        const talk = (yield* mine(workspaces, "ask", "2", "chat")).run as Run
+        yield* waitStatus(talk.id, "running")
+        yield* release(rule.id)
+        yield* release(talk.id)
+        // Read, and at 99 %: a share of 100 never yields.
+        kept.claude.quotaUnreadable = false
+        kept.claude.quotaWindows = [
+          new QuotaWindow({
+            kind: "session",
+            model: null,
+            utilization: 99,
+            resetsAt: Date.now() + 60_000,
+          }),
+        ]
+        const preferences = yield* Preferences
+        const current = yield* preferences.get
+        yield* preferences.set({ automations: { ...current.automations, quotaYieldAt: 100 } })
+        yield* (yield* Quota).refresh
+        const again = (yield* aloneChat("4", "ev-4")).run as Run
+        yield* waitStatus(again.id, "running")
+        yield* release(again.id)
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
 
   it.live("plans an exclusive run again after its wait without finding itself busy", () =>
     withApp((home, workspaces) => {

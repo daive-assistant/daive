@@ -6,6 +6,7 @@ import {
   isTextKey,
   PastSession,
   PermissionRequest,
+  type QuotaWindow,
   TOOL_RESULT_LIMIT,
   ToolResult,
   ToolUse,
@@ -93,6 +94,10 @@ export class ScriptedHub {
    * windows move by themselves (`quotaAt`).
    */
   quotaReachedUntil: number | null = null
+  /** The windows read, whatever the clock says (a test's); `null`: `quotaAt`. */
+  quotaWindows: ReadonlyArray<QuotaWindow> | null = null
+  /** The quota cannot be read: Claude Code's `/usage` fails (a test's). */
+  quotaUnreadable = false
   /** What the next sessions opened for an action play, by action, in order, until each is taken. */
   readonly #nextByAction = new Map<string, Array<string>>()
   readonly #waiting = new Map<string, Array<Deferred.Deferred<void>>>()
@@ -768,7 +773,11 @@ export const ScriptedClaudeCode = {
               session === undefined ? null : pastOf(session),
             ),
           ),
-          quota: Effect.map(Clock.currentTimeMillis, (now) => quotaAt(now, hub.quotaReachedUntil)),
+          quota: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            hub.quotaUnreadable
+              ? Effect.fail(new ClaudeCodeError({ message: "The usage could not be read." }))
+              : Effect.succeed(hub.quotaWindows ?? quotaAt(now, hub.quotaReachedUntil)),
+          ),
           transcript: Effect.fn("sessions.ClaudeCode.transcript")((id) =>
             Effect.map(played.get(id), (session) => session?.transcript ?? []),
           ),

@@ -191,7 +191,17 @@ export const reasonText = (reason: HoldReason, id: string, context: ReasonContex
         ? text("reason.later", { at: reason.at })
         : text("reason.tryAgain", { at: reason.at })
     case "Quota":
-      return text("reason.quota", { at: reason.resetsAt })
+      return reason.yielding === null
+        ? text("reason.quota", { at: reason.resetsAt })
+        : text(
+            reason.yielding.window === "session"
+              ? "reason.quotaYieldSession"
+              : "reason.quotaYieldWeek",
+            {
+              percent: Math.floor(reason.yielding.utilization),
+              at: reason.resetsAt,
+            },
+          )
     case "Target": {
       const action = context.labelOf(reason.run)
       const target = context.targetOf(reason.run) ?? context.targetOf(id)

@@ -450,6 +450,7 @@ describe("queueStartOf", () => {
         paused: false,
         alonePaused: false,
         quotaUntil: null,
+        quotaYield: null,
       },
     },
     typicalMs: { "helper:other": 10 * MINUTE, "helper:fix-ci": 10 * MINUTE },
@@ -570,7 +571,14 @@ describe("a batch", () => {
       state: {
         runs: [],
         kinds: ["helper"],
-        limits: { atOnce: 4, aloneAtOnce: 3, paused: false, alonePaused: false, quotaUntil: null },
+        limits: {
+          atOnce: 4,
+          aloneAtOnce: 3,
+          paused: false,
+          alonePaused: false,
+          quotaUntil: null,
+          quotaYield: null,
+        },
       },
       typicalMs: { "helper:fix-ci": 10 * MINUTE },
       ready: true,
