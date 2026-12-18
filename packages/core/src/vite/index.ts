@@ -15,6 +15,7 @@ import {
   type ViteDevServer,
 } from "vite"
 import { PROJECT_STATE_FOLDER, type ProjectDescriptor, SHARED_MODULES } from "../project/index.ts"
+import { localOnly } from "./localOnly.ts"
 import {
   chunkNameOf,
   chunkNames,
@@ -222,7 +223,7 @@ export const daiveVite = (project: ProjectDescriptor, options: WebOptions = {}):
     // The shell has no configuration of its own: this is the whole of it.
     configFile: false,
     // Before Tailwind's: it reads the stylesheet once the plugins' folders are named in it.
-    plugins: [daivePlugins(project, shell, devtools), react(), tailwindcss()],
+    plugins: [localOnly(), daivePlugins(project, shell, devtools), react(), tailwindcss()],
     customLogger: quietLogger(),
     resolve: {
       // A plugin's sources are outside the shell and resolve what they import from their own
@@ -243,6 +244,8 @@ export const daiveVite = (project: ProjectDescriptor, options: WebOptions = {}):
       ...(options.webPort === undefined ? {} : { port: options.webPort }),
       // Its caller found this port free: another one would leave the printed address wrong.
       strictPort: true,
+      // Only Daive's own page reads what Vite serves (`localOnly`): no other origin is answered.
+      cors: false,
       proxy,
       fs: {
         // A project's own plugins lie outside the shell's workspace: without their folders, Vite
