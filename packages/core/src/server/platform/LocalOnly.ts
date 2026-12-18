@@ -1,7 +1,7 @@
 import { NodeHttpServerRequest } from "@effect/platform-node"
 import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { AccessToken, needsAccess, tokenOf } from "./AccessToken.ts"
+import { AccessToken, needsAccess, routedPathOf, tokenOf } from "./AccessToken.ts"
 
 /**
  * This server drives Claude Code, which reads, writes and runs commands on this machine, and
@@ -103,8 +103,7 @@ export const LocalOnly = (webPort: number | null) =>
             yield* Effect.logWarning("Rejected non-local request", { ...caller, ports: [...ports] })
             return HttpServerResponse.text("Forbidden", { status: 403 })
           }
-          // The path as asked, without its query; `//rpc` is `/rpc`.
-          const path = (request.url.split(/[?#]/)[0] ?? "").replace(/\/{2,}/g, "/")
+          const path = routedPathOf(request.url)
           if (needsAccess({ method, path, upgrade: headers.upgrade })) {
             const given = tokenOf({
               authorization: headers.authorization,

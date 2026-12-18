@@ -77,17 +77,30 @@ export const tokenOf = ({ authorization, protocols }: AccessHeaders): string | n
 }
 
 /**
+ * The path of `url` as the router matches it: without its query, decoded (`/%72pc` is `/rpc`),
+ * `//` as `/`. `null` when it cannot be decoded.
+ */
+export const routedPathOf = (url: string): string | null => {
+  try {
+    return decodeURIComponent(url.split(/[?#]/)[0] ?? "").replace(/\/{2,}/g, "/")
+  } catch {
+    return null
+  }
+}
+
+/**
  * Whether a request needs the token: every RPC (`/rpc` and what lies under it), every WebSocket
  * and everything that is not a plain read. The web interface's own files (a plain GET or HEAD)
- * do not: the page that loads them has the token, not the request for them.
+ * do not: the page that loads them has the token, not the request for them. `path` is
+ * `routedPathOf` the request's; one that cannot be decoded (`null`) needs it.
  */
 export const needsAccess = (request: {
   readonly method: string
-  readonly path: string
+  readonly path: string | null
   readonly upgrade: string | undefined
 }): boolean => {
   const { method, path, upgrade } = request
-  if (path === CORE_RPC_PATH || path.startsWith(`${CORE_RPC_PATH}/`)) return true
+  if (path === null || path === CORE_RPC_PATH || path.startsWith(`${CORE_RPC_PATH}/`)) return true
   return !((method === "GET" || method === "HEAD") && upgrade === undefined)
 }
 

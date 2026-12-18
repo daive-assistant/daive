@@ -20,6 +20,7 @@ import {
   linkOf,
   makeAccessToken,
   needsAccess,
+  routedPathOf,
   Redactor,
   sameToken,
   takeAccessToken,
@@ -70,6 +71,15 @@ describe("the access token", () => {
       assert.isFalse(needsAccess({ method: "GET", path, upgrade: undefined }), path)
       assert.isFalse(needsAccess({ method: "HEAD", path, upgrade: undefined }), path)
     }
+  })
+
+  it("reads the path as the router matches it: decoded, without its query, `//` as `/`", () => {
+    assert.strictEqual(routedPathOf("/%72pc/access?x=1"), "/rpc/access")
+    assert.strictEqual(routedPathOf("//rpc//access#top"), "/rpc/access")
+    assert.strictEqual(routedPathOf("/assets/a%20b.js"), "/assets/a b.js")
+    assert.isNull(routedPathOf("/%E0%A4%A"))
+    assert.isTrue(needsAccess({ method: "GET", path: routedPathOf("/%72pc"), upgrade: undefined }))
+    assert.isTrue(needsAccess({ method: "GET", path: null, upgrade: undefined }))
   })
 
   it("opens the interface from a link that holds it in its fragment, the same for the command", () => {

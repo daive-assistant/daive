@@ -10,6 +10,7 @@ export {
   linkOf,
   makeAccessToken,
   needsAccess,
+  routedPathOf,
   sameToken,
   tokenOf,
 } from "./AccessToken.ts"
