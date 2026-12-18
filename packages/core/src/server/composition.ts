@@ -25,6 +25,7 @@ export {
   WebDist,
   webFrom,
 } from "./app/index.ts"
+export { Alarms } from "./clock/index.ts"
 export {
   ACCESS_PIPE_FLAG,
   AccessToken,

@@ -274,7 +274,7 @@ export {
   shownGraph as shownGraphOf,
 } from "./graph/index.ts"
 export { isText, type TextOrNode } from "./internal/text.tsx"
-export { useNow } from "./internal/useNow.ts"
+export { serverNow, setNowOffset, useNow } from "./internal/useNow.ts"
 export { useReducedMotion } from "./internal/useReducedMotion.ts"
 export { AsyncContent, type AsyncContentProps, Loadable } from "./layout/AsyncContent.tsx"
 export { Card, type CardProps } from "./layout/Card.tsx"

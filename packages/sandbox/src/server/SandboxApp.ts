@@ -11,6 +11,7 @@ import { Clock, Effect, Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { HeavyShape } from "./coreSeeds.ts"
 import { SandboxRpcServer } from "./rpc/SandboxRpcServer.ts"
+import { SandboxClock } from "./SandboxClock.ts"
 import { SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
 import { isSeeded, markHome } from "./SandboxFile.ts"
 import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
@@ -56,7 +57,8 @@ export interface SandboxAppOptions {
  * route), the routes of `SandboxRpcs`, the faults, the plugins' fake remotes (each on a server of
  * its own, on `127.0.0.1`), and the seeds of a new home. The home is
  * marked as a sandbox's before anything is written there, and a new one gets the seed's `files/`
- * (and `heavy`'s long past) before any service reads it. A plugin's seed is given `heavy` as
+ * (and `heavy`'s long past) before any service reads it. Every service reads the sandbox's clock
+ * (`SandboxClock`), which a cue moves on (`core/clock`). A plugin's seed is given `heavy` as
  * `ready` (`pluginProfileOf`). `HttpRouter.serve` it on a server of its own.
  */
 export const SandboxApp = (
@@ -70,29 +72,32 @@ export const SandboxApp = (
     hub,
     remotes: options.plugins.flatMap(({ id, entry }) => (entry.remote === undefined ? [] : [id])),
   })
-  const world = SandboxWorld.layer({
-    plugins: options.plugins,
-    hub,
-    pace: options.pace,
-    profile: options.seed.base,
-    ...(options.seeds === undefined ? {} : { seeds: options.seeds }),
-    restart: options.restart ?? null,
-  })
-  const extraRoutes = Layer.mergeAll(
-    SandboxRpcServer,
-    SocketFaultMiddleware,
-    Seeds({
-      plugins: options.plugins,
-      profile: options.seed.base,
-      seed: options.seed.name,
-      cues: options.seed.cues,
-      repos: options.seed.repos,
-    }),
-  ).pipe(Layer.provide(world), Layer.provide(faults))
   const app = Layer.unwrap(
     Effect.gen(function* () {
       yield* markHome(options.home, options.project.root)
       const fresh = !(yield* isSeeded(options.home))
+      // Its clock, moved on as far as it was on this home: what every service reads as now.
+      const clock = yield* SandboxClock.open(options.home)
+      const world = SandboxWorld.layer({
+        plugins: options.plugins,
+        hub,
+        pace: options.pace,
+        profile: options.seed.base,
+        ...(options.seeds === undefined ? {} : { seeds: options.seeds }),
+        restart: options.restart ?? null,
+        clock,
+      })
+      const extraRoutes = Layer.mergeAll(
+        SandboxRpcServer,
+        SocketFaultMiddleware,
+        Seeds({
+          plugins: options.plugins,
+          profile: options.seed.base,
+          seed: options.seed.name,
+          cues: options.seed.cues,
+          repos: options.seed.repos,
+        }),
+      ).pipe(Layer.provide(world), Layer.provide(faults))
       // `heavy`'s long past, as files the services read when they open them.
       if (options.seed.base === "heavy" && fresh) {
         yield* writeHeavySeed(options.home, yield* Clock.currentTimeMillis, options.heavy)
@@ -115,7 +120,9 @@ export const SandboxApp = (
         },
         vault: options.vault ?? "file",
         extraRoutes,
-      })
+        // Below every service, and handed to the HTTP server with them: the fibers of its RPCs
+        // read this time too.
+      }).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock.clockOf(yield* Clock.Clock))))
     }),
   )
   return { app, hub }

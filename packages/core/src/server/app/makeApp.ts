@@ -9,6 +9,7 @@ import {
   type Operations,
   type Planner,
 } from "../catalog/index.ts"
+import { type Alarms, AlarmsLive, type LocalZone } from "../clock/index.ts"
 import { type EventKinds, type Events, EventsLive } from "../events/index.ts"
 import {
   type NoticeKinds,
@@ -67,6 +68,7 @@ import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
+import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
@@ -109,6 +111,8 @@ export type CoreServices =
   | DataSources
   | Events
   | EventKinds
+  | Alarms
+  | LocalZone
   | NotificationCenter
   | NoticeKinds
   | Catalog
@@ -154,8 +158,8 @@ export interface MakeAppOptions<E1, E2> {
  * Every core service and every HTTP route but the web interface: the one wiring, used by
  * `main.ts`, the sandbox and the tests. Each context comes from its `index.ts`, built after those
  * it depends on: the redactor, the vault's secrets that feed it, the settings, then the store,
- * the events (with the core's own kinds) and the notifications, the workspaces, the sessions, the
- * catalog, the runs, and the plugins last, when every facet exists. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
+ * the events (with the core's own kinds and the clock) and the notifications, the workspaces, the sessions, the
+ * catalog, the runs, and the plugins last, when every facet exists; the clock starts after them. The core's RPCs at `/rpc`, each plugin's at `pluginRpcPath(id)`, every route
  * behind `LocalOnly`, which asks every RPC for the run's access token (`AccessToken`).
  *
  * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
@@ -177,7 +181,9 @@ export const makeApp = <E1, E2>(
   HttpRouter.HttpRouter | PlatformServices
 > => {
   const busy = new BusyCheckoutsHolder()
-  const Services = PluginsLive(options.plugins).pipe(
+  // The clock opens last, once every owner of an alarm has set it again.
+  const Services = ClockStart.pipe(
+    Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
@@ -199,7 +205,7 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       Layer.mergeAll(
         StoreLive,
-        CoreEventKinds.pipe(Layer.provideMerge(EventsLive)),
+        AlarmsLive.pipe(Layer.provideMerge(CoreEventKinds.pipe(Layer.provideMerge(EventsLive)))),
         NotificationsLive,
       ),
     ),

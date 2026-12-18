@@ -2,7 +2,7 @@ import { defineMessages } from "../../i18n/index.ts"
 
 /**
  * What the events say, namespace `core.events`: why one is refused, and the names of the core's
- * own kinds (its runs and its sessions).
+ * own kinds (its runs, its sessions and its clock).
  */
 export const EventsMessages = defineMessages("core.events", {
   en: {
@@ -43,5 +43,6 @@ export const EventsMessages = defineMessages("core.events", {
     "kind.session.failed": "Session failed",
     "kind.session.interrupted": "Session interrupted",
     "kind.session.closed": "Session closed",
+    "kind.clock.slept": "Machine asleep",
   },
 })

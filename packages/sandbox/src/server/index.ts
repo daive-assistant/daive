@@ -33,6 +33,12 @@ export { type FaultAnswer, type RemotePlan, remotePlanOf } from "./faultPlan.ts"
 export { createRepo, SEED_GROUP, SeedGitFailed } from "./repos.ts"
 export { SandboxHandlers, SandboxRpcServer } from "./rpc/SandboxRpcServer.ts"
 export { SandboxApp, type SandboxAppOptions } from "./SandboxApp.ts"
+export {
+  advanceOf,
+  SANDBOX_CLOCK_FILE,
+  SandboxClock,
+  SandboxClockFile,
+} from "./SandboxClock.ts"
 export { RemoteFaultMiddleware, SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
 export {
   isSeeded,
@@ -64,7 +70,13 @@ export {
   SandboxPluginFailed,
   sandboxEntryOf,
 } from "./SandboxPlugins.ts"
-export { cuesOf, SandboxWorld, type SandboxWorldOptions } from "./SandboxWorld.ts"
+export {
+  CORE_CUES,
+  CORE_CUES_OWNER,
+  cuesOf,
+  SandboxWorld,
+  type SandboxWorldOptions,
+} from "./SandboxWorld.ts"
 export {
   baseSeed,
   copySeedFiles,

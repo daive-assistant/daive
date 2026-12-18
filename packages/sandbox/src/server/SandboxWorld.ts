@@ -1,4 +1,5 @@
 import {
+  Alarms,
   DataSources,
   Home,
   isolatedUserHome,
@@ -17,12 +18,13 @@ import {
 import { literal, type Text } from "@daive/sdk/i18n"
 import {
   type Cue,
+  defineCue,
   FakeStore,
   FakeWrites,
   SandboxControl,
   type SandboxEnv,
 } from "@daive/sdk/sandbox"
-import { Cause, Context, Effect, FileSystem, Layer, Path, Schema } from "effect"
+import { Cause, Context, type Duration, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import {
   askedPortOf,
   FAKE_WRITES_KEY,
@@ -36,6 +38,7 @@ import {
   remoteAddressOf,
   serveRemote,
 } from "./FakeRemotes.ts"
+import { advanceOf, type SandboxClock } from "./SandboxClock.ts"
 import { SandboxFaults } from "./SandboxFaults.ts"
 import { SANDBOX_FILE, SANDBOX_FILE_SPEC } from "./SandboxFile.ts"
 import { SEED_PROFILES, type SeedProfile } from "./SandboxOptions.ts"
@@ -54,7 +57,35 @@ export interface SandboxWorldOptions {
    * launcher's, when it gave one; `null` refuses a restart.
    */
   readonly restart: ((seed: string) => Effect.Effect<void>) | null
+  /** The sandbox's clock (`SandboxClock`), which `advanceClock` moves on. */
+  readonly clock: SandboxClock
 }
+
+/** The owner of the sandbox's own signals: `core/<name>`. */
+export const CORE_CUES_OWNER = "core"
+
+/** A duration of zero or more, as `advanceClock` takes it: `3 hours`, `45 minutes`. */
+const ClockBy = Schema.String.check(
+  Schema.makeFilter(
+    (by: string) => advanceOf(by as never) !== null || "not a duration, such as 3 hours",
+  ),
+)
+
+/**
+ * The core's own signals, beside the plugins' cues: `core/clock` moves the sandbox's clock on
+ * (`daive happen clock --args '{"by":"3 hours"}'`).
+ */
+export const CORE_CUES: ReadonlyArray<Cue<unknown>> = [
+  defineCue({
+    name: "clock",
+    description: SandboxMessages.text("cue.clock"),
+    args: Schema.Struct({ by: ClockBy }),
+    run: ({ by }) =>
+      Effect.gen(function* () {
+        yield* (yield* SandboxControl).advanceClock(by as never)
+      }),
+  }) as Cue<unknown>,
+]
 
 /** How long after `RestartSandbox` answers the sandbox stops: its answer reaches the web first. */
 const RESTART_AFTER_MS = 200
@@ -66,11 +97,12 @@ const argsOf = (cue: Cue<unknown>): Pick<CueInfo, "args"> => {
   return args === null ? {} : { args }
 }
 
-/** Each cue of `plugins`, with what the Devtools are told of it. */
+/** Each cue of `plugins`, then the core's own signals, with what the Devtools are told of each. */
 export const cuesOf = (
   plugins: ReadonlyArray<LoadedSandboxPlugin>,
+  core: ReadonlyArray<Cue<unknown>> = CORE_CUES,
 ): ReadonlyArray<{ readonly info: CueInfo; readonly cue: Cue<unknown> }> =>
-  plugins.flatMap(({ id, entry }) =>
+  [...plugins, { id: CORE_CUES_OWNER, entry: { cues: core } }].flatMap(({ id, entry }) =>
     (entry.cues ?? []).map((cue) => ({
       cue: cue as Cue<unknown>,
       info: {
@@ -127,7 +159,13 @@ export class SandboxWorld extends Context.Service<
   ): Layer.Layer<
     SandboxWorld,
     never,
-    Home | PluginSettingsStore | DataSources | SandboxFaults | FileSystem.FileSystem | Path.Path
+    | Home
+    | PluginSettingsStore
+    | DataSources
+    | Alarms
+    | SandboxFaults
+    | FileSystem.FileSystem
+    | Path.Path
   > =>
     Layer.effect(
       SandboxWorld,
@@ -135,6 +173,7 @@ export class SandboxWorld extends Context.Service<
         const home = yield* Home
         const pluginSettings = yield* PluginSettingsStore
         const sources = yield* DataSources
+        const alarms = yield* Alarms
         const faults = yield* SandboxFaults
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -168,6 +207,14 @@ export class SandboxWorld extends Context.Service<
                 Effect.die(new Error(`No scripted conversation is named ${conversation}.`)),
               ),
             )
+          }),
+          advanceClock: Effect.fn("sandbox.SandboxControl.advanceClock")(function* (
+            by: Duration.Input,
+          ) {
+            const ms = advanceOf(by)
+            if (ms === null) return yield* Effect.die(new Error(`${String(by)} is not a duration.`))
+            yield* options.clock.advance(ms).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+            yield* alarms.look
           }),
         })
         const envs = new Map<string, Context.Context<SandboxEnv>>()
