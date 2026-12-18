@@ -268,6 +268,25 @@ describe("StopWork", () => {
         const rg = titled(live, "rg catch")
         if (reviewer === undefined || rg === undefined) return yield* Effect.die("no tasks")
 
+        // The session's turn: Claude no longer waits, the session stays, and so do its tasks.
+        const held = yield* HeldSessions
+        const background = (yield* held.get(session)).background ?? 0
+        yield* client.StopWork({ id: `session:${session}` })
+        yield* first(client.WatchSessions(), (all) =>
+          all.some((one) => one.id === session && one.status !== "running"),
+        ).pipe(Effect.timeout("15 seconds"))
+        const after = yield* workWhen(
+          client,
+          { _tag: "Session", id: session },
+          (it) => it.has(reviewer.id) && it.has(rg.id),
+        )
+        assert.deepStrictEqual(
+          [after.get(reviewer.id)?.state, after.get(rg.id)?.state],
+          ["working", "working"],
+        )
+        assert.strictEqual((yield* held.get(session)).background, background)
+        assert.isAbove(background, 0)
+
         // A task, and what it started.
         yield* client.StopWork({ id: reviewer.id })
         const stopped = yield* workWhen(
@@ -282,14 +301,7 @@ describe("StopWork", () => {
           "core.work.cannotStop",
         )
 
-        // The session's turn: Claude no longer waits, the session stays.
-        yield* client.StopWork({ id: `session:${session}` })
-        yield* first(client.WatchSessions(), (all) =>
-          all.some((one) => one.id === session && one.status !== "running"),
-        ).pipe(Effect.timeout("15 seconds"))
-
         // My command, in a session of my own.
-        const held = yield* HeldSessions
         const { cwd } = yield* held.get(session)
         const mine = yield* held.create({ grant: ME_GRANT, cwd })
         yield* client.RunCommand({ id: mine.id, command: "sleep 30" })
