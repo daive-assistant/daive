@@ -11,6 +11,7 @@ import {
 import { assert, describe, it } from "@effect/vitest"
 import {
   type AttentionInputsValue,
+  doneOf,
   type Fact,
   factsOf,
   rank,
@@ -309,6 +310,60 @@ describe("factsOf", () => {
     assert.deepStrictEqual(
       ids(factsOf(inputs({ sessions: [session("s")], notices: [read, plugin] }))),
       [],
+    )
+  })
+})
+
+describe("doneOf", () => {
+  /** What "done" on `ids` does, the lines computed from `value`. */
+  const doing = (value: AttentionInputsValue, ids: ReadonlyArray<string>) =>
+    doneOf(value, factsOf(value), ids)
+
+  it("reads both notices of a finished agent, its run's line standing for its session", () => {
+    const value = inputs({
+      sessions: [session("s", { run: "r" })],
+      runs: [run("r", "succeeded", { sessions: ["s"], endedAt: 25 })],
+      notices: [
+        notice("n1", "run.succeeded", "run:r"),
+        notice("n2", "session.finished", "session:s"),
+        notice("n3", "session.finished", "session:other"),
+      ],
+    })
+    assert.deepStrictEqual(doing(value, ["notice:n1"]), {
+      dismiss: [],
+      read: ["n1", "n2"],
+      hide: [],
+    })
+  })
+
+  it("dismisses a broken run, and reads what its run and its steps' sessions told", () => {
+    const value = inputs({
+      sessions: [session("s", { run: "child", status: "failed" })],
+      runs: [
+        run("r", "failed", { waitingForMe: true, endedAt: 50 }),
+        run("child", "failed", { parent: "r", sessions: ["s"] }),
+      ],
+      notices: [notice("n1", "run.failed", "run:r"), notice("n2", "session.failed", "session:s")],
+    })
+    assert.deepStrictEqual(doing(value, ["run:r:failed@50"]), {
+      dismiss: ["r"],
+      read: ["n1", "n2"],
+      hide: [],
+    })
+  })
+
+  it("reads a session's notice, hides its cut, and skips what has no done or is gone", () => {
+    const value = inputs({
+      sessions: [
+        session("f", { status: "failed" }),
+        session("c", { status: "interrupted" }),
+        session("a", { pending: [request("q", { parksAt: 100 })] }),
+      ],
+      notices: [notice("n", "session.failed", "session:f")],
+    })
+    assert.deepStrictEqual(
+      doing(value, ["notice:n", "session-cut:c@10", "request:a:q", "notice:gone"]),
+      { dismiss: [], read: ["n"], hide: ["session-cut:c@10"] },
     )
   })
 })

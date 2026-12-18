@@ -6,7 +6,19 @@
 import { Attention } from "./application/Attention.ts"
 
 export { Attention } from "./application/Attention.ts"
-export { type AttentionInputsValue, type Fact, factsOf } from "./domain/facts.ts"
+export {
+  ATTENTION_FILE_NAME,
+  type AttentionFile,
+  hiddenOf,
+  withHidden,
+} from "./domain/attentionFile.ts"
+export {
+  type AttentionInputsValue,
+  type DoneOf,
+  doneOf,
+  type Fact,
+  factsOf,
+} from "./domain/facts.ts"
 export { compareFacts, rank, TIERS, tierOf } from "./domain/rank.ts"
 export { AttentionInputs } from "./ports/AttentionInputs.ts"
 export { AttentionHandlers } from "./rpc/handlers.ts"
