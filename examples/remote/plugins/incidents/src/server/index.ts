@@ -33,10 +33,8 @@ const makeTell = Effect.gen(function* () {
     Effect.gen(function* () {
       if (applied.first) return
       const changes = applied.kinds.incident
-      for (const row of changes?.added ?? []) {
-        const incident = Option.getOrUndefined(decode(row.data))
-        if (incident === undefined) continue
-        const { id, impact, startedAt } = incident
+      const added = (changes?.added ?? []).flatMap((row) => Option.toArray(decode(row.data)))
+      for (const { id, impact, startedAt } of added) {
         const key = `${id}:opened:${startedAt}`
         if (!(yield* journal.append(opened, { id, data: { impact }, key }))) continue
         const title = M.text("notice.opened.title", { impact })

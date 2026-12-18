@@ -20,9 +20,8 @@ import { IncidentsMessages as M } from "../messages.ts"
 import { Incidents, OPEN_KEY } from "../shared/plugin.ts"
 
 /** The open incidents, alive across pages: the sidebar's badge reads them too. */
-export const incidentsAtom = watchAtom(pluginClient(Incidents), "WatchIncidents", undefined).pipe(
-  Atom.keepAlive,
-)
+const client = pluginClient(Incidents)
+export const incidentsAtom = Atom.keepAlive(watchAtom(client, "WatchIncidents", undefined))
 const statusAtom = sourceStatusAtom(Incidents, "open")
 const refreshAtom = DaiveClient.mutation("RefreshDataSource")
 
