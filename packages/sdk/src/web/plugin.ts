@@ -2,6 +2,7 @@ import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity"
 import { type ComponentType, createContext, useContext } from "react"
 import type {
   ActionDef,
+  DrawnOutput,
   KindWait,
   LaunchPlan,
   NavCategory,
@@ -89,8 +90,22 @@ export interface OpenSessionsLink {
   readonly path?: string
 }
 
+/**
+ * What a block of a conversation, and a plugin's card, needs of its session: it hardly ever
+ * changes. A card that wants more reads `sessionAtom(id)`.
+ */
+export interface SessionFacts {
+  readonly id: string
+  /** The folder it works in. */
+  readonly cwd: string
+  /** The run that opened it. */
+  readonly run: string | null
+  /** How its spec draws the result it declares; `null` without one. */
+  readonly outputForm: DrawnOutput | null
+}
+
 export interface ToolCardProps {
-  readonly session: Session
+  readonly session: SessionFacts
   readonly use: ToolUse
   /** `null` while the tool runs. */
   readonly result: ToolResult | null
