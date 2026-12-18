@@ -85,6 +85,11 @@ export const SessionsMessages = defineMessages("core.sessions", {
     causeParent: (p: { parent: string }) => `Ended with ${p.parent}`,
     causeRestart: "Cut when Claude Code restarted",
     causeLost: "Ended without a report from Claude Code",
+    /** A subagent's call to the API failing again and again; `status`: the HTTP status. */
+    taskRetrying: (p: { status: number; attempt: number; of: number }, f: Formatters) =>
+      `Retrying (${p.status}), ${f.number(p.attempt)} of ${f.number(p.of)}`,
+    taskRetryingPlain: (p: { attempt: number; of: number }, f: Formatters) =>
+      `Retrying, ${f.number(p.attempt)} of ${f.number(p.of)}`,
     /** `before`, `after`: the tokens of the conversation before and after Claude Code made room. */
     compacted: (p: { before: number; after: number }, f: Formatters) =>
       `Made room in the conversation: ${f.number(p.before, { notation: "compact" })} tokens became ${f.number(p.after, { notation: "compact" })}`,

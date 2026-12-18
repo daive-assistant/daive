@@ -12,6 +12,7 @@ import { SessionHandlers } from "../sessions/index.ts"
 import { ClaudeSettingsHandlers, SettingsHandlers } from "../settings/index.ts"
 import { StoreHandlers } from "../store/index.ts"
 import { TriggerHandlers } from "../triggers/index.ts"
+import { WorkHandlers } from "../work/index.ts"
 import { WorkspaceHandlers } from "../workspaces/index.ts"
 
 /** The handlers of the core groups, each from its context: they only hand over to a service. */
@@ -30,6 +31,7 @@ export const CoreHandlers = Layer.mergeAll(
   QueueHandlers,
   TriggerHandlers,
   AttentionHandlers,
+  WorkHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

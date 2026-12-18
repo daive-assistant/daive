@@ -37,6 +37,7 @@ import { TriggersMessages } from "./triggers/messages.ts"
 import { TriggerRpcs } from "./triggers/TriggerRpcs.ts"
 import { ValueMessages } from "./values/messages.ts"
 import { WorkMessages } from "./work/messages.ts"
+import { WorkRpcs } from "./work/WorkRpcs.ts"
 import { WorkspacesMessages } from "./workspaces/messages.ts"
 import { WorkspaceRpcs } from "./workspaces/WorkspaceRpcs.ts"
 
@@ -149,6 +150,8 @@ export * from "./values/Text.ts"
 export * from "./values/Trust.ts"
 export * from "./values/Value.ts"
 export * from "./work/messages.ts"
+export * from "./work/WorkNode.ts"
+export * from "./work/WorkRpcs.ts"
 export * from "./work/WorkState.ts"
 export * from "./workspaces/messages.ts"
 export * from "./workspaces/Placement.ts"
@@ -172,6 +175,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   QueueRpcs,
   TriggerRpcs,
   AttentionRpcs,
+  WorkRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */

@@ -101,6 +101,8 @@ export class SessionCommands extends Context.Service<
     ) => Effect.Effect<RunningCommand, Refused>
     readonly stop: (id: string, run: string) => Effect.Effect<void, Refused>
     readonly watch: (id: string) => Stream.Stream<RunningCommand | null, Refused>
+    /** The command each session runs now, by session, for the tree. */
+    readonly all: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, RunningCommand>>
   }
 >()("@daive/core/server/sessions/SessionCommands") {
   static readonly layer = Layer.effect(
@@ -307,6 +309,8 @@ export class SessionCommands extends Context.Service<
         })
 
       return SessionCommands.of({
+        all: running,
+
         run: Effect.fn("sessions.SessionCommands.run")(function* (id, command, request) {
           const session = yield* sessions.get(id)
           const text = command.trim()

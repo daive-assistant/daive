@@ -57,6 +57,7 @@ import {
 } from "../settings/index.ts"
 import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
+import { type Work, WorkLive } from "../work/index.ts"
 import {
   type BusyCheckouts,
   type FolderBrowser,
@@ -145,6 +146,7 @@ export type CoreServices =
   | Rules
   | TriggerEngine
   | Attention
+  | Work
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -207,6 +209,8 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
+    // The tree of the work reads the sessions and the runs.
+    Layer.provideMerge(WorkLive),
     Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
     Layer.provideMerge(
       RunsLive.pipe(
