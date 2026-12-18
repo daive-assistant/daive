@@ -124,3 +124,30 @@ describe("the revision of the tools given to the sessions", () => {
     ),
   )
 })
+
+describe("a tool of the sessions I opened myself", () => {
+  it.effect("is given only when the session is mine, never by its name", () =>
+    withRegistry((registry) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* registry.register("core", greet({ name: "find_actions" }), "mine")
+          yield* registry.register("hello", greet())
+          const names = (tools: ReadonlyArray<{ readonly name: string }>) =>
+            tools.map((tool) => tool.name)
+          assert.deepStrictEqual(
+            names(yield* registry.toolsFor(["hello_greet"], undefined, true)),
+            ["core_find_actions", "hello_greet"],
+          )
+          assert.deepStrictEqual(
+            names(yield* registry.toolsFor(["core_find_actions", "hello_greet"])),
+            ["hello_greet"],
+          )
+          assert.deepStrictEqual(
+            names(yield* registry.toolsFor([], ["core_find_actions"], true)),
+            [],
+          )
+        }),
+      ),
+    ),
+  )
+})

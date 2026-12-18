@@ -355,13 +355,27 @@ const writeScripts = (seed: SeedContext<typeof ScriptsPlugin>) =>
   })
 
 /**
+ * Claude, in a session I opened, lists my actions that run apart (`/conversation find-actions`):
+ * the scripts among them.
+ */
+export const FIND_ACTIONS_CONVERSATION = conversation("find-actions", {
+  turns: [
+    [
+      step.callDaive("core_find_actions", { query: "review" }),
+      step.say("Here are the actions you have for a review."),
+    ],
+  ],
+})
+
+/**
  * Scripts in the sandbox: `ready` writes « Review and tell me », « Summarize », « List the kinds
  * of targets » and « Ready for review » in my scripts (the sandbox's authored folder, never a
  * project) and approves them. The agent « Review a merge request » that the first launches is the
  * agents plugin's, played by its conversation. The
  * question « Summarize » asks Claude is played by `summarize`: a session a script's run opens is
  * opened for its action (`script:<name>`). Claude docked beside the editor writes « Count my open
- * merge requests » (`script-author`). `empty` writes nothing.
+ * merge requests » (`script-author`); Claude lists my actions in a session I open (`find-actions`).
+ * `empty` writes nothing.
  */
 export default defineSandboxPlugin(ScriptsPlugin, {
   seed: (seed) => (seed.profile === "ready" ? writeScripts(seed) : Effect.void),
@@ -371,5 +385,6 @@ export default defineSandboxPlugin(ScriptsPlugin, {
       turns: [[step.say(SUMMARY)]],
     }),
     AUTHOR_CONVERSATION,
+    FIND_ACTIONS_CONVERSATION,
   ],
 })

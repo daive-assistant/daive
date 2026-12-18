@@ -807,10 +807,12 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }),
         "TurnFinished",
       ])
       const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
-      assert.deepStrictEqual(
-        opened?.tools.map((tool) => tool.name),
-        ["greeter_greet"],
-      )
+      // Greeter's, and the core's of a session I opened myself.
+      assert.deepStrictEqual(opened?.tools.map((tool) => tool.name).toSorted(), [
+        "core_find_actions",
+        "core_runs",
+        "greeter_greet",
+      ])
       // Read again as each process opens: the folder of the current greeting.
       assert.isTrue(
         (opened?.disallowedTools ?? []).some(

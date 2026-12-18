@@ -331,6 +331,8 @@ export const RunFilter = Schema.Struct({
   waitingForMe: Schema.optionalKey(Schema.Boolean),
   /** The children of this run. */
   parent: Schema.optionalKey(Schema.String),
+  /** The runs launched from this session (`LaunchedBy.Session`). */
+  session: Schema.optionalKey(Schema.String),
   limit: Schema.Number,
 })
 export type RunFilter = typeof RunFilter.Type

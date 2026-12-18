@@ -1,0 +1,18 @@
+import type { SessionSpec } from "@daive/sdk/contracts"
+
+/**
+ * Whether the session of `spec` is one I opened myself: `CreateSession`, or « New session » of the
+ * launch dialog (the core's `session` kind, launched by my gesture). Only such a session gets the
+ * tools the core registers `"mine"` (`core_find_actions`, `core_runs`): never the session of an
+ * agent or a script, of an Author (`daiveTools`), of a plugin outside a run (`origin`), of a rule
+ * (`behind: "rule"`), nor of a run launched from a session (`gesture: false`). Read on the spec
+ * kept in `sessions.json`, so the answer holds after a restart.
+ */
+export const isMine = (spec: SessionSpec): boolean =>
+  spec.daiveTools === undefined &&
+  (spec.run === undefined
+    ? spec.origin === undefined
+    : spec.action?.startsWith("session:") === true) &&
+  spec.grant.behind === "me" &&
+  spec.grant.gesture &&
+  spec.grant.depth > 0

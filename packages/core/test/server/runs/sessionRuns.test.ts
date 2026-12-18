@@ -1,0 +1,261 @@
+import { type Launchable, literal, ME_GRANT, type Run, type RunStatus } from "@daive/sdk/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import {
+  englishReader,
+  LAUNCH_TEXTS,
+  needsEnglish,
+} from "../../../src/server/runs/domain/launchTexts.ts"
+import { matches, summaryOf } from "../../../src/server/runs/domain/runRecord.ts"
+import {
+  FOUND_AT_MOST,
+  foundActions,
+  nextOf,
+  runForModel,
+  runsForModel,
+  statusForModel,
+  WAIT,
+  waitIsOver,
+  waitSecondsOf,
+} from "../../../src/server/runs/domain/sessionRuns.ts"
+
+const english = englishReader()
+
+const launchable = (kind: string, name: string, more: Partial<Launchable> = {}): Launchable => ({
+  subject: { kind, name },
+  digest: `digest-${name}`,
+  label: literal(name),
+  description: literal(`Does ${name}.`),
+  inputs: [],
+  outputs: [],
+  bindings: [],
+  placement: { _tag: "Here" },
+  effects: "local",
+  issues: [],
+  ...more,
+})
+
+const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
+  id: "run-1",
+  subject: { kind: "script", name: "summarize" },
+  digest: "digest",
+  label: literal("Summarize"),
+  targets: { target: [{ kind: "forge.merge_request", id: "1:42", label: "team/api!42" }] },
+  placement: { workspace: "ws-1", checkout: { _tag: "Main" }, path: "/w/api" },
+  launchedBy: { _tag: "Session", session: "s-1", toolUse: null, by: "me" },
+  parent: null,
+  paused: false,
+  abandoning: false,
+  sessions: [],
+  status,
+  waits: [],
+  waitingForMe: false,
+  readOutside: false,
+  result: null,
+  produced: [],
+  error: null,
+  exit: null,
+  limit: null,
+  usage: null,
+  hold: null,
+  claims: { folder: null, target: null, claude: false },
+  group: null,
+  createdAt: 1,
+  startedAt: null,
+  endedAt: null,
+  updatedAt: 3,
+  grant: ME_GRANT,
+  request: {
+    subject: { kind: "script", name: "summarize" },
+    targets: {},
+    inputs: {},
+    workspace: "ws-1",
+    seen: "",
+  },
+  inputs: [],
+  outputs: {},
+  fromParent: null,
+  page: null,
+  outputForm: null,
+  ...patch,
+})
+
+const HOLD = {
+  since: 1,
+  rank: 0,
+  notBefore: null,
+  approval: false,
+  tries: 0,
+  note: null,
+  changes: [],
+}
+
+describe("the actions Claude finds", () => {
+  it("leaves out the core's session kind, and finds by every word of the query", () => {
+    const all = [
+      launchable("session", "new"),
+      launchable("script", "summarize", { effects: "external" }),
+      launchable("script", "ready-for-review", {
+        description: literal("Puts a merge request up for review."),
+      }),
+    ]
+    const found = foundActions(all, undefined, english)
+    assert.deepStrictEqual(
+      found.actions.map((one) => one.action),
+      ["script:ready-for-review", "script:summarize"],
+    )
+    assert.strictEqual(found.total, 2)
+    assert.isTrue(found.actions[1]?.writesOutside)
+    assert.deepStrictEqual(
+      foundActions(all, "MERGE review", english).actions.map((one) => one.action),
+      ["script:ready-for-review"],
+    )
+    assert.deepStrictEqual(foundActions(all, "deploy", english), { actions: [], total: 0 })
+  })
+
+  it("gives twenty at most, and how many matched", () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      launchable("script", `s${String(index).padStart(2, "0")}`),
+    )
+    const found = foundActions(many, undefined, english)
+    assert.strictEqual(found.actions.length, FOUND_AT_MOST)
+    assert.strictEqual(found.total, 30)
+  })
+
+  it("says each input, what it works on and its problems, in English", () => {
+    const [action] = foundActions(
+      [
+        launchable("script", "count", {
+          inputs: [
+            { name: "label", type: "string", label: literal("Label") },
+            {
+              name: "size",
+              type: { choice: ["s", "l"] },
+              label: literal("Size"),
+              default: "s",
+              help: literal("How big."),
+            },
+          ],
+          bindings: [{ kind: "forge.merge_request" }, { kind: "forge.merge_request", role: "b" }],
+          issues: [{ code: "script.fileGone" }],
+        }),
+      ],
+      undefined,
+      english,
+    ).actions
+    assert.deepStrictEqual(action, {
+      action: "script:count",
+      label: "count",
+      description: "Does count.",
+      inputs: [
+        { name: "label", type: "string", required: true },
+        { name: "size", type: '{"choice":["s","l"]}', required: false, description: "How big." },
+      ],
+      worksOn: ["forge.merge_request"],
+      writesOutside: false,
+      problems: ["script.fileGone"],
+    })
+  })
+})
+
+describe("the runs Claude reads", () => {
+  it("says a state in its own words", () => {
+    assert.strictEqual(statusForModel(runOf("running")), "working")
+    assert.strictEqual(statusForModel(runOf("waiting", { waitingForMe: true })), "needs_person")
+    assert.strictEqual(statusForModel(runOf("waiting")), "working")
+    assert.strictEqual(statusForModel(runOf("cancelled")), "stopped")
+    assert.strictEqual(statusForModel(runOf("interrupted")), "interrupted")
+  })
+
+  it("filters the runs of a session", () => {
+    const filter = { session: "s-1", limit: 10 }
+    assert.isTrue(matches(filter, summaryOf(runOf("running"))))
+    assert.isFalse(matches({ ...filter, session: "s-2" }, summaryOf(runOf("running"))))
+    assert.isFalse(matches(filter, summaryOf(runOf("running", { launchedBy: { _tag: "Me" } }))))
+  })
+
+  it("ends a wait when all ended, or one needs the person or their yes", () => {
+    assert.isTrue(waitIsOver([runOf("succeeded"), runOf("interrupted")]))
+    assert.isFalse(waitIsOver([runOf("succeeded"), runOf("running")]))
+    assert.isTrue(waitIsOver([runOf("running"), runOf("waiting", { waitingForMe: true })]))
+    assert.isTrue(waitIsOver([runOf("queued", { hold: { ...HOLD, approval: true } })]))
+    assert.isFalse(waitIsOver([runOf("queued", { hold: HOLD })]))
+  })
+
+  it("bounds a wait: 90 s a call, 180 s in all per run", () => {
+    assert.strictEqual(waitSecondsOf(undefined, WAIT.default, 0), 30)
+    assert.strictEqual(waitSecondsOf(500, 0, 0), 90)
+    assert.strictEqual(waitSecondsOf(-3, 0, 0), 0)
+    assert.strictEqual(waitSecondsOf(90, 0, 150_000), 30)
+    assert.strictEqual(waitSecondsOf(90, 0, 200_000), 0)
+    assert.strictEqual(waitSecondsOf(Number.NaN, 0, 0), 0)
+  })
+
+  it("gives a run's result, error and outputs, and cuts outputs past the room", () => {
+    const done = runOf("succeeded", {
+      result: { verdict: "ok", summary: "In review.", url: null },
+      outputs: { waiting: 2 },
+    })
+    assert.deepStrictEqual(runForModel(done, english, 1000), {
+      run: "run-1",
+      action: "script:summarize",
+      target: "team/api!42",
+      page: "/runs/run-1",
+      status: "succeeded",
+      summary: "In review.",
+      verdict: "ok",
+      outputs: { waiting: 2 },
+    })
+    assert.deepStrictEqual(runForModel(done, english, 5).cut, true)
+    assert.isUndefined(runForModel(done, english, 5).outputs)
+    const failed = runForModel(runOf("failed", { error: literal("It broke.") }), english, 0)
+    assert.strictEqual(failed.error, "It broke.")
+    const many = runsForModel(
+      [
+        runOf("succeeded", { outputs: { text: "x".repeat(15_000) } }),
+        runOf("succeeded", {
+          id: "run-2",
+          outputs: { text: "y".repeat(15_000) },
+        }),
+      ],
+      english,
+    )
+    assert.isDefined(many[0]?.outputs)
+    assert.isTrue(many[1]?.cut)
+  })
+
+  it("tells Claude what to do next by their state", () => {
+    const one = (status: RunStatus, patch: Partial<Run> = {}) =>
+      runForModel(runOf(status, patch), english, 1000)
+    assert.strictEqual(nextOf([one("succeeded")]), LAUNCH_TEXTS.ended)
+    assert.strictEqual(nextOf([one("succeeded"), one("running")]), LAUNCH_TEXTS.working)
+    assert.strictEqual(
+      nextOf([one("running"), one("waiting", { waitingForMe: true })]),
+      LAUNCH_TEXTS.needsPerson,
+    )
+    assert.strictEqual(
+      nextOf([one("queued", { hold: { ...HOLD, approval: true } })]),
+      LAUNCH_TEXTS.held("the person's yes to start it"),
+    )
+    assert.strictEqual(nextOf([one("interrupted")]), LAUNCH_TEXTS.interrupted)
+  })
+})
+
+describe("why a launch cannot start, in English", () => {
+  it("says each need in one sentence", () => {
+    assert.strictEqual(
+      needsEnglish(
+        [
+          { _tag: "Input", name: "reviewer", issue: null },
+          { _tag: "TooMany", role: "target", max: 1 },
+        ],
+        literal("unused"),
+        english,
+      ),
+      "Daive cannot start it: the input reviewer is missing; it takes at most 1 targets for target.",
+    )
+    assert.strictEqual(
+      needsEnglish([], literal("it is gone"), english),
+      "Daive did not launch it: it is gone",
+    )
+  })
+})

@@ -306,7 +306,9 @@ export const matches = (filter: RunFilter, summary: RunSummary): boolean =>
     )) &&
   (filter.workspace === undefined || summary.placement.workspace === filter.workspace) &&
   (filter.waitingForMe === undefined || summary.waitingForMe === filter.waitingForMe) &&
-  (filter.parent === undefined || summary.parent === filter.parent)
+  (filter.parent === undefined || summary.parent === filter.parent) &&
+  (filter.session === undefined ||
+    (summary.launchedBy._tag === "Session" && summary.launchedBy.session === filter.session))
 
 /** Newest first. */
 export const byNewest = (a: RunSummary, b: RunSummary) => b.createdAt - a.createdAt

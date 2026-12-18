@@ -85,6 +85,7 @@ import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"
 import { reloadLineOf, SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
+import { isMine } from "../domain/mine.ts"
 import {
   asked,
   decisionFor,
@@ -785,7 +786,8 @@ export const SessionsService = Layer.effectContext(
     ): Effect.Effect<unknown, { readonly message: string }> =>
       Effect.gen(function* () {
         const registered = (yield* registry.registered).find((it) => it.name === name)
-        if (registered === undefined) {
+        // A tool the core gives the sessions I opened myself is none of another session's.
+        if (registered === undefined || (registered.mine === true && !isMine(one.spec))) {
           return yield* Effect.fail({ message: SESSION_TOOL_TEXTS.notGiven(name) })
         }
         const tool: AnyTool = registered.tool
@@ -795,9 +797,14 @@ export const SessionsService = Layer.effectContext(
           caller: "Session",
           session: one.session,
           ...(at.nested ? { nested: true } : {}),
+          ...(at.toolUseId === undefined ? {} : { toolUse: at.toolUseId }),
           callTool: (inner, innerArgs) =>
             Effect.gen(function* () {
-              const given = yield* registry.toolsFor(one.spec.tools ?? [], one.spec.daiveTools)
+              const given = yield* registry.toolsFor(
+                one.spec.tools ?? [],
+                one.spec.daiveTools,
+                isMine(one.spec),
+              )
               const found = given.find((registered) => registered.name === inner)
               if (found === undefined) {
                 return yield* Effect.fail({ message: SESSION_TOOL_TEXTS.notGiven(inner) })
@@ -1290,7 +1297,9 @@ export const SessionsService = Layer.effectContext(
           ...(spec.origin === undefined
             ? {}
             : { origin: { plugin: spec.origin.plugin, kind: spec.origin.kind } }),
-          tools: (yield* registry.toolsFor(spec.tools ?? [], spec.daiveTools)).map(bound(one)),
+          tools: (yield* registry.toolsFor(spec.tools ?? [], spec.daiveTools, isMine(spec))).map(
+            bound(one),
+          ),
           ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
           ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
