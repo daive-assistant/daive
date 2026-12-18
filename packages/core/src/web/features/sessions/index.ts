@@ -19,6 +19,7 @@ export { SessionConversation } from "./components/SessionConversation.tsx"
 export { SessionLink } from "./components/SessionLink.tsx"
 export { SessionStatus } from "./components/SessionStatus.tsx"
 export { SessionTile } from "./components/SessionTile.tsx"
+export { makeAppComposer } from "./data/composers.ts"
 export {
   composerTextAtom,
   openSessionsAtom,

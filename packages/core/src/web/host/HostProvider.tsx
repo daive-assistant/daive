@@ -1,6 +1,7 @@
 import { toast } from "@daive/sdk/ui"
-import { type Host, HostContext } from "@daive/sdk/web"
-import type { ReactNode } from "react"
+import { type AppHost, HostContext } from "@daive/sdk/web"
+import { RegistryContext } from "@effect/atom-react"
+import { type ReactNode, useContext, useMemo } from "react"
 import {
   ActionsMenu,
   LaunchHost,
@@ -12,6 +13,7 @@ import {
 import { ActivityBadge, RecentRuns, WhatRanHere } from "../features/runs/index.ts"
 import {
   HostCloseSessionDialog,
+  makeAppComposer,
   SessionConversation,
   SessionLink,
   SessionTile,
@@ -23,9 +25,9 @@ import { toastOf } from "./toastOf.tsx"
  * The core UI the SDK declares and plugins use (`Host`), built from the features' components:
  * each feature owns its component, this file only gathers them. The session components are the
  * sessions feature's; the actions, targets and the launch dialog the catalog's; what ran on a
- * target the runs'.
+ * target the runs'; the composers the sessions', on the app's registry of atoms.
  */
-const host: Host = {
+const host: Omit<AppHost, "composer"> = {
   ActionsMenu,
   NextStepButton,
   TargetChip,
@@ -45,9 +47,16 @@ const host: Host = {
 }
 
 /** The host, and the one launch dialog of the app beside what it wraps. */
-export const HostProvider = ({ children }: { readonly children: ReactNode }) => (
-  <HostContext value={host}>
-    {children}
-    <LaunchHost />
-  </HostContext>
-)
+export const HostProvider = ({ children }: { readonly children: ReactNode }) => {
+  const registry = useContext(RegistryContext)
+  const value = useMemo(
+    (): AppHost => ({ ...host, composer: makeAppComposer(registry) }),
+    [registry],
+  )
+  return (
+    <HostContext value={value}>
+      {children}
+      <LaunchHost />
+    </HostContext>
+  )
+}

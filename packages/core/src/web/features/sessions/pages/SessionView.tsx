@@ -11,6 +11,7 @@ import {
   failureTextOf,
   navigate,
   Seen,
+  type SideOpen,
   usePageContext,
   useShortcut,
   useSlots,
@@ -28,9 +29,15 @@ import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { useStableActions } from "../components/conversation/SessionActions.tsx"
 import { useRequestAnswer } from "../components/conversation/useRequestAnswer.ts"
 import { OverviewSide } from "../components/session/OverviewSide.tsx"
-import { type SessionTab, SessionHeader } from "../components/session/SessionHeader.tsx"
+import { SessionHeader, type SessionTab } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
-import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "../components/session/Strips.tsx"
+import {
+  ErrorStrip,
+  PlanStrip,
+  PluginStrips,
+  StatusStrip,
+  WaitingStrip,
+} from "../components/session/Strips.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import {
   closeSessionAtom,
@@ -52,6 +59,7 @@ import {
   openSideOf,
   parseOpenSides,
   sidesOf,
+  splitsFor,
   withOpenSide,
 } from "../model/sideModel.ts"
 
@@ -130,7 +138,7 @@ export const SessionView = ({
   const worksOn = useSessionTargets(id)
   const targetSides = useTargetSides(worksOn)
   const [wantedSide, setWantedSide] = useState(() => readWantedSide(id))
-  const [sideFile, setSideFile] = useState<string | null>(null)
+  const [sideOpen, setSideOpen] = useState<SideOpen | null>(null)
   const sideId = openSideOf(
     wantedSide,
     availableSidesOf([...sides.map(({ value }) => value.id), ...targetSides.map((one) => one.id)]),
@@ -140,16 +148,32 @@ export const SessionView = ({
   const targetSide = targetSides.find((one) => one.id === sideId) ?? null
   const splitOpen = overview || side !== null || targetSide !== null
   const chooseSide = useCallback(
-    (next: string | null, file: string | null = null) => {
+    (next: string | null, open: SideOpen | null = null) => {
       setWantedSide(next)
-      setSideFile(file)
+      setSideOpen(open)
       writeWantedSide(id, next)
     },
     [id],
   )
+  // A plugin's side is asked first (`onOpen`): it may open elsewhere and leave the page as it is.
+  const current = useRef(session)
+  current.current = session
+  const askSide = useCallback(
+    (next: string, open: SideOpen | null) => {
+      const asked = sides.find(({ value }) => value.id === next)
+      const now = current.current
+      if (
+        asked === undefined ||
+        splitsFor(asked.value.onOpen, { session: now, folder: now.cwd, open }, console.error)
+      ) {
+        chooseSide(next, open)
+      }
+    },
+    [sides, chooseSide],
+  )
   const toggleSide = useCallback(
-    (next: string) => chooseSide(sideId === next ? null : next),
-    [chooseSide, sideId],
+    (next: string) => (sideId === next ? chooseSide(null) : askSide(next, null)),
+    [chooseSide, askSide, sideId],
   )
   // The side open, as the file icons of a call read it.
   const openPluginSide = side?.value.id ?? null
@@ -157,9 +181,9 @@ export const SessionView = ({
     () => ({
       sides: fileSidesOf(sides),
       open: openPluginSide,
-      openFile: (target: string, file: string) => chooseSide(target, file),
+      openFile: askSide,
     }),
-    [sides, openPluginSide, chooseSide],
+    [sides, openPluginSide, askSide],
   )
 
   const reading = useSessionReading(session, scroller)
@@ -369,6 +393,7 @@ export const SessionView = ({
       )}
       {plan === null ? null : <PlanStrip plan={plan} />}
       <ErrorStrip error={error} onDone={clearError} />
+      <PluginStrips session={session} />
       <Composer
         session={session}
         connected={!lost}
@@ -460,7 +485,7 @@ export const SessionView = ({
                       key={side.value.id}
                       side={side}
                       session={session}
-                      file={sideFile}
+                      open={sideOpen}
                       onClose={() => chooseSide(null)}
                     />
                   ) : targetSide !== null ? (

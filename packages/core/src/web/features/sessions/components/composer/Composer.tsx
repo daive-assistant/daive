@@ -6,9 +6,9 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { IconButton, Tooltip } from "@daive/sdk/ui"
-import { type Completion, useSlots } from "@daive/sdk/web"
-import { useAtom } from "@effect/atom-react"
+import { Button, IconButton, Tooltip } from "@daive/sdk/ui"
+import { type Completion, SdkWebMessages, useSlots } from "@daive/sdk/web"
+import { useAtom, useAtomSet } from "@effect/atom-react"
 import { ArrowUp, Clock, ListPlus, Pencil, Play, Square, SquareTerminal, X } from "lucide-react"
 import {
   type KeyboardEvent,
@@ -20,6 +20,12 @@ import {
   useRef,
   useState,
 } from "react"
+import {
+  composerCaretAtom,
+  composerFocused,
+  composerInsertedAtom,
+  mountComposer,
+} from "../../data/composers.ts"
 import { composerTextAtom } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { commandQueryOf } from "../../model/commandModel.ts"
@@ -147,7 +153,13 @@ export const Composer = ({
   readonly id?: string | undefined
 }) => {
   const t = useT(SessionsWebMessages)
-  const [text, setText] = useAtom(composerTextAtom(textKey ?? session?.id ?? ""))
+  const sdk = useT(SdkWebMessages)
+  // Where what I type is kept: the key plugins name the composer by (`data-composer`).
+  const key = textKey ?? session?.id ?? ""
+  const [text, setText] = useAtom(composerTextAtom(key))
+  const setCaretAt = useAtomSet(composerCaretAtom(key))
+  // What a plugin put here, until I type: who did, and `Undo`.
+  const [inserted, setInserted] = useAtom(composerInsertedAtom(key))
   const [pending, setPending] = useState<"send" | "stop" | "run" | null>(null)
   const [error, setError] = useState<Text | null>(null)
   const field = useRef<HTMLTextAreaElement | null>(null)
@@ -156,7 +168,7 @@ export const Composer = ({
   const paused = session !== null && isPaused(session)
   const retry = useRetryPausedTurn(session?.id)
   const empty = text.trim() === ""
-  const { mentions, completions } = useSlots()
+  const { mentions, completions, plugins } = useSlots()
   const say = useText()
   const menu = useRef<MentionMenuHandle | null>(null)
   const commandMenu = useRef<CommandMenuHandle | null>(null)
@@ -192,8 +204,26 @@ export const Composer = ({
     if (token === null && dismissed !== null) setDismissed(null)
   }, [token, dismissed])
 
-  const readCaret = (node: HTMLTextAreaElement) =>
+  const readCaret = (node: HTMLTextAreaElement) => {
     setCaret(node.selectionStart === node.selectionEnd ? node.selectionStart : null)
+    setCaretAt({ start: node.selectionStart, end: node.selectionEnd })
+  }
+
+  // On the page: a plugin may write here (`Host.composer`), and name it the current one.
+  useEffect(() => {
+    const node = field.current
+    return node === null ? undefined : mountComposer(key, node)
+  }, [key])
+
+  // A plugin wrote here: the caret goes after what it put in.
+  const insertedStamp = inserted?.stamp ?? null
+  useLayoutEffect(() => {
+    const node = field.current
+    if (node === null || insertedStamp === null || inserted === null) return
+    node.setSelectionRange(inserted.caret, inserted.caret)
+    if (document.activeElement === node) setCaret(inserted.caret)
+    // Once per insertion.
+  }, [insertedStamp])
 
   // After a choice: the caret goes after what it put in.
   useLayoutEffect(() => {
@@ -244,6 +274,7 @@ export const Composer = ({
     if (shell !== null) return run()
     const message = text.trim()
     if (message === "" || pending !== null || state.reason !== null) return
+    setInserted(null)
     setPending("send")
     setText("")
     const failure = await actions.send(message)
@@ -343,6 +374,26 @@ export const Composer = ({
           <TextView text={error} />
         </p>
       )}
+      {inserted === null ? null : (
+        <p className="flex items-center gap-2 px-1 text-small text-secondary">
+          <span className="min-w-0 truncate">
+            {sdk("insertedBy", {
+              plugin: plugins.find((one) => one.id === inserted.plugin)?.name ?? inserted.plugin,
+            })}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setText(inserted.before)
+              setInserted(null)
+              field.current?.focus()
+            }}
+          >
+            {t("undoInsert")}
+          </Button>
+        </p>
+      )}
       <div className="relative flex items-end gap-2 rounded-xl border border-default bg-raised p-2 transition-[border-color,box-shadow] focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/20">
         {commanding && session !== null ? (
           <CommandMenu
@@ -415,13 +466,22 @@ export const Composer = ({
             // biome-ignore lint/a11y/noAutofocus: only for a session that waits for its first message.
             autoFocus={autoFocus}
             id={id}
+            data-composer={key}
             rows={1}
+            onFocus={() => composerFocused(key)}
             onChange={(event) => {
               setText(event.target.value)
               readCaret(event.target)
+              // My first key in it: what a plugin put there is mine now.
+              if (inserted !== null) setInserted(null)
             }}
             onSelect={(event) => readCaret(event.currentTarget)}
-            onBlur={() => setCaret(null)}
+            onBlur={(event) => {
+              setCaret(null)
+              // Where the caret was is kept: what a plugin inserts goes there.
+              const node = event.currentTarget
+              setCaretAt({ start: node.selectionStart, end: node.selectionEnd })
+            }}
             onKeyDown={onKeyDown}
             style={{ minHeight: MIN_HEIGHT, maxHeight: MAX_HEIGHT }}
             className="relative block min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-body text-primary outline-hidden placeholder:text-tertiary disabled:cursor-not-allowed"

@@ -18,6 +18,11 @@ export type KeyName =
   | "keyDown"
   | "keyLeft"
   | "keyRight"
+  | "keyRightCommand"
+  | "keyRightMeta"
+  | "keyRightCtrl"
+  | "keyRightOption"
+  | "keyRightAlt"
 
 export interface KeyPart {
   /** What the key cap shows. */
@@ -26,7 +31,9 @@ export interface KeyPart {
   readonly name: KeyName | null
 }
 
-const NAMED: Readonly<Record<string, { mac: string; other: string; name: KeyName }>> = {
+const NAMED: Readonly<
+  Record<string, { mac: string; other: string; name: KeyName; macName?: KeyName }>
+> = {
   mod: { mac: "⌘", other: "Ctrl", name: "keyMod" },
   cmd: { mac: "⌘", other: "Ctrl", name: "keyMod" },
   ctrl: { mac: "⌃", other: "Ctrl", name: "keyCtrl" },
@@ -48,6 +55,20 @@ const NAMED: Readonly<Record<string, { mac: string; other: string; name: KeyName
   left: { mac: "←", other: "←", name: "keyLeft" },
   arrowright: { mac: "→", other: "→", name: "keyRight" },
   right: { mac: "→", other: "→", name: "keyRight" },
+  // The right-hand modifiers, a key held alone (`right-alt`).
+  "right-meta": {
+    mac: "Right ⌘",
+    other: "Right Meta",
+    name: "keyRightMeta",
+    macName: "keyRightCommand",
+  },
+  "right-ctrl": { mac: "Right ⌃", other: "Right Ctrl", name: "keyRightCtrl" },
+  "right-alt": {
+    mac: "Right ⌥",
+    other: "Right Alt",
+    name: "keyRightAlt",
+    macName: "keyRightOption",
+  },
 }
 
 /** `Mod+Enter` → its parts; a trailing `+` (as in `Mod++`) is the plus key itself. */
@@ -64,7 +85,11 @@ export const keyParts = (keys: string, mac: boolean): ReadonlyArray<KeyPart> => 
       if (named === undefined) {
         return { glyph: token.length === 1 ? token.toUpperCase() : token, name: null }
       }
-      const name = mac && named.name === "keyAlt" ? "keyOption" : named.name
+      const name = !mac
+        ? named.name
+        : named.name === "keyAlt"
+          ? "keyOption"
+          : (named.macName ?? named.name)
       return { glyph: mac ? named.mac : named.other, name: mac ? name : swapMod(name) }
     })
 }

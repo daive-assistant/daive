@@ -1,6 +1,13 @@
-import { type ComponentType, createContext, type ReactNode, useContext, useEffect } from "react"
+import {
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+} from "react"
 import type { Subject, TargetRef, Text, Value } from "../contracts/index.ts"
-import type { ShortcutSpec } from "./plugin.ts"
+import { PluginScopeContext, type ShortcutSpec } from "./plugin.ts"
 
 /**
  * What a launch dialog starts from: values of its inputs by name, and a workspace. A value given
@@ -161,13 +168,66 @@ export interface Host {
   readonly toast: (toast: HostToast) => void
   /** Adds a shortcut to the registry (and the `?` sheet) until the returned function is called. */
   readonly registerShortcut: (spec: ShortcutSpec) => () => void
+  /** The composers of the sessions, by session id. */
+  readonly composer: HostComposer
 }
 
-export const HostContext = createContext<Host | null>(null)
+/** What a plugin may do with a session's composer: write in it, never send. */
+export interface HostComposer {
+  /**
+   * Puts `text` where the caret is, a space each side when missing; never sends. Only into a
+   * composer on the page, or one that was in the last two minutes; `false` otherwise. The text
+   * shows "Inserted by <plugin>" and `Undo` until I type in that field.
+   */
+  readonly insert: (
+    session: string,
+    text: string,
+    options?: { readonly focus?: boolean | undefined },
+  ) => boolean
+  /** Gives the focus to the session's composer on the page; `false` when none is there. */
+  readonly focus: (session: string) => boolean
+  /** The session whose composer had the focus last, while on the page; else the page's session; else `null`. */
+  readonly current: () => string | null
+}
+
+/** The app's composers, told which plugin inserts: what `HostComposer` signs with. */
+export interface AppComposer {
+  readonly insert: (
+    plugin: string,
+    session: string,
+    text: string,
+    options?: { readonly focus?: boolean | undefined },
+  ) => boolean
+  readonly focus: (session: string) => boolean
+  readonly current: () => string | null
+}
+
+/**
+ * What the app gives `HostContext`: the host, with a composer told who inserts. `useHost` signs
+ * the insertions with the plugin it is read under (`PluginBoundary`), and refuses them outside one.
+ */
+export interface AppHost extends Omit<Host, "composer"> {
+  readonly composer: AppComposer
+}
+
+export const HostContext = createContext<AppHost | null>(null)
+
+/** `app`'s host as `plugin` sees it (`null`: outside a plugin, where nothing is inserted). Pure. */
+export const hostFor = (app: AppHost, plugin: string | null): Host => ({
+  ...app,
+  composer: {
+    insert: (session, text, options) =>
+      plugin === null ? false : app.composer.insert(plugin, session, text, options),
+    focus: app.composer.focus,
+    current: app.composer.current,
+  },
+})
 
 /** The host the app gives. Throws outside the app (a plugin's tests give their own). */
 export const useHost = (): Host => {
-  const host = useContext(HostContext)
+  const app = useContext(HostContext)
+  const plugin = useContext(PluginScopeContext)?.id ?? null
+  const host = useMemo(() => (app === null ? null : hostFor(app, plugin)), [app, plugin])
   if (host === null) throw new Error("useHost is read outside the app: no HostContext above.")
   return host
 }

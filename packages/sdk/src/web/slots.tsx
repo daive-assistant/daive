@@ -14,8 +14,10 @@ import {
   type PluginPage,
   PluginScopeContext,
   pluginScopeOf,
+  type RunAction,
   type SessionPanel,
   type SessionSide,
+  type SessionStrip,
   type SettingsSectionProps,
   type ShortcutSpec,
   type TargetLook,
@@ -65,6 +67,10 @@ export interface PluginSlots {
   readonly sessionPanels: ReadonlyArray<Contributed<SessionPanel>>
   /** The sides that split a session's page, in the order of the plugins. */
   readonly sessionSides: ReadonlyArray<Contributed<SessionSide>>
+  /** The strips above a session's composer, in the order of the plugins. */
+  readonly sessionStrips: ReadonlyArray<Contributed<SessionStrip>>
+  /** The controls of a run's header, in the order of the plugins. */
+  readonly runActions: ReadonlyArray<Contributed<RunAction>>
   readonly palette: ReadonlyArray<Contributed<PaletteProvider>>
   /** The `@` shortcuts of a session's composer, each prefix once. */
   readonly mentions: ReadonlyArray<Contributed<MentionProvider>>
@@ -98,6 +104,8 @@ export const NO_SLOTS: PluginSlots = {
   actionLooks: new Map(),
   sessionPanels: [],
   sessionSides: [],
+  sessionStrips: [],
+  runActions: [],
   palette: [],
   mentions: [],
   completions: [],

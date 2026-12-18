@@ -14,7 +14,7 @@ import {
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
 import { componentsCatalogs } from "@daive/sdk/ui"
-import { DaiveClient, type Host, HostContext, sdkWebCatalogs } from "@daive/sdk/web"
+import { type AppHost, DaiveClient, HostContext, sdkWebCatalogs } from "@daive/sdk/web"
 import { RegistryProvider } from "@effect/atom-react"
 import { Effect, Layer, PubSub, Stream } from "effect"
 import { act, Profiler, type ReactNode, useState } from "react"
@@ -121,7 +121,7 @@ export const makeFakeDaive = (): FakeDaive => {
 }
 
 /** The host a page needs from the app, doing nothing: its components draw nothing. */
-const quietHost: Host = {
+const quietHost: AppHost = {
   ActionsMenu: () => null,
   NextStepButton: () => null,
   TargetChip: () => null,
@@ -136,6 +136,7 @@ const quietHost: Host = {
   CloseSessionDialog: () => null,
   toast: () => undefined,
   registerShortcut: () => () => undefined,
+  composer: { insert: () => false, focus: () => false, current: () => null },
 }
 
 /** How many times each counted part was drawn, by its name. */

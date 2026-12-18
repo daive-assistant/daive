@@ -15,7 +15,8 @@ import { inNamespace } from "./loaded.ts"
 
 /**
  * The contributions of `plugins` merged into the slots the shell and the features read. Ids of
- * palette groups, `@` shortcuts, `/` sources and session sides outside the plugin's namespace are
+ * palette groups, `@` shortcuts, `/` sources, session sides and strips and run actions outside the
+ * plugin's namespace are
  * left out and told to `report`, as is a tool card another plugin gave first, and a `@` prefix
  * that is not one or that starts like one given first. Pure: `PluginsProvider` calls it as
  * plugins come and go.
@@ -90,6 +91,8 @@ export const mergeSlots = (
     notificationCards,
     sessionPanels: all(({ web }) => web.sessionPanels),
     sessionSides: namespaced("the session side", (web) => web.sessionSides),
+    sessionStrips: namespaced("the session strip", (web) => web.sessionStrips),
+    runActions: namespaced("the run action", (web) => web.runActions),
     palette: namespaced("the palette group", (web) => web.palette),
     mentions,
     completions: namespaced("the completions", (web) => web.composerCompletions),

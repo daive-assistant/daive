@@ -10,6 +10,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     pluginFailed: (p: { plugin: string }) => `The plugin ${p.plugin} failed to render.`,
     retry: "Retry",
     seePlugins: "See plugins",
+    insertedBy: (p: { plugin: string }) => `Inserted by ${p.plugin}`,
     "output.none": "No output",
     "output.viewMissing": "Nothing here draws this output yet: here are its fields.",
     "filters.advanced": "Advanced filters",

@@ -4,13 +4,32 @@ import {
   type Binding,
   conflictsOf,
   displayOf,
+  endsHold,
+  heldModifiersOf,
+  type KeyEventLike,
   type KeyPress,
+  modifiersOf,
   parseKeys,
+  physicalOf,
   pressKey,
   SEQUENCE_MS,
 } from "./keys.ts"
 
-const binding = (id: string, keys: string): Binding => ({ id, keys: parseKeys(keys) })
+const binding = (id: string, keys: string, hold?: boolean): Binding => ({
+  id,
+  keys: parseKeys(keys),
+  hold,
+})
+
+const event = (key: string, code: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => ({
+  key,
+  code,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...extra,
+})
 
 const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -41,6 +60,49 @@ describe("parseKeys", () => {
     expect(displayOf("g s")).toEqual(["G", "S"])
     expect(displayOf("mod+enter")).toBe("Mod+Enter")
     expect(displayOf("shift+enter")).toBe("Shift+Enter")
+    expect(displayOf("shift+r")).toBe("Shift+R")
+    expect(displayOf("digit1")).toBe("1")
+    expect(displayOf("alt+digit5")).toBe("Alt+5")
+    expect(displayOf("right-alt")).toBe("right-alt")
+    expect(displayOf("right-meta")).toBe("right-meta")
+    expect(displayOf("f8")).toBe("F8")
+  })
+
+  it("keeps Shift with a letter, never with a printed sign", () => {
+    expect(parseKeys("shift+r")).toEqual([{ key: "r", mod: false, alt: false, shift: true }])
+    expect(parseKeys("shift+?")).toEqual([{ key: "?", mod: false, alt: false, shift: false }])
+    expect(parseKeys("shift+digit5")).toEqual([
+      { key: "digit5", mod: false, alt: false, shift: true },
+    ])
+  })
+})
+
+describe("physicalOf", () => {
+  it("names the top row's digits and the keypad's alike, F8 and the right modifiers", () => {
+    expect(physicalOf("Digit1")).toBe("digit1")
+    expect(physicalOf("Numpad9")).toBe("digit9")
+    expect(physicalOf("F8")).toBe("f8")
+    expect(physicalOf("MetaRight")).toBe("right-meta")
+    expect(physicalOf("ControlRight")).toBe("right-ctrl")
+    expect(physicalOf("AltRight")).toBe("right-alt")
+    expect(physicalOf("AltLeft")).toBeNull()
+    expect(physicalOf("KeyA")).toBeNull()
+    expect(physicalOf(undefined)).toBeNull()
+  })
+})
+
+describe("modifiersOf", () => {
+  it("leaves out the modifier the event is", () => {
+    expect(modifiersOf(event("Alt", "AltRight", { altKey: true }), true)).toEqual({
+      mod: false,
+      alt: false,
+      shift: false,
+    })
+    expect(modifiersOf(event("Meta", "MetaRight", { metaKey: true }), true).mod).toBe(false)
+    expect(modifiersOf(event("k", "KeyK", { metaKey: true }), true).mod).toBe(true)
+    expect(modifiersOf(event("k", "KeyK", { ctrlKey: true }), false).mod).toBe(true)
+    // The other one of Ctrl and ⌘ counts as Alt.
+    expect(modifiersOf(event("k", "KeyK", { ctrlKey: true }), true).alt).toBe(true)
   })
 })
 
@@ -84,9 +146,72 @@ describe("pressKey", () => {
     expect(late.match).toBeNull()
   })
 
+  it("tells Shift with a letter from the letter alone", () => {
+    const both = [binding("rerun", "shift+r"), binding("receipt", "r")]
+    expect(pressKey(both, null, press("R", { shift: true })).match?.id).toBe("rerun")
+    expect(pressKey(both, null, press("r")).match?.id).toBe("receipt")
+    // Caps Lock types `R` without Shift: still the letter alone.
+    expect(pressKey(both, null, press("R")).match?.id).toBe("receipt")
+    expect(pressKey([binding("receipt", "r")], null, press("R", { shift: true })).match).toBeNull()
+    // A printed sign already says its Shift.
+    expect(pressKey(bindings, null, press("?", { shift: true })).match?.id).toBe("sheet")
+  })
+
+  it("reads a physical key whatever it types, the keypad's too", () => {
+    const digits = [binding("one", "digit1"), binding("five", "alt+digit5")]
+    // A French keyboard types `&` on the key of 1.
+    expect(pressKey(digits, null, press("&", { code: "Digit1" })).match?.id).toBe("one")
+    expect(pressKey(digits, null, press("1", { code: "Numpad1" })).match?.id).toBe("one")
+    expect(pressKey(digits, null, press("(", { code: "Digit5", alt: true })).match?.id).toBe("five")
+    expect(pressKey(digits, null, press("(", { code: "Digit5" })).match).toBeNull()
+    expect(pressKey(digits, null, press("%", { code: "Digit5", shift: true })).match).toBeNull()
+    expect(pressKey([binding("f8", "f8")], null, press("F8", { code: "F8" })).match?.id).toBe("f8")
+  })
+
+  it("binds a modifier alone only when held, in a field too, never in a dialog", () => {
+    const right = press("Alt", { code: "AltRight" })
+    expect(pressKey([binding("talk", "right-alt", true)], null, right).match?.id).toBe("talk")
+    expect(
+      pressKey([binding("talk", "right-alt", true)], null, { ...right, inField: true }).match?.id,
+    ).toBe("talk")
+    expect(
+      pressKey([binding("talk", "right-alt", true)], null, { ...right, inDialog: true }).match,
+    ).toBeNull()
+    expect(pressKey([binding("talk", "right-alt")], null, right).match).toBeNull()
+    // The left one is not the right one.
+    expect(
+      pressKey([binding("talk", "right-alt", true)], null, press("Alt", { code: "AltLeft" })).match,
+    ).toBeNull()
+  })
+
+  it("keeps a sequence waiting across a modifier pressed alone", () => {
+    const first = pressKey(bindings, null, press("g", { at: 0 }))
+    const shift = pressKey(bindings, first.pending, press("Shift", { code: "ShiftLeft", at: 5 }))
+    expect(shift.pending).toEqual(first.pending)
+    expect(pressKey(bindings, shift.pending, press("s", { at: 10 })).match?.id).toBe("goSessions")
+  })
+
   it("lets a key that breaks a sequence count as itself", () => {
     const first = pressKey(bindings, null, press("g", { at: 0 }))
     expect(pressKey(bindings, first.pending, press("c", { at: 10 })).match?.id).toBe("newSession")
+  })
+})
+
+describe("endsHold", () => {
+  it("ends on the key's own release or one of its modifiers, never another key", () => {
+    const hold = {
+      code: "Digit5",
+      modifiers: heldModifiersOf(event("5", "Digit5", { metaKey: true })),
+    }
+    expect(hold.modifiers).toEqual(["Meta"])
+    expect(endsHold(hold, { key: "5", code: "Digit5" })).toBe(true)
+    expect(endsHold(hold, { key: "Meta", code: "MetaLeft" })).toBe(true)
+    expect(endsHold(hold, { key: "a", code: "KeyA" })).toBe(false)
+    expect(endsHold(hold, { key: "Shift", code: "ShiftLeft" })).toBe(false)
+  })
+
+  it("does not count a modifier held alone as held with itself", () => {
+    expect(heldModifiersOf(event("Alt", "AltRight", { altKey: true }))).toEqual([])
   })
 })
 

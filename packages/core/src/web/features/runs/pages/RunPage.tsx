@@ -45,6 +45,7 @@ import {
   useActionLooks,
   useLaunch,
   usePageContext,
+  useSlots,
   VerdictBadge,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -712,6 +713,16 @@ const RunTitle = ({ run }: { readonly run: Run }) => {
 /** The words of a run's label, for the window's title. */
 const useLabel = (label: Text): string => useText()(label)
 
+/** The plugins' controls of a run (`WebPlugin.runActions`), each in its own boundary. */
+const PluginRunActions = ({ run }: { readonly run: Run }) => {
+  const { runActions } = useSlots()
+  return runActions.map(({ plugin, value }) => (
+    <PluginBoundary key={value.id} plugin={plugin}>
+      <value.component run={run} />
+    </PluginBoundary>
+  ))
+}
+
 /** The header and the body of a run once read. */
 const RunView = ({
   run,
@@ -753,7 +764,12 @@ const RunView = ({
             )
           }
           description={<RunLine run={run} />}
-          actions={<Moves run={run} />}
+          actions={
+            <>
+              <PluginRunActions run={run} />
+              <Moves run={run} />
+            </>
+          }
         />
       }
       aside={<Details run={run} />}

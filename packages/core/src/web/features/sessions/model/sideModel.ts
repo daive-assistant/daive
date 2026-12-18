@@ -90,6 +90,37 @@ export const fileOfCall = (tool: string, input: unknown): string | null => {
   return typeof value === "string" && value.trim() !== "" ? value : null
 }
 
+/**
+ * What a card of the call `toolUse` asks a side to open: the file it names, by that call; `null`
+ * for a call that names none. Each call a new request.
+ */
+export const sideOpenOfCall = (
+  tool: string,
+  input: unknown,
+  toolUse: string,
+): { readonly path: string; readonly toolUse: string } | null => {
+  const path = fileOfCall(tool, input)
+  return path === null ? null : { path, toolUse }
+}
+
+/**
+ * Whether the page splits for a side asked to open: what its `onOpen` answers (`handled`: the
+ * plugin opened it elsewhere), `split` without one, or when it fails.
+ */
+export const splitsFor = <R>(
+  onOpen: ((request: R) => "split" | "handled") | undefined,
+  request: R,
+  report: (error: unknown) => void = () => undefined,
+): boolean => {
+  if (onOpen === undefined) return true
+  try {
+    return onOpen(request) !== "handled"
+  } catch (error) {
+    report(error)
+    return true
+  }
+}
+
 /** `/a/b/c.ts` → `c.ts`: what a file is called where only a name fits. */
 export const baseNameOf = (path: string): string =>
   path

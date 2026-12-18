@@ -1,6 +1,7 @@
 import type { Session, Text } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Button } from "@daive/sdk/ui"
+import { PluginBoundary, useSlots } from "@daive/sdk/web"
 import {
   ChevronDown,
   Circle,
@@ -228,5 +229,24 @@ export const PlanStrip = ({
         </ol>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * The plugins' strips above the composer (`WebPlugin.sessionStrips`), those whose `when` accepts
+ * the session, in the order of the plugins, each in its own boundary.
+ */
+export const PluginStrips = ({ session }: { readonly session: Session }) => {
+  const { sessionStrips } = useSlots()
+  const shown = sessionStrips.filter(({ value }) => value.when?.(session) ?? true)
+  if (shown.length === 0) return null
+  return (
+    <>
+      {shown.map(({ plugin, value }) => (
+        <PluginBoundary key={value.id} plugin={plugin}>
+          <value.component session={session} />
+        </PluginBoundary>
+      ))}
+    </>
   )
 }
