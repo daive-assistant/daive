@@ -14,6 +14,10 @@ export const routeFor = (
   return null
 }
 
+/** What keeps a page of the plugin `id` mounted: its `frame`, or its own path. */
+export const pluginFrameOf = (id: string, page: PluginPage): string =>
+  `${id}:${page.frame === undefined ? page.path : `frame:${page.frame}`}`
+
 /**
  * The page of the plugin `id` whose path matches `rest`, the route under `/p/<id>` as written
  * (`pluginPageOf`), with its parameters: the first of its pages that matches. `null` when the
