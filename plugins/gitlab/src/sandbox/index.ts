@@ -12,9 +12,14 @@ import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
 import { GitLabPlugin } from "../shared/plugin.ts"
 import {
   approved,
+  CONFORMANCE_CUES,
   CUE_REFERENCE,
+  changed,
   commitsPushed,
   down,
+  emptied,
+  MANY_AT_MOST,
+  many,
   merged,
   pipelineFails,
   pipelinePasses,
@@ -253,6 +258,33 @@ export default defineSandboxPlugin(GitLabPlugin, {
       routes: ROUTES,
       description: GitLabMessages.text("cue.gitlabUp"),
       run: () => change(up),
+    }),
+    // What `remoteConformance` plays (test/conformance.test.ts).
+    defineCue({
+      name: CONFORMANCE_CUES.empty.name,
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.empty"),
+      run: () => change(emptied),
+    }),
+    defineCue({
+      name: CONFORMANCE_CUES.many.name,
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.many"),
+      args: Schema.Struct({
+        count: Schema.Int.annotate({
+          description: `How many merge requests to sync, 0 to ${MANY_AT_MOST}.`,
+        }),
+      }),
+      run: (args) => change((held, now) => many(held, now, args)),
+    }),
+    defineCue({
+      name: CONFORMANCE_CUES.change.name,
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.change", { reference: CUE_REFERENCE }),
+      args: Schema.Struct({
+        text: Schema.String.annotate({ description: "What Bob writes, and the new title." }),
+      }),
+      run: (args) => change((held, now) => changed(held, now, args)),
     }),
   ],
 })

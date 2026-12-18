@@ -35,7 +35,7 @@ daive publishes three packages, plus one package per plugin.
 | `@daive/core` | `defineConfig`, for a project's `daive.config.ts`. |
 | `@daive/core/vite` | The build of the web interface. |
 | `@daive/core/testing` | `TestApp` and its clients; a plugin imports them from `@daive/sandbox/testing`. |
-| `@daive/sandbox/testing` | `TestApp`, `SandboxTestApp`, `coreClient`, `pluginClient(handle)`, `sandboxClient`; `until` (the first element of a `Watch…` stream that a test accepts) and `textKeyOf` (the key of a `Text`, or of a refusal's message); `serveFake(entry)` (a sandbox entry's fake remote on a port of its own, its world in memory, with the requests and writes it took). |
+| `@daive/sandbox/testing` | `TestApp`, `SandboxTestApp`, `coreClient`, `pluginClient(handle)`, `sandboxClient`; `until` (the first element of a `Watch…` stream that a test accepts) and `textKeyOf` (the key of a `Text`, or of a refusal's message); `serveFake(entry)` (a sandbox entry's fake remote on a port of its own, its world in memory, with the requests and writes it took); `remoteConformance({ project, plugin, source, cues })`, the seven cases a plugin of a remote service passes, played on its sandbox (`SandboxTestApp` takes `vault: "file"` to keep its secrets across a restart on the same home). |
 
 ## Plugins
 

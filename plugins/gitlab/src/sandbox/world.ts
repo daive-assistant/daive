@@ -496,3 +496,31 @@ export const initialWorld = (now: number): FakeWorld => {
     nextId: 9000,
   }
 }
+
+/**
+ * The `index`-th merge request the cue `many` makes (from 0): mine, in `team/api`, opened at `at`,
+ * with no pipeline, no thread and no reviewer, numbered apart from those of `initialWorld`.
+ */
+export const madeMergeRequest = (index: number, at: string): FakeMergeRequest => ({
+  id: 20_000 + index,
+  iid: 1000 + index,
+  projectId: 1,
+  title: `Made change ${index + 1}`,
+  description: "",
+  state: "opened",
+  sourceBranch: `made-change-${index + 1}`,
+  targetBranch: "main",
+  author: ME,
+  assignees: [],
+  reviewers: [],
+  labels: [],
+  draft: false,
+  hasConflicts: false,
+  pipeline: null,
+  jobs: [],
+  approvalsRequired: 1,
+  approvedBy: [],
+  discussions: [],
+  createdAt: at,
+  updatedAt: at,
+})

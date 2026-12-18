@@ -380,6 +380,21 @@ export const RULES: ReadonlyArray<Rule> = [
     relative: ["src/web/**"],
   },
   {
+    // The proof of a remote plugin (`remoteConformance`): a vitest `describe` of its cases, which
+    // the plugin's tests call; the sandbox's other files never load the test runner.
+    name: "sandbox, the proof of a remote plugin",
+    files: "packages/sandbox/src/testing/conformance.ts",
+    allow: [
+      EFFECT,
+      PLATFORM_NODE,
+      module("@effect/vitest"),
+      CORE_TESTING,
+      SDK_CONTRACTS,
+      SDK_PLUGIN,
+    ],
+    relative: ["src/testing/**"],
+  },
+  {
     // A temporary home, ports of its own: the core reached through its composition alone.
     name: "sandbox",
     files: "packages/sandbox/src/**",

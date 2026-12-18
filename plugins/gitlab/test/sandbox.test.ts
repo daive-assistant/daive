@@ -99,9 +99,12 @@ describe("the sandbox of the GitLab plugin", () => {
               .sort(),
             [
               "approved",
+              "change",
               "commits-pushed",
+              "empty",
               "gitlab-down",
               "gitlab-up",
+              "many",
               "merged",
               "pipeline-fails",
               "pipeline-passes",

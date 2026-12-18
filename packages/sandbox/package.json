@@ -36,6 +36,9 @@
     "react-dom": "catalog:",
     "yaml": "catalog:"
   },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:"
+  },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
