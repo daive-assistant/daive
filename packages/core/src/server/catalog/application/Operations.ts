@@ -1,5 +1,4 @@
 import {
-  type Behind,
   checkValue,
   type FieldType,
   FileValue,
@@ -31,7 +30,7 @@ import {
   type ToolCall,
 } from "@daive/sdk/server"
 import { Context, Effect, Layer, Option, Schema, type Scope, SubscriptionRef } from "effect"
-import { ToolRegistry } from "../../sessions/index.ts"
+import { refusedForSession, ToolRegistry } from "../../sessions/index.ts"
 import { OPERATION_TEXTS } from "../domain/operationTexts.ts"
 
 /** How long an operation or a function may take. */
@@ -44,11 +43,9 @@ export const OPERATION_TIMEOUT = "30 seconds"
 // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
 export type AnyOperation = OperationSpec<any>
 
-/** What the runs context tells the operations of a run: its targets by role, and who is behind it. */
+/** What the runs context tells the operations of a run: its targets by role. */
 export interface RunFacts {
   readonly targets: Readonly<Record<string, ReadonlyArray<LabelledRef>>>
-  /** `Run.grant.behind`: a session's write is refused when it is `nobody`. */
-  readonly behind: Behind
 }
 
 /** The runs context's side of the operations' tools (it depends on the catalog, not the reverse). */
@@ -397,10 +394,9 @@ export const derivedTool = (
     trust: operation.trust,
     ...(writes
       ? {
+          // The session's own grant, kept with it: the answer holds once its run is purged.
           refuse: (call: ToolCall) =>
-            Effect.map(factsOf(call), (facts) =>
-              facts?.behind === "nobody" ? OPERATION_TEXTS.unattended : null,
-            ),
+            Effect.succeed(refusedForSession(call.session) ? OPERATION_TEXTS.nobodyBehind : null),
           confirm: {
             preview: (args: Readonly<Record<string, unknown>>, call: SessionCall) =>
               Effect.flatMap(

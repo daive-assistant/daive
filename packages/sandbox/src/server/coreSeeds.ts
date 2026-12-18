@@ -262,6 +262,7 @@ export const heavySessions = (
         worktree: null,
         result: null,
         readOutside: false,
+        grant: ME_GRANT,
         createdAt: at - 3_600_000,
         updatedAt: at,
         started: true,
@@ -273,7 +274,7 @@ export const heavySessions = (
         lastTool: null,
         context: null,
       }),
-      spec: new SessionSpec({ cwd, workspace: READY_WORKSPACE, title }),
+      spec: new SessionSpec({ cwd, workspace: READY_WORKSPACE, title, grant: ME_GRANT }),
       transcript,
     }
   }

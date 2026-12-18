@@ -1,4 +1,4 @@
-import { literal, PluginManifest } from "@daive/sdk/contracts"
+import { literal, ME_GRANT, PluginManifest } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
 import { conversation, step } from "@daive/sdk/sandbox"
 import {
@@ -250,7 +250,10 @@ describe("a plugin reloaded", () => {
             Effect.forkChild,
           )
 
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({
+          cwd: FIXTURE_PLUGINS,
+          grant: ME_GRANT,
+        })
         yield* client.SendToSession({ id, text: "/conversation greets" })
         const before = yield* conversationOf(client.WatchSession({ id }))
         assert.include(before, 'ToolResult: "one: hello Ada (first)"')
@@ -367,7 +370,10 @@ describe("a plugin reloaded", () => {
     withApp({ name: "one" }, (set) =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({
+          cwd: FIXTURE_PLUGINS,
+          grant: ME_GRANT,
+        })
         held.release = yield* Deferred.make<void>()
         held.entered = yield* Deferred.make<void>()
         yield* client.SendToSession({ id, text: "/conversation holds" })

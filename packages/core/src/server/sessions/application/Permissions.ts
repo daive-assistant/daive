@@ -8,17 +8,18 @@ import type { AskOutcome } from "../ports/ClaudeCode.ts"
  * Confirmation and outside text. A call to a tool Daive gave the
  * session goes through here, whatever the session's mode says:
  *
- * - a tool with `confirm` always asks the person first, with its preview;
+ * - a tool with `confirm` asks the person first, with its preview (each call its `when` keeps);
+ * - a tool that `writes` asks at every call, its `when` aside: it declares `confirm`
+ *   (`ToolRegistry.register` refuses one that does not), whatever the session's grant;
  * - a tool with `secret` always asks too, its request naming the secret (`PermissionRequest.
  *   secret`): the person's card writes the value to the vault itself, then allows the call; the
  *   value never comes here. Declined, the call fails with why;
- * - a tool that `writes` is refused, before any preview, in a session of a run nobody launched
- *   (`Session.unattended`);
- * - a tool that `writes` asks too once the session read outside text (`Session.readOutside`);
- * - neither can be "always allowed": their request says it would allow nothing more;
+ * - a tool that `writes` is refused, before any preview, in a session nobody is behind
+ *   (`refusedForSession`, read on the session's own grant: right even once its run is purged);
+ * - none can be "always allowed": their request says it would allow nothing more;
  * - a tool of trust `outside` that returned marks the session, for good;
- * - before all this, a tool's own `refuse` may turn the call down (a write in a run nobody
- *   launched), so that no preview is ever asked for it.
+ * - before all this, a tool's own `refuse` may turn the call down, so that no preview is ever
+ *   asked for it.
  *
  * The rule is kept in the tool's handler rather than in Claude Code's permission callback, so that
  * no permission mode ("Auto" included) can let such a call through.
@@ -30,27 +31,31 @@ type AnyTool = SessionTool<any>
 /** What names the secret a call of `tool` asks the person for, if it asks for one. */
 const secretOf = (tool: AnyTool) => tool.secret
 
-/** Whether a call of `tool` in `session` waits for the person's yes, whatever the mode. */
-export const mustConfirm = (
-  tool: AnyTool,
-  session: Pick<Session, "readOutside">,
-  args?: unknown,
-): boolean =>
-  asksToConfirm(tool, args) ||
-  secretOf(tool) !== undefined ||
-  (tool.writes === true && session.readOutside)
+/**
+ * Whether a call of `tool` waits for the person's yes, whatever the mode and the session's grant:
+ * every call of a tool that writes, and every call its own confirmation or secret asks for.
+ */
+export const mustConfirm = (tool: AnyTool, args?: unknown): boolean =>
+  asksToConfirm(tool, args) || secretOf(tool) !== undefined
 
-/** Whether `tool`'s own confirmation asks for a call with `args` (every call without `when`). */
+/**
+ * Whether `tool`'s own confirmation asks for a call with `args`: every call of a tool that writes,
+ * and of one without `when`.
+ */
 const asksToConfirm = (tool: AnyTool, args: unknown): boolean => {
   const confirm = tool.confirm
+  if (tool.writes === true) return true
   if (confirm === undefined) return false
   if (confirm.when === undefined || args === undefined) return true
   return confirm.when(args as never)
 }
 
-/** Whether a call of `tool` in `session` is refused outright: a write nobody launched. */
-export const refusedUnattended = (tool: AnyTool, session: Pick<Session, "unattended">): boolean =>
-  tool.writes === true && session.unattended === true
+/**
+ * Whether a write from `session` is refused outright, before any card: nobody is behind it. The
+ * one question both doors ask (a session's tool, an operation's), on the session's own grant.
+ */
+export const refusedForSession = (session: Pick<Session, "grant">): boolean =>
+  session.grant.behind === "nobody"
 
 /** Whether what `tool` returns marks the session `readOutside`. */
 export const marksOutside = (tool: AnyTool): boolean => tool.trust === "outside"
@@ -93,12 +98,12 @@ export interface GuardedCall {
 export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly message: string }> =>
   Effect.gen(function* () {
     const { tool, call } = guard
-    if (refusedUnattended(tool, call.session)) {
-      return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.unattendedWrite })
+    if (tool.writes === true && refusedForSession(call.session)) {
+      return yield* Effect.fail({ message: SESSION_MODEL_TEXTS.nobodyBehindWrite })
     }
     const refusal = tool.refuse === undefined ? null : yield* tool.refuse(call)
     if (refusal !== null) return yield* Effect.fail({ message: refusal })
-    if (mustConfirm(tool, call.session, guard.args)) {
+    if (mustConfirm(tool, guard.args)) {
       const asksSecret = secretOf(tool)
       const secret =
         asksSecret === undefined

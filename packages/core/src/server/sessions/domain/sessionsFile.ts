@@ -1,8 +1,9 @@
 import { PermissionRequest, Session, SessionSpec } from "@daive/sdk/contracts"
 import { Schema } from "effect"
+import { sessionsFileV1toV2 } from "./sessionMigrations.ts"
 
 export const SESSIONS_FILE_NAME = "sessions.json"
-export const SESSIONS_FILE_VERSION = 1
+export const SESSIONS_FILE_VERSION = 2
 
 /**
  * A session as `sessions.json` keeps it: the session, what it was opened with, and the requests
@@ -18,7 +19,7 @@ export const SavedSession = Schema.Struct({
 })
 export type SavedSession = typeof SavedSession.Type
 
-/** `sessions.json` v1. */
+/** `sessions.json` v2: each session and its spec carry their `grant` (v1: `unattended`). */
 export const SessionsFile = Schema.Struct({
   version: Schema.Literal(SESSIONS_FILE_VERSION),
   sessions: Schema.Array(SavedSession),
@@ -28,6 +29,7 @@ export type SessionsFile = typeof SessionsFile.Type
 export const SESSIONS_FILE_SPEC = {
   schema: SessionsFile,
   version: SESSIONS_FILE_VERSION,
+  migrations: { 1: sessionsFileV1toV2 },
   empty: { version: SESSIONS_FILE_VERSION, sessions: [] },
   mode: 0o600,
 } as const

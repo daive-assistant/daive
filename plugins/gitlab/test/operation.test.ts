@@ -14,6 +14,7 @@ import {
   Deny,
   dataSourceId,
   isEnded,
+  ME_GRANT,
   type OperationPreview,
   plan,
   type Run,
@@ -91,6 +92,7 @@ const connect = (url: string, allowWrites: boolean) =>
  */
 const session = Effect.gen(function* () {
   const { id } = yield* (yield* HeldSessions).create({
+    grant: ME_GRANT,
     cwd: PLUGIN,
     permissionMode: "auto",
     tools: ["gitlab_post_review"],

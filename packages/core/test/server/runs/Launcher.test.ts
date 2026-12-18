@@ -185,10 +185,7 @@ describe("Launcher.launch", () => {
         )
         const started = startedOf(both)
         assert.strictEqual(started.length, 1)
-        assert.deepStrictEqual(
-          both.map((one) => one.outcome).sort(),
-          ["refused", "started"],
-        )
+        assert.deepStrictEqual(both.map((one) => one.outcome).sort(), ["refused", "started"])
         assert.deepStrictEqual(busyOf(both), [[started[0]?.id]])
         const refused = both.find((one) => one.outcome === "refused")
         assert.strictEqual(keyOf(refused?.message), "core.launch.busy")
@@ -463,7 +460,7 @@ describe("the sessions a run opens", () => {
     }),
   )
 
-  it.live("are unattended when nobody is behind the run, not when I or a rule am", () =>
+  it.live("carry the grant of their run: nobody, the rule or me behind them", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
@@ -472,7 +469,7 @@ describe("the sessions a run opens", () => {
         const launcher = yield* Launcher
         const opened = (launched: Effect.Effect<Run, LaunchRefused>) =>
           Effect.flatMap(launched, (run) =>
-            Effect.map(sessionOf(run.id), (session) => [run.grant.behind, session.unattended]),
+            Effect.map(sessionOf(run.id), (session) => [run.grant, session.grant]),
           )
         // A plugin's trigger: nobody behind it.
         const alone = yield* opened(
@@ -482,13 +479,16 @@ describe("the sessions a run opens", () => {
             targets: [ISSUE],
           }),
         )
-        assert.deepStrictEqual(alone, ["nobody", true])
+        assert.strictEqual(alone[1]?.behind, "nobody")
+        assert.deepStrictEqual(alone[1], alone[0])
         // A rule I saved, fired alone: the rule behind it.
         const saved = yield* opened(
           launcher.launchByRule(ruleOf(), { event: "e-1", depth: 1, target: ISSUE }),
         )
-        assert.deepStrictEqual(saved, ["rule", undefined])
-        assert.deepStrictEqual(yield* opened(launcher.launch(request, ME)), ["me", undefined])
+        assert.strictEqual(saved[1]?.behind, "rule")
+        assert.deepStrictEqual(saved[1], saved[0])
+        const mine = yield* opened(launcher.launch(request, ME))
+        assert.deepStrictEqual(mine, [ME_GRANT, ME_GRANT])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
@@ -562,7 +562,10 @@ describe("the sessions a run opens", () => {
         })
         assert.deepStrictEqual([run.grant.behind, run.grant.maxMode], ["nobody", "default"])
         const session = yield* sessionOf(run.id)
-        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", true])
+        assert.deepStrictEqual(
+          [session.permissionMode, session.grant.behind],
+          ["default", "nobody"],
+        )
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
@@ -588,7 +591,7 @@ describe("the sessions a run opens", () => {
         })
         assert.deepStrictEqual([alone.grant.behind, alone.grant.gesture], ["rule", false])
         const session = yield* sessionOf(alone.id)
-        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", undefined])
+        assert.deepStrictEqual([session.permissionMode, session.grant.behind], ["default", "rule"])
 
         // My go-ahead is mine: the kind's own mode.
         const released = yield* launcher.launchByRule(theirs, {
@@ -1067,7 +1070,7 @@ describe("the steps of a run", () => {
         const workspaces = [workspaceAt("api", folder)]
         return Effect.gen(function* () {
           const children: Array<Run> = []
-          const opened: Array<boolean | undefined> = []
+          const opened: Array<RunBehind> = []
           const sessions = yield* HeldSessions
           const child = (scope: RunScope, step: string) =>
             scope.children
@@ -1092,7 +1095,7 @@ describe("the steps of a run", () => {
               step: (scope) =>
                 Effect.gen(function* () {
                   const session = yield* scope.openSession({})
-                  opened.push((yield* sessions.get(session.id)).unattended)
+                  opened.push((yield* sessions.get(session.id)).grant.behind)
                 }).pipe(Effect.orDie),
             }),
           )
@@ -1113,8 +1116,8 @@ describe("the steps of a run", () => {
           // Its parent's grant, one launch less deep, with no gesture of mine.
           assert.deepStrictEqual(step.grant, { ...parent.grant, depth: 15, gesture: false })
           assert.deepStrictEqual(step.placement, done.placement)
-          // Its session is unattended as its tree is, and what happens in it is its root's.
-          assert.deepStrictEqual(opened, [true])
+          // Nobody is behind its session, as its tree, and what happens in it is its root's.
+          assert.deepStrictEqual(opened, ["nobody"])
           assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(step.id), {
             run: step.id,
             root: parent.id,

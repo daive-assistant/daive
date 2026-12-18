@@ -396,7 +396,7 @@ export const writeHeavySeed = (
     yield* fs.writeFileString(
       path.join(home, SESSIONS_FILE_NAME),
       jsonOf(SessionsFile, {
-        version: 1,
+        version: 2,
         sessions: sessions.map(({ session, spec }) => ({ session, spec, parked: [] })),
       }),
       { mode: 0o600 },

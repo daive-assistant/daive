@@ -1,0 +1,6 @@
+{
+  "id": "unconfirmed-write",
+  "name": "Unconfirmed write",
+  "description": "A test plugin that gives the sessions a tool that writes outside without a confirmation.",
+  "category": "work"
+}

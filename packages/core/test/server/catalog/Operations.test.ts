@@ -1,4 +1,11 @@
-import { literal, Session, UNTRUSTED_NOTICE } from "@daive/sdk/contracts"
+import {
+  type Grant,
+  literal,
+  ME_GRANT,
+  ROOT,
+  Session,
+  UNTRUSTED_NOTICE,
+} from "@daive/sdk/contracts"
 import type { OperationSpec, SessionCall } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Fiber, Schema, Stream } from "effect"
@@ -33,8 +40,8 @@ const readMr = (overrides: Partial<OperationSpec<Item>> = {}): OperationSpec<Ite
   ...overrides,
 })
 
-/** A session as a tool call sees it; `run` when a run opened it. */
-const sessionOf = (run: string | null) =>
+/** A session as a tool call sees it; `run` when a run opened it, holding `grant`. */
+const sessionOf = (run: string | null, grant: Grant = ME_GRANT) =>
   Schema.decodeUnknownSync(Session)({
     id: "s1",
     title: "s1",
@@ -49,6 +56,7 @@ const sessionOf = (run: string | null) =>
     worktree: null,
     result: null,
     readOutside: false,
+    grant,
     createdAt: 0,
     updatedAt: 0,
     started: true,
@@ -58,9 +66,9 @@ const sessionOf = (run: string | null) =>
     costUsd: 0,
   })
 
-const callOf = (run: string | null = null): SessionCall => ({
+const callOf = (run: string | null = null, grant: Grant = ME_GRANT): SessionCall => ({
   caller: "Session",
-  session: sessionOf(run),
+  session: sessionOf(run, grant),
 })
 
 const defectOf = <A, E>(exit: Exit.Exit<A, E>) =>
@@ -210,11 +218,7 @@ describe("the operations", () => {
 
         // The target of the run that opened the session, when it names none.
         yield* (yield* Operations).useRuns({
-          factsOf: () =>
-            Effect.succeed({
-              targets: { mr: [{ kind: MR, id: "7", label: "!7" }] },
-              behind: "me",
-            }),
+          factsOf: () => Effect.succeed({ targets: { mr: [{ kind: MR, id: "7", label: "!7" }] } }),
           produced: () => Effect.void,
         })
         const fromRun = yield* tool.handler({ depth: 1 }, callOf("run-1"))
@@ -348,7 +352,7 @@ describe("the operations", () => {
       ),
   )
 
-  it.live("refuses a write in a run nobody launched, before any preview", () =>
+  it.live("refuses a write in a session nobody is behind, before any preview, run or not", () =>
     withCatalog(() =>
       Effect.gen(function* () {
         const catalog = yield* withForge
@@ -356,16 +360,18 @@ describe("the operations", () => {
           "forge",
           readMr({ id: "add_label", effect: "write", trust: "own", outputs: [] }),
         )
+        // The runs know none of them: purged, or never. The session's own grant answers.
         yield* (yield* Operations).useRuns({
-          factsOf: (run) =>
-            Effect.succeed({ targets: {}, behind: run === "alone" ? "nobody" : "rule" }),
+          factsOf: () => Effect.succeed(null),
           produced: () => Effect.void,
         })
         const tool = yield* toolNamed("forge_add_label")
         const refuse = tool.refuse
         if (refuse === undefined) return assert.fail("a write may be refused")
-        assert.match((yield* refuse(callOf("alone"))) ?? "", /never leaves/)
-        assert.isNull(yield* refuse(callOf("with-me")))
+        const nobody: Grant = { ...ROOT, behind: "nobody", maxMode: "auto", gesture: false }
+        assert.match((yield* refuse(callOf("purged", nobody))) ?? "", /never leaves/)
+        assert.match((yield* refuse(callOf(null, nobody))) ?? "", /never leaves/)
+        assert.isNull(yield* refuse(callOf("purged", { ...nobody, behind: "rule" })))
         assert.isNull(yield* refuse(callOf()))
       }).pipe(Effect.scoped),
     ),
@@ -377,7 +383,7 @@ describe("the operations", () => {
         const catalog = yield* withForge
         const produced: Array<[string, ReadonlyArray<string>]> = []
         yield* (yield* Operations).useRuns({
-          factsOf: () => Effect.succeed({ targets: {}, behind: "me" }),
+          factsOf: () => Effect.succeed({ targets: {} }),
           produced: (run, made) =>
             Effect.sync(() => void produced.push([run, made.map((it) => it.id)])),
         })

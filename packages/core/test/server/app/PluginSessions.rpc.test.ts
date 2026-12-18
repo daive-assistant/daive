@@ -2,6 +2,7 @@ import {
   type ActionDef,
   isTextKey,
   literal,
+  ME_GRANT,
   PluginManifest,
   type Refused,
   WORKSPACE_KIND,
@@ -74,7 +75,7 @@ describe("the sessions a plugin is given", () => {
         const held = yield* HeldSessions
         const probe = yield* facadeOf("probe")
         const other = yield* facadeOf("other")
-        const mine = yield* held.create({ cwd: folder, title: "Mine" })
+        const mine = yield* held.create({ grant: ME_GRANT, cwd: folder, title: "Mine" })
         // Whatever origin it gives, a session a plugin opens is its own.
         const own = yield* probe.create({
           cwd: folder,
@@ -82,6 +83,15 @@ describe("the sessions a plugin is given", () => {
           origin: { plugin: "other", kind: "helper" },
         })
         assert.strictEqual((yield* held.get(own.id)).origin?.plugin, "probe")
+        // Outside of any run, the rule behind it: `auto` only when it is my mode (`default`
+        // here), the wider of mine and `acceptEdits` otherwise.
+        const asked = yield* probe.create({ cwd: folder, permissionMode: "auto" })
+        const opened = yield* held.get(asked.id)
+        assert.deepStrictEqual(
+          [opened.permissionMode, opened.grant.behind, opened.grant.gesture],
+          ["acceptEdits", "rule", false],
+        )
+        yield* asked.close("keep")
 
         // Every session as a row shows it, never what was said.
         const rows = yield* probe.list

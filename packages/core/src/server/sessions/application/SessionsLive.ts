@@ -7,6 +7,7 @@ import {
   isTextKey,
   isUnderWay,
   literal,
+  ME_GRANT,
   PermissionAnswered,
   PermissionAsked,
   type PermissionDecision,
@@ -1452,7 +1453,7 @@ export const SessionsService = Layer.effectContext(
             workspace: spec.workspace ?? null,
             worktree: spec.worktree ?? null,
             readOutside: spec.readOutside ?? false,
-            ...(spec.unattended === true ? { unattended: true } : {}),
+            grant: spec.grant,
             ...(spec.result?.form === undefined
               ? {}
               : {
@@ -1559,6 +1560,8 @@ export const SessionsService = Layer.effectContext(
             permissionMode: yield* defaultMode,
             origin: null,
             ...SESSION_DEFAULTS,
+            // I resume it, from the list of my past sessions.
+            grant: ME_GRANT,
             createdAt: now,
             updatedAt: now,
             started: true,
@@ -1566,7 +1569,7 @@ export const SessionsService = Layer.effectContext(
             pending: [],
             costUsd: 0,
           }),
-          new SessionSpec({ cwd: past.cwd, title }),
+          new SessionSpec({ cwd: past.cwd, title, grant: ME_GRANT }),
           false,
         )
         yield* publish
@@ -1712,8 +1715,8 @@ export const SessionsService = Layer.effectContext(
 )
 
 /**
- * `CreateSession { workspace, title? }`: a session in the workspace's own folder, no worktree.
- * A workspace whose folder is gone is refused like a missing folder.
+ * `CreateSession { workspace, title? }`: a session I open in the workspace's own folder, no
+ * worktree (`ME_GRANT`). A workspace whose folder is gone is refused like a missing folder.
  */
 export const createInWorkspace = (workspace: string, title: string | undefined) =>
   Effect.gen(function* () {
@@ -1728,6 +1731,7 @@ export const createInWorkspace = (workspace: string, title: string | undefined) 
         cwd: found.path,
         workspace: found.id,
         ...(title === undefined ? {} : { title }),
+        grant: ME_GRANT,
       }),
     )
   })

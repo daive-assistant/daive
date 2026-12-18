@@ -350,6 +350,7 @@ export const PluginEnvLive = Layer.effect(
               runOf: (run) =>
                 Effect.map(SubscriptionRef.get(runStore.runs), (runs) => runs.get(run)),
               ownerOfKind: (kind) => Effect.map(Ref.get(declaredKinds), (held) => held.get(kind)),
+              mine: Effect.map(preferences.get, (now) => now.sessions.permissionMode),
             }),
           ),
           Context.add(Sdk.SessionTools, {

@@ -1,4 +1,4 @@
-import { Allow, type AttentionView } from "@daive/sdk/contracts"
+import { Allow, type AttentionView, ME_GRANT } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
@@ -20,7 +20,11 @@ layer(TestApp(), { excludeTestServices: true })("what waits for me over WebSocke
     it.effect("is a line that expires when it parks, gone once I answer", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Lint" })
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: FOLDER,
+          title: "Lint",
+        })
         yield* client.SendToSession({ id, text: "/conversation asks-permission" })
         const view = yield* viewWhen((view) => lineOf(view, id) !== undefined)
         const line = lineOf(view, id)
@@ -31,13 +35,19 @@ layer(TestApp(), { excludeTestServices: true })("what waits for me over WebSocke
         assert.strictEqual(line?.expiresAt, request?.parksAt)
         assert.strictEqual(line?.since, request?.askedAt)
         assert.isBelow(line?.since ?? Infinity, line?.expiresAt ?? 0)
-        assert.strictEqual(line?.href, `/sessions/${id}?request=${encodeURIComponent(request?.id ?? "")}`)
+        assert.strictEqual(
+          line?.href,
+          `/sessions/${id}?request=${encodeURIComponent(request?.id ?? "")}`,
+        )
         assert.deepStrictEqual(line?.title, { literal: "Lint" })
         assert.deepStrictEqual(line?.why, {
           key: "core.attention.why.permission",
           params: { tool: "Bash" },
         })
-        assert.strictEqual(view.nextDeadline, Math.min(...view.items.flatMap((item) => item.expiresAt ?? [])))
+        assert.strictEqual(
+          view.nextDeadline,
+          Math.min(...view.items.flatMap((item) => item.expiresAt ?? [])),
+        )
 
         yield* client.AnswerPermission({ id, requestId: request?.id ?? "", decision: new Allow() })
         yield* viewWhen((view) => lineOf(view, id) === undefined)
@@ -57,7 +67,11 @@ describe("what waits for me across a restart", () => {
 
         const id = yield* Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Lint" })
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FOLDER,
+            title: "Lint",
+          })
           yield* client.SendToSession({ id, text: "/conversation asks-permission" })
           const view = yield* viewWhen((view) => lineOf(view, id) !== undefined)
           assert.strictEqual(lineOf(view, id)?.tier, "expiring")

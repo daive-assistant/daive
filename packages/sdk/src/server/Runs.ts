@@ -26,7 +26,7 @@ import type { OwnSession } from "./Sessions.ts"
 /**
  * A session opened for a run. The core sets the rest itself, so that no kind can forget it: `cwd`
  * (the placement), `run`, `action`, `origin`, `workspace` and `worktree`; `readOutside`,
- * `unattended` and `silent`, from the run and who launched it; and what a parent gives its
+ * `grant` and `silent`, from the run and who launched it; and what a parent gives its
  * child's sessions (`ChildLaunch.sessions`). `permissionMode` is what the kind asks for: a run
  * nobody is behind (a plugin's trigger, a rule that fired alone, a step of either) gets my default
  * mode at most. A session the body opens through `Sessions` instead gets the same bounds.
@@ -40,7 +40,7 @@ export type RunSessionSpec = Omit<
   | "workspace"
   | "worktree"
   | "readOutside"
-  | "unattended"
+  | "grant"
   | "silent"
 >
 

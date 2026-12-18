@@ -1,6 +1,7 @@
 /** Conversations and sessions for the tests of the model. */
 import {
   type ContextUsage,
+  ME_GRANT,
   PermissionRequest,
   Session,
   SessionEntry,
@@ -58,6 +59,7 @@ export const session = (
     worktree: null,
     result: null,
     readOutside: false,
+    grant: ME_GRANT,
     createdAt: 0,
     updatedAt: more.updatedAt ?? 0,
     started: more.started ?? true,

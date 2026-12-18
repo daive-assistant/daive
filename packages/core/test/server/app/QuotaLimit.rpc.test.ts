@@ -1,4 +1,9 @@
-import { type Notification, type Session, sessionStatusLookOf } from "@daive/sdk/contracts"
+import {
+  ME_GRANT,
+  type Notification,
+  type Session,
+  sessionStatusLookOf,
+} from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, layer } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -39,7 +44,11 @@ const isPausedNow = (one: Session) => (one.pause ?? null) !== null
 const pausedBy = (name: string) =>
   Effect.gen(function* () {
     const client = yield* coreClient
-    const session = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: name })
+    const session = yield* (yield* HeldSessions).create({
+      grant: ME_GRANT,
+      cwd: FOLDER,
+      title: name,
+    })
     yield* client.SendToSession({ id: session.id, text: `/conversation ${name}` })
     yield* sessionWhen(session.id, (one) => isPausedNow(one) && !one.live)
     return session.id
@@ -76,7 +85,11 @@ layer(TestApp({ conversations: [REFUSED_THEN_FINE, REFUSED_TWICE] }), {
   it.effect("refuses a turn that does not wait for the limit", () =>
     Effect.gen(function* () {
       const client = yield* coreClient
-      const session = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "idle" })
+      const session = yield* (yield* HeldSessions).create({
+        grant: ME_GRANT,
+        cwd: FOLDER,
+        title: "idle",
+      })
       const refused = yield* Effect.flip(client.RetryPausedTurn({ id: session.id }))
       assert.strictEqual(keyOf(refused), "core.sessions.notPaused")
       const unknown = yield* Effect.flip(client.RetryPausedTurn({ id: "nobody" }))

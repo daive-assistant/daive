@@ -1,5 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
-import { PermissionRequest, Session, SessionOrigin } from "../contracts/index.ts"
+import {
+  ME_GRANT,
+  NARROWEST,
+  PermissionRequest,
+  Session,
+  SessionOrigin,
+} from "../contracts/index.ts"
 import { keepById, keepSame } from "./keep.ts"
 
 interface Thing {
@@ -82,6 +88,7 @@ const session = (id: string, more: Partial<Session> = {}) =>
     worktree: null,
     result: null,
     readOutside: false,
+    grant: ME_GRANT,
     createdAt: 0,
     updatedAt: 0,
     started: true,
@@ -111,7 +118,7 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
   result: { result: { verdict: null, data: { pr: 42 }, at: 1 } },
   outputForm: { outputForm: { form: { form: "text" }, specs: [], version: null } },
   readOutside: { readOutside: true },
-  unattended: { unattended: true },
+  grant: { grant: NARROWEST },
   createdAt: { createdAt: 1 },
   updatedAt: { updatedAt: 1 },
   started: { started: false },

@@ -1,5 +1,6 @@
 import {
   literal,
+  ME_GRANT,
   Refused,
   type ResolvedInput,
   ResultDeclared,
@@ -127,6 +128,7 @@ const sessionOf = (costUsd: number) =>
     live: false,
     pending: [],
     costUsd,
+    grant: ME_GRANT,
   })
 
 const declared = (verdict: RunResult["verdict"], url: string | null = null) =>

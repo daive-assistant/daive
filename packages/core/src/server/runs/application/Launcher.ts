@@ -171,8 +171,8 @@ const worktreeOf = (run: Run) => {
 export interface SessionBounds {
   /** The mode asked for, within the run's grant (`openingMode`). */
   readonly permissionMode: PermissionMode | undefined
-  /** Nobody is behind the run (`Grant.behind`): a write from the session is refused before any card. */
-  readonly unattended: boolean
+  /** The run's grant, kept on the session: nobody behind it, a write from it is refused. */
+  readonly grant: Grant
   /** The run read outside text: the session starts marked. */
   readonly readOutside: boolean
 }
@@ -186,7 +186,7 @@ export interface RunBodyContext {
 /**
  * Set by the launcher around a run's body, and only there: a session a plugin opens from it
  * through its `Sessions` facet, not `RunScope.openSession`, gets the run's bounds all the same
- * (its grant's mode at most, unattended, marked). `null` elsewhere.
+ * (its grant, and its mode at most; marked). `null` elsewhere.
  */
 export const RunBody = Context.Reference<RunBodyContext | null>("@daive/core/server/runs/RunBody", {
   defaultValue: () => null,
@@ -538,9 +538,8 @@ export class Launcher extends Context.Service<
 
       /**
        * What a session opened for `run` gets: marked once the run read outside text (as it stands
-       * now), unattended when nobody is behind it, and its mode within the run's grant and, when I
-       * am not behind it, my default mode now (`openingMode`): no kind can forget it, and none can
-       * ask for more.
+       * now), the run's grant, and its mode within that grant and, when I am not behind it, my
+       * default mode now (`openingMode`): no kind can forget it, and none can ask for more.
        */
       const boundsOf =
         (run: Run) =>
@@ -553,7 +552,7 @@ export class Launcher extends Context.Service<
             const mine = (yield* preferences.get).sessions.permissionMode
             return {
               permissionMode: openingMode(run.grant, asked, mine),
-              unattended: run.grant.behind === "nobody",
+              grant: run.grant,
               readOutside: marked,
             }
           })
@@ -573,7 +572,7 @@ export class Launcher extends Context.Service<
             const worktree = worktreeOf(run)
             const {
               permissionMode,
-              unattended: alone,
+              grant,
               readOutside: marked,
             } = yield* boundsOf(run)(spec.permissionMode)
             // A session I asked for ("New session") has no origin to show: I opened it.
@@ -608,7 +607,7 @@ export class Launcher extends Context.Service<
                 workspace: run.placement.workspace,
                 ...(worktree === undefined ? {} : { worktree }),
                 ...(marked ? { readOutside: true } : {}),
-                ...(alone ? { unattended: true } : {}),
+                grant,
                 // A child's sessions say nothing on their own: its parent's line covers them.
                 ...(run.parent === null ? {} : { silent: true }),
               }),
@@ -916,13 +915,13 @@ export class Launcher extends Context.Service<
           yield* store.track(id, fiber)
         })
 
-      // The operations' tools read a run (its targets, who is behind it), and link
-      // what a write created to it.
+      // The operations' tools read a run's targets, and link what a write created to it. Who is
+      // behind a session they read on the session's own grant.
       yield* operations.useRuns({
         factsOf: (id) =>
           Effect.map(SubscriptionRef.get(store.runs), (runs) => {
             const run = runs.get(id)
-            return run === undefined ? null : { targets: run.targets, behind: run.grant.behind }
+            return run === undefined ? null : { targets: run.targets }
           }),
         // An id that names no run any more (purged under its session) is no failure, nor a defect.
         produced: (id, targets) => Effect.ignore(producedOn(id, targets)),
