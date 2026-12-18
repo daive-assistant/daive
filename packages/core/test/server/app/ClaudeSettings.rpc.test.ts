@@ -2,6 +2,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -152,7 +153,11 @@ layer(TestApp(), { excludeTestServices: true })("Claude Code's settings over Web
         const client = yield* coreClient
         const path = (yield* first(client.WatchClaudeSettings())).path
         const text = `{\n  "env": { "ANTHROPIC_API_KEY": "${SECRET}" },\n  oops\n}`
-        writeFileSync(path, text)
+        // In one go, through a rename: written in place, the file could be read half written, and
+        // break on another line until it is read again.
+        const whole = join(dirname(dirname(path)), "settings.next.json")
+        writeFileSync(whole, text)
+        renameSync(whole, path)
         const view = yield* first(
           client.WatchClaudeSettings(),
           (one) => one.state._tag === "Broken",
