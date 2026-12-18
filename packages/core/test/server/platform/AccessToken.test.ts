@@ -134,6 +134,15 @@ describe("the token's handover", () => {
     })
   }
 
+  it("reaches a watched server over its pipe beside its IPC channel", async () => {
+    const seen = await probe({ sandbox: false, token: TOKEN, ipc: true })
+    assert.strictEqual(seen.token, TOKEN)
+    assert.notInclude(JSON.stringify(seen.env), TOKEN)
+    // Node takes the channel's name out of the server's environment once it opened it: nothing
+    // passes it on to a child.
+    assert.notProperty(seen.env, "NODE_CHANNEL_FD")
+  })
+
   it("gives no token when the pipe holds none: the server makes its own", async () => {
     const seen = await probe({ sandbox: true, token: "" })
     assert.isNull(seen.token)
@@ -151,7 +160,7 @@ interface Seen {
  * Starts `accessProbe.ts` as the command starts a server (`startServer`), and gives what it got:
  * the token it read with the server's `takeAccessToken`, its environment, and what `ps` shows.
  */
-const probe = async (given: { sandbox: boolean; token: string }): Promise<Seen> => {
+const probe = async (given: { sandbox: boolean; token: string; ipc?: boolean }): Promise<Seen> => {
   const folder = mkdtempSync(join(tmpdir(), "daive-access-probe-"))
   const out = join(folder, "seen.json")
   const child = startServer({
@@ -160,6 +169,7 @@ const probe = async (given: { sandbox: boolean; token: string }): Promise<Seen> 
     ambient: { PATH: process.env.PATH },
     said: { DAIVE_PROJECT: folder },
     token: given.token,
+    ipc: given.ipc ?? false,
   })
   const exited = new Promise<void>((done) => child.on("exit", () => done()))
   try {

@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { afterEach, describe, expect, it } from "vitest"
-import { hold, type Server, serverOf } from "../../src/cli/hold.ts"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { hold, type Server, type ServerChannel, serverOf } from "../../src/cli/hold.ts"
 import { INTERRUPTED_EXIT_CODE } from "../../src/cli/sandboxRun.ts"
+import { type Batch, RELOAD_ANSWER_MS, type ReloadAsked } from "../../src/project/index.ts"
 
 /** A server that stops at once with `code`. */
 const exits = (code: number) => `process.exit(${code})`
@@ -167,5 +168,149 @@ describe("a run that does not watch", () => {
     expect(said).toEqual([])
     expect(started.length).toBe(1)
     expect(closed()).toBe(1)
+  })
+})
+
+/** A server of the test, in this process: a channel it hears and answers on, killed by a flag. */
+class FakeServer {
+  exitCode: number | null = null
+  signalCode: NodeJS.Signals | null = null
+  readonly sent: Array<ReloadAsked> = []
+  readonly events = new EventEmitter()
+  kill = (signal: NodeJS.Signals) => {
+    this.signalCode = signal
+    this.events.emit("exit", INTERRUPTED_EXIT_CODE, null)
+    return true
+  }
+  on = (event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void) =>
+    this.events.on(event, listener)
+  readonly channel: ServerChannel = {
+    send: (message) => {
+      this.sent.push(message)
+    },
+    onMessage: (listener) => {
+      this.events.on("message", listener)
+    },
+  }
+  answer = (message: unknown) => this.events.emit("message", message)
+}
+
+/** A run whose servers are `FakeServer`s, watched, with a channel to each. */
+const fakeRunOf = () => {
+  const said: Array<string> = []
+  const servers: Array<FakeServer> = []
+  const serve = (): Server => {
+    const server = new FakeServer()
+    servers.push(server)
+    return serverOf(server, serve, undefined, server.channel)
+  }
+  const run = hold(serve(), {
+    watching: true,
+    what: "The server",
+    named: "Daive (dev)",
+    signals: new EventEmitter(),
+    say: (line) => said.push(line.trim()),
+  })
+  return { run, said, servers }
+}
+
+const reload = (id: string, ...files: ReadonlyArray<string>): Batch => ({
+  _tag: "Reload",
+  plugins: [{ id, files }],
+})
+
+describe("a watched server with a channel", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("is asked to reload a plugin, and kept running when it did", () => {
+    const { run, said, servers } = fakeRunOf()
+    run.batch(reload("hello", "src/server/index.ts"))
+    const [server] = servers
+    expect(server?.sent).toEqual([
+      { v: 1, type: "reload", id: 1, plugins: [{ id: "hello", files: ["src/server/index.ts"] }] },
+    ])
+    server?.answer({
+      v: 1,
+      type: "reloaded",
+      id: 1,
+      outcomes: [{ plugin: "hello", outcome: "reloaded", line: "hello reloaded in 12 ms." }],
+    })
+    expect(said).toEqual(["Daive (dev): hello reloaded in 12 ms."])
+    expect(servers.length).toBe(1)
+    expect(server?.signalCode).toBeNull()
+  })
+
+  it("starts the server again when the answer asks for a restart", () => {
+    const { run, said, servers } = fakeRunOf()
+    run.batch(reload("agents", "src/server/index.ts"))
+    servers[0]?.answer({
+      v: 1,
+      type: "reloaded",
+      id: 1,
+      outcomes: [{ plugin: "agents", outcome: "restart", line: "1 run of it is working (fix-ci)" }],
+    })
+    expect(said).toEqual(["The server starts again: 1 run of it is working (fix-ci)."])
+    expect(servers[0]?.signalCode).toBe("SIGTERM")
+    expect(servers.length).toBe(2)
+  })
+
+  it("starts the server again when it does not answer in time", () => {
+    vi.useFakeTimers()
+    const { run, said, servers } = fakeRunOf()
+    run.batch(reload("hello", "src/server/index.ts"))
+    vi.advanceTimersByTime(RELOAD_ANSWER_MS - 1)
+    expect(servers.length).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(servers.length).toBe(2)
+    expect(said.at(-1)).toMatch(
+      /^The server starts again: hello \(src\/server\/index\.ts\) changed/,
+    )
+  })
+
+  it("starts the server again on an answer it cannot read, and when the server asks", () => {
+    const unread = fakeRunOf()
+    unread.run.batch(reload("hello", "a.ts"))
+    unread.servers[0]?.answer({ v: 9 })
+    expect(unread.servers.length).toBe(2)
+    const asked = fakeRunOf()
+    asked.servers[0]?.answer({ v: 1, type: "restart", why: "100 reloads since it started" })
+    expect(asked.said).toEqual(["The server starts again: 100 reloads since it started."])
+    expect(asked.servers.length).toBe(2)
+  })
+
+  it("sends what changed during an ask together, once it is answered", () => {
+    const { run, servers } = fakeRunOf()
+    run.batch(reload("hello", "a.ts"))
+    run.batch(reload("hello", "b.ts", "a.ts"))
+    run.batch(reload("gitlab", "c.ts"))
+    const server = servers[0]
+    expect(server?.sent.length).toBe(1)
+    server?.answer({
+      v: 1,
+      type: "reloaded",
+      id: 1,
+      outcomes: [{ plugin: "hello", outcome: "kept", line: "hello kept its previous version." }],
+    })
+    expect(server?.sent.at(-1)).toEqual({
+      v: 1,
+      type: "reload",
+      id: 2,
+      plugins: [
+        { id: "hello", files: ["b.ts", "a.ts"] },
+        { id: "gitlab", files: ["c.ts"] },
+      ],
+    })
+    expect(servers.length).toBe(1)
+  })
+
+  it("starts again as before for a restart, and for a server without a channel", () => {
+    const { run, servers } = fakeRunOf()
+    run.batch({ _tag: "Restart", why: "/project/daive.config.ts changed" })
+    expect(servers.length).toBe(2)
+    expect(servers[0]?.sent).toEqual([])
+    run.batch({ _tag: "None" })
+    expect(servers.length).toBe(2)
   })
 })
