@@ -1,4 +1,9 @@
-import { type Session, sessionStatusLookOf, type Text } from "@daive/sdk/contracts"
+import {
+  type Session,
+  sessionActivityOf,
+  sessionStatusLookOf,
+  type Text,
+} from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton, Popover, toast } from "@daive/sdk/ui"
 import {
@@ -7,6 +12,7 @@ import {
   markWordOf,
   navigate,
   pluginRoute,
+  ReceiptMark,
   routeOf,
   StateMark,
   sessionMarkOf,
@@ -63,6 +69,11 @@ const Row = ({
         >
           {session.title}
         </span>
+        <ReceiptMark
+          receipt={session.receipt}
+          working={sessionActivityOf(session) === "working"}
+          iconOnly
+        />
         {/* The name truncates, never where it works: "fix-the-rounding… api". */}
         {place === null ? null : (
           <span

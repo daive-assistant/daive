@@ -54,6 +54,7 @@ const session = (id: string, more: Partial<Session> = {}) =>
     lastWords: null,
     lastTool: null,
     context: null,
+    receipt: null,
     ...more,
   })
 

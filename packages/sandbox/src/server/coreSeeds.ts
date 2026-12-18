@@ -273,6 +273,7 @@ export const heavySessions = (
         lastWords: null,
         lastTool: null,
         context: null,
+        receipt: null,
       }),
       spec: new SessionSpec({ cwd, workspace: READY_WORKSPACE, title, grant: ME_GRANT }),
       transcript,

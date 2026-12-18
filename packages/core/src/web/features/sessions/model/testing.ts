@@ -3,6 +3,7 @@ import {
   type ContextUsage,
   ME_GRANT,
   PermissionRequest,
+  type ReceiptSummary,
   Session,
   SessionEntry,
   type SessionEvent,
@@ -43,6 +44,7 @@ export const session = (
     stoppedAt: number
     context: ContextUsage
     pause: TurnPause | null
+    receipt: ReceiptSummary
   }> = {},
 ) =>
   new Session({
@@ -70,6 +72,7 @@ export const session = (
     lastWords: null,
     lastTool: null,
     context: more.context ?? null,
+    receipt: more.receipt ?? null,
     ...(more.stoppedAt === undefined ? {} : { stoppedAt: more.stoppedAt }),
     ...(more.pause === undefined ? {} : { pause: more.pause }),
   })
