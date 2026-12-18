@@ -382,7 +382,10 @@ describe("the sandbox", () => {
       }).pipe(Effect.provide(TestApp()), Effect.scoped)
 
       yield* Effect.gen(function* () {
-        assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH)).status, 101)
+        const own = yield* upgrade(SANDBOX_RPC_PATH)
+        assert.strictEqual(own.status, 101)
+        // Left open, the server would wait for it as it stops.
+        if ("socket" in own) own.socket.destroy()
         // Its own page without the run's access token: refused too.
         assert.strictEqual((yield* upgrade(SANDBOX_RPC_PATH, undefined, false)).status, 401)
         // Another site's page, or a page of the right host on another port: `LocalOnly` refuses.
