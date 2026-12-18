@@ -1,4 +1,4 @@
-import { decodeSegment, RunStatusIcon } from "@daive/sdk/web"
+import { decodeSegment, runMarkOf, StateMark } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import type { ReactNode } from "react"
@@ -22,9 +22,5 @@ export const NoticeRunStatus = ({
   const id = segment === null ? null : decodeSegment(segment)
   const run =
     id !== null && AsyncResult.isSuccess(runs) ? runs.value.find((one) => one.id === id) : undefined
-  return run === undefined ? (
-    fallback
-  ) : (
-    <RunStatusIcon status={run.status} abandoning={run.abandoning} forMe={run.waitingForMe} />
-  )
+  return run === undefined ? fallback : <StateMark {...runMarkOf(run)} iconOnly />
 }

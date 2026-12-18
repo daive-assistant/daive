@@ -756,6 +756,7 @@ const RunView = ({
               status={run.status}
               abandoning={run.abandoning}
               forMe={run.waitingForMe}
+              paused={run.paused}
             />
           }
           chips={

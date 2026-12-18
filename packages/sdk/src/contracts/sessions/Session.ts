@@ -278,6 +278,17 @@ export const requestKindOf = (
           ? "confirm"
           : "permission"
 
+/**
+ * What a session waits on, by its first request: my approval of a call ("Waiting for my
+ * go-ahead · Bash npm test"), my answer to a question, a plan, or a call acting outside. Never a
+ * tool's id but a permission's, which names what it runs.
+ */
+export type Awaited =
+  | { readonly kind: "permission"; readonly tool: string; readonly subject: string }
+  | { readonly kind: "question"; readonly subject: string }
+  | { readonly kind: "plan" }
+  | { readonly kind: "confirm"; readonly subject: string }
+
 /** A message sent while a turn is under way: Claude reads it once that turn ended. */
 export const QueuedMessage = Schema.Struct({
   id: Schema.String,

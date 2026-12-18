@@ -1,4 +1,5 @@
 import {
+  type Awaited,
   type Effort,
   isPaused,
   isUnderWay,
@@ -7,7 +8,6 @@ import {
   requestKindOf,
   requestWaitOf,
   type Session,
-  type SessionStatusLook,
   sessionActivityOf,
   sessionStatusLookOf,
   worksInBackground,
@@ -16,30 +16,6 @@ import type { SessionsWebMessages } from "../messages.ts"
 import { questionsOf } from "./requests.ts"
 
 type MessageKey = keyof (typeof SessionsWebMessages)["messages"]["en"]
-
-/**
- * The tones of a status, as `@daive/sdk/ui` names them: `waiting` (orange)
- * waits for me, `warning` (amber) was cut short.
- */
-export type StatusTone = "neutral" | "working" | "waiting" | "warning" | "success" | "danger"
-
-/**
- * A status as the interface names it (a key of `web.sessions`) and its tone. A status is never
- * told by its tone alone: the label (or its icon's accessible name) goes with it.
- */
-export const STATUS: Readonly<
-  Record<SessionStatusLook, { readonly label: MessageKey; readonly tone: StatusTone }>
-> = {
-  new: { label: "statusNew", tone: "neutral" },
-  idle: { label: "statusIdle", tone: "success" },
-  running: { label: "statusRunning", tone: "working" },
-  waiting: { label: "statusWaiting", tone: "waiting" },
-  parked: { label: "statusParked", tone: "waiting" },
-  failed: { label: "statusFailed", tone: "danger" },
-  interrupted: { label: "statusInterrupted", tone: "warning" },
-  stopped: { label: "statusStopped", tone: "warning" },
-  paused: { label: "statusPaused", tone: "neutral" },
-}
 
 /** When the turn of a session paused for Claude's usage limit resumes, `null` when it is not paused. */
 export const pausedUntilOf = (session: Pick<Session, "status" | "pause">): number | null =>
@@ -323,17 +299,6 @@ export const groupedByWorkspace = (
         latest(b.sessions) - latest(a.sessions),
     )
 }
-
-/**
- * What a session waits on, by its first request: my approval of a call ("Waiting for my
- * go-ahead · Bash npm test"), my answer to a question, a plan, or a call acting outside. Never a
- * tool's id but a permission's, which names what it runs.
- */
-export type Awaited =
-  | { readonly kind: "permission"; readonly tool: string; readonly subject: string }
-  | { readonly kind: "question"; readonly subject: string }
-  | { readonly kind: "plan" }
-  | { readonly kind: "confirm"; readonly subject: string }
 
 /** What a row of the list says a session does now, when it matters. */
 export type RowDetail =

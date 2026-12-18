@@ -279,5 +279,11 @@ export const MoreGalleryMessages = defineMessages("components.gallery.more", {
     piecesResume: "Resume",
     piecesReplay: "Replay",
     piecesRun: "Run",
+    piecesStates: "The states of a piece of work",
+    piecesOwnWord: "A word and an icon of its own",
+    piecesStill: "Still: another wheel already turns",
+    piecesIconOnly: "The icon alone",
+    piecesRows: "Rows of work",
+    piecesStop: "Stop",
   },
 })
