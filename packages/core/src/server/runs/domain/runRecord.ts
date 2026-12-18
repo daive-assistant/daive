@@ -39,6 +39,19 @@ export const summaryOf = (run: Run): RunSummary => {
   return summary
 }
 
+/**
+ * Whether two lists say the same of the same runs. By every field, never by `updatedAt` alone: a run
+ * may change twice within a millisecond. A run that did not change keeps the values of its fields.
+ */
+export const sameList = (a: ReadonlyArray<RunSummary>, b: ReadonlyArray<RunSummary>): boolean =>
+  a.length === b.length &&
+  a.every((run, i) => {
+    const other = b[i]
+    if (other === undefined) return false
+    const keys = Object.keys(run) as ReadonlyArray<keyof RunSummary>
+    return keys.length === Object.keys(other).length && keys.every((key) => run[key] === other[key])
+  })
+
 /** The checkout's branch, `null` for the main folder: the worktree end of its `produced` links. */
 export const branchOf = (run: Run): string | null => {
   const checkout = run.placement.checkout

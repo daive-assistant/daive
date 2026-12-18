@@ -16,7 +16,7 @@ import {
 import { Sessions } from "@daive/sdk/server"
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Links } from "../../catalog/index.ts"
-import { forMeOf, listed, ranOn, summaryOf, targetRefsOf } from "../domain/runRecord.ts"
+import { forMeOf, listed, ranOn, sameList, summaryOf, targetRefsOf } from "../domain/runRecord.ts"
 import { firstTargetsOf, sessionTargetsOf } from "../domain/sessionTargets.ts"
 import { RunStore } from "./RunStore.ts"
 
@@ -113,11 +113,7 @@ export class Runs extends Context.Service<
         changes: (filter) =>
           SubscriptionRef.changes(store.runs).pipe(
             Stream.map((runs) => listed(runs.values(), filter)),
-            Stream.changesWith(
-              (a, b) =>
-                a.length === b.length &&
-                a.every((run, i) => run.id === b[i]?.id && run.updatedAt === b[i]?.updatedAt),
-            ),
+            Stream.changesWith(sameList),
           ),
 
         get: Effect.fn("runs.Runs.get")(function* (id: string) {

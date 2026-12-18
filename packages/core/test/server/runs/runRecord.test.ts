@@ -13,6 +13,7 @@ import {
   modeAtMost,
   moved,
   nextStepOf,
+  sameList,
   summaryOf,
   waitsForMe,
   withChildWait,
@@ -413,6 +414,16 @@ describe("summaryOf", () => {
     }
     assert.strictEqual(summary.id, "run-1")
     assert.notInclude(JSON.stringify({ ...summary, label: null, result: null }), SECRET_TEXT)
+  })
+})
+
+describe("sameList", () => {
+  it("tells two states of a run apart, though both are of the same millisecond", () => {
+    const run = runOf("running")
+    assert.isTrue(sameList([summaryOf(run)], [summaryOf(run)]))
+    assert.isFalse(sameList([summaryOf(run)], [summaryOf({ ...run, status: "succeeded" })]))
+    assert.isFalse(sameList([summaryOf(run)], []))
+    assert.isFalse(sameList([summaryOf(run)], [summaryOf({ ...run, id: "run-2" })]))
   })
 })
 
