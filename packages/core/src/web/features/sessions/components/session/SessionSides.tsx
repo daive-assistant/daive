@@ -1,6 +1,6 @@
 import type { Session } from "@daive/sdk/contracts"
 import { useText } from "@daive/sdk/i18n/react"
-import { Button, IconButton } from "@daive/sdk/ui"
+import { IconButton } from "@daive/sdk/ui"
 import { type Contributed, PluginBoundary, type SessionSide, useShortcut } from "@daive/sdk/web"
 import { createContext, useContext } from "react"
 import { SessionsWebMessages } from "../../messages.ts"
@@ -87,9 +87,9 @@ const SideShortcut = ({
 }
 
 /**
- * The controls of the sides in the session's header: one button per side, named by the side's own
- * words ("Open VS Code", then "Close VS Code"), pressed while it is open, its shortcut in the
- * tooltip. They also own the shortcuts, which work wherever on the page the focus is.
+ * The controls of the sides in the session's header: one icon per side, its own icon, named by the
+ * side's own words ("Open VS Code", then "Close VS Code"), pressed while it is open, its shortcut in
+ * the tooltip. They also own the shortcuts, which work wherever on the page the focus is.
  */
 export const SideToggles = ({
   sides,
@@ -109,18 +109,15 @@ export const SideToggles = ({
         return (
           <span key={value.id} className="contents">
             <SideShortcut side={value} onToggle={() => onToggle(value.id)} />
-            <Button
-              size="md"
-              variant={pressed ? "ghost" : "secondary"}
+            <IconButton
+              size="sm"
               icon={value.icon}
-              aria-pressed={pressed}
+              pressed={pressed}
               data-testid={`session-side-toggle-${value.id}`}
               {...(shortcut === undefined ? {} : { shortcut })}
-              className={pressed ? "border border-working-line bg-selected text-accent" : ""}
+              label={text(pressed ? value.closeLabel : value.openLabel)}
               onClick={() => onToggle(value.id)}
-            >
-              {text(pressed ? value.closeLabel : value.openLabel)}
-            </Button>
+            />
           </span>
         )
       })}

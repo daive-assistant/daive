@@ -44,9 +44,9 @@ import { requestAnchor } from "./conversation/RequestCard.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { SessionStatus } from "./SessionStatus.tsx"
-import { OptionsControls } from "./session/SessionTop.tsx"
+import { OptionsControls } from "./session/OptionsButton.tsx"
 import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "./session/Strips.tsx"
-import { TurnsBar } from "./session/TurnsBar.tsx"
+import { SearchField, TurnsMenu } from "./session/TurnsMenu.tsx"
 import { reveal, useSessionReading } from "./session/useSessionReading.ts"
 
 /** The message that picks up a cut answer, as the session's page sends it. */
@@ -278,7 +278,13 @@ const LiveTile = ({
           }
         />
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <TurnsBar turns={turns} onPick={reading.showTurn} search={search} />
+          {/* The turns as a menu, and the search, which turns the bar into its field. */}
+          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-subtle px-2">
+            {search.open ? null : <TurnsMenu turns={turns} onPick={reading.showTurn} />}
+            <span className={search.open ? "min-w-0 flex-1" : "ml-auto"}>
+              <SearchField search={search} searchable={turns.length > 0} />
+            </span>
+          </div>
           {reading.entries === undefined ? (
             <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
               {reading.failed ? (

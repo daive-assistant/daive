@@ -58,7 +58,7 @@ const ITEM =
   "inline-flex h-7 max-w-80 min-w-0 items-center gap-1.5 rounded-md border px-2 text-small transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus"
 
 /**
- * What the session works on (its merge request, its issue), under its title: each opens beside the
+ * What the session works on (its merge request, its issue), on one line of its header: each opens beside the
  * conversation when its plugin can draw it there, else leads to its page. A guessed one says so in
  * words, not by its dashed border alone. Nothing when it works on nothing Daive knows.
  */
@@ -78,7 +78,7 @@ export const WorksOn = ({
   const iconOf = useTargetKindIcon()
   if (worksOn.length === 0) return null
   return (
-    <ul aria-label={t("worksOn")} className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <ul aria-label={t("worksOn")} className="flex min-w-0 items-center gap-1.5">
       {worksOn.map(({ target, certainty }) => {
         const Icon = iconOf(target.ref.kind)
         const side = sides.find((one) => one.id === targetSideIdOf(target.ref))

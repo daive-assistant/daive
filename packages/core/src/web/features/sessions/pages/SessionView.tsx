@@ -18,7 +18,7 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { ArrowRight } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { CheckoutChanges } from "../../workspaces/index.ts"
 import { Composer } from "../components/composer/Composer.tsx"
@@ -27,11 +27,10 @@ import { ConversationSession, useToggleLine } from "../components/conversation/f
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { useStableActions } from "../components/conversation/SessionActions.tsx"
 import { useRequestAnswer } from "../components/conversation/useRequestAnswer.ts"
-import { ActivityPanel } from "../components/session/ActivityPanel.tsx"
+import { OverviewSide } from "../components/session/OverviewSide.tsx"
+import { type SessionTab, SessionHeader } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
-import { type SessionTab, SessionTop } from "../components/session/SessionTop.tsx"
 import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "../components/session/Strips.tsx"
-import { TurnsBar } from "../components/session/TurnsBar.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import {
   closeSessionAtom,
@@ -46,8 +45,10 @@ import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
 import {
+  availableSidesOf,
   fileSidesOf,
   OPEN_SIDES_KEY,
+  OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
   sidesOf,
@@ -59,31 +60,6 @@ const SUGGESTIONS = ["suggestExplain", "suggestTests", "suggestBranch"] as const
 
 /** The message that picks up a cut answer, as the server sends it after a parked answer. */
 const RESUME = "continue"
-
-/** Where the Activity panel's choice is kept. */
-const ACTIVITY_HIDDEN = "daive.sessionActivity.hidden"
-
-/** From this width the Activity panel sits beside the conversation; below, over it. */
-const WIDE = "(min-width: 1280px)"
-
-const useWide = () =>
-  useSyncExternalStore(
-    (onChange) => {
-      const list = matchMedia(WIDE)
-      list.addEventListener("change", onChange)
-      return () => list.removeEventListener("change", onChange)
-    },
-    () => matchMedia(WIDE).matches,
-    () => true,
-  )
-
-const readHidden = () => {
-  try {
-    return localStorage.getItem(ACTIVITY_HIDDEN) === "true"
-  } catch {
-    return false
-  }
-}
 
 /** The side the page was left with for this session, if any. */
 const readWantedSide = (session: string): string | null => {
@@ -106,7 +82,13 @@ const writeWantedSide = (session: string, side: string | null) => {
 /** The side's first width, px: the same for every side, the person's own is kept. */
 const SIDE_WIDTH = 580
 
-/** A session's page once it is known: its top, its body card, its tabs. */
+/**
+ * Below this width of the page's split, px, an open side covers the conversation, which stays
+ * mounted underneath: the conversation's 400, the side's 360 and the handle.
+ */
+const SIDE_COVERS = 780
+
+/** A session's page once it is known: its header, full width, then its tab and its side. */
 export const SessionView = ({
   session,
   tab: routed,
@@ -140,31 +122,28 @@ export const SessionView = ({
     },
     [id, tab],
   )
-  const wide = useWide()
-  const [hidden, setHidden] = useState(readHidden)
-  const [overlay, setOverlay] = useState(false)
-
-  // A side splits the page: a plugin's (VS Code on the folder, and the file a card asked it to
-  // show), or a target the session works on that its plugin draws there; the one left open for
-  // this session. A plugin not loaded yet, or targets not read yet, keep their place in the wish.
+  // One side at a time splits the page: the overview, a plugin's (VS Code on the folder, and the
+  // file a card asked it to show), or a target the session works on that its plugin draws there;
+  // the one left open for this session. A plugin not loaded yet, or targets not read yet, keep
+  // their place in the wish. None is open the first time: `o` opens the overview.
   const sides = useMemo(() => sidesOf(sessionSides, session), [sessionSides, session])
   const worksOn = useSessionTargets(id)
   const targetSides = useTargetSides(worksOn)
   const [wantedSide, setWantedSide] = useState(() => readWantedSide(id))
   const [sideFile, setSideFile] = useState<string | null>(null)
-  const sideId = openSideOf(wantedSide, [
-    ...sides.map(({ value }) => value.id),
-    ...targetSides.map((one) => one.id),
-  ])
+  const sideId = openSideOf(
+    wantedSide,
+    availableSidesOf([...sides.map(({ value }) => value.id), ...targetSides.map((one) => one.id)]),
+  )
+  const overview = sideId === OVERVIEW_SIDE
   const side = sides.find(({ value }) => value.id === sideId) ?? null
   const targetSide = targetSides.find((one) => one.id === sideId) ?? null
-  const splitOpen = side !== null || targetSide !== null
+  const splitOpen = overview || side !== null || targetSide !== null
   const chooseSide = useCallback(
     (next: string | null, file: string | null = null) => {
       setWantedSide(next)
       setSideFile(file)
       writeWantedSide(id, next)
-      if (next !== null) setOverlay(false)
     },
     [id],
   )
@@ -183,27 +162,11 @@ export const SessionView = ({
     [sides, openPluginSide, chooseSide],
   )
 
-  // The Activity panel sits beside the conversation when the page is wide and no side takes the
-  // room; otherwise it slides over it, on demand.
-  const inline = wide && !splitOpen
-  const activity = tab === "conversation" && (inline ? !hidden : overlay)
-  const toggleActivity = () => {
-    if (!inline) {
-      setOverlay(!overlay)
-      return
-    }
-    setHidden(!hidden)
-    try {
-      localStorage.setItem(ACTIVITY_HIDDEN, String(!hidden))
-    } catch {
-      // Kept for this visit only.
-    }
-  }
-
   const reading = useSessionReading(session, scroller)
   const { entries, items, turns, full, plan, waiting, waitingAway, search, jump, scrollToSeq } =
     reading
   const showTurn = reading.showTurn
+  const toggleOverview = useCallback(() => toggleSide(OVERVIEW_SIDE), [toggleSide])
   usePageContext(
     sessionPartOf(
       session,
@@ -256,6 +219,17 @@ export const SessionView = ({
       },
     },
     [lastReceipt, toggleLine, id],
+  )
+  useShortcut(
+    {
+      id: "session.overview",
+      keys: ["o"],
+      scope: "target",
+      group: SessionsWebMessages.text("shortcutsGroup"),
+      label: SessionsWebMessages.text("overview"),
+      run: toggleOverview,
+    },
+    [toggleOverview],
   )
   const searchable = turns.length > 0 && tab === "conversation"
   useShortcut(
@@ -352,12 +326,6 @@ export const SessionView = ({
     <div
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${tab === "conversation" ? "" : "hidden"}`}
     >
-      <TurnsBar
-        turns={turns}
-        onPick={showTurn}
-        search={search}
-        onShowActivity={activity ? undefined : toggleActivity}
-      />
       {entries === undefined ? (
         <div className="flex min-h-0 flex-1 flex-col gap-6 px-6 py-6">
           {reading.failed ? (
@@ -416,8 +384,9 @@ export const SessionView = ({
     </div>
   )
 
-  const sideTitle =
-    side !== null
+  const sideTitle = overview
+    ? t("overview")
+    : side !== null
       ? text(side.value.title)
       : targetSide !== null
         ? targetSide.target.label
@@ -436,30 +405,6 @@ export const SessionView = ({
           />
         </div>
       ) : null}
-      {activity ? (
-        inline ? (
-          <ActivityPanel
-            session={session}
-            items={items}
-            panels={panels}
-            onReveal={scrollToSeq}
-            onHide={toggleActivity}
-          />
-        ) : (
-          <div className="absolute inset-y-0 right-0 z-10 flex bg-raised shadow-lg">
-            <ActivityPanel
-              session={session}
-              items={items}
-              panels={panels}
-              onReveal={(seq) => {
-                setOverlay(false)
-                scrollToSeq(seq)
-              }}
-              onHide={toggleActivity}
-            />
-          </div>
-        )
-      ) : null}
     </div>
   )
 
@@ -467,7 +412,7 @@ export const SessionView = ({
     <ConversationSession value={id}>
       <SessionSideContext value={sideApi}>
         <div className="flex h-full min-h-0 flex-col">
-          <SessionTop
+          <SessionHeader
             session={session}
             onOptions={(options) => void onOptions(options)}
             onClose={onClose}
@@ -476,45 +421,58 @@ export const SessionView = ({
             sides={sides}
             openSide={sideId}
             onToggleSide={toggleSide}
+            overviewOpen={overview}
+            onToggleOverview={toggleOverview}
             worksOn={
               <WorksOn worksOn={worksOn} sides={targetSides} open={sideId} onToggle={toggleSide} />
             }
+            turns={turns}
+            onPickTurn={showTurn}
+            search={search}
           />
-          <div className="flex min-h-0 flex-1 flex-col px-5 pt-4 pb-5 sm:px-8 lg:px-12 lg:pb-8">
-            <div className="relative flex min-h-0 flex-1 overflow-hidden rounded-xl border border-default bg-raised shadow-xs">
-              {/* Always split: the conversation is never remounted when a side comes or goes. */}
-              <SplitPane
-                id="session.side"
-                className="h-full w-full"
-                panes={[
-                  { id: "main", min: 400, default: "fill", children: beside },
-                  {
-                    id: "side",
-                    ...(sideTitle === undefined ? {} : { label: sideTitle }),
-                    min: 360,
-                    max: 1200,
-                    default: SIDE_WIDTH,
-                    collapsed: splitOpen ? undefined : 0,
-                    children:
-                      side !== null ? (
-                        <SidePane
-                          key={side.value.id}
-                          side={side}
-                          session={session}
-                          file={sideFile}
-                          onClose={() => chooseSide(null)}
-                        />
-                      ) : targetSide !== null ? (
-                        <TargetSidePane
-                          key={targetSide.id}
-                          side={targetSide}
-                          onClose={() => chooseSide(null)}
-                        />
-                      ) : null,
-                  },
-                ]}
-              />
-            </div>
+          <div className="relative flex min-h-0 flex-1 bg-raised">
+            {/* Always split: the conversation is never remounted when a side comes or goes. */}
+            <SplitPane
+              id="session.side"
+              cover={SIDE_COVERS}
+              className="h-full w-full"
+              panes={[
+                { id: "main", min: 400, default: "fill", children: beside },
+                {
+                  id: "side",
+                  ...(sideTitle === undefined ? {} : { label: sideTitle }),
+                  min: 360,
+                  max: 1200,
+                  default: SIDE_WIDTH,
+                  collapsed: splitOpen ? undefined : 0,
+                  children: overview ? (
+                    <OverviewSide
+                      session={session}
+                      items={items}
+                      receipts={reading.receipts}
+                      panels={panels}
+                      onReveal={scrollToSeq}
+                      onChanges={session.workspace === null ? null : () => onTab("changes")}
+                      onClose={() => chooseSide(null)}
+                    />
+                  ) : side !== null ? (
+                    <SidePane
+                      key={side.value.id}
+                      side={side}
+                      session={session}
+                      file={sideFile}
+                      onClose={() => chooseSide(null)}
+                    />
+                  ) : targetSide !== null ? (
+                    <TargetSidePane
+                      key={targetSide.id}
+                      side={targetSide}
+                      onClose={() => chooseSide(null)}
+                    />
+                  ) : null,
+                },
+              ]}
+            />
           </div>
         </div>
       </SessionSideContext>
