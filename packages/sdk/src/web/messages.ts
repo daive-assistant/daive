@@ -86,6 +86,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "drafts.discardConfirm": "Discard?",
     "drafts.writing": "Claude is writing",
     "draft.badge": "Draft",
+    "draft.unborn": "Kept from my first change",
     "draft.saving": "Saving",
     "draft.kept": "Kept on disk",
     "draft.failed": "Not saved",
