@@ -197,32 +197,8 @@ cues:
 `@daive/sandbox/testing` gives tests the real app, in the test's process, on a temporary home:
 `TestApp` runs the project as Daive does, and `SandboxTestApp` runs its sandbox, with the fake, the
 seeds and the cues. `pluginClient` calls the plugin's RPCs as its page does; `sandboxClient` calls
-the sandbox's, as its Devtools do. Add `vitest` and `@effect/vitest` to the project:
-
-```json title="package.json"
-  "scripts": {
-    "sandbox": "daive sandbox",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@daive/core": "workspace:*",
-    "@daive/plugin-scripts": "workspace:*",
-    "@daive/sdk": "workspace:*",
-    "@effect/atom-react": "catalog:",
-    "effect": "catalog:",
-    "lucide-react": "catalog:",
-    "react": "catalog:"
-  },
-  "devDependencies": {
-    "@daive/sandbox": "workspace:*",
-    "@effect/vitest": "catalog:",
-    "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
-  }
-```
+the sandbox's, as its Devtools do. `vitest` and `@effect/vitest`, which run them, are in the
+project's `devDependencies` since its first page.
 
 Without settings, the plugin reads nothing and shows no issue:
 
@@ -297,7 +273,7 @@ it.live("the seed one-closed starts with issue #1 closed", () =>
 )
 ```
 
-Run them from `examples/tracker/`:
+Run them:
 
 ```sh
 pnpm test

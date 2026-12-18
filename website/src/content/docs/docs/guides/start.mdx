@@ -12,10 +12,17 @@ memory.
 
 ## Where the project lives
 
-Daive has no release yet, so a project lives in a clone of the
-[repository](https://github.com/daive-assistant/daive), in a folder of `examples/`. There,
-`workspace:*` and `catalog:` in a `package.json` resolve to the repository's own packages and
-versions. Make `examples/tracker/`, with three files.
+A project is a folder of yours, in a git repository of its own. Daive has no release yet, so the
+project takes Daive's packages from a clone of the
+[repository](https://github.com/daive-assistant/daive), installed as
+[Getting started](/daive/docs/getting-started/) says, and lives beside it:
+
+```
+daive/      the clone, after pnpm install
+tracker/    your project
+```
+
+Make `tracker/` and run `git init` there, then write four files.
 
 ```json title="package.json"
 {
@@ -24,24 +31,33 @@ versions. Make `examples/tracker/`, with three files.
   "type": "module",
   "scripts": {
     "sandbox": "daive sandbox",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@daive/core": "workspace:*",
-    "@daive/sdk": "workspace:*",
-    "@effect/atom-react": "catalog:",
-    "effect": "catalog:",
-    "lucide-react": "catalog:",
-    "react": "catalog:"
+    "@daive/core": "link:../daive/packages/core",
+    "@daive/sdk": "link:../daive/packages/sdk",
+    "@effect/atom-react": "link:../daive/packages/sandbox/node_modules/@effect/atom-react",
+    "effect": "link:../daive/packages/sandbox/node_modules/effect",
+    "lucide-react": "link:../daive/packages/sandbox/node_modules/lucide-react",
+    "react": "link:../daive/packages/sandbox/node_modules/react"
   },
   "devDependencies": {
-    "@daive/sandbox": "workspace:*",
-    "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "typescript": "catalog:"
+    "@daive/sandbox": "link:../daive/packages/sandbox",
+    "@effect/vitest": "link:../daive/packages/sandbox/node_modules/@effect/vitest",
+    "@types/node": "link:../daive/packages/sandbox/node_modules/@types/node",
+    "@types/react": "link:../daive/packages/sandbox/node_modules/@types/react",
+    "typescript": "link:../daive/node_modules/typescript",
+    "vitest": "link:../daive/node_modules/vitest"
   }
 }
 ```
+
+`@daive/core` and `@daive/sandbox` run the project. The other `dependencies` are what the files of a
+plugin import, and the other `devDependencies` are what its typecheck and its tests need. Each is a
+link to the very copy the clone holds: a plugin's `effect` or `react` must be the module Daive
+loaded, and Daive refuses a project that holds two. Once Daive is released, a version will take the
+place of each link; the rest of the project will not change.
 
 ```json title="tsconfig.json"
 {
@@ -76,12 +92,17 @@ export default defineConfig({
 })
 ```
 
-Then run `pnpm install` at the root of the repository.
+What a machine installs or keeps stays out of git: the state of Daive (`.daive/`), and where a run
+and a sandbox listen.
 
-The repository's own tests (`pnpm test` at its root) hold every plugin folder under `examples/` to
-the layout of Daive's plugins, a `package.json` named `@daive/plugin-<folder>`: they fail on this
-project, which is yours and not part of Daive. Its own tests, on the page
-[Try it and test it](/daive/docs/guides/test/), run from its folder.
+```txt title=".gitignore"
+node_modules/
+.daive/
+.daive-dev.json
+.daive-sandbox.json
+```
+
+Then run `pnpm install` in `tracker/`. Every command of these pages runs from there.
 
 ## The plugin's folder
 
@@ -229,7 +250,7 @@ export const IssuesPage = (): ReactNode => {
 
 ## Try it
 
-From `examples/tracker/`:
+`pnpm typecheck` says nothing when the types agree. Then:
 
 ```sh
 pnpm sandbox
