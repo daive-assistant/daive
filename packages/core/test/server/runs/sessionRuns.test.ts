@@ -8,6 +8,7 @@ import {
 import { endNoticeOf, noticeOf } from "../../../src/server/runs/domain/notices.ts"
 import { matches, summaryOf } from "../../../src/server/runs/domain/runRecord.ts"
 import {
+  cardAsks,
   dueLetters,
   FOUND_AT_MOST,
   foundActions,
@@ -261,6 +262,33 @@ describe("why a launch cannot start, in English", () => {
       needsEnglish([], literal("it is gone"), english),
       "Daive did not launch it: it is gone",
     )
+  })
+})
+
+describe("what the launch card asks me instead of Claude", () => {
+  it("asks the values, the workspace, the reads and the targets to read again or a workspace", () => {
+    const gone = { kind: "gitlab.merge_request", id: "42" }
+    for (const need of [
+      { _tag: "Input", name: "reviewer", issue: null },
+      { _tag: "Workspace", options: ["api", "web"], linked: [] },
+      { _tag: "Reading", name: "branch" },
+      { _tag: "TargetGone", target: gone, reason: literal("gone") },
+      { _tag: "Target", role: "workspace", kind: "workspace" },
+    ] as const) {
+      assert.isTrue(cardAsks(need), need._tag)
+    }
+  })
+
+  it("leaves to Claude a problem of the action, a target it is not offered on, too many", () => {
+    for (const need of [
+      { _tag: "Issues", issues: [] },
+      { _tag: "NotOffered", kind: "probe.thing" },
+      { _tag: "TooMany", role: "target", max: 1 },
+      { _tag: "Target", role: "target", kind: "probe.thing" },
+      { _tag: "NoWorkspace", reason: literal("none") },
+    ] as const) {
+      assert.isFalse(cardAsks(need), need._tag)
+    }
   })
 })
 

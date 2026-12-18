@@ -67,6 +67,23 @@ describe("a launch Claude drafts", () => {
       { what: "reviewer", from: "lea", to: "max" },
       { what: "targets", from: ["team/api!42"], to: [`${MR}:43`] },
     ])
+    // A target I picked, named by the run that took it.
+    const labels = new Map([[`${MR}:43`, "team/api!43"]])
+    assert.deepStrictEqual(changesOf(draft, [request("43", { reviewer: "lea" })], { labels }), [
+      { what: "targets", from: ["team/api!42"], to: ["team/api!43"] },
+    ])
+  })
+
+  it("tells the workspace I picked for a draft that had none", () => {
+    const none: LaunchDraft = { ...draft, planned: [] }
+    assert.deepStrictEqual(changesOf(none, [request("42", { reviewer: "lea" })]), [
+      { what: "workspace", from: null, to: "api" },
+    ])
+    // The session's own workspace, which the draft would have taken: not a change of mine.
+    assert.deepStrictEqual(
+      changesOf(none, [request("42", { reviewer: "lea" })], { workspace: "api" }),
+      [],
+    )
   })
 
   it("keeps Claude's words short and its targets few", () => {

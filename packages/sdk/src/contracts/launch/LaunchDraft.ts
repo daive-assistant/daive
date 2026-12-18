@@ -54,14 +54,23 @@ const refsOf = (requests: ReadonlyArray<LaunchRequest>): ReadonlyArray<string> =
       .map((ref) => `${ref.kind}:${ref.id}`),
   )
 
+/** What `changesOf` may know besides the draft. */
+export interface DraftKnown {
+  /** The label of a target by `kind:id`, for one Claude did not name. */
+  readonly labels?: ReadonlyMap<string, string>
+  /** The workspace the draft had when it planned nothing (the session's): not a change of mine. */
+  readonly workspace?: string | null
+}
+
 /**
  * What I changed of `draft` in `requests`, as Claude reads it: each input whose value is not the
- * one Claude asked, the targets when they are not those it asked (by label when it named them),
- * and the workspace. Pure.
+ * one Claude asked, the targets when they are not those it asked (by label when it named them, or
+ * when `known.labels` has one I picked), and the workspace. Pure.
  */
 export const changesOf = (
   draft: LaunchDraft,
   requests: ReadonlyArray<LaunchRequest>,
+  known: DraftKnown = {},
 ): ReadonlyArray<DraftChange> => {
   const changes: Array<DraftChange> = []
   const inputs = requests[0]?.inputs ?? {}
@@ -75,14 +84,16 @@ export const changesOf = (
   const given = refsOf(requests)
   if (fingerprint(asked) !== fingerprint(given)) {
     const labelOf = (key: string) =>
-      draft.asked.targets.find((ref) => `${ref.kind}:${ref.id}` === key)?.label ?? key
+      draft.asked.targets.find((ref) => `${ref.kind}:${ref.id}` === key)?.label ??
+      known.labels?.get(key) ??
+      key
     changes.push({
       what: "targets",
       from: draft.asked.targets.map((ref) => ref.label),
       to: given.map(labelOf),
     })
   }
-  const was = draft.planned[0]?.request.workspace ?? null
+  const was = draft.planned[0]?.request.workspace ?? known.workspace ?? null
   const now = requests[0]?.workspace ?? null
   if (now !== null && now !== was) changes.push({ what: "workspace", from: was, to: now })
   return changes
