@@ -1,4 +1,4 @@
-import { type AnyCatalog, defineMessages } from "../i18n/index.ts"
+import { type AnyCatalog, defineMessages, type Formatters } from "../i18n/index.ts"
 
 /**
  * What the SDK's own web pieces say (`PluginBoundary`, `OutputView`, the filter editor, the
@@ -75,6 +75,8 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     readFailed: "The list could not be read",
     filterPlaceholder: "Filter by reference or title",
     selectRow: (p: { target: string }) => `Select ${p.target}`,
+    /** The selection of a list of targets, launched as a batch: one run per target. */
+    launchOn: (p: { n: number }, f: Formatters) => `Launch on ${f.number(p.n)}`,
     "author.newConversation": "New conversation",
     "author.close": "Close",
     "author.starting": "Starting Claude",

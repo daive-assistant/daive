@@ -121,6 +121,7 @@ import {
   workspaceOptions,
 } from "../model/launchModel.ts"
 import { menuOf, snapshotsOf } from "../model/menuModel.ts"
+import { LaunchTargets } from "./LaunchTargets.tsx"
 import { fieldsOf } from "./launchFields.ts"
 import { SubjectTile } from "./SubjectLook.tsx"
 
@@ -966,6 +967,34 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       </LaunchState>
     )
   }
+  // A batch: each target launched on its own, those that cannot be read said in their line.
+  if (input.batch === true && targets.length > 1 && AsyncResult.isSuccess(lookups)) {
+    const found = snapshotsOf(lookups.value.filter((one) => one._tag === "Found")) ?? []
+    if (launchable === null) {
+      return (
+        <LaunchState>
+          <div className="flex flex-col gap-3">
+            <p className="text-small text-secondary">{t("pickAction")}</p>
+            <SubjectPicker
+              snapshots={found.slice(0, 1)}
+              context={catalog.context}
+              onPick={setSubject}
+            />
+          </div>
+        </LaunchState>
+      )
+    }
+    return (
+      <LaunchTargets
+        launchable={launchable}
+        lookups={lookups.value}
+        catalog={catalog.catalog}
+        context={catalog.context}
+        choices={choices}
+        setChoices={setChoices}
+      />
+    )
+  }
   const snapshots =
     targets.length === 0 ? [] : AsyncResult.isSuccess(lookups) ? snapshotsOf(lookups.value) : null
   if (snapshots === null) {
@@ -1033,6 +1062,6 @@ export const LaunchHost = () => {
     else if (path !== openedAt) closeLaunch()
   }, [input, path, openedAt])
   if (input === null) return null
-  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}`
+  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}`
   return <LaunchDialog key={key} input={input} />
 }

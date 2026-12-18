@@ -30,6 +30,8 @@ export const removingAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pi
 export const approveRunsAtom = DaiveClient.mutation("ApproveRuns")
 /** In its turn (Retry), not before an hour, or now. */
 export const setRunStartAtom = DaiveClient.mutation("SetRunStart")
+/** A batch of mine: one run per target, one group (the launch dialog's batch mode). */
+export const launchManyAtom = DaiveClient.mutation("LaunchMany")
 
 /**
  * What each of `ids` (joined by `,`) was planned on (`Run.request.seen`), as its page reads it:

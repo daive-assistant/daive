@@ -4,7 +4,7 @@
  * other features mount of runs: what a session works on and the run that opened it, the targets
  * of a workspace, the status of a run a notice is about, a run's wait answered in place and what
  * can be done to a run; the pill of the queue, in the header; the second click of Start now, which
- * the launch dialog asks too.
+ * the launch dialog asks too, and the launch of a batch.
  */
 export { ActivityBadge } from "./components/ActivityBadge.tsx"
 export { NoticeRunStatus } from "./components/NoticeRunStatus.tsx"
@@ -24,6 +24,7 @@ export {
   useTargetSides,
   WorksOn,
 } from "./components/WorksOn.tsx"
+export { launchManyAtom } from "./data/queue.ts"
 export {
   resumeRunAtom,
   runsAtom,

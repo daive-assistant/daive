@@ -17,6 +17,9 @@ import { CatalogWebMessages } from "../messages.ts"
 import {
   actionableNeeds,
   actionDefOf,
+  batchNeedsOf,
+  batchRowOf,
+  batchStartOf,
   besidesFooter,
   checkoutText,
   choicesOf,
@@ -40,6 +43,7 @@ import {
   routeAfterLaunch,
   sessionNamePlaceholder,
   shownNeeds,
+  typedInputsOf,
   valuesOf,
   workspaceOptions,
 } from "./launchModel.ts"
@@ -498,5 +502,71 @@ describe("routeAfterLaunch", () => {
   it("goes nowhere when the caller asked to stay", () => {
     expect(routeAfterLaunch("stay", "r1", "s1")).toBeNull()
     expect(routeAfterLaunch("stay", "r1", null, "/p/x")).toBeNull()
+  })
+})
+
+describe("a batch", () => {
+  const NOW = 50_000_000
+  const MINUTE = 60_000
+  const here = { workspace: "api", checkout: { _tag: "Main" as const }, path: "/w/api" }
+  const mrOf = (id: string) => ({ "forge.merge_request": [{ kind: "forge.merge_request", id }] })
+  const bound: Launchable = {
+    ...launchable,
+    bindings: [{ kind: "forge.merge_request", inputs: { log: { from: "target", field: "log" } } }],
+  }
+
+  it("asks once for all only what no binding of the targets' kind fills", () => {
+    expect([...typedInputsOf(bound, "forge.merge_request")]).toEqual(["note"])
+    expect([...typedInputsOf(launchable, "forge.merge_request")]).toEqual(["note", "log"])
+  })
+
+  it("says how each target stands: ready, reading, or the first thing of its own it needs", () => {
+    const typed = new Set(["note"])
+    const row = (needs: ReadonlyArray<Need>, ready = false) =>
+      batchRowOf({ ...emptyPlan, needs, request: ready ? request : null }, bound, catalog, typed)
+    expect(row([], true)).toEqual({ _tag: "Ready" })
+    // Waiting only for what I type for all: ready, the footer says what is missing.
+    expect(row([{ _tag: "Input", name: "note", issue: null }])).toEqual({ _tag: "Ready" })
+    expect(row([{ _tag: "Reading", name: "log" }])).toEqual({ _tag: "Reading" })
+    const reason = literal("its source was deleted")
+    expect(
+      row([
+        { _tag: "Input", name: "note", issue: null },
+        { _tag: "Checkout", reason },
+      ]),
+    ).toEqual({ _tag: "Needs", need: { _tag: "branch" }, why: reason })
+    expect(
+      batchNeedsOf([
+        { _tag: "Ready" },
+        { _tag: "Needs", need: { _tag: "branch" }, why: null },
+        { _tag: "Needs", need: { _tag: "unreadable" }, why: null },
+        { _tag: "Needs", need: { _tag: "branch" }, why: reason },
+      ]),
+    ).toEqual([
+      { need: { _tag: "branch" }, n: 2 },
+      { need: { _tag: "unreadable" }, n: 1 },
+    ])
+  })
+
+  it("starts its first run now and its last after the others, one folder after the other", () => {
+    const empty: QueueView = {
+      state: {
+        runs: [],
+        kinds: ["helper"],
+        limits: { atOnce: 4, aloneAtOnce: 3, paused: false, alonePaused: false, quotaUntil: null },
+      },
+      typicalMs: { "helper:fix-ci": 10 * MINUTE },
+      ready: true,
+    }
+    const three = ["1", "2", "3"].map((id) => ({ placement: here, targets: mrOf(id) }))
+    // All three write in the folder of `api`: each starts when the one before it ends.
+    expect(batchStartOf(empty, launchable, three, NOW)).toEqual({
+      first: NOW,
+      last: NOW + 20 * MINUTE,
+    })
+    expect(batchStartOf({ ...empty, typicalMs: {} }, launchable, three, NOW)).toEqual({
+      first: NOW,
+      last: null,
+    })
   })
 })

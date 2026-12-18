@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   admit,
+  bindingFor,
   type CatalogSnapshot,
   type Checkout,
   type Choices,
@@ -478,3 +479,158 @@ export const outsideInputsOf = (plan: LaunchPlan, launchable: Launchable): Reado
   plan.inputs
     .filter((input) => input.trust === "outside" || input.trust === "team")
     .map((input) => labelOfInput(launchable, input.name))
+
+/**
+ * The inputs of a batch I type once for all, on targets of `kind`: those its binding does not
+ * fill (from the target, the workspace or a value). Pure.
+ */
+export const typedInputsOf = (launchable: Launchable, kind: string): ReadonlySet<string> => {
+  const bound = bindingFor(launchable, kind)?.inputs ?? {}
+  return new Set(
+    launchable.inputs.filter((input) => bound[input.name] === undefined).map((one) => one.name),
+  )
+}
+
+/** What a target of a batch needs, in a few words, beyond what I type for all. */
+export type BatchNeed =
+  | { readonly _tag: "branch" }
+  | { readonly _tag: "workspace" }
+  | { readonly _tag: "unreadable" }
+  | { readonly _tag: "input"; readonly input: Text }
+  | { readonly _tag: "queued" }
+  | { readonly _tag: "other" }
+
+/** How a target of a batch stands, its own plan made. */
+export type BatchRow =
+  | { readonly _tag: "Ready" }
+  | { readonly _tag: "Reading" }
+  /** `why`: the need's sentence, as the plain dialog says it. */
+  | { readonly _tag: "Needs"; readonly need: BatchNeed; readonly why: Text | null }
+
+const batchNeedOf = (need: Need, launchable: Launchable): BatchNeed => {
+  switch (need._tag) {
+    case "Checkout":
+      return { _tag: "branch" }
+    case "Workspace":
+    case "NoWorkspace":
+      return { _tag: "workspace" }
+    case "Target":
+      return need.kind === WORKSPACE_KIND ? { _tag: "workspace" } : { _tag: "other" }
+    case "TargetGone":
+      return { _tag: "unreadable" }
+    case "Input":
+      return { _tag: "input", input: labelOfInput(launchable, need.name) }
+    case "Busy":
+      return { _tag: "queued" }
+    default:
+      return { _tag: "other" }
+  }
+}
+
+/**
+ * How one target of a batch stands, from its plan: ready; reading; or the first thing it needs
+ * that is not one I type for all (`typed`), which the footer counts and `Open alone` asks. A target
+ * that waits only for what I type is ready: the footer says what is missing. Pure.
+ */
+export const batchRowOf = (
+  plan: LaunchPlan,
+  launchable: Launchable,
+  catalog: CatalogSnapshot,
+  typed: ReadonlySet<string>,
+): BatchRow => {
+  if (plan.request !== null) return { _tag: "Ready" }
+  const own = plan.needs.filter(
+    (need) => !(need._tag === "Input" && typed.has(need.name)) && need._tag !== "Reading",
+  )
+  const [first] = own
+  if (first === undefined) {
+    return plan.needs.some((need) => need._tag === "Reading")
+      ? { _tag: "Reading" }
+      : { _tag: "Ready" }
+  }
+  return {
+    _tag: "Needs",
+    need: batchNeedOf(first, launchable),
+    why: needTexts([first], launchable, catalog)[0] ?? null,
+  }
+}
+
+/** The needs of a batch's targets, each once with how many targets have it, in first-seen order. */
+export const batchNeedsOf = (
+  rows: ReadonlyArray<BatchRow>,
+): ReadonlyArray<{ readonly need: BatchNeed; readonly n: number }> => {
+  const counted = new Map<string, { need: BatchNeed; n: number }>()
+  for (const row of rows) {
+    if (row._tag !== "Needs") continue
+    const key = JSON.stringify(row.need)
+    const known = counted.get(key)
+    counted.set(key, { need: row.need, n: (known?.n ?? 0) + 1 })
+  }
+  return [...counted.values()]
+}
+
+/** Around when the first and the last run of a batch would start (`null`: no time to tell). */
+export interface BatchStart {
+  readonly first: number | null
+  readonly last: number | null
+}
+
+/**
+ * When a batch of mine of `launchable` would start, each run planned at its placement on its
+ * targets (`planned`, in its order), as the queue `view` sees it at `now`: each imagined where
+ * `placeOfNew` puts it, after the one before, then `forecast` played on the queue with them, as
+ * the server will. Pure.
+ */
+export const batchStartOf = (
+  view: QueueView,
+  launchable: Launchable,
+  planned: ReadonlyArray<{
+    readonly placement: PlannedPlacement
+    readonly targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>
+  }>,
+  now: number,
+): BatchStart => {
+  const runs = [...view.state.runs]
+  const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
+  const ids: Array<string> = []
+  planned.forEach((one, index) => {
+    const id = `${IMAGINED}#${index}`
+    const queue = runs
+      .filter((run) => run.status === "queued" && !isStep(run))
+      .sort((a, b) => rankOf(a) - rankOf(b) || a.createdAt - b.createdAt)
+    const imagined: GateRun = {
+      id,
+      parent: null,
+      kind: launchable.subject.kind,
+      subject: subjectKey(launchable.subject),
+      status: "queued",
+      createdAt: now,
+      startedAt: null,
+      updatedAt: now,
+      alone: false,
+      claims: claimsOf(launchable, one.placement, one.targets),
+      hold: {
+        since: now,
+        rank: Math.max(now, ...queue.map(rankOf)) + 1,
+        notBefore: null,
+        approval: false,
+        tries: 0,
+        note: null,
+        changes: [],
+      },
+    }
+    const rank = ranksFor([...queue, imagined], [id], placeOfNew(queue, false))?.get(id)
+    runs.push(
+      rank === undefined || imagined.hold === null
+        ? imagined
+        : { ...imagined, hold: { ...imagined.hold, rank } },
+    )
+    ids.push(id)
+  })
+  const expected = forecast({ ...view.state, runs }, view.typicalMs, now)
+  const at = (id: string | undefined) => {
+    const one = id === undefined ? undefined : expected.get(id)
+    return one?._tag === "At" ? one.at : null
+  }
+  return { first: at(ids[0]), last: at(ids.at(-1)) }
+}

@@ -25,7 +25,14 @@ import {
   serverNow,
   toast,
 } from "@daive/sdk/ui"
-import { causeTextOf, failureTextOf, navigate, runMarkOf, useShortcut } from "@daive/sdk/web"
+import {
+  causeTextOf,
+  failureTextOf,
+  navigate,
+  runMarkOf,
+  targetKindAtom,
+  useShortcut,
+} from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -64,10 +71,12 @@ import { runsAtom, stopRunAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import {
   canStartNow,
+  entryMoveOf,
   folderLabelOf,
+  groupsOf,
   heldByMe,
+  idsOfEntry,
   moveOf,
-  moveToOf,
   previewOf,
   type ReasonContext,
   type Shift,
@@ -75,6 +84,7 @@ import {
   standstillOf,
   standstillText,
   targetLabelOf,
+  type UpNextEntry,
   type WaitingLine,
   type WorkingLine,
 } from "../model/queueModel.ts"
@@ -464,27 +474,119 @@ const orderAfter = (
 /** What the forecast says of a moved order: its times, how they changed, the moved view. */
 interface Played {
   readonly at: number
+  /** The order of the entries of Up next (their keys) it plays. */
   readonly order: ReadonlyArray<string>
   readonly moved: QueueView
   readonly expected: ReadonlyMap<string, Expected>
   readonly shifts: ReadonlyMap<string, Shift>
 }
 
-/** Plays the forecast again on `order`, an order of `ids` (Up next) that one move made. */
-const playOf = (view: QueueView, ids: ReadonlyArray<string>, order: ReadonlyArray<string>) => {
+/**
+ * Plays the forecast again on `order`, an order of the entries `entries` of Up next (by key) that
+ * one move made: a folded batch moves all its runs.
+ */
+const playOf = (
+  view: QueueView,
+  entries: ReadonlyArray<UpNextEntry>,
+  order: ReadonlyArray<string>,
+) => {
   const at = serverNow()
   const before = forecast(view.state, view.typicalMs, at)
-  const move = moveOf(ids, order)
-  const moved = move === null ? view : previewOf(view, move.ids, move.to)
-  const expected = move === null ? before : forecast(moved.state, view.typicalMs, at)
+  const keys = entries.map((entry) => entry.key)
+  const move = moveOf(keys, order)
+  const runs =
+    move === null
+      ? null
+      : entryMoveOf(entries, move.ids, move.to._tag === "After" ? move.to.run : null)
+  const moved = runs === null ? view : previewOf(view, runs.ids, runs.to)
+  const expected = runs === null ? before : forecast(moved.state, view.typicalMs, at)
   return { at, order, moved, expected, shifts: shiftsOf(before, expected) } satisfies Played
+}
+
+/** "Review · 12 merge requests": a folded batch's action and how many targets it has, in words. */
+const useBatchTitle = (
+  entry: Extract<UpNextEntry, { readonly _tag: "Batch" }>,
+  run: RunSummary | undefined,
+): string => {
+  const t = useT(RunsWebMessages)
+  const show = useText()
+  const [target] = run === undefined ? [] : Object.values(run.targets).flat()
+  const kind = useAtomValue(targetKindAtom(target?.kind ?? ""))
+  const { done, working, waiting } = entry.counts
+  return t("queue.batch", {
+    action: run === undefined ? "…" : show(run.label),
+    targets: t("queue.batchTargets", {
+      n: done + working + waiting,
+      kind: kind === null ? "" : show(kind.plural).toLowerCase(),
+    }),
+    done,
+    working,
+    waiting,
+  })
+}
+
+/** A batch folded into one line of Up next: how far it went, its time, moved whole. */
+const BatchRow = ({
+  entry,
+  now,
+  run,
+  sort,
+}: {
+  readonly entry: Extract<UpNextEntry, { readonly _tag: "Batch" }>
+  readonly now: LineNow
+  readonly run: RunSummary | undefined
+  readonly sort: RowSort | undefined
+}) => {
+  const t = useT(RunsWebMessages)
+  const title = useBatchTitle(entry, run)
+  const [first] = entry.lines
+  const time =
+    first === undefined || heldByMe(first.reasons) ? null : now.shift !== undefined ? (
+      <ShiftedTime shift={now.shift} />
+    ) : now.expected?._tag === "At" ? (
+      <ExpectedTime at={now.expected.at} what="starts" />
+    ) : now.expected?._tag === "Mine" ? null : (
+      <ExpectedTime at={null} what="starts" />
+    )
+  return (
+    <QueueRow
+      id={first?.id ?? entry.key}
+      run={run}
+      title={title}
+      showTarget={false}
+      handle={sort?.handle}
+      mark={runMarkOf({ status: "queued" })}
+      position={now.position}
+      why={t("queue.batchWhy", { n: entry.lines.length })}
+      time={time}
+      actions={
+        sort === undefined || sort.menu.length === 0 ? undefined : (
+          <Menu
+            align="end"
+            aria-label={t("queue.actions", { name: title })}
+            items={sort.menu}
+            trigger={
+              <IconButton
+                icon={Ellipsis}
+                size="sm"
+                label={t("queue.actions", { name: title })}
+                shortcut="A"
+                data-actions=""
+              />
+            }
+          />
+        )
+      }
+    />
+  )
 }
 
 /**
  * Up next, a list I put in order: by its grips, `Alt+↑` / `Alt+↓` or its lines' menus. While a
  * line is lifted the forecast plays again on the order under it: the times that change show the
  * old one, an arrow and the new one; `Esc` puts everything back, dropping saves. Just after a move,
- * the changed times stay marked three seconds.
+ * the changed times stay marked three seconds. More than three neighbours of one batch fold into
+ * one line (`groupsOf`), which moves them all.
  */
 const UpNextList = ({
   view,
@@ -506,31 +608,36 @@ const UpNextList = ({
   const remove = useRemove()
   const { start, dialog } = useStartNow(context)
   const shown = lines.filter((line) => !removing.has(line.id))
-  const ids = shown.map((line) => line.id)
+  const entries = groupsOf(shown, [...byId.values()])
+  const keys = entries.map((entry) => entry.key)
   const [preview, setPreview] = useState<ReadonlyArray<string> | null>(null)
   const [lifted, setLifted] = useState<string | null>(null)
   const [recent, setRecent] = useState<Played | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const key = ids.join(",")
-  // `key` is `ids`, as text: the same lines give the same play.
+  const key = keys.join(",")
+  // `key` is the entries, as text: the same entries give the same play.
   const played = useMemo(
-    () => (preview === null ? null : playOf(view, ids, preview)),
+    () => (preview === null ? null : playOf(view, entries, preview)),
     [preview, view, key],
   )
 
-  const nowOf = (line: WaitingLine): LineNow => {
-    const order = played?.order ?? recent?.order ?? ids
-    const shift = played?.shifts.get(line.id) ?? recent?.shifts.get(line.id)
+  const nowOf = (entry: UpNextEntry): LineNow => {
+    const order = played?.order ?? recent?.order ?? keys
+    const [id] = idsOfEntry(entry)
+    const lineId = id ?? entry.key
+    const shift = played?.shifts.get(lineId) ?? recent?.shifts.get(lineId)
     const standstill =
       played !== null &&
-      lifted === line.id &&
-      played.order.indexOf(line.id) !== ids.indexOf(line.id)
-        ? standstillOf(played.moved, line.id, shift, played.at)
+      entry._tag === "Line" &&
+      lifted === entry.key &&
+      played.order.indexOf(entry.key) !== keys.indexOf(entry.key)
+        ? standstillOf(played.moved, lineId, shift, played.at)
         : null
+    const first = entry._tag === "Line" ? entry.line : entry.lines[0]
     return {
-      position: order.indexOf(line.id) + 1,
-      expected: played?.expected.get(line.id) ?? recent?.expected.get(line.id) ?? line.expected,
+      position: order.indexOf(entry.key) + 1,
+      expected: played?.expected.get(lineId) ?? recent?.expected.get(lineId) ?? first?.expected,
       shift,
       standstill: standstill === null ? null : standstillText(standstill, context.labelOf),
     }
@@ -544,8 +651,9 @@ const UpNextList = ({
   }
 
   const onMove = async (moving: ReadonlyArray<string>, to: MovedTo): Promise<Text | null> => {
-    mark(playOf(view, ids, orderAfter(ids, moving, to.index)))
-    const exit = await move({ payload: { ids: moving, to: moveToOf(to.before) } })
+    mark(playOf(view, entries, orderAfter(keys, moving, to.index)))
+    const runs = entryMoveOf(entries, moving, to.before)
+    const exit = await move({ payload: { ids: runs.ids, to: runs.to } })
     if (Exit.isSuccess(exit)) return null
     mark(null)
     // Refused: the gate says why; anything else, Daive did not answer.
@@ -554,25 +662,40 @@ const UpNextList = ({
       : RunsWebMessages.text("queue.notMoved")
   }
 
+  /** The line of the entry `key`, when it is one run: Start now and Remove act on it alone. */
+  const lineOf = (key: string): WaitingLine | undefined => {
+    const entry = entries.find((one) => one.key === key)
+    return entry?._tag === "Line" ? entry.line : undefined
+  }
+
   return (
     <div
       onKeyDownCapture={rowKeysOf({
         start: (id) => {
-          const line = shown.find((one) => one.id === id)
+          const line = lineOf(id)
           if (line !== undefined) void start(line)
         },
-        remove,
+        remove: (id) => {
+          if (lineOf(id) !== undefined) remove(id)
+        },
       })}
     >
       <List
         aria-label={t("queue.upNext")}
-        items={shown}
-        getKey={(line) => line.id}
-        onOpen={(line) => navigate(runRoute(line.id))}
+        items={entries}
+        getKey={(entry) => entry.key}
+        onOpen={(entry) => {
+          const [id] = idsOfEntry(entry)
+          if (id !== undefined) navigate(runRoute(id))
+        }}
         sortable={{
-          nameOf: (line) => {
-            const run = byId.get(line.id)
-            return run === undefined ? line.id : show(run.label)
+          nameOf: (entry) => {
+            const [id] = idsOfEntry(entry)
+            const run = id === undefined ? undefined : byId.get(id)
+            const name = run === undefined ? (id ?? entry.key) : show(run.label)
+            return entry._tag === "Line"
+              ? name
+              : t("queue.batchName", { name, n: entry.lines.length })
           },
           onMove,
           onPreview: (order) => {
@@ -581,22 +704,34 @@ const UpNextList = ({
           },
           announce: (id, order) => {
             setLifted(id)
-            const expected = playOf(view, ids, order).expected.get(id)
+            const entry = entries.find((one) => one.key === id)
+            const [first] = entry === undefined ? [] : idsOfEntry(entry)
+            const expected =
+              first === undefined ? undefined : playOf(view, entries, order).expected.get(first)
             return expected?._tag === "At" ? t("queue.announce", { at: expected.at }) : null
           },
           disabled: stale ? t("queue.offline") : undefined,
         }}
-        renderRow={(line, { sort }) => (
-          <UpNextRow
-            line={line}
-            now={nowOf(line)}
-            run={byId.get(line.id)}
-            context={context}
-            sort={sort}
-            onStart={(one) => void start(one)}
-            onRemove={remove}
-          />
-        )}
+        renderRow={(entry, { sort }) =>
+          entry._tag === "Line" ? (
+            <UpNextRow
+              line={entry.line}
+              now={nowOf(entry)}
+              run={byId.get(entry.line.id)}
+              context={context}
+              sort={sort}
+              onStart={(one) => void start(one)}
+              onRemove={remove}
+            />
+          ) : (
+            <BatchRow
+              entry={entry}
+              now={nowOf(entry)}
+              run={byId.get(entry.lines[0]?.id ?? "")}
+              sort={sort}
+            />
+          )
+        }
       />
       {dialog}
     </div>

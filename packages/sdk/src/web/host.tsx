@@ -31,6 +31,12 @@ export interface LaunchInput {
    * closes the dialog, for a surface that shows the new session where it is.
    */
   readonly after?: "open" | "stay"
+  /**
+   * The targets are a batch (a selection of a list): one run per target, the inputs I type the
+   * same for all, those drawn from a target resolved for each. With a single target, the dialog
+   * is the plain one.
+   */
+  readonly batch?: boolean
 }
 
 /** A toast: references and states only, never what someone wrote. */
