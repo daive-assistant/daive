@@ -2,12 +2,14 @@ import {
   isDaivePage,
   isRunUnderWay,
   launchableIn,
+  liveTasksOf,
   outputFormKey,
   pageField,
   type Run,
   RunMessages,
   subjectKey,
   type Text,
+  WorkMessages,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -47,6 +49,7 @@ import {
   usePageContext,
   useSlots,
   VerdictBadge,
+  workAtom,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, type Exit, Option } from "effect"
@@ -195,6 +198,10 @@ const Moves = ({ run }: { readonly run: Run }) => {
   const resume = useAtomSet(resumeRunAtom, { mode: "promiseExit" })
   const dismiss = useAtomSet(dismissRunAtom, { mode: "promiseExit" })
   const payload = { payload: { id: run.id } }
+  // What closes with the processes of its sessions, said on the button: no surprise.
+  const tree = useAtomValue(workAtom({ _tag: "Run", id: run.id }))
+  const background = AsyncResult.isSuccess(tree) ? liveTasksOf(tree.value.values()) : 0
+  const tw = useT(WorkMessages)
   return (
     <>
       {moves.dismiss ? (
@@ -212,12 +219,12 @@ const Moves = ({ run }: { readonly run: Run }) => {
           icon={Pause}
           onClick={async () => tell(await pause(payload), t("pausedToast"))}
         >
-          {t("pause")}
+          {background > 0 ? tw("pauseWith", { count: background }) : t("pause")}
         </Button>
       ) : null}
       {moves.stop ? (
         <Button variant="secondary" icon={Square} onClick={() => setConfirmStop(true)}>
-          {t("stop")}
+          {background > 0 ? tw("stopWith", { count: background }) : t("stop")}
         </Button>
       ) : null}
       {moves.abandon ? (
