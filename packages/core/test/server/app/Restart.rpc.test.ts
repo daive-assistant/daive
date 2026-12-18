@@ -818,7 +818,12 @@ describe("runs across a restart of Daive", () => {
             (it) => it.status === "running" && (it.pause ?? null) === null,
           )
           assert.deepStrictEqual([resumed.status, resumed.pause ?? null], ["running", null])
-          assert.strictEqual((yield* runWhen(id)).status, "waiting")
+          // The run follows its session: its limit fell with the pause, and it is not given up yet.
+          const following = yield* runWhen(id, (it) => it.waits.length === 0)
+          assert.deepStrictEqual(
+            [following.status, following.waits, following.error],
+            ["running", [], null],
+          )
           // It comes back unable to follow the run: the run is given up, its turn stopped.
           yield* registerAcme({ talks: talksLong })
           const cut = yield* runWhen(id, (it) => it.status === "interrupted")
