@@ -70,6 +70,7 @@ export const workUnderWay = conversation("work-under-way", {
             input: { file_path: "src/receivers.ts" },
             result: "export const receive = (request) => verify(request.headers)",
           }),
+          step.progress({ tokens: 7_000, tools: 1, lastTool: "Read" }),
           step.waitCue({ name: WORK_RECEIVERS_ASK }),
           step.askPermission({
             tool: "Bash",
@@ -126,14 +127,14 @@ export const workUnderWay = conversation("work-under-way", {
             ],
             end: { state: "done", summary: "3 matches" },
           }),
-          step.progress({ tokens: 18_000, tools: 3, lastTool: "Bash" }),
+          step.progress({ tokens: 18_000, tools: 1, lastTool: "Bash" }),
           step.tool({
             tool: "Read",
             input: { file_path: "src/queue.ts" },
             result:
               "export const drain = async () => {\n  try {\n    await flush()\n  } catch (error) {}\n}",
           }),
-          step.progress({ tokens: 48_000, tools: 12, lastTool: "Read" }),
+          step.progress({ tokens: 48_000, tools: 2, lastTool: "Read" }),
           step.say(
             "Three errors are swallowed: src/queue.ts at lines 42 and 88, src/webhooks.ts at line 17.",
           ),

@@ -44,6 +44,7 @@ import {
   taskSideOf,
   withOpenSide,
 } from "../model/sideModel.ts"
+import type { Tick } from "../model/threads.ts"
 import type { Turn } from "../model/turnsModel.ts"
 
 /** The side the page was left with for this session, if any. */
@@ -195,10 +196,21 @@ export const SessionView = ({
   // `+ N more` under the line « Now »: every piece of work, in the overview, which it never closes.
   const openOverview = useCallback(() => chooseSide(OVERVIEW_SIDE), [chooseSide])
   // A thread of the margin, a row under the line, a task's end: its task beside.
-  const openTask = useCallback((task: string) => chooseSide(taskSideOf(task)), [chooseSide])
+  // Where an agent was when I clicked its thread: the side opens after that call. Any other way
+  // of opening a task (its row, its end line) opens it at its end.
+  const [here, setHere] = useState<{ readonly task: string; readonly tick: Tick } | null>(null)
+  const openTask = useCallback(
+    (task: string) => {
+      setHere(null)
+      chooseSide(taskSideOf(task))
+    },
+    [chooseSide],
+  )
   const openWork = useCallback(
-    (work: string) => {
-      if (!work.startsWith("run:")) openTask(work)
+    (work: string, tick: Tick | null) => {
+      if (work.startsWith("run:")) return
+      openTask(work)
+      if (tick !== null) setHere({ task: work, tick })
     },
     [openTask],
   )
@@ -489,6 +501,7 @@ export const SessionView = ({
                         key={sideTask}
                         session={session}
                         task={sideTask}
+                        here={here?.task === sideTask ? here.tick : null}
                         onOpenTask={openTask}
                         onShowCall={showCall}
                         onClose={() => chooseSide(null)}

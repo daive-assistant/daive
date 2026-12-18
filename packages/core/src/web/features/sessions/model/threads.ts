@@ -182,6 +182,64 @@ export interface Tick {
 /** At most this many ticks are drawn per thread and row. */
 const TICKS_SHOWN = 3
 
+/**
+ * The ticks of what `tasks` called since `before` (the count of tools each had, by task), at
+ * `row`: one per call, the name of the tool on the last of a batch alone (a progress names only
+ * the last tool it saw). A task `before` does not hold gave none: what the tab did not see live
+ * is no tick. A jump of many calls keeps its last few: no row draws more than three. Pure.
+ */
+export const ticksOf = (
+  before: ReadonlyMap<string, number>,
+  tasks: ReadonlyArray<SessionTask>,
+  row: number,
+): ReadonlyArray<Tick> => {
+  const ticks: Array<Tick> = []
+  for (const task of tasks) {
+    const was = before.get(task.id)
+    const now = task.usage?.tools
+    if (was === undefined || now === undefined || now <= was) continue
+    for (let tools = Math.max(was + 1, now - TICKS_SHOWN + 1); tools <= now; tools++) {
+      ticks.push({ task: task.id, row, tools, tool: tools === now ? task.lastTool : null })
+    }
+  }
+  return ticks
+}
+
+/**
+ * The last call of the subagent `task` the tab saw at the row `row` or before (`null`: the row
+ * being written, or any): where a click on its thread beside that row opens it. `null` when it saw none.
+ */
+export const tickAt = (
+  ticks: ReadonlyArray<Tick>,
+  task: string,
+  row: number | null,
+): Tick | null => {
+  const high = row ?? Number.POSITIVE_INFINITY
+  let found: Tick | null = null
+  for (const tick of ticks) {
+    if (tick.task === task && tick.row <= high && (found === null || tick.tools > found.tools)) {
+      found = tick
+    }
+  }
+  return found
+}
+
+/**
+ * Where `Here when Claude wrote this` goes in a subagent's thread: the index in `thread` of its
+ * `tick.tools`-th call, when nothing earlier is cut (`earlier` is 0) and that call is the tool
+ * `tick.tool` names. `null` otherwise: a count that does not fit says nothing.
+ */
+export const hereOf = (thread: ReadonlyArray<Item>, earlier: number, tick: Tick): number | null => {
+  if (earlier !== 0 || tick.tool === null || tick.tools < 1) return null
+  let calls = 0
+  for (const [index, item] of thread.entries()) {
+    if (item.kind !== "tool") continue
+    calls++
+    if (calls === tick.tools) return item.use.tool === tick.tool ? index : null
+  }
+  return null
+}
+
 /** A thread's id in a gutter's code: nothing in it reads as a separator. */
 const encodeId = (id: string) =>
   encodeURIComponent(id).replace(

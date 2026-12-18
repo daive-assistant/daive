@@ -515,6 +515,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     taskGoneText:
       "Daive knows the tasks of a session while it holds it: a restart of Daive forgets them.",
     taskAsked: "What it was asked",
+    taskHere: "Here when Claude wrote this",
     taskEarlier: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
         one: "1 earlier entry is not shown",

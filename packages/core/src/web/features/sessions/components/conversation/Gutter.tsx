@@ -1,11 +1,11 @@
 import { plainLine } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { useShortcut } from "@daive/sdk/web"
-import { useAtomValue } from "@effect/atom-react"
+import { RegistryContext, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { memo, type RefObject, useCallback, useEffect, useRef, useState } from "react"
+import { memo, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { conversationAtom, sessionTasksAtom } from "../../data/sessions.ts"
-import { threadsAtom } from "../../data/work.ts"
+import { threadsAtom, ticksAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import {
   type GutterPiece,
@@ -13,7 +13,9 @@ import {
   nextThread,
   piecesOf,
   type Thread,
+  type Tick,
   threadsAt,
+  tickAt,
 } from "../../model/threads.ts"
 
 /** Where each lane runs in the margin, px from its left: Claude's at 8, then 20, 32 and 44. */
@@ -221,14 +223,16 @@ export const ThreadPointer = ({
   /** The conversation's `data-threads`: the rule touches its own margin alone. */
   readonly scope: string
   readonly content: RefObject<HTMLElement | null>
-  readonly onOpen: ((thread: Thread) => void) | undefined
+  readonly onOpen: ((thread: Thread, tick: Tick | null) => void) | undefined
   readonly onOverview: (() => void) | undefined
 }) => {
   const threads = useAtomValue(threadsAtom(session))
+  // The ticks are read when I click, never listened to: a call of an agent draws nothing here.
+  const registry = useContext(RegistryContext)
   const [pointed, setPointed] = useState<Pointed | null>(null)
   const [wide, setWide] = useState<string | null>(null)
-  const latest = useRef({ threads, onOpen, onOverview })
-  latest.current = { threads, onOpen, onOverview }
+  const latest = useRef({ threads, onOpen, onOverview, registry })
+  latest.current = { threads, onOpen, onOverview, registry }
   useEffect(() => {
     const element = content.current
     if (element === null) return
@@ -268,10 +272,14 @@ export const ThreadPointer = ({
     const click = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return
       const segment = segmentOf(event.target)
-      const { threads: now, onOpen: open, onOverview: overview } = latest.current
+      const { threads: now, onOpen: open, onOverview: overview, registry: atoms } = latest.current
       if (segment !== null) {
         const thread = now.find((one) => one.id === segment.dataset.threadSeg)
-        if (thread !== undefined && open !== undefined) open(thread)
+        if (thread !== undefined && open !== undefined) {
+          // The last call of its agent seen at the row I clicked, or before.
+          const row = segment.closest<HTMLElement>("[data-row]")
+          open(thread, tickAt(atoms.get(ticksAtom(session)), thread.id, rowEnd(row)))
+        }
         return
       }
       if (event.target.closest("[data-thread-bundle]") !== null) overview?.()
@@ -288,7 +296,7 @@ export const ThreadPointer = ({
       element.removeEventListener("focusout", blur)
       element.removeEventListener("click", click)
     }
-  }, [content])
+  }, [content, session])
   const rule =
     wide === null
       ? ""
@@ -305,6 +313,12 @@ export const ThreadPointer = ({
 const cssString = (text: string) =>
   text.replace(/["\\\n]/g, (char) => (char === "\n" ? "\\a " : `\\${char}`))
 
+/** The last `seq` a row holds (`data-last`); `null` for the row being written. */
+const rowEnd = (row: HTMLElement | null): number | null =>
+  row === null || row.dataset.last === "" || row.dataset.last === undefined
+    ? null
+    : Number(row.dataset.last)
+
 /** Where I read in `box`: its middle. */
 const READ_AT = 0.5
 
@@ -319,9 +333,10 @@ export const ThreadKeys = ({
 }: {
   readonly session: string
   readonly scroller: RefObject<HTMLElement | null>
-  readonly onOpen: ((thread: Thread) => void) | undefined
+  readonly onOpen: ((thread: Thread, tick: Tick | null) => void) | undefined
 }) => {
   const threads = useAtomValue(threadsAtom(session))
+  const registry = useContext(RegistryContext)
   const opened = useRef<string | null>(null)
   const go = useCallback(
     (step: 1 | -1) => {
@@ -338,14 +353,13 @@ export const ThreadKeys = ({
       }
       if (row === null) return
       const first = Number(row.dataset.first)
-      const last =
-        row.dataset.last === "" || row.dataset.last === undefined ? null : Number(row.dataset.last)
+      const last = rowEnd(row)
       const next = nextThread(threadsAt(threads, first, last), opened.current, step)
       if (next === null) return
       opened.current = next.id
-      onOpen(next)
+      onOpen(next, tickAt(registry.get(ticksAtom(session)), next.id, last))
     },
-    [scroller, threads, onOpen],
+    [scroller, threads, onOpen, registry, session],
   )
   const any = threads.length > 0 && onOpen !== undefined
   useShortcut(
