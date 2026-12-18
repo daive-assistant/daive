@@ -45,6 +45,7 @@ import {
   RUNS_FOLDER,
   RunHandlers,
   RunNotices,
+  RunClock,
   RunStoreReads,
   Runs,
   RunsLive,
@@ -186,6 +187,19 @@ const NoStoreReads = Layer.succeed(
   RunStoreReads.of({ get: noStore, rows: noStore, count: noStore, refresh: noStore }),
 )
 
+/** The clock of the bodies, without the core's: it waits on Effect's own. */
+const PlainRunClock = Layer.succeed(
+  RunClock,
+  RunClock.of({
+    sleepUntil: (at) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        if (now < at) yield* Effect.sleep(at - now)
+        return { lateMs: Math.max(0, (yield* Clock.currentTimeMillis) - at) }
+      }),
+  }),
+)
+
 /** The core's own kinds of event, declared as the app declares them. */
 const CoreEventKinds = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -208,7 +222,13 @@ export const runsApp = (
 ) => {
   const services = RunsLive.pipe(
     Layer.provideMerge(
-      Layer.mergeAll(RecordedNotices(kept), NoStoreReads, LinkedSessionsLive, ClaudeLimitLive),
+      Layer.mergeAll(
+        RecordedNotices(kept),
+        NoStoreReads,
+        LinkedSessionsLive,
+        ClaudeLimitLive,
+        PlainRunClock,
+      ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),
     Layer.provideMerge(SessionsLive),
