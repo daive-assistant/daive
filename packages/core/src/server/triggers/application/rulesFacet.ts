@@ -1,26 +1,21 @@
-import type { RuleSpec } from "@daive/sdk/contracts"
 import type * as Sdk from "@daive/sdk/server"
 import { Effect, Stream } from "effect"
 import type { Preferences } from "../../settings/index.ts"
 import type { Rules } from "./Rules.ts"
 
 /**
- * A plugin's rule asks first, whatever mode it gives: "alone" is chosen by me, on a rule I save
- * myself (owner `core`), never by a plugin. Each of its firings waits for my go-ahead.
- */
-const askingFirst = (spec: RuleSpec): RuleSpec => ({ ...spec, mode: "queue" })
-
-/**
  * The SDK's `Rules` facet of the plugin `owner`: its own rules and firings only, saved under its
- * id and in `queue`; the guardrails as Settings › Automations holds them, each change once.
+ * id; the guardrails as Settings › Automations holds them, each change once. It cannot say how a
+ * rule starts: a new one asks me first, and one I let start alone keeps my yes, which holds for
+ * what I saw (`Rules.allow`, mine alone to call).
  */
 export const rulesFacetOf = (
   rules: Rules["Service"],
   preferences: Preferences["Service"],
   owner: string,
 ): Sdk.Rules["Service"] => ({
-  save: (rule) => rules.save(owner, askingFirst(rule)),
-  replace: (specs) => rules.replace(owner, specs.map(askingFirst)),
+  save: (rule) => rules.save(owner, rule),
+  replace: (specs) => rules.replace(owner, specs),
   remove: (id) => rules.remove(owner, id),
   list: Effect.map(rules.list, (all) => all.filter((rule) => rule.owner === owner)),
   follow: (after) => rules.follow(owner, after),

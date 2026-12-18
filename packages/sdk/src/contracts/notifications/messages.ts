@@ -26,5 +26,8 @@ export const NotificationsMessages = defineMessages("core.notifications", {
     runFailedHelp: "A run stopped on an error.",
     runInterruptedLabel: "Run interrupted",
     runInterruptedHelp: "A restart of Daive cut a run, which waits for me to resume it.",
+    /** An automation I let start alone no longer does: the rule's name is the person's own. */
+    "notice.changed.title": (p: { rule: string }) => `“${p.rule}” no longer starts alone`,
+    "notice.changed.body": "Its action changed since my yes.",
   },
 })

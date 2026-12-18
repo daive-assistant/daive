@@ -67,6 +67,7 @@ import {
   type Worktrees,
 } from "../workspaces/index.ts"
 import { AccessCheckRoute } from "./AccessCheckRoute.ts"
+import { ActionsNowLive } from "./ActionsNowLive.ts"
 import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
@@ -211,7 +212,9 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
     // The tree of the work reads the sessions and the runs.
     Layer.provideMerge(WorkLive),
-    Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
+    Layer.provideMerge(
+      TriggersLive.pipe(Layer.provideMerge(Layer.merge(AutomationNoticesLive, ActionsNowLive))),
+    ),
     Layer.provideMerge(
       RunsLive.pipe(
         Layer.provideMerge(Layer.mergeAll(RunNoticesLive, RunStoreReadsLive, LinkedSessionsLive)),

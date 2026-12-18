@@ -1,4 +1,4 @@
-import { CORE_RULES_OWNER, pageField, type Rule } from "@daive/sdk/contracts"
+import { CORE_RULES_OWNER, pageField, type Rule, type RuleView } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   ErrorState,
@@ -36,11 +36,13 @@ import {
   editingOf,
   editorIssues,
   isDirty,
+  launchableOf,
   NEW_RULE_ID,
   newEditing,
   newRuleId,
   sectionAnchor,
   specOf,
+  startOf,
 } from "../model/editor.ts"
 import { isMine, ruleNameOf } from "../model/rules.ts"
 
@@ -113,7 +115,7 @@ const Editor = ({
   taken,
 }: {
   /** The automation it changes, `null` for a new one. */
-  readonly rule: Rule | null
+  readonly rule: RuleView | null
   /** The ids of my automations: a new one never takes one of them. */
   readonly taken: ReadonlyArray<string>
 }) => {
@@ -151,10 +153,19 @@ const Editor = ({
         requestAnimationFrame(() => scrollToSection(sectionAnchor(first.section)))
       return
     }
+    const id = rule?.id ?? newRuleId(editing.name, taken)
+    const spec = specOf(id, editing, editing.subject)
+    // Alone, my yes holds for what the form shows: the action as the catalog has it now.
+    const launchable = launchableOf(data.launchables ?? [], editing.subject)
+    const alone = startOf(editing, spec, launchable)
+    if (alone === undefined) {
+      setShown(true)
+      setFailure(t("editor.aloneUnknown"))
+      return
+    }
     setPending(true)
     setFailure(null)
-    const id = rule?.id ?? newRuleId(editing.name, taken)
-    const exit = await save({ payload: { rule: specOf(id, editing, editing.subject) } })
+    const exit = await save({ payload: { rule: spec, alone } })
     setPending(false)
     if (Exit.isFailure(exit)) {
       setFailure(<TextView text={causeTextOf(exit.cause)} />)

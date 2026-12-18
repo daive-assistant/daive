@@ -99,11 +99,11 @@ const ruleOf = (name: string, owner: string): Rule => ({
   where: {},
   subject: spawner(name),
   inputs: {},
-  mode: "auto",
   owner,
   since: 0,
   createdAt: 0,
   updatedAt: 0,
+  allowed: { at: 0, saw: null },
 })
 
 /** How many events the rules fired on: each launch is on an event of its own. */

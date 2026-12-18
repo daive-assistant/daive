@@ -1,6 +1,6 @@
-import type { FiringStatus, RuleMode } from "@daive/sdk/contracts"
+import type { FiringStatus, RuleMode, RuleStanding } from "@daive/sdk/contracts"
 import type { LucideIcon, Tone } from "@daive/sdk/ui"
-import { CircleSlash, Hand, LoaderCircle, Play, Zap } from "lucide-react"
+import { CircleHelp, CircleSlash, Hand, LoaderCircle, Play, RotateCcw, Zap } from "lucide-react"
 
 /** How a firing's status looks: an icon and a tone, beside its words (never the color alone). */
 export const FIRING_LOOKS: Readonly<
@@ -12,8 +12,20 @@ export const FIRING_LOOKS: Readonly<
   skipped: { icon: CircleSlash, tone: "neutral" },
 }
 
-/** The icon of a rule's mode: a hand when it asks me first, a bolt when it starts alone. */
+/**
+ * The icon of where a rule stands, beside its words: a hand when it asks me first, a bolt when it
+ * starts alone, a turning arrow when it asks me again (changed since my yes), a question when its
+ * action is not known to Daive now.
+ */
+export const STANDING_ICONS: Readonly<Record<RuleStanding, LucideIcon>> = {
+  ask: Hand,
+  alone: Zap,
+  changed: RotateCcw,
+  unknown: CircleHelp,
+}
+
+/** The icon of how a rule starts, as I choose it: a hand, or a bolt. */
 export const MODE_ICONS: Readonly<Record<RuleMode, LucideIcon>> = {
-  queue: Hand,
-  auto: Zap,
+  ask: STANDING_ICONS.ask,
+  alone: STANDING_ICONS.alone,
 }

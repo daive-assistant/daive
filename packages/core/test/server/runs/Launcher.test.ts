@@ -169,11 +169,11 @@ const ruleOf = (patch: Partial<Rule> = {}): Rule => ({
   where: {},
   subject: { kind: "acme", name: "triage" },
   inputs: {},
-  mode: "auto",
   owner: "core",
   since: 0,
   createdAt: 0,
   updatedAt: 0,
+  allowed: { at: 0, saw: null },
   ...patch,
 })
 

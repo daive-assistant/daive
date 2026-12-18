@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   type ActionDef,
+  aloneSightOf,
   DEFAULT_AUTOMATIONS,
   type EntityRef,
   type EventScope,
@@ -10,20 +11,36 @@ import {
   literal,
   type NewNotification,
   type RuleSpec,
+  type Subject,
+  seenOf,
   TriggerRpcs,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { type ActionKind, RunFailed, type TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Layer, Option, Stream } from "effect"
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { RpcTest } from "effect/rpc"
+import { ActionsNowLive } from "../../../src/server/app/ActionsNowLive.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import {
+  ActionsNow,
+  AUTOMATION_CHANGED_KIND,
   AutomationNotices,
   automationNoticeKey,
+  changedNoticeKey,
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
   Rules,
@@ -86,7 +103,7 @@ const registerAcme = (body: ActionKind["start"]) =>
     })
   })
 
-/** A rule of the plugin `acme` that launches `triage` on `custom.ping`, alone. */
+/** A rule that launches `triage` on `custom.ping`: it asks first until I let it start alone. */
 const rule = (patch: Partial<RuleSpec> = {}): RuleSpec => ({
   id: "r-1",
   name: "Ping",
@@ -95,9 +112,39 @@ const rule = (patch: Partial<RuleSpec> = {}): RuleSpec => ({
   where: {},
   subject: TRIAGE,
   inputs: {},
-  mode: "auto",
   ...patch,
 })
+
+/** The action `subject` once the catalog has read it: its kind's definitions come in a moment. */
+const actionOf = (subject: Subject) =>
+  Effect.flatMap(ActionsNow, (actions) =>
+    actions.get(subject).pipe(
+      Effect.flatMap((found) =>
+        found === null ? Effect.fail("not yet" as const) : Effect.succeed(found),
+      ),
+      Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 300 }),
+      Effect.orDie,
+    ),
+  )
+
+/** What I see of the rule `id` of `owner` now: the fingerprint `AllowAlone` takes. */
+const seenNow = (owner: string, id = "r-1") =>
+  Effect.gen(function* () {
+    const saved = (yield* (yield* Rules).list).find((one) => one.owner === owner && one.id === id)
+    if (saved === undefined) return yield* Effect.die(new Error(`no rule ${owner}/${id}`))
+    const sight = aloneSightOf(saved, yield* actionOf(saved.subject))
+    if (sight === null) return yield* Effect.die(new Error("no sight"))
+    return seenOf(sight)
+  })
+
+/** Saves `spec` for `owner`, then lets it start alone, as I would on what I see. */
+const saveAlone = (owner: string, spec: RuleSpec) =>
+  Effect.gen(function* () {
+    const rules = yield* Rules
+    yield* rules.save(owner, spec)
+    yield* rules.allow(owner, spec.id, yield* seenNow(owner, spec.id))
+    return (yield* rules.list).find((one) => one.owner === owner && one.id === spec.id)
+  })
 
 /** Records `custom.ping` about `entity` (none: `null`), with `data` and `scope`; its id. */
 const ping = (
@@ -128,20 +175,27 @@ const setGuardrails = (patch: Partial<typeof DEFAULT_AUTOMATIONS>) =>
     preferences.set({ automations: { ...DEFAULT_AUTOMATIONS, ...patch } }),
   )
 
-/** What the triggers told: the notices sent, and the keys of those read since. */
+/**
+ * What the triggers told: the notices sent, the keys of the waiting ones read since, and those of
+ * the notices that a rule no longer starts alone read since.
+ */
 interface Told {
   readonly notices: Array<NewNotification>
   readonly ended: Array<string>
+  readonly changedEnded: Array<string>
 }
 
-const told = (): Told => ({ notices: [], ended: [] })
+const told = (): Told => ({ notices: [], ended: [], changedEnded: [] })
 
 const RecordedAutomationNotices = (kept: Told) =>
   Layer.succeed(
     AutomationNotices,
     AutomationNotices.of({
       notify: (notice) => Effect.sync(() => void kept.notices.push(notice)),
-      ended: (key) => Effect.sync(() => void kept.ended.push(key)),
+      ended: (key, kind) =>
+        Effect.sync(
+          () => void (kind === AUTOMATION_CHANGED_KIND ? kept.changedEnded : kept.ended).push(key),
+        ),
     }),
   )
 
@@ -154,7 +208,7 @@ const triggersApp = (
 ) =>
   TriggerHandlers.pipe(
     Layer.provideMerge(TriggersLive),
-    Layer.provideMerge(RecordedAutomationNotices(kept)),
+    Layer.provideMerge(Layer.merge(RecordedAutomationNotices(kept), ActionsNowLive)),
     // The launcher the engine is given: the real one, or one the test changes.
     Layer.provideMerge(
       Layer.effect(
@@ -167,6 +221,164 @@ const triggersApp = (
     Layer.provideMerge(runsApp(home, workspaces)),
   )
 
+/** Where the rule `id` of `owner` stands, once `when` holds of it. */
+const standingOf = (owner: string, id: string, when: (standing: string) => boolean) =>
+  Effect.flatMap(Rules, (rules) =>
+    rules.view.pipe(
+      Stream.map((view) => view.rules.find((one) => one.owner === owner && one.id === id)),
+      Stream.filter((one) => one !== undefined && when(one.standing)),
+      Stream.runHead,
+      Effect.map((found) => Option.getOrThrow(found)),
+      Effect.timeout("5 seconds"),
+    ),
+  )
+
+describe("my yes to a rule starting alone", () => {
+  it.live(
+    "holds for what I saw: changed, it asks again and tells me; undone, it starts alone",
+    () =>
+      withHome((home, folder) => {
+        const kept = told()
+        return Effect.gen(function* () {
+          // The action `beta`, whose definition a teammate edits (its digest).
+          const beta: ActionDef = { ...triage, name: "beta", digest: "v1" }
+          const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([beta])
+          const catalog = yield* Catalog
+          yield* catalog.registerTargetKind("acme", issueKind)
+          yield* catalog.registerActionKind("acme", {
+            kind: "acme",
+            label: literal("Acme"),
+            definitions: SubscriptionRef.changes(definitions),
+            start: () => Effect.void,
+          })
+          const spec = rule({ subject: { kind: "acme", name: "beta" } })
+          const client = yield* RpcTest.makeClient(TriggerRpcs)
+
+          // What I saw no longer what it is: refused, nothing saved nor allowed.
+          const stale = yield* client
+            .SaveRule({ rule: spec, alone: { seen: "not what it is" } })
+            .pipe(Effect.flip)
+          assert.strictEqual(keyOf(stale.message), "core.triggers.refused.seenChanged")
+          assert.deepStrictEqual(yield* (yield* Rules).list, [])
+          // Saved and allowed in one go, on what I see.
+          yield* client.SaveRule({ rule: spec, alone: null })
+          const seen = yield* seenNow("core")
+          const saved = yield* client.SaveRule({ rule: spec, alone: { seen } })
+          assert.isNotNull(saved.allowed?.saw)
+          yield* standingOf("core", "r-1", (one) => one === "alone")
+          const first = yield* firingOf(yield* ping(), "r-1", "core")
+          assert.deepStrictEqual([first.outcome, first.mode], ["started", "alone"])
+
+          // A teammate edits the action: it asks me again, and I am told at once.
+          yield* SubscriptionRef.set(definitions, [{ ...beta, digest: "v2" }])
+          const changed = yield* standingOf("core", "r-1", (one) => one === "changed")
+          assert.isNotNull(changed?.sight)
+          const held = yield* firingOf(yield* ping(ISSUE_8), "r-1", "core")
+          assert.deepStrictEqual(
+            [held.outcome, held.mode, keyOf(held.note)],
+            ["held", "ask", "core.triggers.note.changed"],
+          )
+          const notice = kept.notices.find((one) => one.kind === AUTOMATION_CHANGED_KIND)
+          assert.deepStrictEqual(
+            [notice?.key, notice?.href, keyOf(notice?.title)],
+            [
+              changedNoticeKey("core/r-1"),
+              "/automations?rule=core%2Fr-1",
+              "core.notifications.notice.changed.title",
+            ],
+          )
+          // My yes of then is refused on what I saw then.
+          const old = yield* client
+            .AllowAlone({ owner: "core", rule: "r-1", seen })
+            .pipe(Effect.flip)
+          assert.strictEqual(keyOf(old.message), "core.triggers.refused.seenChanged")
+
+          // Undone: my yes holds again, without anything from me, and the notice is read.
+          yield* SubscriptionRef.set(definitions, [beta])
+          yield* standingOf("core", "r-1", (one) => one === "alone")
+          for (let i = 0; i < 100 && kept.changedEnded.length === 0; i++) {
+            yield* Effect.sleep("20 millis")
+          }
+          assert.include(kept.changedEnded, changedNoticeKey("core/r-1"))
+          const again = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }), "r-1", "core")
+          assert.strictEqual(again.outcome, "started")
+
+          // "Asks me first": what fires next waits, with no note.
+          yield* client.AskFirst({ owner: "core", rule: "r-1" })
+          const asks = yield* firingOf(yield* ping({ kind: "acme.issue", id: "10" }), "r-1", "core")
+          assert.deepStrictEqual([asks.outcome, asks.note], ["held", null])
+          const gone = yield* client.AskFirst({ owner: "core", rule: "nope" }).pipe(Effect.flip)
+          assert.strictEqual(keyOf(gone.message), "core.triggers.release.ruleGone")
+        }).pipe(
+          Effect.provide(triggersApp(home, [workspaceAt("api", folder)], kept)),
+          Effect.scoped,
+        )
+      }),
+  )
+
+  it.live("of an older home, in auto, still starts alone, and adopts what it sees then", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        // `rules.json` of version 1: a rule of mine in `auto`, one of a plugin's that said it too.
+        const v1 = (owner: string) => ({
+          ...rule(),
+          mode: "auto",
+          owner,
+          since: 0,
+          createdAt: 0,
+          updatedAt: 5,
+        })
+        writeFileSync(
+          join(home, RULES_FILE_NAME),
+          JSON.stringify({ version: 1, rules: [v1("core"), v1("acme")], readUpTo: null }),
+        )
+        yield* Effect.gen(function* () {
+          yield* registerAcme(() => Effect.void)
+          const rules = yield* Rules
+          const [mine, theirs] = yield* rules.list
+          assert.deepStrictEqual(mine?.allowed, { at: 5, saw: null })
+          assert.isNull(theirs?.allowed)
+          yield* actionOf(TRIAGE)
+          const event = yield* ping()
+          const fired = yield* firingOf(event, "r-1", "core")
+          assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+          assert.strictEqual((yield* firingOf(event)).outcome, "held")
+          // What it saw at that first start is now what I saw.
+          const adopted = (yield* rules.list).find((one) => one.owner === "core")
+          assert.strictEqual(adopted?.allowed?.at, 5)
+          assert.deepStrictEqual(adopted?.allowed?.saw?.subject, TRIAGE)
+        }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped)
+        const file = JSON.parse(readFileSync(join(home, RULES_FILE_NAME), "utf8"))
+        assert.strictEqual(file.version, 2)
+      }),
+    ),
+  )
+
+  it.live("waits, saying so, while its action is not known to Daive", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        // The kind is there, then its plugin goes.
+        const scope = yield* Scope.make()
+        yield* registerAcme(() => Effect.void).pipe(Scope.provide(scope))
+        yield* saveAlone("acme", rule())
+        yield* Scope.close(scope, Exit.void)
+        yield* standingOf("acme", "r-1", (one) => one === "unknown")
+        const fired = yield* firingOf(yield* ping())
+        assert.deepStrictEqual(
+          [fired.outcome, keyOf(fired.note)],
+          ["held", "core.triggers.note.actionUnknown"],
+        )
+        // Nothing to allow while it is not known.
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        const refused = yield* client
+          .AllowAlone({ owner: "acme", rule: "r-1", seen: "anything" })
+          .pipe(Effect.flip)
+        assert.strictEqual(keyOf(refused.message), "core.triggers.refused.actionUnknown")
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+})
+
 describe("the firing engine", () => {
   it.live("fires a rule on its event alone, as a rule I saved; one that asks first waits", () =>
     withHome((home, folder) => {
@@ -174,11 +386,11 @@ describe("the firing engine", () => {
       return Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const rules = yield* Rules
-        // Alone: a rule of mine (a plugin's always asks first).
-        const saved = yield* rules.save("core", rule())
-        assert.strictEqual(saved.owner, "core")
+        // Alone: a rule I let start alone.
+        const saved = yield* saveAlone("core", rule())
+        assert.strictEqual(saved?.owner, "core")
         yield* rules.save("acme", rule({ id: "r-2", where: { branch: "main" } }))
-        yield* rules.save("acme", rule({ id: "r-3", mode: "queue" }))
+        yield* rules.save("acme", rule({ id: "r-3" }))
         yield* rules.save("acme", rule({ id: "r-4", enabled: false }))
 
         const event = yield* ping(ISSUE_7, { branch: "feature" })
@@ -200,7 +412,7 @@ describe("the firing engine", () => {
           run.targets.target?.map((one) => one.id),
           ["7"],
         )
-        // In `queue`, it waits for my go-ahead, launches nothing, and tells me once.
+        // Asking first, it waits for my go-ahead, launches nothing, and tells me once.
         const queued = yield* firingOf(event, "r-3")
         assert.strictEqual(queued.outcome, "held")
         assert.isNull(queued.run)
@@ -235,7 +447,7 @@ describe("the firing engine", () => {
         yield* registerAcme(() => Effect.void)
         const rules = yield* Rules
         const before = yield* ping()
-        yield* rules.save("acme", rule({ mode: "queue" }))
+        yield* rules.save("acme", rule())
         const own = yield* ping(ISSUE_7, {}, { byDaive: true })
         const after = yield* ping()
         // Read in order: once the last one fired, the others were read.
@@ -257,7 +469,7 @@ describe("the firing engine", () => {
         const start = registerAcme(() => Effect.void)
         const first = yield* Effect.gen(function* () {
           yield* start
-          yield* (yield* Rules).save("acme", rule())
+          yield* saveAlone("acme", rule())
           const event = yield* ping()
           const fired = yield* firingOf(event)
           yield* succeeded(fired.run)
@@ -310,7 +522,7 @@ describe("the firing engine", () => {
       withHome((home, folder) =>
         Effect.gen(function* () {
           yield* registerAcme(() => Effect.void)
-          yield* (yield* Rules).save("acme", rule())
+          yield* saveAlone("acme", rule())
 
           yield* setGuardrails({ paused: true })
           const paused = yield* firingOf(yield* ping())
@@ -349,8 +561,7 @@ describe("the firing engine", () => {
       withHome((home, folder) =>
         Effect.gen(function* () {
           yield* registerAcme(() => Effect.never)
-          const rules = yield* Rules
-          yield* rules.save("acme", rule())
+          yield* saveAlone("acme", rule())
           const first = yield* firingOf(yield* ping())
           assert.strictEqual(first.outcome, "started")
           yield* waitStatus(first.run ?? "", "running")
@@ -377,7 +588,7 @@ describe("the firing engine", () => {
 
           // On no target, it cannot be planned alone: it waits for me, saying why.
           yield* setGuardrails({})
-          yield* rules.save("acme", rule({ id: "r-2", on: ["custom.nowhere"] }))
+          yield* saveAlone("acme", rule({ id: "r-2", on: ["custom.nowhere"] }))
           const nowhere = yield* (yield* Events).dispatch({
             name: "custom.nowhere",
             data: {},
@@ -406,7 +617,6 @@ describe("the firing engine", () => {
             rule({
               on: ["custom.ping", "custom.pong"],
               whereOn: { "custom.ping": { branch: "main" } },
-              mode: "queue",
             }),
           )
           const off = yield* ping(ISSUE_7, { branch: "feature" })
@@ -513,7 +723,7 @@ describe("the firing engine", () => {
           [first.launchedBy, first.grant.behind],
           [{ _tag: "Trigger", trigger: "acme/nightly" }, "nobody"],
         )
-        yield* (yield* Rules).save("core", rule())
+        yield* saveAlone("core", rule())
         const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
         assert.strictEqual(fired.outcome, "started")
         assert.deepStrictEqual(yield* outcomeOf("nightly", "2"), [
@@ -657,17 +867,22 @@ describe("the firing engine", () => {
     ),
   )
 
-  it.live("a plugin's rule asks first, whatever mode it gives, and runs on my go-ahead", () =>
+  it.live("a plugin's rule asks first, never gives itself my yes, and runs on my go-ahead", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const facet = rulesFacetOf(yield* Rules, yield* Preferences, "acme")
-        const saved = yield* facet.save(rule())
-        assert.deepStrictEqual([saved.owner, saved.mode], ["acme", "queue"])
-        const replaced = yield* facet.replace([rule({ id: "r-2" }), rule()])
+        const allowed = { at: 1, saw: null }
+        // A yes slipped in what it saves is never kept, by `save` nor by `replace`.
+        const saved = yield* facet.save({ ...rule(), allowed } as RuleSpec)
+        assert.deepStrictEqual([saved.owner, saved.allowed], ["acme", null])
+        const replaced = yield* facet.replace([
+          { ...rule({ id: "r-2" }), allowed } as RuleSpec,
+          rule(),
+        ])
         assert.deepStrictEqual(
-          replaced.map((one) => one.mode),
-          ["queue", "queue"],
+          replaced.map((one) => one.allowed),
+          [null, null],
         )
 
         const event = yield* ping()
@@ -689,11 +904,11 @@ describe("the firing engine", () => {
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const client = yield* RpcTest.makeClient(TriggerRpcs)
-        yield* client.SaveRule({ rule: rule({ mode: "queue" }) })
+        yield* client.SaveRule({ rule: rule(), alone: null })
         const event = yield* ping()
         const waits = yield* firingOf(event, "r-1", "core")
         assert.strictEqual(waits.outcome, "held")
-        yield* client.SaveRule({ rule: rule({ mode: "queue", enabled: false }) })
+        yield* client.SaveRule({ rule: rule({ enabled: false }) })
         const refused = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
         assert.strictEqual(keyOf(refused.message), "core.triggers.release.ruleOff")
         const still = yield* firingOf(event, "r-1", "core")
@@ -707,7 +922,8 @@ describe("the firing engine", () => {
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const client = yield* RpcTest.makeClient(TriggerRpcs)
-        yield* client.SaveRule({ rule: rule() })
+        yield* client.SaveRule({ rule: rule(), alone: null })
+        yield* client.AllowAlone({ owner: "core", rule: "r-1", seen: yield* seenNow("core") })
         const event = yield* ping()
         const fired = yield* firingOf(event, "r-1", "core")
         assert.deepStrictEqual(
@@ -742,7 +958,7 @@ describe("the firing engine", () => {
       return Effect.gen(function* () {
         yield* registerAcme(() => Effect.never)
         mine = yield* requestFor(TRIAGE, [ISSUE_7], workspaces)
-        yield* (yield* Rules).save("core", rule())
+        yield* saveAlone("core", rule())
         const fired = yield* firingOf(yield* ping(), "r-1", "core")
         assert.strictEqual(mineLaunched.length, 1)
         assert.deepStrictEqual(
@@ -776,9 +992,9 @@ describe("the firing engine", () => {
         yield* registerAcme(() => Effect.void)
         const rules = yield* Rules
         const client = yield* RpcTest.makeClient(TriggerRpcs)
-        const mine = yield* client.SaveRule({ rule: rule({ mode: "queue" }) })
+        const mine = yield* client.SaveRule({ rule: rule(), alone: null })
         assert.strictEqual(mine.owner, "core")
-        yield* rules.save("acme", rule({ mode: "queue" }))
+        yield* rules.save("acme", rule())
         const event = yield* ping()
         const waiting = yield* firingOf(event, "r-1", "core")
         const theirs = yield* firingOf(event, "r-1", "acme")

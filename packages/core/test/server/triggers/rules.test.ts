@@ -12,12 +12,17 @@ import {
 import { assert, describe, it } from "@effect/vitest"
 import { startedAlone } from "../../../src/server/runs/index.ts"
 import {
+  AUTOMATION_CHANGED_KIND,
   automationNoticeKey,
+  changedNoticeKey,
+  changedNoticeOf,
+  standingChanges,
   waitingByRule,
   waitingChanges,
   waitingNoticeOf,
 } from "../../../src/server/triggers/domain/notices.ts"
 import {
+  allowedRule,
   dismissedFirings,
   heldBackOf,
   launchedAlone,
@@ -49,11 +54,17 @@ const spec = (patch: Partial<RuleSpec> = {}): RuleSpec => ({
   where: {},
   subject: REVIEW,
   inputs: {},
-  mode: "auto",
   ...patch,
 })
 
-const rule: Rule = { ...spec(), owner: "acme", since: 0, createdAt: 0, updatedAt: 0 }
+const rule: Rule = {
+  ...spec(),
+  owner: "acme",
+  since: 0,
+  createdAt: 0,
+  updatedAt: 0,
+  allowed: null,
+}
 
 const firing = (n: number, patch: Partial<Firing> = {}): Firing => ({
   id: `acme/m1@ev-${n}`,
@@ -65,7 +76,7 @@ const firing = (n: number, patch: Partial<Firing> = {}): Firing => ({
   root: "run-1",
   depth: 1,
   subject: REVIEW,
-  mode: "auto",
+  mode: "alone",
   status: "launched",
   run: `run-${n}`,
   note: null,
@@ -101,6 +112,32 @@ describe("a rule saved", () => {
       0,
     )
     assert.deepStrictEqual(twice.on, ["core.run.failed"])
+  })
+
+  it("keeps my yes as it was, and never takes one from whoever saves it", () => {
+    const allowed = { at: 50, saw: null }
+    const mine = savedRuleOf({ ...rule, allowed }, spec({ name: "Other" }), "acme", 100)
+    assert.deepStrictEqual(mine.allowed, allowed)
+    // A yes, or an old mode, slipped in what is saved is never kept.
+    const slipped = { ...spec(), allowed, mode: "auto" } as RuleSpec
+    const fresh = savedRuleOf(undefined, slipped, "acme", 100)
+    assert.isNull(fresh.allowed)
+    assert.notProperty(fresh, "mode")
+    assert.isNull(savedRuleOf(rule, slipped, "acme", 100).allowed)
+    // Replaced as they were, its rules keep my yes; a rule removed and saved again asks first.
+    const [kept] = replacedRules([{ ...rule, allowed }], "acme", [spec()], NOW)
+    assert.deepStrictEqual(kept?.allowed, allowed)
+    assert.isNull(replacedRules([], "acme", [spec()], NOW)[0]?.allowed)
+  })
+
+  it("gives my yes to one rule of one owner only", () => {
+    const other: Rule = { ...rule, owner: "core" }
+    const allowed = { at: 1, saw: null }
+    const next = allowedRule([rule, other], "acme", "m1", allowed)
+    assert.deepStrictEqual(
+      next.map((one) => one.allowed),
+      [allowed, null],
+    )
   })
 
   it("keeps its editor only when it is a page of Daive", () => {
@@ -292,6 +329,91 @@ describe("the notice that an automation waits", () => {
         automationNoticeKey("acme/m1"),
         "/automations",
         "core.triggers.notice.waiting",
+      ],
+    )
+  })
+})
+
+describe("the notice that a rule no longer starts alone", () => {
+  const view = (entries: ReadonlyArray<readonly [string, string]>) =>
+    new Map(
+      entries.map(([rule, standing]) => [
+        rule,
+        { standing: standing as "alone" | "ask" | "changed" | "unknown", name: `Name ${rule}` },
+      ]),
+    )
+
+  it("tells a rule that started alone and changed, never one first seen changed", () => {
+    const first = standingChanges(
+      new Map(),
+      view([
+        ["a", "alone"],
+        ["b", "changed"],
+        ["c", "unknown"],
+      ]),
+    )
+    assert.deepStrictEqual(first.changed, [])
+    // First known alone or asking: what an earlier start of Daive said is read.
+    assert.deepStrictEqual(first.ended, ["a"])
+    const next = standingChanges(
+      first.told,
+      view([
+        ["a", "changed"],
+        ["b", "changed"],
+        ["c", "changed"],
+      ]),
+    )
+    assert.deepStrictEqual(next.changed, [["a", "Name a"]])
+    assert.deepStrictEqual(next.ended, [])
+  })
+
+  it("keeps the last standing known while its action is unknown", () => {
+    const base = standingChanges(new Map(), view([["a", "alone"]])).told
+    const away = standingChanges(base, view([["a", "unknown"]]))
+    assert.deepStrictEqual([away.changed, away.ended], [[], []])
+    const back = standingChanges(away.told, view([["a", "changed"]]))
+    assert.deepStrictEqual(back.changed, [["a", "Name a"]])
+  })
+
+  it("is read once the rule starts alone again, asks first, or is gone", () => {
+    const changed = standingChanges(
+      standingChanges(
+        new Map(),
+        view([
+          ["a", "alone"],
+          ["b", "alone"],
+          ["c", "alone"],
+        ]),
+      ).told,
+      view([
+        ["a", "changed"],
+        ["b", "changed"],
+        ["c", "changed"],
+      ]),
+    ).told
+    const after = standingChanges(
+      changed,
+      view([
+        ["a", "alone"],
+        ["b", "ask"],
+      ]),
+    )
+    assert.deepStrictEqual(after.ended, ["a", "b", "c"])
+    // Asking first after starting alone: no notice was there.
+    assert.deepStrictEqual(standingChanges(after.told, view([["a", "ask"]])).ended, [])
+  })
+
+  it("names the rule and leads to it", () => {
+    const notice = changedNoticeOf("core/fix-ci", "Fix red pipelines")
+    assert.deepStrictEqual(
+      [notice.kind, notice.key, notice.href, notice.level, keyOf(notice.title), keyOf(notice.body)],
+      [
+        AUTOMATION_CHANGED_KIND,
+        changedNoticeKey("core/fix-ci"),
+        "/automations?rule=core%2Ffix-ci",
+        "attention",
+        "core.notifications.notice.changed.title",
+        "core.notifications.notice.changed.body",
       ],
     )
   })

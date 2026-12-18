@@ -1,11 +1,13 @@
 import { CORE_SOURCE } from "@daive/sdk/contracts"
 import { Effect, Layer } from "effect"
 import { NotificationCenter } from "../notifications/index.ts"
-import { AUTOMATION_WAITING_KIND, AutomationNotices } from "../triggers/index.ts"
+import { AutomationNotices } from "../triggers/index.ts"
 
 /**
  * The `AutomationNotices` that reaches the person: an automation that waits for my go-ahead is a
- * notification of the core (`automation.waiting`), one per rule, read once nothing of it waits.
+ * notification of the core (`automation.waiting`), one per rule, read once nothing of it waits; so
+ * is one I let start alone that no longer does (`automation.changed`), read once it does again or
+ * asks me first.
  * The app wires it: the triggers know nothing of notifications.
  */
 export const AutomationNoticesLive = Layer.effect(
@@ -21,8 +23,8 @@ export const AutomationNoticesLive = Layer.effect(
           ),
         )
       }),
-      ended: Effect.fn("app.AutomationNotices.ended")(function* (key) {
-        yield* center.conditionEnded({ source: CORE_SOURCE, key, kind: AUTOMATION_WAITING_KIND })
+      ended: Effect.fn("app.AutomationNotices.ended")(function* (key, kind) {
+        yield* center.conditionEnded({ source: CORE_SOURCE, key, kind })
       }),
     })
   }),

@@ -8,8 +8,8 @@ import {
   type FiringStatus,
   isFiringWaiting,
   type Rule,
-  type RuleMode,
   type RuleScalar,
+  type RuleStanding,
   ruleKeyOf,
   type TargetLookup,
   type TargetRef,
@@ -19,8 +19,8 @@ import {
 /** The key of a firing's status in the feature's catalog. */
 export const firingStatusKey = (status: FiringStatus) => `firing.${status}` as const
 
-/** The key of a rule's mode in the feature's catalog. */
-export const ruleModeKey = (mode: RuleMode) => `mode.${mode}` as const
+/** The key of where a rule stands (alone, asks me first, asks me again…) in the feature's catalog. */
+export const standingKey = (standing: RuleStanding) => `mode.${standing}` as const
 
 /** Whether `rule` is one of mine, written on the Automations page (owner `core`). */
 export const isMine = (rule: { readonly owner: string }): boolean => rule.owner === CORE_RULES_OWNER
@@ -29,13 +29,13 @@ export const isMine = (rule: { readonly owner: string }): boolean => rule.owner 
 export const ruleNameOf = (rule: Rule): string => (rule.name.trim() === "" ? rule.id : rule.name)
 
 /** The rules in the order the page lists them: by name, then by id. */
-export const rulesInOrder = (rules: ReadonlyArray<Rule>): ReadonlyArray<Rule> =>
+export const rulesInOrder = <R extends Rule>(rules: ReadonlyArray<R>): ReadonlyArray<R> =>
   rules.toSorted((a, b) => ruleNameOf(a).localeCompare(ruleNameOf(b)) || a.id.localeCompare(b.id))
 
 /** My rules, then the plugins' rules, each in order. */
-export const rulesByOwner = (
-  rules: ReadonlyArray<Rule>,
-): { readonly mine: ReadonlyArray<Rule>; readonly plugins: ReadonlyArray<Rule> } => ({
+export const rulesByOwner = <R extends Rule>(
+  rules: ReadonlyArray<R>,
+): { readonly mine: ReadonlyArray<R>; readonly plugins: ReadonlyArray<R> } => ({
   mine: rulesInOrder(rules.filter(isMine)),
   plugins: rulesInOrder(rules.filter((rule) => !isMine(rule))),
 })

@@ -3,6 +3,7 @@
 // starts. Every function here is pure: the catalog and the kinds of event come in.
 
 import {
+  aloneSightOf,
   bindingFor,
   DEFAULT_RULE_MODE,
   type EventKind,
@@ -15,7 +16,9 @@ import {
   type RuleMode,
   type RuleScalar,
   type RuleSpec,
+  type RuleView,
   type Subject,
+  seenOf,
   subjectKey,
   type Text,
   targetFills,
@@ -39,7 +42,11 @@ export interface Editing {
   readonly subject: Subject | null
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
   readonly inputs: Readonly<Record<string, Value>>
-  readonly mode: RuleMode
+  /**
+   * How it starts, as I choose it: saved with it, out of what is saved of it (`SaveRule.alone`).
+   * Alone, my yes holds for what I save: what the editor shows.
+   */
+  readonly start: RuleMode
   /** Where it runs at an event on no target, outside a run; `null`: it waits for me then. */
   readonly workspace: string | null
 }
@@ -57,21 +64,23 @@ export const newEditing = (): Editing => ({
   events: [],
   subject: null,
   inputs: {},
-  mode: DEFAULT_RULE_MODE,
+  start: DEFAULT_RULE_MODE,
   workspace: null,
 })
 
 /**
  * A saved rule as the editor holds it. The conditions on every event (`where`) join those of each
- * event (`whereOn`): the rule holds an event to both, so the meaning is kept.
+ * event (`whereOn`): the rule holds an event to both, so the meaning is kept. It starts alone only
+ * when it does now (`standing`, when known; my yes otherwise, as `SaveRule` gives it back): changed
+ * since my yes, or its action unknown, it asks me first until I say.
  */
-export const editingOf = (rule: Rule): Editing => ({
+export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Editing => ({
   name: rule.name,
   enabled: rule.enabled,
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
-  mode: rule.mode,
+  start: (rule.standing ?? (rule.allowed === null ? "ask" : "alone")) === "alone" ? "alone" : "ask",
   workspace: rule.workspace ?? null,
 })
 
@@ -94,15 +103,41 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
     ...(Object.keys(whereOn).length === 0 ? {} : { whereOn }),
     subject,
     inputs: editing.inputs,
-    mode: editing.mode,
     ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
   }
 }
 
 /** A rule's fields that `SaveRule` takes again: what is saved of it, as it is. */
-export const specOfRule = (rule: Rule): RuleSpec => {
-  const { owner: _owner, since: _since, createdAt: _created, updatedAt: _updated, ...spec } = rule
+export const specOfRule = (rule: Rule | RuleView): RuleSpec => {
+  const {
+    owner: _owner,
+    since: _since,
+    createdAt: _created,
+    updatedAt: _updated,
+    allowed: _allowed,
+    ...rest
+  } = rule
+  const {
+    standing: _standing,
+    sight: _sight,
+    ...spec
+  } = rest as typeof rest & Partial<Pick<RuleView, "standing" | "sight">>
   return spec
+}
+
+/**
+ * How `SaveRule` starts what the editor holds, saved as `spec`: alone on what I see of it now
+ * (`launchable`, its action), or asking first. `undefined` when it would start alone but its
+ * action is not known: there is nothing I could have seen.
+ */
+export const startOf = (
+  editing: Editing,
+  spec: RuleSpec,
+  launchable: Launchable | undefined,
+): { readonly seen: string } | null | undefined => {
+  if (editing.start === "ask") return null
+  const sight = aloneSightOf(spec, launchable ?? null)
+  return sight === null ? undefined : { seen: seenOf(sight) }
 }
 
 /** Whether the editor holds something other than `start`: leaving it then asks first. */

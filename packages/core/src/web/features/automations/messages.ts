@@ -54,12 +54,14 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "rule.confirmDelete": "Delete it",
     "rule.deleted": (p: { name: string }) => `Automation “${p.name}” deleted`,
 
-    "mode.queue": "Asks me first",
-    "mode.queueHelp":
+    "mode.ask": "Asks me first",
+    "mode.askHelp":
       "Each launch waits for my go-ahead, on this page and in my notifications, until I run or dismiss it.",
-    "mode.auto": "Alone",
-    "mode.autoHelp":
-      "It launches by itself, as if I had, within the limits of Settings › Automations; beyond them, the launch waits for me. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
+    "mode.alone": "Alone",
+    "mode.aloneHelp":
+      "It launches by itself, within the limits of Settings › Automations; beyond them, the launch waits for me. My yes holds for what I see here: if its action, inputs, events or place change, it asks me again. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
+    "mode.changed": "Asks me again",
+    "mode.unknown": "Action not found",
 
     "firing.launching": "Launching",
     "firing.launched": "Launched",
@@ -132,6 +134,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "editor.whereHelp": "Where it runs when an event happens to no target.",
     "editor.mode": "How it starts",
     "editor.modeHelp": "After my go-ahead, or alone.",
+    "editor.aloneUnknown":
+      "Its action is not known to Daive now: it cannot start alone. I choose Asks me first, or wait for its plugin.",
 
     "events.picker": "The events it fires on",
     "events.failed": "I could not read the events Daive knows.",
@@ -198,8 +202,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "summary.untargetedWaits":
       "For an event on no target, outside a run, it waits for my go-ahead: no workspace is picked.",
     "summary.how": "How",
-    "summary.queue": "Each launch waits for my go-ahead.",
-    "summary.auto": "Alone, within the limits of Settings › Automations.",
+    "summary.ask": "Each launch waits for my go-ahead.",
+    "summary.alone": "Alone, within the limits of Settings › Automations.",
     "summary.disabled": "It is disabled: it fires on nothing.",
 
     "issue.name": "I give it a name.",

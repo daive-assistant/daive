@@ -3,6 +3,7 @@
  * guardrails' counts, and what is kept of the firings.
  */
 import {
+  type Allowed,
   EventCursor,
   Firing,
   type FiringStatus,
@@ -17,12 +18,13 @@ import {
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
+import { firingsFileV1toV2, rulesFileV1toV2 } from "./ruleMigrations.ts"
 
 const DAY = 86_400_000
 
 /** The rules saved, and where the engine stopped reading the events. */
 export const RulesFile = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   rules: Schema.Array(Rule),
   /** The last event read; `null` before the first start, which reads only what comes after it. */
   readUpTo: Schema.NullOr(EventCursor),
@@ -32,13 +34,14 @@ export type RulesFile = typeof RulesFile.Type
 export const RULES_FILE_NAME = "rules.json"
 export const RULES_FILE_SPEC = {
   schema: RulesFile,
-  version: 1,
-  empty: { version: 1, rules: [], readUpTo: null } satisfies RulesFile,
+  version: 2,
+  migrations: { 1: rulesFileV1toV2 },
+  empty: { version: 2, rules: [], readUpTo: null } satisfies RulesFile,
 } as const
 
 /** The firings kept: the history of the Automations page, and the idempotence of a rule. */
 export const FiringsFile = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   firings: Schema.Array(Firing),
 })
 export type FiringsFile = typeof FiringsFile.Type
@@ -46,8 +49,9 @@ export type FiringsFile = typeof FiringsFile.Type
 export const FIRINGS_FILE_NAME = "firings.json"
 export const FIRINGS_FILE_SPEC = {
   schema: FiringsFile,
-  version: 1,
-  empty: { version: 1, firings: [] } satisfies FiringsFile,
+  version: 2,
+  migrations: { 1: firingsFileV1toV2 },
+  empty: { version: 2, firings: [] } satisfies FiringsFile,
 } as const
 
 /**
@@ -67,16 +71,36 @@ export const withEditorChecked = (spec: RuleSpec): RuleSpec => {
 }
 
 /**
+ * The fields of a `RuleSpec`, and nothing else: what a caller adds to it at run time (an `allowed`,
+ * a `mode` of an older SDK) is never kept.
+ */
+const specFieldsOf = (spec: RuleSpec): RuleSpec => ({
+  id: spec.id,
+  name: spec.name,
+  enabled: spec.enabled,
+  on: spec.on,
+  where: spec.where,
+  ...(spec.whereOn === undefined ? {} : { whereOn: spec.whereOn }),
+  subject: spec.subject,
+  inputs: spec.inputs,
+  ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
+  ...(spec.editor === undefined ? {} : { editor: spec.editor }),
+})
+
+/**
  * `spec` saved by `owner` over `previous` (`undefined`: a new one). It fires only from `now` on
  * when it is new, enabled again, or fires on an event it did not: what already happened fires
- * nothing.
+ * nothing. My yes to its starting alone is `previous`'s: whoever saves a rule neither keeps one it
+ * did not have nor gives one (`allowedRule` alone does, on my gesture). Removed and saved again,
+ * it asks first.
  */
 export const savedRuleOf = (
   previous: Rule | undefined,
-  spec: RuleSpec,
+  given: RuleSpec,
   owner: string,
   now: number,
 ): Rule => {
+  const spec = specFieldsOf(given)
   const on = [...new Set(spec.on)]
   const fresh =
     previous === undefined ||
@@ -89,8 +113,22 @@ export const savedRuleOf = (
     since: fresh ? now : previous.since,
     createdAt: previous?.createdAt ?? now,
     updatedAt: previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
+    allowed: previous?.allowed ?? null,
   }
 }
+
+/** The rule `id` of `owner` among `rules`, if it is there. */
+export const ruleIn = (rules: ReadonlyArray<Rule>, owner: string, id: string): Rule | undefined =>
+  rules.find((rule) => rule.owner === owner && rule.id === id)
+
+/** `rules` with the rule `id` of `owner` given my yes `allowed` (`null`: it asks first). */
+export const allowedRule = (
+  rules: ReadonlyArray<Rule>,
+  owner: string,
+  id: string,
+  allowed: Allowed | null,
+): ReadonlyArray<Rule> =>
+  rules.map((rule) => (rule.owner === owner && rule.id === id ? { ...rule, allowed } : rule))
 
 const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
   JSON.stringify([
@@ -101,7 +139,6 @@ const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
     spec.whereOn ?? {},
     spec.subject,
     spec.inputs,
-    spec.mode,
     spec.workspace ?? null,
     spec.editor ?? null,
   ])

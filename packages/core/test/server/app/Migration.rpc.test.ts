@@ -1,10 +1,12 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ME_GRANT, type RunSummary } from "@daive/sdk/contracts"
-import { NodeServices } from "@effect/platform-node"
+import { CORE_RPC_PATH, ME_GRANT, type RunSummary, TriggerRpcs } from "@daive/sdk/contracts"
+import { NodeServices, NodeSocket } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem } from "effect"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { Effect, FileSystem, Layer } from "effect"
+import { HttpServer } from "effect/http"
+import { RpcClient, RpcSerialization } from "effect/rpc"
+import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
 import { first } from "../../helpers.ts"
 
 /** A run as a Daive of version 1 kept it, ended a minute ago. */
@@ -85,11 +87,86 @@ const v1Saved = (id: string, cwd: string, more: Record<string, unknown> = {}) =>
   parked: [],
 })
 
+/** The automations over WebSocket, as the Automations page reads them. */
+const triggersClient = Effect.gen(function* () {
+  const address = yield* HttpServer.addressFormattedWith((it) => Effect.succeed(it))
+  const access = yield* accessHeaders
+  const protocol = yield* Layer.build(
+    RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(
+        NodeSocket.layerWebSocket(`${address.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
+          headers: { origin: address, ...access },
+        }),
+      ),
+      Layer.provide(RpcSerialization.layerJson),
+    ),
+  )
+  return yield* RpcClient.make(TriggerRpcs).pipe(Effect.provide(protocol))
+})
+
+/** A rule as a Daive of version 1 kept it: a new session on `custom.ping`. */
+const v1Rule = (id: string, owner: string, mode: "auto" | "queue") => ({
+  id,
+  name: `Rule ${id}`,
+  enabled: true,
+  on: ["custom.ping"],
+  where: {},
+  subject: { kind: "session", name: "new" },
+  inputs: {},
+  mode,
+  owner,
+  since: 1,
+  createdAt: 1,
+  updatedAt: 2,
+})
+
+/** A firing as a Daive of version 1 kept it. */
+const v1Firing = (rule: string, mode: "auto" | "queue") => {
+  const now = Date.now()
+  return {
+    id: `core/${rule}@e-1`,
+    owner: "core",
+    rule,
+    ruleName: `Rule ${rule}`,
+    event: { id: "e-1", name: "custom.ping", at: now - 60_000 },
+    target: null,
+    root: null,
+    depth: 1,
+    subject: { kind: "session", name: "new" },
+    mode,
+    status: "queued",
+    run: null,
+    note: null,
+    at: now - 60_000,
+    settledAt: now - 60_000,
+  }
+}
+
 /**
  * A home of version 1: four runs (mine, a rule's alone, a plugin's, a step of mine) and their
- * index; three sessions (mine, one a run nobody launched opened, one a run of mine opened).
+ * index; three sessions (mine, one a run nobody launched opened, one a run of mine opened);
+ * three rules (mine alone, mine asking first, a plugin's that said alone) and two firings.
  */
 const writeV1Home = (home: string) => {
+  writeFileSync(
+    join(home, "rules.json"),
+    JSON.stringify({
+      version: 1,
+      rules: [
+        v1Rule("alone", "core", "auto"),
+        v1Rule("asks", "core", "queue"),
+        v1Rule("theirs", "gitlab", "auto"),
+      ],
+      readUpTo: null,
+    }),
+  )
+  writeFileSync(
+    join(home, "firings.json"),
+    JSON.stringify({
+      version: 1,
+      firings: [v1Firing("alone", "auto"), v1Firing("asks", "queue")],
+    }),
+  )
   const origin = { plugin: "core", kind: "run", href: "/runs/plugin" }
   writeFileSync(
     join(home, "sessions.json"),
@@ -181,10 +258,31 @@ describe("a home of version 1", () => {
             [behindOf("s-mine"), behindOf("s-alone"), behindOf("s-run")],
             ["me", "nobody", "rule"],
           )
+
+          // Its rules: mine in `auto` still starts alone, the others ask first; its firings say
+          // the words of now.
+          const automations = yield* first(
+            (yield* triggersClient).WatchAutomations(),
+            (view) => view.rules.length === 3 && view.rules.every((one) => one.sight !== null),
+          )
+          assert.deepStrictEqual(
+            automations.rules.map((one) => [one.id, one.standing, one.allowed]),
+            [
+              ["alone", "alone", { at: 2, saw: null }],
+              ["asks", "ask", null],
+              ["theirs", "ask", null],
+            ],
+          )
+          assert.deepStrictEqual(
+            automations.firings.map((one) => one.mode),
+            ["alone", "ask"],
+          )
         }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
 
         const names = [...readdirSync(home), ...readdirSync(join(home, "runs"))]
         assert.include(names, "sessions.json")
+        assert.include(names, "rules.json")
+        assert.include(names, "firings.json")
         assert.isFalse(names.some((name) => name.includes("unreadable")))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

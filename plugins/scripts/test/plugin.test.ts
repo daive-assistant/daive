@@ -13,6 +13,7 @@ import {
   plan,
   type Run,
   type Session,
+  seenOf,
   subjectKey,
   type TargetLookup,
   type Text,
@@ -185,20 +186,33 @@ const launchAsMe = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Valu
     return run.id
   })
 
-/** A rule of mine that launches the script `name` alone on `custom.ping`, in the workspace. */
+/**
+ * A rule of mine that launches the script `name` alone on `custom.ping`, in the workspace: saved,
+ * then let start alone on what the Automations page shows of it, as I do.
+ */
 const ruleFor = (ctx: Ctx, name: string, inputs: Readonly<Record<string, Value>> = {}) =>
-  ctx.client.SaveRule({
-    rule: {
-      id: `r-${name}`,
-      name: `Ping ${name}`,
-      enabled: true,
-      on: ["custom.ping"],
-      where: {},
-      subject: { kind: "script", name },
-      inputs,
-      mode: "auto",
-      workspace: ctx.workspace,
-    },
+  Effect.gen(function* () {
+    const id = `r-${name}`
+    const saved = yield* ctx.client.SaveRule({
+      rule: {
+        id,
+        name: `Ping ${name}`,
+        enabled: true,
+        on: ["custom.ping"],
+        where: {},
+        subject: { kind: "script", name },
+        inputs,
+        workspace: ctx.workspace,
+      },
+      alone: null,
+    })
+    const view = yield* first(ctx.client.WatchAutomations(), (it: AutomationsView) =>
+      it.rules.some((one) => one.id === id && one.sight !== null),
+    )
+    const sight = view.rules.find((one) => one.id === id)?.sight
+    if (sight == null) return yield* Effect.die(new Error("no sight"))
+    yield* ctx.client.AllowAlone({ owner: saved.owner, rule: id, seen: seenOf(sight) })
+    return saved
   })
 
 /** Makes `custom.ping` happen, and gives the run the rule of `name` launched alone on it. */

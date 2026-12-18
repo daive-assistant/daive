@@ -11,7 +11,7 @@ export const SilentAutomationNotices = {
     AutomationNotices,
     AutomationNotices.of({
       notify: Effect.fn("triggers.AutomationNotices.notify")((_notice) => Effect.void),
-      ended: Effect.fn("triggers.AutomationNotices.ended")((_key) => Effect.void),
+      ended: Effect.fn("triggers.AutomationNotices.ended")((_key, _kind) => Effect.void),
     }),
   ),
 }

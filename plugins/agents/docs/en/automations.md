@@ -5,7 +5,7 @@ An automation is a rule of Daive's **Automations** page: when an event happens (
 ## Asks me first, or alone
 
 - **Asks me first** (the default of a new automation): each time the event happens, the launch waits in **Waiting for my go-ahead**, and a notification tells me. I run it or dismiss it.
-- **Alone**: the launch starts without me. I choose it per automation, knowing what it means.
+- **Alone**: the launch starts without me. I choose it per automation, knowing what it means. My yes holds for what I saw: when the agent's file changes (my edit, a `git pull`), or the automation's inputs, events or workspace, the automation asks me again (**Asks me again**), and a notification tells me at once. Undo the change, and it starts alone again.
 
 Limits hold back an automation that acts alone: a number of starts per day and per automation, per run, at once, in a row, never twice on the same target, and a pause for all of them (Settings › Automations). What is held back waits for my go-ahead. An automation never fires on what Daive wrote itself, such as a review it posted, nor on an event older than the automation.
 

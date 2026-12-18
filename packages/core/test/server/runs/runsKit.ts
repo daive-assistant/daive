@@ -377,6 +377,8 @@ export interface Fired {
   readonly target: EntityRef | null
   readonly root: string | null
   readonly depth: number
+  /** `alone` when it went toward its launch by itself, `ask` when it waited for me from the start. */
+  readonly mode: Firing["mode"]
   /** The run it launched, or the run already there that made it skip. */
   readonly run: string | null
   readonly note: Text | null
@@ -404,6 +406,7 @@ export const firedOf = (firing: Firing): Fired | null => {
     target: firing.target,
     root: firing.root,
     depth: firing.depth,
+    mode: firing.mode,
     run: firing.run,
     note: firing.note,
     released: firing.released === true,
