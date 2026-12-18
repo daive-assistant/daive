@@ -39,10 +39,10 @@ import { fileURLToPath } from "node:url"
  *
  * The proof (`prove`): a project written outside this workspace, which depends on the core, the
  * sandbox and every published plugin by their archives, every other package held at the version
- * this repository's lockfile names. It is installed without the network, typechecked, built by its
- * own `daive` command (the core's shell compiled from its sources, with the SDK's built classes),
- * and run as a sandbox by that command (a home and ports of its own, the scripted Claude Code,
- * never the real one): every plugin it lists must be active, every store a plugin declares must be
+ * they have in this checkout. It is installed with no registry asked for a package of Daive's
+ * (`install`), typechecked, built by its own `daive` command (the core's shell compiled from its
+ * sources, with the SDK's built classes), and run as a sandbox by that command (a home and ports of
+ * its own, the scripted Claude Code, never the real one): every plugin it lists must be active, every store a plugin declares must be
  * held by the installed core (`node:sqlite` loaded from an installed archive), its catalog must
  * name the kinds the plugins register (`catalogExpected`), what a plugin's seed writes as the
  * person's must be under the sandbox's home and never in the project (`authoredProblems`), each
@@ -59,7 +59,7 @@ import { fileURLToPath } from "node:url"
  * own `vitest`, its web side is in the built interface (nobody opens its page), and its call
  * answers in the running sandbox. A failure says which of these broke.
  *
- * Everything is made in the system's temporary folder (`TMPDIR`); nothing goes to a registry.
+ * Everything is made in the system's temporary folder (`TMPDIR`); nothing is sent to a registry.
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
@@ -187,7 +187,13 @@ const environment = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("DAIVE_")))
 
 const run = (command, args, cwd) => {
-  const done = spawnSync(command, args, { cwd, encoding: "utf8", env: environment() })
+  const done = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    env: environment(),
+    // What `pnpm ls` answers is near Node's own limit, past which the command is killed.
+    maxBuffer: 64 * 1024 * 1024,
+  })
   if (done.status !== 0) {
     throw new Error(
       `${command} ${args.join(" ")} failed in ${cwd}:\n${done.stdout ?? ""}${done.stderr ?? ""}`,
@@ -280,20 +286,52 @@ export const problemsOf = (folder, root) => {
   return { name: json.name, version: json.version, count: files.length, problems }
 }
 
-/** Each package of the repository's lockfile that has one version there, and that version. */
-const lockedVersions = () => {
-  const lock = readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")
-  const section = lock.slice(lock.indexOf("\npackages:\n"), lock.indexOf("\nsnapshots:\n"))
+/**
+ * The overrides that give an installed project the versions the published packages have here, from
+ * what `pnpm ls --json` answers for them: a package that has one version among them by its name,
+ * one that has several by each package that needs it (`"ws@8.1.0>ms"`). With one left to float,
+ * the install would ask for the latest version that suits, which a store that never had it lacks.
+ */
+export const overridesOf = (listed) => {
   const versions = new Map()
-  for (const [, name, version] of section.matchAll(
-    /^ {2}'?((?:@[^@\s']+\/)?[^@\s']+)@([^:'\s]+)'?:$/gm,
-  )) {
-    versions.set(name, [...(versions.get(name) ?? []), version])
+  const needs = new Map()
+  const walk = (parent, node) => {
+    for (const group of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      for (const [name, one] of Object.entries(node[group] ?? {})) {
+        // A package of this workspace: its archive is installed, whatever this says.
+        const linked = one.version.startsWith("link:")
+        if (!linked) {
+          versions.set(name, (versions.get(name) ?? new Set()).add(one.version))
+          if (parent !== null) needs.set(`${parent}>${name}`, { name, version: one.version })
+        }
+        walk(linked ? null : `${name}@${one.version}`, one)
+      }
+    }
   }
-  return new Map(
-    [...versions].filter(([, all]) => all.length === 1).map(([name, [one]]) => [name, one]),
-  )
+  for (const one of listed) walk(null, one)
+  return new Map([
+    ...[...versions].filter(([, all]) => all.size === 1).map(([name, [one]]) => [name, one]),
+    ...[...needs]
+      .filter(([, { name }]) => versions.get(name).size > 1)
+      .map(([need, { version }]) => [need, version]),
+  ])
 }
+
+/** `overridesOf` the published packages, as this checkout has them installed. */
+const lockedVersions = () =>
+  overridesOf(
+    JSON.parse(
+      run(
+        "pnpm",
+        [
+          // The root too: a project has its `tsc` and its `vitest`.
+          ...[".", ...published().map(({ folder }) => `./${folder}`)].map((at) => `--filter=${at}`),
+          ...["ls", "--depth", "Infinity", "--json"],
+        ],
+        ROOT,
+      ),
+    ),
+  )
 
 /**
  * The settings of this workspace an installed project needs the same of, as they are written:
@@ -547,7 +585,7 @@ const idOf = ({ folder }) =>
 
 /**
  * The `pnpm-workspace.yaml` of a project outside this workspace: the published packages are their
- * archives, and every other one is at the version this repository's lockfile names.
+ * archives, and every other one is at the version the published packages have in this checkout.
  */
 const workspaceYaml = (packed) => {
   const overrides = new Map([
@@ -555,6 +593,18 @@ const workspaceYaml = (packed) => {
     ...packed.map(({ name, archive }) => [name, `file:${archive}`]),
   ])
   return `overrides:\n${[...overrides].map(([name, spec]) => `  ${JSON.stringify(name)}: ${JSON.stringify(spec)}\n`).join("")}${installSettings()}`
+}
+
+/**
+ * Installs the project at `site`, from what this machine's store holds. The packages of Daive come
+ * from their archives alone: their scope is sent to an address where nobody answers, so that one
+ * asked of a registry fails the install. For another one, pnpm asks the registry what its cache
+ * lacks: offline it would leave out, without a word, the binaries of this platform, whose full
+ * description an install from a lockfile does not keep.
+ */
+const install = (site) => {
+  writeFileSync(join(site, ".npmrc"), "@daive:registry=http://127.0.0.1:9/\nfetch-retries=0\n")
+  run("pnpm", ["install", "--prefer-offline"], site)
 }
 
 /** Builds the interface of the project at `site` by its own command: the assets' folder and names. */
@@ -727,8 +777,8 @@ const prove = async (packed, to) => {
   )
   writeFileSync(join(site, ".gitignore"), "node_modules/\n.daive/\n.daive-*.json\n")
 
-  run("pnpm", ["install", "--offline"], site)
-  said(`installed without the network, outside the workspace (${site})`)
+  install(site)
+  said(`installed outside the workspace (${site}), no registry asked for a package of Daive's`)
   run("pnpm", ["exec", "tsc", "--noEmit"], site)
   said("its config typechecks against the published declarations")
 
@@ -894,9 +944,7 @@ const proveGuide = async (packed, to) => {
     }
   })
 
-  await part("what the page lists does not install", () =>
-    run("pnpm", ["install", "--offline"], site),
-  )
+  await part("what the page lists does not install", () => install(site))
   await part("what it shares with Daive is not one copy", () => {
     const names = [...packed.map(({ name }) => name), "@effect/atom-react", "lucide-react"]
     const holders = [

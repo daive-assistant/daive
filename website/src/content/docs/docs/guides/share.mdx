@@ -146,8 +146,8 @@ these pages publish nothing.
 `pnpm pack-check`, at the root of Daive's repository, packs every package Daive publishes as a release
 would, and reads each archive: no `workspace:` or `catalog:` left, every entry of `exports` there as
 JavaScript with its declarations, no test and no compiler config packed, a plugin's manifest and
-docs there. Then it writes a project outside the repository that installs the archives without the
-network, typechecks it, builds it and runs it as a sandbox, with the scripted Claude Code: every
+docs there. Then it writes a project outside the repository that installs the archives (no
+package of Daive's comes from a registry), typechecks it, builds it and runs it as a sandbox, with the scripted Claude Code: every
 plugin must be active and its store held, its kinds in the catalog, its seeded actions launched to
 the end. A second project, the one of [Start a plugin](/daive/docs/guides/start/) as that page
 writes it, proves that a plugin written in a project typechecks, passes a test, has its web side
