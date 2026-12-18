@@ -34,7 +34,7 @@ import {
   UserMessage,
   worksInBackground,
 } from "@daive/sdk/contracts"
-import { type SessionCall, Sessions, type SessionTool } from "@daive/sdk/server"
+import type { SessionCall, SessionTool } from "@daive/sdk/server"
 import {
   Clock,
   Context,
@@ -115,6 +115,7 @@ import {
   SessionNotices,
 } from "../ports/SessionNotices.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
+import { HeldSessions } from "./HeldSessions.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
@@ -257,7 +258,7 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  *   it parked), and nothing starts again by itself.
  */
 export const SessionsService = Layer.effect(
-  Sessions,
+  HeldSessions,
   Effect.gen(function* () {
     const claude = yield* ClaudeCode
     const registry = yield* ToolRegistry
@@ -1318,12 +1319,14 @@ export const SessionsService = Layer.effect(
       }),
     )
 
-    const sessions = Sessions.of({
+    const sessions = HeldSessions.of({
       list: SubscriptionRef.get(list),
       changes: SubscriptionRef.changes(list),
-      get: Effect.fn("sessions.Sessions.get")((id) => Effect.map(find(id), (one) => one.session)),
+      get: Effect.fn("sessions.HeldSessions.get")((id) =>
+        Effect.map(find(id), (one) => one.session),
+      ),
 
-      create: Effect.fn("sessions.Sessions.create")(function* (given) {
+      create: Effect.fn("sessions.HeldSessions.create")(function* (given) {
         // A plugin may give a plain object: kept as the spec it describes, or refused.
         const spec = yield* Schema.decodeUnknownEffect(SessionSpec)(given).pipe(
           Effect.catch((error) => Effect.flip(refusedAs(error.message))),
@@ -1373,7 +1376,7 @@ export const SessionsService = Layer.effect(
         return one.session
       }),
 
-      send: Effect.fn("sessions.Sessions.send")(function* (id, text) {
+      send: Effect.fn("sessions.HeldSessions.send")(function* (id, text) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
@@ -1399,7 +1402,7 @@ export const SessionsService = Layer.effect(
 
       events: Stream.fromPubSub(events),
 
-      answer: Effect.fn("sessions.Sessions.answer")(function* (id, requestId, given) {
+      answer: Effect.fn("sessions.HeldSessions.answer")(function* (id, requestId, given) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
         // What Claude Code kept comes first, then what this answer does.
@@ -1426,19 +1429,19 @@ export const SessionsService = Layer.effect(
         yield* sendTo(one, RESUME_MESSAGE)
       }),
 
-      interrupt: Effect.fn("sessions.Sessions.interrupt")((id) =>
+      interrupt: Effect.fn("sessions.HeldSessions.interrupt")((id) =>
         Effect.flatMap(find(id), interruptTurn),
       ),
 
-      remove: Effect.fn("sessions.Sessions.remove")((id) => Effect.flatMap(find(id), release)),
+      remove: Effect.fn("sessions.HeldSessions.remove")((id) => Effect.flatMap(find(id), release)),
 
-      past: Effect.fn("sessions.Sessions.past")((limit) =>
+      past: Effect.fn("sessions.HeldSessions.past")((limit) =>
         claude
           .pastSessions(limit)
           .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message)))),
       ),
 
-      resume: Effect.fn("sessions.Sessions.resume")(function* (id) {
+      resume: Effect.fn("sessions.HeldSessions.resume")(function* (id) {
         const already = held.get(id)
         if (already !== undefined) return already.session
         const past = yield* claude
@@ -1478,7 +1481,7 @@ export const SessionsService = Layer.effect(
       slashCommands: (id) =>
         Stream.unwrap(Effect.map(find(id), (one) => SubscriptionRef.changes(one.slashCommands))),
 
-      setOptions: Effect.fn("sessions.Sessions.setOptions")(function* (
+      setOptions: Effect.fn("sessions.HeldSessions.setOptions")(function* (
         id,
         options: SessionOptions,
       ) {
@@ -1507,7 +1510,7 @@ export const SessionsService = Layer.effect(
         return one.session
       }),
 
-      editQueued: Effect.fn("sessions.Sessions.editQueued")(function* (id, message, text) {
+      editQueued: Effect.fn("sessions.HeldSessions.editQueued")(function* (id, message, text) {
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
         const edited = Queue.edit(one.queue, message, text, yield* Clock.currentTimeMillis)
@@ -1516,7 +1519,7 @@ export const SessionsService = Layer.effect(
         yield* update(one, { queued: [...edited] })
       }),
 
-      removeQueued: Effect.fn("sessions.Sessions.removeQueued")(function* (id, message) {
+      removeQueued: Effect.fn("sessions.HeldSessions.removeQueued")(function* (id, message) {
         const one = yield* find(id)
         const left = Queue.remove(one.queue, message)
         if (left === null) return yield* refused(SessionsMessages.text("notQueued"))
@@ -1524,7 +1527,7 @@ export const SessionsService = Layer.effect(
         yield* update(one, { queued: [...left] })
       }),
 
-      close: Effect.fn("sessions.Sessions.close")(function* (id, worktree) {
+      close: Effect.fn("sessions.HeldSessions.close")(function* (id, worktree) {
         const one = yield* find(id)
         if (one.turn || closeRefusal(one.session) !== null) {
           return yield* refused(SessionsMessages.text("closeWhileWorking"))
@@ -1543,11 +1546,11 @@ export const SessionsService = Layer.effect(
         yield* release(one)
       }),
 
-      result: Effect.fn("sessions.Sessions.result")((id) =>
+      result: Effect.fn("sessions.HeldSessions.result")((id) =>
         Effect.map(find(id), (one) => Option.fromNullOr(one.session.result)),
       ),
 
-      relocate: Effect.fn("sessions.Sessions.relocate")(function* (id, cwd, origin) {
+      relocate: Effect.fn("sessions.HeldSessions.relocate")(function* (id, cwd, origin) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
         if (one.turn || worksInBackground(one.session)) {
@@ -1616,7 +1619,7 @@ export const createInWorkspace = (workspace: string, title: string | undefined) 
         message: SessionsMessages.text("folderMissing", { cwd: found.path }),
       })
     }
-    return yield* (yield* Sessions).create(
+    return yield* (yield* HeldSessions).create(
       new SessionSpec({
         cwd: found.path,
         workspace: found.id,

@@ -28,7 +28,7 @@ import { AccessToken } from "../server/platform/index.ts"
 import { type ConversationRequest, ScriptedHub } from "../server/sessions/index.ts"
 
 export { AccessToken } from "../server/platform/index.ts"
-export { HANG_CUE, SCRIPTED_MODEL, ScriptedHub } from "../server/sessions/index.ts"
+export { HANG_CUE, HeldSessions, SCRIPTED_MODEL, ScriptedHub } from "../server/sessions/index.ts"
 
 /** What the scripted Claude Code of a test was asked: each conversation it opened, the latest last. */
 export class ClaudeCodeCalls extends Context.Service<

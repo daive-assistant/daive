@@ -1,7 +1,7 @@
 import { SessionRpcs } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { Effect } from "effect"
 import { Workspaces } from "../../workspaces/index.ts"
+import { HeldSessions } from "../application/HeldSessions.ts"
 import { PathCompletions } from "../application/PathCompletions.ts"
 import { Quota } from "../application/Quota.ts"
 import { SessionCommands } from "../application/SessionCommands.ts"
@@ -13,7 +13,7 @@ import { createInWorkspace } from "../application/SessionsLive.ts"
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
-    const sessions = yield* Sessions
+    const sessions = yield* HeldSessions
     const workspaces = yield* Workspaces
     const quota = yield* Quota
     const paths = yield* PathCompletions
@@ -22,7 +22,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
       WatchSessions: () => sessions.changes,
       CreateSession: ({ workspace, title }) =>
         createInWorkspace(workspace, title).pipe(
-          Effect.provideService(Sessions, sessions),
+          Effect.provideService(HeldSessions, sessions),
           Effect.provideService(Workspaces, workspaces),
         ),
       SendToSession: ({ id, text }) => sessions.send(id, text),

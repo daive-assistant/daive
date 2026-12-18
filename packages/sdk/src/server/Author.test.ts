@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
-import type { Session, SessionSpec } from "../contracts/index.ts"
+import { Effect, Stream } from "effect"
+import type { SessionSummary } from "../contracts/index.ts"
 import {
   type AuthorSpec,
   authorSessions,
@@ -8,7 +8,7 @@ import {
   PROPOSING_AUTHOR_DISALLOWED,
   WRITING_AUTHOR_DISALLOWED,
 } from "./Author.ts"
-import { Sessions } from "./Sessions.ts"
+import { fakeOwnSession, type PluginSessionSpec, Sessions } from "./Sessions.ts"
 
 const SPEC: AuthorSpec = {
   owner: "demo",
@@ -30,22 +30,24 @@ const held = (
     updatedAt,
     cwd: more.cwd ?? SPEC.cwd,
     origin: { plugin: SPEC.owner, kind: more.kind ?? SPEC.kind, label: more.label ?? "one" },
-  }) as unknown as Session
+  }) as unknown as SessionSummary
 
 /** `open` of an author of `spec` over the sessions `list`: what it answers and what it created. */
 const opened = (
   spec: AuthorSpec,
   input: OpenAuthor = { subject: "one" },
-  list: ReadonlyArray<Session> = [],
+  list: ReadonlyArray<SessionSummary> = [],
 ) => {
-  const created: Array<SessionSpec> = []
-  const sessions = {
+  const created: Array<PluginSessionSpec> = []
+  const sessions = Sessions.of({
     list: Effect.succeed(list),
-    create: (asked: SessionSpec) => {
+    changes: Stream.empty,
+    create: (asked) => {
       created.push(asked)
-      return Effect.succeed({ id: "s-new" } as unknown as Session)
+      return Effect.succeed(fakeOwnSession({ id: "s-new" }))
     },
-  } as unknown as Sessions["Service"]
+    own: () => Effect.die("not used by an author"),
+  })
   return Effect.gen(function* () {
     const open = yield* authorSessions(spec)
     const answer = yield* open(input)

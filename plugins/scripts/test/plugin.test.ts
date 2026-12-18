@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, HeldSessions, pluginClient, TestApp } from "@daive/sandbox/testing"
 import {
   type AutomationsView,
   type CatalogSnapshot,
@@ -930,6 +930,22 @@ describe("what a script launches", () => {
     ].join("\n"),
   )
 
+  /**
+   * The mode the core gave each session, as the sessions were held: a step's session is closed
+   * once its tree is over, before the test reads it.
+   */
+  const modes = new Map<string, string>()
+  const recordModes = Effect.gen(function* () {
+    const held = yield* HeldSessions
+    yield* Effect.forkScoped(
+      Stream.runForEach(held.changes, (all) =>
+        Effect.sync(() => {
+          for (const one of all) modes.set(one.id, one.permissionMode)
+        }),
+      ),
+    )
+  })
+
   /** The child run the script's run `id` launched, once both ended. */
   const childOf = (ctx: Ctx, id: string) =>
     Effect.gen(function* () {
@@ -937,12 +953,13 @@ describe("what a script launches", () => {
       const [childId, status] = saidOf(parent).split(" ")
       assert.strictEqual(status, "succeeded", saidOf(parent))
       const child = yield* succeeded(ctx, childId ?? "")
-      return { parent, child }
+      return { parent, child, mode: modes.get(child.sessions[0] ?? "") }
     })
 
   it.live("is a step of its run; under a rule alone its sessions get my default mode at most", () =>
     withApp((ctx) =>
       Effect.gen(function* () {
+        yield* recordModes
         yield* save(ctx, "opener", opener)
 
         // Launched by me: the child is attended, and its session in the mode its kind asks for.
@@ -955,7 +972,7 @@ describe("what a script launches", () => {
         assert.strictEqual(mine.child.parent, mine.parent.id)
         assert.isTrue(mine.child.attended)
         assert.strictEqual(mine.child.sessions.length, 1)
-        assert.strictEqual(mine.child.outputs.mode, "auto")
+        assert.strictEqual(mine.mode, "auto")
 
         // Launched by a rule alone: the same child opens its session in my default mode.
         yield* ruleFor(ctx, "opener")
@@ -963,7 +980,7 @@ describe("what a script launches", () => {
         assert.strictEqual(alone.parent.launchedBy._tag, "Rule")
         assert.strictEqual(alone.child.parent, alone.parent.id)
         assert.strictEqual(alone.child.sessions.length, 1)
-        assert.strictEqual(alone.child.outputs.mode, "default")
+        assert.strictEqual(alone.mode, "default")
       }),
     ),
   )

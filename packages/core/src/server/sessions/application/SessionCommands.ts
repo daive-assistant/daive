@@ -12,7 +12,7 @@ import {
   SessionsMessages,
   type Text,
 } from "@daive/sdk/contracts"
-import { ChildEnv, Sessions } from "@daive/sdk/server"
+import { ChildEnv } from "@daive/sdk/server"
 import {
   Clock,
   Context,
@@ -37,6 +37,7 @@ import {
   shellCallOf,
 } from "../domain/commandOutput.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
+import { HeldSessions } from "./HeldSessions.ts"
 
 /** How often what a command printed is shown again while it runs. */
 const SHOW_EVERY = Duration.millis(250)
@@ -98,7 +99,7 @@ export class SessionCommands extends Context.Service<
   static readonly layer = Layer.effect(
     SessionCommands,
     Effect.gen(function* () {
-      const sessions = yield* Sessions
+      const sessions = yield* HeldSessions
       const childEnv = yield* ChildEnv
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const fs = yield* FileSystem.FileSystem

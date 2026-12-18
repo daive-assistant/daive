@@ -8,8 +8,8 @@ import {
   type OperationPreview,
   Refused,
   type Run,
-  type Session,
   type SessionStatus,
+  type SessionSummary,
   type TargetKindInfo,
   type TargetSnapshot,
   type Text,
@@ -47,16 +47,16 @@ export const fakeRedactor = Redactor.of({
 export const keyOf = (text: Text): string => ("key" in text ? text.key : text.literal)
 
 /** The sessions Daive holds, as `all` gives them when read: only the list is read here. */
-export const fakeSessions = (all: () => ReadonlyArray<Session> = () => []) =>
+export const fakeSessions = (all: () => ReadonlyArray<SessionSummary> = () => []) =>
   Layer.mock(Sessions, { list: Effect.sync(all) })
 
 /** A conversation of the scripts' Author on my script `name`, in `status`. */
-export const authorOf = (name: string, status: SessionStatus): Session =>
+export const authorOf = (name: string, status: SessionStatus): SessionSummary =>
   ({
     id: `author-${name}`,
     status,
     origin: { plugin: "scripts", kind: "author", label: name },
-  }) as unknown as Session
+  }) as unknown as SessionSummary
 
 /** A run of the script `name`, `running`, launched by me on the workspace `api`. */
 export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({

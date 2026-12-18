@@ -1,5 +1,4 @@
 import { CORE_SOURCE, type Run, type Session } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { Effect, Layer, Stream, SubscriptionRef } from "effect"
 import {
   NotificationCenter,
@@ -8,6 +7,7 @@ import {
   sessionNoticeKind,
 } from "../notifications/index.ts"
 import { RunStore, runNoticeKey } from "../runs/index.ts"
+import { HeldSessions } from "../sessions/index.ts"
 
 /** The sessions that wait for the person now: those with a request nobody answered. */
 const waitingIn = (sessions: ReadonlyArray<Session>): ReadonlySet<string> =>
@@ -30,7 +30,7 @@ const runsWaitingIn = (runs: ReadonlyMap<string, Run>): ReadonlySet<string> =>
  */
 export const ConditionsLive = Layer.effectDiscard(
   Effect.gen(function* () {
-    const sessions = yield* Sessions
+    const sessions = yield* HeldSessions
     const center = yield* NotificationCenter
     const runs = yield* RunStore
     let waiting: ReadonlySet<string> = new Set()

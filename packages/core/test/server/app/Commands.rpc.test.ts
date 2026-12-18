@@ -1,10 +1,9 @@
 import { type RunningCommand, ranCommandOf, type Session } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, Stream } from "effect"
 import { Secrets } from "../../../src/server/settings/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, FIXTURE_PLUGINS, first, keyOf } from "../../helpers.ts"
 
 /** A secret of the vault, which a command prints. */
@@ -55,7 +54,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
       Effect.gen(function* () {
         const client = yield* coreClient
         const cwd = yield* folder
-        const { id } = yield* (yield* Sessions).create({ cwd })
+        const { id } = yield* (yield* HeldSessions).create({ cwd })
         assert.isNull(yield* commandWhen(id, () => true))
 
         const run = yield* client.RunCommand({ id, command: "  ls; echo half >&2  " })
@@ -80,7 +79,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
       Effect.gen(function* () {
         const client = yield* coreClient
         yield* (yield* Secrets).set("core", "printed", Redacted.make(SECRET))
-        const { id } = yield* (yield* Sessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
         yield* client.RunCommand({ id, command: `echo ${SECRET}; echo nope >&2; exit 3` })
         const message = yield* firstMessage(id)
         assert.notInclude(message, SECRET)
@@ -94,7 +93,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
     it.effect("stops when I ask, and Claude gets what it printed so far", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
         const { run } = yield* client.RunCommand({ id, command: "echo started; sleep 30" })
         // Shown as it runs, with what it printed so far.
         const shown = yield* commandWhen(id, (command) => command?.stdout === "started\n")
@@ -118,7 +117,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
     it.effect("refuses an empty command", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
         const error = yield* Effect.flip(client.RunCommand({ id, command: "   " }))
         assert.strictEqual(keyOf(error), "core.sessions.emptyCommand")
       }),
@@ -130,7 +129,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
       Effect.gen(function* () {
         const client = yield* coreClient
         const cwd = yield* folder
-        const { id } = yield* (yield* Sessions).create({ cwd })
+        const { id } = yield* (yield* HeldSessions).create({ cwd })
         yield* client.SendToSession({ id, text: "ask cat marker.txt" })
         const request = yield* waitingOn(id)
 
@@ -163,7 +162,7 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
     it.effect("refuses a request that waits on nothing", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({ cwd: FIXTURE_PLUGINS })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FIXTURE_PLUGINS })
         const error = yield* Effect.flip(
           client.RunCommand({ id, command: "ls", request: "no-such-request" }),
         )

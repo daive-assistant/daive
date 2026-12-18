@@ -174,7 +174,7 @@ describe("the doors of the scripts plugin", () => {
     assert.deepStrictEqual(using(/\.openSession\(/), ["server/application/Asks.ts"])
     assert.deepStrictEqual(using(/sessions\.(create|close)\(/), [])
     // The Author's conversations follow a script I rename, as a draft's follow its first save.
-    assert.deepStrictEqual(using(/sessions\s*\.relocate\(/), ["server/application/Author.ts"])
+    assert.deepStrictEqual(using(/\bown\.relocate\(/), ["server/application/Author.ts"])
     assert.deepStrictEqual(using(/children\s*\.launch\(|\.children$/m), [
       "server/application/ScriptCalls.ts",
     ])

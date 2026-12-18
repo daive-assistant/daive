@@ -16,7 +16,6 @@ import {
   type RunBehind,
   RunFailed,
   type RunScope,
-  Sessions,
   type TargetKind,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
@@ -31,6 +30,7 @@ import {
   RunStore,
   Runs,
 } from "../../../src/server/runs/index.ts"
+import { HeldSessions } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import {
@@ -135,7 +135,7 @@ const eventsOf = (id: string, count: number) =>
 const sessionOf = (id: string) =>
   Effect.gen(function* () {
     const run = yield* runWhen(id, (it) => it.sessions.length > 0)
-    return yield* (yield* Sessions).get(run.sessions[0] ?? "")
+    return yield* (yield* HeldSessions).get(run.sessions[0] ?? "")
   })
 
 const ruleOf = (patch: Partial<Rule> = {}): Rule => ({
@@ -311,7 +311,7 @@ describe("Launcher.launch", () => {
         assert.strictEqual(done.status, "succeeded")
         assert.strictEqual(done.placement.path, join(folder, ".claude/worktrees/amp-12"))
         assert.deepStrictEqual(kept.placed.at(-1), run.placement.checkout)
-        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        const session = yield* (yield* HeldSessions).get(done.sessions[0] ?? "")
         assert.strictEqual(session.cwd, done.placement.path)
         assert.deepStrictEqual(session.worktree, {
           path: done.placement.path,
@@ -319,7 +319,7 @@ describe("Launcher.launch", () => {
           owned: true,
         })
         // Claude Code runs the workspace's own configuration, never what the branch carries.
-        yield* (yield* Sessions).send(session.id, "hi")
+        yield* (yield* HeldSessions).send(session.id, "hi")
         const opened = kept.claude.opened.findLast((one) => one.sessionId === session.id)
         assert.strictEqual(opened?.cwd, done.placement.path)
         assert.strictEqual(opened?.configRoot, folder)
@@ -350,7 +350,7 @@ describe("Launcher.launch", () => {
           ME,
         )
         const done = yield* runWhen(run.id, (it) => it.status === "succeeded")
-        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        const session = yield* (yield* HeldSessions).get(done.sessions[0] ?? "")
         assert.strictEqual(session.permissionMode, "plan")
         assert.strictEqual(session.model, "opus")
         // I opened it myself: no origin to show, the run is still known.
@@ -374,7 +374,7 @@ describe("Launcher.launch", () => {
         if (chosen.request === null) throw new Error(JSON.stringify(chosen.needs))
         const run = yield* (yield* Launcher).launch(chosen.request, ME)
         const done = yield* runWhen(run.id, (it) => it.status === "succeeded")
-        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        const session = yield* (yield* HeldSessions).get(done.sessions[0] ?? "")
         assert.strictEqual(session.permissionMode, "auto")
         assert.strictEqual(session.model, "sonnet")
         // Claude Code's own model: none is set.
@@ -437,7 +437,7 @@ describe("the sessions a run opens", () => {
         assert.deepStrictEqual(done.targets, {
           target: [{ kind: "acme.issue", id: "7", label: "#7" }],
         })
-        const session = yield* (yield* Sessions).get(done.sessions[0] ?? "")
+        const session = yield* (yield* HeldSessions).get(done.sessions[0] ?? "")
         assert.isTrue(session.readOutside)
         assert.strictEqual(session.run, run.id)
         assert.deepStrictEqual(
@@ -1055,7 +1055,7 @@ describe("the steps of a run", () => {
       return Effect.gen(function* () {
         const children: Array<Run> = []
         const opened: Array<boolean | undefined> = []
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const child = (scope: RunScope, step: string) =>
           scope.children
             .launch({
@@ -1245,7 +1245,7 @@ describe("the waits of a run", () => {
           waiting.waits.map((wait) => [wait._tag, wait.id]),
           [["Reply", `reply:${session}`]],
         )
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         yield* sessions.send(session, "The first one")
         const back = yield* runWhen(run.id, (it) => it.waits.every((wait) => wait._tag !== "Reply"))
         assert.notStrictEqual(back.status, "failed")

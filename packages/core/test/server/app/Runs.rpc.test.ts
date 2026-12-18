@@ -37,7 +37,7 @@ import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index.ts"
 import { Secrets } from "../../../src/server/settings/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -183,7 +183,7 @@ const noticesOf = (ctx: Ctx, id: string) =>
 /** The session `id`, a step's silent ones included. */
 const sessionOf = (id: string) =>
   Effect.gen(function* () {
-    return yield* Effect.orDie((yield* Sessions).get(id))
+    return yield* Effect.orDie((yield* HeldSessions).get(id))
   })
 
 const sorted = (ids: ReadonlyArray<string>) => [...ids].sort()
@@ -706,11 +706,12 @@ interface Opened {
  * follows it.
  */
 const chain =
-  (deepest: number, opened: Array<Opened>): Body =>
+  (deepest: number, opened: Array<Opened>, held: HeldSessions["Service"]): Body =>
   (scope) =>
     Effect.gen(function* () {
       const depth = depthOf(scope)
-      const session = yield* Effect.orDie(scope.openSession({ permissionMode: "auto" }))
+      const own = yield* Effect.orDie(scope.openSession({ permissionMode: "auto" }))
+      const session = yield* Effect.orDie(held.get(own.id))
       opened.push({
         run: scope.run.id,
         session: session.id,
@@ -1012,7 +1013,7 @@ describe("child runs, the steps of a run", () => {
     withApp((ctx) =>
       Effect.gen(function* () {
         const opened: Array<Opened> = []
-        yield* registerAcme({ nest: chain(18, opened) })
+        yield* registerAcme({ nest: chain(18, opened, yield* HeldSessions) })
         const tree = yield* treeOf(ctx, yield* launch(ctx, "nest"), 18)
         assert.lengthOf(tree, 19)
         assert.isTrue(tree.every((run) => run.status === "succeeded" && run.attended))
@@ -1037,7 +1038,7 @@ describe("the mode of a rule's run launched alone", () => {
     withApp((ctx) =>
       Effect.gen(function* () {
         const opened: Array<Opened> = []
-        yield* registerAcme({ lead: chain(2, opened) })
+        yield* registerAcme({ lead: chain(2, opened, yield* HeldSessions) })
         const launcher = yield* Launcher
         const firing = {
           event: "ev-1",
@@ -1053,7 +1054,7 @@ describe("the mode of a rule's run launched alone", () => {
         // Attended all the same: a rule I saved launches as I would.
         assert.isTrue(capped.every((run) => run.attended && run.status === "succeeded"))
         // Once the tree is over, its steps' sessions are closed; the top's stays.
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const held = yield* eventually(sessions.list, (all) =>
           capped.slice(1).every((run) => !all.some((one) => one.run === run.id)),
         )
@@ -1097,17 +1098,18 @@ describe("the mode of a rule's run launched alone", () => {
           { settings: [], notices: [], events: [], store: null },
         )
         const facet = Context.get(env, Sessions)
+        const held = yield* HeldSessions
         const opened: Array<Opened> = []
         const byFacet: Array<Session> = []
         yield* registerAcme({
-          lead: chain(1, opened),
+          lead: chain(1, opened, held),
           // Around `openSession`: the body opens its session itself, asking for the most.
           own: (scope) =>
             Effect.gen(function* () {
-              const session = yield* Effect.orDie(
+              const own = yield* Effect.orDie(
                 facet.create({ cwd: scope.cwd, permissionMode: "auto" }),
               )
-              byFacet.push(session)
+              byFacet.push(yield* Effect.orDie(held.get(own.id)))
             }),
         })
         const launcher = yield* Launcher
@@ -1142,7 +1144,9 @@ describe("the mode of a rule's run launched alone", () => {
         )
         // Outside any run (my gesture on a page of the plugin), the mode it asks for.
         const outside = yield* Effect.orDie(
-          facet.create({ cwd: ctx.folder, permissionMode: "auto" }),
+          Effect.flatMap(facet.create({ cwd: ctx.folder, permissionMode: "auto" }), (own) =>
+            held.get(own.id),
+          ),
         )
         assert.deepStrictEqual(
           [outside.permissionMode, outside.unattended === true],

@@ -1,9 +1,9 @@
 import { Allow, Deny, literal, type Session } from "@daive/sdk/contracts"
-import { OperationFailed, Sessions, sessionTool } from "@daive/sdk/server"
+import { OperationFailed, sessionTool } from "@daive/sdk/server"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
-import { coreClient, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
 
 /** Posts a note somewhere outside: confirmed first, with what it will post. */
@@ -91,7 +91,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
       Effect.gen(function* () {
         yield* registered
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({
+        const { id } = yield* (yield* HeldSessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -124,7 +124,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
       Effect.gen(function* () {
         yield* registered
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({
+        const { id } = yield* (yield* HeldSessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -150,7 +150,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         yield* client.SendToSession({ id, text: 'call test_ask_token {"name":"other"}' })
         const refused = yield* conversation(client.WatchSession({ id }), 3)
         assert.isTrue(refused.some((line) => line.includes("No secret named so.")))
-        assert.deepStrictEqual((yield* (yield* Sessions).get(id)).pending, [])
+        assert.deepStrictEqual((yield* (yield* HeldSessions).get(id)).pending, [])
       }).pipe(Effect.scoped),
     )
   })
@@ -160,7 +160,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
       Effect.gen(function* () {
         yield* registered
         const client = yield* coreClient
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const { id } = yield* sessions.create({ cwd: FIXTURE_PLUGINS, permissionMode: "auto" })
 
         // Before: it runs as the mode says.
@@ -199,7 +199,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
       Effect.gen(function* () {
         yield* registered
         const client = yield* coreClient
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         const { id } = yield* sessions.create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",

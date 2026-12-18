@@ -6,10 +6,9 @@ import {
   type Session,
   type TargetLookup,
 } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect } from "effect"
-import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, pluginClient, TestApp } from "../../../src/testing/index.ts"
 import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
 import { conversation, FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
 
@@ -152,7 +151,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         const client = yield* coreClient
         yield* bumped(1)
         yield* tickWhen("1", (one) => one._tag === "Found")
-        const { id } = yield* (yield* Sessions).create({
+        const { id } = yield* (yield* HeldSessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -169,7 +168,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         const client = yield* coreClient
         yield* bumped(1)
         yield* tickWhen("1", (one) => one._tag === "Found")
-        const { id } = yield* (yield* Sessions).create({
+        const { id } = yield* (yield* HeldSessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -196,7 +195,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         const before = yield* storedParity(3)
         assert.strictEqual(before, "odd")
         // A write is given to the sessions that name it, as an action's `tools` do.
-        const { id } = yield* (yield* Sessions).create({
+        const { id } = yield* (yield* HeldSessions).create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
           tools: ["tally_flip"],

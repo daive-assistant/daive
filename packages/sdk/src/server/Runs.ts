@@ -10,7 +10,6 @@ import type {
   RunLimit,
   RunResult,
   RunSummary,
-  Session,
   SessionSpec,
   Subject,
   TargetRef,
@@ -21,6 +20,7 @@ import type {
 import { Text } from "../contracts/index.ts"
 import type { OperationFailed } from "./OperationFailed.ts"
 import type { RunStores } from "./RunStores.ts"
+import type { OwnSession } from "./Sessions.ts"
 
 /**
  * A session opened for a run. The core sets the rest itself, so that no kind can forget it: `cwd`
@@ -174,8 +174,8 @@ export interface RunScope {
   readonly inputs: ReadonlyArray<ResolvedInput>
   /** The folder of its placement, made real. */
   readonly cwd: string
-  /** Opens a session linked to this run, in its folder. */
-  readonly openSession: (spec: RunSessionSpec) => Effect.Effect<Session, Refused>
+  /** Opens a session linked to this run, in its folder: the kind's own (`OwnSession`). */
+  readonly openSession: (spec: RunSessionSpec) => Effect.Effect<OwnSession, Refused>
   /** Sets the declared output `name`; checked against its `OutputSpec` (a wrong one dies: a bug of the kind). */
   readonly output: (name: string, value: Value) => Effect.Effect<void>
   readonly result: (result: RunResult) => Effect.Effect<void>

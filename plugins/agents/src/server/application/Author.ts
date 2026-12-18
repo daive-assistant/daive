@@ -219,7 +219,7 @@ export const AuthorTools = Layer.effectDiscard(
 
 /**
  * A save of my agent `previous` under another name: refused while one of its docked authors works
- * (it writes the file that moves), then they follow it (`Sessions.relocate`): their label and
+ * (it writes the file that moves), then they follow it (`OwnSession.relocate`): their label and
  * link name the agent as it is now, and they take its title, as a draft's authors do at its first
  * save. Any other save goes through as it is.
  */
@@ -248,17 +248,18 @@ export const makeFollowRename = Effect.gen(function* () {
     const saved = yield* save
     yield* Effect.annotateCurrentSpan("authors", held.length)
     for (const author of held) {
-      yield* sessions
-        .relocate(author.id, store.folder, {
-          label: saved.name,
-          href: agentRoute(saved.name),
-          title: document.label.trim() || saved.name,
-        })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("An agent's author did not follow its rename", error.message),
-          ),
-        )
+      yield* sessions.own(author.id).pipe(
+        Effect.flatMap((own) =>
+          own.relocate(store.folder, {
+            label: saved.name,
+            href: agentRoute(saved.name),
+            title: document.label.trim() || saved.name,
+          }),
+        ),
+        Effect.catch((error) =>
+          Effect.logWarning("An agent's author did not follow its rename", error.message),
+        ),
+      )
     }
     return saved
   })

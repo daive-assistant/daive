@@ -6,7 +6,14 @@ import {
   type Text,
   type Value,
 } from "@daive/sdk/contracts"
-import { type ActionKind, Catalog, RunFailed, type RunScope, Sessions } from "@daive/sdk/server"
+import {
+  type ActionKind,
+  Catalog,
+  type OwnSession,
+  RunFailed,
+  type RunScope,
+  Sessions,
+} from "@daive/sdk/server"
 import { Clock, Effect, Stream } from "effect"
 import { AgentMessages } from "../../messages.ts"
 import type { AgentDocument } from "../../shared/document.ts"
@@ -71,7 +78,7 @@ export const makeAgentKind = Effect.gen(function* () {
   /** What the run does when an answer ended: true to follow the next one. */
   const onEnded = (
     scope: RunScope,
-    session: string,
+    session: OwnSession,
     document: AgentDocument | null,
     ended: Ended,
     tries: { corrections: number },
@@ -95,8 +102,8 @@ export const makeAgentKind = Effect.gen(function* () {
             if (problems.length > 0 && tries.corrections < MAX_CORRECTIONS) {
               tries.corrections += 1
               yield* scope.log(`correction ${tries.corrections}`)
-              yield* sessions
-                .send(session, correctionOf(problems))
+              yield* session
+                .send(correctionOf(problems))
                 .pipe(Effect.mapError((refused) => failed(refused.message)))
               return true
             }
@@ -122,7 +129,7 @@ export const makeAgentKind = Effect.gen(function* () {
             }
           }
           if (end.verdict?.verdict === "blocked") {
-            yield* scope.waitForReply(session, AgentMessages.text("run.blocked"))
+            yield* scope.waitForReply(session.id, AgentMessages.text("run.blocked"))
             return true
           }
           return false
@@ -136,7 +143,7 @@ export const makeAgentKind = Effect.gen(function* () {
    */
   const follow = (
     scope: RunScope,
-    session: string,
+    session: OwnSession,
     document: AgentDocument | null,
     start: FollowState,
   ) =>
@@ -144,7 +151,7 @@ export const makeAgentKind = Effect.gen(function* () {
       let state = start
       let done = false
       const tries = { corrections: 0 }
-      yield* sessions.watch(session).pipe(
+      yield* session.watch.pipe(
         Stream.mapError(() => failed(AgentMessages.text("run.sessionLost"))),
         Stream.runForEachWhile((entry) =>
           Effect.gen(function* () {
@@ -166,21 +173,22 @@ export const makeAgentKind = Effect.gen(function* () {
    * replays (and dates anew) when it loads the session after a restart. Loads it first, so that
    * `since` is after the replay.
    */
-  const resumeFrom = (session: string) =>
+  const resumeFrom = (session: OwnSession) =>
     Effect.gen(function* () {
-      const loaded = yield* sessions
-        .get(session)
-        .pipe(Effect.mapError(() => failed(AgentMessages.text("run.sessionLost"))))
-      yield* sessions.watch(session).pipe(Stream.runHead, Effect.ignore)
+      const loaded = yield* session.summary.pipe(
+        Effect.mapError(() => failed(AgentMessages.text("run.sessionLost"))),
+      )
+      yield* session.watch.pipe(Stream.runHead, Effect.ignore)
       const now = yield* Clock.currentTimeMillis
       return followFrom(now, loaded.costUsd)
     })
 
+  /** The session the run opened, as the agents hold it: lost once it is no longer held. */
   const sessionOf = (scope: RunScope) => {
     const id = scope.run.sessions[0]
     return id === undefined
       ? Effect.fail(failed(AgentMessages.text("run.noSession")))
-      : Effect.succeed(id)
+      : sessions.own(id).pipe(Effect.mapError(() => failed(AgentMessages.text("run.sessionLost"))))
   }
 
   const documentOrNull = (scope: RunScope) =>
@@ -203,10 +211,8 @@ export const makeAgentKind = Effect.gen(function* () {
           .openSession(sessionSpecOf(document, scope.run))
           .pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* scope.log(`session ${session.id}`)
-        yield* sessions
-          .send(session.id, prompt)
-          .pipe(Effect.mapError((refused) => failed(refused.message)))
-        yield* follow(scope, session.id, document, followFrom(since - 1, 0))
+        yield* session.send(prompt).pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* follow(scope, session, document, followFrom(since - 1, 0))
       }),
     reattach: (scope) =>
       Effect.gen(function* () {
@@ -219,9 +225,7 @@ export const makeAgentKind = Effect.gen(function* () {
         const session = yield* sessionOf(scope)
         const document = yield* documentOrNull(scope)
         const from = yield* resumeFrom(session)
-        yield* sessions
-          .send(session, CONTINUE)
-          .pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* session.send(CONTINUE).pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* follow(scope, session, document, from)
       }),
   }

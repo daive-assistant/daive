@@ -7,7 +7,7 @@ import {
   Refused,
   type ResolvedInput,
   type Run,
-  type Session,
+  type SessionSummary,
 } from "@daive/sdk/contracts"
 import {
   type ActionKind,
@@ -159,7 +159,7 @@ interface World {
   /** The tests made of what an editor showed, by name. */
   readonly tests?: Readonly<Record<string, ScriptTest>>
   /** The sessions Daive holds: the Author's conversations on a script among them. */
-  readonly sessions?: ReadonlyArray<Session>
+  readonly sessions?: ReadonlyArray<SessionSummary>
 }
 
 /** The kind over fakes: the process is a counter, the approvals a file in memory. */

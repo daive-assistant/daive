@@ -4,11 +4,15 @@ import {
   type Session,
   type SessionEntry,
 } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
 import { Effect, Layer, Option, Stream } from "effect"
 import { Events } from "../events/index.ts"
 import { RunStore } from "../runs/index.ts"
-import { type SessionCoreEvent, sessionEventOf, sessionStatusEventsOf } from "../sessions/index.ts"
+import {
+  HeldSessions,
+  type SessionCoreEvent,
+  sessionEventOf,
+  sessionStatusEventsOf,
+} from "../sessions/index.ts"
 
 /** The calls not yet answered whose tool is kept, to name it in their answer. */
 const CALLS_HELD = 2_000
@@ -27,7 +31,7 @@ type Change =
  */
 export const SessionEventsOfCore = Layer.effectDiscard(
   Effect.gen(function* () {
-    const sessions = yield* Sessions
+    const sessions = yield* HeldSessions
     const events = yield* Events
     const store = yield* RunStore
 

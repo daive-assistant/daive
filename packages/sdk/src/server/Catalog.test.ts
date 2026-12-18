@@ -5,7 +5,6 @@ import {
   isTextKey,
   literal,
   type RunSummary,
-  type Session,
   TargetMissing,
   TargetsMessages,
 } from "../contracts/index.ts"
@@ -13,6 +12,7 @@ import { type ActionKind, Catalog, operation, targetKind } from "./Catalog.ts"
 import { OperationFailed } from "./OperationFailed.ts"
 import { Rules } from "./Rules.ts"
 import { OperationCancelled, RunFailed, RunInterrupted, type RunSessionSpec, Runs } from "./Runs.ts"
+import type { OwnSession } from "./Sessions.ts"
 import type { Row } from "./Store.ts"
 import { type TriggerLaunch, Triggers } from "./Triggers.ts"
 
@@ -147,7 +147,7 @@ describe("what a plugin registers in the catalog", () => {
       definitions: undefined as never,
       start: (scope) =>
         Effect.gen(function* () {
-          const session: Session = yield* scope
+          const session: OwnSession = yield* scope
             .openSession(spec)
             .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
           yield* scope.waitForReply(session.id, literal("Waiting for my answer."))

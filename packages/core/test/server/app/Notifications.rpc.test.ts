@@ -7,11 +7,16 @@ import {
   type Session,
 } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
-import { Sessions } from "@daive/sdk/server"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect } from "effect"
 import { sessionNoticeKey } from "../../../src/server/notifications/index.ts"
-import { coreClient, pluginClient, Scripted, TestApp } from "../../../src/testing/index.ts"
+import {
+  coreClient,
+  HeldSessions,
+  pluginClient,
+  Scripted,
+  TestApp,
+} from "../../../src/testing/index.ts"
 import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
 import {
   conversation as conversationOf,
@@ -236,7 +241,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is told when it waits for me, on the card of what it asks", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({ cwd: FOLDER, title: "Lint" })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Lint" })
         yield* client.SendToSession({ id, text: "ask pnpm lint" })
         const request = yield* waitingOn(id)
         const notice = yield* noticeOf(id)
@@ -266,7 +271,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
       Effect.gen(function* () {
         const client = yield* coreClient
         const hub = yield* Scripted
-        const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
         yield* client.SendToSession({ id, text: "/conversation holds" })
         const request = yield* waitingOn(id)
         assert.isNull((yield* noticeOf(id, (one) => one.kind === "session.waiting")).readAt)
@@ -285,7 +290,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is told when its turn fails", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* Sessions).create({ cwd: FOLDER })
+        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
         yield* client.SendToSession({ id, text: "/conversation fails" })
         const notice = yield* noticeOf(id)
         assert.strictEqual(notice.kind, "session.failed")
@@ -297,7 +302,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is told to nobody for a silent session, nor for a kind I muted", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const sessions = yield* Sessions
+        const sessions = yield* HeldSessions
         yield* choose({ muted: [noticeKey("core", "session.finished")] })
         const silent = yield* sessions.create({ cwd: FOLDER, silent: true })
         yield* client.SendToSession({ id: silent.id, text: "quiet" })

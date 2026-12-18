@@ -1,5 +1,5 @@
 import { PATH_COMPLETIONS_AT_MOST, type PathCompletion, type Refused } from "@daive/sdk/contracts"
-import { ChildEnv, Sessions } from "@daive/sdk/server"
+import { ChildEnv } from "@daive/sdk/server"
 import { Clock, Context, Effect, FileSystem, Layer, Path } from "effect"
 import { Confinement } from "../../platform/index.ts"
 import { GitRunner } from "../../workspaces/index.ts"
@@ -10,6 +10,7 @@ import {
   splitQuery,
   startsLike,
 } from "../domain/pathCompletion.ts"
+import { HeldSessions } from "./HeldSessions.ts"
 
 /** How long the files of a project are kept between two queries: one `@` typed letter by letter. */
 const PROJECT_KEPT_MS = 15_000
@@ -34,7 +35,7 @@ export class PathCompletions extends Context.Service<
   static readonly layer = Layer.effect(
     PathCompletions,
     Effect.gen(function* () {
-      const sessions = yield* Sessions
+      const sessions = yield* HeldSessions
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const git = yield* GitRunner

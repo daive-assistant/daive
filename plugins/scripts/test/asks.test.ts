@@ -2,16 +2,14 @@ import {
   AssistantText,
   literal,
   Refused,
-  SESSION_DEFAULTS,
-  Session,
   SessionEntry,
   type SessionEvent,
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
-import { Sessions } from "@daive/sdk/server"
+import { fakeOwnSession } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Stream, SubscriptionRef } from "effect"
+import { Effect, Exit, Option, Stream, SubscriptionRef } from "effect"
 import {
   type Ask,
   Asks,
@@ -24,23 +22,6 @@ import { ASK_LIMITS } from "../src/shared/script.ts"
 import { recordingScope, runOf } from "./fixtures/fakes.ts"
 
 const SESSION = "session-1"
-
-const session = new Session({
-  ...SESSION_DEFAULTS,
-  id: SESSION,
-  title: "triage · ask",
-  cwd: "/w/api",
-  status: "idle",
-  model: null,
-  permissionMode: "default",
-  origin: null,
-  createdAt: 0,
-  updatedAt: 0,
-  started: false,
-  live: false,
-  pending: [],
-  costUsd: 0,
-})
 
 const says = (text: string, error: string | null = null): ReadonlyArray<SessionEvent> => [
   new AssistantText({ text }),
@@ -56,15 +37,9 @@ const fakeSessions = (answers: ReadonlyArray<ReadonlyArray<SessionEvent>>) =>
     const log = yield* SubscriptionRef.make<ReadonlyArray<SessionEntry>>([])
     const sent: Array<string> = []
     const done: Array<string> = []
-    const notUsed = Effect.die("not used by an ask")
-    const service = Sessions.of({
-      list: Effect.succeed([]),
-      changes: Stream.empty,
-      get: () => Effect.succeed(session),
-      create: () => notUsed,
-      relocate: () => notUsed,
-      slashCommands: () => Stream.make(null),
-      send: (_id, text) =>
+    const own = fakeOwnSession({
+      id: SESSION,
+      send: (text) =>
         Effect.gen(function* () {
           const answer = answers[sent.length] ?? []
           sent.push(text)
@@ -75,27 +50,20 @@ const fakeSessions = (answers: ReadonlyArray<ReadonlyArray<SessionEvent>>) =>
             ),
           ])
         }),
-      watch: () =>
-        SubscriptionRef.changes(log).pipe(
-          Stream.mapAccum(
-            () => 0,
-            (seen, all: ReadonlyArray<SessionEntry>) => [all.length, all.slice(seen)] as const,
-          ),
+      watch: SubscriptionRef.changes(log).pipe(
+        Stream.mapAccum(
+          () => 0,
+          (seen, all: ReadonlyArray<SessionEntry>) => [all.length, all.slice(seen)] as const,
         ),
-      events: Stream.empty,
-      answer: () => notUsed,
-      interrupt: (id) => Effect.sync(() => void done.push(`interrupt ${id}`)),
-      remove: (id) => Effect.sync(() => void done.push(`remove ${id}`)),
-      past: () => notUsed,
-      resume: () => notUsed,
-      drafts: () => Stream.empty,
-      setOptions: () => notUsed,
-      editQueued: () => notUsed,
-      removeQueued: () => notUsed,
-      close: (id) => Effect.sync(() => void done.push(`close ${id}`)),
-      result: () => notUsed,
+      ),
+      interrupt: Effect.sync(() => void done.push(`interrupt ${SESSION}`)),
+      // "keep" stops holding it: the core's `remove`.
+      close: (worktree) =>
+        Effect.sync(
+          () => void done.push(worktree === "keep" ? `remove ${SESSION}` : `close ${SESSION}`),
+        ),
     })
-    return { service, sent, done }
+    return { own, sent, done }
   })
 
 /** Asks `question` for the script `triage`, with Claude answering `answers`. */
@@ -103,15 +71,13 @@ const asking = (question: Ask, answers: ReadonlyArray<ReadonlyArray<SessionEvent
   Effect.gen(function* () {
     const fake = yield* fakeSessions(answers)
     const recorded = recordingScope(runOf("triage"), {
-      openSession: () => Effect.succeed(session),
+      openSession: () => Effect.succeed(fake.own),
     })
     const exit = yield* Effect.exit(
       Effect.gen(function* () {
         const asks = yield* Asks
         return yield* asks.ask(recorded.scope, "triage", question)
-      }).pipe(
-        Effect.provide(Asks.layer.pipe(Layer.provide(Layer.succeed(Sessions, fake.service)))),
-      ),
+      }).pipe(Effect.provide(Asks.layer)),
     )
     const error = Exit.isFailure(exit) ? Option.getOrNull(Exit.findErrorOption(exit)) : null
     return {
@@ -266,9 +232,7 @@ describe("an ask", () => {
         Effect.gen(function* () {
           const asks = yield* Asks
           return yield* asks.ask(recorded.scope, "triage", { prompt: "Which label?" })
-        }).pipe(
-          Effect.provide(Asks.layer.pipe(Layer.provide(Layer.succeed(Sessions, fake.service)))),
-        ),
+        }).pipe(Effect.provide(Asks.layer)),
       )
       assert.strictEqual(error, "Daive could not ask Claude: The workspace is gone.")
       assert.deepStrictEqual(fake.done, [])

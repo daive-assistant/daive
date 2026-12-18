@@ -35,6 +35,7 @@ export {
   type ScriptedOptions,
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
 export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
+export { HeldSessions } from "./application/HeldSessions.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
@@ -85,7 +86,7 @@ export {
 export { SessionHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context: `Sessions` (the SDK's tag, the core's own service), the
+ * Every service of the context: `HeldSessions` (the sessions, whole: the core's own), the
  * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@` and the `SessionCommands` I run myself.
  * Needs the `ClaudeCode` and `SessionNotices` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
