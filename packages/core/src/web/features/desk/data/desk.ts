@@ -52,6 +52,9 @@ export const deskBadgeAtom = Atom.make((get): NavBadge | null => {
 /** "Done" on lines of the desk: dismiss, mark read or hide (`DoneAttention`). */
 export const doneAttentionAtom = DaiveClient.mutation("DoneAttention")
 
+/** "Snooze" on a line of the desk, and "Bring back" with `until: null` (`SnoozeAttention`). */
+export const snoozeAttentionAtom = DaiveClient.mutation("SnoozeAttention")
+
 /** Whether the desk is shown over the page (`Mod+.` or `g n`), from any page. */
 export const deskOverlayAtom = Atom.make(false).pipe(Atom.keepAlive)
 

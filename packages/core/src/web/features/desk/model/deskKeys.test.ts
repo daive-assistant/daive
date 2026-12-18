@@ -34,6 +34,9 @@ describe("deskKeyAction", () => {
     expect(deskKeyAction(press("d", { settling: true }))).toBeNull()
     expect(deskKeyAction(press("d"))).toBe("done")
     expect(deskKeyAction(press("u"))).toBe("admit")
+    expect(deskKeyAction(press("s"))).toBe("snooze")
+    expect(deskKeyAction(press("s", { settling: true }))).toBeNull()
+    expect(deskKeyAction(press("s", { typing: true }))).toBeNull()
   })
 
   it("leaves the keys of a field to it, but Escape, which goes back to the card", () => {

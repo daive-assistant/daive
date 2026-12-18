@@ -31,7 +31,8 @@ import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState }
 import { waitingBadgeAtom } from "../../automations/index.ts"
 import { answerSentWithin, answerSettling } from "../../sessions/index.ts"
 import { DeskRow, TIER_LOOKS } from "../components/DeskRow.tsx"
-import { deskReturnAtom, doneAttentionAtom } from "../data/desk.ts"
+import { DeskSnoozed, DeskZero } from "../components/DeskZero.tsx"
+import { deskReturnAtom, doneAttentionAtom, snoozeAttentionAtom } from "../data/desk.ts"
 import { DeskWebMessages } from "../messages.ts"
 import { afterAnswer, type DeskKind } from "../model/afterAnswer.ts"
 import { shownLinesOf } from "../model/desk.ts"
@@ -83,6 +84,7 @@ const KEYS: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
   [["Enter"], "keys.open"],
   [["Mod+Enter"], "keys.answer"],
   [["D"], "keys.done"],
+  [["S"], "keys.snooze"],
   [["Shift+Enter"], "keys.page"],
   [["U"], "keys.admit"],
   [["Mod+."], "keys.overlay"],
@@ -161,6 +163,7 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
   const sessions = useAtomValue(heldSessionsAtom)
   const lost = useAtomValue(connectionLostAtom)
   const done = useAtomSet(doneAttentionAtom, { mode: "promiseExit" })
+  const snooze = useAtomSet(snoozeAttentionAtom, { mode: "promiseExit" })
   // Back from the page `Shift+Enter` opened (the pill, the browser's Back): where the desk was.
   const [kept, setKept] = useAtom(deskReturnAtom)
   const [restored] = useState(() =>
@@ -181,6 +184,11 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
   const [shown, setShown] = useState<ReadonlyArray<string>>(rankedIds)
   const [expanded, setExpanded] = useState<ReadonlySet<AttentionTier>>(new Set())
   const [error, setError] = useState<ReturnType<typeof failureTextOf>>(null)
+  // The line whose menu of snoozes shows: it is the line open.
+  const [snoozing, setSnoozing] = useState<string | null>(null)
+  useEffect(() => {
+    if (snoozing !== null && snoozing !== open) setSnoozing(null)
+  }, [snoozing, open])
   const settled = settle(shown, rankedIds, open)
   const sameAsShown =
     settled.order.length === shown.length && settled.order.every((id, at) => shown[at] === id)
@@ -289,6 +297,17 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
     })
   }
 
+  /** I chose when `id` comes back: it leaves the list, and the desk moves on. */
+  const onSnooze = (id: string, until: number) => {
+    void snooze({ payload: { id, until } }).then((exit) => {
+      const failure = failureTextOf(exit)
+      setError(failure)
+      if (failure !== null) return
+      setSnoozing(null)
+      moveOn(id)
+    })
+  }
+
   const act = (action: DeskKeyAction | null, target: EventTarget | null): boolean => {
     if (action === null) return false
     const at = lineOf(target instanceof Element ? target : null) ?? cursor.current ?? open
@@ -313,6 +332,13 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
         const item = at === null ? undefined : known.current.get(at)
         if (item === undefined || item.done === null || lost) return false
         onDone(item.id)
+        return true
+      }
+      case "snooze": {
+        const item = at === null ? undefined : known.current.get(at)
+        if (item === undefined || lost) return false
+        setOpen(item.id)
+        setSnoozing((current) => (current === item.id ? null : item.id))
         return true
       }
       case "admit":
@@ -389,6 +415,17 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
       group,
       label: DeskWebMessages.text("shortcut.done"),
       run: letter("d"),
+    },
+    [],
+  )
+  useShortcut(
+    {
+      id: "desk.snooze",
+      keys: ["s"],
+      scope: "list",
+      group,
+      label: DeskWebMessages.text("shortcut.snooze"),
+      run: letter("s"),
     },
     [],
   )
@@ -486,6 +523,9 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
             onToggle={() => setOpen((current) => (current === item.id ? null : item.id))}
             onAnswered={moveOn}
             onDone={onDone}
+            snoozing={item.id === snoozing}
+            onSnoozing={(on) => setSnoozing(on ? item.id : null)}
+            onSnooze={onSnooze}
             onOpenPage={keepReturn}
           />
         )}
@@ -537,7 +577,7 @@ const DeskPage = () => {
           state={loadableOf(view)}
           skeleton={<ListSkeleton rows={5} />}
           errorTitle={t("readFailed")}
-          isEmpty={(value) => value.items.length === 0}
+          isEmpty={(value) => value.items.length === 0 && value.snoozed.length === 0}
           empty={
             <EmptyState
               icon={Inbox}
@@ -547,7 +587,16 @@ const DeskPage = () => {
             />
           }
         >
-          {(value) => <DeskList view={value} />}
+          {(value) =>
+            value.items.length === 0 ? (
+              <DeskZero view={value} />
+            ) : (
+              <>
+                <DeskList view={value} />
+                {value.snoozed.length === 0 ? null : <DeskSnoozed items={value.snoozed} />}
+              </>
+            )
+          }
         </AsyncContent>
       </div>
     </Page>
