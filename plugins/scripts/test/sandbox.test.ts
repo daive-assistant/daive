@@ -19,6 +19,7 @@ import {
   newDraftId,
   plan,
   type Run,
+  type Session,
   type SessionEntry,
   subjectKey,
   type TargetLookup,
@@ -301,6 +302,45 @@ describe("the scripts plugin in the sandbox", () => {
           const sessions = yield* until(core.WatchSessions(), () => true)
           assert.isFalse(sessions.some((one) => one.id === done.sessions[0]))
           assert.include(yield* logOf(done.id), SUMMARY)
+        }),
+      ),
+  )
+
+  it.live(
+    "plays « Summarize » with every place of a session taken: its question never waits for one",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const settings = yield* until(core.WatchPreferences(), () => true)
+          yield* core.SetPreferences({ patch: { sessions: { ...settings.sessions, atOnce: 1 } } })
+          const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+          const sessionWhen = (id: string, when: (session: Session) => boolean) =>
+            Effect.map(
+              until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+                all.some((one) => one.id === id && when(one)),
+              ),
+              (all) => all.find((one) => one.id === id) as Session,
+            )
+          // A session of mine works until it is stopped: the one place is taken.
+          const working = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+          yield* core.SendToSession({ id: working.id, text: "hang" })
+          yield* sessionWhen(working.id, (it) => it.status === "running")
+          // A message of mine to another waits for a place.
+          const mine = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+          yield* core.SendToSession({ id: mine.id, text: "in my turn" })
+          yield* sessionWhen(mine.id, (it) => (it.awaitsPlace ?? null) !== null)
+
+          // The script asks over its socket (`ask`), and its run's body sends the question: it
+          // goes at once, past the places.
+          const done = yield* ended(yield* launch(SUMMARIZE.name, mergeRequestRead))
+          assert.strictEqual(done.status, "succeeded", JSON.stringify(done.error))
+          assert.deepStrictEqual(done.outputs, { summary: SUMMARY })
+          // No place was freed meanwhile: mine still waits.
+          const still = yield* sessionWhen(mine.id, () => true)
+          assert.isNotNull(still.awaitsPlace ?? null)
+          assert.strictEqual((yield* sessionWhen(working.id, () => true)).status, "running")
+          yield* core.InterruptSession({ id: working.id })
         }),
       ),
   )
