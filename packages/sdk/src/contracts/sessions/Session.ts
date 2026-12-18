@@ -21,6 +21,7 @@ import type { Value } from "../values/Value.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
+import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -228,6 +229,11 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
    * the model.
    */
   secret: Schema.optionalKey(Schema.Struct({ owner: Schema.String, name: Schema.String })),
+  /**
+   * The subagent that asks (its task's id, `SessionTask.id`); absent: the session itself. It gains
+   * no right: its request takes the same card.
+   */
+  task: Schema.optionalKey(Schema.String),
 }) {}
 
 export class Allow extends Schema.TaggedClass<Allow>()("Allow", {
@@ -340,6 +346,22 @@ export type ContextUsage = typeof ContextUsage.Type
 export const contextTokensOf = (usage: ContextUsage): number =>
   usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens
 
+/**
+ * What slows a session down that is neither Claude's work nor mine: Claude Code makes room in the
+ * conversation (`Compacting`), or tries the API again (`Retrying`, `at` the time of its next try,
+ * epoch ms). Gone at the turn's first output or end. Claude's usage limit is not one: `pause`.
+ */
+export const SessionDelay = Schema.Union([
+  Schema.TaggedStruct("Compacting", { since: Schema.Number }),
+  Schema.TaggedStruct("Retrying", {
+    attempt: Schema.Number,
+    of: Schema.Number,
+    at: Schema.Number,
+    status: Schema.NullOr(Schema.Number),
+  }),
+])
+export type SessionDelay = typeof SessionDelay.Type
+
 /** A session of Claude Code this Daive holds. */
 export class Session extends Schema.Class<Session>("Session")({
   /** Claude Code's own id for it, drawn by Daive before its first message. */
@@ -410,6 +432,8 @@ export class Session extends Schema.Class<Session>("Session")({
    * still has it; `null` before a turn ended, and in a file that had none.
    */
   receipt: Schema.NullOr(ReceiptSummary).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What slows it down now (`SessionDelay`); absent or `null`: nothing. Never kept: written `null`. */
+  delay: Schema.optionalKey(Schema.NullOr(SessionDelay)),
 }) {}
 
 /** `RequestWait` as a schema: what the request a session waits on asks of me. */
@@ -709,6 +733,23 @@ export class ResultDeclared extends Schema.TaggedClass<ResultDeclared>()("Result
   data: Schema.JsonObject,
 }) {}
 
+/**
+ * A task of the session's background reported its end: why Claude goes on by itself. Its fields
+ * are a fallback: while the session's tasks still know the task, the line is drawn from them.
+ * Its texts come from Claude or a command: literal, cut and scrubbed.
+ */
+export class TaskEnded extends Schema.TaggedClass<TaskEnded>()("TaskEnded", {
+  task: Schema.String,
+  run: Schema.NullOr(Schema.String),
+  toolUse: Schema.NullOr(Schema.String),
+  kind: SessionTaskKind,
+  label: Schema.String,
+  state: Schema.Literals(["done", "failed", "stopped"]),
+  cause: Schema.NullOr(SessionTaskCause),
+  summary: Schema.NullOr(Schema.String),
+  durationMs: Schema.NullOr(Schema.Number),
+}) {}
+
 export const SessionEvent = Schema.Union([
   UserMessage,
   AssistantText,
@@ -720,6 +761,7 @@ export const SessionEvent = Schema.Union([
   TurnFinished,
   SessionNotice,
   ResultDeclared,
+  TaskEnded,
 ])
 export type SessionEvent = typeof SessionEvent.Type
 

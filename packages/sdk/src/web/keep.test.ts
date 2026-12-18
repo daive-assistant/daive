@@ -164,6 +164,7 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
       check: { checks: ["test"], outcome: "passed", by: "claude", at: 1 },
     },
   },
+  delay: { delay: { _tag: "Compacting", since: 1 } },
 }
 
 describe("keepById", () => {

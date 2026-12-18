@@ -1,4 +1,4 @@
-import { Allow, Answer, Deny } from "@daive/sdk/contracts"
+import { Allow, Answer, Deny, type PermissionRequest } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import {
@@ -11,6 +11,7 @@ import {
   RefusalSignals,
   refusalLineOf,
   type ToolsServer,
+  transcriptEventsOf,
   userEvents,
 } from "../../../src/server/sessions/adapters/sdkTranslation.ts"
 import { zodShapeOf } from "../../../src/server/sessions/adapters/zodShape.ts"
@@ -408,6 +409,50 @@ describe("userEvents", () => {
   })
 })
 
+describe("transcriptEventsOf", () => {
+  /** What a notice of the events says: its key. */
+  const told = (message: object) =>
+    transcriptEventsOf(message).map((event) =>
+      event._tag === "SessionNotice" && "key" in event.text ? event.text.key : event._tag,
+    )
+
+  it("reads Claude's and the person's messages", () => {
+    assert.deepStrictEqual(
+      told({ type: "assistant", message: { content: [{ type: "text", text: "hi" }] } }),
+      ["AssistantText"],
+    )
+    assert.deepStrictEqual(told({ type: "user", message: { content: "hello" } }), ["UserMessage"])
+    assert.deepStrictEqual(told({ type: "system", message: {} }), [])
+  })
+
+  it("tells a task's report and a compaction's summary as notices, never as my messages", () => {
+    assert.deepStrictEqual(
+      told({
+        type: "user",
+        origin: { kind: "task-notification", runId: "r1" },
+        message: { content: "<task-notification>done</task-notification>" },
+      }),
+      ["core.sessions.taskReportedPast"],
+    )
+    assert.deepStrictEqual(
+      told({ type: "user", isCompactSummary: true, message: { content: "Summary of before" } }),
+      ["core.sessions.compactedPlain"],
+    )
+  })
+
+  it("changes nothing when the marks are absent or not what they should be", () => {
+    for (const marks of [
+      { origin: "task-notification" },
+      { origin: { kind: 1 } },
+      { isCompactSummary: "yes" },
+    ]) {
+      assert.deepStrictEqual(told({ type: "user", ...marks, message: { content: "mine" } }), [
+        "UserMessage",
+      ])
+    }
+  })
+})
+
 describe("permissionResultOf", () => {
   const input = { command: "ls" }
 
@@ -537,6 +582,39 @@ describe("optionsOf", () => {
     const isolated = optionsOf(request(true), { HOME: "/home" }, closing, serve)
     assert.deepStrictEqual(isolated.settingSources, [])
     assert.deepStrictEqual(isolated.env, { HOME: "/home", ENABLE_CLAUDEAI_MCP_SERVERS: "false" })
+  })
+
+  it("says which subagent asks, when one does", async () => {
+    const asked: Array<PermissionRequest> = []
+    const options = optionsOf(
+      {
+        ...request(),
+        ask: (given) =>
+          Effect.sync(() => {
+            asked.push(given)
+            return new Allow()
+          }),
+      },
+      {},
+      closing,
+      serve,
+    )
+    const canUseTool = options.canUseTool
+    if (canUseTool === undefined) return assert.fail("no canUseTool")
+    const signal = new AbortController().signal
+    await canUseTool(
+      "Bash",
+      { command: "ls" },
+      { signal, toolUseID: "u1", requestId: "q1", agentID: "agent-1" },
+    )
+    await canUseTool("Bash", { command: "ls" }, { signal, toolUseID: "u2", requestId: "q2" })
+    assert.deepStrictEqual(
+      asked.map((request) => [request.id, request.task]),
+      [
+        ["u1", "agent-1"],
+        ["u2", undefined],
+      ],
+    )
   })
 
   it("has Daive wait for the usage limit, not Claude Code as well", () => {

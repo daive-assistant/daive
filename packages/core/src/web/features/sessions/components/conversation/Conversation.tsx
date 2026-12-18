@@ -53,6 +53,7 @@ import {
   useSessionActions,
   useSessionFacts,
 } from "./SessionActions.tsx"
+import { TaskEndLine } from "./TaskEndLine.tsx"
 import { RunHeader, ToolCard } from "./ToolCard.tsx"
 import { TurnStatusIcon } from "./TurnLine.tsx"
 
@@ -295,6 +296,12 @@ const ItemRow = ({
       )
     case "notice":
       return <NoticeRow item={item} />
+    case "taskEnd":
+      return (
+        <Marked seq={item.seq}>
+          <TaskEndLine event={item.event} />
+        </Marked>
+      )
     case "end":
       return (
         <EndLine

@@ -66,6 +66,30 @@ export const SessionsMessages = defineMessages("core.sessions", {
     taskNotOpen: "This task ended with its process.",
     /** `error`: what Claude Code said, scrubbed, as a literal. */
     taskNotStopped: (p: { error: string }) => `Claude Code did not stop it: ${p.error}`,
+    /** The line of a task's report: `label` is the task's, as a literal. */
+    taskFinished: (p: { label: string }) => `${p.label} finished`,
+    taskFailed: (p: { label: string }) => `${p.label} failed`,
+    taskStopped: (p: { label: string }) => `${p.label} was stopped`,
+    taskStoppedByMe: (p: { label: string }) => `I stopped ${p.label}`,
+    tasksCutByRestart: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Daive restarted while a task ran in the background. Claude Code no longer reports it.",
+        other: `Daive restarted while ${p.count} tasks ran in the background. Claude Code no longer reports them.`,
+      }),
+    /** A report of a task read back from a transcript, which no longer tells which task. */
+    taskReportedPast: "A background task reported back.",
+    causeMe: "Stopped by me",
+    causeClosed: "Ended with Claude Code's process",
+    causeParent: (p: { parent: string }) => `Ended with ${p.parent}`,
+    causeRestart: "Cut when Claude Code restarted",
+    causeLost: "Ended without a report from Claude Code",
+    /** `before`, `after`: the tokens of the conversation before and after Claude Code made room. */
+    compacted: (p: { before: number; after: number }, f: Formatters) =>
+      `Made room in the conversation: ${f.number(p.before, { notation: "compact" })} tokens became ${f.number(p.after, { notation: "compact" })}`,
+    compactedPlain: "Made room in the conversation.",
+    /** `error`: what Claude Code said, scrubbed, as a literal. */
+    compactFailed: (p: { error: string }) =>
+      `Claude Code could not make room in the conversation: ${p.error}`,
     waiting: "waits for my answer",
     waitingApproval: (p: { tool: string }) => `waits for my approval (${p.tool})`,
     waitingPlan: "waits for my review of the plan",

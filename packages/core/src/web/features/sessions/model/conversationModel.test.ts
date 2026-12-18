@@ -7,6 +7,7 @@ import {
   PermissionAsked,
   ResultDeclared,
   SessionEntry,
+  TaskEnded,
   ToolResult,
   ToolUse,
   TurnFinished,
@@ -42,6 +43,35 @@ const use = (id: string, tool = "Read", input: unknown = { file_path: `/work/api
 const ok = (id: string, text = "") => new ToolResult({ id, isError: false, text })
 
 describe("itemsOf", () => {
+  it("shows the report of a task of the background where it came, before Claude goes on", () => {
+    const ended = new TaskEnded({
+      task: "t1",
+      run: null,
+      toolUse: "m1",
+      kind: "monitor",
+      label: "Watch the checks",
+      state: "done",
+      cause: null,
+      summary: "The checks passed.",
+      durationMs: 540_000,
+    })
+    const items = itemsOf(
+      entries(
+        new UserMessage({ text: "watch" }),
+        new TurnFinished({ error: null, costUsd: 0.1, durationMs: 900 }),
+        ended,
+        new AssistantText({ text: "The checks passed. I merge." }),
+        new TurnFinished({ error: null, costUsd: 0.2, durationMs: 400 }),
+      ),
+    )
+    assert.deepStrictEqual(
+      items.map((item) => item.kind),
+      ["user", "end", "taskEnd", "assistant", "end"],
+    )
+    const line = items[2]
+    assert.strictEqual(line?.kind === "taskEnd" ? line.event : null, ended)
+  })
+
   it("shows what a tool returned with its call, wherever the result comes", () => {
     const items = itemsOf(
       entries(

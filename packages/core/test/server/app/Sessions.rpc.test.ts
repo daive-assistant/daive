@@ -566,7 +566,9 @@ layer(TestApp({ conversations: CONVERSATIONS }), { excludeTestServices: true })(
           assert.strictEqual(woken.background, 0)
           while (!hub.waitedFor.includes(WOKEN)) yield* Effect.sleep("5 millis")
           yield* hub.happen(WOKEN)
+          // The line of the watch's report comes first: it is why Claude goes on.
           assert.deepStrictEqual((yield* conversationOf(client.WatchSession({ id }), 2)).slice(5), [
+            "TaskEnded",
             "ToolUse",
             "ToolResult: all green",
             "AssistantText: The checks passed.",
