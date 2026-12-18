@@ -122,4 +122,43 @@ describe("Markdown", () => {
     expect((container.textContent ?? "").length).toBeLessThan(200)
     expect(container.textContent).toContain("Text cut here")
   })
+
+  it("keeps the nodes of what is written while the rest is written, and after", async () => {
+    const parts = [
+      "The test fails because two rounds share one clock.\n\n",
+      "```sh\npnpm vitest run\n```\n",
+      "I give each round [its own clock][1],",
+      " set from the invoice date.\n\nThe change is in two files.",
+      "\n\n[1]: https://example.org/clock\n",
+    ]
+    const run = () => <button type="button">run</button>
+    const { container, rerender } = await render(
+      <Markdown source={parts[0] ?? ""} streaming codeAction={run} />,
+    )
+    const first = container.querySelector("p")
+    let source = parts[0] ?? ""
+    await rerender(<Markdown source={`${source}\`\`\`sh\npnpm vit`} streaming codeAction={run} />)
+    // A block still open has no action.
+    expect(container.querySelectorAll("figure button")).toHaveLength(1)
+    const code = container.querySelector("figure")
+    for (const part of parts.slice(1)) {
+      source += part
+      await rerender(<Markdown source={source} streaming codeAction={run} />)
+    }
+    await rerender(<Markdown source={source} codeAction={run} />)
+    expect(container.querySelector("p")).toBe(first)
+    expect(container.querySelector("figure")).toBe(code)
+    // Closed, its code has the action; the link defined below is a link.
+    expect([...container.querySelectorAll("figure button")].map((b) => b.textContent)).toContain(
+      "run",
+    )
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.org/clock")
+  })
+
+  it("keeps its nodes when the whole text is read again", async () => {
+    const { container, rerender } = await render(<Markdown source="One paragraph." />)
+    const first = container.querySelector("p")
+    await rerender(<Markdown source={"One paragraph.\n\nAnother."} />)
+    expect(container.querySelector("p")).toBe(first)
+  })
 })

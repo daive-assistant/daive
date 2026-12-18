@@ -93,6 +93,7 @@ import { GraphSection } from "./sections/Graph.tsx"
 import { DiffSection, LayoutSection } from "./sections/Layout.tsx"
 import { PaletteSection } from "./sections/Palette.tsx"
 import { PickersSection } from "./sections/Pickers.tsx"
+import { PiecesSection } from "./sections/Pieces.tsx"
 import { V0Section } from "./sections/V0.tsx"
 
 type T = ReturnType<typeof useT<"components.gallery", (typeof GalleryMessages.messages)["en"]>>
@@ -147,6 +148,7 @@ export const Gallery = () => {
         {shown("diff") ? <DiffSection /> : null}
         {shown("flow") ? <FlowSection /> : null}
         {shown("graph") ? <GraphSection /> : null}
+        {shown("pieces") ? <PiecesSection /> : null}
       </Page>
       <Toaster />
     </TooltipProvider>
