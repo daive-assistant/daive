@@ -59,7 +59,7 @@ export const longTurn = conversation("long-turn", {
         result: FILES.join("\n"),
       }),
       ...renames(FILES.slice(0, 8)),
-      step.waitCue(LONG_TURN_MIDWAY),
+      step.waitCue({ name: LONG_TURN_MIDWAY }),
       ...renames(FILES.slice(8), 8),
       step.say("The sixteen files now use `fetchUser`."),
     ],

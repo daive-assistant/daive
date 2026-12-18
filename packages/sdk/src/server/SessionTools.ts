@@ -1,5 +1,6 @@
 import { Context, type Effect, type Schema, type Scope } from "effect"
 import type { OperationPreview, Session, Text, Trust } from "../contracts/index.ts"
+import type { DeclaredToolRef } from "../plugin/index.ts"
 import type { OperationFailed } from "./OperationFailed.ts"
 
 /** A call from a session of Daive: the session that called. */
@@ -35,13 +36,8 @@ export interface SessionCall {
 /** What a tool's handler knows of its call. */
 export type ToolCall = SessionCall
 
-/** What every tool says of itself. */
-export interface SessionToolBase<Fields extends Schema.Struct.Fields> {
-  /** Lower case, digits and underscores; unique within the plugin. */
-  readonly name: string
-  /** What the model reads to decide when to call it, in English. */
-  readonly description: string
-  readonly parameters: Schema.Struct<Fields>
+/** What a tool does, beside what the model reads of it: its handler and its guards, for the input `A`. */
+export interface ToolBehaviour<A> {
   /**
    * Whether every session gets it. Without it, only a session whose `SessionSpec.tools` names it
    * does, e.g. the sessions the plugin itself opens.
@@ -65,27 +61,6 @@ export interface SessionToolBase<Fields extends Schema.Struct.Fields> {
    * `<plugin>.<name>` with its label.
    */
   readonly offered?: boolean
-}
-
-/** Its confirmation, given the call `C` it can read. */
-export interface ConfirmOf<Fields extends Schema.Struct.Fields, C> {
-  /**
-   * Whether this call asks (default: every call). A tool that reads a database may ask before it
-   * executes a plan or reads more than one batch, and not for a plain read. A tool that `writes`
-   * asks at every call: its `when` is not read.
-   */
-  readonly when?: (args: Schema.Struct.Type<Fields>) => boolean
-  readonly preview: (
-    args: Schema.Struct.Type<Fields>,
-    call: C,
-  ) => Effect.Effect<OperationPreview, OperationFailed>
-  readonly allow?: Text
-  readonly deny?: Text
-}
-
-/** A tool for Daive's sessions: its handler always reads the session. */
-export interface InsideTool<Fields extends Schema.Struct.Fields = Schema.Struct.Fields>
-  extends SessionToolBase<Fields> {
   /**
    * Checked before anything else, its confirmation included: an English reason refuses the call
    * (the model reads it), `null` lets it go on. The core's operation tools refuse a write in a run
@@ -96,7 +71,7 @@ export interface InsideTool<Fields extends Schema.Struct.Fields = Schema.Struct.
    * Every call asks the person first, with this preview, as the confirm card: never "always
    * allowed", never auto-allowed by the session's mode.
    */
-  readonly confirm?: ConfirmOf<Fields, SessionCall>
+  readonly confirm?: ConfirmOf<A, SessionCall>
   /**
    * The call asks the person for the secret it names (`owner`, a plugin's id; `name`, a secret
    * field of its settings) through a secret card: the person types it, the card writes it to the
@@ -105,7 +80,7 @@ export interface InsideTool<Fields extends Schema.Struct.Fields = Schema.Struct.
    * Failing gives the model its reason, as a preview does.
    */
   readonly secret?: (
-    args: Schema.Struct.Type<Fields>,
+    args: A,
     call: SessionCall,
   ) => Effect.Effect<{ readonly owner: string; readonly name: string }, OperationFailed>
   /**
@@ -113,36 +88,72 @@ export interface InsideTool<Fields extends Schema.Struct.Fields = Schema.Struct.
    * from which it can fix its call.
    */
   readonly handler: (
-    args: Schema.Struct.Type<Fields>,
+    args: A,
     call: SessionCall,
   ) => Effect.Effect<unknown, { readonly message: string }>
 }
 
+/** Its confirmation, given the input `A` and the call `C` it can read. */
+export interface ConfirmOf<A, C> {
+  /**
+   * Whether this call asks (default: every call). A tool that reads a database may ask before it
+   * executes a plan or reads more than one batch, and not for a plain read. A tool that `writes`
+   * asks at every call: its `when` is not read.
+   */
+  readonly when?: (args: A) => boolean
+  readonly preview: (args: A, call: C) => Effect.Effect<OperationPreview, OperationFailed>
+  readonly allow?: Text
+  readonly deny?: Text
+}
+
 /**
- * A tool a plugin gives the sessions of Claude Code: the model sees it as
- * `mcp__daive__<plugin>_<name>`, with `description` and the JSON Schema of `parameters`.
+ * A tool given to the sessions of Claude Code, as the core's registry holds it: the model sees it
+ * as `mcp__daive__<plugin>_<name>`, with `description` and the JSON Schema of `parameters`. A
+ * plugin declares its tools in its handle and registers each by reference (`SessionTools`).
  */
-export type SessionTool<Fields extends Schema.Struct.Fields = Schema.Struct.Fields> =
-  InsideTool<Fields>
+export interface SessionTool<Fields extends Schema.Struct.Fields = Schema.Struct.Fields>
+  extends ToolBehaviour<Schema.Struct.Type<Fields>> {
+  /** Lower case, digits and underscores; unique within the plugin. */
+  readonly name: string
+  /** What the model reads to decide when to call it, in English. */
+  readonly description: string
+  readonly parameters: Schema.Struct<Fields>
+}
 
 /** `tool`, checked: its handler takes what its `parameters` decode. */
 export const sessionTool = <const Fields extends Schema.Struct.Fields>(
   tool: SessionTool<Fields>,
 ): SessionTool<Fields> => tool
 
-/** The full name of the tool `name` of the plugin `plugin`, as `SessionSpec.tools` takes it. */
-export const toolNameOf = (plugin: string, name: string) => `${plugin.replaceAll("-", "_")}_${name}`
+/** The tool `tool` of a handle, done as `behaviour` says: what the core's registry holds. */
+export const sessionToolOf = <P>(
+  tool: DeclaredToolRef<P>,
+  behaviour: ToolBehaviour<NoInfer<P>>,
+  // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
+): SessionTool<any> => ({
+  // biome-ignore lint/suspicious/noExplicitAny: its input is what its parameters decode
+  ...(behaviour as ToolBehaviour<any>),
+  name: tool.name,
+  description: tool.description,
+  parameters: tool.parameters,
+})
+
+export { toolNameOf } from "../plugin/index.ts"
 
 /** The tools plugins give the sessions. */
 export class SessionTools extends Context.Service<
   SessionTools,
   {
     /**
-     * Gives sessions `tool` until the scope closes, i.e. until the plugin is unloaded. A session
-     * already open gets it with its next process.
+     * Gives sessions the tool `tool` of the plugin's handle (`Plugin.tools.greet`), done as
+     * `behaviour` says, until the scope closes, i.e. until the plugin is unloaded. A session
+     * already open gets it with its next process. A tool of another plugin's handle, or one that
+     * `writes` without `confirm`, fails the plugin's load.
      */
-    // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
-    readonly register: (tool: SessionTool<any>) => Effect.Effect<void, never, Scope.Scope>
+    readonly register: <P>(
+      tool: DeclaredToolRef<P>,
+      behaviour: ToolBehaviour<NoInfer<P>>,
+    ) => Effect.Effect<void, never, Scope.Scope>
     /**
      * The names of every tool given to sessions now, as `toolNameOf` writes them
      * (`hello_greet`); the model sees each behind `mcp__daive__`.

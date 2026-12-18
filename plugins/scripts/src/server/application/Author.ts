@@ -11,11 +11,10 @@ import {
   DRAFT_DAIVE_FOLDER,
   Sessions,
   SessionTools,
-  sessionTool,
-  toolNameOf,
 } from "@daive/sdk/server"
-import { Effect, FileSystem, Layer, Path, Schema } from "effect"
+import { Effect, FileSystem, Layer, Path } from "effect"
 import { ScriptMessages } from "../../messages.ts"
+import { ScriptsPlugin } from "../../shared/plugin.ts"
 import {
   SCRIPT_FILE,
   SCRIPT_LIMITS,
@@ -40,7 +39,7 @@ import {
 } from "./scriptCheck.ts"
 
 /** The full name of one of the Author's tools, as the model sees it after `mcp__daive__`. */
-const toolOf = (name: string) => toolNameOf(PLUGIN_ID, name)
+const toolOf = (name: keyof typeof ScriptsPlugin.tools) => ScriptsPlugin.tools[name].fullName
 
 /** The tools of the Author: it reads my scripts and Daive's modules, and checks its own folder. */
 export const AUTHOR_TOOLS = ["list_scripts", "read_script", "read_modules", "check_script"] as const
@@ -139,163 +138,130 @@ export const AuthorTools = Layer.effectDiscard(
     const tools = yield* SessionTools
     const english = englishReader()
 
-    yield* tools.register(
-      sessionTool({
-        name: "list_scripts",
-        label: ScriptMessages.text("tool.listScripts"),
-        description:
-          "Lists my scripts in Daive: for each, its name (its folder), title, description, the names of its inputs and outputs, the kinds of target it launches from, the writes it declares, and how many problems it has.",
-        parameters: Schema.Struct({}),
-        handler: () => Effect.map(scripts.list, (all) => all.map(summaryOf)),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "read_script",
-        label: ScriptMessages.text("tool.readScript"),
-        description:
-          "Reads my script `name`: its script.json (as an object), its script.ts, and the paths of the other files of its folder.",
-        parameters: Schema.Struct({
-          name: Schema.String.annotate({
-            description: "The script's name, e.g. ready-for-review.",
-          }),
-        }),
-        handler: ({ name }) =>
-          Effect.gen(function* () {
-            const { script, fingerprints } = yield* scripts.reading(name)
-            const source = yield* scripts.source(name)
-            return {
-              name,
-              file: script.file,
-              code: source.code,
-              others: fingerprints
-                .map((one) => one.path)
-                .filter((one) => one !== SCRIPT_FILE && one !== SCRIPT_PROGRAM),
-              problems: script.issues.map(english.issueEnglish),
-            }
-          }).pipe(Effect.mapError(() => ({ message: `I have no script named ${name}.` }))),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "read_modules",
-        label: ScriptMessages.text("tool.readModules"),
-        description:
-          "Without `module`: the modules a script imports (daive:core, daive:actions, and one daive:<plugin> per plugin), and for each plugin its functions (name to import, id to declare in writes, what it does, whether it writes and so asks me unless declared, whether it takes a target) and its store's kinds of row. With `module` (e.g. daive:core, daive:gitlab): its types, as TypeScript, with each function's documentation.",
-        parameters: Schema.Struct({
-          module: Schema.optionalKey(
-            Schema.String.annotate({ description: "A module's specifier, e.g. daive:gitlab." }),
-          ),
-        }),
-        handler: ({ module }) =>
-          Effect.gen(function* () {
-            const libraries = (yield* editorFiles.types(null).pipe(Effect.orDie)).libraries.filter(
-              (one) => !one.specifier.startsWith("daive:@"),
-            )
-            if (module !== undefined) {
-              const found = libraries.find((one) => one.specifier === module)
-              if (found === undefined) {
-                return yield* failure(
-                  `No module ${module}. Modules: ${libraries.map((one) => one.specifier).join(", ")}.`,
-                )
-              }
-              return { module, types: found.content }
-            }
-            const plugins = yield* editorFiles.scriptModules
-            return [
-              {
-                module: "daive:core",
-                about:
-                  "Daive's own: the run, commands, actions, runs, targets, stores, state, ask.",
-              },
-              {
-                module: "daive:actions",
-                about: "The actions Daive can launch, typed by their inputs.",
-              },
-              ...plugins.map((one) => ({
-                module: one.specifier,
-                plugin: one.name,
-                functions: one.functions.map((fn) => ({
-                  name: fn.name,
-                  function: fn.function,
-                  description: fn.description,
-                  writes: fn.writes,
-                  target: fn.targetless ? null : fn.kind,
-                })),
-                store: one.store === null ? [] : one.store.kinds.map((kind) => kind.kind),
-              })),
-            ]
-          }),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "check_script",
-        label: ScriptMessages.text("tool.checkScript"),
-        description:
-          "Checks the script you write, your current folder, without running it: the files it holds, and the problems Daive sees, by field of script.json (at) or by file (path): its fields, its declared writes against the functions of this Daive, the syntax of each TypeScript file as Node runs it, and the modules of Daive it imports that this Daive does not give. None means it is ready for the person to test and save. It also says what it cannot check.",
-        parameters: Schema.Struct({}),
-        handler: (_, call) =>
-          Effect.gen(function* () {
-            const origin = call.session.origin
-            const label =
-              origin?.plugin === PLUGIN_ID && origin.kind === AUTHOR_KIND
-                ? (origin.label ?? null)
-                : null
-            const draft = draftOfLabel(label)
-            if (label === null) {
+    yield* tools.register(ScriptsPlugin.tools.list_scripts, {
+      label: ScriptMessages.text("tool.listScripts"),
+      handler: () => Effect.map(scripts.list, (all) => all.map(summaryOf)),
+    })
+    yield* tools.register(ScriptsPlugin.tools.read_script, {
+      label: ScriptMessages.text("tool.readScript"),
+      handler: ({ name }) =>
+        Effect.gen(function* () {
+          const { script, fingerprints } = yield* scripts.reading(name)
+          const source = yield* scripts.source(name)
+          return {
+            name,
+            file: script.file,
+            code: source.code,
+            others: fingerprints
+              .map((one) => one.path)
+              .filter((one) => one !== SCRIPT_FILE && one !== SCRIPT_PROGRAM),
+            problems: script.issues.map(english.issueEnglish),
+          }
+        }).pipe(Effect.mapError(() => ({ message: `I have no script named ${name}.` }))),
+    })
+    yield* tools.register(ScriptsPlugin.tools.read_modules, {
+      label: ScriptMessages.text("tool.readModules"),
+      handler: ({ module }) =>
+        Effect.gen(function* () {
+          const libraries = (yield* editorFiles.types(null).pipe(Effect.orDie)).libraries.filter(
+            (one) => !one.specifier.startsWith("daive:@"),
+          )
+          if (module !== undefined) {
+            const found = libraries.find((one) => one.specifier === module)
+            if (found === undefined) {
               return yield* failure(
-                "This conversation is not about a script: there is nothing to check.",
+                `No module ${module}. Modules: ${libraries.map((one) => one.specifier).join(", ")}.`,
               )
             }
-            const gone = (what: string) => () => ({ message: `${what} is gone.` })
-            const folder =
-              draft !== null
-                ? yield* drafts.drafts.folderOf(draft).pipe(Effect.mapError(gone("The draft")))
-                : yield* scripts.folderOf(label).pipe(Effect.mapError(gone(`The script ${label}`)))
-            // A draft has no name yet: read under one of the pattern, its name holds no issue.
-            const read = yield* readScriptFolder(
-              fs,
-              path,
-              draft === null ? label : "draft",
-              folder,
-              draft === null ? [] : [DRAFT_DAIVE_FOLDER],
+            return { module, types: found.content }
+          }
+          const plugins = yield* editorFiles.scriptModules
+          return [
+            {
+              module: "daive:core",
+              about: "Daive's own: the run, commands, actions, runs, targets, stores, state, ask.",
+            },
+            {
+              module: "daive:actions",
+              about: "The actions Daive can launch, typed by their inputs.",
+            },
+            ...plugins.map((one) => ({
+              module: one.specifier,
+              plugin: one.name,
+              functions: one.functions.map((fn) => ({
+                name: fn.name,
+                function: fn.function,
+                description: fn.description,
+                writes: fn.writes,
+                target: fn.targetless ? null : fn.kind,
+              })),
+              store: one.store === null ? [] : one.store.kinds.map((kind) => kind.kind),
+            })),
+          ]
+        }),
+    })
+    yield* tools.register(ScriptsPlugin.tools.check_script, {
+      label: ScriptMessages.text("tool.checkScript"),
+      handler: (_, call) =>
+        Effect.gen(function* () {
+          const origin = call.session.origin
+          const label =
+            origin?.plugin === PLUGIN_ID && origin.kind === AUTHOR_KIND
+              ? (origin.label ?? null)
+              : null
+          const draft = draftOfLabel(label)
+          if (label === null) {
+            return yield* failure(
+              "This conversation is not about a script: there is nothing to check.",
             )
-            const checked = withWritesIssues(read.script, yield* functionsNow(catalog))
-            const known = [
-              ...Object.keys(RUNTIME_MODULE_FILES),
-              ...Object.keys(yield* editorFiles.modules),
-            ]
-            const problems: Array<{
-              readonly at?: string
-              readonly path?: string
-              readonly message: string
-            }> = checked.issues.map((issue) => ({
-              ...(issue.at === undefined ? {} : { at: issue.at }),
-              message: english.issueEnglish(issue),
-            }))
-            for (const one of read.fingerprints) {
-              if (!isTypeScriptPath(one.path) || one.hash === FOREIGN_HASH.link) continue
-              const code = yield* fs
-                .readFileString(path.join(folder, one.path))
-                .pipe(Effect.orElseSucceed(() => null))
-              if (code === null) continue
-              const syntax = syntaxProblem(code)
-              if (syntax !== null) problems.push({ path: one.path, message: syntax })
-              for (const specifier of daiveImportsOf(code)) {
-                const unknown = unknownModuleProblem(specifier, known)
-                if (unknown !== null) problems.push({ path: one.path, message: unknown })
-              }
+          }
+          const gone = (what: string) => () => ({ message: `${what} is gone.` })
+          const folder =
+            draft !== null
+              ? yield* drafts.drafts.folderOf(draft).pipe(Effect.mapError(gone("The draft")))
+              : yield* scripts.folderOf(label).pipe(Effect.mapError(gone(`The script ${label}`)))
+          // A draft has no name yet: read under one of the pattern, its name holds no issue.
+          const read = yield* readScriptFolder(
+            fs,
+            path,
+            draft === null ? label : "draft",
+            folder,
+            draft === null ? [] : [DRAFT_DAIVE_FOLDER],
+          )
+          const checked = withWritesIssues(read.script, yield* functionsNow(catalog))
+          const known = [
+            ...Object.keys(RUNTIME_MODULE_FILES),
+            ...Object.keys(yield* editorFiles.modules),
+          ]
+          const problems: Array<{
+            readonly at?: string
+            readonly path?: string
+            readonly message: string
+          }> = checked.issues.map((issue) => ({
+            ...(issue.at === undefined ? {} : { at: issue.at }),
+            message: english.issueEnglish(issue),
+          }))
+          for (const one of read.fingerprints) {
+            if (!isTypeScriptPath(one.path) || one.hash === FOREIGN_HASH.link) continue
+            const code = yield* fs
+              .readFileString(path.join(folder, one.path))
+              .pipe(Effect.orElseSucceed(() => null))
+            if (code === null) continue
+            const syntax = syntaxProblem(code)
+            if (syntax !== null) problems.push({ path: one.path, message: syntax })
+            for (const specifier of daiveImportsOf(code)) {
+              const unknown = unknownModuleProblem(specifier, known)
+              if (unknown !== null) problems.push({ path: one.path, message: unknown })
             }
-            return {
-              script: draft === null ? label : null,
-              files: read.fingerprints.map((one) => one.path),
-              problems,
-              notChecked: NOT_CHECKED,
-            }
-          }),
-      }),
-    )
+          }
+          return {
+            script: draft === null ? label : null,
+            files: read.fingerprints.map((one) => one.path),
+            problems,
+            notChecked: NOT_CHECKED,
+          }
+        }),
+    })
   }),
 )
 

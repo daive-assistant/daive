@@ -23,7 +23,15 @@ describe("a plugin's handle", () => {
   // the new one (`vitest run test/types -u`) only if each line still names the word mistyped.
   it("makes each mistake a type error that names the word", { timeout: 60_000 }, async () => {
     const said = await diagnostics()
-    for (const word of ["'urll'", "'pollEverySecond'", "'token'", '"severe"', "'resolvd'"]) {
+    for (const word of [
+      "'urll'",
+      "'pollEverySecond'",
+      "'token'",
+      '"severe"',
+      "'resolvd'",
+      "'nte'",
+      "'incidentOpend'",
+    ]) {
       expect(said).toContain(word)
     }
     await expect(said).toMatchFileSnapshot("plugin.errors.txt")

@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import { literal } from "../../../packages/sdk/src/i18n/index.ts"
 import {
   definePlugin,
@@ -5,6 +6,7 @@ import {
   event,
   field,
   setting,
+  tool,
 } from "../../../packages/sdk/src/plugin/index.ts"
 
 const label = literal("A setting")
@@ -39,5 +41,11 @@ export const Incidents = definePlugin("incidents", {
       }),
       resolved: event({ label, description: "An incident of the status page was resolved." }),
     },
+  },
+  tools: {
+    acknowledge: tool({
+      description: "Acknowledges an incident of the status page.",
+      parameters: Schema.Struct({ id: Schema.String, note: Schema.optionalKey(Schema.String) }),
+    }),
   },
 })

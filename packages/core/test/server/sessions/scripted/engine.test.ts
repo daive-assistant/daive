@@ -6,6 +6,7 @@ import {
   type PermissionDecision,
   type PermissionRequest,
 } from "@daive/sdk/contracts"
+import { toolOf } from "@daive/sdk/plugin"
 import { conversation, type ScriptedConversation, type Step, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -33,6 +34,9 @@ import {
   ScriptedHub,
 } from "../../../../src/server/sessions/index.ts"
 import { GitFailed, GitRunner } from "../../../../src/server/workspaces/index.ts"
+
+/** The tool `greet` of the hello plugin, which this host answers by name. */
+const HELLO_GREET = toolOf("hello", "greet")
 
 /** A host that records what is played and asked, and answers asks from `decisions`. */
 const recording = (options: { readonly decisions?: ReadonlyArray<PermissionDecision> } = {}) => {
@@ -182,7 +186,7 @@ describe("the scripted engine", () => {
           result: { code: 1 },
           isError: true,
         }),
-        step.callDaive("hello_greet", { name: "Ada" }),
+        step.callDaive(HELLO_GREET, { name: "Ada" }),
         step.todos([{ content: "Test", status: "in_progress" }]),
         step.subagent("Search", [
           step.say("Found"),
@@ -191,7 +195,7 @@ describe("the scripted engine", () => {
         step.writeFile("src/a.ts", "export {}\n"),
         step.git(["status", "--short"]),
         step.result({ verdict: "pass" }),
-        step.waitCue("pipeline-fails"),
+        step.waitCue({ name: "pipeline-fails" }),
         step.say("done"),
       ]
       const { host, played, calls } = recording()
@@ -443,7 +447,7 @@ const ASKS: ScriptedConversation = conversation("checks", {
       }),
     ],
     [step.writeFile("notes/today.md", "# Today\n"), step.writeFile("../escape.md", "no")],
-    [step.git(["log", "-1"]), step.git(["fail"]), step.callDaive("hello_greet", { name: "Ada" })],
+    [step.git(["log", "-1"]), step.git(["fail"]), step.callDaive(HELLO_GREET, { name: "Ada" })],
   ],
 })
 
@@ -523,7 +527,9 @@ describe("ScriptedClaudeCode", () => {
       const asks = yield* Queue.unbounded<PermissionRequest>()
       const answers = yield* Queue.unbounded<PermissionDecision>()
       const waits = conversation("waits", {
-        turns: [[step.say("waiting"), step.waitCue("pipeline-fails"), step.say("it failed")]],
+        turns: [
+          [step.say("waiting"), step.waitCue({ name: "pipeline-fails" }), step.say("it failed")],
+        ],
       })
 
       yield* Effect.gen(function* () {

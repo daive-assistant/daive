@@ -16,7 +16,7 @@ import {
 } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { EntityRef, FakeWrite, Text, Workspace } from "../contracts/index.ts"
-import type { AnyPluginHandle, SecretRef, SettingsOf } from "../plugin/index.ts"
+import type { AnyPluginHandle, SecretRef, SettingsOf, ToolRef } from "../plugin/index.ts"
 
 /**
  * What a plugin's fake world holds, kept under `<home>/fakes/<plugin>/` so that it survives a
@@ -393,13 +393,36 @@ export const conversation = (
 type StepOf<T extends Step["_tag"]> = Extract<Step, { readonly _tag: T }>
 
 /**
+ * What a scripted step waits for: a cue (`defineCue`), or anything named as one (the core's own
+ * conversations, which have no plugin).
+ */
+export interface CueRef {
+  readonly name: string
+}
+
+/** What `step.background` runs: its command, until the cue `cue`, then `then`. */
+export interface BackgroundStep {
+  readonly command: string
+  readonly cue: CueRef
+  readonly then: ReadonlyArray<Step>
+}
+
+/**
  * `step.background({ command, cue, then })`: a command in the background until a cue. `step.background()`,
  * in a task of the foreground: it goes on in the background.
  */
 function background(): Step
-function background(background: Omit<StepOf<"Background">, "_tag">): Step
-function background(background?: Omit<StepOf<"Background">, "_tag">): Step {
-  return background === undefined ? { _tag: "ToBackground" } : { _tag: "Background", ...background }
+function background(background: BackgroundStep): Step
+function background(background?: BackgroundStep): Step {
+  return background === undefined
+    ? { _tag: "ToBackground" }
+    : {
+        _tag: "Background",
+        command: background.command,
+        cue: background.cue.name,
+        // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
+        then: background.then,
+      }
 }
 
 /** Builds a step without its `_tag`: `step.say("Done.")`. */
@@ -407,7 +430,12 @@ export const step = {
   say: (text: string): Step => ({ _tag: "Say", text }),
   think: (text: string): Step => ({ _tag: "Think", text }),
   tool: (tool: Omit<StepOf<"Tool">, "_tag">): Step => ({ _tag: "Tool", ...tool }),
-  callDaive: (tool: string, input: unknown): Step => ({ _tag: "CallDaive", tool, input }),
+  /** Calls the tool `tool` Daive gives the session (`Plugin.tools.greet`), with `input`. */
+  callDaive: <P>(tool: ToolRef<P>, input: NoInfer<P>): Step => ({
+    _tag: "CallDaive",
+    tool: tool.fullName,
+    input,
+  }),
   askPermission: (ask: Omit<StepOf<"AskPermission">, "_tag">): Step => ({
     _tag: "AskPermission",
     ...ask,
@@ -435,7 +463,8 @@ export const step = {
   result: (value: unknown): Step => ({ _tag: "Result", value }),
   quota: (resetsInMs: number): Step => ({ _tag: "Quota", resetsInMs }),
   fail: (message: string): Step => ({ _tag: "Fail", message }),
-  waitCue: (cue: string): Step => ({ _tag: "WaitCue", cue }),
+  /** Holds until the cue `cue` happens (one of the plugin's `cues`). */
+  waitCue: (cue: CueRef): Step => ({ _tag: "WaitCue", cue: cue.name }),
   background,
   task: (task: Omit<StepOf<"Task">, "_tag">): Step => ({ _tag: "Task", ...task }),
   progress: (progress: Omit<StepOf<"Progress">, "_tag">): Step => ({

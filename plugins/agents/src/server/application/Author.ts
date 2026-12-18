@@ -6,26 +6,19 @@ import {
   isUnderWay,
   Refused,
 } from "@daive/sdk/contracts"
-import {
-  authorSessions,
-  Catalog,
-  PluginContext,
-  Sessions,
-  SessionTools,
-  sessionTool,
-  toolNameOf,
-} from "@daive/sdk/server"
-import { Effect, Layer, Option, Schema, Stream } from "effect"
+import { authorSessions, Catalog, PluginContext, Sessions, SessionTools } from "@daive/sdk/server"
+import { Effect, Layer, Option, Stream } from "effect"
 import { AgentMessages } from "../../messages.ts"
-import { AgentDocument, textOf } from "../../shared/document.ts"
+import { type AgentDocument, textOf } from "../../shared/document.ts"
 import { agentIssues, environmentIssues } from "../../shared/issues.ts"
+import { AgentsPlugin } from "../../shared/plugin.ts"
 import type { AgentEntry } from "../../shared/rpcs.ts"
 import { agentRoute, draftRoute, PLUGIN_ID } from "../domain/agent.ts"
 import { AgentDrafts, AUTHOR_KIND, DRAFT_FILE } from "./AgentDrafts.ts"
 import { AgentStore } from "./AgentStore.ts"
 
 /** The full name of one of the Author's tools, as the model sees it after `mcp__daive__`. */
-const toolOf = (name: string) => toolNameOf(PLUGIN_ID, name)
+const toolOf = (name: keyof typeof AgentsPlugin.tools) => AgentsPlugin.tools[name].fullName
 
 /** The tools of the Author that proposes: it reads my agents and proposes one; it never writes a file. */
 export const AUTHOR_TOOLS = ["list_agents", "read_agent", "propose_agent"] as const
@@ -111,109 +104,75 @@ export const AuthorTools = Layer.effectDiscard(
     const drafts = yield* AgentDrafts
     const catalog = yield* Catalog
     const tools = yield* SessionTools
-    yield* tools.register(
-      sessionTool({
-        name: "list_agents",
-        description:
-          "Lists the agents of Daive: for each, its name (key), label, description, the kinds of target it is offered on, and whether its file has problems.",
-        parameters: Schema.Struct({}),
-        handler: () =>
-          store.current.pipe(
-            Effect.map((entries) =>
-              entries.map((entry) => ({
-                name: entry.name,
-                label: entry.document?.label ?? null,
-                description: entry.document?.description ?? null,
-                kinds: entry.document?.bindings.map((one) => one.kind) ?? [],
-                problems: entry.issues.length,
-              })),
-            ),
+    yield* tools.register(AgentsPlugin.tools.list_agents, {
+      handler: () =>
+        store.current.pipe(
+          Effect.map((entries) =>
+            entries.map((entry) => ({
+              name: entry.name,
+              label: entry.document?.label ?? null,
+              description: entry.document?.description ?? null,
+              kinds: entry.document?.bindings.map((one) => one.kind) ?? [],
+              problems: entry.issues.length,
+            })),
           ),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "read_agent",
-        description:
-          "Reads the document of the agent `name` of Daive, as JSON: read it before proposing a change to it.",
-        parameters: Schema.Struct({
-          name: Schema.String.annotate({ description: "The agent's key, e.g. fix-ci." }),
+        ),
+    })
+    yield* tools.register(AgentsPlugin.tools.read_agent, {
+      handler: ({ name }) =>
+        Effect.gen(function* () {
+          const entry = yield* store.get(name)
+          if (entry === undefined) {
+            return yield* Effect.fail({ message: `No agent named ${name}.` })
+          }
+          if (entry.document === null) {
+            return yield* Effect.fail({ message: `The file of ${name} is not a valid agent.` })
+          }
+          return JSON.parse(textOf(entry.document)) as unknown
         }),
-        handler: ({ name }) =>
-          Effect.gen(function* () {
-            const entry = yield* store.get(name)
-            if (entry === undefined) {
-              return yield* Effect.fail({ message: `No agent named ${name}.` })
-            }
-            if (entry.document === null) {
-              return yield* Effect.fail({ message: `The file of ${name} is not a valid agent.` })
-            }
-            return JSON.parse(textOf(entry.document)) as unknown
-          }),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "check_agent",
-        description:
-          "Checks the agent file you write: returns its name (file: the draft's agent.json, or <name>.json of the agent you change, as it is named now, after a rename too) and the problems Daive sees in it, by field (at: the field's path), its own and what this Daive lacks for it (a kind of target, an operation). None means it is ready to be saved.",
-        parameters: Schema.Struct({}),
-        handler: (_, call) =>
-          Effect.gen(function* () {
-            const label = call.session.origin?.label ?? null
-            const draft = draftOfLabel(label)
-            const entry: AgentEntry | undefined =
-              draft !== null
-                ? yield* drafts
-                    .entry(draft)
-                    .pipe(Effect.mapError(() => ({ message: "The draft is gone." })))
-                : label === null
-                  ? undefined
-                  : yield* store.get(label)
-            if (entry === undefined) {
-              return yield* Effect.fail({
-                message: "This conversation is not about an agent file: there is nothing to check.",
-              })
-            }
-            // Read from its label at each call: a rename moves it, and this conversation with it.
-            const file = draft !== null ? DRAFT_FILE : `${entry.name}.json`
-            if (entry.document === null) {
-              return { file, problems: problemsOf(entry.issues), readable: false }
-            }
-            const snapshot = yield* snapshotOf(catalog)
-            const found = [
-              ...entry.issues,
-              ...(snapshot === undefined ? [] : environmentIssues(entry.document, snapshot)),
-            ]
-            return { file, problems: problemsOf(found), readable: true }
-          }),
-      }),
-    )
-    yield* tools.register(
-      sessionTool({
-        name: "propose_agent",
-        description:
-          "Proposes an agent to the person: a new one, or a change of the agent `previous`. It saves nothing; the person sees it and saves it or opens it in the editor. Returns the problems of the document (a kind of target or an operation this Daive lacks among them), to fix and propose again; none means it is ready.",
-        parameters: Schema.Struct({
-          previous: Schema.NullOr(Schema.String).annotate({
-            description: "The key of the agent it changes, or null for a new agent.",
-          }),
-          document: AgentDocument,
-          why: Schema.String.annotate({
-            description: "One or two sentences for the person: what it does, or what changed.",
-          }),
+    })
+    yield* tools.register(AgentsPlugin.tools.check_agent, {
+      handler: (_, call) =>
+        Effect.gen(function* () {
+          const label = call.session.origin?.label ?? null
+          const draft = draftOfLabel(label)
+          const entry: AgentEntry | undefined =
+            draft !== null
+              ? yield* drafts
+                  .entry(draft)
+                  .pipe(Effect.mapError(() => ({ message: "The draft is gone." })))
+              : label === null
+                ? undefined
+                : yield* store.get(label)
+          if (entry === undefined) {
+            return yield* Effect.fail({
+              message: "This conversation is not about an agent file: there is nothing to check.",
+            })
+          }
+          // Read from its label at each call: a rename moves it, and this conversation with it.
+          const file = draft !== null ? DRAFT_FILE : `${entry.name}.json`
+          if (entry.document === null) {
+            return { file, problems: problemsOf(entry.issues), readable: false }
+          }
+          const snapshot = yield* snapshotOf(catalog)
+          const found = [
+            ...entry.issues,
+            ...(snapshot === undefined ? [] : environmentIssues(entry.document, snapshot)),
+          ]
+          return { file, problems: problemsOf(found), readable: true }
         }),
-        handler: ({ document }) =>
-          Effect.gen(function* () {
-            const snapshot = yield* snapshotOf(catalog)
-            const found = [
-              ...agentIssues(document),
-              ...(snapshot === undefined ? [] : environmentIssues(document, snapshot)),
-            ]
-            return { problems: problemsOf(found), saved: false }
-          }),
-      }),
-    )
+    })
+    yield* tools.register(AgentsPlugin.tools.propose_agent, {
+      handler: ({ document }) =>
+        Effect.gen(function* () {
+          const snapshot = yield* snapshotOf(catalog)
+          const found = [
+            ...agentIssues(document),
+            ...(snapshot === undefined ? [] : environmentIssues(document, snapshot)),
+          ]
+          return { problems: problemsOf(found), saved: false }
+        }),
+    })
   }),
 )
 

@@ -398,7 +398,14 @@ export const PluginEnvLive = Layer.effect(
             }),
           ),
           Context.add(Sdk.SessionTools, {
-            register: (tool) => registry.register(id, tool),
+            register: (tool, behaviour) =>
+              tool.plugin === id
+                ? registry.register(id, Sdk.sessionToolOf(tool, behaviour))
+                : Effect.die(
+                    new Error(
+                      `${id} registers the tool "${tool.name}" of ${tool.plugin}: a plugin registers the tools of its own handle.`,
+                    ),
+                  ),
             names: registry.names,
           }),
           Context.add(Sdk.SessionRules, {

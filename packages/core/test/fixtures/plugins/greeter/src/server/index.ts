@@ -7,7 +7,6 @@ import {
   SessionRules,
   Sessions,
   SessionTools,
-  sessionTool,
 } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer, Schema, Stream } from "effect"
 import { GreeterMessages } from "../messages.ts"
@@ -82,17 +81,10 @@ const Tool = Layer.effectDiscard(
   Effect.gen(function* () {
     const greetings = yield* Greetings
     const tools = yield* SessionTools
-    yield* tools.register(
-      sessionTool({
-        name: "greet",
-        description: "Greets someone by name.",
-        parameters: Schema.Struct({
-          name: Schema.String.annotate({ description: "Who to greet." }),
-        }),
-        everywhere: true,
-        handler: ({ name }) => greetings.greet(name),
-      }),
-    )
+    yield* tools.register(Greeter.tools.greet, {
+      everywhere: true,
+      handler: ({ name }) => greetings.greet(name),
+    })
   }),
 )
 

@@ -138,7 +138,7 @@ const ALL = conversation("all-tasks", {
           step.progress({ tokens: 4_800, tools: 2, lastTool: "Bash" }),
           step.retryAgent({ attempt: 1, of: 10, status: 529 }),
           step.say("One error is swallowed."),
-          step.waitCue("review-ends"),
+          step.waitCue({ name: "review-ends" }),
         ],
         end: { state: "done", summary: "One error is swallowed." },
         // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
@@ -148,13 +148,13 @@ const ALL = conversation("all-tasks", {
         kind: "agent",
         label: "Flaky",
         orphan: true,
-        steps: [step.waitCue("flaky-fails")],
+        steps: [step.waitCue({ name: "flaky-fails" })],
         end: { state: "failed", summary: "API Error: overloaded" },
       }),
       step.task({
         kind: "shell",
         label: "vite preview",
-        steps: [step.waitCue("preview-ends")],
+        steps: [step.waitCue({ name: "preview-ends" })],
         end: { state: "silent" },
         // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
         then: [step.say("The preview ended.")],
@@ -163,7 +163,11 @@ const ALL = conversation("all-tasks", {
         kind: "shell",
         label: "pnpm test",
         background: false,
-        steps: [step.waitCue("tests-sent"), step.background(), step.waitCue("tests-end")],
+        steps: [
+          step.waitCue({ name: "tests-sent" }),
+          step.background(),
+          step.waitCue({ name: "tests-end" }),
+        ],
         end: { state: "done", summary: "214 passed" },
       }),
       step.say("The tests run in the background."),
@@ -177,13 +181,13 @@ const FOREGROUND = conversation("foreground", {
       step.task({
         kind: "agent",
         label: "Watcher",
-        steps: [step.waitCue("never")],
+        steps: [step.waitCue({ name: "never" })],
       }),
       step.task({
         kind: "shell",
         label: "sleep 60",
         background: false,
-        steps: [step.waitCue("never")],
+        steps: [step.waitCue({ name: "never" })],
       }),
       step.say("Done waiting."),
     ],
@@ -197,12 +201,12 @@ const NESTED = conversation("nested", {
         kind: "agent",
         label: "Parent",
         steps: [
-          step.task({ kind: "shell", label: "child", steps: [step.waitCue("never")] }),
+          step.task({ kind: "shell", label: "child", steps: [step.waitCue({ name: "never" })] }),
           step.task({
             kind: "shell",
             label: "inner",
             background: false,
-            steps: [step.waitCue("never")],
+            steps: [step.waitCue({ name: "never" })],
           }),
         ],
       }),

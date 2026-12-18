@@ -10,7 +10,8 @@ import {
   ROOT,
   type Session,
 } from "@daive/sdk/contracts"
-import { OperationFailed, sessionTool } from "@daive/sdk/server"
+import { definePlugin, tool } from "@daive/sdk/plugin"
+import { OperationFailed, sessionTool, sessionToolOf } from "@daive/sdk/server"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema } from "effect"
 import {
@@ -21,11 +22,21 @@ import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
 
-/** Posts a note somewhere outside: confirmed first, with what it will post. */
-const postNote = sessionTool({
-  name: "post_note",
-  description: "Posts a note.",
-  parameters: Schema.Struct({ text: Schema.String }),
+/** A plugin of the test that declares its writing tool in its handle, as every plugin does. */
+const Notes = definePlugin("test", {
+  tools: {
+    post_note: tool({
+      description: "Posts a note.",
+      parameters: Schema.Struct({ text: Schema.String }),
+    }),
+  },
+})
+
+/**
+ * Posts a note somewhere outside: confirmed first, with what it will post. Done by reference to its
+ * handle, as `SessionTools.register` does it: its confirmation goes with it.
+ */
+const postNote = sessionToolOf(Notes.tools.post_note, {
   everywhere: true,
   writes: true,
   confirm: {
@@ -169,7 +180,7 @@ const registered = Effect.gen(function* () {
 
 // Real sockets and timers: run on the live clock instead of TestClock.
 layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session", (it) => {
-  describe("a tool with a confirmation", () => {
+  describe("a writing tool registered by its handle's reference, with a confirmation", () => {
     it.effect("asks even in the auto mode, with its preview, and is never allowed for good", () =>
       Effect.gen(function* () {
         yield* registered

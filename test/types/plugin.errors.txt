@@ -1,6 +1,8 @@
+cueName.ts(14,40): error TS2551: Property 'incidentOpend' does not exist on type '{ incidentOpened: Cue<unknown>; }'. Did you mean 'incidentOpened'?
 eventData.ts(9,13): error TS2322: Type '"severe"' is not assignable to type '"critical" | "major" | "minor"'.
 eventName.ts(7,67): error TS2551: Property 'resolvd' does not exist on type 'GroupRefs<{ readonly opened: EventDecl<{ readonly impact: "critical" | "major" | "minor"; }>; readonly resolved: EventDecl<{}>; }>'. Did you mean 'resolved'?
 settingName.ts(4,39): error TS2551: Property 'urll' does not exist on type '{ readonly url: SettingRef<string | null>; readonly token: SecretRef; readonly pollEverySeconds: SettingRef<number>; readonly impact: SettingRef<"critical" | "major" | "minor">; }'. Did you mean 'url'?
 settingRead.ts(7,11): error TS2339: Property 'pollEverySecond' does not exist on type 'SettingsValuesOf<{ readonly url: SettingRef<string | null>; readonly token: SecretRef; readonly pollEverySeconds: SettingRef<number>; readonly impact: SettingRef<"critical" | "major" | "minor">; }>'.
 settingSecret.ts(6,27): error TS2353: Object literal may only specify known properties, and 'token' does not exist in type 'Partial<SettingsValuesOf<{ readonly url: SettingRef<string | null>; readonly token: SecretRef; readonly pollEverySeconds: SettingRef<number>; readonly impact: SettingRef<"critical" | "major" | "minor">; }>>'.
 settingValue.ts(6,27): error TS2322: Type '"severe"' is not assignable to type '"critical" | "major" | "minor"'.
+toolArgs.ts(5,76): error TS2561: Object literal may only specify known properties, but 'nte' does not exist in type '{ readonly id: string; readonly note?: string; }'. Did you mean to write 'note'?
