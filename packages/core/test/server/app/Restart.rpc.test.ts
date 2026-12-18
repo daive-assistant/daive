@@ -38,6 +38,14 @@ const REFUSED_ONCE = conversation("refusedOnce", {
   turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
 })
 
+/** Refused for want of quota, the limit resets in 400 ms; then a long turn. */
+const REFUSED_THEN_LONG = conversation("refusedThenLong", {
+  turns: [
+    [step.say("working"), step.quota(400)],
+    [step.wait(30_000), step.say("all done")],
+  ],
+})
+
 /** How long a Daive that restarted resumes no paused turn, in these tests. */
 const AFTER_START_MS = 1_500
 
@@ -639,6 +647,48 @@ describe("runs across a restart of Daive", () => {
           assert.isFalse(
             entries.some((entry) => entry.event._tag === "UserMessage" && !entry.rebuilt),
           )
+        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+      }),
+    ),
+  )
+
+  it.live("a run given up after its turn resumed stops that turn, so that none spends", () =>
+    withHome((restartable) =>
+      Effect.gen(function* () {
+        const daive = TestApp({ home: restartable.home, conversations: [REFUSED_THEN_LONG] })
+        const talksLong = (scope: RunScope) =>
+          Effect.gen(function* () {
+            const own = yield* Effect.orDie(scope.openSession({ permissionMode: "default" }))
+            yield* Effect.orDie(own.send("/conversation refusedThenLong"))
+            yield* turnEnded(own.watch)
+          })
+        const [id, session] = yield* Effect.gen(function* () {
+          yield* registerAcme({ talks: talksLong })
+          const id = yield* launch(restartable.workspace, "talks")
+          const waiting = yield* onDisk(restartable.home, id, (it) =>
+            it.waits.some((w) => w._tag === "Limit"),
+          )
+          const [limit] = waiting.waits
+          if (limit?._tag !== "Limit") return yield* Effect.die("no limit")
+          return [id, limit.session] as const
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          // Its kind's plugin is not back yet when the turn resumes: the turn is under way.
+          const sessions = yield* HeldSessions
+          yield* Effect.sleep(`${AFTER_START_MS} millis`)
+          const resumed = yield* eventually(
+            sessions.get(session),
+            (it) => it.status === "running" && (it.pause ?? null) === null,
+          )
+          assert.deepStrictEqual([resumed.status, resumed.pause ?? null], ["running", null])
+          assert.strictEqual((yield* runWhen(id)).status, "waiting")
+          // It comes back unable to follow the run: the run is given up, its turn stopped.
+          yield* registerAcme({ talks: talksLong })
+          const cut = yield* runWhen(id, (it) => it.status === "interrupted")
+          assert.strictEqual(keyOf(cut.error), "core.run.interruptedByRestart")
+          const stopped = yield* eventually(sessions.get(session), (it) => it.status !== "running")
+          assert.deepStrictEqual([stopped.status, stopped.stoppedAt !== null], ["idle", true])
         }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
       }),
     ),
