@@ -1,7 +1,14 @@
 {
   "name": "@daive/sandbox",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.0",
+  "description": "Daive's sandbox and test harness: a project on a temporary home, with a scripted Claude Code, never the real one.",
   "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "packages/sandbox"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -36,6 +43,7 @@
     "@types/react-dom": "catalog:"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       "./main": "./dist/main.js",
       "./testing": "./dist/testing/index.js",

@@ -31,7 +31,7 @@ describe("the version of Daive", () => {
 
   it("is the root's, in every package", () => {
     const version = versionOf("package.json")
-    assert.match(String(version), /^\d+\.\d+\.\d+$/)
+    assert.match(String(version), /^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/)
     for (const folder of PACKAGES) {
       assert.strictEqual(versionOf(`${folder}/package.json`), version, folder)
     }

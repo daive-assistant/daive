@@ -1,7 +1,14 @@
 {
   "name": "@daive/sdk",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.0",
+  "description": "What a Daive plugin is written with: contracts, i18n, interface components, and the server and web helpers.",
   "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "packages/sdk"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -55,6 +62,7 @@
     "vite": "catalog:"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       "./contracts": "./dist/contracts/index.js",
       "./i18n": "./dist/i18n/index.js",
