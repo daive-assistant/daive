@@ -1,6 +1,7 @@
 import {
   Allow,
   DEFAULT_PREFERENCES,
+  ME_GRANT,
   type Session,
   type SessionDraft,
   sessionActivityOf,
@@ -117,7 +118,11 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("starts with its first message and streams its conversation", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const session = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Echo" })
+          const session = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FOLDER,
+            title: "Echo",
+          })
           assert.strictEqual(session.status, "idle")
           assert.isFalse(session.started)
 
@@ -144,7 +149,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("shows Claude's last words and last tool, and never keeps them in the file", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           assert.isNull((yield* sessionWhen(id, () => true)).lastWords)
           yield* client.SendToSession({ id, text: "/conversation talks" })
           const done = yield* sessionWhen(id, (one) => one.started && one.status === "idle")
@@ -164,7 +169,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           yield* (yield* Secrets).set("core", "leaky", Redacted.make(LEAKED))
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "/conversation leaky" })
           const ended = yield* client.WatchSession({ id }).pipe(
             Stream.filter(({ event }) => event._tag === "TurnFinished"),
@@ -180,7 +185,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("queues a message sent during a turn in Session.queued, for when it ends", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "hang" })
           yield* client.SendToSession({ id, text: "later" })
           const queued = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
@@ -226,7 +231,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("asks the person what Claude Code leaves to one, and passes their answer", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "ask rm -rf build" })
           const waiting = yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
             all.some((one) => one.id === id && one.status === "waiting"),
@@ -271,7 +276,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           yield* fs.makeDirectory(mine, { recursive: true })
           yield* fs.writeFileString(`${mine}/SKILL.md`, "---\ndescription: Mine.\n---\n")
 
-          const { id } = yield* (yield* HeldSessions).create({ cwd })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd })
           const before = yield* first(client.WatchSessionSlashCommands({ id }), () => true)
           assert.isNull(before)
 
@@ -307,7 +312,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("comes apart from the conversation, at most 10 drafts a second", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           const seen: Array<{ readonly draft: SessionDraft | null }> = []
           const watching = yield* Effect.forkChild(
             Stream.runForEach(client.WatchSessionDraft({ id }), (draft) =>
@@ -349,6 +354,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
             cwd: FOLDER,
             disallowedTools: ["Bash", "Write", "Edit"],
           })
@@ -357,7 +363,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
           assert.deepStrictEqual(opened?.disallowedTools, ["Bash", "Write", "Edit"])
           // A session opened without any keeps every tool.
-          const other = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const other = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id: other.id, text: "hi" })
           yield* conversationOf(client.WatchSession({ id: other.id }))
           const plain = (yield* ClaudeCodeCalls).opened.findLast(
@@ -370,7 +376,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("change model, effort and mode for the next turn", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           const changed = yield* client.SetSessionOptions({
             id,
             options: { model: "opus", effort: "high", permissionMode: "plan" },
@@ -403,7 +409,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           const hub = yield* Scripted
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "hang" })
           yield* client.SendToSession({ id, text: "first" })
           yield* client.SendToSession({ id, text: "second" })
@@ -442,7 +448,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           const sessions = yield* HeldSessions
-          const { id } = yield* sessions.create({ cwd: FOLDER })
+          const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
           yield* client.SendToSession({ id, text: "hang" })
           const working = yield* Effect.flip(client.CloseSession({ id, worktree: "keep" }))
           assert.strictEqual(keyOf(working), "core.sessions.closeWhileWorking")
@@ -459,6 +465,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           const client = yield* coreClient
           const sessions = yield* HeldSessions
           const { id } = yield* sessions.create({
+            grant: ME_GRANT,
             cwd: FOLDER,
             workspace: "api",
             worktree: { path: FOLDER, branch: "abc-12", owned: true },
@@ -481,10 +488,15 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
             const sessions = yield* HeldSessions
             const worktree = { path: FOLDER, branch: "abc-12", owned: true }
             // This home knows no workspace "api": the branch's own configuration would be all there is.
-            const unknown = yield* sessions.create({ cwd: FOLDER, workspace: "api", worktree })
+            const unknown = yield* sessions.create({
+              grant: ME_GRANT,
+              cwd: FOLDER,
+              workspace: "api",
+              worktree,
+            })
             const refused = yield* Effect.flip(client.SendToSession({ id: unknown.id, text: "hi" }))
             assert.strictEqual(keyOf(refused), "core.workspaces.unknown")
-            const none = yield* sessions.create({ cwd: FOLDER, worktree })
+            const none = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, worktree })
             const alone = yield* Effect.flip(client.SendToSession({ id: none.id, text: "hi" }))
             assert.strictEqual(keyOf(alone), "core.sessions.worktreeWithoutWorkspace")
             const { opened } = yield* ClaudeCodeCalls
@@ -500,7 +512,11 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
         Effect.gen(function* () {
           const client = yield* coreClient
           const hub = yield* Scripted
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Watches" })
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FOLDER,
+            title: "Watches",
+          })
           yield* client.SendToSession({ id, text: "/conversation watches" })
           const turn = yield* conversationOf(client.WatchSession({ id }))
           assert.deepStrictEqual(
@@ -548,7 +564,7 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
       it.effect("lists its folder, searches its project, and follows ../", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+          const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
 
           // `@` alone: the session's folder, folders first.
           const top = yield* client.ListSessionPaths({ id, query: "" })
@@ -589,7 +605,9 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
     describe("creating one", () => {
       it.effect("refuses a session in a folder that does not exist", () =>
         Effect.gen(function* () {
-          const error = yield* Effect.flip((yield* HeldSessions).create({ cwd: "/nowhere/at/all" }))
+          const error = yield* Effect.flip(
+            (yield* HeldSessions).create({ grant: ME_GRANT, cwd: "/nowhere/at/all" }),
+          )
           assert.strictEqual(keyOf(error), "core.sessions.folderMissing")
         }),
       )
@@ -617,7 +635,11 @@ describe("a request nobody answered", () => {
           sessions: { ...DEFAULT_PREFERENCES.sessions, parkAfterMinutes: 3 },
         })
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: folder, title: "Soon" })
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: folder,
+          title: "Soon",
+        })
         const before = Date.now()
         yield* client.SendToSession({ id, text: "ask npm test" })
         const request = yield* waitingOn(id)
@@ -638,7 +660,11 @@ describe("a request nobody answered", () => {
 
       const [id, asked] = yield* Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: folder, title: "Parked" })
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: folder,
+          title: "Parked",
+        })
         yield* client.SendToSession({ id, text: "ask npm test" })
         const request = yield* waitingOn(id)
         assert.isDefined(request.parksAt)
@@ -699,7 +725,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestSer
     it.effect("gets a plugin's tool and its rules, and its call reaches the plugin", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
         yield* client.SendToSession({ id, text: "/conversation greets" })
         const said = yield* conversationOf(client.WatchSession({ id }))
         assert.deepStrictEqual(said, [
@@ -751,7 +777,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestSer
         const client = yield* coreClient
         const sessions = yield* HeldSessions
         yield* defaultModeIs("auto")
-        const { id } = yield* sessions.create({ cwd: FOLDER })
+        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
         assert.strictEqual((yield* sessions.get(id)).permissionMode, "auto")
         yield* client.SendToSession({ id, text: "hi" })
         yield* conversationOf(client.WatchSession({ id }))
@@ -784,9 +810,13 @@ describe("the Claude Code tools a session may use", () => {
 
       const ids = yield* Effect.gen(function* () {
         const sessions = yield* HeldSessions
-        const none = yield* sessions.create({ cwd: folder, builtinTools: [] })
-        const some = yield* sessions.create({ cwd: folder, builtinTools: ["Read", "Grep"] })
-        const all = yield* sessions.create({ cwd: folder })
+        const none = yield* sessions.create({ grant: ME_GRANT, cwd: folder, builtinTools: [] })
+        const some = yield* sessions.create({
+          grant: ME_GRANT,
+          cwd: folder,
+          builtinTools: ["Read", "Grep"],
+        })
+        const all = yield* sessions.create({ grant: ME_GRANT, cwd: folder })
         assert.deepStrictEqual((yield* openedFor(none.id))?.builtinTools, [])
         assert.deepStrictEqual((yield* openedFor(some.id))?.builtinTools, ["Read", "Grep"])
         assert.notProperty(yield* openedFor(all.id), "builtinTools")
@@ -838,7 +868,11 @@ layer(
   const refusedBy = (id: string) =>
     Effect.gen(function* () {
       const client = yield* coreClient
-      const session = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: id })
+      const session = yield* (yield* HeldSessions).create({
+        grant: ME_GRANT,
+        cwd: FOLDER,
+        title: id,
+      })
       yield* client.SendToSession({ id: session.id, text: `/conversation ${id}` })
       return session.id
     })

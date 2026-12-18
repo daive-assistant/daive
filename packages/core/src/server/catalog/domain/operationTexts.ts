@@ -20,6 +20,6 @@ export const OPERATION_TEXTS = {
   unknownFunction: (id: string) => `No plugin of this project offers the function ${id}.`,
   partial: "Part of it was done before it failed; what it did:",
   noTarget: "It takes no target: name none.",
-  unattended:
-    "This run was not launched by the person and nobody follows it: a write operation never leaves it.",
+  nobodyBehind:
+    "Nobody is behind this session: it was not launched by the person and nobody follows it, so a write operation never leaves it.",
 } as const

@@ -42,6 +42,7 @@ const session = (id: string, more: Partial<Session> = {}) =>
     worktree: null,
     result: null,
     readOutside: false,
+    grant: ME_GRANT,
     createdAt: 0,
     updatedAt: 10,
     started: true,

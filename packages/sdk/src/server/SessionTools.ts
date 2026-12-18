@@ -47,7 +47,11 @@ export interface SessionToolBase<Fields extends Schema.Struct.Fields> {
    * does, e.g. the sessions the plugin itself opens.
    */
   readonly everywhere?: boolean
-  /** It acts toward the outside: a session marked `readOutside` confirms every call. */
+  /**
+   * It acts toward the outside: it declares `confirm`, and every call asks the person, whatever its
+   * `when` says (a plugin that registers one without `confirm` does not load). In a session nobody
+   * is behind (`Grant.behind`), every call is refused before any card.
+   */
   readonly writes?: boolean
   /** Who wrote what it returns; `outside` marks the session `readOutside`. Default `own`. */
   readonly trust?: Trust
@@ -67,7 +71,8 @@ export interface SessionToolBase<Fields extends Schema.Struct.Fields> {
 export interface ConfirmOf<Fields extends Schema.Struct.Fields, C> {
   /**
    * Whether this call asks (default: every call). A tool that reads a database may ask before it
-   * executes a plan or reads more than one batch, and not for a plain read.
+   * executes a plan or reads more than one batch, and not for a plain read. A tool that `writes`
+   * asks at every call: its `when` is not read.
    */
   readonly when?: (args: Schema.Struct.Type<Fields>) => boolean
   readonly preview: (

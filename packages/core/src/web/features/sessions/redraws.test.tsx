@@ -4,8 +4,9 @@ import "./redrawsCounter.ts"
 
 import {
   AssistantText,
-  type SessionDraft,
+  ME_GRANT,
   Session,
+  type SessionDraft,
   SessionEntry,
   type SessionEvent,
   SessionNotice,
@@ -19,7 +20,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act } from "react"
 import { SessionConversation } from "./components/SessionConversation.tsx"
 import SessionPage from "./pages/SessionPage.tsx"
-import { resetRenders, rendersOf } from "./redrawsCounter.ts"
+import { rendersOf, resetRenders } from "./redrawsCounter.ts"
 import {
   Counted,
   cleanup,
@@ -48,6 +49,7 @@ const session = (
     worktree: null,
     result: null,
     readOutside: false,
+    grant: ME_GRANT,
     createdAt: 0,
     updatedAt,
     started: true,
@@ -193,7 +195,10 @@ describe("what a draft redraws", () => {
     const said = "The test fails.\n\nTwo rounds share one clock."
     await fake.addEntries("s1", numbered(122, [new AssistantText({ text: said })]))
     await fake.setDraft("s1", null)
-    await fake.addEntries("s1", numbered(123, [read("a"), new ToolResult({ id: "a", isError: false, text: "" }), read("b")]))
+    await fake.addEntries(
+      "s1",
+      numbered(123, [read("a"), new ToolResult({ id: "a", isError: false, text: "" }), read("b")]),
+    )
     const call = mounted.container.querySelector('[data-seq="123"]')
     assert.isNotNull(call)
     await fake.addEntries("s1", numbered(126, [read("c")]))
@@ -205,7 +210,10 @@ describe("what a draft redraws", () => {
     )
     assert.strictEqual(mounted.container.querySelector('[data-seq="123"]'), call)
     // The answer ends, another session moves.
-    await fake.addEntries("s1", numbered(128, [new TurnFinished({ error: null, costUsd: null, durationMs: 1 })]))
+    await fake.addEntries(
+      "s1",
+      numbered(128, [new TurnFinished({ error: null, costUsd: null, durationMs: 1 })]),
+    )
     await fake.setSessions([session("s1", 1), session("s2", 1)])
     await fake.setSessions([session("s1", 1), session("s2", 2)])
     assert.strictEqual(paragraph(mounted.container, "The test fails."), first)
@@ -228,7 +236,8 @@ describe("what a draft redraws", () => {
     })
     await fake.setDraft("s1", draft("Hello"))
     resetRenders()
-    for (let more = 1; more <= 5; more++) await fake.setDraft("s1", draft(`Hello${"!".repeat(more)}`))
+    for (let more = 1; more <= 5; more++)
+      await fake.setDraft("s1", draft(`Hello${"!".repeat(more)}`))
     assert.strictEqual(rendersOf("AnswerBlock"), 0)
     const before = fake.subscriptions("WatchSessionDraft", "s1")
     await act(async () => {

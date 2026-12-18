@@ -8,6 +8,7 @@ import {
   SandboxTestApp,
   sandboxClient,
 } from "@daive/sandbox/testing"
+import { ME_GRANT } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Stream } from "effect"
 import { SEEDED_COUNT, WAVES_FILE } from "../src/sandbox/index.ts"
@@ -49,7 +50,7 @@ describe("the sandbox of the hello example", () => {
         // A sandbox opens a session in its own home only, never in a folder of this machine.
         const folder = join((yield* sandbox.ListSandboxInfo()).home, USER_HOME, "greetings")
         mkdirSync(folder, { recursive: true })
-        const session = yield* sessions.create({ cwd: folder, title: "Greet Ada" })
+        const session = yield* sessions.create({ cwd: folder, title: "Greet Ada", grant: ME_GRANT })
         const turn = yield* Effect.forkChild(turnOf(session.id), { startImmediately: true })
         yield* sessions.send(session.id, "Greet Ada")
         yield* Effect.gen(function* () {

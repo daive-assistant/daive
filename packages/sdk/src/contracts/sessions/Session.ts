@@ -3,6 +3,7 @@ import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputForm } from "../actions/OutputForm.ts"
 import { isRequired, OutputSpec } from "../actions/Specs.ts"
+import { StoredGrant } from "../launch/Grant.ts"
 import { RunResult } from "../runs/RunResult.ts"
 import {
   ANY_KIND,
@@ -139,10 +140,11 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    */
   readOutside: Schema.optionalKey(Schema.Boolean),
   /**
-   * Its run was launched by nobody (a trigger that ran alone): every write toward the outside is
-   * refused, before any preview. Set only by `RunScope.openSession`.
+   * What it may do, chosen by whoever opens it and never by a plugin: `ME_GRANT` for a session I
+   * open, its run's for one a run opens, a narrower one for a plugin's outside of any run. Nobody
+   * behind it (`behind: "nobody"`): every write toward the outside is refused, before any preview.
    */
-  unattended: Schema.optionalKey(Schema.Boolean),
+  grant: StoredGrant,
   /**
    * Sends no notification of its own: set by `RunScope.openSession` for a session of a child run,
    * whose parent's line in what waits for me covers it.
@@ -357,8 +359,11 @@ export class Session extends Schema.Class<Session>("Session")({
   outputForm: Schema.optionalKey(DrawnOutput),
   /** A tool of trust `outside` returned in it; never cleared. */
   readOutside: Schema.Boolean,
-  /** Opened by a run nobody launched: it may not write outside (`SessionSpec.unattended`). */
-  unattended: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What it may do (`SessionSpec.grant`), kept with it: a write toward the outside is refused when
+   * nobody is behind it, even once the run that opened it is gone.
+   */
+  grant: StoredGrant,
   /** Epoch milliseconds. */
   createdAt: Schema.Number,
   updatedAt: Schema.Number,

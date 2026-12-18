@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs"
-import { type Receipt, receiptsOf, type SessionEntry, VOCABULARY_ONLY } from "@daive/sdk/contracts"
+import {
+  ME_GRANT,
+  type Receipt,
+  receiptsOf,
+  type SessionEntry,
+  VOCABULARY_ONLY,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Stream } from "effect"
@@ -50,7 +56,7 @@ describe("the receipt of a scripted conversation", () => {
 
       const id = yield* Effect.gen(function* () {
         const sessions = yield* HeldSessions
-        const { id } = yield* sessions.create({ cwd: folder, title: "Receipts" })
+        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Receipts" })
         const ended = yield* Effect.forkScoped(
           entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
         )
@@ -91,7 +97,11 @@ describe("the receipt of a scripted conversation", () => {
         const sessions = yield* HeldSessions
         const play = (conversation: string) =>
           Effect.gen(function* () {
-            const { id } = yield* sessions.create({ cwd: folder, title: conversation })
+            const { id } = yield* sessions.create({
+              grant: ME_GRANT,
+              cwd: folder,
+              title: conversation,
+            })
             const ended = yield* Effect.forkScoped(
               entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
             )

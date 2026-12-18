@@ -18,8 +18,8 @@ export const SESSION_MODEL_TEXTS = {
   /** A confirmed tool whose preview could not be made. */
   previewFailed: (reason: string) =>
     `The preview of this call could not be made, so nothing was done: ${reason}`,
-  /** A write called in a session of a run nobody launched. */
-  unattendedWrite:
+  /** A write called in a session nobody is behind (`Grant.behind`). */
+  nobodyBehindWrite:
     "This call writes outside Daive, and nobody launched the run this session belongs to: Daive refuses it, so nothing was done. Do not retry it; say in your answer what you would have written.",
   /** A call of a tool of Daive that Claude Code cancelled (its turn stopped, its process closed). */
   cancelled: "This call was stopped before it answered.",

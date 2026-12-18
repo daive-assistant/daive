@@ -27,7 +27,10 @@ const TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
 export class ToolRegistry extends Context.Service<
   ToolRegistry,
   {
-    /** Gives the sessions the tool `tool` of `owner`, until the scope closes. */
+    /**
+     * Gives the sessions the tool `tool` of `owner`, until the scope closes. Dies on a name that is
+     * not valid or taken, and on a tool that `writes` without `confirm`: its plugin does not load.
+     */
     readonly register: (
       owner: string,
       // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
@@ -105,6 +108,14 @@ export class ToolRegistry extends Context.Service<
           }
           if (tools.has(name)) {
             return yield* Effect.die(new Error(`${owner} registers its tool "${tool.name}" twice.`))
+          }
+          // A write asks the person at every call, on its own preview: none may skip the card.
+          if (tool.writes === true && tool.confirm === undefined) {
+            return yield* Effect.die(
+              new Error(
+                `The tool "${tool.name}" of ${owner} writes outside without a confirmation: give it "confirm", with the preview of what each call writes.`,
+              ),
+            )
           }
           yield* Effect.acquireRelease(
             Effect.andThen(

@@ -7,7 +7,7 @@ import {
   Secrets,
   Workspaces,
 } from "@daive/core/composition"
-import { type Refused, SessionSpec } from "@daive/sdk/contracts"
+import { ME_GRANT, type Refused, SessionSpec } from "@daive/sdk/contracts"
 import { isLiteral } from "@daive/sdk/i18n"
 import type { RepoSpec, SeedContext } from "@daive/sdk/sandbox"
 import type { ChildEnv } from "@daive/sdk/server"
@@ -94,7 +94,7 @@ export const Seeds = (
 
       /**
        * Holds a session that never started, in a workspace's folder or in a new worktree of it
-       * that Daive owns, as a new isolated session would be placed.
+       * that Daive owns, as a new isolated session would be placed: a session of mine.
        */
       const createSession = (input: {
         readonly workspace: string
@@ -105,7 +105,12 @@ export const Seeds = (
           const found = yield* workspaces.get(input.workspace)
           if (input.isolated !== true) {
             return yield* sessions.create(
-              new SessionSpec({ cwd: found.path, workspace: found.id, title: input.title }),
+              new SessionSpec({
+                cwd: found.path,
+                workspace: found.id,
+                title: input.title,
+                grant: ME_GRANT,
+              }),
             )
           }
           const branch = input.title
@@ -124,6 +129,7 @@ export const Seeds = (
               workspace: found.id,
               worktree: { path: placed.path, branch, owned: true },
               title: input.title,
+              grant: ME_GRANT,
             }),
           )
         })

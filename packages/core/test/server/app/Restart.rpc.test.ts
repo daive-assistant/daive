@@ -3,6 +3,7 @@ import {
   type ActionDef,
   type CatalogSnapshot,
   literal,
+  ME_GRANT,
   NO_CHOICES,
   type Notification,
   type OperationPreview,
@@ -64,8 +65,8 @@ describe("a restart of Daive", () => {
 
         const [working, quiet] = yield* Effect.gen(function* () {
           const sessions = yield* HeldSessions
-          const working = yield* sessions.create({ cwd: folder, title: "Working" })
-          const quiet = yield* sessions.create({ cwd: folder, title: "Quiet" })
+          const working = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Working" })
+          const quiet = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Quiet" })
           yield* sessions.send(working.id, "hang")
           yield* sessions.send(working.id, "queued")
           const running = yield* sessions.get(working.id)
@@ -123,7 +124,7 @@ describe("a restart of Daive", () => {
         // Paused by a Daive that resumes a minute past the reset: it stops before then.
         const [id, pause] = yield* Effect.gen(function* () {
           const sessions = yield* HeldSessions
-          const session = yield* sessions.create({ cwd: folder, title: "Paused" })
+          const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Paused" })
           yield* sessions.send(session.id, "/conversation refusedOnce")
           const paused = yield* eventually(sessions.get(session.id), (now) => now.pause != null)
           assert.strictEqual(paused.status, "running")
@@ -191,7 +192,11 @@ describe("a restart of Daive", () => {
           })
 
         const id = yield* Effect.gen(function* () {
-          const session = yield* (yield* HeldSessions).create({ cwd: folder, title: "Costs" })
+          const session = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: folder,
+            title: "Costs",
+          })
           const first = yield* answer(session.id, "hello")
           assert.strictEqual(first?.costUsd, 0.01)
           assert.strictEqual(first?.reportedUsd, 0.01)
@@ -232,7 +237,11 @@ describe("a restart of Daive", () => {
       const daive = TestApp({ home })
       const id = yield* Effect.gen(function* () {
         const sessions = yield* HeldSessions
-        const one = yield* sessions.create({ cwd: folder, title: "What I first asked" })
+        const one = yield* sessions.create({
+          grant: ME_GRANT,
+          cwd: folder,
+          title: "What I first asked",
+        })
         yield* sessions.send(one.id, "hi")
         return one.id
       }).pipe(Effect.provide(daive), Effect.scoped)

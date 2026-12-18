@@ -1,7 +1,22 @@
-import { Allow, Deny, literal, type Session } from "@daive/sdk/contracts"
+import {
+  Allow,
+  type Behind,
+  Deny,
+  type Grant,
+  literal,
+  ME_GRANT,
+  MODE_ORDER,
+  NARROWEST,
+  ROOT,
+  type Session,
+} from "@daive/sdk/contracts"
 import { OperationFailed, sessionTool } from "@daive/sdk/server"
-import { assert, describe, layer } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { assert, describe, it, layer } from "@effect/vitest"
+import { Cause, Effect, Exit, Schema } from "effect"
+import {
+  mustConfirm,
+  refusedForSession,
+} from "../../../src/server/sessions/application/Permissions.ts"
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
@@ -26,14 +41,82 @@ const postNote = sessionTool({
   handler: ({ text }) => Effect.succeed({ posted: text }),
 })
 
-/** Writes outside, without a confirmation of its own. */
+/** Writes outside; its confirmation says it would ask for no call, which a write cannot say. */
 const saveLabel = sessionTool({
   name: "save_label",
   description: "Saves a label.",
   parameters: Schema.Struct({ label: Schema.String }),
   everywhere: true,
   writes: true,
+  confirm: {
+    when: () => false,
+    preview: ({ label }) =>
+      Effect.succeed({
+        operation: "test.save_label",
+        label: literal("Save a label"),
+        target: null,
+        text: label,
+        facts: [],
+      }),
+  },
   handler: ({ label }) => Effect.succeed({ saved: label }),
+})
+
+/** Writes outside, with no confirmation at all: it cannot be given to a session. */
+const unconfirmed = sessionTool({
+  name: "post_anyway",
+  description: "Posts without asking.",
+  parameters: Schema.Struct({}),
+  everywhere: true,
+  writes: true,
+  handler: () => Effect.succeed({ posted: true }),
+})
+
+/** A session nobody is behind: what a run nobody launched gives the sessions it opens. */
+const NOBODY: Grant = { ...ROOT, behind: "nobody", maxMode: "auto", gesture: false }
+
+/** Every grant a session may hold, one per combination of what may vary. */
+const everyGrant = (): ReadonlyArray<Grant> =>
+  (["me", "rule", "nobody"] as ReadonlyArray<Behind>).flatMap((behind) =>
+    MODE_ORDER.flatMap((maxMode) =>
+      [false, true].flatMap((shadow) =>
+        [false, true].flatMap((gesture) =>
+          [0, 1, 5].flatMap((depth) =>
+            [null, 0, 3].map(
+              (budgetUsd): Grant => ({
+                behind,
+                maxMode,
+                depth,
+                starts: depth * 100,
+                budgetUsd,
+                shadow,
+                gesture,
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  )
+
+describe("the one question of a write", () => {
+  it("asks for every grant, unless nobody is behind the session, which refuses it", () => {
+    const grants = [...everyGrant(), ME_GRANT, NARROWEST]
+    for (const grant of grants) {
+      for (const tool of [postNote, saveLabel]) {
+        const refused = refusedForSession({ grant })
+        assert.strictEqual(refused, grant.behind === "nobody")
+        // No value of a grant skips the card: a write that is not refused asks.
+        assert.isTrue(refused || mustConfirm(tool, { label: "x", text: "x" }))
+      }
+    }
+  })
+
+  it("asks at every call of a write, whatever its confirmation's `when` says", () => {
+    assert.isTrue(mustConfirm(saveLabel, { label: "x" }))
+    assert.isTrue(mustConfirm(saveLabel))
+    assert.isFalse(mustConfirm(readThread, {}))
+  })
 })
 
 /** Reads what someone else wrote. */
@@ -92,6 +175,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         yield* registered
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -125,6 +209,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         yield* registered
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -156,15 +241,23 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
   })
 
   describe("a writing tool", () => {
-    it.effect("asks once the session read outside text, and never before", () =>
+    it.effect("asks at every call, in the auto mode, before and after outside text", () =>
       Effect.gen(function* () {
         yield* registered
         const client = yield* coreClient
         const sessions = yield* HeldSessions
-        const { id } = yield* sessions.create({ cwd: FIXTURE_PLUGINS, permissionMode: "auto" })
+        const { id } = yield* sessions.create({
+          grant: ME_GRANT,
+          cwd: FIXTURE_PLUGINS,
+          permissionMode: "auto",
+        })
 
-        // Before: it runs as the mode says.
+        // Before any outside text: it asks all the same, with its preview, its `when` aside.
         yield* client.SendToSession({ id, text: 'call test_save_label {"label":"ok"}' })
+        const first = yield* waitingOn(id)
+        assert.strictEqual(first.tool, "mcp__daive__test_save_label")
+        assert.strictEqual(first.preview?.text, "ok")
+        yield* client.AnswerPermission({ id, requestId: first.id, decision: new Allow() })
         assert.include(
           yield* conversation(client.WatchSession({ id })),
           'ToolResult: {"saved":"ok"}',
@@ -192,9 +285,22 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         assert.notStrictEqual(again.id, request.id)
       }).pipe(Effect.scoped),
     )
+
+    it.effect("is not given to the sessions without a confirmation of its own", () =>
+      Effect.gen(function* () {
+        const registry = yield* ToolRegistry
+        const exit = yield* Effect.exit(registry.register("test", unconfirmed))
+        assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause))
+        assert.include(
+          Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "",
+          'The tool "post_anyway" of test writes outside without a confirmation',
+        )
+        assert.notInclude(yield* registry.names, "test_post_anyway")
+      }).pipe(Effect.scoped),
+    )
   })
 
-  describe("a run nobody launched", () => {
+  describe("a session nobody is behind", () => {
     it.effect("refuses a write before any preview, and lets a read through", () =>
       Effect.gen(function* () {
         yield* registered
@@ -203,7 +309,7 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
         const { id } = yield* sessions.create({
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
-          unattended: true,
+          grant: NOBODY,
         })
         yield* client.SendToSession({ id, text: 'call test_post_note {"text":"LGTM"}' })
         const refused = yield* conversation(client.WatchSession({ id }))

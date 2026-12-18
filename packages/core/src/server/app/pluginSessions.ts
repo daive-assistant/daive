@@ -1,4 +1,6 @@
 import {
+  modeAtMost,
+  type PermissionMode,
   Refused,
   type Run,
   type Session,
@@ -9,7 +11,7 @@ import {
 } from "@daive/sdk/contracts"
 import type * as Sdk from "@daive/sdk/server"
 import { Effect, Stream } from "effect"
-import { RunBody } from "../runs/index.ts"
+import { grantOf, RunBody } from "../runs/index.ts"
 import type { HeldSessions } from "../sessions/index.ts"
 
 /** A session nobody holds, or another's: the same refusal, word for word. */
@@ -55,6 +57,8 @@ export interface PluginSessionsDeps {
   readonly runOf: (id: string) => Effect.Effect<Run | undefined>
   /** The plugin that declares the action kind `kind` in its manifest, now. */
   readonly ownerOfKind: (kind: string) => Effect.Effect<string | undefined>
+  /** My default permission mode, now. */
+  readonly mine: Effect.Effect<PermissionMode>
 }
 
 /**
@@ -95,9 +99,11 @@ export const pluginSessionsOf = (id: string, deps: PluginSessionsDeps): Sdk.Sess
     list: Effect.map(held.list, (all) => all.map(sessionSummaryOf)),
     changes: Stream.map(held.changes, (all) => all.map(sessionSummaryOf)),
     // A session a plugin opens is its own: `origin.plugin` is its id, whatever it says. The run,
-    // the action, the placement and the silence are the core's to set, never a plugin's. Opened
-    // from a run's body, it gets the run's bounds, as one the body opens through `openSession`: a
-    // body cannot open one in a mode, or a trust, the run may not have.
+    // the action, the placement, the silence and the grant are the core's to set, never a
+    // plugin's. Opened from a run's body, it gets the run's bounds, as one the body opens through
+    // `openSession`: a body cannot open one in a mode, or a trust, the run may not have. Outside of
+    // any run, something I set up acts without my gesture (`behind: "rule"`): the wider of my mode
+    // and `acceptEdits` at most, so that `auto` is a plugin's only when it is mine.
     create: Effect.fn("app.Sessions.create")(function* (given: Sdk.PluginSessionSpec) {
       const {
         run: _run,
@@ -105,18 +111,27 @@ export const pluginSessionsOf = (id: string, deps: PluginSessionsDeps): Sdk.Sess
         silent: _silent,
         workspace: _workspace,
         worktree: _worktree,
+        grant: _grant,
         ...spec
       } = given as SessionSpec
       const body = yield* RunBody
-      const bounds = body === null ? null : yield* body.bounds(spec.permissionMode)
+      const bounds =
+        body === null
+          ? yield* Effect.map(deps.mine, (mine) => {
+              const grant = grantOf({ _tag: "PluginSession", mine })
+              return {
+                permissionMode: modeAtMost(spec.permissionMode ?? mine, grant.maxMode),
+                grant,
+                readOutside: false,
+              }
+            })
+          : yield* body.bounds(spec.permissionMode)
       const session = yield* held.create(
         new SessionSpec({
           ...spec,
-          ...(bounds?.permissionMode === undefined
-            ? {}
-            : { permissionMode: bounds.permissionMode }),
-          ...(bounds?.unattended === true ? { unattended: true } : {}),
-          ...(bounds?.readOutside === true ? { readOutside: true } : {}),
+          ...(bounds.permissionMode === undefined ? {} : { permissionMode: bounds.permissionMode }),
+          grant: bounds.grant,
+          ...(bounds.readOutside ? { readOutside: true } : {}),
           origin: new SessionOrigin({ ...(spec.origin ?? { kind: "session" }), plugin: id }),
         }),
       )

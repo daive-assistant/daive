@@ -3,6 +3,7 @@ import {
   type CatalogSnapshot,
   Deny,
   dataSourceId,
+  ME_GRANT,
   type Session,
   type TargetLookup,
 } from "@daive/sdk/contracts"
@@ -152,6 +153,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         yield* bumped(1)
         yield* tickWhen("1", (one) => one._tag === "Found")
         const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -169,6 +171,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         yield* bumped(1)
         yield* tickWhen("1", (one) => one._tag === "Found")
         const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
         })
@@ -196,6 +199,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
         assert.strictEqual(before, "odd")
         // A write is given to the sessions that name it, as an action's `tools` do.
         const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
           cwd: FIXTURE_PLUGINS,
           permissionMode: "auto",
           tools: ["tally_flip"],

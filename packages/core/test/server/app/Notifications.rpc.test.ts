@@ -2,6 +2,7 @@ import {
   Allow,
   DEFAULT_PREFERENCES,
   dataSourceId,
+  ME_GRANT,
   type Notification,
   noticeKey,
   type Session,
@@ -242,7 +243,11 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is told when it waits for me, on the card of what it asks", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER, title: "Lint" })
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: FOLDER,
+          title: "Lint",
+        })
         yield* client.SendToSession({ id, text: "ask pnpm lint" })
         const request = yield* waitingOn(id)
         const notice = yield* noticeOf(id)
@@ -272,7 +277,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
       Effect.gen(function* () {
         const client = yield* coreClient
         const hub = yield* Scripted
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
         yield* client.SendToSession({ id, text: "/conversation holds" })
         const request = yield* waitingOn(id)
         assert.isNull((yield* noticeOf(id, (one) => one.kind === "session.waiting")).readAt)
@@ -291,7 +296,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is told when its turn fails", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const { id } = yield* (yield* HeldSessions).create({ cwd: FOLDER })
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
         yield* client.SendToSession({ id, text: "/conversation fails" })
         const notice = yield* noticeOf(id)
         assert.strictEqual(notice.kind, "session.failed")
@@ -305,15 +310,15 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
         const client = yield* coreClient
         const sessions = yield* HeldSessions
         yield* choose({ muted: [noticeKey("core", "session.finished")] })
-        const silent = yield* sessions.create({ cwd: FOLDER, silent: true })
+        const silent = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, silent: true })
         yield* client.SendToSession({ id: silent.id, text: "quiet" })
         yield* conversationOf(client.WatchSession({ id: silent.id }))
-        const muted = yield* sessions.create({ cwd: FOLDER })
+        const muted = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
         yield* client.SendToSession({ id: muted.id, text: "muted" })
         yield* conversationOf(client.WatchSession({ id: muted.id }))
 
         // A session that is told, after them: by then theirs would have been kept.
-        const told = yield* sessions.create({ cwd: FOLDER })
+        const told = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
         yield* client.SendToSession({ id: told.id, text: "/conversation fails" })
         yield* noticeOf(told.id, (one) => one.kind === "session.failed")
         const keys = (yield* kept).map((one) => one.key)

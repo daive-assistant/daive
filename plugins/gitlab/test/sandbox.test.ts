@@ -16,6 +16,7 @@ import {
   Deny,
   dataSourceId,
   isTextKey,
+  ME_GRANT,
   type Notification,
   type Session,
   type TargetLookup,
@@ -218,6 +219,7 @@ describe("the sandbox of the GitLab plugin", () => {
           // A session of the sandbox works under its home: in the workspace's folder.
           const { home } = yield* sandbox.ListSandboxInfo()
           const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
             cwd: join(home, "repos", "api"),
             permissionMode: "auto",
             tools: ["gitlab_post_review"],

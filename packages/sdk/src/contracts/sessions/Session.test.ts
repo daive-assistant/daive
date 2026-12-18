@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { ME_GRANT } from "../launch/Grant.ts"
 import { literal } from "../values/Text.ts"
 import {
   requestKindOf,
@@ -120,6 +121,7 @@ describe("sessionSummaryOf", () => {
       live: true,
       pending: [],
       costUsd: 0,
+      grant: ME_GRANT,
       ...(pause === undefined ? {} : { pause }),
     })
 

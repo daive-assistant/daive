@@ -39,6 +39,7 @@ export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
 export { HeldSessions } from "./application/HeldSessions.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { PausedTurns } from "./application/PausedTurns.ts"
+export { refusedForSession } from "./application/Permissions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
 export { createInWorkspace, MAX_PROCESSES, PauseTiming } from "./application/SessionsLive.ts"
@@ -53,6 +54,7 @@ export {
   sessionEventOf,
   sessionStatusEventsOf,
 } from "./domain/sessionEvents.ts"
+export { legacySessionGrant, sessionsFileV1toV2 } from "./domain/sessionMigrations.ts"
 export {
   SavedSession,
   SESSIONS_FILE_NAME,

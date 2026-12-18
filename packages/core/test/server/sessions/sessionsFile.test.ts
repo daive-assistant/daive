@@ -1,9 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
-import { SESSIONS_FILE_SPEC, SessionsFile } from "../../../src/server/sessions/index.ts"
+import {
+  SESSIONS_FILE_SPEC,
+  SessionsFile,
+  sessionsFileV1toV2,
+} from "../../../src/server/sessions/index.ts"
 
-/** A session as `sessions.json` v1 keeps it, with its spec and a parked request. */
-const V1 = {
+/** A session as `sessions.json` v1 kept it, with its spec and a parked request. */
+const V1_FILE = {
   version: 1,
   sessions: [
     {
@@ -45,18 +49,22 @@ const V1 = {
   ],
 }
 
+/** The same, as version 2 keeps it: each session and its spec carry their grant. */
+const V2 = sessionsFileV1toV2(V1_FILE) as typeof V1_FILE
+
 describe("sessions.json", () => {
-  it("starts at version 1, with nothing to migrate", () => {
-    assert.strictEqual(SESSIONS_FILE_SPEC.version, 1)
-    assert.isFalse("migrations" in SESSIONS_FILE_SPEC)
+  it("is at version 2, migrated from version 1", () => {
+    assert.strictEqual(SESSIONS_FILE_SPEC.version, 2)
+    assert.strictEqual(SESSIONS_FILE_SPEC.migrations[1], sessionsFileV1toV2)
     assert.deepStrictEqual(Schema.decodeUnknownSync(SessionsFile)(SESSIONS_FILE_SPEC.empty), {
-      version: 1,
+      version: 2,
       sessions: [],
     })
+    assert.strictEqual(V2.version, 2)
   })
 
   it("keeps a session, what it was opened with and what it parked", () => {
-    const file = Schema.decodeUnknownSync(SessionsFile)(V1)
+    const file = Schema.decodeUnknownSync(SessionsFile)(V2)
     const [saved] = file.sessions
     assert.strictEqual(saved?.session.id, "s1")
     assert.strictEqual(saved?.session.costUsd, 0.5)
@@ -68,9 +76,9 @@ describe("sessions.json", () => {
   it("reads back the Claude Code tools a session was opened with, none as none", () => {
     const decode = Schema.decodeUnknownSync(SessionsFile)
     const encode = Schema.encodeSync(SessionsFile)
-    const [first] = V1.sessions
+    const [first] = V2.sessions
     const withTools = (builtinTools: ReadonlyArray<string> | undefined) => ({
-      ...V1,
+      ...V2,
       sessions: [
         {
           ...first,
@@ -93,6 +101,7 @@ describe("sessions.json", () => {
   })
 
   it("refuses a version it does not know", () => {
-    assert.throws(() => Schema.decodeUnknownSync(SessionsFile)({ ...V1, version: 2 }))
+    assert.throws(() => Schema.decodeUnknownSync(SessionsFile)({ ...V2, version: 3 }))
+    assert.throws(() => Schema.decodeUnknownSync(SessionsFile)(V1_FILE))
   })
 })

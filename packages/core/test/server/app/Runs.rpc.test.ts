@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import {
   type ActionDef,
   Allow,
+  type Behind,
   type CatalogSnapshot,
   literal,
   NO_CHOICES,
@@ -749,7 +750,8 @@ interface Opened {
   readonly run: string
   readonly session: string
   readonly mode: PermissionMode
-  readonly unattended: boolean
+  /** Who is behind it, as its own grant says. */
+  readonly behind: Behind
 }
 
 /**
@@ -773,7 +775,7 @@ const chain =
         run: scope.run.id,
         session: session.id,
         mode: session.permissionMode,
-        unattended: session.unattended === true,
+        behind: session.grant.behind,
       })
       if (depth >= deepest) return
       const launched = yield* Effect.result(
@@ -1095,8 +1097,8 @@ describe("child runs, the steps of a run", () => {
           )
           // The 17th launch in a row is refused, with why; every session of the tree is mine.
           assert.deepStrictEqual(refused.map(keyOf), ["core.run.limit.depth"])
-          const modes = openedBy(opened, tree).map((one) => [one?.mode, one?.unattended])
-          assert.deepStrictEqual(modes, Array(17).fill(["auto", false]))
+          const modes = openedBy(opened, tree).map((one) => [one?.mode, one?.behind])
+          assert.deepStrictEqual(modes, Array(17).fill(["auto", "me"]))
         }),
       ),
   )
@@ -1191,37 +1193,38 @@ describe("the mode of a rule's run launched alone", () => {
             targets: [{ kind: WORKSPACE_KIND, id: ctx.workspace }],
           })
 
-        // Nobody behind a trigger's run nor its step: my default mode, unattended.
+        // Nobody behind a trigger's run nor its step: my default mode, nobody behind its sessions.
         const tree = yield* treeOf(ctx, (yield* alone("lead")).id, 1)
         assert.deepStrictEqual(
-          openedBy(opened, tree).map((one) => [one?.mode, one?.unattended]),
+          openedBy(opened, tree).map((one) => [one?.mode, one?.behind]),
           [
-            ["default", true],
-            ["default", true],
+            ["default", "nobody"],
+            ["default", "nobody"],
           ],
         )
 
         // A session its body opens through `Sessions` gets the same bounds.
         yield* runWhen(ctx, (yield* alone("own")).id, statusIs("succeeded"))
         assert.deepStrictEqual(
-          [byFacet[0]?.permissionMode, byFacet[0]?.unattended === true, byFacet[0]?.origin?.plugin],
-          ["default", true, "probe"],
+          [byFacet[0]?.permissionMode, byFacet[0]?.grant.behind, byFacet[0]?.origin?.plugin],
+          ["default", "nobody", "probe"],
         )
-        // From a run of mine, the mode it asks for, not unattended.
+        // From a run of mine, the mode it asks for, and I am behind it.
         yield* runWhen(ctx, yield* launch(ctx, "own"), statusIs("succeeded"))
         assert.deepStrictEqual(
-          [byFacet[1]?.permissionMode, byFacet[1]?.unattended === true],
-          ["auto", false],
+          [byFacet[1]?.permissionMode, byFacet[1]?.grant.behind],
+          ["auto", "me"],
         )
-        // Outside any run (my gesture on a page of the plugin), the mode it asks for.
+        // Outside any run, something I set up acts without my gesture: `auto` only when it is my
+        // mode, the wider of mine and `acceptEdits` otherwise.
         const outside = yield* Effect.orDie(
           Effect.flatMap(facet.create({ cwd: ctx.folder, permissionMode: "auto" }), (own) =>
             held.get(own.id),
           ),
         )
         assert.deepStrictEqual(
-          [outside.permissionMode, outside.unattended === true],
-          ["auto", false],
+          [outside.permissionMode, outside.grant.behind],
+          ["acceptEdits", "rule"],
         )
       }),
     ),

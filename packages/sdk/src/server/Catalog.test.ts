@@ -4,6 +4,7 @@ import {
   entityRefOf,
   isTextKey,
   literal,
+  ME_GRANT,
   type RunSummary,
   TargetMissing,
   TargetsMessages,
@@ -154,13 +155,13 @@ describe("what a plugin registers in the catalog", () => {
         }),
     }
     assert.strictEqual(kind.kind, "review")
-    // @ts-expect-error the core alone says whether a run's sessions are unattended
-    const unattended: RunSessionSpec = { unattended: false }
+    // @ts-expect-error the core alone says what a run's sessions may do: the run's grant
+    const grant: RunSessionSpec = { grant: ME_GRANT }
     // @ts-expect-error the core alone marks a run's sessions as having read outside text
     const readOutside: RunSessionSpec = { readOutside: false }
     // @ts-expect-error the folder is the run's placement
     const cwd: RunSessionSpec = { cwd: "/tmp" }
-    assert.isDefined([unattended, readOutside, cwd])
+    assert.isDefined([grant, readOutside, cwd])
   })
 })
 

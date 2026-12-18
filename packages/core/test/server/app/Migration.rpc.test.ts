@@ -53,8 +53,52 @@ const v1Run = (id: string, launchedBy: unknown, more: Record<string, unknown> = 
   }
 }
 
-/** A home of version 1: four runs (mine, a rule's alone, a plugin's, a step of mine) and their index. */
+/** A session as a Daive of version 1 kept it in `sessions.json`, with its spec. */
+const v1Saved = (id: string, cwd: string, more: Record<string, unknown> = {}) => ({
+  session: {
+    id,
+    title: `Session ${id}`,
+    cwd,
+    status: "idle",
+    model: null,
+    effort: null,
+    permissionMode: "default",
+    origin: null,
+    run: null,
+    workspace: null,
+    worktree: null,
+    result: null,
+    readOutside: false,
+    createdAt: 1,
+    updatedAt: 2,
+    started: false,
+    live: false,
+    pending: [],
+    queued: [],
+    costUsd: 0,
+    ...more,
+  },
+  spec: { cwd, title: `Session ${id}`, ...more },
+  parked: [],
+})
+
+/**
+ * A home of version 1: four runs (mine, a rule's alone, a plugin's, a step of mine) and their
+ * index; three sessions (mine, one a run nobody launched opened, one a run of mine opened).
+ */
 const writeV1Home = (home: string) => {
+  const origin = { plugin: "core", kind: "run", href: "/runs/plugin" }
+  writeFileSync(
+    join(home, "sessions.json"),
+    JSON.stringify({
+      version: 1,
+      sessions: [
+        v1Saved("s-mine", home),
+        v1Saved("s-alone", home, { origin, run: "plugin", unattended: true }),
+        v1Saved("s-run", home, { origin, run: "mine" }),
+      ],
+    }),
+  )
   const runs = [
     v1Run("mine", { _tag: "Me" }),
     v1Run("rule", { _tag: "Rule", rule: "core/r-1", event: "e-1", approved: true, depth: 1 }),
@@ -125,9 +169,19 @@ describe("a home of version 1", () => {
             [(yield* grantOf("step")).behind, (yield* grantOf("step")).gesture],
             ["rule", false],
           )
+
+          // Its sessions, each with the grant its file says: a write from one a run nobody
+          // launched opened is still refused, its run purged or not.
+          const sessions = yield* first(client.WatchSessions(), (all) => all.length === 3)
+          const behindOf = (id: string) => sessions.find((one) => one.id === id)?.grant.behind
+          assert.deepStrictEqual(
+            [behindOf("s-mine"), behindOf("s-alone"), behindOf("s-run")],
+            ["me", "nobody", "rule"],
+          )
         }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
 
         const names = [...readdirSync(home), ...readdirSync(join(home, "runs"))]
+        assert.include(names, "sessions.json")
         assert.isFalse(names.some((name) => name.includes("unreadable")))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

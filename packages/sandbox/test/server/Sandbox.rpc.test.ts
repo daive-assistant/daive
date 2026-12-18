@@ -9,7 +9,7 @@ import {
   Secrets,
   Workspaces,
 } from "@daive/core/composition"
-import { isTextKey, SANDBOX_RPC_PATH, type Text } from "@daive/sdk/contracts"
+import { isTextKey, ME_GRANT, SANDBOX_RPC_PATH, type Text } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -132,7 +132,7 @@ const firstWords = (
 ) =>
   Effect.gen(function* () {
     const sessions = yield* HeldSessions
-    const session = yield* sessions.create({ cwd: folder, ...spec })
+    const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, ...spec })
     const said = sessions.watch(session.id).pipe(
       Stream.map(({ event }) => (event._tag === "AssistantText" ? event.text : null)),
       Stream.filter((one) => one !== null),
@@ -397,14 +397,18 @@ describe("the sandbox", () => {
           }).pipe(Effect.timeout("10 seconds"))
 
         // `hang` waits for the cue of the same name, which no plugin has.
-        const hanging = yield* sessions.create({ cwd: folder, title: "Waits" })
+        const hanging = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Waits" })
         yield* sessions.send(hanging.id, "hang")
         yield* waits("hang")
         yield* client.Happen({ cue: "hang" })
         assert.strictEqual((yield* finished(hanging.id)).length, 1)
 
         // A plugin's cue runs, then releases what waits for its name.
-        const after = yield* sessions.create({ cwd: folder, title: "After a visit" })
+        const after = yield* sessions.create({
+          grant: ME_GRANT,
+          cwd: folder,
+          title: "After a visit",
+        })
         yield* sessions.send(after.id, "after visitor welcome")
         yield* waits("visitor")
         yield* client.Happen({ cue: "greeter/visitor", args: { name: "Lin" } })
@@ -564,7 +568,7 @@ describe("the sandbox", () => {
           const client = yield* sandboxClient
           const folder = yield* folderInHome(client)
           const sessions = yield* HeldSessions
-          const session = yield* sessions.create({ cwd: folder, title: "Faults" })
+          const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Faults" })
           const errors = sessions.watch(session.id).pipe(
             Stream.map(({ event }) => (event._tag === "TurnFinished" ? event : null)),
             Stream.filter((event) => event !== null),
