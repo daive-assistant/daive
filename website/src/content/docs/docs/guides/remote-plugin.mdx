@@ -1,0 +1,613 @@
+---
+title: Write a plugin for a remote service
+description: Incidents, a whole plugin of a remote service on the handle, the remote client and the proof: what you write, and what the core does for you.
+sidebar:
+  order: 11
+---
+
+Incidents reads the open incidents of a status page, tells you when one opens or is resolved, and
+lists them. Nine files, 450 lines. It is in Daive's repository, in `examples/remote`, and every
+file below is that plugin's, as it builds, runs and passes its tests.
+
+```
+examples/remote/plugins/incidents/
+  daive-plugin.json          id, name, description, category
+  src/shared/plugin.ts       the handle: settings, store, events, RPCs
+  src/shared/rpcs.ts         WatchIncidents
+  src/server/index.ts        client, connection, source, telling
+  src/web/index.tsx          page, navigation, badge
+  src/web/IncidentsPage.tsx  list, sync line, empty and error states
+  src/sandbox/index.ts       the fake status page and its cues
+  src/messages.ts
+  test/incidents.test.ts     remoteConformance({ ... })
+```
+
+The pages before this one built Tracker step by step and say why each piece is there:
+[Read an outside service](/daive/docs/guides/read/) for the client, the store and the sync line,
+[Tell what happened](/daive/docs/guides/tell/) for events and notifications, and
+[Try it and test it](/daive/docs/guides/test/) for the fake and the tests. This page puts the same
+pieces together, on the shortest path.
+
+What you do not write: the retries, a service's rate limits, the cadence of the reads, the cache,
+what holds across a restart. The core does them, and the last file proves your part.
+
+## 1. Declare once
+
+The manifest gives the id that the handle repeats; Daive refuses to load the plugin when they
+differ, and says why.
+
+```json title="examples/remote/plugins/incidents/daive-plugin.json"
+{
+  "id": "incidents",
+  "name": "Incidents",
+  "description": "The open incidents of a status page, and a notification when one opens or is resolved.",
+  "category": "work"
+}
+```
+
+The handle declares the RPCs, the settings, the store and the events, once. Every side imports it:
+`Incidents.settings.token`, `Incidents.events.incident.opened`. A name or a field mistyped is an
+error of `pnpm typecheck`, not a sandbox that waits for ever. The events are grouped under the kind
+of the store they are about, `incident`, and each declares its notice.
+
+```ts title="examples/remote/plugins/incidents/src/shared/plugin.ts"
+import { definePlugin, defineStore, event, field, setting } from "@daive/sdk/plugin"
+import { IncidentsMessages as M } from "../messages.ts"
+import { IMPACTS, IncidentsRpcs } from "./rpcs.ts"
+
+export * from "./rpcs.ts"
+
+/** The one instance of the source `open`. */
+export const OPEN_KEY = "all"
+
+/**
+ * The incidents plugin, declared once: its RPCs, settings, store and events, which every side and
+ * the tests take by reference (`Incidents.settings.token`, `Incidents.events.incident.opened`).
+ */
+export const Incidents = definePlugin("incidents", {
+  rpcs: IncidentsRpcs,
+  settings: {
+    url: setting.url({
+      label: M.text("settings.url"),
+      required: true,
+      placeholder: "https://status.example.com",
+    }),
+    token: setting.secret({ label: M.text("settings.token"), required: true }),
+    pollEverySeconds: setting.number({
+      label: M.text("settings.poll"),
+      default: 60,
+      min: 15,
+      max: 3600,
+      step: 1,
+    }),
+  },
+  store: defineStore({
+    kinds: { incident: { id: "string", fields: { impact: "string" } } },
+    sources: { open: { label: M.text("source.open"), kinds: ["incident"] } },
+  }),
+  events: {
+    // A group named after a kind of the store: each event is about one of its rows.
+    incident: {
+      opened: event({
+        label: M.text("event.opened"),
+        description: "An incident was opened on the status page.",
+        fields: { impact: field.choice(IMPACTS) },
+        notice: {
+          level: "attention",
+          label: M.text("notice.opened"),
+          help: M.text("notice.opened.help"),
+        },
+      }),
+      resolved: event({
+        label: M.text("event.resolved"),
+        description: "An incident of the status page was resolved.",
+        notice: {
+          level: "success",
+          label: M.text("notice.resolved"),
+          help: M.text("notice.resolved.help"),
+        },
+      }),
+    },
+  },
+})
+```
+
+```ts title="examples/remote/plugins/incidents/src/shared/rpcs.ts"
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+
+export const IMPACTS = ["minor", "major", "critical"] as const
+
+/** An incident as the status page's API gives it, and as the page shows it. */
+export const Incident = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  impact: Schema.Literals(IMPACTS),
+  status: Schema.Literals(["open", "resolved"]),
+  startedAt: Schema.String,
+})
+export type Incident = typeof Incident.Type
+
+/** The open incidents, now and on every change. */
+export class IncidentsRpcs extends RpcGroup.make(
+  Rpc.make("WatchIncidents", { success: Schema.Array(Incident), stream: true }),
+) {}
+```
+
+Every sentence is in the catalog, the server's and the page's alike.
+
+```ts title="examples/remote/plugins/incidents/src/messages.ts"
+import { defineMessages } from "@daive/sdk/i18n"
+
+/** What the incidents plugin says, namespace `incidents`. */
+export const IncidentsMessages = defineMessages("incidents", {
+  en: {
+    title: "Incidents",
+    empty: "No incident is open",
+    notConnected: "No status page yet",
+    notConnectedHelp: "Set its address and token in Settings › Plugins › Incidents.",
+    unreadable: "The incidents could not be read",
+    started: (p: { when: string }) => `Started ${p.when}`,
+    "impact.minor": "Minor",
+    "impact.major": "Major",
+    "impact.critical": "Critical",
+    "sync.reading": "Reading the status page",
+    "sync.never": "Not synced yet",
+    "sync.at": (p: { when: string }) => `Synced ${p.when}`,
+    "sync.failing": "The status page cannot be read",
+    "settings.url": "Address",
+    "settings.token": "Token",
+    "settings.poll": "Read every (seconds)",
+    "source.open": "Open incidents",
+    "event.opened": "Incident opened",
+    "event.resolved": "Incident resolved",
+    "notice.opened": "An incident opened",
+    "notice.opened.help": "An incident was opened on the status page.",
+    "notice.opened.title": (p: { impact: string }) => `A ${p.impact} incident opened`,
+    "notice.resolved": "An incident was resolved",
+    "notice.resolved.help": "An open incident of the status page was resolved.",
+    "cue.empty": "Every incident is resolved",
+    "cue.many": "Many incidents are open",
+    "cue.change": "An incident opens",
+  },
+})
+
+export default [IncidentsMessages]
+```
+
+## 2. Read
+
+`makeRemoteClient` is the client of a REST service: a read is tried again after a network failure
+or a 5xx, a write is sent once, the token goes in a header and nowhere else, and an error names a
+reason, never the address or what the service answered. `pages` reads a list page by page. Its
+requests go through the `HttpClient` the core gives the plugin: when the service answers 429 with
+`Retry-After`, the core waits until then, and its sync line says `Rate limited · next read in 2
+min`, without a line of the plugin's.
+
+`makeConnection` ties the settings to the reads (`current`, `changes`) and is what **Test
+connection** runs. The source `open` gives the store what a read found, in full; Daive reads it on
+its cadence, and `pollEverySeconds` sets it.
+
+```ts title="examples/remote/plugins/incidents/src/server/index.ts"
+import {
+  type Applied,
+  defineServerPlugin,
+  Journal,
+  makeConnection,
+  makeRemoteClient,
+  Notifications,
+  PluginSettings,
+  SourceFailed,
+  Store,
+} from "@daive/sdk/server"
+import { Effect, Layer, Option, Schema, Stream } from "effect"
+import { IncidentsMessages as M } from "../messages.ts"
+import { Incident, Incidents, IncidentsRpcs, OPEN_KEY } from "../shared/plugin.ts"
+
+/** Where the status page answers and with what token, or `null` while one is missing. */
+const read = Effect.gen(function* () {
+  const settings = yield* PluginSettings
+  const { url } = yield* settings.read(Incidents.settings)
+  const token = yield* settings.secret(Incidents.settings.token)
+  return url === null || token === null ? null : { url: url.replace(/\/+$/, ""), token }
+})
+type Conn = NonNullable<Effect.Success<typeof read>>
+
+const decode = Schema.decodeUnknownOption(Incident)
+const { opened, resolved } = Incidents.events.incident
+
+/** Records what a read changed and tells me: never on a first read, never words written outside. */
+const makeTell = Effect.gen(function* () {
+  const journal = yield* Journal
+  const notifications = yield* Notifications
+  return (applied: Applied<unknown>) =>
+    Effect.gen(function* () {
+      if (applied.first) return
+      const changes = applied.kinds.incident
+      for (const row of changes?.added ?? []) {
+        const incident = Option.getOrUndefined(decode(row.data))
+        if (incident === undefined) continue
+        const { id, impact, startedAt } = incident
+        const key = `${id}:opened:${startedAt}`
+        if (!(yield* journal.append(opened, { id, data: { impact }, key }))) continue
+        const title = M.text("notice.opened.title", { impact })
+        yield* notifications.notify(opened, { id, title, key: id }).pipe(Effect.ignore)
+      }
+      for (const { row } of changes?.gone ?? []) {
+        const id = String(row.id)
+        if (!(yield* journal.append(resolved, { id, data: {}, key: `${id}:resolved` }))) continue
+        const title = M.text("notice.resolved")
+        yield* notifications.notify(resolved, { id, title, key: id }).pipe(Effect.ignore)
+      }
+    })
+})
+
+const Live = Layer.unwrap(
+  Effect.gen(function* () {
+    // Retries, a service that asks to wait, the cadence and the cache are the core's.
+    const client = yield* makeRemoteClient<Conn>({
+      root: (c) => `${c.url}/api`,
+      auth: { bearer: (c) => c.token },
+    })
+    const connection = yield* makeConnection({
+      service: "The status page",
+      read,
+      where: (c) => new URL(c.url).host,
+      probe: (c) =>
+        client
+          .get(c, "/me", Schema.Struct({ name: Schema.String }))
+          .pipe(Effect.map((me) => ({ user: me.name, facts: [], readOnly: true }))),
+    })
+    const store = yield* Store
+    const source = yield* store.source<{ readonly url: string }>("open", {
+      read: () =>
+        Effect.gen(function* () {
+          const c = yield* connection.current.pipe(
+            Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
+          )
+          const page = yield* client
+            .pages(c, "/incidents", Schema.Array(Incident), { status: "open" })
+            .pipe(Effect.mapError(connection.sourceFailedOf))
+          return { full: true, rows: { incident: page.items.map((i) => ({ id: i.id, data: i })) } }
+        }),
+      applied: yield* makeTell,
+    })
+
+    const follow = Effect.gen(function* () {
+      const c = yield* connection.optional
+      if (c === null) return yield* source.close(OPEN_KEY)
+      const { pollEverySeconds } = yield* (yield* PluginSettings).read(Incidents.settings)
+      yield* source.open(OPEN_KEY, { url: c.url }, { everyMs: pollEverySeconds * 1000 })
+    })
+    yield* follow
+    yield* connection.changes.pipe(
+      Stream.runForEach(() => Effect.andThen(follow, source.refresh(OPEN_KEY))),
+      Effect.forkScoped,
+    )
+
+    const where = { kind: "incident", source: { name: "open", key: OPEN_KEY } }
+    const incidents = Stream.map(store.watch(where), (rows) =>
+      rows.flatMap((row) => Option.toArray(decode(row.data))),
+    )
+    return IncidentsRpcs.toLayer(Effect.succeed({ WatchIncidents: () => incidents }))
+  }),
+)
+
+export default defineServerPlugin(Incidents, { layer: Live })
+```
+
+## 3. Tell
+
+`makeTell`, in the same file, is the source's `applied`: what a read changed, per kind. It tells
+nothing on a first read (`applied.first`), which finds where things stand; after a restart, the
+store still holds what it read, so the next read tells nothing either. `Journal.append` records the
+event once per `key`, and says whether it did, so the notification goes once too. Events and
+notifications hold the incident's id and impact, never its title: that text was written outside,
+and may hold markup or a mention.
+
+The page shows the list, and the state of the reads in words: `Synced 2 min ago`, `Reading the
+status page`, `Rate limited · next read in 2 min`. `sourceStatusAtom(Incidents, "open")` follows
+the source's instances; before any read succeeded, a refusal or a limit is the page's error state,
+with why and when it reads next.
+
+```tsx title="examples/remote/plugins/incidents/src/web/index.tsx"
+import { defineWebPlugin, type NavBadge } from "@daive/sdk/web"
+import { AsyncResult, Atom } from "effect/reactivity"
+import { Siren } from "lucide-react"
+import { IncidentsMessages } from "../messages.ts"
+import { Incidents } from "../shared/plugin.ts"
+import { IncidentsPage, incidentsAtom } from "./IncidentsPage.tsx"
+
+/** How many incidents are open, beside the page's name; none while none is. */
+const badge = Atom.make((get): NavBadge | null => {
+  const incidents = get(incidentsAtom)
+  if (!AsyncResult.isSuccess(incidents) || incidents.value.length === 0) return null
+  return { count: incidents.value.length, tone: "waiting" }
+})
+
+export default defineWebPlugin(Incidents, {
+  pages: [{ path: "/", component: IncidentsPage, title: IncidentsMessages.text("title") }],
+  navigation: [{ label: IncidentsMessages.text("title"), icon: Siren, badge }],
+})
+```
+
+```tsx title="examples/remote/plugins/incidents/src/web/IncidentsPage.tsx"
+import { limitedTextOf } from "@daive/sdk/contracts"
+import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import {
+  AsyncContent,
+  EmptyState,
+  ErrorState,
+  List,
+  ListSkeleton,
+  Page,
+  PageHeader,
+  Row,
+  SyncStatus,
+  useNow,
+} from "@daive/sdk/ui"
+import { DaiveClient, loadableOf, pluginClient, sourceStatusAtom, watchAtom } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Atom } from "effect/reactivity"
+import type { ReactNode } from "react"
+import { IncidentsMessages as M } from "../messages.ts"
+import { Incidents, OPEN_KEY } from "../shared/plugin.ts"
+
+/** The open incidents, alive across pages: the sidebar's badge reads them too. */
+export const incidentsAtom = watchAtom(pluginClient(Incidents), "WatchIncidents", undefined).pipe(
+  Atom.keepAlive,
+)
+const statusAtom = sourceStatusAtom(Incidents, "open")
+const refreshAtom = DaiveClient.mutation("RefreshDataSource")
+
+export const IncidentsPage = (): ReactNode => {
+  const t = useT(M)
+  const formatters = useFormatters()
+  const now = useNow()
+  const refresh = useAtomSet(refreshAtom)
+  const incidents = useAtomValue(incidentsAtom)
+  // None while the plugin is not configured: no line, and an empty state that says so.
+  const status = useAtomValue(statusAtom).find((one) => one.key === OPEN_KEY)
+  const state = status?.state
+  // Said in words, never by color alone: "Synced 2 min ago", "Rate limited · next read in 2 min".
+  const said =
+    status === undefined
+      ? null
+      : state === "limited"
+        ? limitedTextOf(status.nextAt, now, formatters)
+        : state === "failing"
+          ? M.text("sync.failing")
+          : state === "reading"
+            ? M.text("sync.reading")
+            : status.readAt === null
+              ? M.text("sync.never")
+              : M.text("sync.at", { when: formatters.relativeTime(status.readAt, now) })
+  const sync = status !== undefined && said !== null && (
+    <SyncStatus
+      tone={
+        state === "reading" ? "working" : state === "ok" || state === "idle" ? "neutral" : "waiting"
+      }
+      label={<TextView text={said} />}
+      detail={status.message === null ? undefined : <TextView text={status.message} />}
+      onRefresh={() => refresh({ payload: { id: status.id } })}
+    />
+  )
+  // Never read, and the service refuses or limits: why, and when it reads next.
+  const unread = status?.readAt === null && (state === "failing" || state === "limited")
+  return (
+    <Page header={<PageHeader title={t("title")} documentTitle={t("title")} actions={sync} />}>
+      <AsyncContent
+        state={loadableOf(incidents)}
+        skeleton={<ListSkeleton />}
+        isEmpty={(list) => list.length === 0}
+        empty={
+          status === undefined ? (
+            <EmptyState title={t("notConnected")} description={t("notConnectedHelp")} />
+          ) : unread && said !== null ? (
+            <ErrorState
+              title={t("unreadable")}
+              message={<TextView text={state === "failing" ? (status.message ?? said) : said} />}
+            />
+          ) : (
+            <EmptyState title={t("empty")} />
+          )
+        }
+        errorTitle={t("unreadable")}
+      >
+        {(list) => (
+          <List
+            aria-label={t("title")}
+            items={list.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))}
+            getKey={(incident) => incident.id}
+            renderRow={({ title, impact, startedAt }) => (
+              <Row
+                title={title}
+                meta={[
+                  t(`impact.${impact}`),
+                  t("started", { when: formatters.relativeTime(Date.parse(startedAt), now) }),
+                ]}
+              />
+            )}
+          />
+        )}
+      </AsyncContent>
+    </Page>
+  )
+}
+```
+
+## 4. Fake it
+
+The sandbox never reaches a real service. The fake status page answers the two routes the plugin
+reads, refuses a request without its made-up token, and keeps its world in the sandbox's home. The
+seed `ready` points the plugin at it. The three cues are what the proof plays; you can play them too,
+from the Devtools or with `pnpm exec daive happen incidents/incident-opens`.
+
+```ts title="examples/remote/plugins/incidents/src/sandbox/index.ts"
+import { defineCue, defineSandboxPlugin, FakeStore, SandboxControl } from "@daive/sdk/sandbox"
+import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
+import { IncidentsMessages as M } from "../messages.ts"
+import { Incident, Incidents } from "../shared/plugin.ts"
+
+/** The made-up token the seed saves, and the one the fake accepts. */
+const FAKE_TOKEN = "sandbox-token"
+
+/** The fake status page's world, kept in the sandbox's home: its open incidents. */
+const World = Schema.Struct({ incidents: Schema.Array(Incident) })
+type World = typeof World.Type
+
+const open = (id: string, title: string, impact: Incident["impact"], startedAt: string) =>
+  ({ id, title, impact, status: "open", startedAt }) satisfies Incident
+
+const world = Effect.gen(function* () {
+  return yield* (yield* FakeStore).ref("world", World, () => ({
+    incidents: [
+      open("1", "Logins are slow", "minor", "2026-12-01T09:00:00Z"),
+      open("2", "The API answers 500", "major", "2026-12-02T09:00:00Z"),
+    ],
+  }))
+})
+
+/** Changes the world, then has the plugin read it again: what a cue shows, it shows now. */
+const change = (f: (held: World, now: string) => World) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis).toISOString()
+    yield* SubscriptionRef.update(yield* world, (held) => f(held, now))
+    yield* (yield* SandboxControl).refreshSources(Incidents.id)
+  })
+
+/** Answers `body` to the fake's token, 401 to anything else. */
+const authorized = (request: HttpServerRequest.HttpServerRequest, body: Effect.Effect<unknown>) =>
+  request.headers.authorization === `Bearer ${FAKE_TOKEN}`
+    ? Effect.map(body, (json) => HttpServerResponse.jsonUnsafe(json))
+    : Effect.succeed(HttpServerResponse.jsonUnsafe({}, { status: 401 }))
+
+/** `GET /api/me`, and `GET /api/incidents` page by page (`page`, `per_page`). */
+const routes = Layer.unwrap(
+  Effect.map(world, (held) =>
+    Layer.mergeAll(
+      HttpRouter.add("GET", "/api/me", (request) =>
+        authorized(request, Effect.succeed({ name: "Ada" })),
+      ),
+      HttpRouter.add("GET", "/api/incidents", (request) => {
+        const query = new URL(request.url, "http://fake").searchParams
+        const [page, per] = [Number(query.get("page") ?? 1), Number(query.get("per_page") ?? 100)]
+        const listed = Effect.map(SubscriptionRef.get(held), (now) =>
+          now.incidents.slice((page - 1) * per, page * per),
+        )
+        return authorized(request, listed)
+      }),
+    ),
+  ),
+)
+
+/** What `remoteConformance` plays (test/incidents.test.ts), and anyone in the Devtools. */
+export const cues = {
+  empty: defineCue({
+    name: "empty",
+    description: M.text("cue.empty"),
+    run: () => change(() => ({ incidents: [] })),
+  }),
+  many: defineCue({
+    name: "many",
+    description: M.text("cue.many"),
+    args: Schema.Struct({ count: Schema.Int }),
+    run: ({ count }) =>
+      change((_, now) => ({
+        incidents: Array.from({ length: count }, (_, n) =>
+          open(`m${n}`, `Incident ${n}`, "minor", now),
+        ),
+      })),
+  }),
+  change: defineCue({
+    name: "incident-opens",
+    description: M.text("cue.change"),
+    args: Schema.Struct({ text: Schema.String }),
+    run: ({ text }) =>
+      change((held, now) => ({
+        incidents: [...held.incidents, open(`${held.incidents.length + 1}`, text, "major", now)],
+      })),
+  }),
+}
+
+export default defineSandboxPlugin(Incidents, {
+  remote: { routes },
+  seed: (seed) =>
+    Effect.gen(function* () {
+      if (seed.profile !== "ready" || seed.remoteUrl === null) return
+      yield* seed.settings.save({ url: seed.remoteUrl })
+      yield* seed.settings.secret(Incidents.settings.token, FAKE_TOKEN)
+    }),
+  cues: Object.values(cues),
+})
+```
+
+The project lists the plugin:
+
+```ts title="examples/remote/daive.config.ts"
+import { defineConfig } from "@daive/core"
+
+/**
+ * A project that follows the incidents of a status page: one plugin, kept beside it, written on the
+ * handle, the remote client and the proof of a remote plugin. Its address and token are set in
+ * Settings › Plugins › Incidents; in the sandbox, the seed `ready` sets them to a fake status page.
+ */
+export default defineConfig({
+  name: "remote",
+  plugins: ["@daive/plugin-incidents"],
+})
+```
+
+## 5. Prove it
+
+`remoteConformance`, from `@daive/sandbox/testing`, plays seven cases on the sandbox of the project,
+each through what you and the Devtools use (a fault of the service, a cue, a read now):
+
+- a refused token is said apart from a service that does not answer, and the rows stay;
+- a limit is not a failure: the source is `limited`, with the time of its next read;
+- an empty answer is a read, not an error;
+- 200 items are read, past the first page;
+- the rows hold across a restart, and the first read after it tells nothing;
+- a change is told once, and the reads after it do not tell it again;
+- no text written outside reaches an event or a notification.
+
+```ts title="examples/remote/plugins/incidents/test/incidents.test.ts"
+import { fileURLToPath } from "node:url"
+import { remoteConformance } from "@daive/sandbox/testing"
+import { cues } from "../src/sandbox/index.ts"
+import { Incidents, OPEN_KEY } from "../src/shared/plugin.ts"
+
+/** The project of the example, whose sandbox the proof runs (on homes of its own). */
+const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
+
+remoteConformance({
+  project: PROJECT,
+  plugin: Incidents,
+  source: { name: "open", key: OPEN_KEY },
+  cues,
+})
+```
+
+```sh
+pnpm --filter ./examples/remote/plugins/incidents test
+```
+
+Remove `if (applied.first) return` from the server and one case fails, with what went wrong:
+`2 notifications were sent by the first read (expected 0).` A plugin of a remote service is done
+when the seven pass.
+
+## Try it
+
+From Daive's repository:
+
+```sh
+pnpm sandbox:remote
+```
+
+**Incidents** lists the two open incidents of the fake, and its sidebar entry counts them. Play
+`incidents/incident-opens`: the bell says "A major incident opened". In the Devtools, a fault 429
+of two minutes on `incidents` turns the line to `Rate limited · next read in 2 min`.
+
+See also the [`@daive/sdk` entry points](/daive/docs/reference/packages/) and
+[The rules](/daive/docs/guides/rules/).
