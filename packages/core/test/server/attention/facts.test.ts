@@ -1,0 +1,313 @@
+import {
+  literal,
+  ME_GRANT,
+  Notification,
+  PermissionRequest,
+  type Run,
+  type RunStatus,
+  Session,
+  type Wait,
+} from "@daive/sdk/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import {
+  type AttentionInputsValue,
+  type Fact,
+  factsOf,
+  rank,
+} from "../../../src/server/attention/index.ts"
+
+const request = (id: string, more: Partial<PermissionRequest> = {}) =>
+  new PermissionRequest({
+    id,
+    tool: "Bash",
+    input: { command: "pnpm test" },
+    title: null,
+    reason: null,
+    preview: null,
+    ...more,
+  })
+
+const session = (id: string, more: Partial<Session> = {}) =>
+  new Session({
+    id,
+    title: `Session ${id}`,
+    cwd: "/work/api",
+    status: "idle",
+    model: null,
+    effort: null,
+    permissionMode: "default",
+    origin: null,
+    run: null,
+    workspace: "api",
+    worktree: null,
+    result: null,
+    readOutside: false,
+    createdAt: 0,
+    updatedAt: 10,
+    started: true,
+    live: false,
+    pending: [],
+    queued: [],
+    costUsd: 0,
+    lastWords: null,
+    lastTool: null,
+    context: null,
+    ...more,
+  })
+
+const run = (id: string, status: RunStatus, more: Partial<Run> = {}): Run => ({
+  id,
+  subject: { kind: "agent", name: "fix-ci" },
+  digest: "digest",
+  label: literal("fix-ci"),
+  targets: { mr: [{ kind: "gitlab.merge_request", id: "1:42", label: "team/api!42" }] },
+  placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/work/api" },
+  launchedBy: { _tag: "Me" },
+  parent: null,
+  paused: false,
+  abandoning: false,
+  sessions: [],
+  status,
+  waits: [],
+  waitingForMe: false,
+  readOutside: false,
+  result: null,
+  produced: [],
+  error: null,
+  exit: null,
+  limit: null,
+  usage: null,
+  createdAt: 1,
+  startedAt: 2,
+  endedAt: null,
+  updatedAt: 20,
+  request: {
+    subject: { kind: "agent", name: "fix-ci" },
+    targets: {},
+    inputs: {},
+    workspace: "api",
+    seen: "",
+  },
+  grant: ME_GRANT,
+  inputs: [],
+  outputs: {},
+  fromParent: null,
+  page: null,
+  outputForm: null,
+  ...more,
+})
+
+const notice = (id: string, kind: string, key: string, at = 30) =>
+  new Notification({
+    id,
+    at,
+    source: "core",
+    kind,
+    title: literal("A notice"),
+    body: null,
+    level: "info",
+    href: null,
+    key,
+    readAt: null,
+  })
+
+const inputs = (more: Partial<AttentionInputsValue>): AttentionInputsValue => ({
+  sessions: [],
+  runs: [],
+  notices: [],
+  ...more,
+})
+
+const ids = (facts: ReadonlyArray<Fact>) => facts.map((fact) => fact.id)
+
+describe("factsOf", () => {
+  it("gives a live request its deadline, a parked one the time it parked at", () => {
+    const facts = factsOf(
+      inputs({
+        sessions: [
+          session("a", {
+            status: "waiting",
+            pending: [request("r1", { askedAt: 100, parksAt: 700 })],
+          }),
+          session("b", { pending: [request("r2", { parkedAt: 900 })] }),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(
+      facts.map(({ id, group, since, expiresAt, href }) => ({ id, group, since, expiresAt, href })),
+      [
+        {
+          id: "request:a:r1",
+          group: "answer",
+          since: 100,
+          expiresAt: 700,
+          href: "/sessions/a?request=r1",
+        },
+        {
+          id: "request:b:r2",
+          group: "answer",
+          since: 900,
+          expiresAt: null,
+          href: "/sessions/b?request=r2",
+        },
+      ],
+    )
+    const { items } = rank(facts, new Map(), 0)
+    assert.deepStrictEqual(
+      items.map((item) => item.tier),
+      ["expiring", "blocking"],
+    )
+    assert.deepStrictEqual(facts[0]?.why, {
+      key: "core.attention.why.permission",
+      params: { tool: "Bash" },
+    })
+  })
+
+  it("gives a run that waits on its session's request one line: the request's, for the run", () => {
+    const facts = factsOf(
+      inputs({
+        sessions: [
+          session("s", { run: "r", status: "waiting", pending: [request("q", { parksAt: 5 })] }),
+        ],
+        runs: [
+          run("r", "waiting", {
+            sessions: ["s"],
+            waitingForMe: true,
+            waits: [{ _tag: "Session", id: "w", since: 1, session: "s", request: "q" }],
+          }),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), ["request:s:q"])
+    assert.strictEqual(
+      (facts[0]?.context as { readonly key: string } | null)?.key,
+      "core.attention.context.forRun",
+    )
+  })
+
+  it("follows a chain of children to the one that waits, under the root's title", () => {
+    const confirm: Wait = {
+      _tag: "Confirm",
+      id: "c",
+      since: 7,
+      preview: {
+        operation: "gitlab.post_review",
+        label: literal("Post a review"),
+        target: null,
+        text: null,
+        facts: [],
+      },
+      allow: null,
+      deny: null,
+    }
+    const facts = factsOf(
+      inputs({
+        runs: [
+          run("root", "waiting", {
+            waitingForMe: true,
+            waits: [{ _tag: "Child", id: "w1", since: 3, run: "mid", reason: literal("…") }],
+          }),
+          run("mid", "waiting", {
+            parent: "root",
+            label: literal("mid"),
+            waits: [{ _tag: "Child", id: "w2", since: 4, run: "leaf", reason: literal("…") }],
+          }),
+          run("leaf", "waiting", { parent: "mid", label: literal("leaf"), waits: [confirm] }),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), ["run:leaf:c"])
+    assert.deepStrictEqual(facts[0]?.source, { _tag: "Run", id: "leaf", wait: "c" })
+    assert.strictEqual(facts[0]?.since, 7)
+    assert.strictEqual(facts[0]?.href, "/runs/leaf")
+    assert.deepStrictEqual(facts[0]?.title, {
+      key: "core.attention.title.run",
+      params: { action: { literal: "fix-ci" }, targets: "team/api!42" },
+    })
+    assert.deepStrictEqual(facts[0]?.why, { key: "core.attention.why.runConfirm" })
+  })
+
+  it("gives a run that waits on nothing listed one line, which opens its page", () => {
+    const facts = factsOf(inputs({ runs: [run("r", "waiting", { waitingForMe: true })] }))
+    assert.deepStrictEqual(ids(facts), ["run:r:waiting"])
+    assert.strictEqual(facts[0]?.href, "/runs/r")
+    assert.isNull(facts[0]?.done)
+  })
+
+  it("gives a finished agent one line, its run's, though both it and its session told", () => {
+    const facts = factsOf(
+      inputs({
+        sessions: [session("s", { run: "r" })],
+        runs: [run("r", "succeeded", { sessions: ["s"], endedAt: 25 })],
+        notices: [
+          notice("n1", "run.succeeded", "run:r"),
+          notice("n2", "session.finished", "session:s"),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), ["notice:n1"])
+    assert.strictEqual(facts[0]?.group, "review")
+    assert.strictEqual(facts[0]?.done, "read")
+  })
+
+  it("gives a broken run a line until I dismiss it", () => {
+    const failed = run("r", "failed", { waitingForMe: true, endedAt: 50 })
+    const facts = factsOf(inputs({ runs: [failed] }))
+    assert.deepStrictEqual(ids(facts), ["run:r:failed@50"])
+    assert.strictEqual(facts[0]?.done, "dismiss")
+    assert.deepStrictEqual(ids(factsOf(inputs({ runs: [{ ...failed, waitingForMe: false }] }))), [])
+  })
+
+  it("gives nothing for an unread answer once Claude works again", () => {
+    const told = notice("n", "session.finished", "session:s")
+    assert.deepStrictEqual(ids(factsOf(inputs({ sessions: [session("s")], notices: [told] }))), [
+      "notice:n",
+    ])
+    assert.deepStrictEqual(
+      ids(factsOf(inputs({ sessions: [session("s", { status: "running" })], notices: [told] }))),
+      [],
+    )
+  })
+
+  it("gives a session's failure and its cut by a restart a line, the cut until I hide it", () => {
+    const facts = factsOf(
+      inputs({
+        sessions: [session("f", { status: "failed" }), session("c", { status: "interrupted" })],
+        notices: [notice("n", "session.failed", "session:f")],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), ["notice:n", "session-cut:c@10"])
+    assert.deepStrictEqual(
+      facts.map((fact) => fact.done),
+      ["read", "hide"],
+    )
+    const hidden = factsOf(
+      inputs({ sessions: [session("c", { status: "interrupted" })] }),
+      new Set(["session-cut:c@10"]),
+    )
+    assert.deepStrictEqual(ids(hidden), [])
+  })
+
+  it("gives a session of a run that works no line of its own", () => {
+    const facts = factsOf(
+      inputs({
+        sessions: [session("s", { run: "r", status: "failed" })],
+        runs: [run("r", "running", { sessions: ["s"] })],
+        notices: [notice("n", "session.failed", "session:s")],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), [])
+  })
+
+  it("reads no notice that is read, nor one of a plugin", () => {
+    const read = new Notification({ ...notice("n", "session.finished", "session:s"), readAt: 40 })
+    const plugin = new Notification({
+      ...notice("m", "session.finished", "session:s"),
+      source: "tally",
+    })
+    assert.deepStrictEqual(
+      ids(factsOf(inputs({ sessions: [session("s")], notices: [read, plugin] }))),
+      [],
+    )
+  })
+})

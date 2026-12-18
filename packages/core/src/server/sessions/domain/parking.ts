@@ -63,7 +63,10 @@ export const sameCall = (
   b: Pick<PermissionRequest, "id" | "tool" | "input">,
 ): boolean => a.id === b.id || (a.tool === b.tool && canonical(a.input) === canonical(b.input))
 
-/** `request` as asked now: it parks at `now + after` (`PARK_AFTER_MS` unless said). */
+/**
+ * `request` as asked now: it parks at `now + after` (`PARK_AFTER_MS` unless said). Asked for the
+ * first time now, unless it says when it was (`askedAt`).
+ */
 export const asked = (
   request: PermissionRequest,
   now: number,
@@ -71,7 +74,11 @@ export const asked = (
 ): Wait => {
   const parksAt = now + after
   const { parkedAt: _parked, ...rest } = request
-  return { _tag: "Asked", request: new PermissionRequest({ ...rest, parksAt }), parksAt }
+  return {
+    _tag: "Asked",
+    request: new PermissionRequest({ ...rest, askedAt: request.askedAt ?? now, parksAt }),
+    parksAt,
+  }
 }
 
 /** `request` parked since `since`. */

@@ -180,9 +180,13 @@ export const Seeds = (
           },
           sessions: {
             create: (input) =>
-              Effect.map(createSession(input), (session) => session.id).pipe(
-                orBroken(`${id} could not hold the session ${input.title}`),
-              ),
+              Effect.gen(function* () {
+                const session = yield* createSession(input)
+                if (input.firstMessage !== undefined) {
+                  yield* sessions.send(session.id, input.firstMessage)
+                }
+                return session.id
+              }).pipe(orBroken(`${id} could not hold the session ${input.title}`)),
           },
           settings: {
             save: (values) =>

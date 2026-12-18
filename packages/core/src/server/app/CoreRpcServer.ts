@@ -1,6 +1,7 @@
 import { CORE_RPC_PATH, CoreRpcs } from "@daive/sdk/contracts"
 import { Layer } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { AttentionHandlers } from "../attention/index.ts"
 import { CatalogHandlers } from "../catalog/index.ts"
 import { EventHandlers } from "../events/index.ts"
 import { NotificationHandlers } from "../notifications/index.ts"
@@ -27,6 +28,7 @@ export const CoreHandlers = Layer.mergeAll(
   CatalogHandlers,
   RunHandlers,
   TriggerHandlers,
+  AttentionHandlers,
 )
 
 /** Every core RPC (`CoreRpcs`), on one WebSocket at `/rpc`, in JSON. */

@@ -1,0 +1,325 @@
+import {
+  type AttentionItem,
+  AttentionMessages,
+  CORE_SOURCE,
+  isRunUnderWay,
+  isWaitForMe,
+  literal,
+  type Notification,
+  type PermissionRequest,
+  plainLine,
+  type Run,
+  requestKindOf,
+  type Session,
+  sessionActivityOf,
+  type Text,
+  type Wait,
+} from "@daive/sdk/contracts"
+
+/** A line before it is ranked: an `AttentionItem` without its place nor its snooze. */
+export type Fact = Omit<AttentionItem, "tier" | "snoozedUntil">
+
+/** What the desk is computed from: the sessions held, the runs, the core's unread notices. */
+export interface AttentionInputsValue {
+  readonly sessions: ReadonlyArray<Session>
+  readonly runs: ReadonlyArray<Run>
+  readonly notices: ReadonlyArray<Notification>
+}
+
+/** How long a title may be on a line. */
+export const TITLE_MAX = 160
+
+/** How deep a chain of child runs is followed to the one that waits. */
+export const CHILD_DEPTH = 16
+
+const SESSION_NOTICE_KEY = "session:"
+const RUN_NOTICE_KEY = "run:"
+const SESSION_FAILED = "session.failed"
+const SESSION_FINISHED = "session.finished"
+const RUN_SUCCEEDED = "run.succeeded"
+
+const sessionHref = (id: string): string => `/sessions/${id}`
+const runHref = (id: string): string => `/runs/${id}`
+
+const titleOfSession = (session: Session): Text => literal(plainLine(session.title, TITLE_MAX))
+
+/** A run's title: its action, on the targets it was launched on. */
+const titleOfRun = (run: Run): Text =>
+  AttentionMessages.text("title.run", {
+    action: run.label,
+    targets: plainLine(
+      Object.values(run.targets)
+        .flat()
+        .map((ref) => ref.label)
+        .join(", "),
+      TITLE_MAX,
+    ),
+  })
+
+/** Where a session works: its workspace, and the branch of its worktree. */
+const whereOf = (session: Session): Text | null =>
+  session.workspace === null
+    ? null
+    : AttentionMessages.text("context.where", {
+        workspace: plainLine(session.workspace, TITLE_MAX),
+        branch: plainLine(session.worktree?.branch ?? "", TITLE_MAX),
+      })
+
+/** The `why` of a request, by the card that answers it. */
+const whyOfRequest = (request: PermissionRequest): Text => {
+  const kind = requestKindOf(request)
+  return kind === "permission"
+    ? AttentionMessages.text("why.permission", { tool: plainLine(request.tool, TITLE_MAX) })
+    : AttentionMessages.text(`why.${kind}`)
+}
+
+/** The `why` of a run's wait for me that is not a session's request. */
+const whyOfWait = (wait: Exclude<Wait, { readonly _tag: "Session" | "Child" }>): Text =>
+  wait._tag === "Confirm"
+    ? AttentionMessages.text("why.runConfirm")
+    : wait._tag === "Reply"
+      ? AttentionMessages.text("why.runReply")
+      : AttentionMessages.text("why.runKind")
+
+/** The id of the run of which `id` is a step, as far as the runs held say, else `id`. */
+const rootIdOf = (runs: ReadonlyMap<string, Run>, id: string): string => {
+  let current = id
+  for (let depth = 0; depth < CHILD_DEPTH; depth++) {
+    const parent = runs.get(current)?.parent ?? null
+    if (parent === null) return current
+    current = parent
+  }
+  return current
+}
+
+/**
+ * The waits that end a chain of children from `run`: `[leaf run, its wait]`. A leaf on a session's
+ * request gives nothing (its request is its line); a child not found, or deeper than
+ * `CHILD_DEPTH`, gives nothing either.
+ */
+const leavesOf = (
+  runs: ReadonlyMap<string, Run>,
+  run: Run,
+  depth: number,
+): ReadonlyArray<readonly [Run, Wait]> =>
+  run.waits.filter(isWaitForMe).flatMap((wait): ReadonlyArray<readonly [Run, Wait]> => {
+    if (wait._tag === "Session") return []
+    if (wait._tag !== "Child") return [[run, wait]]
+    const child = runs.get(wait.run)
+    return child === undefined || depth >= CHILD_DEPTH ? [] : leavesOf(runs, child, depth + 1)
+  })
+
+/** Whether a chain of children from `run` ends on a session's request. */
+const waitsOnASession = (runs: ReadonlyMap<string, Run>, run: Run, depth: number): boolean =>
+  run.waits.filter(isWaitForMe).some((wait) => {
+    if (wait._tag === "Session") return true
+    if (wait._tag !== "Child") return false
+    const child = runs.get(wait.run)
+    return child !== undefined && depth < CHILD_DEPTH && waitsOnASession(runs, child, depth + 1)
+  })
+
+/** The id `key` names after `prefix`, `null` when it is not one of those. */
+const afterPrefix = (key: string | null, prefix: string): string | null =>
+  key?.startsWith(prefix) === true ? key.slice(prefix.length) : null
+
+/**
+ * The lines of the desk before they are ranked, from the sessions, the runs and the core's unread
+ * notices. A thing is a root run with its sessions, or a session without a run: one thing, one
+ * line, except for its requests, one each.
+ *
+ * 1. Each request of a session: live, it expires when it parks; parked, it blocks since then.
+ * 2. A root run that waits for me: each wait of its chain of children that is not a session's
+ *    request (those are rule 1's); none listed, one line that opens its page.
+ * 3. A run held for my go-ahead: not in this version.
+ * 4. A root run failed or interrupted, not dismissed.
+ * 5. A session whose last answer failed (its unread notice), or that a restart cut (unless I hid
+ *    it, `hidden`).
+ * 6. What is done and unread: a run's result, a session's answer (while it does not work again).
+ * 7. Rules 4 to 6 give a session nothing when its root run has a line or works still; a thing
+ *    with a request has no line of rules 5 and 6.
+ */
+export const factsOf = (
+  inputs: AttentionInputsValue,
+  hidden: ReadonlySet<string> = new Set(),
+): ReadonlyArray<Fact> => {
+  const runs = new Map(inputs.runs.map((run) => [run.id, run] as const))
+  const sessions = new Map(inputs.sessions.map((session) => [session.id, session] as const))
+  const thingOf = (session: Session): string =>
+    session.run === null ? `session:${session.id}` : `run:${rootIdOf(runs, session.run)}`
+  const facts: Array<Fact> = []
+
+  // 1. The requests.
+  const asking = new Set<string>()
+  for (const session of inputs.sessions) {
+    if (session.pending.length === 0) continue
+    asking.add(thingOf(session))
+    const root = session.run === null ? undefined : runs.get(rootIdOf(runs, session.run))
+    const context =
+      root === undefined
+        ? whereOf(session)
+        : AttentionMessages.text("context.forRun", { run: titleOfRun(root) })
+    for (const request of session.pending) {
+      const parked = request.parkedAt !== undefined
+      const expiresAt = parked ? null : (request.parksAt ?? null)
+      const since = parked
+        ? (request.parkedAt ?? session.updatedAt)
+        : (request.askedAt ?? request.parksAt ?? session.updatedAt)
+      facts.push({
+        id: `request:${session.id}:${request.id}`,
+        group: "answer",
+        source: { _tag: "Request", session: session.id, request: request.id },
+        title: titleOfSession(session),
+        context,
+        why: whyOfRequest(request),
+        since,
+        expiresAt,
+        href: `${sessionHref(session.id)}?request=${encodeURIComponent(request.id)}`,
+        done: null,
+      })
+    }
+  }
+
+  // 2 and 4. The root runs.
+  const runLines = new Set<string>()
+  for (const run of inputs.runs) {
+    if (run.parent !== null) continue
+    if (run.status === "waiting" && run.waitingForMe) {
+      const leaves = leavesOf(runs, run, 0)
+      for (const [leaf, wait] of leaves) {
+        if (wait._tag === "Session" || wait._tag === "Child") continue
+        runLines.add(run.id)
+        facts.push({
+          id: `run:${leaf.id}:${wait.id}`,
+          group: "answer",
+          source: { _tag: "Run", id: leaf.id, wait: wait.id },
+          title: titleOfRun(run),
+          context: null,
+          why: whyOfWait(wait),
+          since: wait.since,
+          expiresAt: null,
+          href: runHref(leaf.id),
+          done: null,
+        })
+      }
+      if (leaves.length === 0 && !waitsOnASession(runs, run, 0)) {
+        runLines.add(run.id)
+        facts.push({
+          id: `run:${run.id}:waiting`,
+          group: "answer",
+          source: { _tag: "Run", id: run.id, wait: null },
+          title: titleOfRun(run),
+          context: null,
+          why: AttentionMessages.text("why.runWaiting"),
+          since: run.updatedAt,
+          expiresAt: null,
+          href: runHref(run.id),
+          done: null,
+        })
+      }
+    }
+    if ((run.status === "failed" || run.status === "interrupted") && run.waitingForMe) {
+      const at = run.endedAt ?? run.updatedAt
+      runLines.add(run.id)
+      facts.push({
+        id: `run:${run.id}:${run.status}@${at}`,
+        group: "broken",
+        source: { _tag: "Run", id: run.id, wait: null },
+        title: titleOfRun(run),
+        context: null,
+        why: AttentionMessages.text(run.status === "failed" ? "why.runFailed" : "why.runCut"),
+        since: at,
+        expiresAt: null,
+        href: runHref(run.id),
+        done: "dismiss",
+      })
+    }
+  }
+
+  // 6. A run's result, unread.
+  const notices = inputs.notices.filter(
+    (notice) => notice.source === CORE_SOURCE && notice.readAt === null,
+  )
+  for (const notice of notices) {
+    if (notice.kind !== RUN_SUCCEEDED) continue
+    const run = runs.get(afterPrefix(notice.key, RUN_NOTICE_KEY) ?? "")
+    if (run === undefined || run.parent !== null || asking.has(`run:${run.id}`)) continue
+    runLines.add(run.id)
+    facts.push({
+      id: `notice:${notice.id}`,
+      group: "review",
+      source: { _tag: "Run", id: run.id, wait: null },
+      title: titleOfRun(run),
+      context: null,
+      why: AttentionMessages.text("why.runSucceeded"),
+      since: notice.at,
+      expiresAt: null,
+      href: notice.href ?? runHref(run.id),
+      done: "read",
+    })
+  }
+
+  // 7. A session whose thing has a request, or whose root run has a line or works, has none.
+  const quiet = (session: Session): boolean => {
+    if (asking.has(thingOf(session))) return true
+    if (session.run === null) return false
+    const rootId = rootIdOf(runs, session.run)
+    const root = runs.get(rootId)
+    return runLines.has(rootId) || (root !== undefined && isRunUnderWay(root.status))
+  }
+  const sessionLine = (
+    session: Session,
+    fact: Pick<Fact, "id" | "group" | "why" | "since" | "done">,
+  ): Fact => ({
+    ...fact,
+    source: { _tag: "Session", id: session.id },
+    title: titleOfSession(session),
+    context: whereOf(session),
+    expiresAt: null,
+    href: sessionHref(session.id),
+  })
+
+  // 5 and 6. The sessions: failed, cut, done.
+  for (const notice of notices) {
+    if (notice.kind !== SESSION_FAILED && notice.kind !== SESSION_FINISHED) continue
+    const session = sessions.get(afterPrefix(notice.key, SESSION_NOTICE_KEY) ?? "")
+    if (session === undefined || quiet(session)) continue
+    const activity = sessionActivityOf(session)
+    if (notice.kind === SESSION_FAILED && activity === "failed") {
+      facts.push(
+        sessionLine(session, {
+          id: `notice:${notice.id}`,
+          group: "broken",
+          why: AttentionMessages.text("why.sessionFailed"),
+          since: notice.at,
+          done: "read",
+        }),
+      )
+    }
+    if (notice.kind === SESSION_FINISHED && activity === "ready") {
+      facts.push(
+        sessionLine(session, {
+          id: `notice:${notice.id}`,
+          group: "review",
+          why: AttentionMessages.text("why.sessionFinished"),
+          since: notice.at,
+          done: "read",
+        }),
+      )
+    }
+  }
+  for (const session of inputs.sessions) {
+    if (sessionActivityOf(session) !== "interrupted" || quiet(session)) continue
+    const id = `session-cut:${session.id}@${session.updatedAt}`
+    if (hidden.has(id)) continue
+    facts.push(
+      sessionLine(session, {
+        id,
+        group: "broken",
+        why: AttentionMessages.text("why.sessionCut"),
+        since: session.updatedAt,
+        done: "hide",
+      }),
+    )
+  }
+  return facts
+}
