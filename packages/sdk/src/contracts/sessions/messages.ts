@@ -65,6 +65,7 @@ export const SessionsMessages = defineMessages("core.sessions", {
     taskNotForeground: "Claude no longer waits on this.",
     taskNoBackground: "Background work is turned off in your Claude Code settings.",
     taskNotOpen: "This task ended with its process.",
+    outputRefused: "Daive does not read this output file.",
     /** `error`: what Claude Code said, scrubbed, as a literal. */
     taskNotStopped: (p: { error: string }) => `Claude Code did not stop it: ${p.error}`,
     /** The line of a task's report: `label` is the task's, as a literal. */

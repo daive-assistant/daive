@@ -1339,6 +1339,7 @@ export const SessionsService = Layer.effectContext(
         yield* taskBooks.open(one.session.id, {
           stopTask: conversation.stopTask,
           background: conversation.background,
+          taskOutput: conversation.taskOutput,
         })
         // In the scope of the service, not the process's: it closes the process once it exited.
         yield* Effect.forkIn(

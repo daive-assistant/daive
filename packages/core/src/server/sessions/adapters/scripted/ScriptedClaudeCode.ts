@@ -37,6 +37,7 @@ import {
   ClaudeCodeError,
   type ConversationEvent,
   type ConversationRequest,
+  type TaskOutputRead,
 } from "../../ports/ClaudeCode.ts"
 import { withTurnSpans } from "../turnSpans.ts"
 import { CORE_CONVERSATIONS, echo } from "./conversations/index.ts"
@@ -51,10 +52,16 @@ import {
   playTurn,
   stepsOf,
 } from "./engine.ts"
-import { keptOutput, openPlayed, type PlayedSession, type TranscriptEvent } from "./played.ts"
+import {
+  keptOutput,
+  openPlayed,
+  type PlayedOutput,
+  type PlayedSession,
+  type TranscriptEvent,
+} from "./played.ts"
 import { quotaAt } from "./quota.ts"
 import { scriptedSlashCommands } from "./slashCommands.ts"
-import { LiveTasks } from "./tasks.ts"
+import { LiveTasks, SCRIPTED_OUTPUTS } from "./tasks.ts"
 
 /** The model a scripted conversation says it runs. */
 export const SCRIPTED_MODEL = "scripted"
@@ -144,6 +151,21 @@ export class ScriptedHub {
     })
   }
 
+  /**
+   * Whether a scripted process answers for the output of a command, as the real one does through
+   * its hidden `getTaskOutput`: `false` plays a Claude Code that lacks it, so that only the file of a
+   * report is left.
+   */
+  hiddenTaskOutput = true
+
+  /**
+   * The file a report of `task` of `session` names for what it printed (`null`: none), under
+   * `SCRIPTED_OUTPUTS`, which is all a scripted `outputFile` reads: a test sets another path to
+   * see it refused.
+   */
+  outputFileOf: (session: string, task: string) => string | null = (session, task) =>
+    `${SCRIPTED_OUTPUTS}/${session}/${task}.output`
+
   /** The tasks whose thread was read, by `<session>/<task>`, the latest last (tests read them). */
   readonly threadsRead: Array<string> = []
 
@@ -181,6 +203,20 @@ export const conversationsById = (
     seen.add(one.id)
   }
   return new Map([...core, ...extra].map((one) => [one.id, one]))
+}
+
+/** A report's file of a scripted command: `SCRIPTED_OUTPUTS/<session>/<task>.output`. */
+const SCRIPTED_OUTPUT_FILE = new RegExp(`^${SCRIPTED_OUTPUTS}/([^/]+)/([^/]+)\\.output$`)
+
+/** What a scripted command printed, as Claude Code gives it; nothing printed is an empty output. */
+const outputReadOf = (kept: PlayedOutput | undefined): TaskOutputRead => {
+  const text = kept?.text ?? ""
+  const bytes = kept?.bytes ?? 0
+  return {
+    output: text,
+    totalBytes: bytes,
+    truncated: bytes > new TextEncoder().encode(text).length,
+  }
 }
 
 /** What a scripted process answers: a message, or a task of the background that ended. */
@@ -393,6 +429,7 @@ export const ScriptedClaudeCode = {
             scope,
             tell: (event) => Effect.asVoid(Queue.offer(events, event)),
             nextId: () => `scripted-task-${++taskIds}`,
+            outputFile: (task) => hub.outputFileOf(id, task),
           })
           let current: Fiber.Fiber<void> | null = null
           let interrupting = false
@@ -672,6 +709,11 @@ export const ScriptedClaudeCode = {
                   : Effect.fail(new ClaudeCodeError({ message: `No task ${task}` })),
               ),
             background: (toolUse) => tasks.release(toolUse),
+            taskOutput: (task) =>
+              Effect.gen(function* () {
+                if (!hub.hiddenTaskOutput || !tasks.knows(task)) return null
+                return outputReadOf((yield* played.get(id))?.outputs?.[task])
+              }),
             // A scripted Claude Code runs no model: options change nothing it plays, and it takes
             // the mode asked.
             configure: (options) => Effect.succeed(options.permissionMode),
@@ -714,6 +756,15 @@ export const ScriptedClaudeCode = {
               return kept?.threads?.[task] ?? null
             }),
           ),
+          // What a scripted report names: `SCRIPTED_OUTPUTS/<session>/<task>.output`, nothing else.
+          outputFile: Effect.fn("sessions.ClaudeCode.outputFile")(function* (path) {
+            const named = SCRIPTED_OUTPUT_FILE.exec(path)
+            if (named === null) return "refused"
+            const [, session, task] = named
+            if (session === undefined || task === undefined) return "refused"
+            const kept = yield* played.get(session)
+            return kept === undefined ? null : outputReadOf(kept.outputs?.[task])
+          }),
           relocate: Effect.fn("sessions.ClaudeCode.relocate")(function* (id, _from, to) {
             const kept = yield* played.get(id)
             if (kept === undefined) return

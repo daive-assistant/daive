@@ -120,6 +120,8 @@ interface Task {
   readonly reported: ReadonlyArray<string>
   /** Since when a background task is out of the list. */
   readonly outSince: number | null
+  /** The file its report of this run says holds what it printed; never sent to the web. */
+  readonly outputFile: string | null
 }
 
 /** A call of a tool, by the conversation (`owner: null`) or by a subagent. */
@@ -309,6 +311,7 @@ class Draft {
       stopAsked: false,
       // Without runs, a new life cannot be told from the last: its line may be written again.
       reported: run === null ? [] : task.reported,
+      outputFile: null,
     }
   }
 
@@ -512,6 +515,7 @@ class Draft {
       endsWithOwner: held?.endsWithOwner ?? false,
       reported: held?.reported ?? [],
       outSince: held?.outSince ?? null,
+      outputFile: held?.outputFile ?? null,
     }
   }
 
@@ -684,6 +688,7 @@ class Draft {
       ...task,
       toolUse: task.toolUse ?? reported.toolUse,
       hidden: task.hidden || reported.hidden,
+      outputFile: reported.outputFile ?? task.outputFile,
     }
     if (known.force >= REPORTED) return
     this.setTask(known)
@@ -731,6 +736,7 @@ class Draft {
           endsWithOwner: false,
           reported: [],
           outSince: null,
+          outputFile: null,
         })
         continue
       }
@@ -1047,3 +1053,10 @@ export const movedTaskOf = (book: TaskBook, signal: TaskSignal): string | null =
 /** The kind of the task `id`, as the book knows it; `null` for one it does not know. */
 export const kindOfTask = (book: TaskBook, id: string): SessionTaskKind | null =>
   book.tasks.get(id)?.kind ?? null
+
+/**
+ * The file that the report of the task `id` named for what it printed; `null` for a task with no
+ * report, or one that named none. Read by the adapter alone, which confines it.
+ */
+export const outputFileOf = (book: TaskBook, id: string): string | null =>
+  book.tasks.get(id)?.outputFile ?? null
