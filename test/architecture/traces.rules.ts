@@ -32,6 +32,8 @@ export const CONVERTED: ReadonlyArray<string> = Object.keys(CONTEXTS)
 export const UNTRACED: Readonly<Record<string, string>> = {
   "platform.ChildEnv.forScript":
     "returns a plain record (the allow-listed variables with a script's own), neither an Effect nor a Stream",
+  "plugins.PluginLoader.renews":
+    "returns a plain boolean (whether a renewal reloads a plugin's folder whole), neither an Effect nor a Stream",
   "platform.PluginGate.ownerOfKind":
     "returns a plain string (the plugin that registers a kind of action, `core` for the core's), neither an Effect nor a Stream",
   "sessions.TaskBooks.apply":

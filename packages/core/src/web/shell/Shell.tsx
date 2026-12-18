@@ -8,6 +8,8 @@ import { ShellMessages } from "../messages.ts"
 import { Palette } from "../palette/Palette.tsx"
 import { DevtoolsMount } from "../plugins/DevtoolsMount.tsx"
 import { PluginBackgrounds } from "../plugins/PluginBackgrounds.tsx"
+import { ReloadToasts } from "../plugins/ReloadToasts.tsx"
+import { RestartDialog } from "../plugins/RestartDialog.tsx"
 import { Router } from "../router/Router.tsx"
 import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
 import { BackToDesk } from "./BackToDesk.tsx"
@@ -26,7 +28,7 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
  * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
  * plugins' controls under it, the way back to the desk on the page it opened. Once for the app:
  * the palette, the core's shortcuts and their sheet, the plugins' overlays, what the plugins keep
- * up in the background, the desk's hourglass in the tab's icon and the desk over the page, and in
+ * up in the background, the toasts of the plugins reloaded and "Restart Daive?", the desk's hourglass in the tab's icon and the desk over the page, and in
  * the sandbox its Devtools (outside `<main>`).
  */
 export const Shell = () => {
@@ -68,6 +70,8 @@ export const Shell = () => {
       <PluginOverlays />
       <PluginBackgrounds />
       <NoticeEffects />
+      <ReloadToasts />
+      <RestartDialog />
       <DeskSignals />
       <DeskOverlay />
       <PresenceReporter />

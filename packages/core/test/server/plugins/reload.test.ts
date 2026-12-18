@@ -88,6 +88,8 @@ interface Version {
   readonly field?: string
   /** Its layer fails as it is built. */
   readonly breaks?: boolean
+  /** Its layer fails as it is built after its first time. */
+  readonly breaksAgain?: boolean
 }
 
 /** The server side of the plugin at `version`, as `defineServerPlugin` exports it. */
@@ -178,8 +180,14 @@ const reloOf = (version: Version) => {
       yield* source.open("all", {})
     }),
   )
+  let built = 0
   const Breaks = Layer.effectDiscard(
-    version.breaks === true ? Effect.die(new Error("The layer breaks.")) : Effect.void,
+    Effect.suspend(() => {
+      built += 1
+      return version.breaks === true || (version.breaksAgain === true && built > 1)
+        ? Effect.die(new Error(`The layer of ${version.name} breaks.`))
+        : Effect.void
+    }),
   )
   // Its store is this version's: the handle is declared again with it.
   return defineServerPlugin(definePlugin(ID, { rpcs: ReloRpcs, store, tools: TOOLS }), {
@@ -297,23 +305,46 @@ describe("a plugin reloaded", () => {
     ),
   )
 
-  it.live("is failed when its new layer breaks, and loads again once it is fixed", () =>
+  it.live("builds its previous version again when its new layer breaks", () =>
     withApp({ name: "one" }, (set) =>
       Effect.gen(function* () {
-        const plugins = yield* Plugins
-        yield* set({ name: "two", breaks: true })
-        const [failed] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
-        assert.strictEqual(failed?.outcome, "failed")
-        assert.include(failed?.error ?? "", "The layer breaks.")
-        assert.strictEqual((yield* stateOf)?.state, "failed")
-        yield* set({ name: "three" })
-        const [fixed] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
-        assert.strictEqual(fixed?.outcome, "reloaded")
-        assert.strictEqual((yield* stateOf)?.state, "active")
         const plugin = yield* pluginClient(Relo)
-        assert.strictEqual((yield* plugin.Count()).version, "three")
+        assert.deepStrictEqual(yield* plugin.Count(), { version: "one", count: 1 })
+        yield* set({ name: "two", breaks: true })
+        const [kept] = yield* (yield* Plugins).reload([{ id: ID, files: ["src/server/index.ts"] }])
+        assert.strictEqual(kept?.outcome, "kept")
+        assert.include(kept?.error ?? "", "The layer of two breaks.")
+        assert.strictEqual(kept?.generation, 0)
+        const row = yield* stateOf
+        assert.strictEqual(row?.state, "active")
+        assert.strictEqual(row?.reload?.outcome, "kept")
+        assert.isTrue(row?.reloadable)
+        // Its previous version answers again, its file opened again as it was.
+        const again = yield* pluginClient(Relo)
+        assert.deepStrictEqual(yield* again.Count(), { version: "one", count: 2 })
       }),
     ),
+  )
+
+  it.live(
+    "is failed when neither its new layer nor its previous one builds, until it is fixed",
+    () =>
+      withApp({ name: "one", breaksAgain: true }, (set) =>
+        Effect.gen(function* () {
+          const plugins = yield* Plugins
+          yield* set({ name: "two", breaks: true })
+          const [failed] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
+          assert.strictEqual(failed?.outcome, "failed")
+          assert.include(failed?.error ?? "", "The layer of two breaks.")
+          assert.strictEqual((yield* stateOf)?.state, "failed")
+          yield* set({ name: "three" })
+          const [fixed] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
+          assert.strictEqual(fixed?.outcome, "reloaded")
+          assert.strictEqual((yield* stateOf)?.state, "active")
+          const plugin = yield* pluginClient(Relo)
+          assert.strictEqual((yield* plugin.Count()).version, "three")
+        }),
+      ),
   )
 
   it.live("opens its file again with the spec of its new version", () =>
@@ -358,7 +389,7 @@ describe("a plugin reloaded", () => {
     ),
   )
 
-  it.live("asks for a restart while a call of its tool runs", () =>
+  it.live("holds its swap while a call of its tool runs, and makes it once the call ended", () =>
     withApp({ name: "one" }, (set) =>
       Effect.gen(function* () {
         const client = yield* coreClient
@@ -371,16 +402,35 @@ describe("a plugin reloaded", () => {
         yield* client.SendToSession({ id, text: "/conversation holds" })
         yield* Deferred.await(held.entered)
         yield* set({ name: "two" })
-        const [swap] = yield* (yield* Plugins).reload([{ id: ID, files: ["src/server/index.ts"] }])
-        assert.strictEqual(swap?.outcome, "restart")
-        assert.strictEqual(swap?.reason, "busy")
+        const plugins = yield* Plugins
+        const later = yield* plugins.swaps.pipe(
+          Stream.filter((swap) => swap.by === "held"),
+          Stream.runHead,
+          Effect.forkChild,
+        )
+        yield* Effect.sleep("10 millis")
+        const [swap] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
+        assert.strictEqual(swap?.outcome, "held")
         assert.deepStrictEqual(
           swap?.busy.map((busy) => [busy.kind, busy.label]),
           [["call", "relo_hold"]],
         )
+        assert.strictEqual((yield* stateOf)?.reload?.outcome, "held")
+        // A second save while it waits adds its file to the swap that waits.
+        const [again] = yield* plugins.reload([{ id: ID, files: ["src/server/other.ts"] }])
+        assert.strictEqual(again?.outcome, "held")
+        // The old version ends its call, then the swap goes by itself.
         yield* Deferred.succeed(held.release, undefined)
         const said = yield* conversationOf(client.WatchSession({ id }))
         assert.include(said, 'ToolResult: "released"')
+        const done = yield* Fiber.join(later)
+        assert.strictEqual(done._tag, "Some")
+        if (done._tag !== "Some") return
+        assert.strictEqual(done.value.outcome, "reloaded")
+        assert.deepStrictEqual(done.value.files, ["src/server/index.ts", "src/server/other.ts"])
+        assert.strictEqual((yield* stateOf)?.reload?.outcome, "reloaded")
+        const plugin = yield* pluginClient(Relo)
+        assert.strictEqual((yield* plugin.Count()).version, "two")
       }),
     ),
   )
@@ -434,5 +484,43 @@ describe("a watched server", () => {
         assert.strictEqual((yield* plugin.Count()).version, "two")
       }).pipe(Effect.provide(appWith(modules, DevChannel.layerTest(asked, told))), Effect.scoped)
     }),
+  )
+  it.live("reloads a plugin on my Reload, tells its command unasked, and restarts when I ask", () =>
+    Effect.gen(function* () {
+      const modules = Ref.makeUnsafe<ReadonlyMap<string, unknown>>(
+        new Map([[ENTRY, reloOf({ name: "one" })]]),
+      )
+      const asked = yield* Queue.unbounded<ReloadAsked>()
+      const told = yield* Queue.unbounded<Reloaded | RestartAsked>()
+      yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.isTrue((yield* client.ListAppInfo()).watched)
+        yield* Ref.set(modules, new Map([[ENTRY, reloOf({ name: "two" })]]))
+        const reload = yield* client.ReloadPlugin({ id: ID })
+        assert.strictEqual(reload.outcome, "reloaded")
+        assert.strictEqual(reload.generation, 1)
+        const unasked = yield* Queue.take(told)
+        assert.strictEqual(unasked.type, "reloaded")
+        if (unasked.type !== "reloaded") return
+        assert.isNull(unasked.id)
+        assert.match(unasked.outcomes[0]?.line ?? "", /^relo reloaded in \d+ ms\.$/)
+        const refused = yield* Effect.flip(client.ReloadPlugin({ id: "nobody" }))
+        assert.strictEqual(refused._tag, "Refused")
+        yield* client.RestartDaive()
+        const restart = yield* Queue.take(told)
+        assert.strictEqual(restart.type, "restart")
+      }).pipe(Effect.provide(appWith(modules, DevChannel.layerTest(asked, told))), Effect.scoped)
+    }),
+  )
+
+  it.live("refuses Restart and is not watched when no command watches it", () =>
+    withApp({ name: "one" }, () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        assert.isNotTrue((yield* client.ListAppInfo()).watched)
+        const refused = yield* Effect.flip(client.RestartDaive())
+        assert.strictEqual(refused._tag, "Refused")
+      }),
+    ),
   )
 })

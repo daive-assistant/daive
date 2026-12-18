@@ -1,6 +1,7 @@
 import { PlatformRpcs } from "@daive/sdk/contracts"
 import { Clock, Effect, Schedule, Stream } from "effect"
 import { AppInfo } from "../AppInfo.ts"
+import { DevChannel } from "../DevChannel.ts"
 
 /** How often the web is told the server is still there (its connection banner). */
 export const HEARTBEAT_EVERY = "3 seconds"
@@ -9,6 +10,7 @@ export const HEARTBEAT_EVERY = "3 seconds"
 export const PlatformHandlers = PlatformRpcs.toLayer(
   Effect.gen(function* () {
     const info = yield* AppInfo
+    const channel = yield* DevChannel
     return PlatformRpcs.of({
       ListAppInfo: () =>
         Effect.succeed({
@@ -18,6 +20,7 @@ export const PlatformHandlers = PlatformRpcs.toLayer(
           home: info.home,
           port: info.port,
           startedAt: info.startedAt,
+          watched: channel.watched,
         }),
       WatchHeartbeat: () =>
         Stream.fromEffectSchedule(

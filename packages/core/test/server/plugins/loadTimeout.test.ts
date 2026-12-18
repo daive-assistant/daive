@@ -58,6 +58,7 @@ const portsOf = (fakes: ReadonlyArray<Fake>) =>
             return Effect.succeed({ id: fake?.id, layer: fake?.layer })
           },
           renew: null,
+          renews: () => false,
         })
       }),
     ).pipe(Layer.provide(DynamicImportLoader.layer)),

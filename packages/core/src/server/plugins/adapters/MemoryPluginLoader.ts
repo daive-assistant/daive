@@ -31,6 +31,7 @@ export const MemoryPluginLoader = {
         renew: Effect.fn("plugins.PluginLoader.renew")(function* (_directory: string) {
           yield* Effect.void
         }),
+        renews: () => true,
       }),
     ),
 }

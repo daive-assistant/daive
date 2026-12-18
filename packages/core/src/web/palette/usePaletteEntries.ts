@@ -3,6 +3,7 @@ import {
   catalogAtom,
   heldSessionsAtom,
   navigate,
+  pluginsAtom,
   useCoreRoutes,
   workspacesAtom,
 } from "@daive/sdk/web"
@@ -19,6 +20,8 @@ import {
   Moon,
   PanelLeft,
   Plus,
+  Power,
+  RefreshCw,
   Settings,
   Sun,
   TriangleExclamationPoint,
@@ -42,6 +45,8 @@ import { coreNav } from "../nav/sections.ts"
 import { SIDEBAR_PLACES, sidebarSections } from "../nav/sidebar.ts"
 import { useCategoryOf } from "../nav/useCategoryOf.ts"
 import { useNavigation } from "../nav/useNavigation.ts"
+import { reloadPluginAtom, restartDialogAtom } from "../plugins/reload.ts"
+import { appInfoAtom } from "../shell/appInfo.ts"
 import { shortcutSheetAtom } from "../shell/state.ts"
 import { useToggleSidebar } from "../shell/useToggleSidebar.ts"
 import { useSetTheme } from "../theme/theme.ts"
@@ -85,6 +90,10 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const markRead = useAtomSet(markNotificationsReadAtom)
   const catalog = useAtomValue(catalogAtom)
   const lookOf = useKindLook()
+  const plugins = useAtomValue(pluginsAtom)
+  const info = useAtomValue(appInfoAtom)
+  const reloadPlugin = useAtomSet(reloadPluginAtom)
+  const openRestart = useAtomSet(restartDialogAtom)
 
   return useMemo((): PaletteEntries => {
     const go = (to: string) => () => {
@@ -199,6 +208,21 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
       command("shortcuts", t("cmdShortcuts"), Keyboard, () => setSheet(true), "?"),
       command("notifications", tn("cmdOpen"), Bell, () => navigate("/notifications")),
       // Only while something is unread: a command that does nothing is not offered.
+      // A plugin of the project's own, under a watched server: Reload swaps it as a save does.
+      ...(AsyncResult.isSuccess(plugins) ? plugins.value : [])
+        .filter((plugin) => plugin.reloadable === true)
+        .map((plugin) =>
+          command(
+            `reload:${plugin.manifest.id}`,
+            t("paletteReload", { name: plugin.manifest.name }),
+            RefreshCw,
+            () => reloadPlugin({ payload: { id: plugin.manifest.id } }),
+          ),
+        ),
+      // Only when a `daive` command watches the server: it alone can start it again.
+      ...(AsyncResult.isSuccess(info) && info.value.watched === true
+        ? [command("restart", t("paletteRestart"), Power, () => openRestart(true))]
+        : []),
       ...(unread > 0
         ? [
             command("markAllRead", tn("cmdMarkAllRead"), CheckCheck, () =>
@@ -232,5 +256,9 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
     markRead,
     catalog,
     lookOf,
+    plugins,
+    info,
+    reloadPlugin,
+    openRestart,
   ])
 }
