@@ -209,7 +209,9 @@ describe("the GitLab plugin, against the fake GitLab", () => {
 
         // The token went in a header, and in nothing GitLab could log as a URL; only reads went.
         assert.isTrue(fake.requests.every((request) => !request.url.includes(FAKE_TOKEN)))
-        assert.isTrue(fake.requests.some((request) => request.authorized))
+        assert.isTrue(
+          fake.requests.some((request) => request.headers.authorization === `Bearer ${FAKE_TOKEN}`),
+        )
         assert.isTrue(fake.requests.every((request) => request.method === "GET"))
       }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
     60_000,

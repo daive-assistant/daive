@@ -46,6 +46,7 @@ export {
 } from "@daive/core/testing"
 
 export type { HeavyShape } from "../server/index.ts"
+export { type FakeReceived, type ServedFake, serveFake } from "./fakes.ts"
 
 /** The scripted Claude Code of a sandbox under test: its cues, what it opened, its pace. */
 export class SandboxScripted extends Context.Service<SandboxScripted, ScriptedHub>()(

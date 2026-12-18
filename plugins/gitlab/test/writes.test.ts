@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "@effect/vitest"
 
 /**
- * One door to write on GitLab: the REST adapter's `write` is called by `reader.write` only, which
+ * One door to write on GitLab: the REST client's `write` (the SDK's `makeRemoteClient`, made by the
+ * adapter and sent once, as its own test proves) is called by `reader.write` only, which
  * `GitLab.write` alone calls, marked as Daive's own, which only the plugin's writes call. What it
  * can send is the closed list of `domain/writes.ts`: a method and a path each, nothing else. Every
  * write is made by `writeFunction`, which declares it a write and checks that writes are on, before
@@ -13,7 +14,7 @@ import { describe, expect, it } from "@effect/vitest"
  *
  * Judged on the code, its comments left out: every mention of the name of that door (`write`)
  * wherever it is (a call, a destructuring, an alias, an import), and every way to send a request
- * that is not the adapter's own.
+ * that is not the SDK's client the adapter makes.
  */
 
 const SERVER = fileURLToPath(new URL("../src/server", import.meta.url))
@@ -202,16 +203,15 @@ describe("the plugin's writes to GitLab", () => {
     })
   })
 
-  it("name the door only on its way: the adapter, the reader, GitLab, and the writes", () => {
+  it("name the door only on its way: the reader, GitLab, and the writes", () => {
     expect(Object.keys(occurrences(SOURCES, WRITE)).sort()).toEqual([
-      "adapters/rest.ts",
       "application/functions.ts",
       "application/gitlab.ts",
       "application/reader.ts",
       "application/review.ts",
       "application/writes.ts",
     ])
-    // The adapter's write: called once, by the reader's.
+    // The client's write: called once, by the reader's.
     expect(occurrences(SOURCES, /\brest\s*\.\s*write\b/)).toEqual({ "application/reader.ts": 1 })
     const reader = codeAt("application/reader.ts")
     const start = reader.indexOf("const write =")
@@ -263,10 +263,8 @@ describe("the plugin's writes to GitLab", () => {
       "a return of requestOf that is not request(…)",
       "a path set outside request",
     ])
-    // A method that writes: named in the adapter's type, in the list and its request's type,
-    // nowhere else.
+    // A method that writes: named in the list and its request's type, nowhere else.
     expect(occurrences(SOURCES, /["'](POST|PUT|PATCH|DELETE)["']/, "code")).toEqual({
-      "adapters/rest.ts": 2,
       "domain/writes.ts": CLOSED.length + 2,
     })
   })
@@ -289,11 +287,11 @@ describe("the plugin's writes to GitLab", () => {
   })
 
   it("are never tried again", () => {
-    // The adapter tries a read again, never its write.
-    const rest = codeAt("adapters/rest.ts")
-    const write = rest.slice(rest.indexOf("const write:"))
-    expect(write).not.toMatch(/retry|repeat|Schedule/)
+    // The client tries a read again, never its write (`RemoteClient.test.ts` of the SDK): nothing
+    // here wraps it to try again.
     for (const path of [
+      "adapters/rest.ts",
+      "application/reader.ts",
       "application/writes.ts",
       "application/functions.ts",
       "application/review.ts",
@@ -306,12 +304,11 @@ describe("the plugin's writes to GitLab", () => {
     expect(door.slice(0, door.indexOf("\n        })"))).not.toMatch(/retry|repeat|Schedule/)
   })
 
-  it("send requests through the adapter alone, whose one request that is not a read is the write", () => {
-    // The HTTP client is the adapter's alone, and nothing reaches the network another way.
-    expect(Object.keys(occurrences(SOURCES, /\bHttpClient(Request)?\b/))).toEqual([
-      "adapters/rest.ts",
-    ])
-    expect(occurrences(SOURCES, /["']effect\/http["']/, "code")).toEqual({ "adapters/rest.ts": 1 })
+  it("send requests through the SDK's client alone, which the adapter makes once", () => {
+    // No HTTP client of its own, and nothing reaches the network another way.
+    expect(occurrences(SOURCES, /\bHttpClient(Request)?\b/)).toEqual({})
+    expect(occurrences(SOURCES, /["']effect\/http["']/, "code")).toEqual({})
+    expect(occurrences(SOURCES, /\bmakeRemoteClient\b/)).toEqual({ "adapters/rest.ts": 2 })
     expect(
       occurrences(
         SOURCES,
@@ -319,15 +316,5 @@ describe("the plugin's writes to GitLab", () => {
         "code",
       ),
     ).toEqual({})
-    // Its requests: `get` for the reads, `make(method)` for the write, nothing else.
-    expect(
-      occurrences(
-        SOURCES,
-        /\bHttpClientRequest\s*\.\s*(?!get\b|bearerToken\b|bodyJsonUnsafe\b)\w+/,
-      ),
-    ).toEqual({ "adapters/rest.ts": 1 })
-    expect(codeAt("adapters/rest.ts")).toMatch(
-      /const write: GitLabRest\["write"\][^;]*HttpClientRequest\.make\(method\)/,
-    )
   })
 })

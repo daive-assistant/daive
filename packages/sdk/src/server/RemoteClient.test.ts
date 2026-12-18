@@ -1,0 +1,208 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Redacted, Schema } from "effect"
+import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
+import { makeRemoteClient, type RemoteClient, type RemoteClientSpec } from "./RemoteClient.ts"
+
+/** What must never be told: the secret, wherever a request carries it. */
+const SECRET = "s3cret-token-0123456789"
+
+interface Conn {
+  readonly url: string
+  readonly token: Redacted.Redacted<string>
+}
+
+const CONN: Conn = { url: "https://forge.example.com/", token: Redacted.make(SECRET) }
+
+const BEARER: RemoteClientSpec<Conn> = {
+  root: (c) => `${c.url.replace(/\/+$/, "")}/api`,
+  auth: { bearer: (c) => c.token },
+}
+
+interface Sent {
+  readonly method: string
+  readonly url: string
+  readonly params: ReadonlyArray<ReadonlyArray<string>>
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: unknown
+}
+
+/** A service that records what it is sent and answers with `answer`. */
+const service = (
+  answer: (request: HttpClientRequest.HttpClientRequest, index: number) => Response,
+) => {
+  const sent: Array<Sent> = []
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      sent.push({
+        method: request.method,
+        url: request.url,
+        params: request.urlParams.params.map(([name, value]) => [name, String(value)] as const),
+        headers: { ...request.headers },
+        body:
+          request.body._tag === "Uint8Array"
+            ? JSON.parse(new TextDecoder().decode(request.body.body))
+            : null,
+      })
+      return HttpClientResponse.fromWeb(request, answer(request, sent.length - 1))
+    }),
+  )
+  return { sent, client }
+}
+
+const clientOf = <C>(spec: RemoteClientSpec<C>, client: HttpClient.HttpClient) =>
+  makeRemoteClient(spec).pipe(Effect.provideService(HttpClient.HttpClient, client))
+
+const json = (body: unknown, init: ResponseInit = {}) =>
+  new Response(JSON.stringify(body), {
+    ...init,
+    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+  })
+
+const Item = Schema.Struct({ id: Schema.Number })
+const Items = Schema.Array(Item)
+
+const pageOf = (page: number, size: number) =>
+  Array.from({ length: size }, (_, index) => ({ id: (page - 1) * 1000 + index }))
+
+describe("makeRemoteClient", () => {
+  it.effect("reads under its root, with its query, its secret in the header alone", () =>
+    Effect.gen(function* () {
+      const { sent, client } = service(() => json({ id: 7 }))
+      const rest: RemoteClient<Conn> = yield* clientOf(BEARER, client)
+      const found = yield* rest.get(CONN, "/items/7", Item, { state: "opened", labels: ["a", "b"] })
+      assert.deepStrictEqual(found, { id: 7 })
+      assert.strictEqual(sent.length, 1)
+      const [one] = sent
+      assert.strictEqual(one?.method, "GET")
+      assert.strictEqual(one?.url, "https://forge.example.com/api/items/7")
+      assert.deepStrictEqual(one?.params, [
+        ["state", "opened"],
+        ["labels", "a"],
+        ["labels", "b"],
+      ])
+      assert.strictEqual(one?.headers.authorization, `Bearer ${SECRET}`)
+      assert.isFalse(one?.url.includes(SECRET))
+    }),
+  )
+
+  it.effect("puts the secret in a header of its own when told", () =>
+    Effect.gen(function* () {
+      const { sent, client } = service(() => json({ id: 1 }))
+      const rest = yield* clientOf<Conn>(
+        { root: (c) => c.url, auth: { header: "private-token", value: (c) => c.token } },
+        client,
+      )
+      yield* rest.get(CONN, "items/1", Item)
+      assert.strictEqual(sent[0]?.headers["private-token"], SECRET)
+      assert.isUndefined(sent[0]?.headers.authorization)
+    }),
+  )
+
+  it.live("tries a read again after a transient failure, and says what went wrong", () =>
+    Effect.gen(function* () {
+      const flaky = service((_, index) =>
+        index === 0 ? new Response("", { status: 503 }) : json({ id: 2 }),
+      )
+      const rest = yield* clientOf(BEARER, flaky.client)
+      assert.deepStrictEqual(yield* rest.get(CONN, "/items/2", Item), { id: 2 })
+      assert.strictEqual(flaky.sent.length, 2)
+
+      const refusing = service(() => new Response("", { status: 401 }))
+      const refused = yield* clientOf(BEARER, refusing.client).pipe(
+        Effect.flatMap((one) => one.get(CONN, "/items/2", Item)),
+        Effect.flip,
+      )
+      assert.strictEqual(refused.reason, "refused")
+      assert.strictEqual(refusing.sent.length, 1)
+      assert.isFalse(JSON.stringify(refused).includes(SECRET))
+
+      const odd = service(() => json({ name: "not an item" }))
+      const unexpected = yield* clientOf(BEARER, odd.client).pipe(
+        Effect.flatMap((one) => one.get(CONN, "/items/2", Item)),
+        Effect.flip,
+      )
+      assert.strictEqual(unexpected.reason, "unexpected")
+    }),
+  )
+
+  it.effect("reads a list page by page, until a short page, with what the service totals", () =>
+    Effect.gen(function* () {
+      const { sent, client } = service((request) => {
+        const page = Number(request.urlParams.params.find(([name]) => name === "page")?.[1])
+        return json(pageOf(page, page < 3 ? 100 : 40), { headers: { "x-total": "240" } })
+      })
+      const rest = yield* clientOf(BEARER, client)
+      const found = yield* rest.pages(CONN, "/items", Items, { state: "opened" })
+      assert.strictEqual(found.items.length, 240)
+      assert.strictEqual(found.total, 240)
+      assert.isFalse(found.truncated)
+      assert.deepStrictEqual(
+        sent.map((one) => one.params),
+        [1, 2, 3].map((page) => [
+          ["state", "opened"],
+          ["per_page", "100"],
+          ["page", String(page)],
+        ]),
+      )
+    }),
+  )
+
+  it.effect("stops at an empty next page, and at its last page, truncated", () =>
+    Effect.gen(function* () {
+      const last = service(() => json(pageOf(1, 10), { headers: { "x-next-page": "" } }))
+      const told = yield* clientOf(BEARER, last.client).pipe(
+        Effect.flatMap((one) => one.pages(CONN, "/items", Items, {}, { perPage: 10 })),
+      )
+      assert.strictEqual(last.sent.length, 1)
+      assert.deepStrictEqual([told.items.length, told.total, told.truncated], [10, null, false])
+
+      const endless = service((request) => {
+        const page = Number(request.urlParams.params.find(([name]) => name === "page")?.[1])
+        return json(pageOf(page, 100))
+      })
+      const capped = yield* clientOf(BEARER, endless.client).pipe(
+        Effect.flatMap((one) => one.pages(CONN, "/items", Items)),
+      )
+      assert.strictEqual(endless.sent.length, 5)
+      assert.deepStrictEqual([capped.items.length, capped.truncated], [500, true])
+
+      const fewer = service(() => json(pageOf(1, 100)))
+      const two = yield* clientOf(BEARER, fewer.client).pipe(
+        Effect.flatMap((one) => one.pages(CONN, "/items", Items, {}, { maxPages: 2 })),
+      )
+      assert.strictEqual(fewer.sent.length, 2)
+      assert.isTrue(two.truncated)
+    }),
+  )
+
+  it.effect("sends a write once, its body as JSON, never again after a failure", () =>
+    Effect.gen(function* () {
+      const taking = service(() => json({ id: 9 }, { status: 201 }))
+      const rest = yield* clientOf(BEARER, taking.client)
+      const made = yield* rest.write(CONN, "POST", "/items", { title: "new" }, Item)
+      assert.deepStrictEqual(made, { id: 9 })
+      assert.strictEqual(taking.sent[0]?.method, "POST")
+      assert.deepStrictEqual(taking.sent[0]?.body, { title: "new" })
+      assert.strictEqual(taking.sent[0]?.headers.authorization, `Bearer ${SECRET}`)
+
+      const down = service(() => new Response("", { status: 503 }))
+      const failed = yield* clientOf(BEARER, down.client).pipe(
+        Effect.flatMap((one) => one.write(CONN, "PUT", "/items/9", { title: "x" }, Item)),
+        Effect.flip,
+      )
+      assert.strictEqual(failed.reason, "unreachable")
+      assert.strictEqual(down.sent.length, 1)
+
+      const limited = service(
+        () => new Response("", { status: 429, headers: { "retry-after": "120" } }),
+      )
+      const held = yield* clientOf(BEARER, limited.client).pipe(
+        Effect.flatMap((one) => one.write(CONN, "DELETE", "/items/9", null, Item)),
+        Effect.flip,
+      )
+      assert.strictEqual(held.reason, "limited")
+      assert.strictEqual(held.retryAfterMs, 120_000)
+      assert.strictEqual(limited.sent.length, 1)
+    }),
+  )
+})
