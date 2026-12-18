@@ -52,7 +52,9 @@ export const watchStream = <
  * The atom of the `Watch…` RPC `tag` of `client` (`DaiveClient` or a `pluginClient`): what it
  * emits last, subscribed when the atom is read and again once the connection is back.
  * `watchAtom(TodoClient, "WatchList", undefined)`; pipe `Atom.keepAlive` to keep it across pages,
- * wrap it in `Atom.family` for a payload per key.
+ * wrap it in `Atom.family` for a payload per key. `keep` gives what is shown from what was and
+ * what came (`keepById(Item)` for a list of records), applied outside the reconnection, so that a
+ * replay keeps its objects too: when it gives what was, nothing is emitted.
  */
 export const watchAtom = <
   Self,
@@ -63,14 +65,40 @@ export const watchAtom = <
   client: AtomRpc.AtomRpcClient<Self, Id, Rpcs>,
   tag: Tag,
   payload: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>,
-  options?: { readonly initialValue?: WatchedValue<Rpc.ExtractTag<Rpcs, Tag>> },
+  options?: {
+    readonly initialValue?: WatchedValue<Rpc.ExtractTag<Rpcs, Tag>>
+    readonly keep?: (
+      before: WatchedValue<Rpc.ExtractTag<Rpcs, Tag>> | null,
+      next: WatchedValue<Rpc.ExtractTag<Rpcs, Tag>>,
+    ) => WatchedValue<Rpc.ExtractTag<Rpcs, Tag>>
+  },
 ): Atom.Atom<
   AsyncResult.AsyncResult<
     WatchedValue<Rpc.ExtractTag<Rpcs, Tag>>,
     WatchedError<Rpc.ExtractTag<Rpcs, Tag>> | Cause.NoSuchElementError
   >
-> =>
-  client.runtime.atom(
-    reconnecting(watchStream(client, tag, payload) as Stream.Stream<unknown, unknown, Self>),
-    options as { readonly initialValue?: unknown },
+> => {
+  const watched = reconnecting(
+    watchStream(client, tag, payload) as Stream.Stream<unknown, unknown, Self>,
+  )
+  const keep = options?.keep as ((before: unknown, next: unknown) => unknown) | undefined
+  return client.runtime.atom(
+    keep === undefined ? watched : keptBy(watched, keep),
+    options?.initialValue === undefined ? undefined : { initialValue: options.initialValue },
   ) as never
+}
+
+/** What `stream` emits, through `keep`; nothing when `keep` gives back what it emitted last. */
+const keptBy = <E, R>(
+  stream: Stream.Stream<unknown, E, R>,
+  keep: (before: unknown, next: unknown) => unknown,
+): Stream.Stream<unknown, E, R> =>
+  stream.pipe(
+    Stream.mapAccum(
+      (): { readonly last: unknown } | null => null,
+      (state, next) => {
+        const kept = keep(state === null ? null : state.last, next)
+        return state !== null && kept === state.last ? [state, []] : [{ last: kept }, [kept]]
+      },
+    ),
+  )
