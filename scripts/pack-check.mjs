@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process"
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs"
 import { connect } from "node:net"
 import { tmpdir } from "node:os"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 /**
@@ -22,6 +23,9 @@ import { fileURLToPath } from "node:url"
  *   node scripts/pack-check.mjs            the checks below, then the proof that they install
  *   node scripts/pack-check.mjs --static   the checks below only
  *   node scripts/pack-check.mjs --keep     what it made is left where it says
+ *   node scripts/pack-check.mjs --archives <folder>
+ *                                          once all is proven, the archives are copied there, for
+ *                                          `scripts/release.mjs` to publish those very files
  *
  * What is published is every package of the workspace that is not `private` (the architecture
  * rule `manifests.rules.ts` names them). For each archive:
@@ -167,7 +171,7 @@ const SHARED = ["@daive/sdk", "effect", "react", "react-dom", "@effect/atom-reac
 const TOPS = ["packages", "plugins"]
 
 /** The published packages: `{ folder, json }`, sorted by folder. */
-const published = () =>
+export const published = () =>
   TOPS.filter((top) => existsSync(join(ROOT, top)))
     .flatMap((top) =>
       readdirSync(join(ROOT, top), { withFileTypes: true })
@@ -183,7 +187,7 @@ const published = () =>
     .sort((a, b) => a.folder.localeCompare(b.folder))
 
 /** The environment of what this script starts: nothing of a Daive that runs here decides for it. */
-const environment = () =>
+export const environment = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("DAIVE_")))
 
 const run = (command, args, cwd) => {
@@ -1010,8 +1014,13 @@ const proveGuide = async (packed, to) => {
 
 const main = async () => {
   const options = process.argv.slice(2)
+  const archivesAt = options.indexOf("--archives")
+  const archives = archivesAt === -1 ? null : options.splice(archivesAt, 2)[1]
   const unknown = options.filter((option) => option !== "--static" && option !== "--keep")
   if (unknown.length > 0) throw new Error(`Unknown option ${unknown.join(" ")}`)
+  if (archives !== null && (archives === undefined || options.includes("--static"))) {
+    throw new Error("--archives takes a folder, and the whole proof")
+  }
   const to = realpathSync(mkdtempSync(join(tmpdir(), "daive-pack-")))
   const keep = options.includes("--keep")
   const packed = []
@@ -1037,6 +1046,9 @@ const main = async () => {
       await prove(packed, to)
       console.log("")
       await proveGuide(packed, to)
+      if (archives !== null) {
+        for (const { archive } of packed) copyFileSync(archive, join(archives, basename(archive)))
+      }
     }
   } finally {
     if (keep) console.log(`\nWhat was made is in ${to}`)
