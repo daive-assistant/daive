@@ -33,13 +33,12 @@ import { RpcTest } from "effect/rpc"
 import { ActionsNowLive } from "../../../src/server/app/ActionsNowLive.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { Launcher } from "../../../src/server/runs/index.ts"
+import { Launcher, Runs, ruleRunIdOf } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   ActionsNow,
   AUTOMATION_CHANGED_KIND,
   AutomationNotices,
-  automationNoticeKey,
   changedNoticeKey,
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
@@ -50,9 +49,11 @@ import {
   TriggersLive,
   triggersFacetOf,
 } from "../../../src/server/triggers/index.ts"
-import { keyOf } from "../../helpers.ts"
+import { eventually, keyOf } from "../../helpers.ts"
 import {
+  approve,
   fire,
+  heldNow,
   launch as launched,
   requestFor,
   runOf,
@@ -176,7 +177,7 @@ const setGuardrails = (patch: Partial<typeof DEFAULT_AUTOMATIONS>) =>
   )
 
 /**
- * What the triggers told: the notices sent, the keys of the waiting ones read since, and those of
+ * What the triggers told: the notices sent, the keys of the other ones read since, and those of
  * the notices that a rule no longer starts alone read since.
  */
 interface Told {
@@ -303,10 +304,13 @@ describe("my yes to a rule starting alone", () => {
           const again = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }), "r-1", "core")
           assert.strictEqual(again.outcome, "started")
 
-          // "Asks me first": what fires next waits, with no note.
+          // "Asks me first": what fires next waits for my go-ahead, saying the rule asks first.
           yield* client.AskFirst({ owner: "core", rule: "r-1" })
           const asks = yield* firingOf(yield* ping({ kind: "acme.issue", id: "10" }), "r-1", "core")
-          assert.deepStrictEqual([asks.outcome, asks.note], ["held", null])
+          assert.deepStrictEqual(
+            [asks.outcome, asks.mode, keyOf(asks.note)],
+            ["held", "ask", "core.triggers.note.asks"],
+          )
           const gone = yield* client.AskFirst({ owner: "core", rule: "nope" }).pipe(Effect.flip)
           assert.strictEqual(keyOf(gone.message), "core.triggers.release.ruleGone")
         }).pipe(
@@ -354,7 +358,7 @@ describe("my yes to a rule starting alone", () => {
     ),
   )
 
-  it.live("waits, saying so, while its action is not known to Daive", () =>
+  it.live("is skipped, saying so, while its action is not known to Daive", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         // The kind is there, then its plugin goes.
@@ -365,8 +369,8 @@ describe("my yes to a rule starting alone", () => {
         yield* standingOf("acme", "r-1", (one) => one === "unknown")
         const fired = yield* firingOf(yield* ping())
         assert.deepStrictEqual(
-          [fired.outcome, keyOf(fired.note)],
-          ["held", "core.triggers.note.actionUnknown"],
+          [fired.outcome, fired.run, keyOf(fired.note)],
+          ["skipped", null, "core.triggers.note.actionUnknown"],
         )
         // Nothing to allow while it is not known.
         const client = yield* RpcTest.makeClient(TriggerRpcs)
@@ -412,15 +416,18 @@ describe("the firing engine", () => {
           run.targets.target?.map((one) => one.id),
           ["7"],
         )
-        // Asking first, it waits for my go-ahead, launches nothing, and tells me once.
+        // Asking first, its run waits in the queue for my go-ahead, saying why; the triggers tell
+        // nothing of it themselves (the run's own notice does).
         const queued = yield* firingOf(event, "r-3")
-        assert.strictEqual(queued.outcome, "held")
-        assert.isNull(queued.run)
-        yield* Effect.sleep("50 millis")
+        assert.deepStrictEqual([queued.outcome, queued.mode], ["held", "ask"])
+        const waits = yield* (yield* Runs).get(queued.run ?? "")
         assert.deepStrictEqual(
-          kept.notices.map((one) => [one.kind, one.key, one.href]),
-          [["automation.waiting", automationNoticeKey("acme/r-3"), "/automations"]],
+          [waits.status, waits.hold?.approval, keyOf(waits.hold?.note)],
+          ["queued", true, "core.triggers.note.asks"],
         )
+        assert.strictEqual(waits.grant.behind, "rule")
+        yield* Effect.sleep("50 millis")
+        assert.deepStrictEqual(kept.notices, [])
         // A `where` that does not hold, or a rule disabled, fires nothing.
         const all = yield* rules.firings
         assert.isFalse(all.some((one) => one.rule === "r-2" || one.rule === "r-4"))
@@ -462,18 +469,20 @@ describe("the firing engine", () => {
     ),
   )
 
-  it.live("fires once per event, across a restart, and a cut launch waits for me", () =>
+  it.live("fires once per event, across a restart, and a cut launch is launched again, once", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         const workspaces = [workspaceAt("api", folder)]
         const start = registerAcme(() => Effect.void)
         const first = yield* Effect.gen(function* () {
           yield* start
+          // An event before the rule: it fires nothing, but a cut launch is kept for it below.
+          const early = yield* ping(ISSUE_8)
           yield* saveAlone("acme", rule())
           const event = yield* ping()
           const fired = yield* firingOf(event)
           yield* succeeded(fired.run)
-          return { event, fired }
+          return { early, event, fired }
         }).pipe(Effect.provide(triggersApp(home, workspaces)), Effect.scoped)
 
         // Read again from the start, and a launch a stop cut, as the files hold them.
@@ -485,8 +494,9 @@ describe("the firing engine", () => {
         const kept = fired.firings.find((one: Firing) => one.id === first.fired.id)
         const cut = {
           ...kept,
-          id: "acme/r-1@cut",
-          event: { ...kept.event, id: "cut" },
+          id: `acme/r-1@${first.early}`,
+          event: { ...kept.event, id: first.early },
+          target: ISSUE_8,
           status: "launching",
           run: null,
         }
@@ -499,9 +509,13 @@ describe("the firing engine", () => {
         yield* Effect.gen(function* () {
           yield* start
           const rules = yield* Rules
-          const recovered = yield* firingOf("cut")
-          assert.strictEqual(recovered.outcome, "held")
-          assert.strictEqual(keyOf(recovered.note), "core.triggers.note.interrupted")
+          // Its run was not made: launched now, alone as it was going to.
+          const recovered = yield* firingOf(first.early)
+          assert.deepStrictEqual(
+            [recovered.outcome, recovered.mode, recovered.run],
+            ["started", "alone", ruleRunIdOf("acme/r-1", first.early)],
+          )
+          yield* succeeded(recovered.run)
           // Its run was made: launched, never offered to run a second time.
           const made = yield* firingOf(first.event)
           assert.strictEqual(made.outcome, "started")
@@ -524,25 +538,34 @@ describe("the firing engine", () => {
           yield* registerAcme(() => Effect.void)
           yield* saveAlone("acme", rule())
 
+          // Paused: its run waits in the queue, alone, then starts once the pause is over.
           yield* setGuardrails({ paused: true })
           const paused = yield* firingOf(yield* ping())
-          assert.strictEqual(paused.outcome, "held")
-          assert.strictEqual(keyOf(paused.note), "core.triggers.note.paused")
+          assert.deepStrictEqual(
+            [paused.outcome, paused.mode, paused.note],
+            ["held", "alone", null],
+          )
 
-          yield* setGuardrails({ perRuleDay: 1 })
+          // The paused one started alone today too: the second is the last of the day.
+          yield* setGuardrails({ perRuleDay: 2 })
+          yield* succeeded(paused.run)
           const once = yield* firingOf(yield* ping())
           assert.strictEqual(once.outcome, "started")
           yield* succeeded(once.run)
+          // Past the cap of its day, its run waits for my go-ahead, saying why.
           const twice = yield* firingOf(yield* ping())
-          assert.strictEqual(twice.outcome, "held")
+          assert.deepStrictEqual([twice.outcome, twice.mode], ["held", "ask"])
           assert.strictEqual(keyOf(twice.note), "core.triggers.note.capReached")
+          const capped = yield* (yield* Runs).get(twice.run ?? "")
+          assert.isTrue(capped.hold?.approval)
 
+          // On another target: the run that waits for me on #7 skips what fires there.
           yield* setGuardrails({ perRun: 1 })
-          const inRun = yield* firingOf(yield* ping(ISSUE_7, {}, { run: "r-x", root: "r-x" }))
+          const inRun = yield* firingOf(yield* ping(ISSUE_8, {}, { run: "r-x", root: "r-x" }))
           assert.strictEqual(inRun.outcome, "started")
           assert.strictEqual(inRun.root, "r-x")
           yield* succeeded(inRun.run)
-          const againInRun = yield* firingOf(yield* ping(ISSUE_7, {}, { run: "r-x", root: "r-x" }))
+          const againInRun = yield* firingOf(yield* ping(ISSUE_8, {}, { run: "r-x", root: "r-x" }))
           assert.strictEqual(againInRun.outcome, "skipped")
           assert.strictEqual(keyOf(againInRun.note), "core.triggers.note.perRun")
 
@@ -556,7 +579,7 @@ describe("the firing engine", () => {
   )
 
   it.live(
-    "skips while its action runs on the target, waits past the runs alone at once, and when its plan needs me",
+    "skips while its action runs on the target, waits in the queue past the places alone, and is skipped when its plan needs me",
     () =>
       withHome((home, folder) =>
         Effect.gen(function* () {
@@ -570,23 +593,29 @@ describe("the firing engine", () => {
           assert.strictEqual(busy.run, first.run)
           assert.strictEqual(keyOf(busy.note), "core.triggers.note.busy")
 
-          // One run launched alone is under way: with a cap of one, the next waits for me.
+          // One run launched alone takes a place: with one place for them, the next waits in the
+          // queue, alone, with no go-ahead of mine to give.
           yield* setGuardrails({ atOnce: 1 })
           const crowded = yield* firingOf(yield* ping(ISSUE_8))
-          assert.strictEqual(crowded.outcome, "held")
-          assert.strictEqual(keyOf(crowded.note), "core.triggers.note.atOnce")
-          // My go-ahead is not held by it.
-          const { run } = yield* (yield* RpcTest.makeClient(TriggerRpcs)).RunQueuedFiring({
-            id: crowded.id,
-          })
-          const released = yield* waitStatus(run, "running")
-          assert.isTrue(released.launchedBy._tag === "Rule" && released.launchedBy.released)
-          // Nor does a run I released count among those launched alone.
+          assert.deepStrictEqual(
+            [crowded.outcome, crowded.mode, crowded.note],
+            ["held", "alone", null],
+          )
+          // A second place: it starts on its own.
           yield* setGuardrails({ atOnce: 2 })
-          const second = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }))
-          assert.strictEqual(second.outcome, "started")
+          yield* waitStatus(crowded.run ?? "", "running")
+          // A run I launch is no automation's: their places do not hold it.
+          const mine = yield* (yield* Launcher).launch(
+            yield* requestFor(
+              TRIAGE,
+              [{ kind: "acme.issue", id: "9" }],
+              [workspaceAt("api", folder)],
+            ),
+            { _tag: "Me" },
+          )
+          yield* waitStatus(mine.id, "running")
 
-          // On no target, it cannot be planned alone: it waits for me, saying why.
+          // On no target, it cannot be planned alone: skipped, saying why.
           yield* setGuardrails({})
           yield* saveAlone("acme", rule({ id: "r-2", on: ["custom.nowhere"] }))
           const nowhere = yield* (yield* Events).dispatch({
@@ -596,7 +625,7 @@ describe("the firing engine", () => {
             trust: "own",
           })
           const waits = yield* firingOf(nowhere.event.id, "r-2")
-          assert.strictEqual(waits.outcome, "held")
+          assert.strictEqual(waits.outcome, "skipped")
           assert.isNull(waits.run)
           assert.isNotNull(waits.note)
         }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
@@ -604,11 +633,10 @@ describe("the firing engine", () => {
   )
 
   it.live(
-    "holds each event to its own conditions, and runs a firing that waits on my go-ahead",
+    "holds each event to its own conditions, and starts a run that waits on my go-ahead",
     () =>
-      withHome((home, folder) => {
-        const kept = told()
-        return Effect.gen(function* () {
+      withHome((home, folder) =>
+        Effect.gen(function* () {
           yield* registerAcme(() => Effect.void)
           const rules = yield* Rules
           // Two events, the first held to a branch of its own.
@@ -634,9 +662,9 @@ describe("the firing engine", () => {
           assert.strictEqual(other.outcome, "held")
           assert.isFalse((yield* rules.firings).some((one) => one.event.id === off))
 
-          // My go-ahead: its rule launches on its event, released by me, mine.
-          const client = yield* RpcTest.makeClient(TriggerRpcs)
-          const { run } = yield* client.RunQueuedFiring({ id: waits.id })
+          // My go-ahead: its run starts, released by me, mine.
+          const run = waits.run ?? ""
+          assert.deepStrictEqual(yield* approve(run), [])
           const ran = yield* succeeded(run)
           assert.deepStrictEqual(ran.launchedBy, {
             _tag: "Rule",
@@ -648,103 +676,102 @@ describe("the firing engine", () => {
           })
           assert.deepStrictEqual([ran.grant.behind, ran.grant.gesture], ["me", true])
           const released = yield* firingOf(on)
-          assert.strictEqual(released.outcome, "started")
-          assert.strictEqual(released.run, run)
-          assert.isTrue(released.released)
-          // Its owner reads it again, launched: it followed it while it waited.
+          assert.deepStrictEqual([released.outcome, released.run], ["started", run])
+          // Its owner reads it, launched, its run named.
           const followed = yield* fire(
-            rules.follow("acme", waits.settledAt).pipe(Stream.map((one) => [one])),
+            rules.follow("acme", null).pipe(Stream.map((one) => [one])),
             on,
           )
-          assert.strictEqual(followed.outcome, "started")
+          assert.strictEqual(followed.run, run)
+          // Twice: it no longer waits for my go-ahead, and comes back as changed.
+          assert.deepStrictEqual(yield* approve(run), [run])
 
-          // Twice, or one that is not there: refused, saying why.
-          const again = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
-          assert.strictEqual(keyOf(again.message), "core.triggers.release.notWaiting")
-          const gone = yield* client.RunQueuedFiring({ id: "acme/r-1@nope" }).pipe(Effect.flip)
-          assert.strictEqual(keyOf(gone.message), "core.triggers.release.gone")
-
-          // The notice of the rule: told when each waited, read once none waits any more.
-          yield* rules.dismiss("acme", [other.id])
-          const read = yield* Effect.gen(function* () {
-            for (let i = 0; i < 100 && kept.ended.length === 0; i++)
-              yield* Effect.sleep("20 millis")
-            return kept.ended
-          })
-          assert.deepStrictEqual(read, [automationNoticeKey("acme/r-1")])
-          assert.deepStrictEqual(
-            kept.notices.map((one) => one.key),
-            [automationNoticeKey("acme/r-1"), automationNoticeKey("acme/r-1")],
+          // The plugin withdraws what its rule left in the queue: cancelled, saying why.
+          const engine = yield* TriggerEngine
+          yield* engine.withdraw("acme", [other.run ?? ""])
+          const withdrawn = yield* waitStatus(other.run ?? "", "cancelled")
+          assert.strictEqual(keyOf(withdrawn.error), "core.triggers.note.withdrawn")
+          // Not a run of its rules in the queue (one that ran, another plugin's): refused, and
+          // nothing cancelled.
+          const ended = yield* Effect.flip(engine.withdraw("acme", [run]))
+          assert.strictEqual(keyOf(ended.message), "core.triggers.refused.notTheirs")
+          const third = yield* firingOf(
+            yield* ping({ kind: "acme.issue", id: "9" }, { branch: "main" }),
           )
-        }).pipe(
-          Effect.provide(triggersApp(home, [workspaceAt("api", folder)], kept)),
-          Effect.scoped,
-        )
-      }),
+          const others = yield* Effect.flip(engine.withdraw("other", [third.run ?? ""]))
+          assert.strictEqual(keyOf(others.message), "core.triggers.refused.notTheirs")
+          assert.strictEqual((yield* (yield* Runs).get(third.run ?? "")).status, "queued")
+        }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+      ),
   )
 
-  it.live("holds what a plugin launches alone to the pause and the caps, and says why", () =>
-    withHome((home, folder) =>
-      Effect.gen(function* () {
-        const left = yield* Deferred.make<void>()
-        yield* registerAcme(() => Deferred.await(left))
-        const engine = yield* TriggerEngine
-        const launch = (trigger: string, id: string, plugin = "acme") =>
-          launched(
-            triggersFacetOf(engine, plugin).launch({
-              trigger,
-              subject: TRIAGE,
-              targets: [{ kind: "acme.issue", id }],
-            }),
+  it.live(
+    "puts what a plugin launches alone in the queue: the pause and the places hold it there",
+    () =>
+      withHome((home, folder) =>
+        Effect.gen(function* () {
+          const left = yield* Deferred.make<void>()
+          yield* registerAcme(() => Deferred.await(left))
+          const engine = yield* TriggerEngine
+          const launch = (trigger: string, id: string, plugin = "acme") =>
+            launched(
+              triggersFacetOf(engine, plugin).launch({
+                trigger,
+                subject: TRIAGE,
+                targets: [{ kind: "acme.issue", id }],
+              }),
+            )
+          /** Its run, held in the queue: never refused. */
+          const heldOf = (trigger: string, id: string, plugin?: string) =>
+            Effect.map(launch(trigger, id, plugin), (one) => {
+              assert.deepStrictEqual([one.outcome, one.needs, one.message], ["held", [], null])
+              return runOf(one)
+            })
+
+          // Paused: it waits in the queue, then starts once the pause is over.
+          yield* setGuardrails({ paused: true })
+          const paused = yield* heldOf("nightly", "1")
+          assert.deepStrictEqual(
+            [paused.launchedBy, paused.grant.behind, paused.hold?.approval],
+            [{ _tag: "Trigger", trigger: "acme/nightly" }, "nobody", false],
           )
-        /** What came of the launch, and why when it did not start. */
-        const outcomeOf = (trigger: string, id: string, plugin?: string) =>
-          Effect.map(launch(trigger, id, plugin), (one) => {
-            assert.deepStrictEqual(one.needs, [])
-            return [one.outcome, keyOf(one.message)]
-          })
-        const startedOf = (trigger: string, id: string, plugin?: string) =>
-          Effect.map(launch(trigger, id, plugin), runOf)
+          yield* setGuardrails({ atOnce: 2, perRuleDay: 2 })
+          yield* waitStatus(paused.id, "running")
 
-        yield* setGuardrails({ paused: true })
-        assert.deepStrictEqual(yield* outcomeOf("nightly", "1"), [
-          "refused",
-          "core.triggers.note.paused",
-        ])
+          // At once: the runs of the rules and of the triggers count together, mine does not.
+          const mine = yield* (yield* Launcher).launch(
+            yield* requestFor(TRIAGE, [ISSUE_8], [workspaceAt("api", folder)]),
+            { _tag: "Me" },
+          )
+          yield* waitStatus(mine.id, "running")
+          yield* saveAlone("core", rule())
+          const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
+          assert.strictEqual(fired.outcome, "started")
+          yield* waitStatus(fired.run ?? "", "running")
+          const crowded = yield* heldOf("nightly", "2")
+          assert.isFalse(crowded.hold?.approval)
+          const ruleHeld = yield* firingOf(
+            yield* ping({ kind: "acme.issue", id: "9" }),
+            "r-1",
+            "core",
+          )
+          assert.deepStrictEqual([ruleHeld.outcome, ruleHeld.mode], ["held", "alone"])
 
-        // At once: the runs of the rules and of the triggers count together, mine does not.
-        yield* setGuardrails({ atOnce: 2, perRuleDay: 2 })
-        const mine = yield* (yield* Launcher).launch(
-          yield* requestFor(TRIAGE, [ISSUE_8], [workspaceAt("api", folder)]),
-          { _tag: "Me" },
-        )
-        const first = yield* startedOf("nightly", "1")
-        assert.deepStrictEqual(
-          [first.launchedBy, first.grant.behind],
-          [{ _tag: "Trigger", trigger: "acme/nightly" }, "nobody"],
-        )
-        yield* saveAlone("core", rule())
-        const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
-        assert.strictEqual(fired.outcome, "started")
-        assert.deepStrictEqual(yield* outcomeOf("nightly", "2"), [
-          "refused",
-          "core.triggers.note.atOnce",
-        ])
-        const held = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }), "r-1", "core")
-        assert.strictEqual(keyOf(held.note), "core.triggers.note.atOnce")
+          // Of the day: each trigger has its own count, as each rule has; past it, its run waits
+          // for my go-ahead, saying why.
+          const capped = yield* heldOf("nightly", "3")
+          assert.deepStrictEqual(
+            [capped.hold?.approval, keyOf(capped.hold?.note)],
+            [true, "core.triggers.note.capReached"],
+          )
+          assert.isFalse((yield* heldOf("weekly", "3")).hold?.approval)
+          assert.isFalse((yield* heldOf("nightly", "3", "other")).hold?.approval)
 
-        // Of the day: each trigger has its own count, as each rule has; a refusal does not count.
-        yield* Deferred.succeed(left, undefined)
-        for (const id of [mine.id, first.id, fired.run]) yield* succeeded(id)
-        yield* succeeded((yield* startedOf("nightly", "2")).id)
-        assert.deepStrictEqual(yield* outcomeOf("nightly", "3"), [
-          "refused",
-          "core.triggers.note.capReached",
-        ])
-        yield* succeeded((yield* startedOf("weekly", "3")).id)
-        yield* succeeded((yield* startedOf("nightly", "3", "other")).id)
-      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
-    ),
+          // Once places are free, what waits alone starts on its own.
+          yield* Deferred.succeed(left, undefined)
+          for (const id of [mine.id, paused.id, fired.run ?? "", crowded.id]) yield* succeeded(id)
+        }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+      ),
   )
 
   it.live("holds a plugin's Resume of a run launched alone to the pause and the cap at once", () =>
@@ -787,8 +814,9 @@ describe("the firing engine", () => {
         yield* engine.resumeFor(mine.id)
         yield* succeeded(mine.id)
 
+        // Counted as the queue counts: the places what started alone takes now.
         yield* setGuardrails({ atOnce: 1 })
-        yield* launch("8")
+        yield* waitStatus((yield* launch("8")).id, "running")
         assert.strictEqual(yield* refusalOf(broke.id), "core.triggers.note.atOnce")
         yield* setGuardrails({ atOnce: 2 })
         yield* engine.resumeFor(broke.id)
@@ -852,17 +880,22 @@ describe("the firing engine", () => {
         const triggers = triggersFacetOf(yield* TriggerEngine, "acme")
         const both = yield* Effect.all(
           ["1", "2"].map((id) =>
-            launched(
-              triggers.launch({
-                trigger: "nightly",
-                subject: TRIAGE,
-                targets: [{ kind: "acme.issue", id }],
-              }),
-            ),
+            triggers.launch({
+              trigger: "nightly",
+              subject: TRIAGE,
+              targets: [{ kind: "acme.issue", id }],
+            }),
           ),
           { concurrency: "unbounded" },
         )
-        assert.deepStrictEqual(both.map((one) => one.outcome).sort(), ["refused", "started"])
+        const runs = yield* Runs
+        const statuses = yield* eventually(
+          Effect.forEach(both, (one) => Effect.map(runs.get(one.id), (run) => run.status)),
+          (now) => now.includes("running"),
+        )
+        assert.deepStrictEqual([...statuses].sort(), ["queued", "running"])
+        const waiting = both[statuses.indexOf("queued")]
+        assert.isTrue(yield* heldNow(waiting?.id ?? ""))
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -871,7 +904,7 @@ describe("the firing engine", () => {
     withHome((home, folder) =>
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
-        const facet = rulesFacetOf(yield* Rules, yield* Preferences, "acme")
+        const facet = rulesFacetOf(yield* Rules, yield* TriggerEngine, yield* Preferences, "acme")
         const allowed = { at: 1, saw: null }
         // A yes slipped in what it saves is never kept, by `save` nor by `replace`.
         const saved = yield* facet.save({ ...rule(), allowed } as RuleSpec)
@@ -888,18 +921,22 @@ describe("the firing engine", () => {
         const event = yield* ping()
         const waits = yield* firingOf(event)
         assert.strictEqual(waits.outcome, "held")
-        assert.isNull(waits.run)
-        const { run } = yield* (yield* RpcTest.makeClient(TriggerRpcs)).RunQueuedFiring({
-          id: waits.id,
-        })
-        const ran = yield* succeeded(run)
+        assert.isNotNull(waits.run)
+        assert.deepStrictEqual(yield* approve(waits.run ?? ""), [])
+        const ran = yield* succeeded(waits.run)
         assert.strictEqual(ran.grant.behind, "me")
         assert.isTrue(ran.launchedBy._tag === "Rule" && ran.launchedBy.released === true)
+
+        // A rule it no longer has cancels what it left in the queue, saying it was deleted.
+        const r2 = yield* firingOf(event, "r-2")
+        yield* facet.replace([rule()])
+        const deleted = yield* waitStatus(r2.run ?? "", "cancelled")
+        assert.strictEqual(keyOf(deleted.error), "core.triggers.note.ruleDeleted")
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
 
-  it.live("refuses my go-ahead to what a rule I turned off since left waiting", () =>
+  it.live("a rule I turned off fires no more, and what it left waits for me", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
@@ -909,15 +946,17 @@ describe("the firing engine", () => {
         const waits = yield* firingOf(event, "r-1", "core")
         assert.strictEqual(waits.outcome, "held")
         yield* client.SaveRule({ rule: rule({ enabled: false }) })
-        const refused = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
-        assert.strictEqual(keyOf(refused.message), "core.triggers.release.ruleOff")
+        const next = yield* ping()
+        // Read in order: one more event, fired by nothing.
+        yield* Effect.sleep("100 millis")
+        assert.isFalse((yield* (yield* Rules).firings).some((one) => one.event.id === next))
         const still = yield* firingOf(event, "r-1", "core")
-        assert.deepStrictEqual([still.outcome, still.run], ["held", null])
+        assert.deepStrictEqual([still.outcome, still.run], ["held", waits.run])
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
 
-  it.live("a launch that dies leaves the firing waiting for me, saying why, never launching", () =>
+  it.live("a launch that dies skips the firing, saying why, never launching", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
@@ -928,13 +967,8 @@ describe("the firing engine", () => {
         const fired = yield* firingOf(event, "r-1", "core")
         assert.deepStrictEqual(
           [fired.outcome, fired.run, keyOf(fired.note)],
-          ["held", null, "core.triggers.note.launchFailed"],
+          ["skipped", null, "core.triggers.note.launchFailed"],
         )
-        // My go-ahead dies the same: refused with why, and it waits again.
-        const refused = yield* client.RunQueuedFiring({ id: fired.id }).pipe(Effect.flip)
-        assert.strictEqual(keyOf(refused.message), "core.triggers.note.launchFailed")
-        const again = yield* firingOf(event, "r-1", "core")
-        assert.deepStrictEqual([again.outcome, again.released], ["held", false])
       }).pipe(
         Effect.provide(
           triggersApp(home, [workspaceAt("api", folder)], told(), (real) =>
@@ -986,11 +1020,12 @@ describe("the firing engine", () => {
     }),
   )
 
-  it.live("keeps my own rules apart: saved, dismissed and deleted as the core's", () =>
+  it.live("keeps my own rules apart: saved, withdrawn and deleted as the core's", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {
         yield* registerAcme(() => Effect.void)
         const rules = yield* Rules
+        const engine = yield* TriggerEngine
         const client = yield* RpcTest.makeClient(TriggerRpcs)
         const mine = yield* client.SaveRule({ rule: rule(), alone: null })
         assert.strictEqual(mine.owner, "core")
@@ -1000,26 +1035,17 @@ describe("the firing engine", () => {
         const theirs = yield* firingOf(event, "r-1", "acme")
         assert.deepStrictEqual([waiting.outcome, theirs.outcome], ["held", "held"])
 
-        // I dismiss what waits for me, mine and the plugin's alike: the page drains both queues.
-        yield* client.DismissFirings({ ids: [waiting.id, theirs.id] })
-        assert.strictEqual((yield* firingOf(event, "r-1", "core")).outcome, "skipped")
-        const dismissed = yield* firingOf(event, "r-1", "acme")
-        assert.strictEqual(dismissed.outcome, "skipped")
-        assert.strictEqual(keyOf(dismissed.note), "core.triggers.note.dismissed")
-        // A plugin's dismissal still touches its own only.
-        const again = yield* ping()
-        const mineAgain = yield* firingOf(again, "r-1", "core")
-        yield* rules.dismiss("acme", [mineAgain.id])
-        assert.strictEqual((yield* firingOf(again, "r-1", "core")).outcome, "held")
+        // A plugin withdraws what its own rules left in the queue, never mine.
+        const refused = yield* Effect.flip(engine.withdraw("acme", [waiting.run ?? ""]))
+        assert.strictEqual(keyOf(refused.message), "core.triggers.refused.notTheirs")
+        yield* engine.withdraw("acme", [theirs.run ?? ""])
+        yield* waitStatus(theirs.run ?? "", "cancelled")
+        assert.strictEqual((yield* (yield* Runs).get(waiting.run ?? "")).status, "queued")
 
-        // Deleting my rule dismisses what waits for it; the plugin's rule stays.
-        const next = yield* ping()
-        const left = yield* firingOf(next, "r-1", "core")
-        assert.strictEqual(left.outcome, "held")
+        // Deleting my rule cancels what it left in the queue; the plugin's rule stays.
         yield* client.DeleteRule({ id: "r-1" })
-        const gone = yield* firingOf(next, "r-1", "core")
-        assert.strictEqual(gone.outcome, "skipped")
-        assert.strictEqual(keyOf(gone.note), "core.triggers.note.dismissed")
+        const gone = yield* waitStatus(waiting.run ?? "", "cancelled")
+        assert.strictEqual(keyOf(gone.error), "core.triggers.note.ruleDeleted")
         assert.deepStrictEqual(
           (yield* rules.list).map((one) => `${one.owner}/${one.id}`),
           ["acme/r-1"],

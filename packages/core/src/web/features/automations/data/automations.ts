@@ -1,6 +1,7 @@
 import { DaiveClient, type NavBadge, watchAtom } from "@daive/sdk/web"
-import { AsyncResult, Atom } from "effect/reactivity"
-import { waitingCountOf } from "../model/rules.ts"
+import { Atom } from "effect/reactivity"
+import { queueViewAtom } from "../../runs/index.ts"
+import { approvalCountOf } from "../model/rules.ts"
 
 /**
  * Every rule (mine and the plugins') and the latest firings of the engine (`WatchAutomations`),
@@ -13,19 +14,20 @@ export const automationsAtom = watchAtom(DaiveClient, "WatchAutomations", undefi
 /** Saves a rule of mine (owner `core`), new or over the one of its id. */
 export const saveRuleAtom = DaiveClient.mutation("SaveRule")
 
-/** Removes a rule of mine; its firings that wait are dismissed with it. */
+/** Removes a rule of mine; the runs it left in the queue are cancelled with it. */
 export const deleteRuleAtom = DaiveClient.mutation("DeleteRule")
 
-/** My go-ahead to a firing that waits: its rule launches on its event, as a launch of mine. */
-export const runQueuedFiringAtom = DaiveClient.mutation("RunQueuedFiring")
+/**
+ * How many runs started alone wait for my go-ahead in the queue (`approvalCountOf`); `null` until
+ * the queue is read.
+ */
+export const approvalCountAtom = Atom.make((get): number | null => {
+  const view = get(queueViewAtom)
+  return view === null ? null : approvalCountOf(view.state.runs)
+})
 
-/** Firings that wait, of any rule, no longer do: skipped, their note saying I dismissed them. */
-export const dismissFiringsAtom = DaiveClient.mutation("DismissFirings")
-
-/** The badge of Automations in the sidebar: how many launches wait for me; none when nothing does. */
+/** The badge of Automations in the sidebar: how many of their runs wait for my go-ahead. */
 export const waitingBadgeAtom = Atom.make((get): NavBadge | null => {
-  const automations = get(automationsAtom)
-  if (!AsyncResult.isSuccess(automations)) return null
-  const count = waitingCountOf(automations.value.firings)
+  const count = get(approvalCountAtom) ?? 0
   return count === 0 ? null : { count, tone: "waiting" }
 })

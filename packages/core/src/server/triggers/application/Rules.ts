@@ -21,14 +21,11 @@ import { Clock, Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
 import {
   allowedRule,
-  dismissedFirings,
   FIRINGS_FILE_NAME,
   FIRINGS_FILE_SPEC,
-  orphanedFirings,
   prunedFirings,
   RULES_FILE_NAME,
   RULES_FILE_SPEC,
-  recoveredFirings,
   replacedRules,
   ruleIn,
   settledAfter,
@@ -95,17 +92,14 @@ export class Rules extends Context.Service<
      */
     readonly adopt: (owner: string, id: string, saw: AloneSight) => Effect.Effect<void>
     /**
-     * The rules of `owner` become `specs`: those not given are removed, and their firings that
-     * wait for my go-ahead are dismissed with them.
+     * The rules of `owner` become `specs`: those not given are removed (the engine cancels the
+     * runs they left in the queue, `TriggerEngine.forget`).
      */
     readonly replace: (
       owner: string,
       specs: ReadonlyArray<RuleSpec>,
     ) => Effect.Effect<ReadonlyArray<Rule>, Refused>
-    /**
-     * Removes the rule `id` of `owner`; nothing when there is none. Its firings stay, those that
-     * wait for my go-ahead dismissed: with no rule, nothing can launch them.
-     */
+    /** Removes the rule `id` of `owner`; nothing when there is none. Its firings stay. */
     readonly remove: (owner: string, id: string) => Effect.Effect<void>
     /** Every rule, of every owner, as saved. */
     readonly list: Effect.Effect<ReadonlyArray<Rule>>
@@ -128,23 +122,18 @@ export class Rules extends Context.Service<
     readonly readUpTo: Effect.Effect<EventCursor | null>
     /** The engine read up to `cursor`: written now when `now` is true, else from time to time. */
     readonly advance: (cursor: EventCursor, now: boolean) => Effect.Effect<void>
-    /** Keeps a new firing, before anything comes of it. */
+    /**
+     * Keeps a new firing, before anything comes of it; one of the same id set aside leaves the
+     * firings set aside.
+     */
     readonly keep: (firing: Firing) => Effect.Effect<void>
     /** Changes the firing `id` with `f`, when it is kept. */
     readonly settle: (id: string, f: (firing: Firing) => Firing) => Effect.Effect<void>
     /**
-     * The firings `ids` of `owner` that still wait for my go-ahead no longer do: skipped, with
-     * why (`dismissedFirings`). The others are left as they are. `null`: of any owner, for me,
-     * who drains every queue on the Automations page.
+     * The firings of an older home that waited for my go-ahead, set aside when its file was read
+     * (`firingsFileV2toV3`): still to launch, each as a run that waits for it.
      */
-    readonly dismiss: (owner: string | null, ids: ReadonlyArray<string>) => Effect.Effect<void>
-    /**
-     * At start: each firing whose launch a stop cut is settled launched when `runOf` finds the
-     * run launched for it, and waits for me otherwise (`recoveredFirings`).
-     */
-    readonly recover: (
-      runOf: (firing: Firing) => Effect.Effect<string | null>,
-    ) => Effect.Effect<void>
+    readonly setAside: Effect.Effect<ReadonlyArray<Firing>>
   }
 >()("@daive/core/server/triggers/Rules") {
   static readonly layer = Layer.effect(
@@ -156,6 +145,7 @@ export class Rules extends Context.Service<
       const firingsFile = yield* home.file(FIRINGS_FILE_NAME, FIRINGS_FILE_SPEC)
       const rules = yield* SubscriptionRef.make((yield* rulesFile.read).rules)
       const firings = yield* SubscriptionRef.make((yield* firingsFile.read).firings)
+      let setAside = (yield* firingsFile.read).setAside
       let cursor = (yield* rulesFile.read).readUpTo
       let cursorWrittenAt = 0
 
@@ -226,7 +216,8 @@ export class Rules extends Context.Service<
 
       /**
        * Writes the firings with `f`, pruned, each one that moved given its own moment of settling
-       * (`stampedFirings`). The firings in memory change with the file, under one lock.
+       * (`stampedFirings`); those set aside whose id they now hold leave the firings set aside. The
+       * firings in memory change with the file, under one lock.
        */
       const changeFirings = (
         f: (held: ReadonlyArray<Firing>, now: number) => ReadonlyArray<Firing>,
@@ -234,37 +225,19 @@ export class Rules extends Context.Service<
         SubscriptionRef.modifyEffect(firings, () =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            const written = yield* firingsFile.update((content) => ({
-              ...content,
-              firings: prunedFirings(
-                stampedFirings(content.firings, f(content.firings, now), now),
-                now,
-              ),
-            }))
+            const written = yield* firingsFile.update((content) => {
+              const next = f(content.firings, now)
+              const ids = new Set(next.map((one) => one.id))
+              return {
+                ...content,
+                firings: prunedFirings(stampedFirings(content.firings, next, now), now),
+                setAside: content.setAside.filter((one) => !ids.has(one.id)),
+              }
+            })
+            setAside = written.setAside
             return [undefined, written.firings] as const
           }),
         )
-
-      const dismissed = (owner: string | null, ids: ReadonlyArray<string>) =>
-        Effect.gen(function* () {
-          const held = yield* SubscriptionRef.get(firings)
-          const waiting = held.some(
-            (one) =>
-              (owner === null || one.owner === owner) &&
-              one.status === "queued" &&
-              ids.includes(one.id),
-          )
-          if (!waiting) return
-          yield* changeFirings((all, now) => dismissedFirings(all, owner, ids, now))
-        })
-
-      /** The firings of `owner` that wait for a rule it no longer has, dismissed. */
-      const orphansDismissed = (owner: string) =>
-        Effect.gen(function* () {
-          const left = yield* SubscriptionRef.get(rules)
-          const held = yield* SubscriptionRef.get(firings)
-          yield* dismissed(owner, orphanedFirings(held, owner, left))
-        })
 
       const save = Effect.fn("triggers.Rules.save")(function* (
         owner: string,
@@ -369,7 +342,6 @@ export class Rules extends Context.Service<
           const next = replacedRules(held, owner, specs.map(withEditorChecked), now)
           return [next.filter((rule) => rule.owner === owner), next] as const
         })
-        yield* orphansDismissed(owner)
         return saved
       })
 
@@ -380,14 +352,14 @@ export class Rules extends Context.Service<
           undefined,
           all.filter((rule) => !(rule.owner === owner && rule.id === id)),
         ])
-        yield* orphansDismissed(owner)
       })
 
       const follow = (owner: string, after: number | null) =>
         Stream.unwrap(
           Effect.sync(() => {
             // Each firing once per status it settles in: a launch under way is not read yet, and a
-            // firing that waited comes again once I gave the go-ahead (a later `settledAt`).
+            // firing settled again (a cut launch launched at the next start) comes again, its
+            // `settledAt` later.
             const seen = new Set<string>()
             const keyOf = (one: Firing) => `${one.id}@${one.settledAt}`
             return SubscriptionRef.changes(firings).pipe(
@@ -446,23 +418,7 @@ export class Rules extends Context.Service<
         ) {
           yield* changeFirings((held) => held.map((one) => (one.id === id ? f(one) : one)))
         }),
-        dismiss: Effect.fn("triggers.Rules.dismiss")(function* (
-          owner: string | null,
-          ids: ReadonlyArray<string>,
-        ) {
-          yield* dismissed(owner, ids)
-        }),
-        recover: Effect.fn("triggers.Rules.recover")(function* (
-          runOf: (firing: Firing) => Effect.Effect<string | null>,
-        ) {
-          const cut = (yield* SubscriptionRef.get(firings)).filter(
-            (one) => one.status === "launching",
-          )
-          if (cut.length === 0) return
-          const runs = new Map<string, string | null>()
-          for (const one of cut) runs.set(one.id, yield* runOf(one))
-          yield* changeFirings((all, now) => recoveredFirings(all, runs, now))
-        }),
+        setAside: Effect.sync(() => setAside),
       })
     }),
   )

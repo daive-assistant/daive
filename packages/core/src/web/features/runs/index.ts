@@ -28,7 +28,7 @@ export {
   useTargetSides,
   WorksOn,
 } from "./components/WorksOn.tsx"
-export { launchManyAtom, useUpNext } from "./data/queue.ts"
+export { launchManyAtom, queueViewAtom, useUpNext } from "./data/queue.ts"
 export {
   resumeRunAtom,
   runsAtom,

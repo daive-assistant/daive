@@ -247,6 +247,8 @@ interface Made {
   readonly readOutside?: boolean
   /** What it owes the session it is launched from once it ends (`Run.tell`); absent: nothing. */
   readonly tell?: Run["tell"]
+  /** It waits in the queue for my go-ahead, saying why (`Hold.approval`, `Hold.note`). */
+  readonly approval?: Text | null
 }
 
 /** What a rule's firing gives its launch (`launchByRule`). */
@@ -263,6 +265,11 @@ export interface RuleFiring {
   readonly outside?: boolean | undefined
   /** I gave this firing my go-ahead myself: it was not launched alone (`LaunchedBy.Rule.released`). */
   readonly released?: boolean | undefined
+  /**
+   * Its run waits in the queue for my go-ahead, saying why (a rule that asks first, one past the
+   * cap of its day): `Hold.approval`, `Hold.note`. Absent: it starts in its turn, alone.
+   */
+  readonly approval?: Text | null | undefined
   /**
    * Refused (`Need.Busy`) when a run of the rule's action is under way on the target, checked
    * with the launch itself: a launch of mine made meanwhile is never doubled by the rule's.
@@ -319,13 +326,14 @@ export class Launcher extends Context.Service<
     ) => Effect.Effect<Run, LaunchRefused>
     /**
      * A launch of the plugin `plugin`'s trigger, by the firing engine alone, which holds it to the
-     * guardrails of Settings › Automations (`TriggerEngine.launchFor`): planned with no dialog,
-     * with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>" }`, nobody behind it, its sessions
-     * in my default mode at most.
+     * cap of its day (`TriggerEngine.launchFor`): planned with no dialog, with
+     * `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>" }`, nobody behind it, its sessions in my
+     * default mode at most. `approval`: its run waits in the queue for my go-ahead, saying why.
      */
     readonly launchByTrigger: (
       plugin: string,
       launch: TriggerLaunch,
+      approval?: Text | null,
     ) => Effect.Effect<Run, LaunchRefused>
     /**
      * A launch of a rule, by the firing engine alone: planned as a trigger's, on the event's
@@ -361,6 +369,11 @@ export class Launcher extends Context.Service<
      * the new plan). Nothing starts once it is no longer `queued` (a Stop came in between).
      */
     readonly startAdmitted: (id: string) => Effect.Effect<void>
+    /**
+     * The run `id`, while it still waits in the queue, leaves it: `cancelled`, `why` its error.
+     * `false` when it no longer was `queued` (it started, or ended): nothing changes then.
+     */
+    readonly cancelQueued: (id: string, why: Text) => Effect.Effect<boolean>
   }
 >()("@daive/core/server/runs/Launcher") {
   static readonly layer = Layer.effect(
@@ -1273,13 +1286,14 @@ export class Launcher extends Context.Service<
             const root = rootOf(held, parent.id) ?? parent
             rank = root.hold?.rank ?? root.createdAt
           }
+          const asks = parent === undefined ? (made.approval ?? null) : null
           const hold: Hold = {
             since: now,
             rank,
             notBefore: null,
-            approval: false,
+            approval: asks !== null,
             tries: 0,
-            note: null,
+            note: asks,
             changes: [],
           }
           const run: Run = {
@@ -1297,7 +1311,8 @@ export class Launcher extends Context.Service<
             sessions: [],
             status: "queued",
             waits: [],
-            waitingForMe: false,
+            // It waits for me while it waits for my go-ahead.
+            waitingForMe: hold.approval,
             // A child of a parent marked `readOutside` starts marked, and so does a rule's run on
             // an event someone else wrote.
             readOutside: (made.parent?.readOutside ?? false) || made.readOutside === true,
@@ -1802,6 +1817,8 @@ export class Launcher extends Context.Service<
           readonly readOutside?: boolean
           /** Refused (`Need.Busy`) when a run of its subject is under way on one of its targets. */
           readonly notTwice?: boolean
+          /** It waits in the queue for my go-ahead, saying why. */
+          readonly approval?: Text | null
         },
         by: LaunchedBy,
         grant: Grant,
@@ -1851,6 +1868,7 @@ export class Launcher extends Context.Service<
                 parent: undefined,
                 fromParent: null,
                 readOutside: launch.readOutside === true,
+                approval: launch.approval ?? null,
               })
             }),
           )
@@ -1859,10 +1877,11 @@ export class Launcher extends Context.Service<
       const launchByTrigger = Effect.fn("runs.Launcher.launchByTrigger")(function* (
         plugin: string,
         launch: TriggerLaunch,
+        approval?: Text | null,
       ) {
         const mine = (yield* preferences.get).sessions.permissionMode
         return yield* launchAlone(
-          launch,
+          { ...launch, approval: approval ?? null },
           { _tag: "Trigger", trigger: triggerKeyOf(plugin, launch.trigger) },
           grantOf({ _tag: "Alone", behind: "nobody", mine }),
         )
@@ -1888,6 +1907,7 @@ export class Launcher extends Context.Service<
             workspace,
             readOutside: firing.outside === true,
             notTwice: firing.notTwice === true,
+            approval: firing.approval ?? null,
           },
           {
             _tag: "Rule",
@@ -2012,6 +2032,18 @@ export class Launcher extends Context.Service<
             current.status === "queued" ? f(current, now) : current,
           ),
         )
+
+      const cancelQueued = Effect.fn("runs.Launcher.cancelQueued")(function* (
+        id: string,
+        why: Text,
+      ) {
+        let left = false
+        yield* whileQueued(id, (current, now) => {
+          left = true
+          return moved(current, "cancelled", now, { error: why })
+        })
+        return left
+      })
 
       /**
        * The root `run`, waiting since long, planned again on what it would run now, with its
@@ -2169,6 +2201,7 @@ export class Launcher extends Context.Service<
         pause,
         abandon,
         startAdmitted,
+        cancelQueued,
       })
     }),
   )

@@ -1,27 +1,28 @@
 import {
   type Firing,
   type FiringStatus,
+  type GateRun,
   literal,
+  NO_CLAIMS,
   type Rule,
   type TargetLookup,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
+  approvalCountOf,
   type ConditionWording,
   conditionLinesOf,
   firingRulesOf,
   firingsOfRule,
   firingTargetsOf,
   historyOf,
-  isDismissable,
   isUnknownRule,
   lastFiringsOf,
+  needsLaunch,
   pluginEditorOf,
   ruleConditionsOf,
   rulesByOwner,
   targetLabelsOf,
-  waitingCountOf,
-  waitingOf,
 } from "./rules.ts"
 
 const rule = (id: string, more: Partial<Rule> = {}): Rule => ({
@@ -110,16 +111,14 @@ describe("the rules of the Automations page", () => {
 
 describe("the firings of the Automations page", () => {
   const firings = [
-    firing("e4", "queued", 40),
+    firing("e4", "launched", 40, { run: "r4", settledAt: 41 }),
     firing("e3", "launched", 30, { run: "r3", settledAt: 35 }),
-    firing("e2", "queued", 20, { owner: "forge", rule: "watch", ruleName: "Watch" }),
+    firing("e2", "launching", 20, { owner: "forge", rule: "watch", ruleName: "Watch" }),
     firing("e1", "skipped", 10, { settledAt: 50 }),
   ]
 
-  it("puts what waits for me the oldest first, and the rest the latest settled first", () => {
-    expect(waitingOf(firings).map((one) => one.id)).toEqual(["e2", "e4"])
-    expect(waitingCountOf(firings)).toBe(2)
-    expect(historyOf(firings).map((one) => one.id)).toEqual(["e1", "e3"])
+  it("lists them the latest settled first", () => {
+    expect(historyOf(firings).map((one) => one.id)).toEqual(["e1", "e4", "e3", "e2"])
   })
 
   it("keeps each rule's latest firing", () => {
@@ -137,8 +136,55 @@ describe("the firings of the Automations page", () => {
     ])
   })
 
-  it("dismisses here only what waits of my own rules", () => {
-    expect(firings.map(isDismissable)).toEqual([true, false, false, false])
+  it("offers to open the launch only of what was skipped because its plan needs me", () => {
+    const skipped = (key: string) =>
+      firing("s", "skipped", 1, { note: { key: `core.triggers.note.${key}` } })
+    expect(
+      ["workspace", "input", "targetGone", "issues", "depth", "busy"].map((key) =>
+        needsLaunch(skipped(key)),
+      ),
+    ).toEqual([true, true, true, true, false, false])
+    expect(needsLaunch(firing("l", "launched", 1, { run: "r" }))).toBe(false)
+  })
+})
+
+describe("the runs of the automations that wait for my go-ahead", () => {
+  const run = (id: string, more: Partial<GateRun> = {}): GateRun => ({
+    id,
+    parent: null,
+    kind: "agent",
+    subject: "agent:review",
+    status: "queued",
+    createdAt: 1,
+    startedAt: null,
+    updatedAt: 1,
+    alone: true,
+    claims: NO_CLAIMS,
+    hold: {
+      since: 1,
+      rank: 1,
+      notBefore: null,
+      approval: true,
+      tries: 0,
+      note: null,
+      changes: [],
+    },
+    ...more,
+  })
+
+  it("count the roots started alone that wait for it in the queue, never mine nor a step", () => {
+    const hold = run("x").hold
+    const held = run("held", { hold: hold === null ? null : { ...hold, approval: false } })
+    expect(
+      approvalCountOf([
+        run("a"),
+        run("b"),
+        held,
+        run("mine", { alone: false }),
+        run("step", { parent: "a" }),
+        run("on", { status: "running" }),
+      ]),
+    ).toBe(2)
   })
 })
 
@@ -147,7 +193,7 @@ describe("the targets of the firings", () => {
 
   it("lists each target once, in the order the firings come", () => {
     const targets = firingTargetsOf([
-      firing("a", "queued", 1, { target: mergeRequest("1042") }),
+      firing("a", "skipped", 1, { target: mergeRequest("1042") }),
       firing("b", "skipped", 2, { target: null }),
       firing("c", "launched", 3, { target: mergeRequest("7") }),
       firing("d", "launched", 4, { target: mergeRequest("1042") }),

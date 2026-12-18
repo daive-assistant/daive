@@ -7,8 +7,8 @@ import {
   EventCursor,
   Firing,
   type FiringStatus,
+  type Hold,
   isDaivePage,
-  isRunUnderWay,
   type LaunchedBy,
   type Need,
   Rule,
@@ -18,7 +18,7 @@ import {
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { Schema } from "effect"
-import { firingsFileV1toV2, rulesFileV1toV2 } from "./ruleMigrations.ts"
+import { firingsFileV1toV2, firingsFileV2toV3, rulesFileV1toV2 } from "./ruleMigrations.ts"
 
 const DAY = 86_400_000
 
@@ -39,26 +39,31 @@ export const RULES_FILE_SPEC = {
   empty: { version: 2, rules: [], readUpTo: null } satisfies RulesFile,
 } as const
 
-/** The firings kept: the history of the Automations page, and the idempotence of a rule. */
+/**
+ * The firings kept: the history of the Automations page, and the idempotence of a rule.
+ * `setAside`: the firings of an older home that waited for my go-ahead (`firingsFileV2toV3`), each
+ * still to launch as a run that waits for it, once the plugins are there.
+ */
 export const FiringsFile = Schema.Struct({
-  version: Schema.Literal(2),
+  version: Schema.Literal(3),
   firings: Schema.Array(Firing),
+  setAside: Schema.Array(Firing),
 })
 export type FiringsFile = typeof FiringsFile.Type
 
 export const FIRINGS_FILE_NAME = "firings.json"
 export const FIRINGS_FILE_SPEC = {
   schema: FiringsFile,
-  version: 2,
-  migrations: { 1: firingsFileV1toV2 },
-  empty: { version: 2, firings: [] } satisfies FiringsFile,
+  version: 3,
+  migrations: { 1: firingsFileV1toV2, 2: firingsFileV2toV3 },
+  empty: { version: 3, firings: [], setAside: [] } satisfies FiringsFile,
 } as const
 
-/**
- * How many firings are kept, at most, and for how long. What waits for me is kept as long as the
- * days kept: a firing is history once it settled.
- */
+/** How many firings are kept, at most, and for how long: a firing is history once it settled. */
 export const FIRINGS_KEPT = { count: 1000, days: 30 } as const
+
+/** How many runs of one rule may wait in the queue: past them, what it fires is skipped. */
+export const RULE_RUNS_WAITING = 50
 
 /**
  * `spec` as the core keeps it: its `editor` only when it is a page of Daive (`isDaivePage`), so that
@@ -191,9 +196,12 @@ export const twiceIn = (specs: ReadonlyArray<RuleSpec>): string | undefined =>
 const ofRule = (firing: Firing, rule: { readonly owner: string; readonly id: string }) =>
   firing.owner === rule.owner && firing.rule === rule.id
 
-/** Whether `firing` is a launch alone: what the caps of a day and of a run count. */
+/**
+ * Whether `firing` is a launch alone: what the caps of a day and of a run count. One whose run
+ * waits for my go-ahead (`ask`), or that I released in an older home, is not.
+ */
 const isLaunchAlone = (firing: Firing): boolean =>
-  firing.status === "launched" && firing.released !== true
+  firing.status === "launched" && firing.mode === "alone" && firing.released !== true
 
 /** How many times `rule` started alone on the day `day`. */
 export const launchedOn = (
@@ -211,32 +219,77 @@ export const launchedFor = (firings: ReadonlyArray<Firing>, rule: Rule, root: st
   firings.filter((firing) => ofRule(firing, rule) && isLaunchAlone(firing) && firing.root === root)
     .length
 
-/** How many of `runs` the trigger `trigger` (`<plugin>/<trigger>`) launched on the day `day`. */
+/** A run as the guardrails read it. */
+interface RunOfRule {
+  readonly launchedBy: LaunchedBy
+  readonly createdAt: number
+  readonly status: RunStatus
+  readonly startedAt: number | null
+  readonly hold: Hold | null
+  readonly grant: { readonly behind: string }
+}
+
+/**
+ * Whether `run` starts (or started) alone: nobody I am behind it, and it started, or waits in the
+ * queue for its turn, not for my go-ahead. One I approved, or removed before it started, is not.
+ */
+const goesAlone = (run: RunOfRule): boolean =>
+  run.grant.behind !== "me" &&
+  (run.startedAt !== null || (run.status === "queued" && run.hold?.approval !== true))
+
+/**
+ * How many of `runs` the trigger `trigger` (`<plugin>/<trigger>`) launched alone on the day `day`:
+ * what its cap of the day counts. One that waits for my go-ahead does not count.
+ */
 export const triggeredOn = (
-  runs: Iterable<{ readonly launchedBy: LaunchedBy; readonly createdAt: number }>,
+  runs: Iterable<RunOfRule>,
   trigger: string,
   day: string,
   dayOf: (at: number) => string,
 ): number => {
   let count = 0
-  for (const { launchedBy: by, createdAt } of runs) {
-    if (by._tag === "Trigger" && by.trigger === trigger && dayOf(createdAt) === day) count += 1
+  for (const run of runs) {
+    const by = run.launchedBy
+    if (by._tag !== "Trigger" || by.trigger !== trigger) continue
+    if (dayOf(run.createdAt) === day && goesAlone(run)) count += 1
+  }
+  return count
+}
+
+/** How many of `runs` the rule `rule` (`<owner>/<id>`) launched wait in the queue now. */
+export const waitingOfRule = (runs: Iterable<RunOfRule>, rule: string): number => {
+  let count = 0
+  for (const run of runs) {
+    const by = run.launchedBy
+    if (by._tag === "Rule" && by.rule === rule && run.status === "queued") count += 1
   }
   return count
 }
 
 /**
- * How many of `runs` launched alone are under way: what the cap of the runs launched alone at once
- * counts. `alone` says whether a run was launched alone (the runs' own `startedAlone`).
+ * The ids of `runs` that rules of `owner` launched and that wait in the queue, whose rule is not
+ * among `rules` any more (`<owner>/<id>`): nothing launches them now, they are cancelled.
  */
-export const launchedAlone = <R extends { readonly status: RunStatus }>(
-  runs: Iterable<R>,
-  alone: (run: R) => boolean,
-): number => {
-  let count = 0
-  for (const run of runs) if (isRunUnderWay(run.status) && alone(run)) count += 1
-  return count
+export const orphanedRuns = (
+  runs: Iterable<{ readonly id: string } & RunOfRule>,
+  owner: string,
+  rules: ReadonlyArray<{ readonly owner: string; readonly id: string }>,
+): ReadonlyArray<string> => {
+  const kept = new Set(rules.map((rule) => `${rule.owner}/${rule.id}`))
+  const found: Array<string> = []
+  for (const run of runs) {
+    const by = run.launchedBy
+    if (by._tag !== "Rule" || run.status !== "queued") continue
+    if (by.rule.startsWith(`${owner}/`) && !kept.has(by.rule)) found.push(run.id)
+  }
+  return found
 }
+
+/** Whether `run` is one the rules of `owner` launched, still in the queue: what it may withdraw. */
+export const isQueuedOfOwner = (run: RunOfRule, owner: string): boolean =>
+  run.launchedBy._tag === "Rule" &&
+  run.launchedBy.rule.startsWith(`${owner}/`) &&
+  run.status === "queued"
 
 /** The firing moved to `status`, with what goes with it, at `now`. */
 export const settledFiring = (
@@ -247,69 +300,10 @@ export const settledFiring = (
 ): Firing => ({ ...firing, status, settledAt: now, ...more })
 
 /**
- * What a restart finds: a firing kept before its launch whose launch was cut. When its run was
- * made (`runs`: the run launched for its rule and event, found by the caller), it launched:
- * settled so, never launched twice. Else it waits for me rather than launch twice, whoever owns
- * its rule: the Automations page drains the core's queue as a plugin's.
- */
-export const recoveredFirings = (
-  firings: ReadonlyArray<Firing>,
-  runs: ReadonlyMap<string, string | null>,
-  now: number,
-): ReadonlyArray<Firing> =>
-  firings.map((firing) => {
-    if (firing.status !== "launching") return firing
-    const run = runs.get(firing.id) ?? null
-    if (run !== null) return settledFiring(firing, "launched", now, { run, note: null })
-    const { released: _, ...cut } = firing
-    return settledFiring(cut, "queued", now, {
-      note: TriggersMessages.text("note.interrupted"),
-    })
-  })
-
-/**
- * The firings `ids` of `owner` (`null`: of any owner, as I see them all) that still wait for my
- * go-ahead, dismissed: skipped, with why (I dismissed them, or deleted what they were for). The
- * others are left as they are.
- */
-export const dismissedFirings = (
-  firings: ReadonlyArray<Firing>,
-  owner: string | null,
-  ids: ReadonlyArray<string>,
-  now: number,
-): ReadonlyArray<Firing> =>
-  firings.map((firing) =>
-    (owner === null || firing.owner === owner) &&
-    firing.status === "queued" &&
-    ids.includes(firing.id)
-      ? settledFiring(firing, "skipped", now, { note: TriggersMessages.text("note.dismissed") })
-      : firing,
-  )
-
-/**
- * The ids of the firings that wait for my go-ahead whose rule is not among `rules` any more: a
- * firing whose rule is gone can never be launched, and is dismissed with it.
- */
-export const orphanedFirings = (
-  firings: ReadonlyArray<Firing>,
-  owner: string,
-  rules: ReadonlyArray<Rule>,
-): ReadonlyArray<string> =>
-  firings
-    .filter(
-      (firing) =>
-        firing.owner === owner &&
-        firing.status === "queued" &&
-        !rules.some((rule) => ofRule(firing, rule)),
-    )
-    .map((firing) => firing.id)
-
-/**
  * What is kept, the newest first: every firing whose launch is under way; of the last
- * `FIRINGS_KEPT.days` days, every firing that waits for my go-ahead and every launch alone of the
- * last two days (what the caps of the day and of a run count: however many other firings come,
- * they are never dropped), and of the others the newest `FIRINGS_KEPT.count`. Two days, as a day
- * of the clock may last 25 hours.
+ * `FIRINGS_KEPT.days` days, every launch alone of the last two days (what the caps of the day and
+ * of a run count: however many other firings come, they are never dropped), and of the others the
+ * newest `FIRINGS_KEPT.count`. Two days, as a day of the clock may last 25 hours.
  */
 export const prunedFirings = (
   firings: ReadonlyArray<Firing>,
@@ -319,7 +313,6 @@ export const prunedFirings = (
   return firings.filter((firing) => {
     if (firing.status === "launching") return true
     if (now - firing.at > FIRINGS_KEPT.days * DAY) return false
-    if (firing.status === "queued") return true
     if (isLaunchAlone(firing) && now - firing.at <= 2 * DAY) return true
     others += 1
     return others <= FIRINGS_KEPT.count
@@ -361,7 +354,7 @@ export const settledAfter = (
     )
     .toSorted((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
 
-/** Why a launch alone did not start, from what its plan needs; the launch's own sentence else. */
+/** Why a rule's launch was skipped, from what its plan needs; the launch's own sentence else. */
 export const heldBackOf = (failure: {
   readonly needs: ReadonlyArray<Need>
   readonly message: Text

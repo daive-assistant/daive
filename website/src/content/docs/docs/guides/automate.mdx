@@ -17,10 +17,12 @@ on the Automations page, **Issue closed** is an event to watch for, under **Issu
 offered for it are those that launch on an issue: a session, or the script **Note on the issue**.
 The event's data (`assignee` of **Issue assigned**) can narrow it with conditions.
 
-Each launch of an automation waits for your go-ahead, unless you chose **Alone** for it; even then
-it keeps to the limits of **Settings › Automations** (a pause, a number of runs a day, and more),
-and a write still asks you each time, with its preview, unless it is one a script you approved names
-in its `writes`.
+Each launch of an automation is a run that waits for your go-ahead in the queue of **Runs**, unless
+you chose **Alone** for it; even then it keeps to the limits of **Settings › Automations** (a pause,
+a number of runs a day, places in the queue, and more), and a write still asks you each time, with
+its preview, unless it is one a script you approved names in its `writes`. A launch whose plan needs
+you (a workspace to pick, an input to fill) does not start: the Automations page says why, with
+**Open launch** to finish it yourself.
 
 ## Try it
 
@@ -29,8 +31,9 @@ With the sandbox of the last page, and its script:
 1. On **Automations**, **New automation**: name it, choose **Issue closed** under **When**, and
    **Note on the issue** under **Launch**. Keep **Asks me first**, and create it.
 2. Run `pnpm exec daive happen tracker/close-issue`.
-3. The Automations page lists it under **Waiting for my go-ahead**: "On Issue closed · #1", with
-   **Run** and **Dismiss**.
+3. Its run waits in the queue of **Runs**, under what waits for your go-ahead: **Approve** starts it,
+   **Remove** drops it. The Automations page says how many wait, with a link to the queue, and its
+   history shows "On Issue closed · #1".
 
 ## When the plugin launches itself
 
@@ -44,13 +47,16 @@ only for what the person set up in the plugin itself.
   the conditions and the workspace. Save the rule again with one of them changed, or change the
   action it launches, and it asks again by itself; save it as it was, and the yes stays. Save one
   only for what the person saved in an editor of the plugin, never for what a model proposed.
+  `Rules.withdraw` removes from the queue the runs its rules left there, before they start; deleting
+  one of its rules, or replacing them without it, does that by itself.
 - `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Nobody is behind
   such a run: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it
   with the script. A script whose folder is not as you approved it waits for your yes before it
-  starts. The launch keeps to the limits of Settings › Automations, and fails with `LaunchRefused`
-  (and why) when it needs what only you can give, such as a workspace to pick: the plugin then asks
-  you.
+  starts. The launch keeps to the limits of Settings › Automations: during a pause, or with every
+  place for what starts alone taken, its run waits in the queue, and past the plugin's own launches
+  of the day it waits for your go-ahead there. It fails with `LaunchRefused` (and why) only when it
+  needs what only you can give, such as a workspace to pick: the plugin then asks you.
 
 What you want to happen on an event is an automation you write, not a trigger.
 

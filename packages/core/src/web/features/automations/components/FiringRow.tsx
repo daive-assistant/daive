@@ -1,15 +1,11 @@
 import { type Firing, targetKey } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
-import { Button, RelativeTime, Row, StatusBadge, toast } from "@daive/sdk/ui"
-import { causeTextOf, hrefOf, navigate } from "@daive/sdk/web"
-import { useAtomSet } from "@effect/atom-react"
-import { Exit } from "effect"
-import { ArrowRight, Play, Radio, X } from "lucide-react"
-import { useState } from "react"
-import { TargetChip } from "../../catalog/index.ts"
-import { dismissFiringsAtom, runQueuedFiringAtom } from "../data/automations.ts"
+import { Button, RelativeTime, Row, StatusBadge } from "@daive/sdk/ui"
+import { hrefOf } from "@daive/sdk/web"
+import { ArrowRight, Play, Radio } from "lucide-react"
+import { launch, TargetChip } from "../../catalog/index.ts"
 import { AutomationsWebMessages } from "../messages.ts"
-import { firingStatusKey, isDismissable, isMine } from "../model/rules.ts"
+import { firingStatusKey, isMine, needsLaunch } from "../model/rules.ts"
 import { FIRING_LOOKS } from "./looks.ts"
 import type { AutomationWords } from "./useAutomationWords.ts"
 
@@ -21,8 +17,9 @@ export const runRoute = (run: string) => `/runs/${encodeURIComponent(run)}`
 
 /**
  * One firing: the rule it came of, the event and its target, what came of it and why, and when.
- * Waiting for my go-ahead, "Run" launches it as a launch of mine and "Dismiss" drops it; once it
- * launched a run (or a run already there made it skip), a link to that run.
+ * Once it launched a run (or a run already there made it skip), a link to that run, where it
+ * waits for my go-ahead when it does; skipped because its plan needs me, "Open launch" opens the
+ * launch of its action on its target, for me to finish.
  */
 export const FiringRow = ({
   firing,
@@ -35,34 +32,14 @@ export const FiringRow = ({
   readonly labels: ReadonlyMap<string, string>
 }) => {
   const t = useT(AutomationsWebMessages)
-  const run = useAtomSet(runQueuedFiringAtom, { mode: "promiseExit" })
-  const dismiss = useAtomSet(dismissFiringsAtom, { mode: "promiseExit" })
-  const [pending, setPending] = useState<"run" | "dismiss" | null>(null)
   const look = FIRING_LOOKS[firing.status]
-  const waiting = firing.status === "queued"
   const event = words.event(firing.event.name)
 
-  const onRun = async () => {
-    setPending("run")
-    const exit = await run({ payload: { id: firing.id } })
-    setPending(null)
-    if (Exit.isSuccess(exit)) {
-      const started = exit.value.run
-      toast({
-        tone: "success",
-        title: t("firing.started", { rule: firing.ruleName }),
-        action: { label: t("firing.seeRun"), onClick: () => navigate(runRoute(started)) },
-      })
-    } else toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
-  }
-
-  const onDismiss = async () => {
-    setPending("dismiss")
-    const exit = await dismiss({ payload: { ids: [firing.id] } })
-    setPending(null)
-    if (Exit.isFailure(exit))
-      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
-  }
+  const onOpenLaunch = () =>
+    launch({
+      targets: firing.target === null ? [] : [{ kind: firing.target.kind, id: firing.target.id }],
+      subject: firing.subject,
+    })
 
   return (
     <Row
@@ -77,7 +54,6 @@ export const FiringRow = ({
           spinning={firing.status === "launching"}
         />
       }
-      tone={waiting ? "waiting" : undefined}
       meta={[
         event === null ? (
           <span key="on" className="font-mono text-mono-sm">
@@ -105,42 +81,26 @@ export const FiringRow = ({
       details={firing.note === null ? undefined : <TextView text={firing.note} />}
       trailing={
         <span className="hidden w-24 text-right text-small whitespace-nowrap text-secondary sm:inline">
-          <RelativeTime at={waiting ? firing.at : firing.settledAt} />
+          <RelativeTime at={firing.settledAt} />
         </span>
       }
       chevron={false}
       controls={
-        waiting ? (
-          <span className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={X}
-              pending={pending === "dismiss"}
-              disabled={pending === "run"}
-              disabledReason={isDismissable(firing) ? undefined : t("firing.dismissPlugin")}
-              aria-label={t("firing.dismissNamed", { rule: firing.ruleName })}
-              onClick={() => void onDismiss()}
-            >
-              {t("firing.dismiss")}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Play}
-              pending={pending === "run"}
-              disabled={pending === "dismiss"}
-              aria-label={t("firing.runNamed", { rule: firing.ruleName })}
-              onClick={() => void onRun()}
-            >
-              {t("firing.run")}
-            </Button>
-          </span>
-        ) : firing.run === null ? undefined : (
+        firing.run !== null ? (
           <Button variant="ghost" size="sm" icon={ArrowRight} href={hrefOf(runRoute(firing.run))}>
             {t("firing.seeRun")}
           </Button>
-        )
+        ) : needsLaunch(firing) ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={Play}
+            aria-label={t("firing.openLaunchNamed", { rule: firing.ruleName })}
+            onClick={onOpenLaunch}
+          >
+            {t("firing.openLaunch")}
+          </Button>
+        ) : undefined
       }
     />
   )

@@ -14,19 +14,19 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "page.resume": "Resume",
     "page.limits": "Limits of the automations",
     "page.paused":
-      "Automations are paused: nothing starts alone, each launch waits for my go-ahead here.",
+      "Automations are paused: nothing starts alone, each launch waits in the queue until I resume.",
     "page.readFailed": "The automations could not be read",
     "page.empty": "No automation yet",
     "page.emptyHelp":
       "An automation watches for an event, such as a run that fails, and launches an action on what it happened to.",
 
-    "waiting.title": "Waiting for my go-ahead",
-    "waiting.help":
-      "Launches an automation held back: I run them or dismiss them, the oldest first.",
-    "waiting.empty": "Nothing waits for my go-ahead.",
-    "waiting.dismissAll": "Dismiss all",
-    "waiting.confirmDismissAll": (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: "Dismiss 1 launch", other: `Dismiss ${p.count} launches` }),
+    "waiting.count": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 run waits for my go-ahead",
+        other: `${p.count} runs wait for my go-ahead`,
+      }),
+    "waiting.help": "They wait in the queue of Runs, with what I launch.",
+    "waiting.open": "Open the queue",
 
     "rules.title": "My automations",
     "rules.help": "What I wrote here: each one fires once per event, from the moment it is saved.",
@@ -56,26 +56,21 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
 
     "mode.ask": "Asks me first",
     "mode.askHelp":
-      "Each launch waits for my go-ahead, on this page and in my notifications, until I run or dismiss it.",
+      "Each launch waits for my go-ahead in the queue of Runs, and in my notifications, until I approve or remove it.",
     "mode.alone": "Alone",
     "mode.aloneHelp":
-      "It launches by itself, within the limits of Settings › Automations; beyond them, the launch waits for me. My yes holds for what I see here: if its action, inputs, events or place change, it asks me again. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
+      "It launches by itself, within the limits of Settings › Automations; beyond them, the launch waits in the queue. My yes holds for what I see here: if its action, inputs, events or place change, it asks me again. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
     "mode.changed": "Asks me again",
     "mode.unknown": "Action not found",
 
     "firing.launching": "Launching",
     "firing.launched": "Launched",
-    "firing.queued": "Waits for my go-ahead",
     "firing.skipped": "Not launched",
     "firing.on": (p: { event: string }) => `On ${p.event}`,
     "firing.by": (p: { owner: string }) => `Rule of ${p.owner}`,
     "firing.released": "After my go-ahead",
-    "firing.run": "Run",
-    "firing.runNamed": (p: { rule: string }) => `Run ${p.rule} now`,
-    "firing.dismiss": "Dismiss",
-    "firing.dismissNamed": (p: { rule: string }) => `Dismiss this launch of ${p.rule}`,
-    "firing.dismissPlugin": "Its plugin dismisses it, not this page.",
-    "firing.started": (p: { rule: string }) => `${p.rule} is launched`,
+    "firing.openLaunch": "Open launch",
+    "firing.openLaunchNamed": (p: { rule: string }) => `Open the launch of ${p.rule}`,
     "firing.seeRun": "See the run",
 
     "history.title": "History",
@@ -217,7 +212,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
 
     "limits.title": "Automations",
     "limits.intro":
-      "What holds an automation back from starting alone: beyond a limit, its launch waits for my go-ahead. A launch a plugin makes by itself keeps to the same limits: beyond, it is refused.",
+      "What holds an automation back from starting alone: beyond a limit, its launch waits in the queue, or for my go-ahead. A launch a plugin makes by itself keeps to the same limits.",
     "limits.seeAutomations": "See the automations",
     "limits.readFailed": "My limits could not be read",
     "limits.failed": "This change could not be saved.",
@@ -225,14 +220,14 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "limits.pauseHint": "Everything at once, nothing lost.",
     "limits.paused": "Pause every automation",
     "limits.pausedHelp":
-      "Nothing starts alone any more: an automation's launch waits for my go-ahead on the Automations page, and what a plugin starts by itself is refused.",
+      "Nothing starts alone any more: what an automation or a plugin launches by itself waits in the queue until I resume.",
     "limits.capsTitle": "Limits",
     "limits.capsHint": "Each one holds back an automation that acts alone.",
     "limits.perRuleDay": "Starts alone per day, per automation",
     "limits.perRuleDayHelp": "Beyond, its launches wait for my go-ahead until the next day.",
-    "limits.atOnce": "Runs launched alone at once",
+    "limits.atOnce": "Places of the queue for what starts alone",
     "limits.atOnceHelp":
-      "Beyond, a new launch waits for my go-ahead (a plugin's own is refused): twenty failed pipelines do not start twenty runs.",
+      "Beyond, what starts alone waits in the queue for a place: twenty failed pipelines do not start twenty runs, and a place stays mine.",
     "limits.perRun": "Starts alone for one run",
     "limits.perRunHelp":
       "Beyond, an automation no longer starts on what happens to that run or its steps.",

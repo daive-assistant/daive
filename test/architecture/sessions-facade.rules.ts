@@ -33,7 +33,7 @@ export const OWN_SESSION_KEYS = [
 export const FORBIDDEN_NAMES = [
   "AnswerPermission",
   "AnswerWait",
-  "RunQueuedFiring",
+  "ApproveRuns",
   "AllowAlone",
   "AskFirst",
   "AllowOfferAlone",

@@ -1,12 +1,13 @@
 // What the Automations page reads of the rules and their firings: mine and the plugins', the last
-// firing of each, what waits for my go-ahead, the history, and the conditions in words. Every
-// function here is pure: the words come in.
+// firing of each, the history, how many of their runs wait for my go-ahead in the queue, and the
+// conditions in words. Every function here is pure: the words come in.
 
 import {
   CORE_RULES_OWNER,
   type Firing,
   type FiringStatus,
-  isFiringWaiting,
+  type GateRun,
+  isTextKey,
   type Rule,
   type RuleScalar,
   type RuleStanding,
@@ -63,19 +64,35 @@ export const lastFiringsOf = (firings: ReadonlyArray<Firing>): ReadonlyMap<strin
   return last
 }
 
-/** What waits for my go-ahead, the oldest first: the order I give it in. */
-export const waitingOf = (firings: ReadonlyArray<Firing>): ReadonlyArray<Firing> =>
-  firings.filter(isFiringWaiting).toSorted((a, b) => a.at - b.at || a.id.localeCompare(b.id))
-
-/** How many firings wait for my go-ahead. */
-export const waitingCountOf = (firings: ReadonlyArray<Firing>): number =>
-  firings.filter(isFiringWaiting).length
-
-/** What came of the other firings, the latest settled first. */
+/** What came of the firings, the latest settled first. */
 export const historyOf = (firings: ReadonlyArray<Firing>): ReadonlyArray<Firing> =>
-  firings
-    .filter((firing) => !isFiringWaiting(firing))
-    .toSorted((a, b) => b.settledAt - a.settledAt || b.at - a.at)
+  firings.toSorted((a, b) => b.settledAt - a.settledAt || b.at - a.at)
+
+/**
+ * How many runs of the queue started alone wait for my go-ahead: a rule that asks first, one held
+ * by its cap of the day, a plugin's launch past its own. They wait in the queue, not here.
+ */
+export const approvalCountOf = (runs: ReadonlyArray<GateRun>): number =>
+  runs.filter(
+    (run) =>
+      run.parent === null && run.alone && run.status === "queued" && run.hold?.approval === true,
+  ).length
+
+/** The notes of a launch skipped because its plan needs me: a workspace, an input, a target… */
+const NEEDS_ME = new Set(
+  ["workspace", "input", "targetGone", "issues"].map((need) => `core.triggers.note.${need}`),
+)
+
+/**
+ * Whether `firing` was skipped because its plan needs me: its row then offers to open the launch,
+ * its action and target filled in.
+ */
+export const needsLaunch = (firing: Firing): boolean =>
+  firing.status === "skipped" &&
+  firing.run === null &&
+  firing.note !== null &&
+  isTextKey(firing.note) &&
+  NEEDS_ME.has(firing.note.key)
 
 /** The firings of one rule (`<owner>/<id>`), or all of them for `null`. */
 export const firingsOfRule = (
@@ -136,12 +153,6 @@ export const targetLabelsOf = (
   }
   return labels
 }
-
-/**
- * Whether I may dismiss `firing` here: it waits, and its rule is mine. A plugin's rule's firing is
- * dismissed where that plugin offers it.
- */
-export const isDismissable = (firing: Firing): boolean => isFiringWaiting(firing) && isMine(firing)
 
 // ——— Conditions in words ———
 

@@ -48,14 +48,17 @@ import { settle } from "../model/settle.ts"
 /** How long a line open that no longer waits stays, greyed, before it goes. */
 const GONE_MS = 4_000
 
-/** The automations that wait for my go-ahead: until the desk shows them itself, a link to them. */
+/**
+ * The runs of automations that wait for my go-ahead: until the desk shows them itself, a link to
+ * the queue, where they wait.
+ */
 const AutomationsWaiting = () => {
   const t = useT(DeskWebMessages)
   const badge = useAtomValue(waitingBadgeAtom)
   if (badge === null) return null
   return (
     <div>
-      <Button variant="secondary" icon={Bot} href={hrefOf("/automations")}>
+      <Button variant="secondary" icon={Bot} href={hrefOf("/runs")}>
         {t("automationsWaiting", { count: badge.count })}
       </Button>
     </div>

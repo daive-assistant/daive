@@ -151,8 +151,8 @@ export const SESSIONS_AT_ONCE = { min: 1, max: 12, default: 6 } as const
 
 /**
  * The guardrails of the firing engine (Settings › Automations): how many times a rule may start
- * alone in a day, and for one run's tree; how many rules may follow one another; how many runs
- * launched alone may be under way at once.
+ * alone in a day, and for one run's tree; how many rules may follow one another; how many places of
+ * the queue what starts alone may take at once.
  */
 export const AUTOMATIONS_PER_RULE_DAY = { min: 1, max: 100, default: 10 } as const
 export const AUTOMATIONS_PER_RUN = { min: 1, max: 100, default: 20 } as const
@@ -177,18 +177,19 @@ const bounded = (bounds: {
 /**
  * The guardrails of the firing engine: a pause, and its caps. What a plugin launches alone
  * (`Triggers`) keeps to the pause, the cap of the day (each trigger as a rule) and the cap at
- * once: beyond, it is refused to the plugin, since nothing waits for me there.
+ * once as a rule's run does: it waits in the queue, never refused for them; past the cap of the
+ * day, it waits for my go-ahead.
  */
 export const Automations = Schema.Struct({
-  /** Nothing starts alone: each firing of a rule that would waits for my go-ahead. */
+  /** Nothing new starts alone: what a rule or a plugin launches alone waits in the queue. */
   paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-  /** Starts of one rule alone in a day; beyond, its firings wait for me. */
+  /** Starts of one rule (or one trigger) alone in a day; beyond, its runs wait for my go-ahead. */
   perRuleDay: bounded(AUTOMATIONS_PER_RULE_DAY),
   /** Starts alone for one run's tree; beyond, they are skipped. */
   perRun: bounded(AUTOMATIONS_PER_RUN),
   /** Rules that follow one another, a rule's run firing the next; beyond, skipped. */
   depth: bounded(AUTOMATIONS_DEPTH),
-  /** Runs launched alone that are under way together; beyond, the firings wait for me. */
+  /** Places what starts alone may take at once; beyond, it waits in the queue. */
   atOnce: bounded(AUTOMATIONS_AT_ONCE),
   /**
    * What starts alone and opens Claude waits for the window to reset once the session's or the

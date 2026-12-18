@@ -22,10 +22,11 @@ export const CORE_RULES_OWNER = CORE_SOURCE
 export const RULE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 
 /**
- * How a firing acted on its event: `ask`, it waited for my go-ahead (what a new rule does);
- * `alone`, it went toward its launch by itself, as I allowed (`Rule.allowed`). A run a rule
- * launched alone has the rule behind it (`Grant.behind: "rule"`), and still asks me before any
- * write toward the outside.
+ * How a firing acted on its event: `ask`, its run waits in the queue for my go-ahead (what a new
+ * rule does, and one past a guardrail that asks me); `alone`, its run goes in the queue to start
+ * by itself, as I allowed (`Rule.allowed`). Either way the run has the rule behind it
+ * (`Grant.behind: "rule"`) until I approve it, and still asks me before any write toward the
+ * outside.
  */
 export const RuleMode = Schema.Literals(["alone", "ask"])
 export type RuleMode = typeof RuleMode.Type
@@ -137,12 +138,13 @@ export const ruleKeyOf = (rule: { readonly owner: string; readonly id: string })
   `${rule.owner}/${rule.id}`
 
 /**
- * Where a firing stands: `launching`, kept before its launch (a restart finds it and lets it wait
- * for me rather than launch twice); `launched`, its run started; `queued`, it waits for my go-ahead
- * (a rule that asks first, or one that could not start alone: its `note` says why); `skipped`, a
- * guardrail or a run already there stopped it (its `note` says which).
+ * Where a firing stands: `launching`, kept before its launch (a restart launches it again: its run
+ * has an id of the rule and the event, so a second launch gives the run the first made);
+ * `launched`, its run is in the queue (`mode` says whether it waits for my go-ahead, its `note`
+ * why); `skipped`, a guardrail, a run already there or a plan that needs me stopped it (its `note`
+ * says which).
  */
-export const FiringStatus = Schema.Literals(["launching", "launched", "queued", "skipped"])
+export const FiringStatus = Schema.Literals(["launching", "launched", "skipped"])
 export type FiringStatus = typeof FiringStatus.Type
 
 /** The event a firing came of: its id, name and moment. */
@@ -169,13 +171,14 @@ export const Firing = Schema.Struct({
   /** How many rules led to it, this one included: 1 for an event no rule's run recorded. */
   depth: Schema.Number,
   subject: Subject,
-  /** `alone` when it went toward its launch by itself, `ask` when it waited for me from the start. */
+  /** `alone` when its run starts by itself, `ask` when its run waits for my go-ahead. */
   mode: RuleMode,
   status: FiringStatus,
   /** The run it launched, or the run already there that made it skip. */
   run: Schema.NullOr(Schema.String),
+  /** Why it was skipped, or why its run waits for my go-ahead. */
   note: Schema.NullOr(Text),
-  /** It waited, and I gave the go-ahead (`RunQueuedFiring`): launched by me, not by the rule alone. */
+  /** A firing of an older home that waited, launched on my go-ahead: not a start alone. */
   released: Schema.optionalKey(Schema.Boolean),
   /** When it fired. */
   at: Schema.Number,
@@ -187,10 +190,6 @@ export type Firing = typeof Firing.Type
 /** The id of the firing of `rule` for `event`. */
 export const firingIdOf = (rule: { readonly owner: string; readonly id: string }, event: string) =>
   `${ruleKeyOf(rule)}@${event}`
-
-/** Whether `firing` waits for my go-ahead: what the Automations page counts and offers to run. */
-export const isFiringWaiting = (firing: { readonly status: FiringStatus }): boolean =>
-  firing.status === "queued"
 
 type EventOfRule = Pick<DaiveEvent, "name" | "at" | "data" | "scope">
 

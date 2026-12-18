@@ -47,6 +47,7 @@ export {
 } from "./application/SessionActionKind.ts"
 export { type Launched, SessionLaunches } from "./application/SessionLaunches.ts"
 export { fitData } from "./domain/eventData.ts"
+export { gateStateOf } from "./domain/gate.ts"
 export {
   ancestorsOf,
   grantOf,
