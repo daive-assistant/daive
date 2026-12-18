@@ -118,6 +118,12 @@ export interface DraftPromotion {
 
 /** What makes a new draft. */
 export interface NewDraft {
+  /**
+   * Its id, when the caller chose it (`newDraftId`): made once, however often it is asked. A draft
+   * already there is given as it is, its files untouched, so that an editor asking again (an
+   * answer lost, two changes at once) never makes two. One of its own without.
+   */
+  readonly id?: string | undefined
   /** The files it starts with, written after the copy. */
   readonly files: ReadonlyArray<DraftFile>
   /** A folder copied into it first (a copy of a thing kept as a folder), without its dot folders. */
@@ -332,14 +338,15 @@ export const makeDrafts = (
 
     const create = Effect.fn("sdk.Drafts.create")(function* (draft: NewDraft) {
       const now = yield* Clock.currentTimeMillis
-      const id = newDraftId(now, yield* Random.next)
+      const id = draft.id ?? newDraftId(now, yield* Random.next)
+      if (!isDraftId(id)) return yield* refused(DraftMessages.text("unknown", { id }))
       const dir = dirOf(id)
       for (const one of draft.files) {
         if (!isDraftPath(one.path)) {
           return yield* refused(DraftMessages.text("badPath", { path: one.path }))
         }
       }
-      yield* Effect.gen(function* () {
+      const making = Effect.gen(function* () {
         yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.mapError(writeFailed))
         if (draft.copyFrom !== undefined) {
           const from = draft.copyFrom
@@ -361,6 +368,14 @@ export const makeDrafts = (
         )
       }).pipe(
         Effect.tapError(() => fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)),
+      )
+      yield* changing.withPermit(
+        Effect.gen(function* () {
+          // Gone already (saved, thrown away): asked again late, it does not come back.
+          if (saved.has(id)) return yield* refused(DraftMessages.text("unknown", { id }))
+          // Whole or not at all: one cut short would be given later as the draft already there.
+          if (!(yield* isFolder(dir))) yield* Effect.uninterruptible(making)
+        }),
       )
       yield* refresh
       return yield* snapshotOf(id, dir)
