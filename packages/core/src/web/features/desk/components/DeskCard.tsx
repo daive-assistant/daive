@@ -6,7 +6,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpRight, Clock, Play, Send } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
-import { movesOf, resumeRunAtom, WaitView } from "../../runs/index.ts"
+import { ApprovalView, movesOf, resumeRunAtom, WaitView } from "../../runs/index.ts"
 import {
   answerSettling,
   composerTextAtom,
@@ -95,6 +95,9 @@ const RunBody = ({
   const waiting = wait === null ? undefined : run.waits.find((one) => one.id === wait)
   if (waiting !== undefined) {
     return <WaitView run={run} wait={waiting} onAnswered={() => onAnswered(item.id)} />
+  }
+  if (item.group === "approve") {
+    return <ApprovalView run={run} onApproved={() => onAnswered(item.id)} />
   }
   if (item.group === "broken") return <ResumeRun run={run} onResumed={() => onAnswered(item.id)} />
   return item.group === "answer" ? (

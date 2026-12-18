@@ -12,6 +12,7 @@ import {
   deskOverlayAtom,
   doneAttentionAtom,
   snoozeAttentionAtom,
+  useRecordCleared,
 } from "../data/desk.ts"
 import { DeskWebMessages } from "../messages.ts"
 import { afterAnswer, opensAlone } from "../model/afterAnswer.ts"
@@ -92,6 +93,7 @@ export const DeskOverlay = () => {
   const sessions = useAtomValue(heldSessionsAtom)
   const done = useAtomSet(doneAttentionAtom, { mode: "promiseExit" })
   const snooze = useAtomSet(snoozeAttentionAtom, { mode: "promiseExit" })
+  const recordCleared = useRecordCleared()
   const path = usePath()
 
   // Where the focus was on the page, kept before the dialog takes it (its own effects come after).
@@ -177,19 +179,28 @@ export const DeskOverlay = () => {
     return () => cancelAnimationFrame(frame)
   }, [open, shown, item?.id])
 
-  const onAnswered = (id: string) => {
+  /** It left the queue: the next one is shown. */
+  const advance = (id: string) => {
     const after = afterAnswer(ids, id, kindOf)
     answered.current.add(id)
     show(after.next, after.open)
   }
+  const onAnswered = (id: string) => {
+    const settled = known.current.get(id)
+    if (settled !== undefined) recordCleared(settled, "answer")
+    advance(id)
+  }
   const onDone = (id: string) => {
     void done({ payload: { ids: [id] } }).then((exit) => {
-      if (exit._tag === "Success") onAnswered(id)
+      if (exit._tag !== "Success") return
+      const settled = known.current.get(id)
+      if (settled !== undefined) recordCleared(settled, "done")
+      advance(id)
     })
   }
   const onSnooze = (id: string, until: number) => {
     void snooze({ payload: { id, until } }).then((exit) => {
-      if (exit._tag === "Success") onAnswered(id)
+      if (exit._tag === "Success") advance(id)
     })
   }
   const close = () => setOpen(false)
