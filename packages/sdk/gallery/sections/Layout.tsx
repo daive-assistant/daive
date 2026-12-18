@@ -70,8 +70,10 @@ export const LayoutSection = () => {
         </div>
         <div className="flex flex-col gap-3 lg:col-span-2">
           <span className="text-caption text-tertiary">{t("split")}</span>
+          {/* Narrower than 560 px, the list lies over the detail, which stays mounted. */}
           <SplitPane
             id="gallery"
+            cover={560}
             className="h-48 rounded-lg border border-default bg-raised"
             panes={[
               {
