@@ -12,6 +12,14 @@ The GitLab plugin shows my open merge requests, and those I review, from my own 
 - The **Data sources** tab (Settings) shows what the plugin reads, when it last read it, and lets me refresh it.
 - Each synced merge request is a **target** of Daive's catalog, `gitlab.merge_request`: an agent can be launched on it, and an action bound to one of its stages is offered as its next step (an agent that fixes a failed pipeline, at **Pipeline failed**). A merge request opened by its reference is a target too.
 
+## What leaves my machine
+
+Showing merge requests sends them nowhere: Daive reads them from my GitLab and keeps them on this machine. But what Claude reads leaves it. When I launch an agent on a merge request, when a session calls `gitlab.read_merge_request`, or when a script puts what it read in a question to Claude, the content of the merge request goes to Claude Code, and so to Anthropic: its title, its description, the titles of its commits, its discussions, its labels, its links, the names of its author and of whoever commented, and its failed jobs. A session also sends what it reads on its own: the code of the branch, a job's log, a page it opens.
+
+**It goes as it is. Daive hides nothing of it**: not the names of people, nor a customer's data or a password someone pasted in a description or a comment. An automation that launches an agent sends it without my being there. If a project's content must not reach Anthropic, I do not launch anything on its merge requests, nor sync them (see [Settings](settings.md)).
+
+The GitLab token is not part of it: it stays in Daive's vault, and is sent to my GitLab only.
+
 ## The merge request target
 
 Its fields, which an action maps to its inputs:
