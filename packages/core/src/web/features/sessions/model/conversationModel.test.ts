@@ -16,6 +16,8 @@ import { assert, describe, it } from "@effect/vitest"
 import {
   blocksOf,
   callsOf,
+  emptyFold,
+  foldOnto,
   GROUP_FROM,
   inputSummary,
   isNew,
@@ -24,6 +26,7 @@ import {
   liveFrom,
   promptParts,
   runningCallOf,
+  sameValue,
   shownDraft,
   statedPurpose,
   UNTRUSTED_NOTICE,
@@ -421,5 +424,96 @@ describe("a command I ran myself", () => {
   it("leaves any other message as I wrote it", () => {
     const [item] = itemsOf(entries(new UserMessage({ text: "run `ls` please" })))
     assert.isTrue(item?.kind === "user" && item.command === undefined)
+  })
+})
+
+describe("foldOnto", () => {
+  /** A conversation that exercises every case of the fold: calls, results, requests, ends. */
+  const all = entries(
+    new UserMessage({ text: "Fix it" }),
+    new AssistantThinking({ text: "Let me see" }),
+    use("a"),
+    use("b"),
+    ok("a", "read"),
+    new PermissionAsked({ request: request("b") }),
+    new PermissionAnswered({ requestId: "b", allowed: true, decision: new Allow({}) }),
+    ok("b", "done"),
+    new PermissionAsked({ request: request("lone") }),
+    new AssistantText({ text: "Fixed." }),
+    new TurnFinished({ error: null, costUsd: 0.5, durationMs: 1 }),
+    new UserMessage({ text: "Thanks" }),
+    use("c"),
+    new TurnFinished({ error: null, costUsd: 0.75, durationMs: 1, stopped: true }),
+  )
+  const empty = emptyFold({ promptFromAction: true })
+
+  it("folds by morsels as it folds at once, wherever the morsels are cut", () => {
+    const atOnce = foldOnto(empty, all).items
+    for (let cut = 0; cut <= all.length; cut++) {
+      const first = foldOnto(empty, all.slice(0, cut))
+      const then = foldOnto(first, all)
+      assert.deepStrictEqual(then.items, atOnce, `cut at ${cut}`)
+    }
+    // One entry at a time.
+    let folded = empty
+    for (let length = 1; length <= all.length; length++) {
+      folded = foldOnto(folded, all.slice(0, length))
+    }
+    assert.deepStrictEqual(folded.items, atOnce)
+  })
+
+  it("leaves every item the new entries did not touch the very object it was", () => {
+    const first = foldOnto(empty, all.slice(0, 4))
+    const then = foldOnto(first, all.slice(0, 5))
+    // `a`'s result changed `a`'s call; the message, the thought and `b` did not change.
+    assert.strictEqual(then.items[0], first.items[0])
+    assert.strictEqual(then.items[1], first.items[1])
+    assert.notStrictEqual(then.items[2], first.items[2])
+    assert.strictEqual(then.items[3], first.items[3])
+    assert.notStrictEqual(then.items, first.items)
+    // `before` is never changed by what follows.
+    assert.strictEqual(first.items.length, 4)
+    assert.isNull(first.items[2]?.kind === "tool" ? first.items[2].result : "not a call")
+  })
+
+  it("gives `before` itself when nothing new came", () => {
+    const first = foldOnto(empty, all)
+    assert.strictEqual(foldOnto(first, all), first)
+    assert.strictEqual(foldOnto(first, [...all]), first)
+  })
+
+  it("folds a replay again, the items equal to the shown ones being those very objects", () => {
+    const shown = foldOnto(empty, all)
+    // The server replays the conversation, decoded again: other objects, the same content.
+    const replay = all.map((entry) => new SessionEntry({ ...entry }))
+    const again = foldOnto(shown, replay)
+    assert.strictEqual(again.entries, replay)
+    assert.strictEqual(again.items.length, shown.items.length)
+    for (const [index, item] of again.items.entries()) assert.strictEqual(item, shown.items[index])
+    // A replay that changed one entry: that item alone is new.
+    const changed = replay.with(
+      9,
+      new SessionEntry({ seq: 10, at: 9, event: new AssistantText({ text: "Fixed, really." }) }),
+    )
+    const once = foldOnto(shown, changed)
+    const at = once.items.findIndex((item) => item.seq === 10)
+    for (const [index, item] of once.items.entries()) {
+      if (index === at) assert.notStrictEqual(item, shown.items[index])
+      else assert.strictEqual(item, shown.items[index])
+    }
+  })
+
+  it("is what itemsOf gives", () => {
+    assert.deepStrictEqual(foldOnto(empty, all).items, itemsOf(all, { promptFromAction: true }))
+  })
+})
+
+describe("sameValue", () => {
+  it("compares field by field, never by identity alone", () => {
+    assert.isTrue(sameValue(use("a"), use("a")))
+    assert.isFalse(sameValue(use("a"), use("b")))
+    assert.isTrue(sameValue({ list: [1, { x: null }] }, { list: [1, { x: null }] }))
+    assert.isFalse(sameValue({ list: [1] }, { list: [1, 2] }))
+    assert.isFalse(sameValue({ a: undefined }, { b: undefined }))
   })
 })

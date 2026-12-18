@@ -168,3 +168,25 @@ describe("a turn opened by a command I ran", () => {
     assert.strictEqual(turn?.firstLine, "! pnpm test")
   })
 })
+
+describe("turnsOf, from the turns shown", () => {
+  const first = turnsOf(conversation, { underWay: false, cut: false })
+
+  it("gives the shown turns themselves when nothing changed", () => {
+    assert.strictEqual(turnsOf(conversation, { underWay: false, cut: false }, first), first)
+  })
+
+  it("keeps each turn whose items are the same objects, and makes the others again", () => {
+    // A last message arrives: the turns before it keep their objects.
+    const more = [...conversation, { kind: "user", seq: 100, text: "Again" } as const]
+    const next = turnsOf(more, { underWay: false, cut: false }, first)
+    assert.strictEqual(next.length, first.length + 1)
+    for (const [index, turn] of first.entries()) assert.strictEqual(next[index], turn)
+    // The last turn's status moves: that turn alone is new.
+    const running = turnsOf(conversation, { underWay: true, cut: false }, first)
+    for (const [index, turn] of first.entries()) {
+      if (index === first.length - 1) assert.notStrictEqual(running[index], turn)
+      else assert.strictEqual(running[index], turn)
+    }
+  })
+})

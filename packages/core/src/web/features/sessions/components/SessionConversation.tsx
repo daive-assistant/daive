@@ -24,19 +24,21 @@ import {
   interruptSessionAtom,
   removeQueuedMessageAtom,
   sendToSessionAtom,
-  sessionsAtom,
+  sessionAtom,
+  sessionsFailedAtom,
   setSessionOptionsAtom,
   shownSessionsAtom,
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import { itemsOf, lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
+import { type Item, lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
 import { sessionPartOf } from "../model/pageContextModel.ts"
-import { fullTurns, turnsOf } from "../model/turnsModel.ts"
+import { fullTurns } from "../model/turnsModel.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, useOpenedTurns } from "./conversation/folds.tsx"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, StatusStrip } from "./session/Strips.tsx"
+import { useTurns } from "./session/useSessionReading.ts"
 
 /**
  * A session's conversation and its composer, without the page around them (`Host.
@@ -184,6 +186,8 @@ const NewConversation = ({
   )
 }
 
+const NO_ITEMS: ReadonlyArray<Item> = []
+
 const LiveConversation = ({
   session: id,
   intro,
@@ -194,7 +198,9 @@ const LiveConversation = ({
   placeholder,
 }: Omit<SessionConversationProps, "session"> & { readonly session: string }) => {
   const t = useT(SessionsWebMessages)
-  const sessions = useAtomValue(sessionsAtom)
+  // This session alone: the conversation is not drawn again when another one moves.
+  const found = useAtomValue(sessionAtom(id))
+  const failed = useAtomValue(sessionsFailedAtom)
   const conversation = useAtomValue(conversationAtom(id))
   const drafted = useAtomValue(draftAtom(id))
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
@@ -208,18 +214,14 @@ const LiveConversation = ({
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
 
-  const session = AsyncResult.isSuccess(sessions)
-    ? sessions.value.find((one) => one.id === id)
-    : undefined
-  const entries = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
-  const items = useMemo(() => itemsOf(entries ?? [], { promptFromAction: false }), [entries])
+  const session = found ?? undefined
+  const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
+  const entries = folded?.entries
+  const items = folded?.items ?? NO_ITEMS
   const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
   const underWay = session?.status === "running" || session?.status === "waiting"
   const paused = session !== undefined && isPaused(session)
-  const turns = useMemo(
-    () => turnsOf(items, { underWay, paused, cut: session?.status === "interrupted" }),
-    [items, underWay, paused, session?.status],
-  )
+  const turns = useTurns(items, { underWay, paused, cut: session?.status === "interrupted" })
   const [opened, openTurn] = useOpenedTurns(id)
   const full = useMemo(() => fullTurns(turns, opened, null), [turns, opened])
   usePageContext(session === undefined ? null : sessionPartOf(session, turns))
@@ -245,7 +247,7 @@ const LiveConversation = ({
   }, [working, onTurnEnded])
 
   if (session === undefined) {
-    return AsyncResult.isFailure(sessions) ? (
+    return failed ? (
       <Banner tone="danger">{t("conversationFailed")}</Banner>
     ) : (
       <div className="flex flex-col gap-4 p-4">

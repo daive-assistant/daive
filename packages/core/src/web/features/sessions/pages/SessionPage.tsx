@@ -3,9 +3,8 @@ import { useT } from "@daive/sdk/i18n/react"
 import { ErrorState, PageNotFound, SkeletonHeader, SkeletonText } from "@daive/sdk/ui"
 import { hrefOf, type PageProps, routeOf, usePageContext, usePath, useQuery } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { AsyncResult } from "effect/reactivity"
 import { useEffect } from "react"
-import { sessionsAtom } from "../data/sessions.ts"
+import { sessionAtom, sessionsFailedAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { sessionTabOf } from "../model/sessionsModel.ts"
 import { SessionView } from "./SessionView.tsx"
@@ -18,7 +17,9 @@ import { SessionView } from "./SessionView.tsx"
 const SessionPage = ({ params }: PageProps) => {
   const id = params.id ?? ""
   const t = useT(SessionsWebMessages)
-  const sessions = useAtomValue(sessionsAtom)
+  // This session alone: the page is not drawn again when another one moves.
+  const session = useAtomValue(sessionAtom(id))
+  const failed = useAtomValue(sessionsFailedAtom)
   const tab = sessionTabOf(routeOf(usePath()))
   usePageContext({
     owner: "core",
@@ -30,17 +31,15 @@ const SessionPage = ({ params }: PageProps) => {
     },
   })
   const request = useQuery().get("request")
-  const session = AsyncResult.isSuccess(sessions)
-    ? sessions.value.find((one) => one.id === id)
-    : undefined
+  const known = session != null
   useEffect(() => {
-    if (session === undefined) document.title = `${t("title")} · Daive`
-  }, [session, t])
+    if (!known) document.title = `${t("title")} · Daive`
+  }, [known, t])
 
-  if (session !== undefined) {
+  if (session != null) {
     return <SessionView key={session.id} session={session} tab={tab} request={request} />
   }
-  if (AsyncResult.isSuccess(sessions)) {
+  if (session === null) {
     return (
       <PageNotFound
         title={t("notHeldTitle")}
@@ -54,7 +53,7 @@ const SessionPage = ({ params }: PageProps) => {
     <div className="flex h-full min-h-0 flex-col gap-6 px-5 pt-8 sm:px-8 lg:px-12 lg:pt-12">
       <SkeletonHeader />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden rounded-xl border border-default bg-raised p-6 shadow-xs">
-        {AsyncResult.isFailure(sessions) ? (
+        {failed ? (
           <ErrorState title={t("readFailed")} message={t("conversationFailed")} />
         ) : (
           <>

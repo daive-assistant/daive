@@ -1,9 +1,8 @@
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { hrefOf, RunStatusIcon } from "@daive/sdk/web"
+import { hrefOf, RunStatusIcon, runAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Workflow } from "lucide-react"
-import { runAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { runRoute } from "../model/runsModel.ts"
 

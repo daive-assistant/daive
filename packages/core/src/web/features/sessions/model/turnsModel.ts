@@ -64,10 +64,16 @@ const statusOf = (
   return last.cut ? "unfinished" : "done"
 }
 
+/** Whether `a` and `b` hold the very same items, in the same order. */
+const sameItems = (a: ReadonlyArray<Item>, b: ReadonlyArray<Item>) =>
+  a.length === b.length && a.every((item, index) => item === b[index])
+
 /**
  * The turns of `items`: each starts at a message (mine, or the action's first), but the first,
  * which holds what came before it, if anything. The last is `running` while the session is
  * `underWay` (`paused` when it waits for the limit of Claude), `unfinished` once a restart `cut` it.
+ * A turn whose items are all `before`'s same objects, and whose place and status did not move, is
+ * `before`'s turn: what draws it sees that nothing changed.
  */
 export const turnsOf = (
   items: ReadonlyArray<Item>,
@@ -77,6 +83,7 @@ export const turnsOf = (
     readonly paused?: boolean
     readonly cut: boolean
   },
+  before: ReadonlyArray<Turn> = [],
 ): ReadonlyArray<Turn> => {
   const groups: Array<Array<Item>> = []
   for (const item of items) {
@@ -84,10 +91,29 @@ export const turnsOf = (
     if (isMessage(item) || current === undefined) groups.push([item])
     else current.push(item)
   }
-  return groups.map((group, index): Turn => {
+  const known = new Map(before.map((turn) => [turn.key, turn]))
+  const turns = groups.map((group, index): Turn => {
     const [first] = group
     const message = first !== undefined && isMessage(first) ? first : null
     const answer = message === null ? group : group.slice(1)
+    const isLast = index === groups.length - 1
+    const status = statusOf(
+      answer,
+      isLast
+        ? { running: last.underWay, paused: last.paused === true, cut: last.cut }
+        : { running: false, paused: false, cut: false },
+    )
+    const key = `turn-${first?.seq ?? 0}`
+    const old = known.get(key)
+    if (
+      old !== undefined &&
+      old.number === index + 1 &&
+      old.status === status &&
+      old.message === message &&
+      sameItems(old.answer, answer)
+    ) {
+      return old
+    }
     const costs = answer.flatMap((item) =>
       item.kind === "end" && item.costUsd !== null ? [item.costUsd] : [],
     )
@@ -98,9 +124,8 @@ export const turnsOf = (
         return path === null ? [] : [path]
       }),
     )
-    const isLast = index === groups.length - 1
     return {
-      key: `turn-${first?.seq ?? 0}`,
+      key,
       number: index + 1,
       message,
       firstLine:
@@ -111,15 +136,13 @@ export const turnsOf = (
             : firstLineOf(message.text),
       cost: costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0),
       edits: edited.size,
-      status: statusOf(
-        answer,
-        isLast
-          ? { running: last.underWay, paused: last.paused === true, cut: last.cut }
-          : { running: false, paused: false, cut: false },
-      ),
+      status,
       answer,
     }
   })
+  return turns.length === before.length && turns.every((turn, index) => turn === before[index])
+    ? before
+    : turns
 }
 
 /** A search hit: the item that holds it, by its `seq`, and the turn it is in, by its key. */

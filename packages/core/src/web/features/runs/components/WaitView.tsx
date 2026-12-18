@@ -12,6 +12,7 @@ import {
   hrefOf,
   PluginBoundary,
   RunStatusIcon,
+  runAtom,
   SessionLink,
   useActionLooks,
 } from "@daive/sdk/web"
@@ -20,7 +21,7 @@ import { AsyncResult } from "effect/reactivity"
 import { ArrowUpRight, Check } from "lucide-react"
 import { useState } from "react"
 import { OperationPreviewView } from "../../sessions/index.ts"
-import { answerWaitAtom, runAtom } from "../data/runs.ts"
+import { answerWaitAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { runRoute } from "../model/runsModel.ts"
 
