@@ -166,10 +166,11 @@ interface Process {
   readonly costBefore: number
   continues: boolean | null
   /**
-   * The `ToolRegistry`'s revision when it opened: once it changed (a plugin enabled, its tools or
-   * Claude Code folder with it), the next turn opens a new process on the same conversation.
+   * The `ToolRegistry`'s revision when it opened: once it changed (the shape of a tool, a
+   * plugin's rules or a Claude Code folder), the next turn opens a new process on the same
+   * conversation.
    */
-  readonly revision: number
+  readonly revision: string
 }
 
 /** A request that waits for the person (`domain/parking.ts`), and where its answer goes. */
