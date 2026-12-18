@@ -30,6 +30,7 @@ import {
   slashCommandsOf,
   TOOLS_SERVER,
   toolAnswerOf,
+  unreadOf,
   userEvents,
   userMessageOf,
 } from "./sdkTranslation.ts"
@@ -123,6 +124,8 @@ export const ClaudeCodeSdk = {
           )
           const drafts = new DraftBlocks()
           const refusals = new RefusalSignals()
+          // What Daive does not read, journaled once per kind and process, without its content.
+          const unread = new Set<string>()
           const control = (run: () => Promise<unknown>) =>
             Effect.asVoid(Effect.tryPromise({ try: run, catch: claudeCodeErrorOf }))
           // Once the process started: the slash commands it can run (none told when it fails).
@@ -149,8 +152,19 @@ export const ClaudeCodeSdk = {
                         Effect.logInfo("Claude Code refused a turn for want of quota"),
                         refusal,
                       )
+                const kind = unreadOf(sent)
+                const ignored =
+                  kind === null || unread.has(kind)
+                    ? Effect.void
+                    : Effect.suspend(() => {
+                        unread.add(kind)
+                        return Effect.annotateLogs(
+                          Effect.logDebug("Claude Code told something Daive does not read"),
+                          { kind },
+                        )
+                      })
                 return Effect.andThen(
-                  told,
+                  Effect.andThen(told, ignored),
                   sent.type === "system" && sent.subtype === "init"
                     ? Effect.map(commands, (more) => [...events, ...more])
                     : Effect.succeed(events),

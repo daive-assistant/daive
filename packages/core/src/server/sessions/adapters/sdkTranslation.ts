@@ -29,6 +29,7 @@ import { Effect, Predicate, Schema } from "effect"
 import { MODEL_TEXTS } from "../../platform/index.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
 import { resetTimeOf } from "../domain/pause.ts"
+import { callTextOf } from "../domain/taskEvents.ts"
 import type {
   Ask,
   AskOutcome,
@@ -37,7 +38,12 @@ import type {
   ConversationEvent,
   ConversationRequest,
   ModelWindow,
+  Settled,
   SlashCommandsChanged,
+  TaskAnswered,
+  TaskCalled,
+  TaskRetrying,
+  TaskUsage,
   TurnRefused,
 } from "../ports/ClaudeCode.ts"
 
@@ -309,30 +315,301 @@ export const usageOf = (
   ),
 })
 
+/*
+ * What a process tells of its tasks, read with care: every field is looked at as it comes, never
+ * trusted to the SDK's type, so that a future Claude Code that changes one makes no session mute.
+ */
+
+type Loose = Readonly<Record<string, unknown>>
+
+const looseOf = (value: unknown): Loose => (Predicate.isObject(value) ? (value as Loose) : {})
+
+const stringOf = (record: Loose, key: string): string | null => {
+  const value = record[key]
+  return typeof value === "string" ? value : null
+}
+
+const numberOf = (record: Loose, key: string): number | null => {
+  const value = record[key]
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+const booleanOf = (record: Loose, key: string): boolean | null => {
+  const value = record[key]
+  return typeof value === "boolean" ? value : null
+}
+
+/** What a task counted, when Claude Code tells all of it. */
+const taskUsageOf = (value: unknown): TaskUsage | null => {
+  const usage = looseOf(value)
+  const tokens = numberOf(usage, "total_tokens")
+  const tools = numberOf(usage, "tool_uses")
+  const durationMs = numberOf(usage, "duration_ms")
+  return tokens === null || tools === null || durationMs === null
+    ? null
+    : { tokens, tools, durationMs }
+}
+
+/** Housekeeping of Claude Code's own, no activity of the session. */
+const hiddenOf = (record: Loose) =>
+  record.ambient === true || record.skip_transcript === true
+
+/**
+ * What `tool_use_result` says of a call that answered: a `Bash` or an `Agent` that went to the
+ * background, one that ended, or nothing Daive can tell.
+ */
+export const settledOf = (result: unknown): Settled => {
+  if (!Predicate.isObject(result)) return null
+  const record = result as Loose
+  if (record.status === "async_launched") return "background"
+  if (
+    typeof record.backgroundTaskId === "string" ||
+    record.backgroundedByUser === true ||
+    typeof record.timedOutAfterMs === "number"
+  ) {
+    return "background"
+  }
+  if (record.status === "completed") return "ended"
+  // A `Bash` that ran to its end.
+  if (typeof record.stdout === "string" && typeof record.interrupted === "boolean") return "ended"
+  return null
+}
+
+/** The `tool_result` blocks of a message, with what its `tool_use_result` says of them. */
+const answersOf = (sent: Loose) => {
+  const results = blocksOf(sent.message).filter(
+    (block) => block.type === "tool_result" && typeof block.tool_use_id === "string",
+  )
+  // One structured result for the whole message: it speaks of a lone call only.
+  const lone = results.length === 1
+  const result = looseOf(sent.tool_use_result)
+  return results.map((block) => ({
+    toolUse: block.tool_use_id as string,
+    isError: block.is_error === true,
+    settled: lone ? settledOf(sent.tool_use_result) : null,
+    endsWithOwner: lone && result.backgroundEndsWithFinalResponse === true,
+  }))
+}
+
+/** The subtypes of `system` that `eventsOf` reads; the others are journaled by the adapter. */
+const READ_SUBTYPES: ReadonlySet<string> = new Set([
+  "init",
+  "commands_changed",
+  "background_tasks_changed",
+  "task_started",
+  "task_progress",
+  "task_updated",
+  "task_notification",
+  "status",
+  "compact_boundary",
+  "api_retry",
+])
+
+/** The types of message that `eventsOf` reads. */
+const READ_TYPES: ReadonlySet<string> = new Set([
+  "system",
+  "stream_event",
+  "rate_limit_event",
+  "assistant",
+  "user",
+  "result",
+  "tool_progress",
+])
+
+/**
+ * The type of `sent`, `system/<subtype>` for a system message, when `eventsOf` does not read it:
+ * what the adapter journals, once per process, without its content.
+ */
+export const unreadOf = (sent: SDKMessage): string | null => {
+  const record = sent as unknown as Loose
+  const type = stringOf(record, "type") ?? "?"
+  if (!READ_TYPES.has(type)) return type
+  if (type !== "system") return null
+  const subtype = stringOf(record, "subtype") ?? "?"
+  return READ_SUBTYPES.has(subtype) ? null : `system/${subtype}`
+}
+
+/** What a `system` message tells of the process's tasks and of what slows it down. */
+const systemEventsOf = (record: Loose, subtype: string | null): ReadonlyArray<ConversationEvent> => {
+  switch (subtype) {
+    case "task_started": {
+      const task = stringOf(record, "task_id")
+      if (task === null) return []
+      return [
+        {
+          _tag: "TaskStarted",
+          task,
+          run: stringOf(record, "run_id"),
+          toolUse: stringOf(record, "tool_use_id"),
+          parent: stringOf(record, "parent_task_id"),
+          type: stringOf(record, "task_type"),
+          agentType: stringOf(record, "subagent_type"),
+          label: stringOf(record, "description") ?? "",
+          workflow: stringOf(record, "workflow_name"),
+          background: booleanOf(record, "is_backgrounded"),
+          hidden: hiddenOf(record),
+        },
+      ]
+    }
+    case "task_progress": {
+      const task = stringOf(record, "task_id")
+      if (task === null) return []
+      return [
+        {
+          _tag: "TaskProgressed",
+          task,
+          run: stringOf(record, "run_id"),
+          label: stringOf(record, "description"),
+          usage: taskUsageOf(record.usage),
+          lastTool: stringOf(record, "last_tool_name"),
+          summary: stringOf(record, "summary"),
+        },
+      ]
+    }
+    case "task_updated": {
+      const task = stringOf(record, "task_id")
+      if (task === null) return []
+      const patch = looseOf(record.patch)
+      return [
+        {
+          _tag: "TaskChanged",
+          task,
+          run: stringOf(record, "run_id"),
+          status: stringOf(patch, "status"),
+          label: stringOf(patch, "description"),
+          endedAt: numberOf(patch, "end_time"),
+          error: stringOf(patch, "error"),
+          background: booleanOf(patch, "is_backgrounded"),
+        },
+      ]
+    }
+    case "task_notification": {
+      const task = stringOf(record, "task_id")
+      if (task === null) return []
+      return [
+        {
+          _tag: "TaskReported",
+          task,
+          run: stringOf(record, "run_id"),
+          toolUse: stringOf(record, "tool_use_id"),
+          status: stringOf(record, "status") ?? "",
+          restart: record.reason === "worker_restart",
+          summary: stringOf(record, "summary"),
+          outputFile: stringOf(record, "output_file"),
+          usage: taskUsageOf(record.usage),
+          durationMs: numberOf(record, "duration_ms"),
+          hidden: hiddenOf(record),
+        },
+      ]
+    }
+    // Every task that runs in the background now, after a change: those that are no activity
+    // (Claude Code's own watchers) left out.
+    case "background_tasks_changed": {
+      const tasks = Array.isArray(record.tasks) ? record.tasks : []
+      return [
+        {
+          _tag: "TasksRunning",
+          tasks: tasks.flatMap((value: unknown) => {
+            const entry = looseOf(value)
+            const task = stringOf(entry, "task_id")
+            if (task === null || entry.ambient === true) return []
+            return [
+              {
+                task,
+                run: stringOf(entry, "run_id"),
+                type: stringOf(entry, "task_type"),
+                label: stringOf(entry, "description") ?? "",
+                agentType: stringOf(entry, "subagent_type"),
+                parent: stringOf(entry, "parent_task_id"),
+              },
+            ]
+          }),
+        },
+      ]
+    }
+    case "status": {
+      const error = stringOf(record, "compact_error")
+      if (error !== null) return [{ _tag: "Compacting", on: false, error }]
+      // A status that tells no state (a change of mode alone) changes nothing of it.
+      if (record.status !== null && typeof record.status !== "string") return []
+      return [{ _tag: "Compacting", on: record.status === "compacting", error: null }]
+    }
+    case "compact_boundary": {
+      const metadata = looseOf(record.compact_metadata)
+      return [
+        {
+          _tag: "Compacted",
+          before: numberOf(metadata, "pre_tokens"),
+          after: numberOf(metadata, "post_tokens"),
+        },
+      ]
+    }
+    case "api_retry": {
+      const attempt = numberOf(record, "attempt")
+      const of = numberOf(record, "max_retries")
+      if (attempt === null || of === null) return []
+      return [
+        {
+          _tag: "Retrying",
+          attempt,
+          of,
+          inMs: numberOf(record, "retry_delay_ms") ?? 0,
+          status: numberOf(record, "error_status"),
+        },
+      ]
+    }
+    default:
+      return []
+  }
+}
+
+/** The calls a subagent made, in `sent`, an `assistant` message with a parent. */
+const subagentCallsOf = (record: Loose, parentToolUse: string): ReadonlyArray<TaskCalled> =>
+  blocksOf(record.message).flatMap((block): ReadonlyArray<TaskCalled> =>
+    block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string"
+      ? [
+          {
+            _tag: "TaskCalled",
+            agentId: stringOf(record, "agent_id"),
+            parentToolUse,
+            toolUse: block.id,
+            tool: block.name,
+            command: callTextOf(block.name, block.input),
+          },
+        ]
+      : [],
+  )
+
+/** A subagent's call to the API that fails and is tried again, in a `tool_progress`. */
+const retryingOf = (record: Loose): ReadonlyArray<TaskRetrying> => {
+  const retry = looseOf(record.subagent_retry)
+  const agentId = stringOf(retry, "agent_id")
+  const attempt = numberOf(retry, "attempt")
+  const of = numberOf(retry, "max_retries")
+  if (agentId === null || attempt === null || of === null) return []
+  return [
+    { _tag: "TaskRetrying", agentId, attempt, of, status: numberOf(retry, "error_status") },
+  ]
+}
+
 /**
  * What `sent`, a message of a process, tells of its conversation. What a subagent does stays
- * out: the conversation shows the call of the subagent and what it returned.
+ * out of the conversation: it is told as its task's calls (`TaskCalled`, `TaskAnswered`).
  */
 export const eventsOf = (
   sent: SDKMessage,
   drafts: DraftBlocks = new DraftBlocks(),
   refusals: RefusalSignals = new RefusalSignals(),
 ): ReadonlyArray<ConversationEvent> => {
+  const record = sent as unknown as Loose
   switch (sent.type) {
     case "system":
       if (sent.subtype === "init") return [{ _tag: "ConversationStarted", model: sent.model }]
-      // Every task that runs in the background now, after a change: those that are no activity
-      // (Claude Code's own watchers) left out.
-      if (sent.subtype === "background_tasks_changed") {
-        return [
-          {
-            _tag: "BackgroundTasksChanged",
-            count: sent.tasks.filter((task) => task.ambient !== true).length,
-          },
-        ]
-      }
       // The whole list again, after a change (a skill found as Claude works).
-      return sent.subtype === "commands_changed" ? [slashCommandsOf(sent.commands)] : []
+      if (sent.subtype === "commands_changed") return [slashCommandsOf(sent.commands)]
+      return systemEventsOf(record, stringOf(record, "subtype"))
+    case "tool_progress":
+      return retryingOf(record)
     case "stream_event": {
       if (sent.parent_tool_use_id !== null) return []
       const draft = drafts.next(sent.event)
@@ -342,7 +619,8 @@ export const eventsOf = (
       refusals.rejected(sent.rate_limit_info)
       return []
     case "assistant": {
-      if (sent.parent_tool_use_id !== null) return []
+      const parent = stringOf(record, "parent_tool_use_id")
+      if (parent !== null) return subagentCallsOf(record, parent)
       // Made by Claude Code to say the limit was reached: not what Claude answered, so not in the
       // conversation (a script would read that sentence as the answer).
       if (sent.error === "rate_limit") {
@@ -352,8 +630,30 @@ export const eventsOf = (
       const context = contextOf(sent.message)
       return [...(context === null ? [] : [context]), ...assistantEvents(sent.message)]
     }
-    case "user":
-      return sent.parent_tool_use_id === null ? toolResults(sent.message) : []
+    case "user": {
+      const parent = stringOf(record, "parent_tool_use_id")
+      const answers = answersOf(record)
+      if (parent !== null) {
+        const agentId = stringOf(record, "agent_id")
+        return answers.map(
+          (answer): TaskAnswered => ({
+            _tag: "TaskAnswered",
+            agentId,
+            parentToolUse: parent,
+            ...answer,
+          }),
+        )
+      }
+      // Each result, then what it says of the task its call started.
+      const results = toolResults(sent.message)
+      return results.flatMap((result): ReadonlyArray<ConversationEvent> => {
+        const answer = answers.find((one) => one.toolUse === result.id)
+        return [
+          result,
+          { _tag: "CallAnswered", toolUse: result.id, settled: answer?.settled ?? null },
+        ]
+      })
+    }
     case "result": {
       const failed =
         sent.subtype === "success"

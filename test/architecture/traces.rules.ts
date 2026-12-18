@@ -32,6 +32,8 @@ export const CONVERTED: ReadonlyArray<string> = Object.keys(CONTEXTS)
 export const UNTRACED: Readonly<Record<string, string>> = {
   "platform.ChildEnv.forScript":
     "returns a plain record (the allow-listed variables with a script's own), neither an Effect nor a Stream",
+  "sessions.TaskBooks.apply":
+    "folds one message of a process into its session's book: told for every task's progress and call, its span would only hide those of the turn",
 }
 
 /**

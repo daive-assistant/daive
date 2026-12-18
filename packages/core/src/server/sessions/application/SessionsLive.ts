@@ -119,6 +119,7 @@ import { HeldSessions } from "./HeldSessions.ts"
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
+import { TaskBooks } from "./TaskBooks.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
 
 export { MAX_PROCESSES } from "../domain/activity.ts"
@@ -261,6 +262,7 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
 export const SessionsService = Layer.effectContext(
   Effect.gen(function* () {
     const claude = yield* ClaudeCode
+    const taskBooks = yield* TaskBooks
     const registry = yield* ToolRegistry
     const notices = yield* SessionNotices
     const preferences = yield* Preferences
@@ -484,14 +486,18 @@ export const SessionsService = Layer.effectContext(
         { discard: true },
       )
 
-    /** Closes the process of `one`, if it has one. Its turn, if any, is the caller's to end. */
-    const closeProcess = (one: Held) =>
+    /**
+     * Closes the process of `one`, if it has one. Its turn, if any, is the caller's to end. What
+     * lived in it ends with it: `me` when I meant to close it, `closed` otherwise.
+     */
+    const closeProcess = (one: Held, cause: "me" | "closed" = "closed") =>
       Effect.gen(function* () {
         const process = one.process
         if (process === null) return
         one.process = null
         yield* denyAsks(one)
         yield* Scope.close(process.scope, Exit.void)
+        yield* taskBooks.close(one.session.id, cause)
         // What ran in its background ended with it.
         yield* update(one, { live: false, background: 0 })
       })
@@ -869,11 +875,30 @@ export const SessionsService = Layer.effectContext(
           }
           case "SlashCommandsChanged":
             return yield* SubscriptionRef.set(one.slashCommands, event.slashCommands)
-          case "BackgroundTasksChanged":
-            return yield* backgroundChanged(one, event.count)
+          case "TaskStarted":
+          case "TaskProgressed":
+          case "TaskChanged":
+          case "TaskReported":
+          case "TasksRunning":
+          case "TaskCalled":
+          case "TaskAnswered":
+          case "CallAnswered":
+          case "TaskRetrying": {
+            // Kept in the session's book, which counts what runs in the background.
+            const applied = yield* taskBooks.apply(one.session.id, event)
+            return yield* backgroundChanged(one, applied.background)
+          }
+          // What slows the session down is not the conversation's.
+          case "Compacting":
+          case "Compacted":
+          case "Retrying":
+            return
           case "TurnFinished":
+            // What Claude still waited on in this turn ended with it.
+            yield* taskBooks.turnOver(one.session.id)
             break
           case "ToolResult": {
+            yield* taskBooks.apply(one.session.id, event)
             yield* one.draft.offer(null)
             // A call of a tool of Daive: what it took and logged goes with its result.
             const details = one.calls.get(event.id)
@@ -881,6 +906,10 @@ export const SessionsService = Layer.effectContext(
             one.calls.delete(event.id)
             return yield* append(one, new ToolResult({ ...event, details }))
           }
+          case "ToolUse":
+            yield* taskBooks.apply(one.session.id, event)
+            yield* one.draft.offer(null)
+            return yield* append(one, event)
           default:
             yield* one.draft.offer(null)
             return yield* append(one, event)
@@ -1069,6 +1098,8 @@ export const SessionsService = Layer.effectContext(
           revision,
         }
         one.process = process
+        // A process that opens tells its tasks again, from none.
+        yield* taskBooks.open(one.session.id)
         // In the scope of the service, not the process's: it closes the process once it exited.
         yield* Effect.forkIn(
           follow(one, process).pipe(
@@ -1270,7 +1301,8 @@ export const SessionsService = Layer.effectContext(
     /** Stops holding `one`. */
     const release = (one: Held) =>
       Effect.gen(function* () {
-        yield* closeProcess(one)
+        yield* closeProcess(one, "me")
+        yield* taskBooks.forget(one.session.id)
         held.delete(one.session.id)
         yield* PubSub.shutdown(one.feed)
         yield* publish
@@ -1545,7 +1577,7 @@ export const SessionsService = Layer.effectContext(
         if (one.turn || closeRefusal(one.session) !== null) {
           return yield* refused(SessionsMessages.text("closeWhileWorking"))
         }
-        yield* closeProcess(one)
+        yield* closeProcess(one, "me")
         const link = one.session.worktree
         const workspace = one.session.workspace
         // Removed before the session goes: refused, the session stays, and says why.
