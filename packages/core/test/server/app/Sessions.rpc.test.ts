@@ -764,6 +764,23 @@ const GREETS = conversation("greets", {
   turns: [[step.callDaive(Greeter.tools.greet, { name: "Ada" }), step.say("Done.")]],
 })
 
+/** A subagent calls Greeter's tool, then Claude calls it too. */
+const SUBAGENT_GREETS = conversation("subagent-greets", {
+  turns: [
+    [
+      step.task({
+        kind: "agent",
+        label: "Greeter",
+        background: false,
+        steps: [step.callDaive(Greeter.tools.greet, { name: "Bob" })],
+        end: { state: "done", summary: "Greeted." },
+      }),
+      step.callDaive(Greeter.tools.greet, { name: "Ada" }),
+      step.say("Done."),
+    ],
+  ],
+})
+
 /** The sessions' settings with `permissionMode`, the rest as Daive ships it. */
 const defaultModeIs = (permissionMode: Session["permissionMode"]) =>
   Effect.flatMap(coreClient, (client) =>
@@ -773,77 +790,100 @@ const defaultModeIs = (permissionMode: Session["permissionMode"]) =>
   )
 
 // Greeter, the core's test plugin, opens sessions of its own.
-layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestServices: true })(
-  "a session and the plugins",
-  (it) => {
-    it.effect("gets a plugin's tool and its rules, and its call reaches the plugin", () =>
+layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }), {
+  excludeTestServices: true,
+})("a session and the plugins", (it) => {
+  it.effect("gets a plugin's tool and its rules, and its call reaches the plugin", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
+      yield* client.SendToSession({ id, text: "/conversation greets" })
+      const said = yield* conversationOf(client.WatchSession({ id }))
+      assert.deepStrictEqual(said, [
+        "UserMessage: /conversation greets",
+        "ToolUse",
+        'ToolResult: "Hello, Ada (#1)"',
+        "AssistantText: Done.",
+        "TurnFinished",
+      ])
+      const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+      assert.deepStrictEqual(
+        opened?.tools.map((tool) => tool.name),
+        ["greeter_greet"],
+      )
+      // Read again as each process opens: the folder of the current greeting.
+      assert.isTrue(
+        (opened?.disallowedTools ?? []).some(
+          (rule) => rule.startsWith("Edit(/") && rule.endsWith("/Hello/**)"),
+        ),
+      )
+    }),
+  )
+
+  it.effect(
+    "answers a subagent's call of a plugin's tool in its thread, and Claude's own after it",
+    () =>
       Effect.gen(function* () {
         const client = yield* coreClient
         const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: FOLDER })
-        yield* client.SendToSession({ id, text: "/conversation greets" })
-        const said = yield* conversationOf(client.WatchSession({ id }))
-        assert.deepStrictEqual(said, [
-          "UserMessage: /conversation greets",
-          "ToolUse",
-          'ToolResult: "Hello, Ada (#1)"',
-          "AssistantText: Done.",
-          "TurnFinished",
-        ])
-        const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+        yield* client.SendToSession({ id, text: "/conversation subagent-greets" })
+        const entries = yield* client.WatchSession({ id }).pipe(
+          Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+          Stream.runCollect,
+        )
+        // The subagent's call is answered in its thread, never in the conversation: what Daive
+        // kept of it went with its answer, and Claude's own call carries only its own.
+        const greeted = [...entries].flatMap(({ event }) =>
+          event._tag === "ToolResult" && event.text.includes("Hello") ? [event] : [],
+        )
         assert.deepStrictEqual(
-          opened?.tools.map((tool) => tool.name),
-          ["greeter_greet"],
+          greeted.map((result) => result.text.startsWith('"Hello, Ada (#')),
+          [true],
         )
-        // Read again as each process opens: the folder of the current greeting.
-        assert.isTrue(
-          (opened?.disallowedTools ?? []).some(
-            (rule) => rule.startsWith("Edit(/") && rule.endsWith("/Hello/**)"),
-          ),
-        )
+        assert.isDefined(greeted[0]?.details)
       }),
-    )
+  )
 
-    it.effect("starts in my default mode when a plugin gives none, and in the one it gives", () =>
-      Effect.gen(function* () {
-        const client = yield* coreClient
-        const greeter = yield* pluginClient(Greeter)
-        const sessions = yield* HeldSessions
-        yield* defaultModeIs("auto")
+  it.effect("starts in my default mode when a plugin gives none, and in the one it gives", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const greeter = yield* pluginClient(Greeter)
+      const sessions = yield* HeldSessions
+      yield* defaultModeIs("auto")
 
-        const id = yield* greeter.OpenSession({ cwd: FOLDER })
-        const opened = yield* sessions.get(id)
-        assert.strictEqual(opened.origin?.plugin, "greeter")
-        assert.strictEqual(opened.permissionMode, "auto")
-        // Claude Code starts in it.
-        yield* client.SendToSession({ id, text: "hi" })
-        yield* conversationOf(client.WatchSession({ id }))
-        const started = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
-        assert.strictEqual(started?.permissionMode, "auto")
+      const id = yield* greeter.OpenSession({ cwd: FOLDER })
+      const opened = yield* sessions.get(id)
+      assert.strictEqual(opened.origin?.plugin, "greeter")
+      assert.strictEqual(opened.permissionMode, "auto")
+      // Claude Code starts in it.
+      yield* client.SendToSession({ id, text: "hi" })
+      yield* conversationOf(client.WatchSession({ id }))
+      const started = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === id)
+      assert.strictEqual(started?.permissionMode, "auto")
 
-        // A mode the plugin asks for is kept.
-        const kept = yield* greeter.OpenSession({ cwd: FOLDER, permissionMode: "default" })
-        assert.strictEqual((yield* sessions.get(kept)).permissionMode, "default")
-      }),
-    )
+      // A mode the plugin asks for is kept.
+      const kept = yield* greeter.OpenSession({ cwd: FOLDER, permissionMode: "default" })
+      assert.strictEqual((yield* sessions.get(kept)).permissionMode, "default")
+    }),
+  )
 
-    it.effect("resumes a past session in my default mode as it is now", () =>
-      Effect.gen(function* () {
-        const client = yield* coreClient
-        const sessions = yield* HeldSessions
-        yield* defaultModeIs("auto")
-        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
-        assert.strictEqual((yield* sessions.get(id)).permissionMode, "auto")
-        yield* client.SendToSession({ id, text: "hi" })
-        yield* conversationOf(client.WatchSession({ id }))
-        yield* client.RemoveSession({ id })
+  it.effect("resumes a past session in my default mode as it is now", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const sessions = yield* HeldSessions
+      yield* defaultModeIs("auto")
+      const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
+      assert.strictEqual((yield* sessions.get(id)).permissionMode, "auto")
+      yield* client.SendToSession({ id, text: "hi" })
+      yield* conversationOf(client.WatchSession({ id }))
+      yield* client.RemoveSession({ id })
 
-        yield* defaultModeIs("acceptEdits")
-        const resumed = yield* client.ResumeSession({ id })
-        assert.strictEqual(resumed.permissionMode, "acceptEdits")
-      }),
-    )
-  },
-)
+      yield* defaultModeIs("acceptEdits")
+      const resumed = yield* client.ResumeSession({ id })
+      assert.strictEqual(resumed.permissionMode, "acceptEdits")
+    }),
+  )
+})
 
 describe("the Claude Code tools a session may use", () => {
   it.live("are passed as the session names them, and read back the same after a restart", () =>

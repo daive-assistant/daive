@@ -1043,6 +1043,12 @@ export const SessionsService = Layer.effectContext(
             // Kept in the session's book, which counts what runs in the background. Its reports
             // go in the conversation before what follows: Claude goes on after them.
             const applied = yield* taskBooks.apply(one.session.id, event)
+            if (event._tag === "TaskAnswered") {
+              // A subagent's call of a tool of Daive is answered here, never by a `ToolResult`:
+              // what Daive kept of it for the result goes with it.
+              one.calls.delete(event.toolUse)
+              one.reloads.delete(event.toolUse)
+            }
             yield* Effect.forEach(applied.reports, (report) => reportTask(one, report), {
               discard: true,
             })
