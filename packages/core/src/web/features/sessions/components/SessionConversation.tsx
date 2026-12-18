@@ -39,7 +39,7 @@ import { ConversationSession, openedTurnsAtom, useOpenLine } from "./conversatio
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, StatusStrip } from "./session/Strips.tsx"
-import { useTurns } from "./session/useSessionReading.ts"
+import { useReceipts, useTurns } from "./session/useSessionReading.ts"
 
 /**
  * A session's conversation and its composer, without the page around them (`Host.
@@ -222,6 +222,7 @@ const LiveConversation = ({
   const underWay = session?.status === "running" || session?.status === "waiting"
   const paused = session !== undefined && isPaused(session)
   const turns = useTurns(items, { underWay, paused, cut: session?.status === "interrupted" })
+  const receipts = useReceipts(session, entries, turns)
   const opened = useAtomValue(openedTurnsAtom(id))
   const openLine = useOpenLine()
   const openTurn = useCallback((key: string) => openLine(id, key), [openLine, id])
@@ -317,6 +318,7 @@ const LiveConversation = ({
               empty={empty}
               scroller={scroller}
               hit={null}
+              receipts={receipts}
             />
           </Seen>
         )}

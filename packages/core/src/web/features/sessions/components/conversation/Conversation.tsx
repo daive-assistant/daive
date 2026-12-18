@@ -1,4 +1,4 @@
-import { isPaused, type Session, type Value } from "@daive/sdk/contracts"
+import { isPaused, type Receipt, type Session, type Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { useSeenAtomValue, useSlots } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
@@ -34,6 +34,7 @@ import {
   runningCallOf,
   type ToolItem,
 } from "../../model/conversationModel.ts"
+import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
 import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
 import { type Row, rowsOf, runKeysOf, seqOfRow, type WritingPlace } from "../../model/rowsModel.ts"
 import { lookOf } from "../../model/toolLooks.ts"
@@ -42,6 +43,7 @@ import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
 import { ConversationSession, foldsAtom, ShownHit, useFold } from "./folds.tsx"
 import { ActionPrompt, ClaudeMark, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
+import { ReceiptLine } from "./ReceiptLine.tsx"
 import { RequestCard } from "./RequestCard.tsx"
 import {
   type SessionActions,
@@ -52,6 +54,8 @@ import {
 } from "./SessionActions.tsx"
 import { RunHeader, ToolCard } from "./ToolCard.tsx"
 import { TurnStatusIcon } from "./TurnLine.tsx"
+
+const NO_RECEIPTS: ReadonlyArray<Receipt> = []
 
 /** How close to the bottom still counts as "at the bottom", in pixels. */
 const FOLLOW_SLACK = 48
@@ -369,9 +373,9 @@ const lastSeqOf = (turn: Turn) => (turn.answer.at(-1) ?? turn.message)?.seq ?? -
 
 /**
  * A turn in full: my message on the right (or the action's card), then the answer beside
- * Claude's mark, its rows 10 px apart, the working line last. Drawn again only when its turn, where
- * calls may still run (`from`), what is written in it, the search hit in it or my folds of its
- * groups change; its rows only when they do.
+ * Claude's mark, its rows 10 px apart, its receipt's line, the working line last. Drawn again only
+ * when its turn, where calls may still run (`from`), what is written in it, the search hit in it,
+ * its receipt or my folds of its groups change; its rows only when they do.
  */
 const TurnView = memo(function TurnView({
   turn,
@@ -379,12 +383,24 @@ const TurnView = memo(function TurnView({
   writing,
   hit,
   working,
+  receipt,
+  receiptLast,
+  editedBefore,
+  onShow,
 }: {
   readonly turn: Turn
   readonly from: number
   readonly writing: WritingPlace | null
   readonly hit: number | null
   readonly working: boolean
+  /** The line under its answer; `null`: it shows none. */
+  readonly receipt: Receipt | null
+  /** It is the last turn's: in color. */
+  readonly receiptLast: boolean
+  /** An edit that counts came by its end. */
+  readonly editedBefore: boolean
+  /** Brings the call or the message of `seq` into view. */
+  readonly onShow: (seq: number) => void
 }) {
   const session = useContext(ConversationSession)
   const { toolCards } = useSlots()
@@ -416,7 +432,7 @@ const TurnView = memo(function TurnView({
   return (
     <div data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
       {message === null ? null : <RowView key={message.key} row={message} ended last={false} />}
-      {answer.length === 0 && !working ? null : (
+      {answer.length === 0 && !working && receipt === null ? null : (
         <div className="flex gap-3">
           <ClaudeMark />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -437,6 +453,15 @@ const TurnView = memo(function TurnView({
                   last={row.kind === "call" && endsRun(row, answer[index + 1])}
                 />
               ),
+            )}
+            {receipt === null ? null : (
+              <ReceiptLine
+                receipt={receipt}
+                foldKey={receiptFoldKey(turn.key)}
+                last={receiptLast}
+                editedBefore={editedBefore}
+                onShow={onShow}
+              />
             )}
             {working ? <Working answer={turn.answer} /> : null}
           </div>
@@ -530,6 +555,7 @@ export const Conversation = ({
   empty,
   scroller,
   hit,
+  receipts = NO_RECEIPTS,
 }: {
   readonly session: Session
   readonly items: ReadonlyArray<Item>
@@ -543,6 +569,8 @@ export const Conversation = ({
   readonly scroller: RefObject<HTMLDivElement | null>
   /** The `seq` of the search hit shown. */
   readonly hit: number | null
+  /** The receipt of each turn, in the same order (`useReceipts`). */
+  readonly receipts?: ReadonlyArray<Receipt>
 }) => {
   const t = useT(SessionsWebMessages)
   const id = session.id
@@ -553,6 +581,20 @@ export const Conversation = ({
   const writing = useSeenAtomValue(writingPlaceAtom(id))
   const underWay = session.status === "running" || session.status === "waiting"
   const from = liveFrom(items, underWay)
+  const edited = useMemo(() => editedSoFar(receipts), [receipts])
+  /** Brings the call or the message of `seq` into view, as a search hit. */
+  const onShow = useCallback(
+    (seq: number) => {
+      const box = scroller.current
+      const target =
+        box?.querySelector(`[data-seq="${seq}"]`) ?? box?.querySelector(`[data-seqs~="${seq}"]`)
+      if (box === null || target === null || target === undefined) return
+      markMoved(box)
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      target.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" })
+    },
+    [scroller],
+  )
   const waiting = session.pending.length > 0
   // A turn that waits for Claude's usage limit does not work: its banner says so.
   const working = session.status === "running" && !isPaused(session) && writing === null && !waiting
@@ -610,6 +652,14 @@ export const Conversation = ({
                           writing={writing !== null && writing.turn === turn.key ? writing : null}
                           hit={hitTurn === turn.key ? hit : null}
                           working={index === last && working}
+                          receipt={
+                            showsReceipt(receipts[index], index, turns.length, underWay)
+                              ? receipts[index]
+                              : null
+                          }
+                          receiptLast={index === last}
+                          editedBefore={edited[index] === true}
+                          onShow={onShow}
                         />
                       ) : (
                         <FoldedTurn key={turn.key} turn={turn} />
