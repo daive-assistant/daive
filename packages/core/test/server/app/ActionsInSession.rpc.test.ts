@@ -2,6 +2,7 @@ import {
   type ActionDef,
   type CatalogSnapshot,
   type Grant,
+  hereOf,
   type LaunchRequest,
   lettersOf,
   literal,
@@ -16,6 +17,8 @@ import {
   type Subject,
   subjectKey,
   type TargetLookup,
+  type TargetRef,
+  type Value,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
@@ -374,6 +377,41 @@ const cardOf = (id: string) =>
 const asWritten = (card: PermissionRequest): ReadonlyArray<LaunchRequest> =>
   card.launch?.planned.map((one) => one.request) ?? []
 
+/**
+ * The request the card would send for `subject` on `ref` with `inputs`, as I corrected it, planned
+ * in the place of the session `session` as the server plans it.
+ */
+const requestOn = (
+  subject: Subject,
+  ref: TargetRef,
+  inputs: Readonly<Record<string, Value>>,
+  session: string,
+) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const snapshot = yield* first(client.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+    )
+    const launchable = snapshot.launchables.find(
+      (one) => subjectKey(one.subject) === subjectKey(subject),
+    )
+    if (launchable === undefined) return yield* Effect.die("unknown subject")
+    const found = yield* client.ListTargets({ refs: [ref] })
+    const workspaces: ReadonlyArray<Workspace> = yield* first(client.WatchWorkspaces())
+    const here = hereOf(yield* (yield* HeldSessions).get(session))
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces,
+      reads: {},
+      choices: { inputs, workspace: null },
+      ...(here === undefined ? {} : { here }),
+    })
+    if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+    return { ...planned.request, session } satisfies LaunchRequest
+  })
+
 /** The runs launched from the card `card`. */
 const runsOfCard = (card: string) =>
   Effect.gen(function* () {
@@ -509,6 +547,167 @@ describe("Claude launches, I confirm", () => {
         yield* Fiber.join(call)
       }),
     ),
+  )
+
+  it.live("launches what I corrected, and Claude reads what I changed and why", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        const call = yield* Effect.forkChild(
+          said(
+            id,
+            launchCall({
+              action: "probe:quick",
+              targets: ["thing#1"],
+              inputs: { note: "hi" },
+              why: "Check the thing.",
+              wait: 10,
+            }),
+          ),
+        )
+        const card = yield* cardOf(id)
+        // Another thing, another note: as the card plans them once I changed them.
+        const corrected = yield* requestOn(
+          { kind: "probe", name: "quick" },
+          { kind: "probe.thing", id: "2" },
+          { note: "bye" },
+          id,
+        )
+        const { runs } = yield* client.AnswerLaunch({
+          session: id,
+          card: card.id,
+          answer: { _tag: "Launch", requests: [corrected], note: "thing#1 is the old one" },
+        })
+        assert.lengthOf(runs, 1)
+        const answer = yield* Fiber.join(call)
+        assert.isFalse(answer.isError, answer.text)
+        const read = JSON.parse(answer.text)
+        assert.deepStrictEqual(read.changed, [
+          { what: "note", from: "hi", to: "bye" },
+          { what: "targets", from: ["thing#1"], to: ["thing#2"] },
+        ])
+        assert.strictEqual(read.note, "thing#1 is the old one")
+        const run = yield* first(client.WatchRun({ id: runs[0]?.id ?? "" }))
+        assert.deepStrictEqual(
+          Object.values(run.targets)
+            .flat()
+            .map((one) => one.id),
+          ["2"],
+        )
+      }),
+    ),
+  )
+
+  it.live("asks me on the card what the draft misses, instead of refusing it to Claude", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        // An action whose input nobody gave: the card makes it a field.
+        const catalog = yield* Catalog
+        yield* catalog.registerActionKind("probe", {
+          kind: "asker",
+          label: literal("Asker"),
+          definitions: Stream.concat(
+            Stream.make([
+              {
+                ...definition("ask", "Needs who."),
+                inputs: [{ name: "who", type: "string", label: literal("Who"), required: true }],
+              } satisfies ActionDef,
+            ]),
+            Stream.never,
+          ),
+          start: () => Effect.void,
+        })
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        const call = yield* Effect.forkChild(
+          said(
+            id,
+            launchCall({ action: "asker:ask", targets: ["thing#1"], why: "Ask.", wait: 10 }),
+          ),
+        )
+        const card = yield* cardOf(id)
+        // Nothing planned yet: the card plans it once I filled it.
+        assert.lengthOf(card.launch?.planned ?? [], 0)
+        assert.deepStrictEqual(
+          card.launch?.asked.targets.map((one) => one.label),
+          ["thing#1"],
+        )
+        const filled = yield* requestOn({ kind: "asker", name: "ask" }, THING, { who: "lea" }, id)
+        yield* client.AnswerLaunch({
+          session: id,
+          card: card.id,
+          answer: { _tag: "Launch", requests: [filled] },
+        })
+        const read = JSON.parse((yield* Fiber.join(call)).text)
+        // The session's own workspace is not a change of mine.
+        assert.deepStrictEqual(read.changed, [{ what: "who", from: null, to: "lea" }])
+        assert.strictEqual(read.runs[0].status, "succeeded")
+      }),
+    ),
+  )
+
+  it.live(
+    "runs an action on a workspace in the session's, and asks me one from a session in none",
+    () =>
+      withApp((folder) =>
+        Effect.gen(function* () {
+          const catalog = yield* Catalog
+          yield* catalog.registerActionKind("probe", {
+            kind: "local",
+            label: literal("Local"),
+            definitions: Stream.concat(
+              Stream.make([
+                {
+                  ...definition("tidy", "Tidies a folder."),
+                  bindings: [{ kind: "workspace" }],
+                } satisfies ActionDef,
+              ]),
+              Stream.never,
+            ),
+            start: () => Effect.void,
+          })
+          const workspaces: ReadonlyArray<Workspace> = yield* first(
+            (yield* coreClient).WatchWorkspaces(),
+          )
+          const api = workspaces.find((one) => one.name === "api")?.id ?? ""
+          const { id } = yield* opened(folder, { grant: ME_GRANT, workspace: api })
+          const call = yield* Effect.forkChild(
+            said(id, launchCall({ action: "local:tidy", why: "Tidy it.", wait: 0 })),
+          )
+          const card = yield* cardOf(id)
+          assert.deepStrictEqual(
+            card.launch?.asked.targets.map((one) => [one.kind, one.id, one.label]),
+            [["workspace", api, "api"]],
+          )
+          assert.lengthOf(card.launch?.planned ?? [], 1)
+          yield* (yield* coreClient).AnswerLaunch({
+            session: id,
+            card: card.id,
+            answer: { _tag: "Decline", reason: "" },
+          })
+          yield* Fiber.join(call)
+
+          // A session in no workspace: the card asks me which, Claude is not refused.
+          const fs = yield* FileSystem.FileSystem
+          const elsewhere = `${folder}/../elsewhere`
+          yield* fs.makeDirectory(elsewhere, { recursive: true })
+          const away = yield* opened(elsewhere, { grant: ME_GRANT })
+          assert.isNull((yield* (yield* HeldSessions).get(away.id)).workspace)
+          const asked = yield* Effect.forkChild(
+            said(away.id, launchCall({ action: "local:tidy", why: "Tidy it.", wait: 0 })),
+          )
+          const pick = yield* cardOf(away.id)
+          assert.lengthOf(pick.launch?.asked.targets ?? [], 0)
+          assert.lengthOf(pick.launch?.planned ?? [], 0)
+          yield* (yield* coreClient).AnswerLaunch({
+            session: away.id,
+            card: pick.id,
+            answer: { _tag: "Decline", reason: "" },
+          })
+          yield* Fiber.join(asked)
+        }),
+      ),
   )
 
   it.live("declined, Claude reads why and nothing launches", () =>

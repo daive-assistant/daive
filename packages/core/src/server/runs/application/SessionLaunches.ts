@@ -3,6 +3,7 @@ import {
   changesOf,
   Deny,
   type DraftChange,
+  effectiveBindings,
   hereOf,
   LAUNCH_TARGETS_AT_MOST,
   LAUNCH_WHY_AT_MOST,
@@ -19,12 +20,13 @@ import {
   subjectKey,
   type Text,
   type Value,
+  WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Planner } from "../../catalog/index.ts"
 import { grantOf } from "../domain/grants.ts"
 import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
-import { launchableFromSession } from "../domain/sessionRuns.ts"
+import { cardAsks, launchableFromSession } from "../domain/sessionRuns.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"
 import { RunStore } from "./RunStore.ts"
@@ -50,8 +52,10 @@ const refusedCard = (message: Text) => new LaunchRefused({ needs: [], message })
 /**
  * The launches Claude asks for from a session I opened, and my answer to them:
  * - `draftOf`: what `core_launch` asked, planned by the server as the launcher would (each target
- *   read with the catalog's `parse`, the session's workspace by default and its folder for `Here`);
- *   every need refused to Claude, in English, so that it corrects its call;
+ *   read with the catalog's `parse`, the session's workspace by default, as the target of an action
+ *   on a workspace Claude named none for, and its folder for `Here`). What the card asks me as a
+ *   field (`cardAsks`: a value, the workspace, a read, a target to read again) stays on the card,
+ *   unplanned; any other need is refused to Claude, in English, so that it corrects its call;
  * - `answer`: my answer to the card (`AnswerLaunch`), through the session's request (`settle`), so
  *   that nobody else answers it meanwhile: `Launch` launches every request with `launchAll`, from
  *   the session, its grant narrowed for Claude, `tell: "wake"`; a card whose runs exist already
@@ -118,6 +122,18 @@ export class SessionLaunches extends Context.Service<
         if (session.grant.depth <= 0) return yield* Effect.fail({ message: LAUNCH_TEXTS.tooDeep })
         const targets: Array<LabelledRef> = []
         for (const text of texts) targets.push(yield* targetOf(text))
+        // An action on a workspace Claude named none for: the session's, when it is in one.
+        const onWorkspace = effectiveBindings(launchable.bindings).some(
+          (binding) => binding.kind === WORKSPACE_KIND,
+        )
+        if (targets.length === 0 && onWorkspace && session.workspace !== null) {
+          const ref = { kind: WORKSPACE_KIND, id: session.workspace }
+          const [found] = yield* catalog.lookup([ref])
+          targets.push({
+            ...ref,
+            label: found?._tag === "Found" ? found.snapshot.label : session.workspace,
+          })
+        }
         const inputs = { ...(args.inputs ?? {}) }
         const here = hereOf(session)
         const planned: Array<LaunchDraft["planned"][number]> = []
@@ -128,6 +144,8 @@ export class SessionLaunches extends Context.Service<
           }
           const { plan } = prepared
           if (plan.needs.length > 0 || plan.request === null || plan.placement === null) {
+            // The card asks me what is missing: this one is planned again once I gave it.
+            if (plan.needs.length > 0 && plan.needs.every(cardAsks)) continue
             return yield* Effect.fail({
               message: needsEnglish(plan.needs, LaunchMessages.text("refused"), english),
             })
@@ -208,9 +226,17 @@ export class SessionLaunches extends Context.Service<
               )
               if (live) {
                 const note = given.note?.trim() ?? ""
+                // A target I picked is named as the run that took it names it.
+                const labels = new Map(
+                  runs.flatMap((run) =>
+                    Object.values(run.targets)
+                      .flat()
+                      .map((ref) => [`${ref.kind}:${ref.id}`, ref.label] as const),
+                  ),
+                )
                 kept.set(card, {
                   runs,
-                  changed: changesOf(draft, requests),
+                  changed: changesOf(draft, requests, { labels, workspace: held.workspace }),
                   ...(note === "" ? {} : { note }),
                 })
               }

@@ -3,11 +3,13 @@ import {
   isEnded,
   isRequired,
   type Launchable,
+  type Need,
   type ReportedRun,
   type Run,
   type RunSummary,
   subjectKey,
   type Value,
+  WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { type English, LAUNCH_TEXTS } from "./launchTexts.ts"
 import { SESSION_KIND } from "./notices.ts"
@@ -101,6 +103,25 @@ export const actionForModel = (
  */
 export const launchableFromSession = (launchable: Pick<Launchable, "subject">): boolean =>
   launchable.subject.kind !== SESSION_KIND
+
+/**
+ * Whether the launch card asks me `need` as a field (a value, the workspace, a read, a target to
+ * read again or to pick, when it is a workspace) instead of refusing the draft to Claude. The rest
+ * (the definition's problems, a target it is not offered on, too many) Claude corrects itself.
+ */
+export const cardAsks = (need: Need): boolean => {
+  switch (need._tag) {
+    case "Input":
+    case "Workspace":
+    case "Reading":
+    case "TargetGone":
+      return true
+    case "Target":
+      return need.kind === WORKSPACE_KIND
+    default:
+      return false
+  }
+}
 
 /**
  * What `core_find_actions` gives for `query`: the actions whose name, label and description hold
