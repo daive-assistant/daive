@@ -40,6 +40,12 @@ export const useStableActions = (actions: SessionActions): SessionActions => {
   )
 }
 
+/**
+ * Opens a task of the session beside its conversation (its end line's « Open »); `null` where
+ * nothing opens beside (a tile, a panel): the line offers none.
+ */
+export const OpenTaskContext = createContext<((task: string) => void) | null>(null)
+
 const NO_FACTS: SessionFacts = { id: "", cwd: "", run: null, outputForm: null }
 
 /** What the rows of a conversation need of its session (`sessionFactsAtom`). */

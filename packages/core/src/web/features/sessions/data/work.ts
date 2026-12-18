@@ -1,6 +1,12 @@
-import type { SessionHoldup, SessionTask, SessionTaskKind, Text } from "@daive/sdk/contracts"
-import { connectionLostAtom, sessionAtom } from "@daive/sdk/web"
-import { Option } from "effect"
+import type {
+  SessionHoldup,
+  SessionTask,
+  SessionTaskKind,
+  SessionTaskOutput,
+  Text,
+} from "@daive/sdk/contracts"
+import { connectionLostAtom, DaiveClient, reconnecting, sessionAtom } from "@daive/sdk/web"
+import { Effect, Option, Schedule, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { sameValue } from "../model/conversationModel.ts"
 import {
@@ -13,6 +19,7 @@ import {
   writeDensities,
 } from "../model/densityModel.ts"
 import { HOLDUP_AFTER_MS, isLive, nowOf, nowTitleOf } from "../model/nowModel.ts"
+import { emptyThread, type HeldThread, threadAfter } from "../model/taskThread.ts"
 import { emptyLaneBook, type LaneBook, type Thread, threadsOf } from "../model/threads.ts"
 import { conversationAtom, draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
 
@@ -269,3 +276,93 @@ export const densityAtom = Atom.family((place: DensityPlace) =>
       ctx.set(densitiesAtom, { ...ctx.get(densitiesAtom), [place]: density }),
   ),
 )
+
+/** One task of a session as its side reads it: `reading` until the tasks came, `null` once gone. */
+export type TaskRead = SessionTask | null | "reading"
+
+/**
+ * The task of `key` (`taskKey`), whole: what its side shows; `reading` while the tasks of its
+ * session were never read, `null` when they hold it no more (a restart of Daive keeps none).
+ */
+export const taskAtom = Atom.family((key: string) => {
+  const [id, task] = splitKey(key)
+  return Atom.make((get): TaskRead => {
+    const held = get(sessionTasksAtom(id))
+    if (!AsyncResult.isSuccess(held)) return "reading"
+    const found = held.value.tasks.get(task)
+    if (found === undefined) return held.waiting && held.value.tasks.size === 0 ? "reading" : null
+    return found
+  })
+})
+
+const NO_CHILDREN: ReadonlyArray<SessionTask> = []
+
+/** The tasks the task of `key` (`taskKey`) started, in the order of their birth. */
+export const taskChildrenAtom = Atom.family((key: string) => {
+  const [id, task] = splitKey(key)
+  return Atom.make((get): ReadonlyArray<SessionTask> => {
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    const children = [...tasks.values()].filter((one) => one.parent === task)
+    return children.length === 0
+      ? NO_CHILDREN
+      : kept(
+          get.self<ReadonlyArray<SessionTask>>(),
+          children.toSorted((a, b) => a.startedAt - b.startedAt),
+        )
+  })
+})
+
+/** Whether the task of `key` (`taskKey`) still goes on: what its output's reads follow. */
+const taskLiveAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const task = get(taskAtom(key))
+    return task !== null && task !== "reading" && isLive(task)
+  }),
+)
+
+/**
+ * What the subagent of `key` (`taskKey`) did (`WatchSessionTask`), each change folded by
+ * `threadAfter`, subscribed again once the connection is back. Initial until the server's first.
+ */
+export const taskThreadAtom = Atom.family((key: string) => {
+  const [id, task] = splitKey(key)
+  return DaiveClient.runtime.atom(
+    reconnecting(
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const client = yield* DaiveClient
+          return client("WatchSessionTask", { id, task })
+        }),
+      ),
+    ).pipe(
+      Stream.scan((): HeldThread => emptyThread, threadAfter),
+      // The seed is not what the server said: the thread is read once its first change came.
+      Stream.drop(1),
+    ),
+  )
+})
+
+/** How often the output of a command that goes on is read again: Claude Code pushes nothing. */
+const OUTPUT_EVERY = "1 second"
+
+/**
+ * What the command of `key` (`taskKey`) printed (`ReadSessionTaskOutput`): read each second, one
+ * read at a time, only while something shows it (its side), and once more when the task ends.
+ */
+export const taskOutputAtom = Atom.family((key: string) => {
+  const [id, task] = splitKey(key)
+  return DaiveClient.runtime.atom((get) => {
+    const read = Effect.gen(function* () {
+      const client = yield* DaiveClient
+      return yield* client("ReadSessionTaskOutput", { id, task })
+    })
+    return reconnecting(
+      get(taskLiveAtom(key))
+        ? Stream.fromEffectSchedule(read, Schedule.spaced(OUTPUT_EVERY))
+        : Stream.fromEffect(read),
+    ) satisfies Stream.Stream<SessionTaskOutput, unknown, unknown>
+  })
+})
+
+/** Stops a node of the tree of work: a task, a session's turn, my command (`StopWork`). */
+export const stopWorkAtom = DaiveClient.mutation("StopWork")

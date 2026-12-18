@@ -6,12 +6,16 @@ import {
   type TaskEnded,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
+import { Button } from "@daive/sdk/ui"
 import { StateMark } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
+import { PanelRightOpen } from "lucide-react"
 import { useContext } from "react"
 import { sessionTasksAtom } from "../../data/sessions.ts"
+import { SessionsWebMessages } from "../../messages.ts"
 import { ConversationSession } from "./folds.tsx"
+import { OpenTaskContext } from "./SessionActions.tsx"
 
 /** What the line tells of the task: the session's tasks when they still know it, else the entry. */
 interface Shown {
@@ -60,11 +64,14 @@ const plainLines = (text: string): string =>
 /**
  * The line a report of a task of the background writes in the conversation, right before Claude
  * goes on by itself: its state as an icon and in words, how long it took, why it ended when it did
- * not by itself, and its summary under it, plain text folded to four lines.
+ * not by itself, and its summary under it, plain text folded to four lines. On a session's page,
+ * « Open » shows the task beside.
  */
 export const TaskEndLine = ({ event }: { readonly event: TaskEnded }) => {
   const t = useT(SessionsMessages)
+  const w = useT(SessionsWebMessages)
   const f = useFormatters()
+  const openTask = useContext(OpenTaskContext)
   const held = useAtomValue(sessionTasksAtom(useContext(ConversationSession)))
   const shown = shownOf(event, AsyncResult.isSuccess(held) ? held.value.tasks : null)
   const { label } = shown
@@ -101,6 +108,17 @@ export const TaskEndLine = ({ event }: { readonly event: TaskEnded }) => {
             .join(" · ")}
         </span>
         <span aria-hidden className="h-px flex-1 bg-border" />
+        {openTask === null ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={PanelRightOpen}
+            title={w("taskEndOpenHint")}
+            onClick={() => openTask(event.task)}
+          >
+            {w("taskEndOpen")}
+          </Button>
+        )}
       </p>
       {shown.summary === null ? null : (
         <p

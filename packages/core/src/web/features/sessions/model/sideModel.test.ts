@@ -11,6 +11,8 @@ import {
   sideOpenOfCall,
   sidesOf,
   splitsFor,
+  taskOfSide,
+  taskSideOf,
   withOpenSide,
 } from "./sideModel.ts"
 
@@ -139,5 +141,15 @@ describe("what a card asks a side to open", () => {
       ),
     ).toBe(true)
     expect(told).toHaveLength(1)
+  })
+})
+
+describe("taskOfSide", () => {
+  it("reads the task of a task's side, and nothing of another", () => {
+    assert.strictEqual(taskOfSide(taskSideOf("t1")), "t1")
+    assert.strictEqual(taskOfSide("task:"), null)
+    assert.strictEqual(taskOfSide(OVERVIEW_SIDE), null)
+    assert.strictEqual(taskOfSide("vscode"), null)
+    assert.strictEqual(taskOfSide(null), null)
   })
 })

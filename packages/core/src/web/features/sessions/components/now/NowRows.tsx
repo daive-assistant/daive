@@ -13,8 +13,10 @@ export interface NowRowActions {
   readonly stop: (task: SessionTask) => Promise<unknown>
   /** Sends the task Claude waits on to the background. */
   readonly background: (task: SessionTask) => void
-  /** Brings its call into view in the conversation. */
+  /** Opens the task beside (`opens`), or brings its call into view in the conversation. */
   readonly show: (task: SessionTask) => void
+  /** Whether `show` opens the task beside. */
+  readonly opens?: boolean | undefined
   /** Opens every task (`+ N more`, the tasks started elsewhere). */
   readonly more: () => void
   /** Gives the focus back to the composer (`Esc`). */
@@ -99,7 +101,7 @@ const TaskRow = ({
             <IconButton
               size="sm"
               icon={ChevronRight}
-              label={t("nowShowTask")}
+              label={actions.opens === true ? t("nowOpenTask") : t("nowShowTask")}
               onClick={() => actions.show(task)}
             />
           </span>

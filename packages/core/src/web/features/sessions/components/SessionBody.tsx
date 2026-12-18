@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef } from "react"
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef } from "react"
 import {
   composerTextAtom,
   interruptSessionAtom,
@@ -32,7 +32,7 @@ import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
-import { useStableActions } from "./conversation/SessionActions.tsx"
+import { OpenTaskContext, useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { NowDock, type NowKeys } from "./now/NowDock.tsx"
 import { OptionsControls } from "./session/OptionsButton.tsx"
@@ -247,8 +247,8 @@ const Body = ({
           )
         }
   const overview = onOverview ?? (() => navigate(sessionTabRoute(id, "conversation")))
-  // A thread of the margin opens its task beside; until the page has a task's side, the page
-  // brings the call that started it into view, and a tile or a panel opens the page there.
+  // A thread of the margin opens its task beside, on the page; a tile or a panel opens the page
+  // on the call that started it.
   const { openTurn, scrollToSeq } = reading
   const turnsNow = useRef(turns)
   turnsNow.current = turns
@@ -267,6 +267,14 @@ const Body = ({
       scrollToSeq(thread.from)
     },
     [onOpenWork, surface, id, openTurn, scrollToSeq],
+  )
+  // A task's « Open » (its end line, its row under the line): beside, where the page has a side.
+  const openWorkNow = useRef(onOpenWork)
+  openWorkNow.current = onOpenWork
+  const hasSide = onOpenWork !== undefined
+  const openTask = useMemo(
+    () => (hasSide ? (task: string) => openWorkNow.current?.(task, null) : null),
+    [hasSide],
   )
   // In a tile, the keys of the line act only while it has the focus.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -341,22 +349,24 @@ const Body = ({
         ) : (
           // Out of sight, it listens to nothing: what Claude writes is read on the way back.
           <Seen when={seen}>
-            <Conversation
-              session={session}
-              items={items}
-              turns={turns}
-              full={reading.full}
-              actions={actions}
-              empty={empty}
-              scroller={scroller}
-              hit={reading.hit}
-              wanted={wanted}
-              receipts={reading.receipts}
-              onOpenThread={openThread}
-              onOverview={overview}
-              threadKeys={surface === "page"}
-              densityOn={surface === "page" ? "page" : "small"}
-            />
+            <OpenTaskContext value={openTask}>
+              <Conversation
+                session={session}
+                items={items}
+                turns={turns}
+                full={reading.full}
+                actions={actions}
+                empty={empty}
+                scroller={scroller}
+                hit={reading.hit}
+                wanted={wanted}
+                receipts={reading.receipts}
+                onOpenThread={openThread}
+                onOverview={overview}
+                threadKeys={surface === "page"}
+                densityOn={surface === "page" ? "page" : "small"}
+              />
+            </OpenTaskContext>
           </Seen>
         )}
         <PluginStrips session={session} />
@@ -371,6 +381,7 @@ const Body = ({
             send={sendText}
             onMore={overview}
             onReceipt={openReceipt}
+            onOpenTask={openTask}
             keys={keys}
           />
         </Seen>

@@ -83,6 +83,7 @@ export const NowDock = ({
   send,
   onMore,
   onReceipt,
+  onOpenTask = null,
   keys,
 }: {
   readonly session: Session
@@ -97,6 +98,8 @@ export const NowDock = ({
   readonly onMore: () => void
   /** Opens the receipt of the last answer; `null` when it has none. */
   readonly onReceipt: (() => void) | null
+  /** Opens a task beside (`›`, `Enter` on its row); `null`: its call comes into view instead. */
+  readonly onOpenTask?: ((task: string) => void) | null
   /** Filled with what the keys do, for a surface that reads them itself. */
   readonly keys?: RefObject<NowKeys | null>
 }) => {
@@ -286,7 +289,9 @@ export const NowDock = ({
                   onRefused(failureTextOf(exit)),
                 )
               },
+              opens: onOpenTask !== null,
               show: (task: SessionTask) => {
+                if (onOpenTask !== null) return onOpenTask(task.id)
                 const box = scroller.current
                 if (box === null || task.toolUse === null) return
                 reveal(box.querySelector(`[data-task-call="${CSS.escape(task.toolUse)}"]`))

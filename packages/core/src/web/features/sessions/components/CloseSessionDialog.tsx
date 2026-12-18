@@ -18,6 +18,7 @@ import {
 import { closeSessionAtom, sessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { closeChoiceOf, sessionTabRoute } from "../model/sessionsModel.ts"
+import { StopEverything } from "./session/OverviewSide.tsx"
 
 /**
  * "Close the session?": for a worktree Daive made, keep it or remove it with its
@@ -50,6 +51,10 @@ export const CloseSessionDialog = ({
   const { asksWorktree } = closeChoiceOf(session)
   // As git says it now: its changed files disable "Remove" with why, before I try.
   const current = useSessionWorktree(session)
+  // Closing is refused while Claude answers, and closes the tasks of the background with it:
+  // what stops them all is here, as it is in the overview.
+  const working =
+    session.status === "running" || session.status === "waiting" || (session.background ?? 0) > 0
   const close = async () => {
     if (worktree === "review") {
       onOpenChange(false)
@@ -105,6 +110,12 @@ export const CloseSessionDialog = ({
         </>
       }
     >
+      {working ? (
+        <div className="flex items-start justify-between gap-3" data-testid="close-working">
+          <p className="text-small text-secondary">{t("closeWorking")}</p>
+          <StopEverything session={session.id} />
+        </div>
+      ) : null}
       {asksWorktree && session.worktree !== null ? (
         current === null ? (
           <SkeletonText lines={3} />
