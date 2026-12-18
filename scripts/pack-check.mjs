@@ -48,8 +48,18 @@ import { fileURLToPath } from "node:url"
  * person's must be under the sandbox's home and never in the project (`authoredProblems`), each
  * seeded action of `LAUNCHED_BY_PROOF` must launch as I would launch it and end `succeeded` with
  * its outputs (`launchProblems`), and what it built must hold the plugins' web sides and their
- * classes. The sandbox is stopped by its pid, and its ports are free again. Everything is made in
- * the system's temporary folder (`TMPDIR`); nothing goes to a registry.
+ * classes. The sandbox is stopped by its pid, and its ports are free again.
+ *
+ * The second proof (`proveGuide`): a person writes a plugin in a project of their own. The project
+ * is the one of the guide's first page (`GUIDE`), file by file as written there, with the packages
+ * its `package.json` lists and no other but the published plugins, installed from the archives.
+ * The plugin, the project, the core, the sandbox and the published plugins must hold one copy of
+ * what they share (`SHARED`), and the packages must ask for it at one version; the plugin
+ * typechecks with the project's own `tsc`, a test of it (`GUIDE_TEST`) passes with the project's
+ * own `vitest`, its web side is in the built interface (nobody opens its page), and its call
+ * answers in the running sandbox. A failure says which of these broke.
+ *
+ * Everything is made in the system's temporary folder (`TMPDIR`); nothing goes to a registry.
  */
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
@@ -113,6 +123,45 @@ const LAUNCHED_BY_PROOF = {
       "Node strips the types of a script under the home, daive:core resolves to the installed dist/runtime/core.js, and its socket answers",
   },
 }
+
+/** The guide's first page: a project with a plugin of its own, whose files the second proof writes. */
+const GUIDE = "website/src/content/docs/docs/guides/start.mdx"
+
+/** The plugin that page writes: its folder, its id, and the call its page makes. */
+const GUIDE_PLUGIN = {
+  id: "tracker",
+  folder: "./plugins/tracker",
+  call: ["plugins/tracker/src/shared/rpcs.ts", "TrackerRpcs", "ListIssues"],
+}
+
+/**
+ * A test of that plugin, written as the guide's page on tests writes them: that page tests a later
+ * state of the plugin, so this one is the proof's own.
+ */
+const GUIDE_TEST = {
+  file: "plugins/tracker/test/tracker.test.ts",
+  text: `import { fileURLToPath } from "node:url"
+import { pluginClient, TestApp } from "@daive/sandbox/testing"
+import { assert, layer } from "@effect/vitest"
+import { Effect } from "effect"
+import { TrackerRpcs } from "../src/shared/rpcs.ts"
+
+const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
+
+layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the tracker", (it) => {
+  it.effect("answers with its issues", () =>
+    Effect.gen(function* () {
+      const client = yield* pluginClient("tracker", TrackerRpcs)
+      const issues = yield* client.ListIssues()
+      assert.isNotEmpty(issues)
+    }),
+  )
+})
+`,
+}
+
+/** What a plugin shares with Daive: one copy of each in a project. */
+const SHARED = ["@daive/sdk", "effect", "react", "react-dom", "@effect/atom-react", "lucide-react"]
 
 /** Where the published packages are: the libraries and the plugins of the repository's own. */
 const TOPS = ["packages", "plugins"]
@@ -424,140 +473,106 @@ export const launchProblems = (key, launched) => {
 }
 
 /**
- * Installs the packed packages in a project outside this workspace and runs it. `packed` is what
- * `pack` gave for each published package, with its name; `to` is where everything is made.
+ * The files a page of the guide writes, by path: its code blocks that have a title, which is the
+ * path. A page that writes one file twice is refused: which one is meant cannot be told.
  */
-const prove = async (packed, to) => {
-  const said = (line) => console.log(`ok      ${line}`)
-  const site = join(to, "site")
-  mkdirSync(site)
-  const plugins = packed.filter(({ folder }) => existsSync(join(ROOT, folder, PLUGIN_MANIFEST)))
-  const ids = plugins.map(
-    ({ folder }) => JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id,
-  )
-  const locked = lockedVersions()
+export const filesOfPage = (text) => {
+  const files = new Map()
+  for (const [, file, body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
+    if (files.has(file)) throw new Error(`the page writes ${file} twice`)
+    files.set(file, body)
+  }
+  return files
+}
+
+/**
+ * What is wrong with the copies of what is shared, given who holds which: `[{ holder, copies }]`,
+ * `copies` being the real folder of each module it needs by its name, `undefined` when the holder
+ * finds none. One line for each holder that finds no copy, or another one than the first that has one.
+ */
+export const copyProblems = (names, holders) =>
+  names.flatMap((name) => {
+    const first = holders.find(({ copies }) => copies[name] !== undefined)
+    return holders.flatMap(({ holder, copies }) => {
+      if (!(name in copies)) return []
+      if (copies[name] === undefined) return [`${holder} finds no ${name}`]
+      return copies[name] === first.copies[name]
+        ? []
+        : [
+            `${name} is there twice: ${first.holder} holds ${first.copies[name]} and ${holder} holds ${copies[name]}`,
+          ]
+    })
+  })
+
+/**
+ * What is wrong with the versions the published packages ask for of what is shared, given
+ * `[{ name, needs }]`: the proof holds each at this checkout's version, whatever they ask for, when
+ * a registry would give two versions to two packages that do not ask for the same.
+ */
+export const rangeProblems = (names, packages) =>
+  names.flatMap((shared) => {
+    const asking = packages.filter(({ needs }) => needs[shared] !== undefined)
+    return new Set(asking.map(({ needs }) => needs[shared])).size < 2
+      ? []
+      : [
+          `${shared} is not asked for at one version: ${asking.map(({ name, needs }) => `${needs[shared]} by ${name}`).join(", ")}`,
+        ]
+  })
+
+/** What the package at `folder` asks its installer for, by name. */
+const needsOf = (folder) => {
+  const json = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"))
+  return { ...json.dependencies, ...json.peerDependencies }
+}
+
+/** The real folder of the package `name` as Node finds it from `folder`, `undefined` if nowhere. */
+const foundFrom = (folder, name) => {
+  for (let at = folder; ; at = dirname(at)) {
+    const found = join(at, "node_modules", name)
+    if (existsSync(join(found, "package.json"))) return realpathSync(found)
+    if (dirname(at) === at) return undefined
+  }
+}
+
+/** Says a check that passed. */
+const said = (line) => console.log(`ok      ${line}`)
+
+/** The published packages that are plugins, among what `pack` gave. */
+const pluginsOf = (packed) =>
+  packed.filter(({ folder }) => existsSync(join(ROOT, folder, PLUGIN_MANIFEST)))
+
+/** The manifest's id of a published plugin. */
+const idOf = ({ folder }) =>
+  JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id
+
+/**
+ * The `pnpm-workspace.yaml` of a project outside this workspace: the published packages are their
+ * archives, and every other one is at the version this repository's lockfile names.
+ */
+const workspaceYaml = (packed) => {
   const overrides = new Map([
-    ...locked,
+    ...lockedVersions(),
     ...packed.map(({ name, archive }) => [name, `file:${archive}`]),
   ])
-  const versionOf = (name) => packed.find((one) => one.name === name)?.version
-  // A plugin's peers that are packed here are listed by the project: pnpm installs a missing peer
-  // from the registry, where an override to an archive does not reach. A project installed from a
-  // registry gets them without listing them, which this proof therefore does not cover.
-  const peers = plugins
-    .flatMap((plugin) => plugin.peers)
-    .filter((name) => versionOf(name) !== undefined)
+  return `overrides:\n${[...overrides].map(([name, spec]) => `  ${JSON.stringify(name)}: ${JSON.stringify(spec)}\n`).join("")}${installSettings()}`
+}
 
-  writeFileSync(
-    join(site, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "site",
-        private: true,
-        type: "module",
-        dependencies: Object.fromEntries(
-          [
-            ...new Set([
-              "@daive/core",
-              "@daive/sandbox",
-              ...plugins.map(({ name }) => name),
-              ...peers,
-            ]),
-          ]
-            .sort()
-            .map((name) => [name, versionOf(name)]),
-        ),
-        devDependencies: { typescript: locked.get("typescript") },
-      },
-      null,
-      2,
-    )}\n`,
-  )
-  writeFileSync(
-    join(site, "pnpm-workspace.yaml"),
-    `overrides:\n${[...overrides].map(([name, spec]) => `  ${JSON.stringify(name)}: ${JSON.stringify(spec)}\n`).join("")}${installSettings()}`,
-  )
-  writeFileSync(
-    join(site, "daive.config.ts"),
-    `import { defineConfig } from "@daive/core"\n\nexport default defineConfig({\n  name: "site",\n  plugins: ${JSON.stringify(plugins.map(({ name }) => name))},\n})\n`,
-  )
-  writeFileSync(
-    join(site, "tsconfig.json"),
-    `${JSON.stringify(
-      {
-        compilerOptions: {
-          target: "es2023",
-          lib: ["es2023"],
-          module: "preserve",
-          moduleResolution: "bundler",
-          moduleDetection: "force",
-          verbatimModuleSyntax: true,
-          allowImportingTsExtensions: true,
-          erasableSyntaxOnly: true,
-          strict: true,
-          skipLibCheck: true,
-          noEmit: true,
-          types: [],
-        },
-        include: ["daive.config.ts"],
-      },
-      null,
-      2,
-    )}\n`,
-  )
-  writeFileSync(join(site, ".gitignore"), "node_modules/\n.daive/\n.daive-*.json\n")
-
-  run("pnpm", ["install", "--offline"], site)
-  said(`installed without the network, outside the workspace (${site})`)
-  run("pnpm", ["exec", "tsc", "--noEmit"], site)
-  said("its config typechecks against the published declarations")
-
+/** Builds the interface of the project at `site` by its own command: the assets' folder and names. */
+const buildOf = (site) => {
   run("pnpm", ["exec", "daive", "build"], site)
   const built = join(site, "node_modules", ".daive", "web")
-  const assets = readdirSync(join(built, "assets"))
   if (!existsSync(join(built, "index.html")))
     throw new Error(`daive build wrote no index.html in ${built}`)
-  const core = realpathSync(join(site, "node_modules", "@daive", "core"))
-  const shell = join(core, "src", "web")
-  const sdk = dependencyOf(core, "@daive/sdk")
-  const css = assets
-    .filter((name) => name.endsWith(".css"))
-    .map((name) => readFileSync(join(built, "assets", name), "utf8"))
-    .join("\n")
-  const ofShell = classesIn(shell)
-  const ofSdk = classesIn(join(sdk, "dist", "ui"))
-  const shared = new Set([...ofShell, ...ofSdk])
-  // Each side's own classes: the shell compiled from its sources, the SDK's from its built `ui`.
-  for (const [what, own] of [
-    ["the core's shell", [...ofShell].filter((one) => !ofSdk.has(one))],
-    ["the SDK's built ui", [...ofSdk].filter((one) => !ofShell.has(one))],
-  ]) {
-    if (!own.some((one) => css.includes(inCss(one)))) {
-      throw new Error(`the built stylesheet holds no class of ${what}'s own`)
-    }
-  }
-  for (const { name, folder } of plugins) {
-    const id = JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id
-    const installed = realpathSync(join(site, "node_modules", ...name.split("/")))
-    if (!existsSync(join(installed, "dist", "web"))) continue
-    if (!assets.some((asset) => isWebChunkOf(id, asset))) {
-      throw new Error(`the built interface holds no web side of the plugin ${id}`)
-    }
-    const own = [...classesIn(join(installed, "dist", "web"))].filter((one) => !shared.has(one))
-    if (own.length > 0 && !own.some((one) => css.includes(inCss(one)))) {
-      throw new Error(
-        `the built stylesheet holds no class of the plugin ${id}'s own (${own.join(" ")})`,
-      )
-    }
-    if (own.length === 0)
-      console.log(`note    the plugin ${id} has no class of its own to look for`)
-  }
-  said(
-    `built by its own daive command: ${assets.length} assets, the plugins' web sides and classes`,
-  )
+  return { folder: join(built, "assets"), assets: readdirSync(join(built, "assets")) }
+}
 
-  // The sandbox, by the project's own command: a home of its own, the scripted Claude Code.
-  const home = join(to, "home")
+/**
+ * Runs the sandbox of the project at `site` by its own command, on the seed `ready` and the home
+ * given, and hands it to `use` once its interface answers: where it listens, and `ask`, which runs
+ * `pack-check-plugins.mjs` on it with the modules installed in the project. It is then stopped by
+ * its pid, whatever happened, and must leave neither its run file nor its ports behind.
+ */
+const withSandbox = async (site, home, plugins, use) => {
   const stateFile = join(site, ".daive-sandbox.json")
   const sandbox = spawn("pnpm", ["exec", "daive", "sandbox", "--seed", "ready", "--home", home], {
     cwd: site,
@@ -601,8 +616,9 @@ const prove = async (packed, to) => {
     if (!page.includes("<title>Daive</title>"))
       throw new Error(`${state.webUrl} is not Daive's interface`)
     // Asked as the sandbox's own interface asks, from its origin and with its run's access
-    // token: `LocalOnly` lets nothing else in. The modules it is asked with are the installed ones, resolved from the installed core
-    // and from each installed plugin.
+    // token: `LocalOnly` lets nothing else in. The modules it is asked with are the installed ones,
+    // resolved from the installed core and from each installed plugin.
+    const core = realpathSync(join(site, "node_modules", "@daive", "core"))
     const installedPlugins = plugins.map(({ name }) =>
       realpathSync(join(site, "node_modules", ...name.split("/"))),
     )
@@ -622,6 +638,143 @@ const prove = async (packed, to) => {
           ROOT,
         ),
       )
+    await use({ webUrl: state.webUrl, ask })
+  } finally {
+    // Only what this script started, by the pid its run file gave (the command's own).
+    if (pid !== null && isRunning(pid)) process.kill(pid, "SIGTERM")
+    else if (sandbox.exitCode === null) sandbox.kill("SIGTERM")
+    await Promise.race([ended, new Promise((later) => setTimeout(later, 20_000))])
+  }
+  if (sandbox.exitCode === null) throw new Error("the sandbox did not stop")
+  if (existsSync(stateFile)) throw new Error("the sandbox left its run file behind")
+  const held = []
+  for (const port of ports) if (await isListening(port)) held.push(port)
+  if (held.length > 0) throw new Error(`the sandbox's ports are still taken: ${held.join(", ")}`)
+  said(`the sandbox stopped by its pid, and its ports (${ports.join(", ")}) are free`)
+}
+
+/**
+ * Installs the packed packages in a project outside this workspace and runs it. `packed` is what
+ * `pack` gave for each published package, with its name; `to` is where everything is made.
+ */
+const prove = async (packed, to) => {
+  const site = join(to, "site")
+  mkdirSync(site)
+  const plugins = pluginsOf(packed)
+  const ids = plugins.map(idOf)
+  const locked = lockedVersions()
+  const versionOf = (name) => packed.find((one) => one.name === name)?.version
+  // A plugin's peers that are packed here are listed by the project: pnpm installs a missing peer
+  // from the registry, where an override to an archive does not reach. A project installed from a
+  // registry gets them without listing them, which this proof therefore does not cover.
+  const peers = plugins
+    .flatMap((plugin) => plugin.peers)
+    .filter((name) => versionOf(name) !== undefined)
+
+  writeFileSync(
+    join(site, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "site",
+        private: true,
+        type: "module",
+        dependencies: Object.fromEntries(
+          [
+            ...new Set([
+              "@daive/core",
+              "@daive/sandbox",
+              ...plugins.map(({ name }) => name),
+              ...peers,
+            ]),
+          ]
+            .sort()
+            .map((name) => [name, versionOf(name)]),
+        ),
+        devDependencies: { typescript: locked.get("typescript") },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  writeFileSync(join(site, "pnpm-workspace.yaml"), workspaceYaml(packed))
+  writeFileSync(
+    join(site, "daive.config.ts"),
+    `import { defineConfig } from "@daive/core"\n\nexport default defineConfig({\n  name: "site",\n  plugins: ${JSON.stringify(plugins.map(({ name }) => name))},\n})\n`,
+  )
+  writeFileSync(
+    join(site, "tsconfig.json"),
+    `${JSON.stringify(
+      {
+        compilerOptions: {
+          target: "es2023",
+          lib: ["es2023"],
+          module: "preserve",
+          moduleResolution: "bundler",
+          moduleDetection: "force",
+          verbatimModuleSyntax: true,
+          allowImportingTsExtensions: true,
+          erasableSyntaxOnly: true,
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+          types: [],
+        },
+        include: ["daive.config.ts"],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  writeFileSync(join(site, ".gitignore"), "node_modules/\n.daive/\n.daive-*.json\n")
+
+  run("pnpm", ["install", "--offline"], site)
+  said(`installed without the network, outside the workspace (${site})`)
+  run("pnpm", ["exec", "tsc", "--noEmit"], site)
+  said("its config typechecks against the published declarations")
+
+  const { folder: built, assets } = buildOf(site)
+  const core = realpathSync(join(site, "node_modules", "@daive", "core"))
+  const shell = join(core, "src", "web")
+  const sdk = dependencyOf(core, "@daive/sdk")
+  const css = assets
+    .filter((name) => name.endsWith(".css"))
+    .map((name) => readFileSync(join(built, name), "utf8"))
+    .join("\n")
+  const ofShell = classesIn(shell)
+  const ofSdk = classesIn(join(sdk, "dist", "ui"))
+  const shared = new Set([...ofShell, ...ofSdk])
+  // Each side's own classes: the shell compiled from its sources, the SDK's from its built `ui`.
+  for (const [what, own] of [
+    ["the core's shell", [...ofShell].filter((one) => !ofSdk.has(one))],
+    ["the SDK's built ui", [...ofSdk].filter((one) => !ofShell.has(one))],
+  ]) {
+    if (!own.some((one) => css.includes(inCss(one)))) {
+      throw new Error(`the built stylesheet holds no class of ${what}'s own`)
+    }
+  }
+  for (const { name, folder } of plugins) {
+    const id = idOf({ folder })
+    const installed = realpathSync(join(site, "node_modules", ...name.split("/")))
+    if (!existsSync(join(installed, "dist", "web"))) continue
+    if (!assets.some((asset) => isWebChunkOf(id, asset))) {
+      throw new Error(`the built interface holds no web side of the plugin ${id}`)
+    }
+    const own = [...classesIn(join(installed, "dist", "web"))].filter((one) => !shared.has(one))
+    if (own.length > 0 && !own.some((one) => css.includes(inCss(one)))) {
+      throw new Error(
+        `the built stylesheet holds no class of the plugin ${id}'s own (${own.join(" ")})`,
+      )
+    }
+    if (own.length === 0)
+      console.log(`note    the plugin ${id} has no class of its own to look for`)
+  }
+  said(
+    `built by its own daive command: ${assets.length} assets, the plugins' web sides and classes`,
+  )
+
+  // The sandbox, by the project's own command: a home of its own, the scripted Claude Code.
+  const home = join(to, "home")
+  await withSandbox(site, home, plugins, async ({ webUrl, ask }) => {
     const { plugins: answered, stores, declared, catalog } = ask()
     const wrong = ids.flatMap((id) => {
       const plugin = answered.find((one) => one.id === id)
@@ -637,7 +790,7 @@ const prove = async (packed, to) => {
       )
     }
     said(
-      `the sandbox runs on ${state.webUrl}: ${ids.length === 0 ? "no plugin to list" : `${ids.join(", ")} active`}`,
+      `the sandbox runs on ${webUrl}: ${ids.length === 0 ? "no plugin to list" : `${ids.join(", ")} active`}`,
     )
     // Each store a plugin declares is held by the installed core, with the kinds declared: its
     // rows were counted in the store's SQLite file, which `node:sqlite` opened once installed.
@@ -656,9 +809,7 @@ const prove = async (packed, to) => {
       `the catalog names the target kinds ${expected.targetKinds.join(", ") || "(none expected)"} and the action kinds ${expected.actionKinds.join(", ") || "(none expected)"}`,
     )
     // What a seed writes as the person's is under the sandbox's home, never in the project.
-    const writers = plugins
-      .filter(({ name }) => AUTHORED_BY_SEED[name] !== undefined)
-      .map(({ folder }) => JSON.parse(readFileSync(join(ROOT, folder, PLUGIN_MANIFEST), "utf8")).id)
+    const writers = plugins.filter(({ name }) => AUTHORED_BY_SEED[name] !== undefined).map(idOf)
     const misplaced = authoredProblems({ home, site, ids, writers })
     if (misplaced.length > 0)
       throw new Error(`the sandbox's authored files: ${misplaced.join("; ")}`)
@@ -678,18 +829,135 @@ const prove = async (packed, to) => {
         `${proof.action} launched as mine and ended succeeded with ${Object.keys(launched.outputs).join(", ")}: ${proof.proves}`,
       )
     }
-  } finally {
-    // Only what this script started, by the pid its run file gave (the command's own).
-    if (pid !== null && isRunning(pid)) process.kill(pid, "SIGTERM")
-    else if (sandbox.exitCode === null) sandbox.kill("SIGTERM")
-    await Promise.race([ended, new Promise((later) => setTimeout(later, 20_000))])
+  })
+}
+
+/**
+ * What a project asks a registry for where the guide links the clone's own copy of `name`
+ * (`link:../daive/<folder>`): the version of that copy, read in this checkout, which must hold it.
+ * Any other spec is kept as written.
+ */
+const versionOfLink = (name, spec) => {
+  const folder = /^link:\.\.\/daive\/(.+)$/.exec(spec)?.[1]
+  if (folder === undefined) return spec
+  const file = join(ROOT, folder, "package.json")
+  if (!existsSync(file)) throw new Error(`it links ${name} to ${folder}, which is not there`)
+  const json = JSON.parse(readFileSync(file, "utf8"))
+  if (json.name !== name) throw new Error(`it links ${name} to ${folder}, which is ${json.name}`)
+  return json.version
+}
+
+/**
+ * Writes the project of the guide's first page outside this workspace, as that page writes it, and
+ * proves the plugin it holds. `packed` and `to` are `prove`'s.
+ */
+const proveGuide = async (packed, to) => {
+  const site = join(to, "guide")
+  /** Runs `check`; its failure says what of the plugin written in the project broke. */
+  const part = async (what, check) => {
+    try {
+      return await check()
+    } catch (error) {
+      throw new Error(
+        `A plugin written in a project (${GUIDE}): ${what}.\n${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
-  if (sandbox.exitCode === null) throw new Error("the sandbox did not stop")
-  if (existsSync(stateFile)) throw new Error("the sandbox left its run file behind")
-  const held = []
-  for (const port of ports) if (await isListening(port)) held.push(port)
-  if (held.length > 0) throw new Error(`the sandbox's ports are still taken: ${held.join(", ")}`)
-  said(`the sandbox stopped by its pid, and its ports (${ports.join(", ")}) are free`)
+  const plugins = pluginsOf(packed)
+
+  await part("the page does not write a project", () => {
+    const files = filesOfPage(readFileSync(join(ROOT, GUIDE), "utf8"))
+    const written = (file) => {
+      const text = files.get(file)
+      if (text === undefined) throw new Error(`it writes no ${file}`)
+      return text
+    }
+    written(".gitignore")
+    const json = JSON.parse(written("package.json"))
+    for (const group of [json.dependencies, json.devDependencies]) {
+      for (const [name, spec] of Object.entries(group)) group[name] = versionOfLink(name, spec)
+    }
+    for (const { name, version } of plugins) json.dependencies[name] = version
+    files.set("package.json", `${JSON.stringify(json, null, 2)}\n`)
+    // The published plugins are listed before the project's own.
+    const listed = `plugins: [${JSON.stringify(GUIDE_PLUGIN.folder)}]`
+    if (!written("daive.config.ts").includes(listed)) {
+      throw new Error(`its daive.config.ts does not say ${listed}`)
+    }
+    const all = JSON.stringify([...plugins.map(({ name }) => name), GUIDE_PLUGIN.folder])
+    files.set("daive.config.ts", written("daive.config.ts").replace(listed, `plugins: ${all}`))
+    files.set("pnpm-workspace.yaml", workspaceYaml(packed))
+    files.set(GUIDE_TEST.file, GUIDE_TEST.text)
+    for (const [file, text] of files) {
+      mkdirSync(dirname(join(site, file)), { recursive: true })
+      writeFileSync(join(site, file), text)
+    }
+  })
+
+  await part("what the page lists does not install", () =>
+    run("pnpm", ["install", "--offline"], site),
+  )
+  await part("what it shares with Daive is not one copy", () => {
+    const names = [...packed.map(({ name }) => name), "@effect/atom-react", "lucide-react"]
+    const holders = [
+      ["the project", site, needsOf(site)],
+      ["the plugin", join(site, GUIDE_PLUGIN.folder), needsOf(site)],
+      ...names
+        .map((name) => [name, realpathSync(join(site, "node_modules", name))])
+        .map(([name, folder]) => [name, folder, needsOf(folder)]),
+    ].map(([holder, folder, needs]) => ({
+      holder,
+      copies: Object.fromEntries(
+        SHARED.filter((name) => needs[name] !== undefined).map((name) => [
+          name,
+          foundFrom(folder, name),
+        ]),
+      ),
+    }))
+    const problems = [...rangeProblems(SHARED, packed), ...copyProblems(SHARED, holders)]
+    if (problems.length > 0) throw new Error(problems.join("\n"))
+  })
+  said(`the guide's project installed (${site}): one copy of ${SHARED.join(", ")}`)
+
+  // By the page's own scripts, and by the project's own commands: one it lacks would be found on
+  // this machine's `PATH`.
+  await part("its package.json lacks a command its scripts run", () => {
+    const lacks = ["daive", "tsc", "vitest"].filter(
+      (name) => !existsSync(join(site, "node_modules", ".bin", name)),
+    )
+    if (lacks.length > 0) throw new Error(`the project installs no ${lacks.join(", ")}`)
+    const { sandbox } = JSON.parse(readFileSync(join(site, "package.json"), "utf8")).scripts
+    if (sandbox !== "daive sandbox") throw new Error(`its script "sandbox" is ${sandbox}`)
+  })
+  await part("it does not typecheck", () => run("pnpm", ["run", "typecheck"], site))
+  await part("its test fails", () => run("pnpm", ["run", "test"], site))
+  said("its plugin typechecks, and its test passes on the installed harness")
+
+  await part("its web side is not in the built interface", () => {
+    const { assets } = buildOf(site)
+    if (!assets.some((asset) => isWebChunkOf(GUIDE_PLUGIN.id, asset))) {
+      throw new Error(`no plugin-${GUIDE_PLUGIN.id}-*.js among ${assets.length} assets`)
+    }
+  })
+  said("its web side is in the built interface")
+
+  await part("its sandbox does not answer", () =>
+    withSandbox(site, join(to, "guide-home"), plugins, async ({ ask }) => {
+      const [module, group, rpc] = GUIDE_PLUGIN.call
+      const asked = [GUIDE_PLUGIN.id, join(site, module), group, rpc]
+      const { plugins: answered, called } = ask("--call", ...asked)
+      const own = answered.find(({ id }) => id === GUIDE_PLUGIN.id)
+      if (own?.state !== "active") {
+        throw new Error(
+          `the plugin ${GUIDE_PLUGIN.id} is ${own?.state ?? "not there"}: ${JSON.stringify(own?.error ?? null)}`,
+        )
+      }
+      if (!Array.isArray(called) || called.length === 0) {
+        throw new Error(`${rpc} answered ${JSON.stringify(called)}, not the issues of the page`)
+      }
+      said(`its plugin is active in the sandbox, and ${rpc} answers ${called.length} issues`)
+    }),
+  )
 }
 
 const main = async () => {
@@ -705,7 +973,8 @@ const main = async () => {
       const { archive, root } = pack(folder, to)
       const { name, version, count, problems } = problemsOf(folder, root)
       const { peerDependencies = {} } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-      packed.push({ folder, name, version, archive, peers: Object.keys(peerDependencies) })
+      const peers = Object.keys(peerDependencies)
+      packed.push({ folder, name, version, archive, peers, needs: needsOf(root) })
       console.log(
         `${problems.length === 0 ? "ok    " : "failed"}  ${name}@${version}  ${count} files  (${folder})`,
       )
@@ -718,6 +987,8 @@ const main = async () => {
     } else if (!options.includes("--static")) {
       console.log("")
       await prove(packed, to)
+      console.log("")
+      await proveGuide(packed, to)
     }
   } finally {
     if (keep) console.log(`\nWhat was made is in ${to}`)

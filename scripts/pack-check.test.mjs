@@ -5,8 +5,11 @@ import { describe, expect, it } from "vitest"
 import {
   authoredProblems,
   catalogProblems,
+  copyProblems,
+  filesOfPage,
   isWebChunkOf,
   launchProblems,
+  rangeProblems,
   storeProblems,
 } from "./pack-check.mjs"
 
@@ -165,5 +168,81 @@ describe("isWebChunkOf", () => {
     expect(isWebChunkOf("git", "plugin-git-lab-CMJb8kGu.js")).toBe(false)
     expect(isWebChunkOf("gitlab", "plugin-agents-B23ifATF.js")).toBe(false)
     expect(isWebChunkOf("agents", "plugin-agents-B23ifATF.css")).toBe(false)
+  })
+})
+
+describe("filesOfPage", () => {
+  const block = (file, text) => `\`\`\`ts title="${file}"\n${text}\`\`\`\n`
+
+  it("gives the code blocks that have a title, by that title", () => {
+    const page = `# A page\n\n${block("a.ts", "const a = 1\n")}\n\`\`\`sh\npnpm test\n\`\`\`\n\n${block("src/b.ts", "\nconst b = 2\n")}`
+    expect([...filesOfPage(page)]).toEqual([
+      ["a.ts", "const a = 1\n"],
+      ["src/b.ts", "\nconst b = 2\n"],
+    ])
+  })
+
+  it("refuses a page that writes one file twice", () => {
+    expect(() => filesOfPage(block("a.ts", "1\n") + block("a.ts", "2\n"))).toThrow(
+      "the page writes a.ts twice",
+    )
+  })
+})
+
+describe("rangeProblems", () => {
+  it("finds nothing when those that ask for a module ask for the same", () => {
+    const packages = [
+      { name: "a", needs: { effect: "4.2.0" } },
+      { name: "b", needs: { effect: "4.2.0", react: "^19.3.1" } },
+    ]
+    expect(rangeProblems(["effect", "react"], packages)).toEqual([])
+  })
+
+  it("says who asks for another version", () => {
+    const packages = [
+      { name: "a", needs: { effect: "4.2.0" } },
+      { name: "b", needs: { effect: "4.1.0" } },
+    ]
+    expect(rangeProblems(["effect"], packages)).toEqual([
+      "effect is not asked for at one version: 4.2.0 by a, 4.1.0 by b",
+    ])
+  })
+})
+
+describe("copyProblems", () => {
+  it("leaves out a holder that needs no copy of the module", () => {
+    const holders = [
+      { holder: "the project", copies: { effect: "/p/effect" } },
+      { holder: "the core", copies: { effect: "/p/effect", "react-dom": "/p/react-dom" } },
+    ]
+    expect(copyProblems(["effect", "react-dom"], holders)).toEqual([])
+  })
+
+  it("finds nothing when every holder has the first one's copies", () => {
+    const copies = { effect: "/p/effect", react: "/p/react" }
+    expect(
+      copyProblems(
+        ["effect", "react"],
+        [
+          { holder: "the project", copies },
+          { holder: "the core", copies },
+        ],
+      ),
+    ).toEqual([])
+  })
+
+  it("names the module, who holds another copy of it, and who finds none", () => {
+    expect(
+      copyProblems(
+        ["effect", "react"],
+        [
+          { holder: "the project", copies: { effect: "/p/effect", react: undefined } },
+          { holder: "the core", copies: { effect: "/q/effect", react: "/q/react" } },
+        ],
+      ),
+    ).toEqual([
+      "effect is there twice: the project holds /p/effect and the core holds /q/effect",
+      "the project finds no react",
+    ])
   })
 })
