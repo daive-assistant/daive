@@ -131,11 +131,14 @@ export const AssistantMessage = ({
   text,
   codeAction,
   streaming = false,
+  cut = false,
 }: {
   readonly text: string
   /** What else its code blocks let me do (run them in my shell). */
   readonly codeAction?: ((code: CodeOf) => ReactNode) | undefined
   readonly streaming?: boolean
+  /** I stopped it while it was written: what it wrote stays, greyed, without the cursor. */
+  readonly cut?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
   return (
@@ -145,7 +148,7 @@ export const AssistantMessage = ({
         variant="conversation"
         codeAction={codeAction}
         streaming={streaming}
-        className={streaming ? WRITING_CURSOR : undefined}
+        className={cut ? "[&>div]:text-secondary" : streaming ? WRITING_CURSOR : undefined}
       />
       {/* Beside the text while the conversation has room for it, over its corner in a tile. */}
       <span className="absolute top-0 right-0 rounded-md bg-raised opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 @[800px]:-right-8 @[800px]:bg-transparent">

@@ -76,6 +76,17 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
       `Claude is working · ${p.verb} ${p.subject}`,
     latest: "Latest messages",
     latestWaiting: "Latest messages: a request waits below",
+    stillWriting: "Still writing below",
+    newParagraphs: (p: { readonly count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 new paragraph", other: `${f.number(p.count)} new paragraphs` }),
+    earlierSteps: (p: { readonly count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Show 1 earlier step",
+        other: `Show ${f.number(p.count)} earlier steps`,
+      }),
+    showStart: "Show the start",
+    stoppedHere: "Stopped here",
+    finishedWriting: "Claude finished writing.",
     copy: "Copy",
     tools: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} tool`, other: `${p.count} tools` }),

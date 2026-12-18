@@ -15,6 +15,12 @@ import { SessionsWebMessages } from "../messages.ts"
 import { sessionTabOf } from "../model/sessionsModel.ts"
 import { SessionView } from "./SessionView.tsx"
 
+/** `?at=<seq>`: an entry of the conversation; `null` when it names none. */
+const atOf = (value: string | null): number | null => {
+  if (value === null || !/^\d+$/.test(value)) return null
+  return Number(value)
+}
+
 /**
  * `#/sessions/:id` and `#/sessions/:id/changes`: the page of a session, on
  * its Conversation or its Changes tab, as the route says (one page for both, `frame`); its states
@@ -36,7 +42,9 @@ const SessionPage = ({ params }: PageProps) => {
       tab: pageField.technical(tab),
     },
   })
-  const request = useQuery().get("request")
+  const query = useQuery()
+  const request = query.get("request")
+  const at = atOf(query.get("at"))
   const known = session != null
   // The title as the frame formats it (what waits for me, and the name of the app).
   const format = useContext(DocumentTitleContext)
@@ -45,7 +53,7 @@ const SessionPage = ({ params }: PageProps) => {
   }, [known, t, format])
 
   if (session != null) {
-    return <SessionView key={session.id} session={session} tab={tab} request={request} />
+    return <SessionView key={session.id} session={session} tab={tab} request={request} at={at} />
   }
   if (session === null) {
     return (

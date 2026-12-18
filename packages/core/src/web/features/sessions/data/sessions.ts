@@ -180,7 +180,8 @@ const writingTurnsAtom = Atom.family((id: string) =>
 
 /**
  * What Claude is writing in the session `id` (`writingOf`), and where it lands. A text kept once
- * its draft went is looked at again when it may have expired.
+ * its draft went is looked at again when it may have expired; one I stopped stays until my next
+ * message.
  */
 export const writingAtom = Atom.family((id: string) =>
   Atom.make((get): Writing | null => {
@@ -189,7 +190,7 @@ export const writingAtom = Atom.family((id: string) =>
     const turns = get(writingTurnsAtom(id))
     const now = Date.now()
     const writing = writingOf(Option.getOrNull(get.self<Writing | null>()), draft, turns, now)
-    if (writing !== null && (draft === null || draft.text.trim() === "")) {
+    if (writing !== null && !writing.cut && (draft === null || draft.text.trim() === "")) {
       const timer = setTimeout(() => get.refreshSelf(), Math.max(0, writing.at + LANDING_MS - now))
       get.addFinalizer(() => clearTimeout(timer))
     }

@@ -445,3 +445,11 @@ export const callsOf = (items: ReadonlyArray<Item>) =>
       ? [{ id: item.use.id, tool: item.use.tool, input: item.use.input, result: item.result }]
       : [],
   )
+
+/** The `seq` of the item that shows the request `id`: its call's, else its own; `null` when none. */
+export const seqOfRequest = (items: ReadonlyArray<Item>, id: string): number | null =>
+  items.find(
+    (item) =>
+      (item.kind === "request" && item.request.id === id) ||
+      (item.kind === "tool" && item.request?.request.id === id),
+  )?.seq ?? null

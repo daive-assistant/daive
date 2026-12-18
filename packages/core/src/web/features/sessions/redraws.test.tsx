@@ -303,3 +303,85 @@ describe("what stays still", () => {
     }
   })
 })
+
+describe("where my hand and the address send me", () => {
+  /** Counts the elements brought into view, by their `data-seq`. */
+  const watchReveals = () => {
+    const shown: Array<string | null> = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.getAttribute("data-seq"))
+    }
+    return { shown, restore: () => (Element.prototype.scrollIntoView = original) }
+  }
+  const frames = () =>
+    act(async () => {
+      for (let round = 0; round < 3; round++) await new Promise((done) => setTimeout(done, 20))
+    })
+
+  it("reads ?at= once: the entry comes into view and flashes, the address forgets it", async () => {
+    const reveals = watchReveals()
+    try {
+      const fake = makeFakeDaive()
+      await fake.setSessions([session("s1", 0, { status: "running" })])
+      await fake.addEntries("s1", conversation(5))
+      window.location.hash = "#/sessions/s1?at=5"
+      const mounted = await mountOn(fake, ROOTS.page(new Map()))
+      await frames()
+      assert.deepStrictEqual(reveals.shown, ["5"])
+      assert.isTrue(
+        mounted.container.querySelector('[data-seq="5"]')?.classList.contains("animate-flash"),
+      )
+      assert.notInclude(window.location.hash, "at=")
+      // An entry that comes after does not bring me back there.
+      await fake.addEntries("s1", numbered(16, [new UserMessage({ text: "Question 6" })]))
+      await frames()
+      assert.deepStrictEqual(reveals.shown, ["5"])
+    } finally {
+      reveals.restore()
+    }
+  })
+
+  it("shows a long answer from its end, and earlier steps on demand", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    const notices = Array.from(
+      { length: 300 },
+      (_, index) => new SessionNotice({ level: "info", text: { literal: `Step ${index + 1}` } }),
+    )
+    await fake.addEntries(
+      "s1",
+      numbered(1, [new UserMessage({ text: "Migrate the mailer" }), ...notices]),
+    )
+    window.location.hash = "#/sessions/s1"
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    assert.include(mounted.container.textContent, "Step 300")
+    assert.notInclude(mounted.container.textContent, "Step 180")
+    const earlier = [...mounted.container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show 180 earlier steps",
+    )
+    assert.isDefined(earlier)
+    await act(async () => earlier?.click())
+    assert.include(mounted.container.textContent, "Step 61")
+    assert.include(mounted.container.textContent, "Show 60 earlier steps")
+  })
+
+  it("keeps what I stopped, greyed, until my next message", async () => {
+    const fake = makeFakeDaive()
+    await writing(fake)
+    window.location.hash = "#/sessions/s1"
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    await fake.setDraft("s1", draft("I give each round its own"))
+    await fake.setDraft("s1", null)
+    await fake.addEntries(
+      "s1",
+      numbered(122, [new TurnFinished({ error: null, costUsd: null, durationMs: 1, stopped: true })]),
+    )
+    await act(async () => new Promise((done) => setTimeout(done, 400)))
+    assert.include(mounted.container.textContent, "I give each round its own")
+    assert.include(mounted.container.textContent, "Stopped here")
+    await fake.addEntries("s1", numbered(123, [new UserMessage({ text: "Go on" })]))
+    assert.notInclude(mounted.container.textContent, "Stopped here")
+    assert.notInclude(mounted.container.textContent, "I give each round its own")
+  })
+})

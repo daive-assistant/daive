@@ -47,10 +47,11 @@ import {
   setSessionOptionsAtom,
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import { lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
+import { lastEndOf, lastMessageOf, seqOfRequest } from "../model/conversationModel.ts"
 import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
+import type { Turn } from "../model/turnsModel.ts"
 import {
   availableSidesOf,
   fileSidesOf,
@@ -87,6 +88,13 @@ const writeWantedSide = (session: string, side: string | null) => {
   }
 }
 
+/** How long the entry I was sent to flashes (`animate-flash`). */
+const FLASH_MS = 1200
+
+/** Whether `turn` holds the entry `seq`. */
+const holdsSeq = (turn: Turn, seq: number) =>
+  turn.message?.seq === seq || turn.answer.some((item) => item.seq === seq)
+
 /** The side's first width, px: the same for every side, the person's own is kept. */
 const SIDE_WIDTH = 580
 
@@ -101,12 +109,15 @@ export const SessionView = ({
   session,
   tab: routed,
   request,
+  at,
 }: {
   readonly session: Session
   /** The tab the route shows (`/sessions/<id>/changes`): switching tabs changes the route. */
   readonly tab: SessionTab
-  /** `?request=`, a notification's link: its card comes into view. */
+  /** `?request=`, a notification's link: its card comes into view, once. */
   readonly request: string | null
+  /** `?at=<seq>`: that entry comes into view, once. */
+  readonly at: number | null
 }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -285,11 +296,46 @@ export const SessionView = ({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [jump])
 
-  // `?request=` (a notification's link) brings its card into view.
+  // `?request=` (a notification's link) and `?at=` bring their entry into view once per value,
+  // its old turn opened and its slice drawn; then they leave the address: an entry that comes
+  // after does not bring me back there.
+  const [wanted, setWanted] = useState<{ readonly seq: number; readonly request: string | null }>()
+  const sentTo = request !== null ? `request:${request}` : at !== null ? `at:${at}` : null
+  const handled = useRef<string | null>(null)
+  const openTurn = reading.openTurn
   useEffect(() => {
-    if (request === null || items.length === 0) return
-    document.getElementById(requestAnchor(request))?.scrollIntoView({ block: "center" })
-  }, [request, items.length])
+    if (sentTo === null) {
+      handled.current = null
+      return
+    }
+    if (items.length === 0 || handled.current === sentTo) return
+    handled.current = sentTo
+    // `?at=` may name an entry folded into an item (a call's result): the item it is in.
+    const seq =
+      request !== null
+        ? seqOfRequest(items, request)
+        : (items.findLast((item) => at !== null && item.seq <= at)?.seq ?? null)
+    const turn = seq === null ? undefined : turns.find((one) => holdsSeq(one, seq))
+    if (seq !== null && turn !== undefined) {
+      openTurn(turn.key)
+      setWanted({ seq, request })
+    }
+    navigate(sessionTabRoute(id, tab), { replace: true })
+  }, [sentTo, request, at, items, turns, openTurn, id, tab])
+  useEffect(() => {
+    if (wanted === undefined) return
+    const frame = requestAnimationFrame(() => {
+      const element =
+        (wanted.request === null ? null : document.getElementById(requestAnchor(wanted.request))) ??
+        scroller.current?.querySelector(`[data-seq="${wanted.seq}"]`) ??
+        null
+      if (element === null) return
+      reveal(element)
+      element.classList.add("animate-flash")
+      window.setTimeout(() => element.classList.remove("animate-flash"), FLASH_MS)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [wanted])
 
   const failureOf = (exit: Exit.Exit<unknown, unknown>) => failureTextOf(exit)
   const sendText = async (message: string) =>
@@ -375,6 +421,7 @@ export const SessionView = ({
             empty={empty}
             scroller={scroller}
             hit={reading.hit}
+            wanted={wanted?.seq ?? null}
             receipts={reading.receipts}
           />
         </Seen>
