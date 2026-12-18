@@ -92,7 +92,7 @@ import { runRoute } from "../model/runsModel.ts"
 import { CutByRestart } from "./CutByRestart.tsx"
 import { ExpectedTime } from "./ExpectedTime.tsx"
 import { PlanChanges } from "./PlanChanges.tsx"
-import { QueueRow, ReasonLine } from "./QueueRow.tsx"
+import { AloneAgainButton, QueueRow, ReasonLine } from "./QueueRow.tsx"
 import { useStartNow } from "./StartAnywayDialog.tsx"
 
 /** How long a removed run can come back (`Undo`) before it is stopped. */
@@ -269,6 +269,12 @@ const ApprovalRow = ({
         why={<ReasonLine id={line.id} reasons={line.reasons} context={context} />}
         controls={
           <>
+            <AloneAgainButton
+              run={run}
+              approve={
+                mine === undefined ? false : () => approve([{ id: line.id, seen: mine }])
+              }
+            />
             <Button
               size="sm"
               variant="primary"

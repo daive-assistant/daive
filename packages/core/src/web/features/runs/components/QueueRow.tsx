@@ -1,9 +1,18 @@
-import type { HoldReason, RunSummary } from "@daive/sdk/contracts"
+import { type HoldReason, type RunSummary, ruleKeyOf, seenOf } from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
-import { TextView, useText } from "@daive/sdk/i18n/react"
-import { Row, Tooltip } from "@daive/sdk/ui"
-import { hrefOf, StateMark, type StateMarkProps } from "@daive/sdk/web"
-import type { ReactNode } from "react"
+import { TextView, useT, useText } from "@daive/sdk/i18n/react"
+import { Button, Row, Tooltip, toast } from "@daive/sdk/ui"
+import { causeTextOf, hrefOf, StateMark, type StateMarkProps } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Exit } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { Zap } from "lucide-react"
+import { type ReactNode, useState } from "react"
+import {
+  AutomationsWebMessages,
+  allowAloneAtom,
+  automationsAtom,
+} from "../../automations/index.ts"
 import { TargetChip } from "../../catalog/index.ts"
 import { type ReasonContext, reasonRun, reasonText } from "../model/queueModel.ts"
 import { runRoute } from "../model/runsModel.ts"
@@ -45,6 +54,58 @@ export const ReasonLine = ({
         {more === "" ? null : <span className="sr-only"> {more}</span>}
       </span>
     </Tooltip>
+  )
+}
+
+/**
+ * « Run, and let it start alone again », beside Approve, for a run its rule held because what I
+ * allowed changed since my yes: my yes to the rule on what it would start alone now, then, only
+ * once it is given, my go-ahead to this run (`approve`). Nothing for another run.
+ */
+export const AloneAgainButton = ({
+  run,
+  approve,
+}: {
+  readonly run: RunSummary | undefined
+  /** My go-ahead to the run; `false` while it cannot be given yet (its plan is read). */
+  readonly approve: (() => Promise<void>) | false
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const show = useText()
+  const automations = useAtomValue(automationsAtom)
+  const allow = useAtomSet(allowAloneAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const by = run?.launchedBy
+  const rule =
+    by?._tag === "Rule" && AsyncResult.isSuccess(automations)
+      ? automations.value.rules.find((one) => ruleKeyOf(one) === by.rule)
+      : undefined
+  const sight = rule?.sight ?? null
+  if (run === undefined || rule === undefined || rule.standing !== "changed" || sight === null)
+    return null
+  const again = async () => {
+    if (approve === false) return
+    setPending(true)
+    const exit = await allow({ payload: { owner: rule.owner, rule: rule.id, seen: seenOf(sight) } })
+    if (Exit.isFailure(exit)) {
+      setPending(false)
+      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+      return
+    }
+    await approve()
+    setPending(false)
+  }
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      icon={Zap}
+      pending={pending || approve === false}
+      aria-label={t("changed.runAgainNamed", { name: show(run.label) })}
+      onClick={() => void again()}
+    >
+      {t("changed.runAgain")}
+    </Button>
   )
 }
 

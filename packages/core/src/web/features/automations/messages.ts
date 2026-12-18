@@ -62,6 +62,12 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
       "It launches by itself, within the limits of Settings › Automations; beyond them, the launch waits in the queue. My yes holds for what I see here: if its action, inputs, events or place change, it asks me again. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
     "mode.changed": "Asks me again",
     "mode.unknown": "Action not found",
+    "changed.again": "Let it start alone again",
+    "changed.againNamed": (p: { name: string }) => `Let ${p.name} start alone again`,
+    "changed.runAgain": "Run, and let it start alone again",
+    "changed.runAgainNamed": (p: { name: string }) =>
+      `Run ${p.name}, and let its automation start alone again`,
+    "allow.confirmed": (p: { rule: string }) => `“${p.rule}” starts alone`,
 
     "firing.launching": "Launching",
     "firing.launched": "Launched",

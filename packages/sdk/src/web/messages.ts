@@ -238,6 +238,47 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "countdown.now": "now",
     /** What a screen reader reads of a countdown: the fixed time, never the distance. */
     "countdown.at": (p: { at: number }, f: Formatters) => `at ${f.dateTime(p.at)}`,
+    /** What a rule would start alone (`SightView`): when, what it launches, where. */
+    "sight.title": "What would start alone",
+    "sight.when": "When",
+    "sight.launches": "Launches",
+    "sight.where": "Where",
+    "sight.quoted": (p: { label: string }) => `“${p.label}”`,
+    "sight.unknownEvent": "an event Daive does not know",
+    "sight.condition": (p: { field: string; value: string }) => `${p.field} is ${p.value}`,
+    "sight.whereAll": (p: { events: string; conditions: string }) =>
+      `${p.events}, where ${p.conditions}`,
+    "sight.whereOn": (p: { event: string; conditions: string }) =>
+      `For ${p.event}, where ${p.conditions}`,
+    "sight.thisVersion": "this version",
+    "sight.actionGone": "not known to Daive now",
+    "sight.seeAction": "See the action",
+    "sight.input": (p: { name: string; value: string }) => `${p.name} = ${p.value}`,
+    "sight.noInput": "No input fixed here: each comes from the target or its default.",
+    "sight.onTarget": "Where each event happens",
+    "sight.workspaceGone": (p: { id: string }) => `${p.id}, a workspace Daive does not know now`,
+    "sight.yes": "yes",
+    "sight.no": "no",
+    /** What changed since my yes to a rule starting alone (`SightChanges`). */
+    "changes.title": (p: { date: number }, f: Formatters) =>
+      `It no longer starts alone: something changed since my yes of ${f.date(p.date)}.`,
+    "changes.list": "What changed since my yes",
+    "changes.action": "Action",
+    "changes.edited": (p: { action: string }) => `“${p.action}” was edited`,
+    "changes.actionGone": "Its action is not known to Daive now.",
+    "changes.when": "When changed",
+    "changes.where": "Where changed",
+    "changes.none": "nothing",
+    "changes.input": (p: { before: string; after: string }) => `${p.before} → ${p.after}`,
+    /** Whether a rule starts alone (`AloneSwitch`). */
+    "alone.title": "How it starts",
+    "alone.ask": "Asks me first",
+    "alone.askHelp": "Each launch waits for my go-ahead.",
+    "alone.alone": "Alone",
+    "alone.aloneHelp": "It launches by itself, within the limits of Settings › Automations.",
+    "alone.confirmed": (p: { rule: string }) => `“${p.rule}” starts alone`,
+    "alone.asksFirst": (p: { rule: string }) => `“${p.rule}” asks me first`,
+    "alone.failed": "How it starts could not be changed: Daive did not answer.",
   },
 })
 

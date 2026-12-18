@@ -1,15 +1,17 @@
-import { DaiveClient, type NavBadge, watchAtom } from "@daive/sdk/web"
+import { automationsAtom, DaiveClient, type NavBadge } from "@daive/sdk/web"
 import { Atom } from "effect/reactivity"
 import { queueViewAtom } from "../../runs/index.ts"
 import { approvalCountOf } from "../model/rules.ts"
 
 /**
  * Every rule (mine and the plugins') and the latest firings of the engine (`WatchAutomations`),
- * followed live: one subscription for the page, its editor and the sidebar's badge.
+ * followed live: the SDK's, one subscription for the page, its editor, the sidebar's badge and
+ * the plugins' `AloneSwitch`.
  */
-export const automationsAtom = watchAtom(DaiveClient, "WatchAutomations", undefined).pipe(
-  Atom.keepAlive,
-)
+export { automationsAtom }
+
+/** My yes to a rule starting alone, on what I saw (`seenOf` of its sight). */
+export const allowAloneAtom = DaiveClient.mutation("AllowAlone")
 
 /** Saves a rule of mine (owner `core`), new or over the one of its id. */
 export const saveRuleAtom = DaiveClient.mutation("SaveRule")

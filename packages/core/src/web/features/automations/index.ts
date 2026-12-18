@@ -4,6 +4,6 @@
  * count of their runs that wait for my go-ahead in the queue (`nav.ts`), and what other features
  * read of them.
  */
-export { automationsAtom, waitingBadgeAtom } from "./data/automations.ts"
+export { allowAloneAtom, automationsAtom, waitingBadgeAtom } from "./data/automations.ts"
 export { AutomationsWebMessages } from "./messages.ts"
 export { NEW_RULE_ROUTE } from "./model/editor.ts"
