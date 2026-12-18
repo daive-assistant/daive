@@ -1,9 +1,9 @@
-import { SessionEntry, UserMessage } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { RpcClientError } from "effect/rpc"
 import { Socket } from "effect/socket"
-import { foldedConversation } from "./sessions.ts"
+import { SessionEntry, UserMessage } from "../contracts/index.ts"
+import { foldedConversation } from "./sessionEntries.ts"
 
 const entry = (seq: number) =>
   new SessionEntry({ seq, at: seq, event: new UserMessage({ text: `m${seq}` }) })
