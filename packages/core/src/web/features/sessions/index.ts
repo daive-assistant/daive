@@ -34,4 +34,4 @@ export {
   markAnswerSent,
 } from "./model/answerPace.ts"
 export { inputSummary } from "./model/conversationModel.ts"
-export { EFFORT_LABELS, EFFORTS, MODELS } from "./model/sessionsModel.ts"
+export { EFFORT_LABELS, EFFORTS, MODELS, MODES } from "./model/sessionsModel.ts"

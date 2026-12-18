@@ -73,6 +73,7 @@ import {
 import { type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
+import { AnswersLine } from "../components/AnswersLine.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
 import { StepTree } from "../components/StepTree.tsx"
@@ -97,7 +98,6 @@ import {
   movesOf,
   printedOf,
   queryOf,
-  runRoute,
   valueText,
 } from "../model/runsModel.ts"
 
@@ -621,6 +621,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
   })
   return (
     <div className="flex flex-col gap-6">
+      <AnswersLine run={run} />
       {run.abandoning ? <AbandoningBanner /> : null}
       <StateBanner run={run} />
       {run.result === null ? null : (
@@ -650,20 +651,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
   )
 }
 
-/** "Launched by “<parent>”": a link to the run it is a step of. */
-const ParentLink = ({ parent }: { readonly parent: string }) => {
-  const t = useT(RunsWebMessages)
-  const show = useText()
-  const result = useAtomValue(runAtom(parent))
-  const label = AsyncResult.isSuccess(result) ? show(result.value.label) : parent
-  return (
-    <a href={hrefOf(runRoute(parent))} className="text-link hover:underline">
-      {t("launchedByParent", { parent: label })}
-    </a>
-  )
-}
-
-/** The line under the title: its kind, who launched it, when, how long (live), where. */
+/** The line under the title: its kind, when, how long (live), where. Who answers for it is below. */
 const RunLine = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
   const f = useFormatters()
@@ -680,12 +668,6 @@ const RunLine = ({ run }: { readonly run: Run }) => {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-body text-secondary">
       <span>{kind}</span>
-      <Dot />
-      {run.parent !== null ? (
-        <ParentLink parent={run.parent} />
-      ) : (
-        <span>{t(`launchedBy.${run.launchedBy._tag}`)}</span>
-      )}
       <Dot />
       <span title={times}>
         <RelativeTime at={run.startedAt ?? run.createdAt} />
