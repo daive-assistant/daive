@@ -38,26 +38,21 @@ Daive is opened through the link its command prints at start (its address follow
 
 ## A project of my own
 
-The packages are not published yet. Until they are, a project of my own lives beside a clone of this repository, in a folder and a git repository of its own, and depends on the clone by links:
+The packages are on npm, in an early version: what they offer may change from one release to the next. Ask for it by its tag, `alpha`. A project is a folder and a git repository of its own:
 
-```json
-{
-  "name": "my-project",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@daive/core": "link:../daive/packages/core",
-    "@daive/plugin-agents": "link:../daive/plugins/agents",
-    "@daive/plugin-gitlab": "link:../daive/plugins/gitlab",
-    "@daive/plugin-scripts": "link:../daive/plugins/scripts"
-  },
-  "devDependencies": {
-    "@daive/sandbox": "link:../daive/packages/sandbox"
-  }
-}
+```bash
+mkdir my-project && cd my-project && git init && pnpm init
 ```
 
-Beside it, a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
+```bash
+pnpm add @daive/core@alpha @daive/plugin-agents@alpha @daive/plugin-gitlab@alpha @daive/plugin-scripts@alpha
+```
+
+```bash
+pnpm add --save-dev @daive/sandbox@alpha
+```
+
+Then write a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state.
 
 ```bash
 pnpm exec daive sandbox --seed ready
@@ -69,9 +64,9 @@ shows the project on a made-up world, with a scripted Claude Code, and touches n
 pnpm exec daive start
 ```
 
-runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there. `daive dev` does the same and starts the server again as the clone's sources change.
+runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there.
 
-A plugin of my own lives in such a project, under `plugins/`. The project then also lists what the plugin imports (`@daive/sdk`, `effect`, `react`), each linked to the very copy the clone holds: Daive refuses a project with two. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one, with the whole `package.json`.
+A plugin of my own lives in such a project, under `plugins/`. The project then also lists what the plugin imports (`@daive/sdk`, `effect`, `react`), at the versions Daive has: it refuses a project with two copies of one. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one, with the whole `package.json`.
 
 ## What leaves my machine
 
