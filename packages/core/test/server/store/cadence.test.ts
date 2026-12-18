@@ -8,6 +8,7 @@ import {
   INITIAL_CADENCE,
   intervalsOf,
   MAX_BACKOFF_MS,
+  nextReadAfterLimit,
   nextReadAt,
   PRESENCE_TTL_MS,
   paceOf,
@@ -111,6 +112,12 @@ describe("cadence", () => {
       warm: 30 * MINUTE,
       idle: 30 * MINUTE,
     })
+  })
+
+  it("places the next read after a limit at what the service asked, never doubled", () => {
+    assert.strictEqual(nextReadAfterLimit(MINUTE, 120_000, 1_000), 1_000 + 120_000)
+    assert.strictEqual(nextReadAfterLimit(10 * MINUTE, 120_000, 1_000), 1_000 + 10 * MINUTE)
+    assert.strictEqual(nextReadAfterLimit(MINUTE, 3_600_000, 0), 3_600_000)
   })
 
   it("rebuilds a store at once the first time a plugin asks, then later each time", () => {

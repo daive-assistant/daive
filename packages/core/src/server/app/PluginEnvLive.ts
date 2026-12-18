@@ -36,6 +36,7 @@ import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../se
 import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
 import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
+import { heldRequests } from "./heldRequests.ts"
 
 /**
  * A file `name` of a plugin's data folder, as the home names it (`data/<id>/<name>`). A name that
@@ -73,7 +74,8 @@ const strayEntityOf = (
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
  * (`Runs`, the same for every plugin, and `Triggers`, what it launches alone recorded under its
- * id), the `Redactor`, an `HttpClient` whose requests carry no trace header, the children's
+ * id), the `Redactor`, an `HttpClient` whose requests carry no trace header and that holds its
+ * requests while a service asks to wait (`heldRequests`), the children's
  * environment (`ChildEnv`, isolated in the sandbox and the tests) with the platform's
  * `ChildProcessSpawner`, and the platform's `FileSystem` and `Path`. Several facets share a name
  * with a core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower
@@ -362,6 +364,8 @@ export const PluginEnvLive = Layer.effect(
           }),
         })
         return shared.pipe(
+          // A plugin's own door: one that is limited holds no other.
+          Context.add(HttpClient.HttpClient, heldRequests(http)),
           Context.add(Sdk.PluginContext, {
             manifest: plugin.manifest,
             directory: plugin.directory,

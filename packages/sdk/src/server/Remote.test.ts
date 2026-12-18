@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Schema, Stream } from "effect"
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
+import {
+  Headers,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http"
 import { TestClock } from "effect/testing"
 import { isTextKey, literal, type Text } from "../contracts/index.ts"
 import { PluginSettings, type SettingsCheck } from "./PluginSettings.ts"
@@ -12,6 +18,7 @@ import {
   REMOTE_TIMEOUT,
   type RemoteError,
   remoteErrorOfStatus,
+  retryAfterOf,
   sendRemote,
 } from "./Remote.ts"
 
@@ -59,6 +66,59 @@ describe("remoteErrorOfStatus", () => {
     assert.isFalse(isTransient(remoteErrorOfStatus(404)))
     assert.isFalse(isTransient(remoteErrorOfStatus(429)))
   })
+})
+
+describe("retryAfterOf", () => {
+  const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
+  const waits = (value: string | null) =>
+    retryAfterOf(value === null ? Headers.empty : Headers.fromInput({ "Retry-After": value }), NOW)
+
+  it("reads seconds and an HTTP date, as milliseconds", () => {
+    assert.strictEqual(waits("120"), 120_000)
+    assert.strictEqual(waits(" 7 "), 7_000)
+    assert.strictEqual(waits("Fri, 18 Dec 2026 12:02:00 GMT"), 120_000)
+  })
+
+  it("asks for nothing when there is no header, a garbage one, zero or a time past", () => {
+    for (const value of [null, "", "soon", "-5", "1.5", "0", "Fri, 18 Dec 2026 11:00:00 GMT"]) {
+      assert.isNull(waits(value), String(value))
+    }
+  })
+
+  it("holds an hour at most", () => {
+    assert.strictEqual(waits("3600"), 3_600_000)
+    assert.strictEqual(waits("86400"), 3_600_000)
+    assert.strictEqual(waits("Sat, 19 Dec 2026 12:00:00 GMT"), 3_600_000)
+  })
+
+  it("is carried by a 429 that says it, and by none else", () => {
+    assert.strictEqual(remoteErrorOfStatus(429, 120_000).retryAfterMs, 120_000)
+    assert.isUndefined(remoteErrorOfStatus(429).retryAfterMs)
+    assert.isUndefined(remoteErrorOfStatus(503, 120_000).retryAfterMs)
+  })
+
+  it.effect("goes from the answer's header to the error, and to the source's failure", () =>
+    Effect.gen(function* () {
+      const limited = HttpClient.make((asked) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            asked,
+            new Response(null, { status: 429, headers: { "retry-after": "90" } }),
+          ),
+        ),
+      )
+      const error = yield* sendRemote(limited, request).pipe(
+        Effect.flatMap(failOnStatus),
+        Effect.flip,
+      )
+      assert.deepStrictEqual([error.reason, error.retryAfterMs], ["limited", 90_000])
+      const bare = yield* sendRemote(answering(429), request).pipe(
+        Effect.flatMap(failOnStatus),
+        Effect.flip,
+      )
+      assert.isUndefined(bare.retryAfterMs)
+    }),
+  )
 })
 
 describe("sendRemote", () => {
@@ -233,6 +293,12 @@ describe("makeConnection", () => {
       assert.deepStrictEqual(sourceOf(429), [true, "core.connections.read.limited"])
       assert.deepStrictEqual(sourceOf(401), [false, "core.connections.read.refused"])
       assert.deepStrictEqual(sourceOf(403), [false, "core.connections.read.forbidden"])
+      // What the service asked for travels with the failure, from a 429 only.
+      assert.strictEqual(
+        connection.sourceFailedOf(remoteErrorOfStatus(429, 120_000)).retryAfterMs,
+        120_000,
+      )
+      assert.isUndefined(connection.sourceFailedOf(remoteErrorOfStatus(429)).retryAfterMs)
     }).pipe(Effect.scoped),
   )
 })

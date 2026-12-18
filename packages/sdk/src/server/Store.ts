@@ -230,6 +230,8 @@ export interface Applied<P> {
 export class SourceFailed extends Schema.TaggedError<SourceFailed>()("SourceFailed", {
   message: Text,
   transport: Schema.Boolean,
+  /** The service asked to wait this long (`Retry-After`), in milliseconds: it limits, it did not fail. */
+  retryAfterMs: Schema.optionalKey(Schema.Number),
 }) {}
 
 /** How a data source is read: the code beside its declaration. */

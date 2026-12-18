@@ -32,6 +32,13 @@ describe("writeFailedOf: what a write that GitLab did not take says", () => {
     }
   })
 
+  it("says nothing was sent when GitLab limits the requests", () => {
+    const { key, reason } = said("limited", 429)
+    expect(key).toBe("gitlab.write.limited")
+    expect(reason).toContain("Nothing was sent")
+    expect(reason).not.toContain("the labels may have been added")
+  })
+
   it("says nothing was changed when GitLab refused it", () => {
     expect(said("failed", 422).key).toBe("gitlab.labels.refused")
     expect(said("failed", 400).key).toBe("gitlab.labels.refused")

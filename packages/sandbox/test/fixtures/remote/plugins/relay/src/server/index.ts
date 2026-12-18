@@ -2,6 +2,7 @@ import { literal } from "@daive/sdk/i18n"
 import {
   defineServerPlugin,
   defineStore,
+  failOnStatus,
   PluginSettings,
   SourceFailed,
   Store,
@@ -40,6 +41,15 @@ const Reader = Layer.effectDiscard(
           const response = yield* http
             .get(`${address}/items`)
             .pipe(Effect.mapError(() => failed(true)))
+          if (response.status === 429) {
+            // A limit that says for how long: the store waits that long, it is not a failure.
+            const limit = yield* Effect.flip(failOnStatus(response)).pipe(Effect.orDie)
+            return yield* new SourceFailed({
+              message: literal("The service limits the requests."),
+              transport: true,
+              ...(limit.retryAfterMs === undefined ? {} : { retryAfterMs: limit.retryAfterMs }),
+            })
+          }
           if (response.status !== 200) return yield* failed(false)
           const items = yield* response.json.pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(Items)),

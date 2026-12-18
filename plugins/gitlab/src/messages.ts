@@ -170,6 +170,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "write.uncertain":
       "GitLab did not say it took the change, but it may have: I check the merge request before trying again.",
     "write.unread": "GitLab could not be read before writing: nothing was sent.",
+    "write.limited": "GitLab limits the requests for now: nothing was sent.",
     "write.unanswered":
       "GitLab did not answer: it may have taken the change. I check the merge request before trying again.",
 
