@@ -308,9 +308,10 @@ export const useAutosave = ({
 
 /**
  * The draft's word in an editor's header: "Draft", and where its autosave stands ("Kept on disk",
- * "Saving", "Not saved"), its icon telling it with the word, never the color alone.
+ * "Saving", "Not saved"), its icon telling it with the word, never the color alone. `unborn`: a
+ * new draft that nothing has made yet ("Kept from my first change").
  */
-export const DraftStatus = ({ state }: { readonly state: AutosaveState }) => {
+export const DraftStatus = ({ state }: { readonly state: AutosaveState | "unborn" }) => {
   const t = useT(SdkWebMessages)
   return (
     <span className="inline-flex items-center gap-2 text-small">
@@ -329,6 +330,11 @@ export const DraftStatus = ({ state }: { readonly state: AutosaveState }) => {
             <CircleAlert aria-hidden className="size-3.5" />
             {t("draft.failed")}
           </span>
+        ) : state === "unborn" ? (
+          <>
+            <PenLine aria-hidden className="size-3.5 text-tertiary" />
+            {t("draft.unborn")}
+          </>
         ) : (
           <>
             <Check aria-hidden className="size-3.5 text-success-dot" />
