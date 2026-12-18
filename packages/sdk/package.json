@@ -36,6 +36,8 @@
   },
   "dependencies": {
     "@dagrejs/dagre": "catalog:",
+    "@dnd-kit/core": "catalog:",
+    "@dnd-kit/sortable": "catalog:",
     "@effect/atom-react": "catalog:",
     "@xyflow/react": "catalog:",
     "cmdk": "1.1.1",

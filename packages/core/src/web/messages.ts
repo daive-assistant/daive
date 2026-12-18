@@ -108,6 +108,8 @@ export const ShellMessages = defineMessages("core.shell", {
     shortcutListDown: "Next row",
     shortcutListUp: "Previous row",
     shortcutListOpen: "Open the row",
+    shortcutListMoveUp: "Move the row up",
+    shortcutListMoveDown: "Move the row down",
     shortcutSend: "Send, or queue while Claude works",
     shortcutNewLine: "New line",
     shortcutStop: "Stop Claude's answer",

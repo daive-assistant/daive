@@ -38,6 +38,8 @@ describe("Gallery", () => {
       expect(container.querySelector(`[role="img"][aria-label="${word}"]`)).not.toBeNull()
     }
     expect(container.querySelectorAll("[data-work-kind]").length).toBe(8)
+    // A queue to put in order: a grip per row, each a sortable button.
+    expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(5)
     // Text from outside stays text.
     expect(container.querySelector("img[src=x]")).toBeNull()
     expect(warnings).toEqual([])

@@ -91,3 +91,23 @@ export const WORK_ROWS = [
     title: `<img src=x onerror=alert(1)> [click me](javascript:alert(1)) ${"a very long title ".repeat(8)}`,
   },
 ] as const
+
+/** A queue of work to put in order, written by someone else: its titles are not translated. */
+export const QUEUE = [
+  { id: "review", title: "Review team/api!42" },
+  { id: "pipeline", title: "Fix the pipeline of team/web!57" },
+  { id: "changelog", title: "Update the changelog" },
+  { id: "release", title: "Release the web" },
+  { id: "notes", title: "Write the notes of the release" },
+] as const
+
+/** The first of the queue starts at 14:24, each next one 7 minutes later: "14:38". */
+export const startOf = (position: number): string => {
+  const minutes = 14 * 60 + 24 + 7 * position
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
+}
+
+/** How long the gallery's server takes to answer a move (ms). */
+export const MOVE_ANSWER_MS = 400
+/** How long before the row that leaves during a gesture leaves (ms). */
+export const LEAVES_AFTER_MS = 3_000

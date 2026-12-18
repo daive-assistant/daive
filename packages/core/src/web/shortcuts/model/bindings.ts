@@ -29,6 +29,8 @@ export type CoreShortcutId =
   | "listDown"
   | "listUp"
   | "listOpen"
+  | "listMoveUp"
+  | "listMoveDown"
   | "send"
   | "newLine"
   | "stop"
@@ -58,6 +60,9 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   { id: "listDown", keys: ["j", "arrowdown"], scope: "list", group: "lists" },
   { id: "listUp", keys: ["k", "arrowup"], scope: "list", group: "lists" },
   { id: "listOpen", keys: ["enter"], scope: "list", group: "lists" },
+  // A sortable list (`List sortable` of the SDK).
+  { id: "listMoveUp", keys: ["alt+arrowup"], scope: "list", group: "lists" },
+  { id: "listMoveDown", keys: ["alt+arrowdown"], scope: "list", group: "lists" },
   { id: "send", keys: ["enter"], scope: "editor", group: "session" },
   { id: "newLine", keys: ["shift+enter"], scope: "editor", group: "session" },
   { id: "stop", keys: ["escape"], scope: "editor", group: "session" },
