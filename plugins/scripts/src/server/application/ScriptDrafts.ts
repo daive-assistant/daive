@@ -75,8 +75,8 @@ export interface SaveDraftInput {
 
 /**
  * The drafts of new scripts: a folder `<data>/drafts/<id>/` holding `script.json`, `script.ts` and
- * whatever Claude writes beside them, made at once ("New script", "Create with Claude"), written
- * by the editor and by Claude, saved once as `<project>/scripts/<name>/`, whole, where its author's
+ * whatever Claude writes beside them, made by my first change of a new script (or my first message to
+ * Claude about it), written by the editor and by Claude, saved once as `<project>/scripts/<name>/`, whole, where its author's
  * conversations follow it. A draft is never an action: nothing launches it but a test
  * (`ScriptTests`), which runs a copy.
  */
@@ -85,12 +85,14 @@ export class ScriptDrafts extends Context.Service<
   {
     readonly drafts: Drafts
     readonly changes: Stream.Stream<ReadonlyArray<DraftSummary>>
+    /** Makes the draft `id`, or gives the one already there as it is. */
     readonly create: (input: {
+      readonly id: string
       readonly file: ScriptFile
       readonly code: string
       readonly from: string | null
       readonly origin: string | null
-    }) => Effect.Effect<{ readonly id: string }, Refused>
+    }) => Effect.Effect<Extract<ScriptDraftState, { _tag: "Draft" }>, Refused>
     readonly watch: (id: string) => Stream.Stream<ScriptDraftState, Refused>
     /** The draft `id` as it is now; `Refused` when there is none. */
     readonly read: (
@@ -147,6 +149,7 @@ export class ScriptDrafts extends Context.Service<
       })
 
       const create = Effect.fn("scripts.ScriptDrafts.create")(function* (input: {
+        readonly id: string
         readonly file: ScriptFile
         readonly code: string
         readonly from: string | null
@@ -161,6 +164,7 @@ export class ScriptDrafts extends Context.Service<
                 return read?._tag === "Read" ? read.raw : {}
               })
         const made = yield* drafts.create({
+          id: input.id,
           files: [
             { path: SCRIPT_FILE, content: scriptJsonOf(input.file, raw) },
             { path: SCRIPT_PROGRAM, content: input.code },
@@ -168,7 +172,7 @@ export class ScriptDrafts extends Context.Service<
           copyFrom,
           origin: input.origin,
         })
-        return { id: made.id }
+        return yield* stateIn(made.id, made.folder)
       })
 
       const watch = (id: string): Stream.Stream<ScriptDraftState, Refused> =>

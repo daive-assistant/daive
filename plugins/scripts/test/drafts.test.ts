@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
@@ -6,6 +6,7 @@ import {
   type CatalogSnapshot,
   type DraftSummary,
   isTextKey,
+  newDraftId,
   type Refused,
   type Text,
 } from "@daive/sdk/contracts"
@@ -78,10 +79,68 @@ const refusalOf = (error: Refused | { readonly _tag: string }) => {
 }
 
 describe("a draft of a new script", () => {
+  it.live("is not there when its editor opens; my first change makes it, once", () =>
+    withApp(({ scripts, core, home }) =>
+      Effect.gen(function* () {
+        const drafts = () => readdirSync(join(home, "data", "scripts", "drafts"))
+        yield* scripts.SaveScript({
+          previous: null,
+          name: "counter",
+          file: FILE,
+          code: CODE,
+          base: null,
+          force: false,
+        })
+        // What the page calls as it opens, on a starter or a copy, Claude beside it.
+        const source = yield* scripts.ListScriptSource({ name: "counter" })
+        yield* Effect.all([
+          first(scripts.WatchScripts()),
+          first(scripts.WatchScriptDrafts()),
+          scripts.ListScriptModules(),
+          scripts.ListScriptTypes({ script: null }),
+          first(core.WatchCatalog()),
+          first(core.WatchSessions()),
+        ])
+        assert.deepStrictEqual(drafts(), [])
+
+        // Two changes at once, or a change and my first message to Claude: one draft, whole.
+        const id = newDraftId(Date.now(), Math.random())
+        const asked = [CODE, `${CODE}// mine\n`].map((code) =>
+          scripts.CreateScriptDraft({
+            id,
+            file: source.file,
+            code,
+            from: "counter",
+            origin: "copy:counter",
+          }),
+        )
+        const both = yield* Effect.all(asked, { concurrency: "unbounded" })
+        assert.deepStrictEqual(drafts(), [id])
+        assert.strictEqual(both[0]?.base, both[1]?.base)
+
+        // Asked again once written since, it is given as it is; at its address, a reload finds it.
+        const code = `${CODE}// since\n`
+        yield* scripts.WriteScriptDraft({ id, file: FILE, code, base: both[0]?.base ?? null })
+        const again = yield* scripts.CreateScriptDraft({
+          id,
+          file: FILE,
+          code: CODE,
+          from: null,
+          origin: null,
+        })
+        assert.strictEqual(again.code, code)
+        const reloaded = yield* first(scripts.WatchScriptDraft({ id }), isDraft)
+        assert.strictEqual(isDraft(reloaded) ? reloaded.base : null, again.base)
+        assert.deepStrictEqual(drafts(), [id])
+      }),
+    ),
+  )
+
   it.live("is a folder Claude and the editor write, which no menu offers", () =>
     withApp(({ scripts, core, home }) =>
       Effect.gen(function* () {
         const { id } = yield* scripts.CreateScriptDraft({
+          id: newDraftId(Date.now(), Math.random()),
           file: FILE,
           code: CODE,
           from: null,
@@ -150,6 +209,7 @@ describe("a draft of a new script", () => {
     withApp(({ scripts, home }) =>
       Effect.gen(function* () {
         const { id } = yield* scripts.CreateScriptDraft({
+          id: newDraftId(Date.now(), Math.random()),
           file: FILE,
           code: CODE,
           from: null,
@@ -228,6 +288,7 @@ describe("a draft of a new script", () => {
 
         // A name taken is refused, and the draft stays.
         const again = yield* scripts.CreateScriptDraft({
+          id: newDraftId(Date.now(), Math.random()),
           file: FILE,
           code: CODE,
           from: "counter",

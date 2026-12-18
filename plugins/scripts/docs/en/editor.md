@@ -4,7 +4,7 @@ The editor shows a script on one page, in tabs: its code, and what `script.json`
 
 ## A new script, and Claude beside it
 
-A new script starts as a **draft**, written to disk as I type, and named by **Create the script** (see [Create with Claude](with-claude.md#drafts)). **Claude** is docked on the right of the editor, for a draft and for a saved script: it writes the folder itself while the editor follows, and what it writes is approved only by my save or my launch. The dock folds to a rail; the editor keeps its room.
+A new script becomes a **draft** with my first change, written to disk as I type, and named by **Create the script** (see [Create with Claude](with-claude.md#drafts)). **Claude** is docked on the right of the editor, for a draft and for a saved script: it writes the folder itself while the editor follows, and what it writes is approved only by my save or my launch. The dock folds to a rail; the editor keeps its room.
 
 ## Save
 

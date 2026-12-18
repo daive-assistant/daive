@@ -294,19 +294,22 @@ export class ScriptRpcs extends RpcGroup.make(
   /** My drafts of new scripts, the latest change first, at once and on every change. */
   Rpc.make("WatchScriptDrafts", { success: Schema.Array(DraftSummary), stream: true }),
   /**
-   * "New script", a starter, a copy, "Create with Claude": a draft on disk at once
-   * (`<data>/drafts/<id>/`) holding `file` and `code` (the web makes them). `from`: a script whose
-   * other files the draft starts with too (a copy). `origin` says what it was made from, for the
-   * list (`starter:blank`, `copy:<name>`, `claude`).
+   * My first change of a new script (a starter, a copy), or my first message to Claude about it:
+   * its draft on disk (`<data>/drafts/<id>/`) holding `file` and `code` (the web makes them, and
+   * the `id`). Opening "New script" or "Create with Claude" calls nothing. Asked again with the
+   * same `id`, it gives the draft already there, as it is. `from`: a script whose other files the
+   * draft starts with too (a copy). `origin` says what it was made from, for the list
+   * (`starter:blank`, `copy:<name>`, `claude`).
    */
   Rpc.make("CreateScriptDraft", {
     payload: {
+      id: DraftId,
       file: ScriptFile,
       code: Schema.String,
       from: Schema.NullOr(ScriptName),
       origin: Schema.NullOr(Schema.String),
     },
-    success: Schema.Struct({ id: DraftId }),
+    success: ScriptDraftState.cases.Draft,
     error: Refused,
   }),
   /** The draft `id`, at once and on every change (Claude writes in it); `Gone` last. */
