@@ -1,9 +1,19 @@
 import { parseArgs } from "node:util"
 import { Schema } from "effect"
 
-/** What a sandbox seeds into a new home: nothing of the person's, or a Daive ready to show. */
-export type SeedProfile = "empty" | "ready"
-export const SEED_PROFILES: ReadonlyArray<SeedProfile> = ["empty", "ready"]
+/**
+ * What a sandbox seeds into a new home: nothing of the person's, a Daive ready to show, or that
+ * Daive with a long past to measure it on (`heavy`: `ready`, and the files of `HEAVY`).
+ */
+export type SeedProfile = "empty" | "ready" | "heavy"
+export const SEED_PROFILES: ReadonlyArray<SeedProfile> = ["empty", "ready", "heavy"]
+
+/**
+ * The base a plugin's seed is given (`SeedContext.profile`): `heavy` is `ready` to a plugin, whose
+ * own world does not grow with it.
+ */
+export const pluginProfileOf = (profile: SeedProfile): "empty" | "ready" =>
+  profile === "empty" ? "empty" : "ready"
 
 /** The pace of the scripted Claude Code when nothing says another, in milliseconds per step. */
 export const DEFAULT_PACE_MS = 400
@@ -74,7 +84,7 @@ const USAGE = `Usage:
   sandbox [--port <n>] [--home <folder>] [--keep] [--json] [--web-dist <folder>]
           [--web-port <n>] [--seed <name>] [--pace <ms>] [--restart-file <file>]
   sandbox happen <cue> [--args <json>] [--url <url> [--access-file <file>] | --state <file>]
-A seed is empty, ready, or a folder of the project's fixtures/seeds.`
+A seed is empty, ready, heavy, or a folder of the project's fixtures/seeds.`
 
 const usage = (problem: string) => new SandboxUsageError({ message: `${problem}\n${USAGE}` })
 

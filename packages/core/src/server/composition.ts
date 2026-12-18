@@ -47,13 +47,19 @@ export {
   useIsolatedUserHome,
 } from "./platform/index.ts"
 export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
+// What a sandbox writes before the app opens it (`heavy`'s long past): the files' names and shapes.
+export { RUNS_FOLDER, RUNS_INDEX_FILE } from "./runs/index.ts"
 export {
   HANG_CUE,
   HeldSessions,
+  PLAYED_FILE_NAME,
+  PlayedFile,
   SCRIPTED_MODEL,
   ScriptedClaudeCode,
   ScriptedHub,
   type ScriptedOptions,
+  SESSIONS_FILE_NAME,
+  SessionsFile,
 } from "./sessions/index.ts"
 export {
   FileVault,

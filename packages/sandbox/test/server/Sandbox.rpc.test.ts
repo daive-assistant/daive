@@ -27,6 +27,8 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import {
+  HEAVY_MANY_TURNS_TITLE,
+  HEAVY_ONE_TURN_TITLE,
   SANDBOX_FILE,
   SandboxFaults,
   SandboxFile,
@@ -202,6 +204,51 @@ describe("the sandbox", () => {
   )
 
   it.live(
+    "seeds heavy: ready, with a long past the app reads as its own, and ready to each plugin",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" })
+        const heavy = { resting: 3, entries: 30, turns: 4, runs: 5 }
+        yield* Effect.gen(function* () {
+          const info = yield* (yield* sandboxClient).ListSandboxInfo()
+          assert.deepStrictEqual([info.seed, info.profile], ["heavy", "heavy"])
+          const sessions = yield* (yield* Sessions).list
+          // What ready holds, the plugin's own session among it: its seed was given `ready`.
+          for (const title of ["Look around the API", "Greet the visitors"]) {
+            assert.isTrue(
+              sessions.some((one) => one.title === title),
+              title,
+            )
+          }
+          assert.strictEqual(sessions.length, 3 + 2 + heavy.resting)
+          const core = yield* coreClient
+          for (const [title, turns] of [
+            [HEAVY_ONE_TURN_TITLE, 1],
+            [HEAVY_MANY_TURNS_TITLE, heavy.turns],
+          ] as const) {
+            const long = sessions.find((one) => one.title === title)
+            assert.strictEqual(long?.status, "idle")
+            const entries = yield* core
+              .WatchSession({ id: long?.id ?? "" })
+              .pipe(Stream.take(heavy.entries), Stream.runCollect, Effect.timeout("10 seconds"))
+            assert.strictEqual(entries.length, heavy.entries)
+            assert.strictEqual(
+              entries.filter(({ event }) => event._tag === "UserMessage").length,
+              turns,
+            )
+            assert.isTrue(entries.every((entry) => entry.rebuilt === true))
+          }
+          const listed = yield* core.WatchRuns({ limit: 100 }).pipe(Stream.runHead)
+          const runs = Option.getOrThrow(listed)
+          assert.strictEqual(runs.length, heavy.runs)
+          assert.isTrue(runs.every((run) => run.status !== "running"))
+        }).pipe(Effect.provide(sandbox({ home, seed: "heavy", heavy })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
     "seeds a seed of the project: its files before the services read them, then its cues",
     () =>
       Effect.gen(function* () {
@@ -215,7 +262,7 @@ describe("the sandbox", () => {
           assert.deepStrictEqual([info.seed, info.profile], ["visited", "ready"])
           assert.deepStrictEqual(
             info.seeds.map((seed) => seed.name),
-            ["empty", "ready", "visited"],
+            ["empty", "ready", "heavy", "visited"],
           )
           assert.deepStrictEqual(yield* visitorsOf(home), ["Seed"])
           assert.strictEqual(

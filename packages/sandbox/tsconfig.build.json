@@ -1,9 +1,11 @@
 {
   // The server side; the Devtools (`src/web`) are built by `tsconfig.build.web.json`, with the
-  // browser's libraries, into the same `dist`. The rest of the exclude list is the base's.
+  // browser's libraries, into the same `dist`. The bench (`src/bench`, `pnpm bench`) is this
+  // repository's tool, never published. The rest of the exclude list is the base's.
   "extends": ["./tsconfig.json", "../../tsconfig.build.base.json"],
   "exclude": [
     "${configDir}/src/web",
+    "${configDir}/src/bench",
     "${configDir}/src/**/*.test.ts",
     "${configDir}/src/**/*.test.tsx",
     "${configDir}/src/**/testCatalogs.ts",

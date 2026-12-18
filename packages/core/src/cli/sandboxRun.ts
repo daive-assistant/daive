@@ -15,6 +15,12 @@ import { take } from "./commands.ts"
 export const RESTART_EXIT_CODE = 75
 
 /**
+ * `daive sandbox --built`: its interface built for production and served by its server, as an
+ * installed shell always is; the launcher's alone, never handed to the sandbox's entry.
+ */
+export const BUILT_FLAG = "--built"
+
+/**
  * The arguments of `happen` for the sandbox's entry: the cue and its options as given, and the
  * project's run file (`state`) unless the person names the sandbox themselves (`--url`, `--state`).
  */
@@ -25,7 +31,7 @@ export const happenArgs = (rest: ReadonlyArray<string>, state: string): Readonly
 
 /** What a sandbox is started with, beside its ports: the person's options, its home, its seed. */
 export interface SandboxStart {
-  /** The person's options, but `--home`, `--seed`, `--watch` and `--restart-file`. */
+  /** The person's options, but `--home`, `--seed`, `--watch`, `--built` and `--restart-file`. */
   readonly base: ReadonlyArray<string>
   /** `--home`: the one given, or one this run made; `null` lets the sandbox make a temporary one. */
   readonly home: string | null
@@ -54,7 +60,9 @@ export const launcherOwnedRefusal = (given: ReadonlyArray<string>): string | nul
 export const firstStart = (given: ReadonlyArray<string>): SandboxStart => {
   const home = take(given, "--home")
   const seed = take(home.rest, "--seed")
-  const base = take(seed.rest, "--restart-file").rest.filter((arg) => arg !== "--watch")
+  const base = take(seed.rest, "--restart-file").rest.filter(
+    (arg) => arg !== "--watch" && arg !== BUILT_FLAG,
+  )
   return { base, home: home.value, made: false, seed: seed.value }
 }
 

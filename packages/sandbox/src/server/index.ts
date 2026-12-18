@@ -2,7 +2,21 @@
  * The sandbox's server: its options, home file, plugins' entries, world, fake remotes, faults,
  * seeds and app.
  */
-export { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
+export {
+  CORE_REPOS,
+  HEAVY,
+  HEAVY_MANY_TURNS_TITLE,
+  HEAVY_ONE_TURN_TITLE,
+  type HeavyEvent,
+  type HeavySession,
+  type HeavyShape,
+  heavyRuns,
+  heavySessionId,
+  heavySessions,
+  heavyTranscript,
+  READY_SESSIONS,
+  READY_WORKSPACE,
+} from "./coreSeeds.ts"
 export {
   askedPortOf,
   FAKE_STORE_KEY,
@@ -32,6 +46,7 @@ export {
   DEFAULT_PACE_MS,
   type HappenOptions,
   parseSandboxCommand,
+  pluginProfileOf,
   RESTART_EXIT_CODE,
   type SandboxCommand,
   type SandboxOptions,
@@ -77,5 +92,6 @@ export {
   seedFolders,
   seedsFolderOf,
   textOf,
+  writeHeavySeed,
 } from "./SeedFiles.ts"
 export { Seeds, type SeedsOptions } from "./Seeds.ts"

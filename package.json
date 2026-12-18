@@ -17,6 +17,8 @@
     "sandbox": "pnpm --filter ./examples/hello exec daive sandbox",
     "sandbox:gitlab": "pnpm --filter ./examples/gitlab exec daive sandbox --seed ready",
     "sandbox:team": "pnpm --filter ./examples/team exec daive sandbox --seed ready",
+    "sandbox:built": "pnpm --filter ./examples/hello exec daive sandbox --built --seed heavy",
+    "bench": "node packages/sandbox/src/bench/main.ts --project examples/hello",
     "pack-check": "node scripts/pack-check.mjs",
     "release": "node scripts/release.mjs"
   },

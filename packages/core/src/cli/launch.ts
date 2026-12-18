@@ -46,6 +46,7 @@ import {
 import { hold, type Server, serverOf } from "./hold.ts"
 import { offsetOf, PORTS, portOf } from "./ports.ts"
 import {
+  BUILT_FLAG,
   claimRunFile,
   firstStart,
   happenArgs,
@@ -383,7 +384,10 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   const watching = given.includes("--watch")
   const keeping = given.includes("--keep")
   const serverPort = await portOf(env.DAIVE_SANDBOX_SERVER_PORT, PORTS.sandboxServer, launch.offset)
-  const built = isInstalled(realpathSync(shellFolder()))
+  // Its interface built for production and served by its server: always for an installed shell,
+  // and on `--built` in this repository, whose shell Vite serves in development otherwise (React
+  // in development would falsify every measure of the tab "Speed").
+  const built = given.includes(BUILT_FLAG) || isInstalled(realpathSync(shellFolder()))
   const webPort = built
     ? serverPort
     : await portOf(env.DAIVE_SANDBOX_WEB_PORT, PORTS.sandboxWeb, launch.offset)
