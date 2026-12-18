@@ -589,6 +589,7 @@ describe("how the reads go", () => {
       readAt: 500,
       failingSince: null,
       message: null,
+      nextAt: null,
     })
     expect(syncSummaryOf([status(), status({ state: "reading" })])?.state).toBe("reading")
     expect(syncSummaryOf([status({ state: "idle", readAt: null })])?.state).toBe("idle")
@@ -598,6 +599,18 @@ describe("how the reads go", () => {
       status({ state: "failing", failingSince: 800, message }),
     ])
     expect(failing).toMatchObject({ state: "failing", failingSince: 800, message })
+    // A service that limits the requests is not failing: its own state, its next read said.
+    const asked = { key: "core.connections.read.limited", params: { service: "GitLab" } }
+    expect(
+      syncSummaryOf([
+        status({ readAt: 500 }),
+        status({ state: "limited", nextAt: 9_000, message: asked }),
+        status({ state: "limited", nextAt: 7_000, message: asked }),
+      ]),
+    ).toEqual({ state: "limited", readAt: 500, failingSince: null, message: asked, nextAt: 7_000 })
+    expect(syncSummaryOf([status({ state: "limited" }), status({ state: "failing" })])?.state).toBe(
+      "failing",
+    )
     expect(isUnreachable({ message })).toBe(true)
     expect(isUnreachable({ message: { key: "core.connections.read.refused" } })).toBe(false)
     expect(isUnreachable({ message: null })).toBe(false)
@@ -615,6 +628,10 @@ describe("how the reads go", () => {
     expect(viewPhaseOf(view("mine", []))).toBe("loading")
     expect(viewPhaseOf(view("mine", [], { status: status({ ...never, state: "reading" }) }))).toBe(
       "loading",
+    )
+    // Limited before any read: the error state, with its sentence, never a loading without end.
+    expect(viewPhaseOf(view("mine", [], { status: status({ ...never, state: "limited" }) }))).toBe(
+      "error",
     )
     const failed = view("mine", [], { status: status({ ...never, state: "failing" }) })
     expect(viewPhaseOf(failed)).toBe("error")

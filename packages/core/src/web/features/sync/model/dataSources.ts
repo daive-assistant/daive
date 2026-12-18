@@ -46,6 +46,7 @@ export const showsKey = (
 /** What an instance's line says of its reads, before its words. */
 export type ReadState =
   | { readonly _tag: "Failing"; readonly since: number }
+  | { readonly _tag: "Limited"; readonly nextAt: number | null }
   | { readonly _tag: "Reading" }
   | { readonly _tag: "Never" }
   | { readonly _tag: "Read"; readonly at: number }
@@ -53,11 +54,13 @@ export type ReadState =
 export const readStateOf = (source: DataSourceStatus, now: number): ReadState =>
   source.state === "failing"
     ? { _tag: "Failing", since: source.failingSince ?? now }
-    : source.state === "reading"
-      ? { _tag: "Reading" }
-      : source.readAt === null
-        ? { _tag: "Never" }
-        : { _tag: "Read", at: source.readAt }
+    : source.state === "limited"
+      ? { _tag: "Limited", nextAt: source.nextAt }
+      : source.state === "reading"
+        ? { _tag: "Reading" }
+        : source.readAt === null
+          ? { _tag: "Never" }
+          : { _tag: "Read", at: source.readAt }
 
 /** The stores, each with its plugin's name and its rows in all, in the order of the names. */
 export const storeRows = (

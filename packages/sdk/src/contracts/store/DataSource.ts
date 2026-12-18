@@ -6,9 +6,11 @@ import { Text } from "../values/Text.ts"
  * - `idle`: opened, not read yet.
  * - `reading`: a read is under way.
  * - `ok`: its last read succeeded.
+ * - `limited`: the service limits its requests and said when to come back (`nextAt`): not a failure,
+ *   nothing since when, and what it held stays.
  * - `failing`: its last read failed; it is tried again, later each time.
  */
-export const DataSourceState = Schema.Literals(["idle", "reading", "ok", "failing"])
+export const DataSourceState = Schema.Literals(["idle", "reading", "ok", "limited", "failing"])
 export type DataSourceState = typeof DataSourceState.Type
 
 /**

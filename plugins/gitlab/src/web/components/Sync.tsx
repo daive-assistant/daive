@@ -1,5 +1,5 @@
-import type { DataSourceStatus } from "@daive/sdk/contracts"
-import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import { type DataSourceStatus, limitedTextOf } from "@daive/sdk/contracts"
+import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, Button, ErrorState, SyncStatus, useNow } from "@daive/sdk/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { WifiOff } from "lucide-react"
@@ -34,6 +34,7 @@ export const SyncHeader = ({
 }) => {
   const t = useT(GitLabMessages)
   const formatters = useFormatters()
+  const text = useText()
   const now = useNow()
   const refresh = useRefresh()
   if (status === null) return null
@@ -46,6 +47,17 @@ export const SyncHeader = ({
       <SyncStatus
         tone="waiting"
         label={t("sync.failingShort")}
+        onRefresh={withRefresh ? refresh : undefined}
+        detail={status.message === null ? undefined : <TextView text={status.message} />}
+      />
+    )
+  }
+  if (status.state === "limited") {
+    // GitLab goes well and gave an hour: said in words, calm, and "Refresh" still answers.
+    return (
+      <SyncStatus
+        tone="waiting"
+        label={text(limitedTextOf(status.nextAt, now, formatters))}
         onRefresh={withRefresh ? refresh : undefined}
         detail={status.message === null ? undefined : <TextView text={status.message} />}
       />
@@ -79,6 +91,15 @@ const FailureText = ({
   const t = useT(GitLabMessages)
   const formatters = useFormatters()
   const now = useNow()
+  if (status.state === "limited") {
+    // Why, and when it is read again: a wait, not an error.
+    return (
+      <>
+        {status.message === null ? null : <TextView text={status.message} />}{" "}
+        <TextView text={limitedTextOf(status.nextAt, now, formatters)} />
+      </>
+    )
+  }
   if (!isUnreachable(status) && status.message !== null) return <TextView text={status.message} />
   return read && status.readAt !== null
     ? t("list.unreachableRead", { last: formatters.relativeTime(status.readAt, now) })

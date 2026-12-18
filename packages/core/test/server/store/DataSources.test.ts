@@ -311,7 +311,7 @@ describe("DataSources", () => {
         yield* until("forge.mine:me", (status) => status.state === "ok")
 
         yield* handle.refresh("me")
-        const limited = yield* until("forge.mine:me", (status) => status.state === "failing")
+        const limited = yield* until("forge.mine:me", (status) => status.state === "limited")
         const stopped = yield* until("forge.mine:me", (status) => status.nextAt !== null)
         // Not a failure: nothing since when, the rows stay, and the store was told nothing.
         assert.deepStrictEqual(
@@ -330,7 +330,7 @@ describe("DataSources", () => {
           (status) =>
             status.nextAt !== null &&
             status.nextAt !== stopped.nextAt &&
-            status.state === "failing",
+            status.state === "limited",
         )
         assert.isNull(again.failingSince)
         assert.isBelow((again.nextAt ?? 0) - Date.now(), 11 * MINUTE)
@@ -366,7 +366,7 @@ describe("DataSources", () => {
           yield* handle.refresh("me")
           const limited = yield* until(
             "forge.mine:me",
-            (status) => status.state === "failing" && status.nextAt !== null,
+            (status) => status.state === "limited" && status.nextAt !== null,
           )
           // Past the 30 min cap of a failure: the service's word, not the backoff's.
           assert.isAtLeast((limited.nextAt ?? 0) - Date.now(), 39 * MINUTE)

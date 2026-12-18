@@ -733,13 +733,15 @@ export interface SyncSummary {
   /** The oldest of their last good reads: "Synced 2 min ago" is never kinder than it is. */
   readonly readAt: number | null
   readonly failingSince: number | null
-  /** Why the first failing one fails. */
+  /** Why the first failing or limited one is. */
   readonly message: Text | null
+  /** When the first of the sources GitLab limits is read again, in `limited`. */
+  readonly nextAt: number | null
 }
 
 /**
- * The reads of the list in one status: failing when one fails, reading when one reads, idle until
- * one read; `null` before any source is opened.
+ * The reads of the list in one status: failing when one fails, reading when one reads, limited
+ * when GitLab limits one (not a failure), idle until one read; `null` before any source is opened.
  */
 export const syncSummaryOf = (statuses: ReadonlyArray<DataSourceStatus>): SyncSummary | null => {
   if (statuses.length === 0) return null
@@ -755,6 +757,17 @@ export const syncSummaryOf = (statuses: ReadonlyArray<DataSourceStatus>): SyncSu
       readAt,
       failingSince: oldest(failing.map((one) => one.failingSince)),
       message: failing[0]?.message ?? null,
+      nextAt: null,
+    }
+  }
+  const limited = statuses.filter((one) => one.state === "limited")
+  if (limited.length > 0 && !statuses.some((one) => one.state === "reading")) {
+    return {
+      state: "limited",
+      readAt,
+      failingSince: null,
+      message: limited[0]?.message ?? null,
+      nextAt: oldest(limited.map((one) => one.nextAt)),
     }
   }
   const state = statuses.some((one) => one.state === "reading")
@@ -762,7 +775,7 @@ export const syncSummaryOf = (statuses: ReadonlyArray<DataSourceStatus>): SyncSu
     : statuses.every((one) => one.state === "idle")
       ? "idle"
       : "ok"
-  return { state, readAt, failingSince: null, message: null }
+  return { state, readAt, failingSince: null, message: null, nextAt: null }
 }
 
 /** Whether a read failed because the service did not answer (not a refusal, which says why). */
@@ -776,13 +789,17 @@ export const isUnreachable = (status: Pick<DataSourceStatus, "message">): boolea
 export const viewRead = (view: MergeRequestView): boolean =>
   view.items.length > 0 || (view.status !== null && view.status.readAt !== null)
 
+/** Whether a source's last read failed or GitLab limits it: nothing came, and it says why. */
+export const isNotRead = (status: Pick<DataSourceStatus, "state"> | null): boolean =>
+  status !== null && (status.state === "failing" || status.state === "limited")
+
 /**
  * What a view shows for its reads: its rows once a read gave them (a banner says when a later one
  * fails); before, rows to come while the first read runs, and an error once it failed. Never an
  * empty list GitLab did not give.
  */
 export const viewPhaseOf = (view: MergeRequestView): "rows" | "loading" | "error" =>
-  viewRead(view) ? "rows" : view.status?.state === "failing" ? "error" : "loading"
+  viewRead(view) ? "rows" : isNotRead(view.status) ? "error" : "loading"
 
 /**
  * What the page shows: the list once any view was read; before, the first view's phase (my merge
