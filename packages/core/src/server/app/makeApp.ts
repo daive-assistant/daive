@@ -1,6 +1,7 @@
 import { Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { PluginSource } from "../../project/index.ts"
+import { type Attention, AttentionLive } from "../attention/index.ts"
 import {
   type Catalog,
   CatalogLive,
@@ -62,6 +63,7 @@ import {
   type Worktrees,
 } from "../workspaces/index.ts"
 import { AccessCheckRoute } from "./AccessCheckRoute.ts"
+import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
@@ -120,6 +122,7 @@ export type CoreServices =
   | RunRetention
   | Rules
   | TriggerEngine
+  | Attention
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -158,7 +161,8 @@ export interface MakeAppOptions<E1, E2> {
  * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
  * they tell the person through the notifications (`SessionNoticesLive`, `RunNoticesLive`), a
  * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), the limit
- * of Claude reached is told once (`QuotaNoticesLive`), and
+ * of Claude reached is told once (`QuotaNoticesLive`), what waits for me is ranked from the sessions,
+ * the runs and the notifications (`AttentionInputsLive`), and
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
  * them (`SessionEventsOfCore`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
@@ -176,6 +180,7 @@ export const makeApp = <E1, E2>(
   const Services = PluginsLive(options.plugins).pipe(
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
+    Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
     Layer.provideMerge(TriggersLive.pipe(Layer.provideMerge(AutomationNoticesLive))),
     Layer.provideMerge(
       RunsLive.pipe(

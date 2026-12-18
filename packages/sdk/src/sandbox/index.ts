@@ -151,15 +151,19 @@ export interface SeedContext {
     }) => Effect.Effect<Workspace>
   }
   /**
-   * Holds a session that never started (it awaits its first message) in the workspace
-   * `workspace`, or in a new worktree of it Daive owns with `isolated`; gives its id. No turn is
-   * started: a live turn would not survive the sandbox's next start.
+   * Holds a session in the workspace `workspace`, or in a new worktree of it Daive owns with
+   * `isolated`; gives its id. Without `firstMessage`, it never started (it awaits its first
+   * message). With it, that message is sent once the session is held, and its first turn runs on
+   * the sandbox's scripted Claude Code (`/conversation asks-permission` picks what it plays): what
+   * it is left in (a request that waits for me) is kept as any session's, and a turn still under
+   * way at the sandbox's next start comes back cut by the restart.
    */
   readonly sessions: {
     readonly create: (input: {
       readonly workspace: string
       readonly title: string
       readonly isolated?: boolean
+      readonly firstMessage?: string
     }) => Effect.Effect<string>
   }
   readonly settings: {

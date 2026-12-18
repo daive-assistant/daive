@@ -1,6 +1,7 @@
 import type { CoreRoute } from "@daive/sdk/web"
 import { lazy } from "react"
 import { routes as automationsRoutes } from "../features/automations/routes.ts"
+import { routes as deskRoutes } from "../features/desk/routes.ts"
 import { routes as notificationsRoutes } from "../features/notifications/routes.ts"
 import { routes as runsRoutes } from "../features/runs/routes.ts"
 import { routes as sessionsRoutes } from "../features/sessions/routes.ts"
@@ -9,12 +10,10 @@ import { routes as syncRoutes } from "../features/sync/routes.ts"
 import { routes as workspacesRoutes } from "../features/workspaces/routes.ts"
 import { ShellMessages } from "../messages.ts"
 
-const HomePage = lazy(() => import("../pages/HomePage.tsx"))
 const PluginsPage = lazy(() => import("../pages/PluginsPage.tsx"))
 
-/** The shell's own pages: the home and the plugins of the project. */
+/** The shell's own page: the plugins of the project. */
 const shell: ReadonlyArray<CoreRoute> = [
-  { pattern: "/", page: HomePage, title: ShellMessages.text("pluginsTitle") },
   { pattern: "/plugins", page: PluginsPage, title: ShellMessages.text("pluginsTitle") },
 ]
 
@@ -25,6 +24,7 @@ const shell: ReadonlyArray<CoreRoute> = [
  */
 export const coreRoutes: ReadonlyArray<CoreRoute> = [
   ...shell,
+  ...deskRoutes,
   ...sessionsRoutes,
   ...settingsRoutes,
   ...workspacesRoutes,

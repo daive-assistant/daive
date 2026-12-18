@@ -36,7 +36,12 @@ export default defineSandboxPlugin({
       yield* fs.makeDirectory(seed.authoredDirectory, { recursive: true })
       yield* fs.writeFileString(path.join(seed.authoredDirectory, AUTHORED_SEED_FILE), seed.profile)
       if (seed.profile === "ready") {
-        yield* seed.sessions.create({ workspace: "api", title: "Greet the visitors" })
+        // Its first turn runs as the sandbox starts: what it said is there to read.
+        yield* seed.sessions.create({
+          workspace: "api",
+          title: "Greet the visitors",
+          firstMessage: "/conversation greets",
+        })
       }
     }),
   cues: [

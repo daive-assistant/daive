@@ -167,6 +167,17 @@ describe("the sandbox", () => {
             sessions.map((one) => one.title),
             ["Look around the API", "Add a version endpoint", "Greet the visitors"],
           )
+          // The plugin's session was seeded with a first message: its turn ran.
+          const greeted = sessions.find((one) => one.title === "Greet the visitors")
+          assert.isTrue(greeted?.started)
+          const said = yield* (yield* HeldSessions).watch(greeted?.id ?? "").pipe(
+            Stream.map(({ event }) => (event._tag === "AssistantText" ? event.text : null)),
+            Stream.filter((one) => one !== null),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.timeout("10 seconds"),
+          )
+          assert.deepStrictEqual([...said], ["Hello from the lobby."])
           const isolated = sessions.find((one) => one.title === "Add a version endpoint")
           assert.isTrue(isolated?.worktree?.owned)
           assert.isTrue(yield* fs.exists(isolated?.cwd ?? "/nowhere"))
