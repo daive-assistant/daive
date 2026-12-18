@@ -130,7 +130,7 @@ const afterPrefix = (key: string | null, prefix: string): string | null =>
  * 1. Each request of a session: live, it expires when it parks; parked, it blocks since then.
  * 2. A root run that waits for me: each wait of its chain of children that is not a session's
  *    request (those are rule 1's); none listed, one line that opens its page.
- * 3. A run held for my go-ahead: not in this version.
+ * 3. A run held for my go-ahead (queued, `hold.approval`): it starts on my yes.
  * 4. A root run failed or interrupted, not dismissed.
  * 5. A session whose last answer failed (its unread notice), or that a restart cut (unless I hid
  *    it, `hidden`).
@@ -179,7 +179,7 @@ export const factsOf = (
     }
   }
 
-  // 2 and 4. The root runs.
+  // 2, 3 and 4. The root runs.
   const runLines = new Set<string>()
   for (const run of inputs.runs) {
     if (run.parent !== null) continue
@@ -216,6 +216,21 @@ export const factsOf = (
           done: null,
         })
       }
+    }
+    if (run.status === "queued" && run.hold?.approval === true) {
+      runLines.add(run.id)
+      facts.push({
+        id: `run:${run.id}:approval`,
+        group: "approve",
+        source: { _tag: "Run", id: run.id, wait: null },
+        title: titleOfRun(run),
+        context: null,
+        why: run.hold.note ?? AttentionMessages.text("why.held"),
+        since: run.hold.since,
+        expiresAt: null,
+        href: runHref(run.id),
+        done: null,
+      })
     }
     if ((run.status === "failed" || run.status === "interrupted") && run.waitingForMe) {
       const at = run.endedAt ?? run.updatedAt
