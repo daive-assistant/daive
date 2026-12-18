@@ -1,4 +1,5 @@
 import {
+  AttentionMessages,
   literal,
   ME_GRANT,
   Notification,
@@ -292,6 +293,34 @@ describe("factsOf", () => {
       new Set(["session-cut:c@10"]),
     )
     assert.deepStrictEqual(ids(hidden), [])
+  })
+
+  it("gives a run held for my go-ahead a line of the place to approve, with its own note", () => {
+    const hold = { since: 40, rank: 1, notBefore: null, approval: true, tries: 0, changes: [] }
+    const facts = factsOf(
+      inputs({
+        runs: [
+          run("a", "queued", { hold: { ...hold, note: null } }),
+          run("b", "queued", { hold: { ...hold, since: 50, note: literal("The plan changed") } }),
+          // Queued on its turn, not on my yes: no line. A step is its root's.
+          run("c", "queued", { hold: { ...hold, approval: false, note: null } }),
+          run("d", "queued", { parent: "a", hold: { ...hold, note: null } }),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(
+      facts.map(({ id, group, since, done, href }) => ({ id, group, since, done, href })),
+      [
+        { id: "run:a:approval", group: "approve", since: 40, done: null, href: "/runs/a" },
+        { id: "run:b:approval", group: "approve", since: 50, done: null, href: "/runs/b" },
+      ],
+    )
+    assert.deepStrictEqual(facts[0]?.why, AttentionMessages.text("why.held"))
+    assert.deepStrictEqual(facts[1]?.why, literal("The plan changed"))
+    assert.deepStrictEqual(
+      rank(facts, new Map(), 100).items.map((item) => item.tier),
+      ["approve", "approve"],
+    )
   })
 
   it("gives a session of a run that works no line of its own", () => {
