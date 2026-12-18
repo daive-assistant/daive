@@ -11,6 +11,7 @@ import {
   isTextKey,
   isUnderWay,
   LAUNCH_PARK_MS,
+  lettersMessageOf,
   literal,
   ME_GRANT,
   type MoveTo,
@@ -180,6 +181,7 @@ import {
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
+import { type Letter, SessionInbox, senderOf } from "./SessionInbox.ts"
 import { SessionRequests } from "./SessionRequests.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
@@ -315,6 +317,11 @@ interface Held {
    * own. My next message gives it its own again.
    */
   lowered: PermissionMode | null
+  /**
+   * What Daive owes Claude here and has not given yet (`SessionInbox`), one per sender, with when
+   * each was posted. In memory: what posts them posts them again after a restart.
+   */
+  readonly letters: Map<string, { readonly letter: Letter; readonly at: number }>
 }
 
 /**
@@ -414,6 +421,11 @@ export const SessionsService = Layer.effectContext(
     const events = yield* PubSub.unbounded<{
       readonly sessionId: string
       readonly entry: SessionEntry
+    }>()
+    /** Each letter as it left (`SessionInbox.sent`). */
+    const sentLetters = yield* PubSub.unbounded<{
+      readonly session: string
+      readonly key: string
     }>()
     /** Daive stops: what waits is kept as it stands, parked, for the next one. */
     let stopping = false
@@ -597,6 +609,7 @@ export const SessionsService = Layer.effectContext(
           sleepNote,
           turnFrom: now,
           lowered: null,
+          letters: new Map(),
         }
         // What Claude Code keeps of it, for a session that started before this Daive did.
         if (!known) {
@@ -1657,10 +1670,108 @@ export const SessionsService = Layer.effectContext(
         return text
       })
 
+    /** The order the letters of one message leave in: the runs' first, then the events'. */
+    const SENDERS: ReadonlyArray<string> = ["runs", "events"]
+    const senderRank = (key: string) => {
+      const at = SENDERS.indexOf(senderOf(key))
+      return at < 0 ? SENDERS.length : at
+    }
+
+    /**
+     * Whether a letter of `one` may leave in a turn of its own now: one is `alone`, and the session
+     * is ready (started, no turn, nothing queued nor kept, not stopped by me, neither failed nor
+     * interrupted, no request asked live, nothing in its background, neither asleep nor paused).
+     */
+    const lettersGoAlone = (one: Held) =>
+      [...one.letters.values()].some(({ letter }) => letter.alone) &&
+      one.session.started &&
+      !one.turn &&
+      one.queue.length === 0 &&
+      !one.kept &&
+      (one.session.stoppedAt ?? null) === null &&
+      one.session.status !== "failed" &&
+      one.session.status !== "interrupted" &&
+      ![...one.waits.values()].some(({ wait }) => wait._tag === "Asked") &&
+      (one.session.background ?? 0) === 0 &&
+      (one.session.sleep ?? null) === null &&
+      (one.session.pause ?? null) === null
+
+    /**
+     * Takes every letter of `one`, in order, and the message they leave in: before `mine` when it
+     * is my message. The session is marked `readOutside` first when one of them is. `null`: none.
+     */
+    const takeLetters = (one: Held, mine: string) =>
+      Effect.gen(function* () {
+        if (one.letters.size === 0) return null
+        const taken = [...one.letters.values()]
+          .map(({ letter }) => letter)
+          .toSorted((a, b) => senderRank(a.key) - senderRank(b.key))
+        one.letters.clear()
+        if (taken.some((letter) => letter.outside) && !one.session.readOutside) {
+          yield* update(one, { readOutside: true })
+        }
+        return {
+          text: lettersMessageOf(
+            taken.map((letter) => letter.text),
+            mine,
+          ),
+          letters: taken,
+        }
+      })
+
+    /**
+     * The letters `taken` of `one` left: each is told as sent. Its message failed to leave: they
+     * are posted again, unless a newer one of the same sender came meanwhile.
+     */
+    const lettersLeft = (one: Held, taken: ReadonlyArray<Letter>, left: boolean) =>
+      Effect.gen(function* () {
+        if (!left) {
+          const now = yield* Clock.currentTimeMillis
+          for (const letter of taken) {
+            const sender = senderOf(letter.key)
+            if (!one.letters.has(sender)) one.letters.set(sender, { letter, at: now })
+          }
+          return
+        }
+        for (const letter of taken) {
+          yield* PubSub.publish(sentLetters, { session: one.session.id, key: letter.key })
+        }
+      })
+
+    /**
+     * Starts the turn `one` takes for its letters alone: Daive opened it, so it opens in my default
+     * mode at most, and counts as a turn more Daive opened alone. `null`: no letter is left.
+     */
+    const beginLetters = (one: Held) =>
+      Effect.gen(function* () {
+        const taken = yield* takeLetters(one, "")
+        if (taken === null) return null
+        one.lowered = modeAtMost(one.session.permissionMode, yield* defaultMode)
+        one.session = new Session({
+          ...one.session,
+          wakesInARow: (one.session.wakesInARow ?? 0) + 1,
+        })
+        yield* beginTurn(one, taken.text)
+        return taken
+      })
+
+    /**
+     * The text my queued `message` of `one` starts its turn with: the letters of the session
+     * before it, if any. A plugin's message carries none.
+     */
+    const withLetters = (one: Held, message: QueuedMessage) =>
+      Effect.gen(function* () {
+        if ((message.by ?? "me") !== "me") return { text: message.text, letters: [] }
+        const taken = yield* takeLetters(one, message.text)
+        return taken ?? { text: message.text, letters: [] }
+      })
+
     /** A turn let through the gate: a message to send, or a paused turn to resume (`null`). */
     interface Admitted {
       readonly one: Held
       readonly text: string | null
+      /** The letters it carries, told as sent once it left. */
+      readonly letters?: ReadonlyArray<Letter>
     }
 
     /**
@@ -1691,6 +1802,10 @@ export const SessionsService = Layer.effectContext(
               if (sleep !== null && sleep !== undefined) {
                 waiting.push({ id: one.session.id, since: dueAtOf(sleep), mine: false })
               }
+            } else if (!paused && lettersGoAlone(one)) {
+              // A start nobody launched, as a wake: never mine, and the pause holds it.
+              const since = Math.min(...[...one.letters.values()].map(({ at }) => at))
+              waiting.push({ id: one.session.id, since, mine: false })
             }
           }
           const id = nextTurn(waiting, workingNow(), atOnce)
@@ -1699,12 +1814,17 @@ export const SessionsService = Layer.effectContext(
           if (awaitsPlace(one)) {
             const message = takeFirst(one)
             if (message === null) break
-            yield* beginTurn(one, message.text)
-            admitted.push({ one, text: message.text })
+            const sent = yield* withLetters(one, message)
+            yield* beginTurn(one, sent.text)
+            admitted.push({ one, text: sent.text, letters: sent.letters })
           } else if (wakesUp(one)) {
             const text = yield* beginWake(one, false)
             if (text === null) break
             admitted.push({ one, text })
+          } else if (lettersGoAlone(one)) {
+            const taken = yield* beginLetters(one)
+            if (taken === null) break
+            admitted.push({ one, text: taken.text, letters: taken.letters })
           } else {
             // Taken now, so that the next one counts it: `resumeTaken` gives it back.
             one.resuming = true
@@ -1742,9 +1862,20 @@ export const SessionsService = Layer.effectContext(
         return admitted
       })
 
-    /** Goes on with what was let through: its process opens; a failure ends its turn, said there. */
-    const goOn = ({ one, text }: Admitted) =>
-      text === null ? resumeTaken(one, true) : openAndSend(one, text)
+    /**
+     * Goes on with what was let through: its process opens; a failure ends its turn, said there.
+     * The letters it carries are told as sent once it left, posted again if it did not.
+     */
+    const goOn = ({ one, text, letters }: Admitted) =>
+      text === null ? resumeTaken(one, true) : sendWith(one, text, letters ?? [])
+
+    /** `openAndSend`, the letters `letters` told as sent once it left, kept again if it did not. */
+    const sendWith = (one: Held, text: string, letters: ReadonlyArray<Letter>) =>
+      letters.length === 0
+        ? openAndSend(one, text)
+        : openAndSend(one, text).pipe(
+            Effect.onExit((exit) => lettersLeft(one, letters, Exit.isSuccess(exit))),
+          )
 
     /** Lets through what may start now, each going on by itself. */
     const drain = (due: ReadonlySet<string> = new Set()): Effect.Effect<void> =>
@@ -1858,14 +1989,15 @@ export const SessionsService = Layer.effectContext(
             if (only !== undefined && one.queue[0]?.id !== only) return null
             const first = takeFirst(one)
             if (first === null) return null
-            yield* beginTurn(one, first.text)
-            return first.text
+            const sent = yield* withLetters(one, first)
+            yield* beginTurn(one, sent.text)
+            return sent
           }),
         )
         if (text === null) return
         // Those that still wait are told how many work now.
         yield* wake
-        yield* openAndSend(one, text)
+        yield* sendWith(one, text.text, text.letters)
       })
 
     /**
@@ -2614,6 +2746,27 @@ export const SessionsService = Layer.effectContext(
         yield* openAndSend(one, text)
       })
 
+    const inbox = SessionInbox.of({
+      post: Effect.fn("sessions.SessionInbox.post")(function* (id: string, letter: Letter) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = held.get(id)
+        if (one === undefined) return
+        one.letters.set(senderOf(letter.key), { letter, at: yield* Clock.currentTimeMillis })
+        if (letter.alone) yield* wake
+      }),
+      withdraw: Effect.fn("sessions.SessionInbox.withdraw")(function* (
+        id: string,
+        sender?: string,
+      ) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = held.get(id)
+        if (one === undefined) return
+        if (sender === undefined) one.letters.clear()
+        else one.letters.delete(sender)
+      }),
+      sent: Stream.fromPubSub(sentLetters),
+    })
+
     const pauses = PausedTurns.of({
       retry: Effect.fn("sessions.PausedTurns.retry")(function* (id) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
@@ -2624,6 +2777,7 @@ export const SessionsService = Layer.effectContext(
     return Context.make(HeldSessions, sessions).pipe(
       Context.add(PausedTurns, pauses),
       Context.add(SessionRequests, requests),
+      Context.add(SessionInbox, inbox),
     )
   }),
 )

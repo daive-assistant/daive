@@ -34,10 +34,38 @@ export const runNoticeKey = (id: string): string => `run:${id}`
  * which notifies on its own when it waits or ends. Nor does one that led me to a page of Daive
  * (`Run.page`) and succeeded: I am on that page. A run that waits on nothing of mine (a kind's
  * waits `forMe: false`) says nothing either, nor does a run I paused, nor a child run: its parent
- * speaks for it.
+ * speaks for it. A run launched from a session leads to that session, where its card is; its end
+ * says nothing while that session owes it (`tell`): Claude reads it there, and `RunReports` sends
+ * `endNoticeOf` itself when nobody will be woken.
  */
 export const noticeOf = (run: Run): NewNotification | null => {
   if (run.parent !== null) return null
+  if (
+    run.launchedBy._tag === "Session" &&
+    run.tell !== null &&
+    (run.status === "succeeded" || run.status === "failed")
+  ) {
+    return null
+  }
+  return statusNoticeOf(run)
+}
+
+/**
+ * The notice of the end of `run`, launched from a session whose letter will not leave alone
+ * (stopped, failed, interrupted or closed, or `tell: "next"`): its notice, as if nobody owed it,
+ * under the same key (`runNoticeKey`). `null` when its end has none.
+ */
+export const endNoticeOf = (run: Run): NewNotification | null =>
+  run.parent !== null ? null : statusNoticeOf(run)
+
+/** Where a notice about `run` leads: the session it was launched from, else its page. */
+const hrefOf = (run: Run): string =>
+  run.launchedBy._tag === "Session"
+    ? `/sessions/${run.launchedBy.session}?run=${encodeURIComponent(run.id)}`
+    : `/runs/${run.id}`
+
+/** The notice of `run` entering its status, whoever owes it. */
+const statusNoticeOf = (run: Run): NewNotification | null => {
   if (run.status === "succeeded" && run.subject.kind === SESSION_KIND) return null
   if (run.status === "succeeded" && run.page !== null) return null
   if (run.status === "waiting" && !run.waitingForMe) return null
@@ -60,7 +88,7 @@ export const noticeOf = (run: Run): NewNotification | null => {
     kind: notice.kind,
     title: RunMessages.text(title, { action: run.label, targets }),
     level: notice.level,
-    href: `/runs/${run.id}`,
+    href: hrefOf(run),
     key: runNoticeKey(run.id),
   })
 }

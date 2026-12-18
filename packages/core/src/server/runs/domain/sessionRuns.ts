@@ -3,6 +3,7 @@ import {
   isEnded,
   isRequired,
   type Launchable,
+  type ReportedRun,
   type Run,
   type RunSummary,
   subjectKey,
@@ -234,4 +235,83 @@ export const nextOf = (runs: ReadonlyArray<RunForModel>): string => {
   if (runs.some((run) => run.status === "working")) return LAUNCH_TEXTS.working
   if (runs.some((run) => run.status === "interrupted")) return LAUNCH_TEXTS.interrupted
   return LAUNCH_TEXTS.ended
+}
+
+/** Whether `run` still moves without me: neither ended, interrupted, nor waiting for me. */
+const movesAlone = (run: Pick<RunSummary, "status" | "waitingForMe">): boolean =>
+  !isEnded(run.status) && run.status !== "interrupted" && !run.waitingForMe
+
+/** What one session should read now: the runs whose ends it is owed, and whether that wakes it. */
+export interface DueLetter {
+  readonly session: string
+  /** Oldest end first. */
+  readonly runs: ReadonlyArray<string>
+  /** One of them owes a turn of its own (`tell: "wake"`). */
+  readonly alone: boolean
+}
+
+/**
+ * What each session should read now: one `runs` letter per session at most. A batch (`group`, or
+ * a run alone) is told at once, when nothing in it moves alone any more: every run ended, or what
+ * is left waits for my answer or my resume, and keeps its debt. Only the ends still owed (`tell`
+ * `wake` or `next`) are in it, never one told already; `alone` when one of them is `wake`.
+ */
+export const dueLetters = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<DueLetter> => {
+  const batches = new Map<string, Array<RunSummary>>()
+  for (const run of runs) {
+    if (run.launchedBy._tag !== "Session") continue
+    const key = JSON.stringify([run.launchedBy.session, run.group ?? `run:${run.id}`])
+    const batch = batches.get(key)
+    if (batch === undefined) batches.set(key, [run])
+    else batch.push(run)
+  }
+  const bySession = new Map<string, Array<RunSummary>>()
+  for (const batch of batches.values()) {
+    if (batch.some(movesAlone)) continue
+    const owed = batch.filter(
+      (run) => isEnded(run.status) && (run.tell === "wake" || run.tell === "next"),
+    )
+    const [first] = batch
+    if (owed.length === 0 || first === undefined || first.launchedBy._tag !== "Session") continue
+    const session = first.launchedBy.session
+    bySession.set(session, [...(bySession.get(session) ?? []), ...owed])
+  }
+  return [...bySession.entries()]
+    .map(([session, owed]) => ({
+      session,
+      runs: owed
+        .toSorted((a, b) => (a.endedAt ?? a.updatedAt) - (b.endedAt ?? b.updatedAt))
+        .map((run) => run.id),
+      alone: owed.some((run) => run.tell === "wake"),
+    }))
+    .toSorted((a, b) => (a.session < b.session ? -1 : a.session > b.session ? 1 : 0))
+}
+
+/**
+ * `runs`, ended, as their report tells them (`runReportMessageOf`): each with what Claude reads of
+ * it, its outputs within `OUTPUT_CHARS.report` and all of them within `OUTPUT_CHARS.reportAll`.
+ */
+export const reportedRuns = (
+  runs: ReadonlyArray<Run>,
+  english: English,
+): ReadonlyArray<ReportedRun> => {
+  let room: number = OUTPUT_CHARS.reportAll
+  return runs.map((run) => {
+    const {
+      run: id,
+      action,
+      status,
+      page: _page,
+      ...data
+    } = runForModel(run, english, Math.min(room, OUTPUT_CHARS.report))
+    if (data.outputs !== undefined) room -= JSON.stringify(data.outputs).length
+    return {
+      id,
+      action,
+      label: english.englishOf(run.label),
+      status,
+      data,
+      outside: run.readOutside,
+    }
+  })
 }
