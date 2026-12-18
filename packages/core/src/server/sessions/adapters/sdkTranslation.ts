@@ -351,8 +351,7 @@ const taskUsageOf = (value: unknown): TaskUsage | null => {
 }
 
 /** Housekeeping of Claude Code's own, no activity of the session. */
-const hiddenOf = (record: Loose) =>
-  record.ambient === true || record.skip_transcript === true
+const hiddenOf = (record: Loose) => record.ambient === true || record.skip_transcript === true
 
 /**
  * What `tool_use_result` says of a call that answered: a `Bash` or an `Agent` that went to the
@@ -430,7 +429,10 @@ export const unreadOf = (sent: SDKMessage): string | null => {
 }
 
 /** What a `system` message tells of the process's tasks and of what slows it down. */
-const systemEventsOf = (record: Loose, subtype: string | null): ReadonlyArray<ConversationEvent> => {
+const systemEventsOf = (
+  record: Loose,
+  subtype: string | null,
+): ReadonlyArray<ConversationEvent> => {
   switch (subtype) {
     case "task_started": {
       const task = stringOf(record, "task_id")
@@ -565,19 +567,20 @@ const systemEventsOf = (record: Loose, subtype: string | null): ReadonlyArray<Co
 
 /** The calls a subagent made, in `sent`, an `assistant` message with a parent. */
 const subagentCallsOf = (record: Loose, parentToolUse: string): ReadonlyArray<TaskCalled> =>
-  blocksOf(record.message).flatMap((block): ReadonlyArray<TaskCalled> =>
-    block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string"
-      ? [
-          {
-            _tag: "TaskCalled",
-            agentId: stringOf(record, "agent_id"),
-            parentToolUse,
-            toolUse: block.id,
-            tool: block.name,
-            command: callTextOf(block.name, block.input),
-          },
-        ]
-      : [],
+  blocksOf(record.message).flatMap(
+    (block): ReadonlyArray<TaskCalled> =>
+      block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string"
+        ? [
+            {
+              _tag: "TaskCalled",
+              agentId: stringOf(record, "agent_id"),
+              parentToolUse,
+              toolUse: block.id,
+              tool: block.name,
+              command: callTextOf(block.name, block.input),
+            },
+          ]
+        : [],
   )
 
 /** A subagent's call to the API that fails and is tried again, in a `tool_progress`. */
@@ -587,9 +590,7 @@ const retryingOf = (record: Loose): ReadonlyArray<TaskRetrying> => {
   const attempt = numberOf(retry, "attempt")
   const of = numberOf(retry, "max_retries")
   if (agentId === null || attempt === null || of === null) return []
-  return [
-    { _tag: "TaskRetrying", agentId, attempt, of, status: numberOf(retry, "error_status") },
-  ]
+  return [{ _tag: "TaskRetrying", agentId, attempt, of, status: numberOf(retry, "error_status") }]
 }
 
 /**
@@ -890,6 +891,7 @@ export const optionsOf = (
   ...(request.model === undefined ? {} : { model: request.model }),
   ...(request.effort === undefined ? {} : { effort: request.effort }),
   ...(request.maxTurns === undefined ? {} : { maxTurns: request.maxTurns }),
+  ...(request.perTaskStopAffordance === true ? { perTaskStopAffordance: true } : {}),
   ...(request.result === undefined
     ? {}
     : {

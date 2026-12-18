@@ -4,9 +4,26 @@
  * shows what is played, asks the person, calls Daive's tools, writes files, runs git, waits for cues
  * and keeps where a turn stands, so that an ask cut by a restart is asked again.
  */
-import type { PermissionDecision } from "@daive/sdk/contracts"
-import type { ConversationQuestion, ScriptedConversation, Step } from "@daive/sdk/sandbox"
-import { Effect } from "effect"
+import {
+  AssistantText,
+  AssistantThinking,
+  type PermissionDecision,
+  TOOL_RESULT_LIMIT,
+  ToolResult,
+  ToolUse,
+  UserMessage,
+} from "@daive/sdk/contracts"
+import type {
+  ConversationQuestion,
+  ScriptedConversation,
+  ScriptedTaskEnd,
+  ScriptedTaskKind,
+  Step,
+} from "@daive/sdk/sandbox"
+import { Clock, Deferred, Effect } from "effect"
+import { callTextOf, type Settled, type TaskEvent } from "../../domain/taskEvents.ts"
+import type { TranscriptEvent } from "./played.ts"
+import type { LiveTask, LiveTasks, TaskEnd } from "./tasks.ts"
 
 /** What Claude Code shows of a turn, in the order it plays. */
 export type Played =
@@ -27,7 +44,14 @@ export type Played =
       readonly id: string
       readonly isError: boolean
       readonly text: string
+      /**
+       * What it says of the task its call started (Claude Code's `tool_use_result`): it ended, or
+       * went to the background; absent for a call that started none.
+       */
+      readonly settled?: Settled
     }
+  /** What Claude Code tells of its tasks and of what slows it down, as the port carries it. */
+  | TaskEvent
 
 /** What a tool, a file write or git gave back. */
 export interface Outcome {
@@ -75,11 +99,14 @@ export interface EngineHost {
   readonly git: (args: ReadonlyArray<string>) => Effect.Effect<Outcome>
   /** Holds until the cue happens (`Happen`). */
   readonly waitCue: (cue: string) => Effect.Effect<void>
-  /**
-   * Starts a task in the background, which runs until the cue happens; then Claude Code answers by
-   * itself with `then`, a turn of its own. Gives at once.
-   */
-  readonly background: (cue: string, then: ReadonlyArray<Step>) => Effect.Effect<void>
+  /** The tasks of the process, shared by its turns: where a task's steps play. */
+  readonly tasks: LiveTasks
+  /** Claude Code answers by itself, without a message: a turn of its own that plays `then`. */
+  readonly wake: (then: ReadonlyArray<Step>) => Effect.Effect<void>
+  /** Keeps what a subagent did in its thread, as Claude Code writes it beside the transcript. */
+  readonly thread: (task: string, event: TranscriptEvent) => Effect.Effect<void>
+  /** Keeps what a command printed. */
+  readonly output: (task: string, text: string) => Effect.Effect<void>
   /** A fresh id for a tool call. */
   readonly toolId: Effect.Effect<string>
   /** The id of the call asked at `cursor`: the same after a restart, so that it is asked again. */
@@ -217,8 +244,10 @@ const deniedText = (decision: PermissionDecision) =>
 /** What a played turn keeps between its steps. */
 interface Vars {
   answers: string | null
-  /** Inside a subagent: what it says, given back as its result instead of shown. */
+  /** Inside a task: what it says, given back as its result instead of shown. */
   readonly said: Array<string> | null
+  /** The task whose steps these are; `null`: the turn's own. */
+  readonly task: LiveTask | null
 }
 
 type Flow =
@@ -296,6 +325,332 @@ const toolCall = (
     yield* host.emit({ _tag: "ToolResult", id, isError, text })
   })
 
+/** The run of every scripted task: none runs twice. */
+const RUN = "r1"
+
+/** What a task plays, whichever step started it. */
+interface TaskPlan {
+  readonly tool: string
+  readonly input: unknown
+  /** Claude Code's `task_type`. */
+  readonly type: string
+  readonly kind: ScriptedTaskKind
+  readonly label: string
+  readonly agentType: string | null
+  readonly background: boolean
+  readonly orphan: boolean
+  readonly steps: ReadonlyArray<Step>
+  readonly end: { readonly state: ScriptedTaskEnd; readonly summary?: string } | undefined
+  /** What Claude answers by itself once it ended in the background (the step's `then`). */
+  readonly answer: ReadonlyArray<Step> | undefined
+  /** What Claude asked it, the first entry of its thread; `null`: it keeps no thread. */
+  readonly prompt: string | null
+  /** Its failure stops the turn as it stopped it (the `Subagent` step's). */
+  readonly carries: boolean
+  /** What its call answers once it runs in the background. */
+  readonly launched: (toolUse: string, task: string) => string
+}
+
+/** Claude Code's `task_type` of each kind, and the tool whose call starts it. */
+const TYPE_OF: Readonly<Record<ScriptedTaskKind, string>> = {
+  agent: "local_agent",
+  shell: "local_bash",
+  monitor: "local_bash",
+  workflow: "local_workflow",
+  other: "remote_agent",
+}
+const TOOL_OF: Readonly<Record<ScriptedTaskKind, string>> = {
+  agent: "Agent",
+  shell: "Bash",
+  monitor: "Monitor",
+  workflow: "Workflow",
+  other: "Agent",
+}
+
+/** What a `task` step plays. */
+const planOfTask = (step: StepOf<"Task">, text: (value: string) => string): TaskPlan => {
+  const background = step.background ?? true
+  const label = text(step.label)
+  const detail = step.detail === undefined ? null : text(step.detail)
+  const agentType = step.kind === "agent" ? (detail ?? "general-purpose") : null
+  const command = detail ?? label
+  const input =
+    step.kind === "shell"
+      ? { command, description: label, run_in_background: background }
+      : step.kind === "monitor"
+        ? { command, description: label }
+        : step.kind === "workflow"
+          ? { workflow: label }
+          : {
+              description: label,
+              prompt: label,
+              ...(agentType === null ? {} : { subagent_type: agentType }),
+              run_in_background: background,
+            }
+  const shell = step.kind === "shell" || step.kind === "monitor"
+  return {
+    tool: TOOL_OF[step.kind],
+    input,
+    type: step.type ?? TYPE_OF[step.kind],
+    kind: step.kind,
+    label,
+    agentType,
+    background,
+    orphan: step.orphan ?? false,
+    steps: step.steps ?? [],
+    end: step.end,
+    answer: step.then,
+    prompt: step.kind === "agent" ? label : null,
+    carries: false,
+    launched: (_toolUse, task) =>
+      shell
+        ? `Command running in background with ID: ${task}.`
+        : "Async agent launched successfully.",
+  }
+}
+
+/** The `subagent` step: an agent of the foreground, whose failure fails the turn. */
+const planOfSubagent = (step: StepOf<"Subagent">, text: (value: string) => string): TaskPlan => {
+  const description = text(step.description)
+  return {
+    tool: "Task",
+    input: { description, prompt: description, subagent_type: "general-purpose" },
+    type: TYPE_OF.agent,
+    kind: "agent",
+    label: description,
+    agentType: "general-purpose",
+    background: false,
+    orphan: false,
+    steps: step.steps,
+    end: undefined,
+    answer: undefined,
+    prompt: description,
+    carries: true,
+    launched: () => "Async agent launched successfully.",
+  }
+}
+
+/** The `background` step: a command in the background until its cue, then Claude answers. */
+const planOfBackground = (
+  step: StepOf<"Background">,
+  text: (value: string) => string,
+): TaskPlan => {
+  const command = text(step.command)
+  return {
+    tool: "Bash",
+    input: { command, run_in_background: true },
+    type: TYPE_OF.shell,
+    kind: "shell",
+    label: command,
+    agentType: null,
+    background: true,
+    orphan: false,
+    steps: [{ _tag: "WaitCue", cue: step.cue }],
+    end: undefined,
+    answer: step.then,
+    prompt: null,
+    carries: false,
+    launched: (toolUse) => `Command running in background with ID: ${toolUse}.`,
+  }
+}
+
+type StepOf<T extends Step["_tag"]> = Extract<Step, { readonly _tag: T }>
+
+/** What Claude Code tells the model of a task I stopped. */
+const STOPPED_TEXT = "The task was stopped."
+
+/**
+ * The host of the steps of `task`: what they say goes to its thread (when it keeps one), its calls
+ * are the subagent's (`TaskCalled`, `TaskAnswered`), and what Claude Code tells of its tasks goes on
+ * as it is. A declared result is still the answer's.
+ */
+const withinTask = (host: EngineHost, task: LiveTask, threaded: boolean): EngineHost => {
+  const keep = (event: TranscriptEvent) => (threaded ? host.thread(task.id, event) : Effect.void)
+  return {
+    ...host,
+    draftPause: null,
+    emit: (played) => {
+      switch (played._tag) {
+        case "Say":
+          return keep(new AssistantText({ text: played.text }))
+        case "Think":
+          return keep(new AssistantThinking({ text: played.text }))
+        case "Draft":
+          return Effect.void
+        case "ToolUse":
+          return Effect.andThen(
+            keep(new ToolUse({ id: played.id, tool: played.tool, input: played.input })),
+            host.emit({
+              _tag: "TaskCalled",
+              agentId: task.id,
+              parentToolUse: task.toolUse,
+              toolUse: played.id,
+              tool: played.tool,
+              command: callTextOf(played.tool, played.input),
+            }),
+          )
+        case "ToolResult":
+          return Effect.andThen(
+            keep(
+              new ToolResult({
+                id: played.id,
+                isError: played.isError,
+                text: played.text.slice(0, TOOL_RESULT_LIMIT),
+              }),
+            ),
+            host.emit({
+              _tag: "TaskAnswered",
+              agentId: task.id,
+              parentToolUse: task.toolUse,
+              toolUse: played.id,
+              isError: played.isError,
+              settled: played.settled ?? null,
+              endsWithOwner: false,
+            }),
+          )
+        default:
+          return host.emit(played)
+      }
+    },
+  }
+}
+
+/** How a task ended, from what its steps gave. */
+const endOf = (flow: Flow, plan: TaskPlan, said: ReadonlyArray<string>): TaskEnd => {
+  const failure = flow.stop && flow.error !== null ? flow.error : null
+  const summary = failure ?? plan.end?.summary ?? null
+  return {
+    state: failure !== null ? "failed" : (plan.end?.state ?? "done"),
+    summary,
+    text: said.length > 0 ? said.join("\n\n") : (summary ?? "Done."),
+  }
+}
+
+/**
+ * Plays a task at `at`, from `from` inside its steps after a restart: its call, then its steps in a
+ * fiber of the process. In the background, its call answers at once; in the foreground, once it
+ * ended, I stopped it or it was sent to the background. Stopping the turn that waits on it stops it.
+ */
+const playTask = (
+  host: EngineHost,
+  plan: TaskPlan,
+  at: Cursor,
+  from: Cursor | undefined,
+  vars: Vars,
+): Effect.Effect<Flow> =>
+  Effect.gen(function* () {
+    const owner = vars.task
+    const toolUse = yield* host.toolId
+    yield* host.emit({ _tag: "ToolUse", id: toolUse, tool: plan.tool, input: plan.input })
+    const task = yield* host.tasks.start({
+      toolUse,
+      owner: owner?.id ?? null,
+      background: plan.background,
+      listed: (id) => ({
+        task: id,
+        run: RUN,
+        type: plan.type,
+        label: plan.label,
+        agentType: plan.agentType,
+        parent: plan.orphan ? `${id}-unseen` : (owner?.id ?? null),
+      }),
+    })
+    yield* host.emit({
+      _tag: "TaskStarted",
+      task: task.id,
+      run: task.run,
+      toolUse,
+      parent: task.listed.parent,
+      type: plan.type,
+      agentType: plan.agentType,
+      label: plan.label,
+      workflow: plan.kind === "workflow" ? plan.label : null,
+      background: plan.background,
+      hidden: false,
+    })
+    if (plan.prompt !== null) yield* host.thread(task.id, new UserMessage({ text: plan.prompt }))
+    const said: Array<string> = []
+    let inner: Flow = GO_ON
+    const body = Effect.map(
+      playSteps(withinTask(host, task, plan.prompt !== null), plan.steps, [...at, "steps"], from, {
+        answers: vars.answers,
+        said,
+        task,
+      }),
+      (flow) => {
+        inner = flow
+        return endOf(flow, plan, said)
+      },
+    )
+    const wake = plan.answer === undefined ? null : host.wake(plan.answer)
+    const sentBack = host.emit({
+      _tag: "ToolResult",
+      id: toolUse,
+      isError: false,
+      text: plan.launched(toolUse, task.id),
+      settled: "background",
+    })
+    if (plan.background) {
+      yield* sentBack
+      yield* host.tasks.tellList
+      yield* host.tasks.play(task, body, wake)
+      return GO_ON
+    }
+    yield* host.tasks.play(task, body, wake)
+    const settled = yield* Deferred.await(task.settled).pipe(
+      Effect.onInterrupt(() => Effect.asVoid(host.tasks.stop(task.id))),
+    )
+    switch (settled._tag) {
+      case "Background":
+        yield* sentBack
+        yield* host.emit({
+          _tag: "TaskChanged",
+          task: task.id,
+          run: task.run,
+          status: null,
+          label: null,
+          endedAt: null,
+          error: null,
+          background: true,
+        })
+        yield* host.tasks.tellList
+        return GO_ON
+      case "Stopped":
+        yield* host.emit({
+          _tag: "ToolResult",
+          id: toolUse,
+          isError: true,
+          text: STOPPED_TEXT,
+          settled: "ended",
+        })
+        return GO_ON
+      case "Cut":
+        return yield* Effect.failCause(settled.cause)
+      case "Ended": {
+        if (settled.state === "stopped") {
+          yield* host.emit({
+            _tag: "TaskChanged",
+            task: task.id,
+            run: task.run,
+            status: "killed",
+            label: null,
+            endedAt: yield* Clock.currentTimeMillis,
+            error: null,
+            background: null,
+          })
+        }
+        yield* host.emit({
+          _tag: "ToolResult",
+          id: toolUse,
+          isError: settled.state === "failed" || settled.state === "stopped",
+          text: settled.text,
+          settled: settled.state === "silent" ? null : "ended",
+        })
+        return plan.carries ? inner : GO_ON
+      }
+    }
+  })
+
 /**
  * Plays one step at `at`. `rest` is where to go on inside it after a restart (`["allowed", 0]`):
  * its own ask is not asked again then.
@@ -311,6 +666,8 @@ const playStep = (
     const [branch, ...within] = rest
     const into = (name: Branch, steps: ReadonlyArray<Step>, inner = vars) =>
       playSteps(host, steps, [...at, name], within.length > 0 ? within : undefined, inner)
+    const text = (value: string) => withAnswers(value, vars.answers)
+    const inside = within.length > 0 ? within : undefined
 
     // Back from a restart, inside a branch of this step: straight into it.
     if (typeof branch === "string") {
@@ -326,19 +683,22 @@ const playStep = (
             ? into("approved", step.approved)
             : into("keepPlanning", step.keepPlanning)
         case "Subagent":
-          return yield* into("steps", step.steps)
+          return yield* playTask(host, planOfSubagent(step, text), at, inside, vars)
+        case "Task":
+          return yield* playTask(host, planOfTask(step, text), at, inside, vars)
         default:
           return GO_ON
       }
     }
 
     yield* host.pause
-    const text = (value: string) => withAnswers(value, vars.answers)
 
     switch (step._tag) {
       case "Say": {
         if (vars.said !== null) {
+          // A task's: its result, and its thread.
           vars.said.push(text(step.text))
+          yield* host.emit({ _tag: "Say", text: text(step.text) })
           return GO_ON
         }
         yield* stream(host, "text", text(step.text))
@@ -459,34 +819,10 @@ const playStep = (
           Effect.succeed({ isError: false, text: "Todos have been modified successfully." }),
         )
         return GO_ON
-      case "Subagent": {
-        const description = text(step.description)
-        const id = yield* host.toolId
-        yield* host.emit({
-          _tag: "ToolUse",
-          id,
-          tool: "Task",
-          input: { description, prompt: description, subagent_type: "general-purpose" },
-        })
-        const said: Array<string> = []
-        // As a real Claude Code's: what the subagent does stays out of the conversation (the SDK
-        // adapter drops what has a parent call); its calls still run, and it may still ask.
-        const within: EngineHost = {
-          ...host,
-          emit: (played) => (played._tag === "Result" ? host.emit(played) : Effect.void),
-        }
-        const flow = yield* playSteps(within, step.steps, [...at, "steps"], undefined, {
-          answers: vars.answers,
-          said,
-        })
-        yield* host.emit({
-          _tag: "ToolResult",
-          id,
-          isError: flow.stop && flow.error !== null,
-          text: said.length > 0 ? said.join("\n\n") : "Done.",
-        })
-        return flow
-      }
+      case "Subagent":
+        return yield* playTask(host, planOfSubagent(step, text), at, undefined, vars)
+      case "Task":
+        return yield* playTask(host, planOfTask(step, text), at, undefined, vars)
       case "WriteFile":
         yield* toolCall(
           host,
@@ -518,16 +854,61 @@ const playStep = (
       case "WaitCue":
         yield* host.waitCue(step.cue)
         return GO_ON
-      case "Background": {
-        const command = text(step.command)
-        yield* toolCall(host, "Bash", { command, run_in_background: true }, (id) =>
-          Effect.as(host.background(step.cue, step.then), {
-            isError: false,
-            text: `Command running in background with ID: ${id}.`,
-          }),
-        )
+      case "Background":
+        return yield* playTask(host, planOfBackground(step, text), at, undefined, vars)
+      case "Progress": {
+        const task = vars.task
+        if (task === null) return GO_ON
+        const now = yield* Clock.currentTimeMillis
+        const usage = { tokens: step.tokens, tools: step.tools, durationMs: now - task.startedAt }
+        task.usage = usage
+        yield* host.emit({
+          _tag: "TaskProgressed",
+          task: task.id,
+          run: task.run,
+          label: null,
+          usage,
+          lastTool: step.lastTool ?? null,
+          summary: step.summary === undefined ? null : text(step.summary),
+        })
         return GO_ON
       }
+      case "RetryAgent":
+        if (vars.task !== null) {
+          yield* host.emit({
+            _tag: "TaskRetrying",
+            agentId: vars.task.id,
+            attempt: step.attempt,
+            of: step.of,
+            status: step.status ?? null,
+          })
+        }
+        return GO_ON
+      case "Output":
+        if (vars.task !== null) yield* host.output(vars.task.id, step.text)
+        return GO_ON
+      case "ToBackground":
+        if (vars.task !== null) yield* host.tasks.release(vars.task.toolUse)
+        return GO_ON
+      case "Wait":
+        yield* Effect.sleep(step.ms)
+        return GO_ON
+      case "Compact":
+        yield* host.emit({ _tag: "Compacting", on: true, error: null })
+        yield* host.pause
+        yield* host.emit({ _tag: "Compacted", before: step.before, after: step.after })
+        yield* host.emit({ _tag: "Compacting", on: false, error: null })
+        return GO_ON
+      case "Retry":
+        yield* host.emit({
+          _tag: "Retrying",
+          attempt: step.attempt,
+          of: step.of,
+          inMs: step.inMs,
+          status: step.status ?? null,
+        })
+        yield* Effect.sleep(step.inMs)
+        return GO_ON
       default:
         return step satisfies never
     }
@@ -543,7 +924,11 @@ export const playTurn = (
   from?: AskPlace,
 ): Effect.Effect<TurnEnd> =>
   Effect.map(
-    playSteps(host, steps, [], from?.cursor, { answers: from?.answers ?? null, said: null }),
+    playSteps(host, steps, [], from?.cursor, {
+      answers: from?.answers ?? null,
+      said: null,
+      task: null,
+    }),
     (flow): TurnEnd =>
       flow.stop
         ? {

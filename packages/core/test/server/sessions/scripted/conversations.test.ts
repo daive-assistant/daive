@@ -1,7 +1,7 @@
 import { Allow, Answer, Deny, type PermissionDecision } from "@daive/sdk/contracts"
 import type { ScriptedConversation } from "@daive/sdk/sandbox"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Scope } from "effect"
 import {
   asks,
   editAndTest,
@@ -14,6 +14,7 @@ import {
   playTurn,
   stepsOf,
 } from "../../../../src/server/sessions/adapters/scripted/engine.ts"
+import { LiveTasks } from "../../../../src/server/sessions/adapters/scripted/tasks.ts"
 
 /** Plays turn `turn` of `conversation`, answering its asks from `decisions`, with drafts. */
 const play = (
@@ -26,6 +27,7 @@ const play = (
     const asked: Array<AskSpec> = []
     const decisions = [...(options.decisions ?? [])]
     let ids = 0
+    let taskIds = 0
     const host: EngineHost = {
       pause: Effect.void,
       draftPause: Effect.void,
@@ -39,7 +41,14 @@ const play = (
       writeFile: () => Effect.succeed({ isError: false, text: "" }),
       git: () => Effect.succeed({ isError: false, text: "" }),
       waitCue: () => Effect.void,
-      background: () => Effect.void,
+      tasks: new LiveTasks({
+        scope: Scope.makeUnsafe(),
+        tell: (event) => Effect.sync(() => void played.push(event)),
+        nextId: () => `task-${++taskIds}`,
+      }),
+      wake: () => Effect.void,
+      thread: () => Effect.void,
+      output: () => Effect.void,
       toolId: Effect.sync(() => `t${++ids}`),
       askId: (cursor) => Effect.succeed(`a${cursor.join(".")}`),
     }

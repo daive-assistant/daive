@@ -110,6 +110,11 @@ export interface ConversationRequest {
    * branch checked out there carries (someone else's merge request) never runs. Absent: `cwd`'s.
    */
   readonly configRoot?: string | undefined
+  /**
+   * Stopping a turn stops only it and what it waits on in the foreground: the tasks of the
+   * background go on (`perTaskStopAffordance` of Claude Code). Absent: they stop with it.
+   */
+  readonly perTaskStopAffordance?: boolean | undefined
   readonly ask: Ask
 }
 
@@ -174,7 +179,6 @@ export interface SlashCommandsChanged {
   readonly slashCommands: ReadonlyArray<SessionSlashCommand>
 }
 
-
 /**
  * Claude Code refused the turn for want of quota. Told right before the `TurnFinished` in error of
  * that same turn: the core waits for the reset instead of failing it.
@@ -237,6 +241,13 @@ export interface Conversation {
   readonly send: (text: string) => Effect.Effect<void>
   /** Ends the turn under way; the process stays. */
   readonly interrupt: Effect.Effect<void, ClaudeCodeError>
+  /** Stops the task `task` of the process, and what it started. */
+  readonly stopTask: (task: string) => Effect.Effect<void, ClaudeCodeError>
+  /**
+   * Sends what the call `toolUse` runs in the foreground to the background: its call answers and
+   * the turn goes on. `false` when Claude Code did not.
+   */
+  readonly background: (toolUse: string) => Effect.Effect<boolean, ClaudeCodeError>
   /**
    * Changes model, effort or mode, from the next turn on. Gives the mode now in effect when one
    * was asked, which Claude Code may keep from the one asked (a model without auto mode).

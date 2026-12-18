@@ -174,6 +174,12 @@ export const ClaudeCodeSdk = {
             ),
             send: (text) => Effect.asVoid(Queue.offer(inbox, userMessageOf(text))),
             interrupt: control(() => claude.interrupt()),
+            stopTask: (task) => control(() => claude.stopTask(task)),
+            background: (toolUse) =>
+              Effect.tryPromise({
+                try: () => claude.backgroundTasks(toolUse),
+                catch: claudeCodeErrorOf,
+              }),
             configure: (options) =>
               Effect.gen(function* () {
                 if (options.model !== undefined) {
