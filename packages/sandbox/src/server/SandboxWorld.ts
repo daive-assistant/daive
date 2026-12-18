@@ -1,16 +1,29 @@
 import {
   Alarms,
+  Catalog,
   DataSources,
   Home,
   isolatedUserHome,
+  Launcher,
+  NotificationCenter,
+  Planner,
   PluginSettingsStore,
+  RunStore,
+  runNoticeKey,
   type ScriptedHub,
+  Workspaces,
 } from "@daive/core/composition"
 import {
+  type CatalogSnapshot,
   type CueInfo,
   cueArgsOf,
   type FakeWrite,
+  type LaunchRequest,
+  launchableIn,
+  ME_GRANT,
+  parseSubjectKey,
   Refused,
+  type Run,
   type SandboxInfo,
   SandboxMessages,
   type SeedInfo,
@@ -21,10 +34,25 @@ import {
   defineCue,
   FakeStore,
   FakeWrites,
+  type PastRun,
   SandboxControl,
   type SandboxEnv,
+  type SandboxLaunch,
 } from "@daive/sdk/sandbox"
-import { Cause, Context, type Duration, Effect, FileSystem, Layer, Path, Schema } from "effect"
+import {
+  Cause,
+  Clock,
+  Context,
+  type Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect"
 import {
   askedPortOf,
   FAKE_WRITES_KEY,
@@ -87,8 +115,70 @@ export const CORE_CUES: ReadonlyArray<Cue<unknown>> = [
   }) as Cue<unknown>,
 ]
 
+/** How often `SandboxControl.launch` plans again while its action or targets are not there yet. */
+const LAUNCH_TRIES = { every: "500 millis", times: 60 } as const
+
+/** How far apart the past runs of `SandboxControl.addPastRuns` end. */
+const PAST_RUNS_APART_MS = 60_000
+
 /** How long after `RestartSandbox` answers the sandbox stops: its answer reaches the web first. */
 const RESTART_AFTER_MS = 200
+
+/**
+ * The `index`th of `count` past runs (`SandboxControl.addPastRuns`): launched by me, succeeded, on
+ * no target, in `workspace`'s own folder, ending `PAST_RUNS_APART_MS` before the next, the last that
+ * long before `now`; named as the catalog names its action, else by its action. Pure.
+ */
+const pastRunOf = (
+  past: PastRun,
+  index: number,
+  count: number,
+  now: number,
+  workspace: { readonly id: string; readonly path: string },
+  snapshot: CatalogSnapshot | undefined,
+): Run => {
+  const subject = parseSubjectKey(past.action) ?? { kind: "session", name: "new" }
+  const endedAt = now - (count - index) * PAST_RUNS_APART_MS
+  const startedAt = endedAt - past.tookMs
+  const launchable = snapshot === undefined ? null : launchableIn(snapshot, subject)
+  return {
+    id: `past-${now.toString(36)}-${String(index + 1).padStart(3, "0")}`,
+    subject,
+    digest: launchable?.digest ?? "past",
+    label: launchable?.label ?? literal(subject.name),
+    targets: {},
+    placement: { workspace: workspace.id, checkout: { _tag: "Main" }, path: workspace.path },
+    launchedBy: { _tag: "Me" },
+    parent: null,
+    grant: ME_GRANT,
+    sessions: [],
+    status: "succeeded",
+    waits: [],
+    waitingForMe: false,
+    readOutside: false,
+    result: null,
+    produced: [],
+    error: null,
+    paused: false,
+    abandoning: false,
+    exit: null,
+    limit: null,
+    usage: { costUsd: 0, durationMs: past.tookMs, turns: 1 },
+    hold: null,
+    claims: { folder: null, target: null, claude: false },
+    group: null,
+    createdAt: startedAt - 1_000,
+    startedAt,
+    endedAt,
+    updatedAt: endedAt,
+    request: { subject, targets: {}, inputs: {}, workspace: null, seen: "past" },
+    inputs: [],
+    outputs: {},
+    outputForm: null,
+    fromParent: null,
+    page: null,
+  }
+}
 
 /** The form of a cue's arguments, when its schema is an object of properties (`cueArgsOf`). */
 const argsOf = (cue: Cue<unknown>): Pick<CueInfo, "args"> => {
@@ -164,6 +254,12 @@ export class SandboxWorld extends Context.Service<
     | DataSources
     | Alarms
     | SandboxFaults
+    | Catalog
+    | Planner
+    | Launcher
+    | RunStore
+    | Workspaces
+    | NotificationCenter
     | FileSystem.FileSystem
     | Path.Path
   > =>
@@ -175,6 +271,12 @@ export class SandboxWorld extends Context.Service<
         const sources = yield* DataSources
         const alarms = yield* Alarms
         const faults = yield* SandboxFaults
+        const catalog = yield* Catalog
+        const planner = yield* Planner
+        const launcher = yield* Launcher
+        const runStore = yield* RunStore
+        const workspaces = yield* Workspaces
+        const notifications = yield* NotificationCenter
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const scope = yield* Effect.scope
@@ -215,6 +317,68 @@ export class SandboxWorld extends Context.Service<
             if (ms === null) return yield* Effect.die(new Error(`${String(by)} is not a duration.`))
             yield* options.clock.advance(ms).pipe(Effect.provideService(FileSystem.FileSystem, fs))
             yield* alarms.look
+          }),
+          launch: Effect.fn("sandbox.SandboxControl.launch")(function* (asked: SandboxLaunch) {
+            const subject = parseSubjectKey(asked.action)
+            if (subject === null) {
+              return yield* Effect.die(new Error(`${asked.action} names no action.`))
+            }
+            const request: LaunchRequest = {
+              subject,
+              targets:
+                (asked.targets ?? []).length === 0 ? {} : { targets: [...(asked.targets ?? [])] },
+              inputs: { ...asked.inputs },
+              workspace: asked.workspace ?? null,
+              seen: "",
+            }
+            // The catalog may not offer it yet, nor have read its targets: planned again a while.
+            const planned = yield* planner.plan(request).pipe(
+              Effect.flatMap((plan) =>
+                plan.request === null ? Effect.fail(plan.needs) : Effect.succeed(plan.request),
+              ),
+              Effect.retry({
+                schedule: Schedule.spaced(LAUNCH_TRIES.every),
+                times: LAUNCH_TRIES.times,
+              }),
+              Effect.catch((needs) =>
+                Effect.die(
+                  new Error(`${asked.action} could not be planned: ${JSON.stringify(needs)}`),
+                ),
+              ),
+            )
+            const run = yield* launcher.launch(planned, { _tag: "Me" }).pipe(Effect.orDie)
+            return run.id
+          }),
+          releaseOne: Effect.fn("sandbox.SandboxControl.releaseOne")(function* (cue: string) {
+            return yield* options.hub.releaseOne(cue)
+          }),
+          setQuota: Effect.fn("sandbox.SandboxControl.setQuota")(function* (
+            resetsAt: number | null,
+          ) {
+            yield* Effect.sync(() => {
+              options.hub.quotaReachedUntil = resetsAt
+            })
+          }),
+          addPastRuns: Effect.fn("sandbox.SandboxControl.addPastRuns")(function* (
+            past: ReadonlyArray<PastRun>,
+          ) {
+            const now = yield* Clock.currentTimeMillis
+            const [workspace] = yield* workspaces.list
+            if (workspace === undefined) {
+              return yield* Effect.die(new Error("Past runs need a workspace."))
+            }
+            const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
+            const runs = past.map((one, index) =>
+              pastRunOf(one, index, past.length, now, workspace, snapshot),
+            )
+            for (const run of runs) yield* runStore.put(run)
+            // Each succeeded, as runs of mine tell: what is news to nobody leaves no notice.
+            const keys = new Set(runs.map((run) => runNoticeKey(run.id)))
+            const kept = Option.getOrElse(yield* Stream.runHead(notifications.changes), () => [])
+            const told = kept
+              .filter((one) => one.key !== null && keys.has(one.key))
+              .map((one) => one.id)
+            if (told.length > 0) yield* notifications.dismiss(told)
           }),
         })
         const envs = new Map<string, Context.Context<SandboxEnv>>()

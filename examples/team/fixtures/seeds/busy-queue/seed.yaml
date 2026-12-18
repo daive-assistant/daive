@@ -1,0 +1,7 @@
+# Up next, busy: six agents launched at once on merge requests of team/api, four working, one
+# waiting for the folder of another, one for a place; twenty past runs give their usual times.
+# `daive happen finish-one` lets the oldest end; `daive happen quota-full` reaches Claude's limit.
+version: 1
+base: ready
+cues:
+  - cue: agents/queue-six

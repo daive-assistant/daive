@@ -58,7 +58,8 @@ const memoryStore = (): FakeStore["Service"] => {
  * The fake remote of a plugin's sandbox entry (`entry.remote`), served for its tests as the sandbox
  * serves it: a real HTTP server on `127.0.0.1`, on a port the system gives, its world in a
  * `FakeStore` in memory, and the writes it takes kept in `writes`. No fault, no Daive: its cues'
- * `refreshSources` does nothing, and a cue that plays a conversation or moves the clock dies. Open
+ * `refreshSources` does nothing, and a cue that plays a conversation, moves the clock, launches,
+ * releases a session, sets the quota or writes past runs dies. Open
  * until the scope closes.
  */
 export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never, Scope.Scope> =>
@@ -102,6 +103,10 @@ export const serveFake = (entry: SandboxPlugin): Effect.Effect<ServedFake, never
           userHome,
           playConversation: () => unavailable("play a conversation in"),
           advanceClock: () => unavailable("move the clock of"),
+          launch: () => unavailable("launch in"),
+          releaseOne: () => unavailable("release a session of"),
+          setQuota: () => unavailable("set the quota of"),
+          addPastRuns: () => unavailable("write the past runs of"),
         }),
       ),
       Context.merge(services),

@@ -15,7 +15,7 @@ export type Expected = typeof Expected.Type
 export const FORECAST_ROOTS = 50
 
 /** The typical duration of a run: its action's, else its kind's (`agent:`), else none. */
-const typicalOf = (typicalMs: Readonly<Record<string, number>>, run: GateRun): number | null =>
+export const typicalOf = (typicalMs: Readonly<Record<string, number>>, run: GateRun): number | null =>
   typicalMs[run.subject] ?? typicalMs[`${run.kind}:`] ?? null
 
 const isBusy = (run: GateRun) => run.status === "preparing" || run.status === "running"

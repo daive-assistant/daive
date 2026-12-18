@@ -53,6 +53,22 @@ export const CORE_REPOS: ReadonlyArray<RepoSpec> = [
             'export const toCsv = (rows) => rows.map((row) => row.join(",")).join("\\n")\n',
         },
       },
+      // The branches of other merge requests of the fake GitLab, which an agent checks out.
+      {
+        name: "rate-limit",
+        pushed: true,
+        files: { "src/limit.js": "export const RATE_LIMIT = 100\n" },
+      },
+      {
+        name: "docs-health",
+        pushed: true,
+        files: { "docs/health.md": "# Health\n\n`GET /health` answers `{ status: \"ok\" }`.\n" },
+      },
+      {
+        name: "catalog-cache",
+        pushed: true,
+        files: { "src/cache.js": "export const cache = new Map()\n" },
+      },
     ],
   },
   {
