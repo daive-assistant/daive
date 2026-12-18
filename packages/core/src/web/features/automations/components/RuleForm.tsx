@@ -1,4 +1,11 @@
-import type { EventKind, Launchable, RuleMode, Text, Workspace } from "@daive/sdk/contracts"
+import {
+  aloneSightOf,
+  type EventKind,
+  type Launchable,
+  type RuleMode,
+  type Text,
+  type Workspace,
+} from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
@@ -15,7 +22,7 @@ import {
   Steps,
   Switch,
 } from "@daive/sdk/ui"
-import { useEventWords } from "@daive/sdk/web"
+import { SightView, useEventWords } from "@daive/sdk/web"
 import { FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
 import type { ReactNode } from "react"
 import { AutomationsWebMessages } from "../messages.ts"
@@ -28,6 +35,7 @@ import {
   launchableOf,
   type SectionId,
   sectionAnchor,
+  specOf,
   watchesUntargeted,
 } from "../model/editor.ts"
 import { ActionSection } from "./ActionSection.tsx"
@@ -116,7 +124,22 @@ const WhereSection = ({
   )
 }
 
-/** "What will happen": the form in plain sentences, as it stands. */
+/** "How": after my go-ahead, or alone; and whether it is disabled. */
+const HowStep = ({ editing, number }: { readonly editing: Editing; readonly number: number }) => {
+  const t = useT(AutomationsWebMessages)
+  return (
+    <Step number={number} title={t("summary.how")}>
+      {editing.start === "alone" ? t("summary.alone") : t("summary.ask")}
+      {editing.enabled ? null : ` ${t("summary.disabled")}`}
+    </Step>
+  )
+}
+
+/**
+ * "What will happen": once it has its events and an action Daive knows, what it would start alone
+ * (`SightView`), the very drawing my yes is given on, then how it starts; before, the form in plain
+ * sentences, as it stands.
+ */
 const Summary = ({
   editing,
   kinds,
@@ -148,6 +171,19 @@ const Summary = ({
         : text(launchable.label)
   const fixed = Object.keys(editing.inputs).length
   const workspace = workspaces?.find((one) => one.id === editing.workspace)?.name ?? null
+  const sight =
+    editing.subject === null || editing.events.length === 0
+      ? null
+      : aloneSightOf(specOf("summary", editing, editing.subject), launchable ?? null)
+  if (sight !== null) {
+    return (
+      <SightView
+        sight={sight}
+        title={t("summary.title")}
+        more={<HowStep editing={editing} number={4} />}
+      />
+    )
+  }
   return (
     <PreviewCard title={t("summary.title")} icon={Sparkles}>
       <Steps>
@@ -173,10 +209,7 @@ const Summary = ({
               }`
             : null}
         </Step>
-        <Step number={3} title={t("summary.how")}>
-          {editing.start === "alone" ? t("summary.alone") : t("summary.ask")}
-          {editing.enabled ? null : ` ${t("summary.disabled")}`}
-        </Step>
+        <HowStep editing={editing} number={3} />
       </Steps>
     </PreviewCard>
   )

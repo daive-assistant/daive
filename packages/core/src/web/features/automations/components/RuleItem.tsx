@@ -10,12 +10,13 @@ import {
   TwoStepButton,
   toast,
 } from "@daive/sdk/ui"
-import { causeTextOf, hrefOf } from "@daive/sdk/web"
+import { seenOf } from "@daive/sdk/contracts"
+import { causeTextOf, hrefOf, SightChanges } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
 import { CircleCheck, CircleOff, History, Pencil, Trash2, Zap, ZapOff } from "lucide-react"
-import { type ReactNode, useId, useState } from "react"
-import { deleteRuleAtom, saveRuleAtom } from "../data/automations.ts"
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
+import { allowAloneAtom, deleteRuleAtom, saveRuleAtom } from "../data/automations.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import { specOfRule } from "../model/editor.ts"
 import {
@@ -174,6 +175,49 @@ const DeleteButton = ({ rule }: { readonly rule: Rule }) => {
 }
 
 /**
+ * « Let it start alone again », under what changed since my yes: my yes on what it would start
+ * alone now, as the page draws it. Done, the focus goes to the rule's title and the page says it.
+ */
+const AgainButton = ({
+  rule,
+  title,
+  onAllowed,
+}: {
+  readonly rule: RuleView
+  readonly title: RefObject<HTMLHeadingElement | null>
+  readonly onAllowed: () => void
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const allow = useAtomSet(allowAloneAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const sight = rule.sight
+  if (sight === null) return null
+  const again = async () => {
+    setPending(true)
+    const exit = await allow({ payload: { owner: rule.owner, rule: rule.id, seen: seenOf(sight) } })
+    setPending(false)
+    if (Exit.isFailure(exit)) {
+      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+      return
+    }
+    onAllowed()
+    title.current?.focus()
+  }
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      icon={Zap}
+      pending={pending}
+      aria-label={t("changed.againNamed", { name: ruleNameOf(rule) })}
+      onClick={() => void again()}
+    >
+      {t("changed.again")}
+    </Button>
+  )
+}
+
+/**
  * One rule: on or off, how it starts, its events, its conditions, what it launches, its last
  * firing. Mine are switched, edited and deleted here; a plugin's is read here and edited in its
  * plugin, while that plugin is active.
@@ -189,6 +233,8 @@ export const RuleItem = ({
 }) => {
   const t = useT(AutomationsWebMessages)
   const titleId = useId()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const [told, setTold] = useState("")
   const name = ruleNameOf(rule)
   const mine = isMine(rule)
   const conditions = conditionLinesOf(ruleConditionsOf(rule), words.conditions)
@@ -204,7 +250,12 @@ export const RuleItem = ({
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-tertiary" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 id={titleId} className="min-w-0 truncate text-body font-medium text-primary">
+          <h3
+            id={titleId}
+            ref={titleRef}
+            tabIndex={-1}
+            className="min-w-0 truncate text-body font-medium text-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
+          >
             {editor === undefined ? (
               name
             ) : (
@@ -243,6 +294,24 @@ export const RuleItem = ({
             <LastFiring last={last} />
           </Fact>
         </Facts>
+        {rule.allowed !== null && (rule.standing === "changed" || rule.standing === "unknown") ? (
+          <SightChanges
+            allowed={rule.allowed}
+            sight={rule.standing === "unknown" ? null : rule.sight}
+            actions={
+              rule.standing === "changed" ? (
+                <AgainButton
+                  rule={rule}
+                  title={titleRef}
+                  onAllowed={() => setTold(t("allow.confirmed", { rule: name }))}
+                />
+              ) : undefined
+            }
+          />
+        ) : null}
+        <p aria-live="polite" className="sr-only">
+          {told}
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {mine ? <EnabledSwitch rule={rule} /> : null}

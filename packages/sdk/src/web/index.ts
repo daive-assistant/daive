@@ -7,9 +7,11 @@
  * button). The building blocks of a page come from `@daive/sdk/ui`.
  */
 
+export * from "./AloneSwitch.tsx"
 export * from "./AuthorPanel.tsx"
 export * from "./access.ts"
 export * from "./attention.ts"
+export * from "./automations.ts"
 export * from "./BindingsEditor.tsx"
 export * from "./ButtonLookField.tsx"
 export * from "./CustomFilters.tsx"
@@ -49,6 +51,8 @@ export * from "./SessionToolsPicker.tsx"
 export * from "./StateMark.tsx"
 export * from "./saveQueue.ts"
 export * from "./seen.tsx"
+export * from "./SightChanges.tsx"
+export * from "./SightView.tsx"
 export * from "./sessions.ts"
 export * from "./shell.ts"
 export * from "./showing.ts"
