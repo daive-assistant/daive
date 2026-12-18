@@ -144,6 +144,12 @@ export const KEEP_RUNS_DAYS = { min: 1, max: 3650, default: 30 } as const
 export const RUNS_AT_ONCE = { min: 1, max: 10, default: 4 } as const
 
 /**
+ * How many processes of Claude Code may work at once (a turn, or tasks in the background): beyond,
+ * a turn I or a plugin would start waits for a place. Its bounds and its default.
+ */
+export const SESSIONS_AT_ONCE = { min: 1, max: 12, default: 6 } as const
+
+/**
  * The guardrails of the firing engine (Settings › Automations): how many times a rule may start
  * alone in a day, and for one run's tree; how many rules may follow one another; how many runs
  * launched alone may be under way at once.
@@ -216,6 +222,8 @@ export const Preferences = Schema.Struct({
     parkAfterMinutes: Schema.Int.check(
       Schema.isBetween({ minimum: PARK_AFTER_MINUTES.min, maximum: PARK_AFTER_MINUTES.max }),
     ),
+    /** The processes that may work at once: beyond, a turn waits for a place. */
+    atOnce: bounded(SESSIONS_AT_ONCE),
   }),
   /**
    * What I am told (Settings › Notifications): whether the browser shows notices of its own, and
@@ -254,6 +262,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     model: null,
     effort: null,
     parkAfterMinutes: PARK_AFTER_MINUTES.default,
+    atOnce: SESSIONS_AT_ONCE.default,
   },
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
   runs: { keepDays: KEEP_RUNS_DAYS.default, atOnce: RUNS_AT_ONCE.default, paused: false },

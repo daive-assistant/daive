@@ -305,8 +305,22 @@ export const QueuedMessage = Schema.Struct({
   text: Schema.String,
   /** Epoch milliseconds. */
   at: Schema.Number,
+  /** Who sent it: a plugin's waits for a place behind mine. Absent: me. */
+  by: Schema.optionalKey(Schema.Literals(["me", "plugin"])),
 })
 export type QueuedMessage = typeof QueuedMessage.Type
+
+/**
+ * Its next turn waits for a place: `working` processes work, as many as `atOnce`
+ * (`Preferences.sessions.atOnce`) or more. Its messages wait in `Session.queued`.
+ */
+export const AwaitsPlace = Schema.Struct({
+  /** Since when it waits, epoch milliseconds. */
+  since: Schema.Number,
+  working: Schema.Number,
+  atOnce: Schema.Number,
+})
+export type AwaitsPlace = typeof AwaitsPlace.Type
 
 /**
  * The last tool a session called: its name and what it acted on (a path, a command, a pattern),
@@ -426,6 +440,11 @@ export class Session extends Schema.Class<Session>("Session")({
    * absent or `null` otherwise. Cleared by a restart.
    */
   pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
+  /**
+   * Its next turn waits for a place (`AwaitsPlace`), its messages in `queued`; absent or `null`
+   * otherwise. Cleared by a restart, with the queue.
+   */
+  awaitsPlace: Schema.optionalKey(Schema.NullOr(AwaitsPlace)),
   /**
    * What Daive saw done in the whole conversation, as of its last turn's end: files, commands and
    * the one flag (`ReceiptSummary`), never a command's text. Kept with the session, so a restart
