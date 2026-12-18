@@ -17,7 +17,8 @@
     "sandbox": "pnpm --filter ./examples/hello exec daive sandbox",
     "sandbox:gitlab": "pnpm --filter ./examples/gitlab exec daive sandbox --seed ready",
     "sandbox:team": "pnpm --filter ./examples/team exec daive sandbox --seed ready",
-    "pack-check": "node scripts/pack-check.mjs"
+    "pack-check": "node scripts/pack-check.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

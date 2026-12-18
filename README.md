@@ -99,6 +99,22 @@ Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claud
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
+## Release
+
+The six packages (`packages/*`, `plugins/*`) share one version, set in their `package.json` and the root's. From `main`, as it is on GitHub:
+
+```bash
+pnpm release --dry-run
+```
+
+runs every check, packs the packages, proves the archives in projects outside the repository, and says what would be published, in which order and under which tag. It publishes nothing. Then, once `npm login` is done,
+
+```bash
+pnpm release
+```
+
+does it all again and publishes those very archives. A version with a prerelease goes under the tag it names (`0.1.0-alpha.0`: `alpha`), any other under `latest`. If it stops part way, the same command carries on where it stopped.
+
 ## License
 
 See [LICENSE](LICENSE).
