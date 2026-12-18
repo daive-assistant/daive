@@ -125,6 +125,7 @@ export const ShellMessages = defineMessages("core.shell", {
     shortcutGoRuns: "Go to runs",
     shortcutGoWorkspaces: "Go to workspaces",
     shortcutGoPlugins: "Go to plugins",
+    shortcutQuotaMenu: "Open Claude's limit: who spends, and where it leads",
     shortcutPageSearch: "Search the page",
     shortcutClose: "Close what is on top",
     shortcutListDown: "Next row",

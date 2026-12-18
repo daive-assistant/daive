@@ -64,7 +64,9 @@ export const limitsDirty = (typed: TypedLimits, automations: Automations): boole
   LIMITS.some((limit) => typed[limit.key].trim() !== String(automations[limit.key]))
 
 /** The caps typed as numbers, or `null` while one does not read. */
-export const limitsOf = (typed: TypedLimits): Omit<Automations, "paused"> | null => {
+export const limitsOf = (
+  typed: TypedLimits,
+): Omit<Automations, "paused" | "pausedUntil"> | null => {
   const read = (key: LimitKey) => wholeOf(typed[key], BOUNDS[key])
   const perRuleDay = read("perRuleDay")
   const atOnce = read("atOnce")

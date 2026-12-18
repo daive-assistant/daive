@@ -1,4 +1,4 @@
-import type { QuotaWindow } from "@daive/sdk/contracts"
+import type { QuotaView, QuotaWindow, SpendOwner } from "@daive/sdk/contracts"
 
 /** From this share of a window, its bar warns; from the next, it alerts. */
 const WARNING = 70
@@ -19,3 +19,28 @@ export const keyOf = (window: QuotaWindow) => `${window.kind}:${window.model ?? 
 /** How long until the window starts again from `now`, never below zero; `null` when unknown. */
 export const untilReset = (window: QuotaWindow, now: number): number | null =>
   window.resetsAt === null ? null : Math.max(0, window.resetsAt - now)
+
+/** Where the menu of Claude's limit leads from an owner of what Daive spent; `null`: nowhere. */
+export const spendRouteOf = (owner: SpendOwner): string | null => {
+  switch (owner._tag) {
+    case "Mine":
+      return `/sessions/${encodeURIComponent(owner.session)}`
+    case "MyRun":
+      return `/runs/${encodeURIComponent(owner.run)}`
+    case "Rule":
+      return `/automations?rule=${encodeURIComponent(owner.rule)}`
+    case "Plugin":
+      return null
+  }
+}
+
+/**
+ * Until when "Hold automatic work" holds what starts alone: the reset of the window the forecast
+ * names, else the session's, still to come; `null` when no reset is known.
+ */
+export const holdUntilOf = (view: QuotaView, now: number): number | null => {
+  if (view.forecast !== null && view.forecast.resetsAt > now) return view.forecast.resetsAt
+  const session = view.windows.find((window) => window.kind === "session")
+  const resetsAt = session?.resetsAt ?? null
+  return resetsAt !== null && resetsAt > now ? resetsAt : null
+}

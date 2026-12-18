@@ -119,6 +119,8 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "queue.loadFailed": "I can't read the queue.",
     "queue.paused": "The queue is paused. What is working goes on; nothing new starts.",
     "queue.alonePaused": "Automations are paused. What I launch still starts.",
+    "queue.aloneHeld": (p: { at: number }, f: Formatters) =>
+      `Automatic work is held until ${f.time(p.at)}. What I launch still starts.`,
     "queue.notReady": "Starting the plugins. The queue goes on in a moment.",
     "queue.approve": "Approve",
     "approval.start": "Start it",
@@ -185,6 +187,8 @@ export const RunsWebMessages = defineMessages("web.runs", {
       `The ${p.plugin} plugin is being reloaded. It goes on once it is back.`,
     "reason.paused": "The queue is paused.",
     "reason.alonePaused": "Automations are paused.",
+    "reason.aloneHeld": (p: { at: number }, f: Formatters) =>
+      `Automatic work is held until ${f.time(p.at)}.`,
     "reason.unreachable": (p: { target: string }) => `${p.target} did not answer three times.`,
     "reason.unreachableIts": "Its target did not answer three times.",
     "reason.later": (p: { at: number }, f: Formatters) => `Not before ${f.time(p.at)}.`,

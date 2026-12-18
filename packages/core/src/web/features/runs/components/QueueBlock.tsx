@@ -749,7 +749,14 @@ const usePauses = (preferences: Preferences | null) => {
         patch:
           which === "all"
             ? { runs: { ...preferences.runs, paused } }
-            : { automations: { ...preferences.automations, paused } },
+            : // Resume lifts the hold until a time too.
+              {
+                automations: {
+                  ...preferences.automations,
+                  paused,
+                  pausedUntil: paused ? preferences.automations.pausedUntil : null,
+                },
+              },
       },
     })
     if (Exit.isFailure(exit)) toast({ tone: "danger", title: t("queue.pauseFailed") })
@@ -894,7 +901,14 @@ export const QueueControls = () => {
 }
 
 /** The banner of a pause, with `Resume`. */
-const PausedBanner = ({ which }: { readonly which: "all" | "alone" }) => {
+const PausedBanner = ({
+  which,
+  until = null,
+}: {
+  readonly which: "all" | "alone"
+  /** What starts alone is held until then, not paused. */
+  readonly until?: number | null
+}) => {
   const t = useT(RunsWebMessages)
   const result = useAtomValue(preferencesAtom)
   const pauses = usePauses(AsyncResult.isSuccess(result) ? result.value : null)
@@ -913,7 +927,11 @@ const PausedBanner = ({ which }: { readonly which: "all" | "alone" }) => {
         </Button>
       }
     >
-      {t(which === "all" ? "queue.paused" : "queue.alonePaused")}
+      {which === "all"
+        ? t("queue.paused")
+        : until === null
+          ? t("queue.alonePaused")
+          : t("queue.aloneHeld", { at: until })}
     </Banner>
   )
 }
@@ -950,7 +968,7 @@ const Sections = ({ view, stale }: { readonly view: QueueView; readonly stale: b
       ) : sections.paused ? (
         <PausedBanner which="all" />
       ) : sections.alonePaused ? (
-        <PausedBanner which="alone" />
+        <PausedBanner which="alone" until={sections.alonePausedUntil} />
       ) : null}
       {working.length === 0 ? null : (
         <section className="flex flex-col gap-1">

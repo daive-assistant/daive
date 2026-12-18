@@ -52,6 +52,8 @@ export interface QueueSections {
   readonly doneAt: number | null
   readonly paused: boolean
   readonly alonePaused: boolean
+  /** What starts alone is held until then, not paused; `null` otherwise. */
+  readonly alonePausedUntil: number | null
 }
 
 const isBusy = (run: GateRun) => run.status === "preparing" || run.status === "running"
@@ -136,6 +138,7 @@ export const sectionsOf = (view: QueueView, now: number): QueueSections => {
         : Math.max(...(ends as Array<number>)),
     paused: state.limits.paused,
     alonePaused: state.limits.alonePaused,
+    alonePausedUntil: state.limits.alonePausedUntil ?? null,
   }
 }
 
@@ -179,7 +182,10 @@ export const reasonText = (reason: HoldReason, id: string, context: ReasonContex
     case "Reloading":
       return text("reason.reloading", { plugin: reason.plugin })
     case "Paused":
-      return text(reason.only === "all" ? "reason.paused" : "reason.alonePaused")
+      if (reason.only === "all") return text("reason.paused")
+      return reason.until === undefined
+        ? text("reason.alonePaused")
+        : text("reason.aloneHeld", { at: reason.until })
     case "Unreachable": {
       const target = context.targetOf(id)
       return target === null
