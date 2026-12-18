@@ -12,9 +12,10 @@ import {
   failureTextOf,
   hrefOf,
   PluginBoundary,
-  RunStatusIcon,
   runAtom,
+  runMarkOf,
   SessionLink,
+  StateMark,
   useActionLooks,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -143,13 +144,7 @@ const ChildWaitView = ({
   return (
     <div className="flex w-full min-w-0 flex-col gap-2">
       <span className="flex flex-wrap items-center gap-2">
-        {child === null ? null : (
-          <RunStatusIcon
-            status={child.status}
-            abandoning={child.abandoning}
-            forMe={child.waitingForMe}
-          />
-        )}
+        {child === null ? null : <StateMark {...runMarkOf(child)} iconOnly />}
         <TextView text={wait.reason} />
         <a
           href={hrefOf(runRoute(wait.run))}

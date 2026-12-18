@@ -38,3 +38,56 @@ The change is in two files, and the test passes ten times in a row.
 /** How many characters arrive at a time, and how often (ms): about Claude's pace. */
 export const WRITING_STEP = 6
 export const WRITING_EVERY_MS = 40
+
+/** The hour the samples of work are read at: fixed, so that every duration is the same. */
+export const WORK_NOW = Date.UTC(2026, 11, 18, 14, 30)
+
+/** Rows of work of each kind and state, written by someone else: their titles are not translated. */
+export const WORK_ROWS = [
+  {
+    kind: "run",
+    state: "working",
+    title: "Migrate the mailer to the new queue",
+    detail: "Runs pnpm vitest run test/mailer.test.ts",
+    progress: { done: 3, total: 5 },
+    startedAt: WORK_NOW - 252_000,
+    endedAt: WORK_NOW,
+  },
+  {
+    kind: "session",
+    state: "needsMe",
+    title: "Fix the flaky invoice test",
+    why: "Awaits my approval · Bash",
+    startedAt: WORK_NOW - 61_000,
+    endedAt: WORK_NOW,
+  },
+  { kind: "agent", state: "held", title: "Review team/api!42" },
+  {
+    kind: "shell",
+    state: "done",
+    title: "pnpm vitest run test/invoice.test.ts",
+    startedAt: WORK_NOW - 8_100,
+    endedAt: WORK_NOW,
+  },
+  {
+    kind: "workflow",
+    state: "waiting",
+    title: "Release the web",
+    why: "Waits for the pipeline of team/web!57",
+  },
+  {
+    kind: "monitor",
+    state: "failed",
+    title: "Watch the deploy of api",
+    detail: "Exit code 1",
+    startedAt: WORK_NOW - 400,
+    endedAt: WORK_NOW,
+  },
+  { kind: "step", state: "stopped", title: "Update the changelog" },
+  {
+    kind: "other",
+    state: "done",
+    // Text from outside stays text, and is cut: no link, no markup, however long.
+    title: `<img src=x onerror=alert(1)> [click me](javascript:alert(1)) ${"a very long title ".repeat(8)}`,
+  },
+] as const

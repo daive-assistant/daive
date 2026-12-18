@@ -28,6 +28,8 @@ import {
   hrefOf,
   loadableOf,
   navigate,
+  StateMark,
+  sessionMarkOf,
   usePageContext,
   useQuery,
   useShortcut,
@@ -52,7 +54,7 @@ import {
 import { useMemo, useState } from "react"
 import { newSession } from "../../catalog/index.ts"
 import { workspacesAtom } from "../../workspaces/index.ts"
-import { AWAITED_ICONS, AwaitedWords, StatusIcon } from "../components/SessionStatus.tsx"
+import { AwaitedWords } from "../components/SessionStatus.tsx"
 import { listPastSessionsAtom, resumeSessionAtom, sessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import {
@@ -64,7 +66,6 @@ import {
   type RowDetail,
   rowDetailOf,
   type SessionGroup,
-  STATUS,
   tabCounts,
 } from "../model/sessionsModel.ts"
 
@@ -150,25 +151,16 @@ const SessionRow = ({ session }: { readonly session: Session }) => {
   return (
     <Row
       href={hrefOf(`/sessions/${session.id}`)}
-      leading={
-        <StatusIcon
-          look={look}
-          icon={
-            awaited === undefined || look === "parked" ? undefined : AWAITED_ICONS[awaited.kind]
-          }
-        />
-      }
+      leading={<StateMark {...sessionMarkOf(look, awaited ?? null)} iconOnly />}
       title={session.title}
       meta={meta.length === 0 ? undefined : meta}
       trailing={
         <span className="flex items-center gap-1.5 text-small text-tertiary">
           {look === "new" ? (
-            <span className="text-secondary">{t("statusNew")}</span>
-          ) : (
-            <span className="sr-only">
-              {look === "parked" ? t("statusWaiting") : t(STATUS[look].label)}
+            <span aria-hidden className="text-secondary">
+              {t("statusNew")}
             </span>
-          )}
+          ) : null}
           {look === "new" ? (
             <span aria-hidden className="text-disabled">
               ·

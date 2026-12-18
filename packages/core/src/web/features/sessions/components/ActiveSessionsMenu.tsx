@@ -4,9 +4,12 @@ import { IconButton, Popover, toast } from "@daive/sdk/ui"
 import {
   failureTextOf,
   hrefOf,
+  markWordOf,
   navigate,
   pluginRoute,
   routeOf,
+  StateMark,
+  sessionMarkOf,
   usePath,
   useSlots,
 } from "@daive/sdk/web"
@@ -16,15 +19,8 @@ import { ChevronDown, LoaderCircle, MessagesSquare, X } from "lucide-react"
 import { useState } from "react"
 import { closeSessionAtom, openSessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import {
-  activeSummaryOf,
-  awaitedOf,
-  closeChoiceOf,
-  placeOf,
-  STATUS,
-} from "../model/sessionsModel.ts"
+import { activeSummaryOf, awaitedOf, closeChoiceOf, placeOf } from "../model/sessionsModel.ts"
 import { CloseSessionDialog } from "./CloseSessionDialog.tsx"
-import { AWAITED_ICONS, StatusIcon } from "./SessionStatus.tsx"
 
 /** One active session in the menu: a link to its page, and "Close" while it does not work. */
 const Row = ({
@@ -39,15 +35,15 @@ const Row = ({
   readonly onClose: (session: Session) => void
 }) => {
   const t = useT(SessionsWebMessages)
+  const text = useText()
   const look = sessionStatusLookOf(session)
   const place = placeOf(session)
   const idle = look === "idle" || look === "new"
-  const status = t(STATUS[look].label)
   const { refused } = closeChoiceOf(session)
   const [first] = session.pending
   // What it waits on, by its icon: a question, a plan, my approval.
-  const icon =
-    look === "waiting" && first !== undefined ? AWAITED_ICONS[awaitedOf(first).kind] : undefined
+  const mark = sessionMarkOf(look, first === undefined ? null : awaitedOf(first))
+  const status = text(markWordOf(mark))
   return (
     <li
       className={`flex items-center gap-1 rounded-md pr-1 transition-colors ${
@@ -61,8 +57,7 @@ const Row = ({
         onClick={onOpen}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-2 focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <StatusIcon look={look} icon={icon} className="size-3.5" />
-        <span className="sr-only">{status}</span>
+        <StateMark {...mark} size="sm" iconOnly />
         <span
           className={`min-w-0 truncate font-medium ${idle ? "text-secondary" : "text-primary"}`}
         >

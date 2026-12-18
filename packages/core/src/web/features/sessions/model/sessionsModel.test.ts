@@ -1,4 +1,9 @@
-import { type QueuedMessage, sessionActivityOf, sessionStatusLookOf } from "@daive/sdk/contracts"
+import {
+  type QueuedMessage,
+  sessionActivityOf,
+  sessionStatusLookOf,
+  sessionWorkState,
+} from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   activeSummaryOf,
@@ -15,7 +20,6 @@ import {
   placeOf,
   putBack,
   rowDetailOf,
-  STATUS,
   sessionTabOf,
   sessionTabRoute,
   tabCounts,
@@ -36,16 +40,13 @@ describe("activityOf", () => {
   })
 })
 
-describe("STATUS", () => {
-  it("names every status, and tells waiting by its tone", () => {
-    assert.strictEqual(STATUS.waiting.tone, "waiting")
-    assert.strictEqual(STATUS.running.tone, "working")
-    assert.strictEqual(new Set(Object.values(STATUS).map(({ label }) => label)).size, 9)
-    // Cut short reads as a warning (amber), never as something that waits for me (orange).
-    assert.strictEqual(STATUS.interrupted.tone, "warning")
-    assert.strictEqual(STATUS.stopped.tone, "warning")
-    // "Ready", not "Paused": an idle session reads as fine.
-    assert.strictEqual(STATUS.idle.tone, "success")
+describe("sessionStatusLookOf", () => {
+  it("tells each look's state, as one table for sessions and runs has it", () => {
+    // Cut short is stopped (amber), never something that waits for me (orange); idle is done.
+    assert.strictEqual(sessionWorkState("interrupted"), "stopped")
+    assert.strictEqual(sessionWorkState("stopped"), "stopped")
+    assert.strictEqual(sessionWorkState("idle"), "done")
+    assert.strictEqual(sessionWorkState("paused"), "waiting")
   })
 
   it("tells a session that never had a message from one that waits for my next", () => {
@@ -71,7 +72,6 @@ describe("STATUS", () => {
     const paused = session("1", "a", "running", { pause })
     assert.strictEqual(sessionStatusLookOf(paused), "paused")
     assert.strictEqual(pausedUntilOf(paused), 99)
-    assert.strictEqual(STATUS.paused.tone, "neutral")
     // Not a turn that works, nor one that ended: only a running turn is paused.
     assert.isNull(pausedUntilOf(session("1", "a", "idle", { pause })))
     assert.isNull(pausedUntilOf(session("1", "a", "running", { pause: null })))

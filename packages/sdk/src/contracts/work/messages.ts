@@ -1,0 +1,44 @@
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
+import type { WorkKind, WorkState } from "./WorkState.ts"
+
+/**
+ * What the work context says, namespace `core.work`: the word of each state a session, a run or
+ * a step of either is in (one set for every page and every plugin), the more precise words some
+ * of them take, the names of the kinds of work, and how far one went.
+ */
+export const WorkMessages = defineMessages("core.work", {
+  en: {
+    "state.held": "Held",
+    "state.working": "Working",
+    "state.needsMe": "Needs me",
+    "state.waiting": "Waiting",
+    "state.done": "Done",
+    "state.failed": "Failed",
+    "state.stopped": "Stopped",
+    /** A session that never had a message: `held`, in its own word. */
+    "session.new": "New",
+    /** A session whose every request I set aside: it still needs me. */
+    "session.parked": "Parked",
+    /** A session whose turn waits for Claude's usage limit to reset. */
+    "session.paused": "Paused",
+    "kind.run": "Run",
+    "kind.session": "Session",
+    "kind.agent": "Agent",
+    "kind.shell": "Command",
+    "kind.workflow": "Workflow",
+    "kind.monitor": "Monitor",
+    "kind.step": "Step",
+    "kind.other": "Work",
+    /** How far a piece of work went, beside its row: "3 of 5". */
+    progress: (p: { done: number; total: number }, f: Formatters) =>
+      `${f.number(p.done)} of ${f.number(p.total)}`,
+  },
+})
+
+type WorkKey = keyof (typeof WorkMessages)["messages"]["en"]
+
+/** The key of a state's word: `state.working`. */
+export const workStateKey = (state: WorkState): WorkKey => `state.${state}`
+
+/** The key of a kind's name: `kind.shell`. */
+export const workKindKey = (kind: WorkKind): WorkKey => `kind.${kind}`

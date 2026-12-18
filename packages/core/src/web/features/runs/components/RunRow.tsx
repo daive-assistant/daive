@@ -1,7 +1,7 @@
 import { type RunSummary, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Duration, KindIcon, RelativeTime, Row } from "@daive/sdk/ui"
-import { hrefOf, RunStatusIcon, VerdictBadge } from "@daive/sdk/web"
+import { hrefOf, runMarkOf, StateMark, VerdictBadge } from "@daive/sdk/web"
 import { Folder } from "lucide-react"
 import { TargetChip, useSubjectLook } from "../../catalog/index.ts"
 import { RunsWebMessages } from "../messages.ts"
@@ -40,9 +40,7 @@ export const RunRow = ({
   return (
     <Row
       href={hrefOf(runRoute(run.id))}
-      leading={
-        <RunStatusIcon status={run.status} abandoning={run.abandoning} forMe={run.waitingForMe} />
-      }
+      leading={<StateMark {...runMarkOf(run)} iconOnly />}
       title={<TextView text={run.label} />}
       badges={
         run.result === null &&

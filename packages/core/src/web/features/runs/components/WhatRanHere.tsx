@@ -10,7 +10,7 @@ import {
   Section,
   SkeletonRow,
 } from "@daive/sdk/ui"
-import { hrefOf, loadableOf, RunStatusIcon, VerdictBadge } from "@daive/sdk/web"
+import { hrefOf, loadableOf, runMarkOf, StateMark, VerdictBadge } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { History, MessagesSquare } from "lucide-react"
 import { useSubjectLook } from "../../catalog/index.ts"
@@ -63,13 +63,7 @@ export const WhatRanHere = ({ target }: { readonly target: TargetRef }) => {
               >
                 <Row
                   href={hrefOf(runRoute(run.id))}
-                  leading={
-                    <RunStatusIcon
-                      status={run.status}
-                      abandoning={run.abandoning}
-                      forMe={run.waitingForMe}
-                    />
-                  }
+                  leading={<StateMark {...runMarkOf(run)} iconOnly />}
                   title={<TextView text={run.label} />}
                   badges={
                     run.result === null ? undefined : <VerdictBadge verdict={run.result.verdict} />

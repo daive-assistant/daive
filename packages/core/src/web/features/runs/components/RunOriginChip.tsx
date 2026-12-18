@@ -1,5 +1,5 @@
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { hrefOf, RunStatusIcon, runAtom } from "@daive/sdk/web"
+import { hrefOf, runAtom, runMarkOf, StateMark } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Workflow } from "lucide-react"
@@ -25,11 +25,7 @@ export const RunOriginChip = ({ run }: { readonly run: string }) => {
       {found === null ? (
         <Workflow aria-hidden className="size-3.5 shrink-0 text-tertiary" />
       ) : (
-        <RunStatusIcon
-          status={found.status}
-          abandoning={found.abandoning}
-          forMe={found.waitingForMe}
-        />
+        <StateMark {...runMarkOf(found)} iconOnly />
       )}
       <span className="truncate">
         {found === null ? t("origin") : t("originOf", { action: show(found.label) })}

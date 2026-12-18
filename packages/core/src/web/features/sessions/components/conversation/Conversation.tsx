@@ -1,8 +1,9 @@
 import { isPaused, type Receipt, type Session, type Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { useSeenAtomValue, useSlots } from "@daive/sdk/web"
+import { TONE_DOT_TEXT } from "@daive/sdk/ui"
+import { useSeenAtomValue, useSlots, WORK_LOOK } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { ArrowDown, ChevronRight, LoaderCircle } from "lucide-react"
+import { ArrowDown, ChevronRight } from "lucide-react"
 import {
   createContext,
   memo,
@@ -143,7 +144,9 @@ export const useFollow = (
   return { atBottom, toBottom }
 }
 
-/** "Claude is working", and on what when a tool runs (the violet working line). */
+const WorkingIcon = WORK_LOOK.working.icon
+
+/** "Claude is working", and on what when a tool runs (the working state's line). */
 const Working = ({ answer }: { readonly answer: ReadonlyArray<Item> }) => {
   const t = useT(SessionsWebMessages)
   const { cwd } = useSessionFacts()
@@ -151,9 +154,9 @@ const Working = ({ answer }: { readonly answer: ReadonlyArray<Item> }) => {
   const look = running === null ? null : lookOf(running.use.tool, running.use.input, null, cwd)
   return (
     <p role="status" className="flex items-center gap-1.5 text-small text-secondary">
-      <LoaderCircle
+      <WorkingIcon
         aria-hidden
-        className="size-3.5 shrink-0 animate-spin text-working-dot motion-reduce:animate-none"
+        className={`size-3.5 shrink-0 motion-safe:animate-spin ${TONE_DOT_TEXT[WORK_LOOK.working.tone]}`}
       />
       <span className="min-w-0 truncate">
         {look === null
