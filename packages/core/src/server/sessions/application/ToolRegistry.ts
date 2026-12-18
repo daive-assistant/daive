@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto"
 import type { SessionTool } from "@daive/sdk/server"
 import { toolNameOf } from "@daive/sdk/server"
-import { Context, Effect, Layer, type Scope, type Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, Schema, type Scope, type Stream, SubscriptionRef } from "effect"
 
 /** A tool given to the sessions, under the name a session's spec asks for it by. */
 export interface RegisteredTool {
@@ -18,6 +19,44 @@ export interface ClaudePluginFolder {
 }
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
+
+/**
+ * What a process of a session reads of `registered`: its name, what the model reads of it (its
+ * description and the JSON Schema of its parameters) and whether every session gets it. Not its
+ * handler: a process calls the tool by name, so the handler it runs is always the current one.
+ */
+const toolShapeOf = ({ name, tool }: RegisteredTool) => {
+  let schema: unknown
+  try {
+    const document = Schema.toJsonSchemaDocument(tool.parameters)
+    schema = { schema: document.schema, definitions: document.definitions }
+  } catch {
+    // What a process could not open with either: it still tells one tool from another.
+    schema = null
+  }
+  return [name, tool.description, schema, tool.everywhere === true]
+}
+
+/**
+ * A digest of what a process of a session is opened with: the shape of each tool, the rules and
+ * the Claude Code plugin folders, each in a fixed order. Equal shapes give equal digests, whoever
+ * registered them and however many times.
+ */
+export const shapeDigestOf = (
+  tools: ReadonlyArray<RegisteredTool>,
+  rules: ReadonlyArray<string>,
+  folders: ReadonlyArray<ClaudePluginFolder>,
+): string => {
+  const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
+  const shape = [
+    tools.map(toolShapeOf).sort((left, right) => byText(String(left[0]), String(right[0]))),
+    [...rules].sort(byText),
+    folders
+      .map((one) => [one.plugin, one.directory])
+      .sort((left, right) => byText(`${left[0]}\0${left[1]}`, `${right[0]}\0${right[1]}`)),
+  ]
+  return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 16)
+}
 
 /**
  * What is given to the sessions of Claude Code: the plugins' tools, the plugins' rules and their
@@ -69,11 +108,12 @@ export class ToolRegistry extends Context.Service<
     readonly toolChanges: Stream.Stream<number>
     readonly claudePlugins: Effect.Effect<ReadonlyArray<string>>
     /**
-     * What a process of a session is opened with, as a number that changes each time a tool, a
-     * plugin's rules or a Claude Code plugin folder comes or goes: a process opened at another
-     * revision is stale.
+     * What a process of a session is opened with, as a digest of the shape of the tools (name,
+     * description, parameters, `everywhere`), of the plugins' rules and of the Claude Code plugin
+     * folders: equal shapes, equal revision, so a tool that comes back with another handler
+     * leaves it as it was. A process opened at another revision is stale.
      */
-    readonly revision: Effect.Effect<number>
+    readonly revision: Effect.Effect<string>
     /** The Claude Code plugin folders and who ships each, at once and then on every change. */
     readonly claudePluginChanges: Stream.Stream<ReadonlyArray<ClaudePluginFolder>>
     /** The names of every tool given now, as a session's spec names them. */
@@ -87,15 +127,28 @@ export class ToolRegistry extends Context.Service<
     Effect.gen(function* () {
       const tools = new Map<string, RegisteredTool>()
       const claudePlugins = yield* SubscriptionRef.make<ReadonlyArray<ClaudePluginFolder>>([])
-      const revision = yield* SubscriptionRef.make(0)
-      const changed = SubscriptionRef.update(revision, (count) => count + 1)
-      /** How many times the Claude Code plugin folders changed. */
-      let folders = 0
+      /** How many times a tool or a plugin's rules came or went: what the catalog follows. */
+      const registrations = yield* SubscriptionRef.make(0)
+      const changed = SubscriptionRef.update(registrations, (count) => count + 1)
       /** The plugins' rules, each registration apart. */
       const ruleSets = new Map<
         symbol,
         { readonly owner: string; readonly rules: Effect.Effect<ReadonlyArray<string>> }
       >()
+      const rules = Effect.suspend(() =>
+        Effect.forEach([...ruleSets.values()], (set) =>
+          set.rules.pipe(
+            Effect.catchDefect(() =>
+              Effect.as(
+                Effect.logWarning("A plugin's session rules could not be read").pipe(
+                  Effect.annotateLogs({ plugin: set.owner }),
+                ),
+                [] as ReadonlyArray<string>,
+              ),
+            ),
+          ),
+        ),
+      ).pipe(Effect.map((all) => [...new Set(all.flat())]))
       return ToolRegistry.of({
         register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool) {
           const name = toolNameOf(owner, tool.name)
@@ -132,19 +185,13 @@ export class ToolRegistry extends Context.Service<
         registerClaudePlugin: Effect.fn("sessions.ToolRegistry.registerClaudePlugin")(
           function* (owner, directory) {
             yield* Effect.acquireRelease(
-              Effect.andThen(
-                Effect.sync(() => folders++),
-                SubscriptionRef.update(claudePlugins, (all) => [
-                  ...all.filter((one) => one.directory !== directory),
-                  { plugin: owner, directory },
-                ]),
-              ),
+              SubscriptionRef.update(claudePlugins, (all) => [
+                ...all.filter((one) => one.directory !== directory),
+                { plugin: owner, directory },
+              ]),
               () =>
-                Effect.andThen(
-                  Effect.sync(() => folders++),
-                  SubscriptionRef.update(claudePlugins, (all) =>
-                    all.filter((one) => one.directory !== directory),
-                  ),
+                SubscriptionRef.update(claudePlugins, (all) =>
+                  all.filter((one) => one.directory !== directory),
                 ),
             )
           },
@@ -163,23 +210,7 @@ export class ToolRegistry extends Context.Service<
               ),
           )
         }),
-        rules: Effect.suspend(() =>
-          Effect.forEach([...ruleSets.values()], ({ owner, rules }) =>
-            rules.pipe(
-              Effect.catchDefect(() =>
-                Effect.as(
-                  Effect.logWarning("A plugin's session rules could not be read").pipe(
-                    Effect.annotateLogs({ plugin: owner }),
-                  ),
-                  [] as ReadonlyArray<string>,
-                ),
-              ),
-            ),
-          ),
-        ).pipe(
-          Effect.map((all) => [...new Set(all.flat())]),
-          Effect.withSpan("sessions.ToolRegistry.rules"),
-        ),
+        rules: rules.pipe(Effect.withSpan("sessions.ToolRegistry.rules")),
         toolsFor: Effect.fn("sessions.ToolRegistry.toolsFor")(function* (named, only) {
           return [...tools.values()].filter(({ name, tool }) =>
             only === undefined
@@ -187,15 +218,17 @@ export class ToolRegistry extends Context.Service<
               : only.includes(name),
           )
         }),
-        toolChanges: SubscriptionRef.changes(revision),
+        toolChanges: SubscriptionRef.changes(registrations),
         claudePlugins: Effect.map(SubscriptionRef.get(claudePlugins), (all) =>
           all.map((one) => one.directory),
         ),
         claudePluginChanges: SubscriptionRef.changes(claudePlugins),
         names: Effect.sync(() => [...tools.keys()]),
         registered: Effect.sync(() => [...tools.values()]),
-        // Both counts only grow: their sum changes whenever either does.
-        revision: Effect.map(SubscriptionRef.get(revision), (count) => count + folders),
+        revision: Effect.gen(function* () {
+          const folders = yield* SubscriptionRef.get(claudePlugins)
+          return shapeDigestOf([...tools.values()], yield* rules, folders)
+        }),
       })
     }),
   )
