@@ -5,11 +5,14 @@ import {
   LAUNCH_TEXTS,
   needsEnglish,
 } from "../../../src/server/runs/domain/launchTexts.ts"
+import { endNoticeOf, noticeOf } from "../../../src/server/runs/domain/notices.ts"
 import { matches, summaryOf } from "../../../src/server/runs/domain/runRecord.ts"
 import {
+  dueLetters,
   FOUND_AT_MOST,
   foundActions,
   nextOf,
+  reportedRuns,
   runForModel,
   runsForModel,
   statusForModel,
@@ -258,5 +261,82 @@ describe("why a launch cannot start, in English", () => {
       needsEnglish([], literal("it is gone"), english),
       "Daive did not launch it: it is gone",
     )
+  })
+})
+
+describe("the letters a session is owed", () => {
+  const claude = { _tag: "Session", session: "s-1", toolUse: "toolu_1", by: "claude" } as const
+  const ended = (id: string, patch: Partial<Run> = {}) =>
+    runOf("succeeded", { id, launchedBy: claude, tell: "wake", endedAt: 10, ...patch })
+
+  it("tells a batch once, when nothing in it moves alone", () => {
+    const working = runOf("running", { id: "run-2", launchedBy: claude, tell: "wake", group: "g" })
+    assert.deepStrictEqual(dueLetters([ended("run-1", { group: "g" }), working]), [])
+    const waits = runOf("waiting", {
+      id: "run-2",
+      launchedBy: claude,
+      tell: "wake",
+      group: "g",
+      waitingForMe: true,
+    })
+    assert.deepStrictEqual(dueLetters([ended("run-1", { group: "g" }), waits]), [
+      { session: "s-1", runs: ["run-1"], alone: true },
+    ])
+  })
+
+  it("never tells an end twice, nor one nobody owes", () => {
+    assert.deepStrictEqual(
+      dueLetters([ended("run-1", { tell: "told" }), ended("run-2", { tell: null })]),
+      [],
+    )
+  })
+
+  it("makes one letter per session, alone when one of its ends wakes it", () => {
+    const letters = dueLetters([
+      ended("run-2", { tell: "next", endedAt: 20 }),
+      ended("run-1", { tell: "next", endedAt: 10 }),
+      ended("run-3", { launchedBy: { ...claude, session: "s-2" }, tell: "next" }),
+    ])
+    assert.deepStrictEqual(letters, [
+      { session: "s-1", runs: ["run-1", "run-2"], alone: false },
+      { session: "s-2", runs: ["run-3"], alone: false },
+    ])
+    assert.isTrue(dueLetters([ended("run-1", { tell: "next" }), ended("run-2")])[0]?.alone ?? false)
+  })
+
+  it("does not count an interrupted run as an end", () => {
+    assert.deepStrictEqual(
+      dueLetters([runOf("interrupted", { launchedBy: claude, tell: "wake" })]),
+      [],
+    )
+  })
+
+  it("reports each end as Claude reads it, fenced when it read outside", () => {
+    const [one] = reportedRuns([ended("run-1", { readOutside: true, outputs: { n: 1 } })], english)
+    assert.deepStrictEqual(one, {
+      id: "run-1",
+      action: "script:summarize",
+      label: "Summarize",
+      status: "succeeded",
+      data: { target: "team/api!42", outputs: { n: 1 } },
+      outside: true,
+    })
+  })
+})
+
+describe("the notices of a run launched from a session", () => {
+  const claude = { _tag: "Session", session: "s-1", toolUse: "toolu_1", by: "claude" } as const
+
+  it("leads to the session, where its card waits", () => {
+    const notice = noticeOf(runOf("waiting", { launchedBy: claude, waitingForMe: true }))
+    assert.strictEqual(notice?.href, "/sessions/s-1?run=run-1")
+  })
+
+  it("says nothing of an end the session owes, until RunReports sends it", () => {
+    const done = runOf("succeeded", { launchedBy: claude, tell: "wake" })
+    assert.isNull(noticeOf(done))
+    assert.strictEqual(endNoticeOf(done)?.kind, "run.succeeded")
+    assert.strictEqual(endNoticeOf(done)?.key, "run:run-1")
+    assert.strictEqual(noticeOf(runOf("succeeded", { launchedBy: claude }))?.kind, "run.succeeded")
   })
 })

@@ -40,6 +40,7 @@ import {
   type PausedTurns,
   type Quota,
   type SessionCommands,
+  type SessionInbox,
   SessionsLive,
   type SessionTasks,
   type ToolRegistry,
@@ -117,6 +118,7 @@ export type CoreServices =
   | Quota
   | PathCompletions
   | PausedTurns
+  | SessionInbox
   | SessionCommands
   | SessionTasks
   | Preferences

@@ -3,12 +3,15 @@ import {
   type CatalogSnapshot,
   type Grant,
   type LaunchRequest,
+  lettersOf,
   literal,
   ME_GRANT,
   NO_CHOICES,
   type PermissionRequest,
   plan,
   type Run,
+  runReportOf,
+  type SessionEntry,
   type SessionSpec,
   type Subject,
   subjectKey,
@@ -22,6 +25,8 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Exit, Fiber, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
+import { SessionInbox } from "../../../src/server/sessions/index.ts"
+import { Preferences } from "../../../src/server/settings/index.ts"
 import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { first } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -670,6 +675,241 @@ describe("Claude launches, I confirm", () => {
           const run = yield* first(client.WatchRun({ id: runs[0]?.id ?? "" }))
           // Its end goes to Claude by a report, not in the call.
           assert.strictEqual(run.tell, "wake")
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** The entries of the session `id`, from its start, until `done` holds of those seen. */
+const entriesUntil = (id: string, done: (seen: ReadonlyArray<SessionEntry>) => boolean) =>
+  Effect.gen(function* () {
+    const seen: Array<SessionEntry> = []
+    yield* (yield* coreClient).WatchSession({ id }).pipe(
+      Stream.takeUntil((entry) => {
+        seen.push(entry)
+        return done(seen)
+      }),
+      Stream.runDrain,
+    )
+    return seen
+  })
+
+/** The messages Claude got in `entries`. */
+const messagesOf = (entries: ReadonlyArray<SessionEntry>) =>
+  entries.flatMap(({ event }) => (event._tag === "UserMessage" ? [event.text] : []))
+
+/** Whether `entries` hold `count` ends of turns. */
+const turnsEnded = (count: number) => (entries: ReadonlyArray<SessionEntry>) =>
+  entries.filter(({ event }) => event._tag === "TurnFinished").length >= count
+
+/** Sends `text` to the session `id`, then waits for its `turn`th turn to end; what Claude got. */
+const sendAndWait = (id: string, text: string, turn: number) =>
+  Effect.gen(function* () {
+    yield* (yield* coreClient).SendToSession({ id, text })
+    return messagesOf(yield* entriesUntil(id, turnsEnded(turn)))
+  })
+
+/** Launches `name` on the thing from the session `id`, owing it `tell`, as `by`. */
+const launchFrom = (id: string, name: string, tell: "wake" | "next", by: "me" | "claude") =>
+  Effect.gen(function* () {
+    const request = { ...(yield* requestFor({ kind: "probe", name })), session: id }
+    const [run] = yield* (yield* Launcher).launchAll(
+      [request],
+      { _tag: "Session", session: id, toolUse: null, by },
+      { tell, outside: false, grant: ME_GRANT },
+    )
+    return run === undefined ? yield* Effect.die("nothing launched") : run
+  })
+
+/** The run `id` once it ended. */
+const endedRun = (id: string) =>
+  Effect.flatMap(coreClient, (client) =>
+    first(client.WatchRun({ id }), (run: Run) => run.status === "succeeded"),
+  )
+
+describe("The end comes back to Claude", () => {
+  it.live("a slow end wakes Claude once, in a turn of its own, and is told", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        const call = yield* Effect.forkChild(
+          said(id, launchCall({ action: "probe:slow", targets: ["thing#1"], why: "Go.", wait: 0 })),
+        )
+        const card = yield* cardOf(id)
+        const { runs } = yield* client.AnswerLaunch({
+          session: id,
+          card: card.id,
+          answer: { _tag: "Launch", requests: asWritten(card) },
+        })
+        const launched = JSON.parse((yield* Fiber.join(call)).text)
+        assert.notStrictEqual(launched.runs[0].status, "succeeded")
+        const run = runs[0]?.id ?? ""
+        // The letter leaves alone, and Claude answers it.
+        const entries = yield* entriesUntil(id, turnsEnded(2))
+        const letters = messagesOf(entries).filter((text) => runReportOf(text) !== null)
+        assert.lengthOf(letters, 1)
+        assert.deepStrictEqual(runReportOf(letters[0] ?? "")?.report.runs, [
+          { id: run, label: "slow" },
+        ])
+        assert.strictEqual(runReportOf(letters[0] ?? "")?.rest, "")
+        assert.include(letters[0], 'status="succeeded"')
+        yield* first(client.WatchRun({ id: run }), (one: Run) => one.tell === "told")
+        assert.strictEqual((yield* (yield* HeldSessions).get(id)).wakesInARow, 1)
+        // Once: my next message goes alone, and no other letter came.
+        yield* Effect.sleep("3 seconds")
+        const all = yield* sendAndWait(id, "bye", 3)
+        assert.lengthOf(
+          all.filter((text) => runReportOf(text) !== null),
+          1,
+        )
+        assert.strictEqual(all.at(-1), "bye")
+      }),
+    ),
+  )
+
+  it.live("an end owed with my next message waits for it, glued before my text, and tells me", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        yield* sendAndWait(id, "hi", 1)
+        const run = yield* launchFrom(id, "quick", "next", "me")
+        yield* endedRun(run.id)
+        const notices = yield* first(client.WatchNotifications(), (all) =>
+          all.some((one) => one.key === `run:${run.id}`),
+        )
+        const notice = notices.find((one) => one.key === `run:${run.id}`)
+        assert.strictEqual(notice?.kind, "run.succeeded")
+        assert.strictEqual(notice?.href, `/sessions/${id}?run=${run.id}`)
+        // Nothing started a turn by itself.
+        assert.deepStrictEqual(messagesOf(yield* entriesUntil(id, turnsEnded(1))), ["hi"])
+        const sent = yield* sendAndWait(id, "and now?", 2)
+        const read = lettersOf(sent.at(-1) ?? "")
+        assert.deepStrictEqual(
+          read?.letters.map((letter) => letter.from),
+          ["runs"],
+        )
+        assert.strictEqual(read?.rest, "and now?")
+        assert.deepStrictEqual(runReportOf(sent.at(-1) ?? "")?.report.runs, [
+          { id: run.id, label: "quick" },
+        ])
+        yield* first(client.WatchRun({ id: run.id }), (one: Run) => one.tell === "told")
+      }),
+    ),
+  )
+
+  it.live("a stopped session is not woken: its end goes with my next message", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        yield* client.SendToSession({ id, text: "hang" })
+        yield* first(
+          (yield* HeldSessions).changes,
+          (all) => all.find((one) => one.id === id)?.status === "running",
+        )
+        yield* client.InterruptSession({ id })
+        yield* entriesUntil(id, turnsEnded(1))
+        const run = yield* launchFrom(id, "quick", "wake", "claude")
+        yield* endedRun(run.id)
+        yield* first(client.WatchNotifications(), (all) =>
+          all.some((one) => one.key === `run:${run.id}`),
+        )
+        assert.deepStrictEqual(messagesOf(yield* entriesUntil(id, turnsEnded(1))), ["hang"])
+        const sent = yield* sendAndWait(id, "go on", 2)
+        assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "go on")
+      }),
+    ),
+  )
+
+  it.live("the pause of the automations holds a letter alone, never my message", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const preferences = yield* Preferences
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        yield* sendAndWait(id, "hi", 1)
+        yield* preferences.set({ automations: { paused: true } })
+        const run = yield* launchFrom(id, "quick", "wake", "claude")
+        yield* endedRun(run.id)
+        yield* Effect.sleep("3 seconds")
+        assert.deepStrictEqual(messagesOf(yield* entriesUntil(id, turnsEnded(1))), ["hi"])
+        const sent = yield* sendAndWait(id, "still there?", 2)
+        assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "still there?")
+        yield* preferences.set({ automations: { paused: false } })
+      }),
+    ),
+  )
+
+  it.live("the letters of a session leave together, one per sender, alone if one is", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const inbox = yield* SessionInbox
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        yield* sendAndWait(id, "hi", 1)
+        const left: Array<string> = []
+        yield* Effect.forkChild(
+          inbox.sent.pipe(Stream.runForEach(({ key }) => Effect.sync(() => left.push(key)))),
+        )
+        const events = (what: string) =>
+          `<daive-events version="1">\n${what}\n</daive-events>\nAn event you listen to happened.`
+        yield* inbox.post(id, {
+          key: `events:${id}`,
+          text: events("first"),
+          outside: false,
+          alone: false,
+        })
+        yield* inbox.post(id, {
+          key: `events:${id}`,
+          text: events("second"),
+          outside: true,
+          alone: false,
+        })
+        const runs = '<daive-runs version="1">\n</daive-runs>\nA run ended.'
+        // Posting the runs' letter alone leaves the events' one as it is: both go, in one turn.
+        yield* inbox.post(id, { key: "runs:run-1", text: runs, outside: false, alone: true })
+        const sent = messagesOf(yield* entriesUntil(id, turnsEnded(2)))
+        assert.lengthOf(sent, 2)
+        const read = lettersOf(sent[1] ?? "")
+        assert.deepStrictEqual(
+          read?.letters.map((letter) => letter.text),
+          [runs, events("second")],
+        )
+        assert.strictEqual(read?.rest, "")
+        assert.isTrue((yield* (yield* HeldSessions).get(id)).readOutside)
+        yield* Effect.sleep("100 millis")
+        assert.sameMembers(left, ["runs:run-1", `events:${id}`])
+      }),
+    ),
+  )
+
+  it.live("what is owed survives a restart", () =>
+    Effect.gen(function* () {
+      const root = yield* rootWithRepo
+      const [id, run] = yield* daiveAt(root, (folder) =>
+        Effect.gen(function* () {
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          yield* sendAndWait(id, "hi", 1)
+          const run = yield* launchFrom(id, "quick", "next", "me")
+          yield* endedRun(run.id)
+          return [id, run] as const
+        }),
+      )
+      yield* daiveAt(root, () =>
+        Effect.gen(function* () {
+          // The letter is posted again once the runs settled, and goes with my message.
+          yield* Effect.sleep("2500 millis")
+          yield* (yield* coreClient).SendToSession({ id, text: "back" })
+          const sent = messagesOf(
+            yield* entriesUntil(id, (seen) =>
+              messagesOf(seen).some((text) => text.endsWith("back")),
+            ),
+          )
+          assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "back")
+          assert.deepStrictEqual(runReportOf(sent.at(-1) ?? "")?.report.runs, [
+            { id: run.id, label: "quick" },
+          ])
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

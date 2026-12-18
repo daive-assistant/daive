@@ -10,6 +10,7 @@ import { ChildSessionsLive } from "./application/ChildSessions.ts"
 import { Gate } from "./application/Gate.ts"
 import { Launcher } from "./application/Launcher.ts"
 import { RunLog } from "./application/RunLog.ts"
+import { RunReportsLive } from "./application/RunReports.ts"
 import { RunRetention } from "./application/RunRetention.ts"
 import { RunStore } from "./application/RunStore.ts"
 import { Runs } from "./application/Runs.ts"
@@ -30,6 +31,7 @@ export {
   type SessionBounds,
 } from "./application/Launcher.ts"
 export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.ts"
+export { REPORT_AFTER, RunReportsLive } from "./application/RunReports.ts"
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"
 export { Runs } from "./application/Runs.ts"
@@ -54,7 +56,7 @@ export {
   startedAlone,
 } from "./domain/grants.ts"
 export { LAUNCH_TEXTS, needsEnglish } from "./domain/launchTexts.ts"
-export { noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
+export { endNoticeOf, noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
 export { INDEX_LIMIT, triggerKeyOf } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
@@ -65,13 +67,13 @@ export { RunStoreReads } from "./ports/RunStoreReads.ts"
 export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context, with the core's `session` action kind registered and the core's tools of the sessions I opened (`SessionRunToolsLive`). Needs the
+ * Every service of the context, with the core's `session` action kind registered, the core's tools of the sessions I opened (`SessionRunToolsLive`) and what the runs owe those sessions (`RunReportsLive`). Needs the
  * `RunNotices`, `RunStoreReads`, `LinkedSessions` and `ClaudeLimit` ports (given by the app from
  * the notifications, the store and the sessions),
  * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`,
  * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
  */
-export const RunsLive = SessionRunToolsLive.pipe(
+export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       Runs.layer,

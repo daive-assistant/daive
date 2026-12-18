@@ -77,5 +77,23 @@ export class LinkedSessions extends Context.Service<
       }) => Effect.Effect<A, E>,
       decide: (value: A) => PermissionDecision,
     ) => Effect.Effect<A, E | Refused>
+    /**
+     * Posts a letter to the session `session` (the sessions' `SessionInbox.post`), in place of the
+     * one of the same sender (`key` is `"<sender>:…"`): it leaves in a turn of its own when
+     * `alone` and the session is ready, else with my next message. A session not held: nothing.
+     */
+    readonly post: (
+      session: string,
+      letter: {
+        readonly key: string
+        readonly text: string
+        readonly outside: boolean
+        readonly alone: boolean
+      },
+    ) => Effect.Effect<void>
+    /** Drops the letters of `session` that have not left: every one, or those of `sender`. */
+    readonly withdraw: (session: string, sender?: string) => Effect.Effect<void>
+    /** Each letter as it left (`SessionInbox.sent`). */
+    readonly sent: Stream.Stream<{ readonly session: string; readonly key: string }>
   }
 >()("@daive/core/server/runs/LinkedSessions") {}
