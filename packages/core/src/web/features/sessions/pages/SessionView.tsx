@@ -1,58 +1,33 @@
-import {
-  ReceiptsMessages,
-  type Session,
-  type SessionOptions,
-  type Text,
-} from "@daive/sdk/contracts"
+import { ReceiptsMessages, type Session, type SessionOptions } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { SkeletonText, SplitPane } from "@daive/sdk/ui"
+import { SplitPane } from "@daive/sdk/ui"
 import {
-  connectionLostAtom,
   failureTextOf,
   navigate,
-  Seen,
   type SideOpen,
   usePageContext,
   useShortcut,
   useSlots,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
-import { ArrowRight } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { CheckoutChanges } from "../../workspaces/index.ts"
-import { Composer } from "../components/composer/Composer.tsx"
-import { Conversation } from "../components/conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
-import { useStableActions } from "../components/conversation/SessionActions.tsx"
-import { useRequestAnswer } from "../components/conversation/useRequestAnswer.ts"
 import { RerunContext, useRerun } from "../components/conversation/useRerun.tsx"
+import { SessionBody } from "../components/SessionBody.tsx"
 import { OverviewSide } from "../components/session/OverviewSide.tsx"
 import { SessionHeader, type SessionTab } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
-import {
-  ErrorStrip,
-  PlanStrip,
-  PluginStrips,
-  StatusStrip,
-  WaitingStrip,
-} from "../components/session/Strips.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
-import {
-  closeSessionAtom,
-  interruptSessionAtom,
-  removeQueuedMessageAtom,
-  sendToSessionAtom,
-  setSessionOptionsAtom,
-} from "../data/sessions.ts"
+import { closeSessionAtom, sessionRefusedAtom, setSessionOptionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import { lastEndOf, lastMessageOf, seqOfRequest } from "../model/conversationModel.ts"
+import { lastEndOf, seqOfRequest } from "../model/conversationModel.ts"
 import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
-import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
-import type { Turn } from "../model/turnsModel.ts"
+import { sessionTabRoute } from "../model/sessionsModel.ts"
 import {
   availableSidesOf,
   fileSidesOf,
@@ -64,12 +39,7 @@ import {
   splitsFor,
   withOpenSide,
 } from "../model/sideModel.ts"
-
-/** What a new session suggests to start with: a click sends it. */
-const SUGGESTIONS = ["suggestExplain", "suggestTests", "suggestBranch"] as const
-
-/** The message that picks up a cut answer, as the server sends it after a parked answer. */
-const RESUME = "continue"
+import type { Turn } from "../model/turnsModel.ts"
 
 /** The side the page was left with for this session, if any. */
 const readWantedSide = (session: string): string | null => {
@@ -123,17 +93,10 @@ export const SessionView = ({
   const id = session.id
   const t = useT(SessionsWebMessages)
   const text = useText()
-  const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
-  const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
-  const removeQueued = useAtomSet(removeQueuedMessageAtom, { mode: "promiseExit" })
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
+  const setRefused = useAtomSet(sessionRefusedAtom(id))
   const close = useAtomSet(closeSessionAtom, { mode: "promiseExit" })
   const { sessionPanels, sessionSides } = useSlots()
-  const lost = useAtomValue(connectionLostAtom)
-  const [error, setError] = useState<Text | null>(null)
-  const clearError = useCallback(() => setError(null), [])
-  const input = useRef<HTMLTextAreaElement>(null)
-  const scroller = useRef<HTMLDivElement>(null)
   // A session without a folder has no changes to show: its conversation, whatever the route.
   const tab: SessionTab = session.workspace === null ? "conversation" : routed
   const onTab = useCallback(
@@ -198,9 +161,8 @@ export const SessionView = ({
     [sides, openPluginSide, askSide],
   )
 
-  const reading = useSessionReading(session, scroller)
-  const { entries, items, turns, full, plan, waiting, waitingAway, search, jump, scrollToSeq } =
-    reading
+  const reading = useSessionReading(session)
+  const { items, turns, search, jump, scrollToSeq, scroller } = reading
   const showTurn = reading.showTurn
   const toggleOverview = useCallback(() => toggleSide(OVERVIEW_SIDE), [toggleSide])
   usePageContext(
@@ -353,121 +315,27 @@ export const SessionView = ({
     return () => cancelAnimationFrame(frame)
   }, [wanted])
 
-  const failureOf = (exit: Exit.Exit<unknown, unknown>) => failureTextOf(exit)
-  const sendText = async (message: string) =>
-    failureOf(await send({ payload: { id, text: message } }))
   const onOptions = async (options: SessionOptions) =>
-    setError(failureOf(await setOptions({ payload: { id, options } })))
-  const answering = useRequestAnswer(id, { onFailure: setError })
-  const actions = useStableActions({ ...answering, openTurn: showTurn })
+    setRefused(failureTextOf(await setOptions({ payload: { id, options } })))
   const onClose = async (worktree: "keep" | "remove") => {
     const exit = await close({ payload: { id, worktree } })
     if (Exit.isSuccess(exit)) navigate("/sessions")
-    return failureOf(exit)
+    return failureTextOf(exit)
   }
   const panels = sessionPanels.filter(({ value }) => value.when?.(session) ?? true)
-  const lastMessage = lastMessageOf(items)
   const lastEnd = lastEndOf(items)
-  const modeWords = t(
-    MODES.find((mode) => mode.value === session.permissionMode)?.label ?? "modeDefault",
-  )
-  const where =
-    session.worktree?.branch ?? session.cwd.split("/").filter(Boolean).at(-1) ?? session.cwd
-
-  // The intro only for a session that never had a message: one whose conversation is still
-  // being read shows its skeleton, never the suggestions of a new session.
-  const empty = session.started ? (
-    <div className="flex flex-col gap-6">
-      <SkeletonText lines={3} />
-      <SkeletonText lines={5} />
-    </div>
-  ) : (
-    <div className="flex flex-col gap-4 py-10">
-      <p className="text-body text-secondary">
-        {t("newIntro", { title: session.title, where, mode: modeWords })}
-      </p>
-      <ul aria-label={t("suggestions")} className="flex flex-col gap-2">
-        {SUGGESTIONS.map((key) => (
-          <li key={key}>
-            <button
-              type="button"
-              disabled={lost}
-              title={lost ? t("disconnected") : t("suggestionSend")}
-              onClick={() => void sendText(t(key)).then(setError)}
-              className="group flex w-full items-center gap-2 rounded-lg border border-default bg-raised px-3 py-2 text-left text-body text-primary transition-colors hover:border-working-line hover:bg-selected/60 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <span className="min-w-0 flex-1">{t(key)}</span>
-              <ArrowRight
-                aria-hidden
-                className="size-4 shrink-0 text-tertiary transition-colors group-hover:text-accent"
-              />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
 
   const conversationColumn = (
     <div
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${tab === "conversation" ? "" : "hidden"}`}
     >
-      {entries === undefined ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-6 px-6 py-6">
-          {reading.failed ? (
-            <p role="alert" className="text-small text-danger">
-              {t("conversationFailed")}
-            </p>
-          ) : (
-            <>
-              <SkeletonText lines={3} />
-              <SkeletonText lines={5} />
-            </>
-          )}
-        </div>
-      ) : (
-        // Behind the Changes tab, it listens to nothing: what Claude writes is read on the way back.
-        <Seen when={tab === "conversation"}>
-          <Conversation
-            session={session}
-            items={items}
-            turns={turns}
-            full={full}
-            actions={actions}
-            empty={empty}
-            scroller={scroller}
-            hit={reading.hit}
-            wanted={wanted?.seq ?? null}
-            receipts={reading.receipts}
-          />
-        </Seen>
-      )}
-      <StatusStrip
-        session={session}
-        lastError={lastEnd?.error ?? null}
-        onResume={() => void sendText(RESUME).then(setError)}
-        onRetry={lastMessage === null ? null : () => void sendText(lastMessage).then(setError)}
-      />
-      {waiting === null || !waitingAway ? null : (
-        <WaitingStrip
-          count={session.pending.length}
-          onGo={() => reveal(document.getElementById(requestAnchor(waiting.id)))}
-        />
-      )}
-      {plan === null ? null : <PlanStrip plan={plan} />}
-      <ErrorStrip error={error} onDone={clearError} />
-      <PluginStrips session={session} />
-      <Composer
-        session={session}
-        connected={!lost}
-        inputRef={input}
-        autoFocus={!session.started}
-        actions={{
-          send: sendText,
-          stop: async () => failureOf(await interrupt({ payload: { id } })),
-          removeQueued: async (message) =>
-            failureOf(await removeQueued({ payload: { id, message } })),
-        }}
+      {/* Behind the Changes tab, it listens to nothing: what Claude writes is read on the way back. */}
+      <SessionBody
+        session={id}
+        surface="page"
+        reading={reading}
+        seen={tab === "conversation"}
+        wanted={wanted?.seq ?? null}
       />
     </div>
   )

@@ -36,11 +36,13 @@ export const reveal = (element: Element | null, block: ScrollLogicalPosition = "
 }
 
 /**
- * What a reader of a session's conversation needs, on its page or in a tile: its entries as
- * items and turns, the turn shown whole, the search and its hit, the request that waits out of
- * view, the plan, and the moves through the turns, all of them on the box `scroller`.
+ * What a reader of a session's conversation needs, on its page, in a tile or in a panel: its
+ * entries as items and turns, the turn shown whole, the search and its hit, the request that waits
+ * out of view, the plan, and the moves through the turns, all of them on the box `scroller`.
  */
 export interface SessionReading {
+  /** The box the conversation scrolls in: `SessionBody` gives it to `Conversation`. */
+  readonly scroller: RefObject<HTMLDivElement | null>
   /** `undefined` while the conversation is read; see `failed`. */
   readonly entries: ReadonlyArray<SessionEntry> | undefined
   readonly failed: boolean
@@ -115,11 +117,9 @@ export const useReceipts = (
  * reader (`conversationAtom`): a session opened by an action shows its first message as the
  * action's.
  */
-export const useSessionReading = (
-  session: Session,
-  scroller: RefObject<HTMLDivElement | null>,
-): SessionReading => {
+export const useSessionReading = (session: Session): SessionReading => {
   const id = session.id
+  const scroller = useRef<HTMLDivElement>(null)
   // The entries alone: what Claude is writing is read by its block, never here.
   const conversation = useAtomValue(conversationAtom(id))
   const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
@@ -210,6 +210,7 @@ export const useSessionReading = (
   )
 
   return {
+    scroller,
     entries,
     failed: AsyncResult.isFailure(conversation),
     items,

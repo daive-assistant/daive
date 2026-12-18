@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+import {
+  AssistantText,
+  ME_GRANT,
+  Session,
+  SessionEntry,
+  type SessionEvent,
+  TurnFinished,
+  UserMessage,
+} from "@daive/sdk/contracts"
+import { useAtomValue } from "@effect/atom-react"
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import type { ReactNode } from "react"
+import { SessionConversation } from "./components/SessionConversation.tsx"
+import { SessionTile } from "./components/SessionTile.tsx"
+import { shownSessionsAtom } from "./data/sessions.ts"
+import SessionPage from "./pages/SessionPage.tsx"
+import { cleanup, makeFakeDaive, mountOn } from "./redrawsHarness.tsx"
+
+const session = (id: string, patch: Partial<Session> = {}) =>
+  new Session({
+    id,
+    title: "Sign the outgoing webhooks",
+    cwd: "/work/api",
+    status: "idle",
+    model: "opus",
+    effort: "high",
+    permissionMode: "default",
+    origin: null,
+    run: null,
+    workspace: null,
+    worktree: null,
+    result: null,
+    readOutside: false,
+    grant: ME_GRANT,
+    createdAt: 0,
+    updatedAt: 0,
+    started: true,
+    live: false,
+    pending: [],
+    queued: [],
+    costUsd: 0.42,
+    lastWords: null,
+    lastTool: null,
+    context: null,
+    receipt: null,
+    ...patch,
+  })
+
+const numbered = (events: ReadonlyArray<SessionEvent>) =>
+  events.map((event, index) => new SessionEntry({ seq: index + 1, at: index, event }))
+
+const answered = numbered([
+  new UserMessage({ text: "Sign the webhooks" }),
+  new AssistantText({ text: "The body is signed." }),
+  new TurnFinished({ error: null, costUsd: 0.42, durationMs: 4_000 }),
+])
+
+/** What `shownSessionsAtom` holds, written where the test reads it. */
+const Shown = () => <output data-testid="shown">{useAtomValue(shownSessionsAtom).join(",")}</output>
+
+/** The three surfaces that draw a session Daive holds, each with what tells it is there. */
+const SURFACES: ReadonlyArray<readonly [string, ReactNode]> = [
+  ["page", <SessionPage key="page" params={{ id: "s1" }} />],
+  ["tile", <SessionTile key="tile" session="s1" actions={null} />],
+  ["panel", <SessionConversation key="panel" session="s1" />],
+]
+
+afterEach(cleanup)
+
+describe("a session's body", () => {
+  for (const [surface, ui] of SURFACES) {
+    it(`draws the conversation, the strips and the composer on the ${surface}`, async () => {
+      const fake = makeFakeDaive()
+      await fake.setSessions([session("s1", { status: "failed" })])
+      await fake.addEntries("s1", answered)
+      const mounted = await mountOn(
+        fake,
+        <>
+          {ui}
+          <Shown />
+        </>,
+      )
+      const body = mounted.container.querySelector(`[data-surface="${surface}"]`)
+      assert.isNotNull(body, "one body, drawn for its surface")
+      assert.strictEqual(mounted.container.querySelectorAll("[data-surface]").length, 1)
+      assert.include(body?.textContent ?? "", "The body is signed.")
+      // What happened to the last answer, above the composer.
+      assert.include(body?.textContent ?? "", "Retry")
+      assert.isNotNull(body?.querySelector("textarea"))
+      // Shown here, the session is looked at: what arrives about it is read, not toasted.
+      const shown = mounted.container.querySelector('[data-testid="shown"]')
+      assert.strictEqual(shown?.textContent, "s1")
+
+      await mounted.show(<Shown />)
+      assert.strictEqual(
+        mounted.container.querySelector('[data-testid="shown"]')?.textContent,
+        "",
+        "it tells nothing once it is gone",
+      )
+    })
+  }
+
+  it("says what a new session is for on the page, and what the panel was given there", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1", { started: false }), session("s2", { started: false })])
+    await fake.addEntries("s1", [])
+    await fake.addEntries("s2", [])
+    const page = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    assert.include(page.container.textContent, "Explain this repository to me")
+    const panel = await mountOn(
+      fake,
+      <SessionConversation session="s2" intro="Write an agent with me" />,
+    )
+    assert.include(panel.container.textContent, "Write an agent with me")
+    assert.notInclude(panel.container.textContent, "Explain this repository to me")
+  })
+
+  it("draws two tiles of two sessions side by side, each told shown", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1"), session("s2")])
+    await fake.addEntries("s1", answered)
+    await fake.addEntries("s2", answered)
+    const mounted = await mountOn(
+      fake,
+      <>
+        <SessionTile session="s1" actions={null} />
+        <SessionTile session="s2" actions={null} />
+        <Shown />
+      </>,
+    )
+    assert.strictEqual(mounted.container.querySelectorAll('[data-surface="tile"]').length, 2)
+    assert.strictEqual(
+      mounted.container.querySelector('[data-testid="shown"]')?.textContent,
+      "s1,s2",
+    )
+  })
+})
