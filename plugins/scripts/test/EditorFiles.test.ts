@@ -230,6 +230,11 @@ describe("the editors' files", () => {
             ]),
             [["gitlab", "GitLab", "daive:gitlab", ["getMergeRequest"]]],
           )
+          // A run that starts as the catalog changes gets the modules of the catalog as it is.
+          yield* SubscriptionRef.set(catalog, snapshotOf([], [review]))
+          assert.deepStrictEqual(Object.keys(yield* editor.modules), ["actions"])
+          yield* SubscriptionRef.set(catalog, snapshotOf([readMr], [review]))
+          assert.deepStrictEqual(Object.keys(yield* editor.modules), ["actions", "gitlab"])
           // GitLab gone from the catalog: its module goes, daive:actions stays.
           yield* SubscriptionRef.set(catalog, snapshotOf([], [review]))
           yield* waitFor(Effect.map(fs.exists(`${modulesFolder}/gitlab.ts`), (there) => !there))

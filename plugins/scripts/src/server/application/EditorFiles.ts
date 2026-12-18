@@ -3,7 +3,7 @@ import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { CatalogSnapshot, InputSpec, Refused } from "@daive/sdk/contracts"
 import { Catalog, PluginContext, Plugins, writeAtomically } from "@daive/sdk/server"
-import { Context, Effect, FileSystem, Layer, Path, Ref, Semaphore, Stream } from "effect"
+import { Context, Effect, FileSystem, Layer, Option, Path, Ref, Semaphore, Stream } from "effect"
 import { inputDeclarationsOf } from "../../shared/declarations.ts"
 import {
   type ScriptModule,
@@ -81,7 +81,8 @@ export class EditorFiles extends Context.Service<
   EditorFiles,
   {
     /**
-     * The generated modules a script may import now, by id (`actions`, a plugin's id), as files.
+     * The generated modules a script may import now, by id (`actions`, a plugin's id), as files
+     * that say what the catalog says now.
      * `daive:core` is not one: it is the runtime's own (`RUNTIME_MODULE_FILES`).
      */
     readonly modules: Effect.Effect<Readonly<Record<string, string>>>
@@ -92,7 +93,7 @@ export class EditorFiles extends Context.Service<
      * Refused for a script that does not exist.
      */
     readonly types: (script: string | null) => Effect.Effect<ScriptTypes, Refused>
-    /** Writes the modules and `.types` now, from the catalog and the scripts last seen. */
+    /** Writes the modules and `.types` now, from the catalog and the scripts of the moment. */
     readonly sync: Effect.Effect<void>
   }
 >()("@daive/plugin-scripts/EditorFiles") {
@@ -144,8 +145,17 @@ export class EditorFiles extends Context.Service<
         })),
       ]
 
-      /** The modules, written; a module whose plugin gives nothing any more goes. */
+      /**
+       * The modules of the catalog as it is now, written; a module whose plugin gives nothing any
+       * more goes. The catalog is read here, not where its changes are followed: what follows them
+       * is a moment late, and a run started meanwhile would load a module that lacks a function.
+       */
       const writeModules = Effect.gen(function* () {
+        const now = yield* Stream.runHead(catalog.changes)
+        if (Option.isSome(now)) {
+          const { launchables, functions, stores } = now.value
+          yield* Ref.set(seenCatalog, { launchables, functions, stores })
+        }
         const made = modulesOf(yield* Ref.get(seenCatalog), yield* Ref.get(pluginNames))
         const files: Record<string, string> = {}
         for (const one of made) {
@@ -218,7 +228,7 @@ export class EditorFiles extends Context.Service<
           (a, b) =>
             a.launchables === b.launchables && a.functions === b.functions && a.stores === b.stores,
         ),
-        Stream.runForEach((part) => Effect.andThen(Ref.set(seenCatalog, part), writeAll)),
+        Stream.runForEach(() => writeAll),
         Effect.forkScoped,
       )
       yield* plugins.changes.pipe(
@@ -259,7 +269,9 @@ export class EditorFiles extends Context.Service<
         )
 
       return EditorFiles.of({
-        modules: Ref.get(written),
+        modules: writing.withPermits(1)(
+          Effect.andThen(writeModules.pipe(logged("The modules of the scripts")), Ref.get(written)),
+        ),
         scriptModules: Effect.gen(function* () {
           const part = yield* Ref.get(seenCatalog)
           const names = yield* Ref.get(pluginNames)
