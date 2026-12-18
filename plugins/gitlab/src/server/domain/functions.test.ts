@@ -7,6 +7,7 @@ import {
   labelsInputOf,
   usernamesInputOf,
 } from "./functions.ts"
+import { inertOf } from "./inert.ts"
 import { requestOf, WRITE_ROUTES } from "./writes.ts"
 
 const job = (id: number, name: string, status: string, stage = "deploy"): PipelineJob => ({
@@ -105,7 +106,7 @@ describe("descriptionUpdateOf: a description written over the one read", () => {
     expect(descriptionUpdateOf("a\nb", "a\r\nb")).toEqual({ _tag: "Unchanged" })
   })
 
-  it("keeps the lines already there, but for their mentions, and makes the new ones inert", () => {
+  it("sends the lines already there as they are, and makes the new ones inert", () => {
     expect(
       descriptionUpdateOf(
         "Fixes the login.\n\nThanks @alice.",
@@ -113,10 +114,182 @@ describe("descriptionUpdateOf: a description written over the one read", () => {
       ),
     ).toEqual({
       _tag: "Update",
-      text: "Fixes the login.\n\nThanks \\@alice.\n\\/merge\ncc \\@bob",
+      text: "Fixes the login.\n\nThanks @alice.\n\\/merge\ncc \\@bob",
       added: ["\\/merge", "cc \\@bob"],
       removed: [],
     })
+  })
+
+  const sentOver = (current: string, wanted: string) => {
+    const update = descriptionUpdateOf(current, wanted)
+    return update._tag === "Update" ? update.text : update
+  }
+
+  it("leaves alone a mention that notified already, whatever changes around it", () => {
+    const current =
+      "Reviewers:\n- @alice\n- [ ] tests (@team/back-end, @bob.l)\n1. @first_last: docs"
+    expect(sentOver(current, `${current}\n- [x] done`)).toBe(`${current}\n- [x] done`)
+    // Even where the new lines would have put it in code.
+    expect(sentOver("cc @alice", "```\ncc @alice\n```")).toBe("```\ncc @alice\n```")
+    expect(sentOver("cc @alice", "See `\ncc @alice")).toBe("See `\ncc @alice")
+  })
+
+  it("leaves alone a whole block that did not change: code, links, HTML, comments", () => {
+    for (const block of [
+      "Run `@alice` then\n[ask @bob](https://example.com/@bob).",
+      "```ts\n/** @param a */\n\n/usr/bin/env\n```",
+      "- a list\n\n      @indented\n\n  ```\n  @decorated\n  ```",
+      "<!-- @reviewers: fill this\n\n/label ~bug is for GitLab\n-->",
+      "<details><summary>@alice wrote</summary>\n@bob\n</details>",
+      "> @alice said\n> `<T>` and <https://example.com>",
+    ]) {
+      const current = `Before\n\n${block}\n\nAfter @zoe`
+      const wanted = `New @dan\n\nBefore, changed\n\n${block}\n\nAfter @zoe\n\nMore @eve`
+      const inert = block.replace("\n/label", "\n\\/label")
+      expect(sentOver(current, wanted), block).toBe(
+        `New \\@dan\n\nBefore, changed\n\n${inert}\n\nAfter @zoe\n\nMore \\@eve`,
+      )
+    }
+  })
+
+  it("keeps the lines of a closed block of code when others of it change", () => {
+    expect(sentOver("```\n@Input() a\n/b\nc\n```", "```\n@Input() a\n/b\nd\n```")).toBe(
+      "```\n@Input() a\n/b\nd\n```",
+    )
+  })
+
+  it("escapes a mention that was not one, once what kept it quiet may be gone", () => {
+    for (const [current, wanted, sent] of [
+      // A fence closed sooner, opened later, or never closed.
+      ["```\na\n@alice\n```", "```\na\n```\n@alice\n```", "```\na\n```\n\\@alice\n```"],
+      [
+        "```\n\n@alice\n\n```",
+        "```\n```\n\n@alice\n\n```\n```",
+        "```\n```\n\n\\@alice\n\n```\n```",
+      ],
+      // A code span that a new line above pairs otherwise.
+      ["`@alice`", "`\n`@alice`", "`\n`\\@alice`"],
+      // A link whose definition is gone.
+      ["[@alice][x]\n\n[x]: https://example.com", "[@alice][x]\n\nx", "[\\@alice][x]\n\nx"],
+      // A footnote nothing referred to: GitLab did not show it.
+      ["a\n\n[^1]: @alice", "a[^1]\n\n[^1]: @alice", "a[^1]\n\n[^1]: ./\\@alice"],
+      ["[^1]: n\n\n    x\ncc @alice", "x\ncc @alice", "x\ncc \\@alice"],
+      // Front matter that is no longer closed.
+      ["---\na: 1\n\n@alice\n\n---", "---\na: 1\n\n@alice", "---\na: 1\n\n\\@alice"],
+      // A cell past the columns of its table is not shown.
+      ["|a|\n|-|\n|b| @alice |", "|a|c|\n|-|-|\n|b| @alice |", "|a|c|\n|-|-|\n|b| \\@alice |"],
+      // Math over several blocks.
+      ["$$\n\n@alice\n\n$$", "\n\n@alice\n\n", "\n\n\\@alice\n\n"],
+      // A name that a new line would shorten: `_a @al_` is `@al`.
+      ["b @al_", "_a\nb @al_", "_a\nb \\@al_"],
+    ] as const) {
+      expect(sentOver(current, wanted), current).toBe(sent)
+    }
+  })
+
+  it("escapes a mention below what it does not follow, though it may not have had to", () => {
+    expect(sentOver("a\n\n<table>\n\n@alice", "b\n\n<table>\n\n@alice")).toBe(
+      "b\n\n<table>\n\n\\@alice",
+    )
+    // The image of a link is no concern of it.
+    const badge = '<a href="https://e.org/a?b=1&c=2"><img src="https://e.org/i.png"></a>'
+    expect(sentOver(`a\n\n${badge}`, `b\n\n${badge}`)).toBe(`b\n\n${badge}`)
+    // A tag closed there may now close one left open above: the address is then a name.
+    expect(sentOver("> by</b>@al", "x <b>\n\n> by</b>@al")).toBe("x <b>\n\n> by</b>\\@al")
+  })
+
+  it("leaves alone what stands above all that changed, however it is read", () => {
+    const table = "<table>\n<tr><td>@alice</td></tr>\n</table>\n\n- **@bob**: api\n- `x` by @carol"
+    expect(sentOver(table, `${table}\n\nDone, @dan.`)).toBe(`${table}\n\nDone, \\@dan.`)
+    // But not where a line below may change it: a comment closed now, math, a description's term.
+    for (const [current, wanted, sent] of [
+      ["<!-- a\n\n@alice", "<!-- a\n\n@alice\n\n-->\n\nb", "<!-- a\n\n@alice\n\n-->\n\nb"],
+      ["x <!-- a\n\n@alice_", "x <!-- a\n\n@alice_\n\n-->", "x <!-- a\n\n\\@alice_\n\n-->"],
+      ["$$\n\n@alice_", "$$\n\n@alice_\n\n$$", "$$\n\n\\@alice_\n\n$$"],
+      // Left open, a tag that makes text of the code after it: the code added is inert all the same.
+      ["a <select>", "a <select>\n\n`@bob`", "a \\<select>\n\n`\\@bob`"],
+      // So deep that GitLab gave up, and mentioned nobody.
+      [`cc @alice\n\n${"<b>".repeat(4100)}`, "cc @alice\n\nDone", "cc \\@alice\n\nDone"],
+    ] as const) {
+      expect(sentOver(current, wanted), current).toBe(sent)
+    }
+  })
+
+  it("leaves alone a name in bold, quoted or struck in plain text", () => {
+    expect(sentOver("- **@alice**: api\n- ~~@bob~~", "- **@alice**: api\n- new\n- ~~@bob~~")).toBe(
+      "- **@alice**: api\n- new\n- ~~@bob~~",
+    )
+  })
+
+  it("wakes no mention up through code that GitLab renders as a table", () => {
+    const table = (language: string, name: string) =>
+      `\`\`\`${language}\n{"markdown":true,"items":[\n{"a":"${name}"}\n]}\n\`\`\``
+    // Its language is new: it says no more than the code it is.
+    expect(sentOver(table("json", "@alice"), table("json:table", "@alice"))).toBe(
+      table("json", "@alice"),
+    )
+    expect(sentOver("Fix.", `Fix.\n\n${table("json:table", "\\u0040alice")}`)).toBe(
+      `Fix.\n\n${table("json", "\\u0040alice")}`,
+    )
+  })
+
+  it("escapes what a block left open, or read over a blank line, kept from mentioning", () => {
+    for (const current of [
+      '<span class="idiff">\n\n@alice',
+      "x <a>\\</a>\n\n@alice",
+      "x \\<!-- <pre> -->\n\n@alice",
+      "[a](b<!--) <pre> -->\n\n@alice",
+      "\uFEFF\n---\n\n@alice\n\n---",
+    ]) {
+      expect(sentOver(current, "Fixed.\n\n@alice"), current).toBe("Fixed.\n\n\\@alice")
+    }
+    expect(sentOver("Term\n\n:      @alice", "# Term\n\n:      @alice")).toBe(
+      "# Term\n\n:      \\@alice",
+    )
+  })
+
+  it("answers at once, however long and hostile the description", () => {
+    const long = 99_000
+    const fill = (part: string) => part.repeat(Math.floor(long / part.length))
+    for (const text of [
+      `- a${"\n".repeat(40_000)}  b @alice`,
+      fill("a\n\n"),
+      fill("\n"),
+      `${fill("\\")}@alice`,
+      fill("[x]: "),
+      fill("]:%"),
+      fill("|%a"),
+      `href=${" ".repeat(long)}`,
+      `]:${" ".repeat(long)}`,
+      `\`\`\`${"a".repeat(long)}`,
+      fill("> "),
+      fill("```\n"),
+      fill("<a "),
+      fill("@a "),
+      fill("](\n"),
+      fill("[["),
+      fill("|@"),
+      fill("[[a|\n"),
+      `](${" ".repeat(long)}`,
+      fill("- [^a]: "),
+      fill("<!--\n"),
+      fill("  ```\n"),
+    ]) {
+      const started = performance.now()
+      inertOf(text)
+      descriptionUpdateOf(text, `b\n${text}\nc`)
+      descriptionUpdateOf("a", text)
+      // Linear, it takes some tens of milliseconds; quadratic, it takes minutes.
+      expect(performance.now() - started, JSON.stringify(text.slice(0, 12))).toBeLessThan(5_000)
+    }
+  })
+
+  it("refuses a new line in HTML that lasts past a blank line", () => {
+    expect(descriptionUpdateOf("<pre>\n\na", "<pre>\n\na\n\n@all")).toEqual({
+      _tag: "InHtmlBlock",
+      line: "@all",
+    })
+    expect(sentOver("<pre>a</pre>\nb", "<pre>a</pre>\nb\nc @all")).toBe("<pre>a</pre>\nb\nc \\@all")
   })
 
   it("escapes a quick action a kept line holds: GitLab reads them in the whole text it is sent", () => {
@@ -182,13 +355,15 @@ describe("descriptionUpdateOf: a description written over the one read", () => {
     expect(descriptionUpdateOf("```\n<div>\n@alice\n</div>\n```", "<div>\n@alice\n</div>")).toEqual(
       { _tag: "InHtmlBlock", line: "@alice" },
     )
-    expect(descriptionUpdateOf("<b>@alice</b>", "<b>@alice</b>\n\nDone.")).toEqual({
+    // The block goes on over the blank line: a new line there is refused, whatever it says.
+    expect(descriptionUpdateOf("<pre>\n@alice", "<pre>\n@alice\n\nDone.")).toEqual({
       _tag: "InHtmlBlock",
-      line: "<b>@alice</b>",
+      line: "Done.",
     })
-    expect(descriptionUpdateOf("<div>\n\\@alice", "<div>\n\\@alice\n\nDone.")).toEqual({
+    // A tag there would make text of the code below, where an escape shows and the name is live.
+    expect(descriptionUpdateOf("`a`\n\n<tr><select>", "<tr><select>\n\n`@bob`")).toEqual({
       _tag: "InHtmlBlock",
-      line: "\\@alice",
+      line: "<tr><select>",
     })
     // One without any: sent as it is.
     expect(descriptionUpdateOf("<details>\nold", "<details>\nold\n\nDone.")).toEqual({

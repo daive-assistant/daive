@@ -242,7 +242,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "description.tooLong":
       "The description is longer than Daive holds: I change it on GitLab myself.",
     "description.inHtmlBlock":
-      "A line inside an HTML block of the description is new or holds an @, where a mention would notify: nothing was sent.",
+      "A line inside an HTML block of the description is new, or holds an @ that could notify someone it did not: nothing was sent.",
     "description.changed":
       "The description changed on GitLab since Daive read it: nothing was sent, so that nobody’s edit is lost.",
     "description.refused": "GitLab refuses the description.",
