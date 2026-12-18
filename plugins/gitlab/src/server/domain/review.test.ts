@@ -27,6 +27,38 @@ describe("inertOf: what Daive posts acts with nobody's rights", () => {
     expect(inertOf("<details>\n@all\n</details>\n> <div>\n- <!-- x -->\n 1. <p>\na <b>")).toBe(
       "\\<details>\n\\@all\n\\</details>\n> \\<div>\n- \\<!-- x -->\n 1. \\<p>\na <b>",
     )
+    // Where a link goes, a backslash is lost: it goes to no name.
+    expect(inertOf("[x](@ana) [x](<%40ana>) [x](\n&#64ana)")).toBe(
+      "[x](./\\@ana) [x](<./%40ana>) [x](\n./\\@ana)",
+    )
+    expect(inertOf("[x]: @ana\n[[@ana]] [[x|@ana]] [[ %40ana]]")).toBe(
+      "[x]: ./\\@ana\n\\[[\\@ana]] \\[[x|\\@ana]] \\[[ %40ana]]",
+    )
+    expect(inertOf("a [[1, 2], [3]] [[page]] | [x](https://e.org/%40ana) |")).toBe(
+      "a [[1, 2], [3]] [[page]] | [x](https://e.org/%40ana) |",
+    )
+    // Split over lines, in a quote too, or written for GitLab to read it a second time.
+    expect(inertOf("> [x](\n> @ana)\n\n[x](< %40ana>) [x]\\(%40ana) [x]&#40;%40ana)")).toBe(
+      "> [x](\n> ./\\@ana)\n\n[x](< ./%40ana>) [x]\\(./%40ana) [x]&#40;./%40ana)",
+    )
+    // Tags that make text of the code after them, or code, or a link, of what they say.
+    expect(
+      inertOf('a <select> `@ana`\na <a href="%40ana">x</a> <pre lang="json:table"> <b>x</b> <kbd>'),
+    ).toBe(
+      'a \\<select> `\\@ana`\na \\<a href="%40ana">x</a> \\<pre lang="json:table"> <b>x</b> <kbd>',
+    )
+    expect(inertOf("`Map<string, Title>` \\<select> \\\\<select>")).toBe(
+      "`Map<string, Title>` \\<select> \\\\\\<select>",
+    )
+    // The title of an alert loses it too, and code rendered as a table may write it otherwise.
+    expect(inertOf("> [!NOTE] cc @ana\n> [!TIP]\n> ok")).toBe(
+      "> \\[!NOTE] cc \\@ana\n> [!TIP]\n> ok",
+    )
+    expect(inertOf("```json:table\n{}\n```")).toBe("```json\n{}\n```")
+    // A block of HTML in a note, a description or a drawn table.
+    expect(inertOf("[^1]: <div>\n: <div>\n+---+\n| <div> |")).toBe(
+      "[^1]: ./\\<div>\n: \\<div>\n\\+---+\n| <div> |",
+    )
     expect(inertOf("\\\\@ana")).toBe("\\\\\\@ana")
     expect(inertOf("```suggestion\n/** @param retries */\n```")).toBe(
       "```suggestion\n\\/** \\@param retries */\n```",
