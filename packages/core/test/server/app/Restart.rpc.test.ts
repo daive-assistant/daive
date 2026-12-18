@@ -17,7 +17,7 @@ import {
   type TargetLookup,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
-import { conversation, step } from "@daive/sdk/sandbox"
+import { conversation, coreTools, step } from "@daive/sdk/sandbox"
 import { type ActionKind, RunInterrupted, type RunScope } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
@@ -32,6 +32,29 @@ import { makeRepo } from "../workspaces/repos.ts"
 
 // Two or three Daives one after the other, on real repositories: more than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
+
+/** Sleeps ten minutes at most, a note for its wake-up; then, woken, it answers. */
+const SLEEPS = conversation("sleepsTenMinutes", {
+  turns: [
+    [
+      step.callDaive(coreTools.sleepUntil, { minutes: 10, note: "look at the build again" }),
+      step.say("Asleep."),
+    ],
+    [step.say("Awake.")],
+  ],
+})
+
+/** The sleep of the session `id` in the file of `home`, moved by `move` as time would. */
+const moveSleep = (home: string, id: string, move: (sleep: Record<string, unknown>) => void) => {
+  const path = `${home}/sessions.json`
+  const file = JSON.parse(readFileSync(path, "utf8")) as {
+    sessions: Array<{ session: { id: string; sleep?: Record<string, unknown> | null } }>
+  }
+  const sleep = file.sessions.find((one) => one.session.id === id)?.session.sleep
+  if (sleep === null || sleep === undefined) throw new Error("Not asleep.")
+  move(sleep)
+  writeFileSync(path, JSON.stringify(file))
+}
 
 /** Refused for want of quota, the limit resets in 400 ms; then it goes on. */
 const REFUSED_ONCE = conversation("refusedOnce", {
@@ -950,5 +973,80 @@ describe("runs across a restart of Daive", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
       }),
     ),
+  )
+
+  it.live(
+    "keeps a sleep and its note; its deadline passed while Daive was off wakes it, a day late oversleeps",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        const daive = TestApp({ home, conversations: [SLEEPS] })
+
+        // Three sessions fall asleep; the Daive stops.
+        const ids = yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          return yield* Effect.forEach(["late", "overslept", "armed"], (title) =>
+            Effect.gen(function* () {
+              const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title })
+              yield* sessions.send(session.id, "/conversation sleepsTenMinutes")
+              yield* eventually(sessions.get(session.id), (now) => now.sleep?.state === "asleep")
+              return session.id
+            }),
+          )
+        }).pipe(Effect.provide(daive), Effect.scoped)
+        const [late, overslept, armed] = ids
+        if (late === undefined || overslept === undefined || armed === undefined) return
+        assert.include(readFileSync(`${home}/sessions.json`, "utf8"), "look at the build again")
+        // While it was off: one deadline passed a minute ago, one more than a day ago; one sleep
+        // was still armed, its turn cut.
+        const now = Date.now()
+        moveSleep(home, late, (sleep) => {
+          sleep.deadline = now - 60_000
+          sleep.since = now - 120_000
+        })
+        moveSleep(home, overslept, (sleep) => {
+          sleep.deadline = now - 25 * 3_600_000
+          sleep.since = now - 26 * 3_600_000
+        })
+        moveSleep(home, armed, (sleep) => {
+          sleep.state = "armed"
+          sleep.since = null
+        })
+
+        yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          // The late one wakes alone, with its note, saying how late.
+          const woke = yield* sessions.watch(late).pipe(
+            Stream.filter((entry) => !entry.rebuilt && entry.event._tag === "UserMessage"),
+            Stream.runHead,
+            Effect.timeout("10 seconds"),
+          )
+          const text =
+            woke._tag === "Some" && woke.value.event._tag === "UserMessage"
+              ? woke.value.event.text
+              : ""
+          assert.include(text, "Why now: the deadline passed (1 minute)")
+          assert.include(text, "Your note: look at the build again")
+          yield* eventually(
+            sessions.get(late),
+            (one) => (one.sleep ?? null) === null && one.status === "idle",
+          )
+          // The one a day late waits for me, and I am told.
+          const late2 = yield* eventually(
+            sessions.get(overslept),
+            (one) => one.sleep?.state === "overslept",
+          )
+          assert.strictEqual(late2.status, "idle")
+          const client = yield* coreClient
+          yield* first(client.WatchNotifications(), (all: ReadonlyArray<Notification>) =>
+            all.some((one) => one.kind === "session.overslept"),
+          )
+          // The armed one no longer sleeps.
+          assert.strictEqual((yield* sessions.get(armed)).sleep ?? null, null)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })

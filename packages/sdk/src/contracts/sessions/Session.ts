@@ -23,6 +23,7 @@ import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
 import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
+import { SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -159,7 +160,16 @@ export class SessionSpec extends Schema.Class<SessionSpec>("SessionSpec")({
    * interval): what waits for the person and a turn that fails still notify.
    */
   quiet: Schema.optionalKey(Schema.Boolean),
+  /**
+   * It gets the core's tool `sleep_until` (`canSleepOf`). Absent: a session no run opened does, one
+   * a run opened does not, unless its kind asks for it.
+   */
+  canSleep: Schema.optionalKey(Schema.Boolean),
 }) {}
+
+/** Whether a session opened with `spec` gets the core's tool `sleep_until`. */
+export const canSleepOf = (spec: Pick<SessionSpec, "canSleep" | "run">): boolean =>
+  spec.canSleep ?? spec.run === undefined
 
 /**
  * - `idle`: nothing under way; the next message starts a turn.
@@ -466,6 +476,16 @@ export class Session extends Schema.Class<Session>("Session")({
   receipt: Schema.NullOr(ReceiptSummary).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** What slows it down now (`SessionDelay`); absent or `null`: nothing. Never kept: written `null`. */
   delay: Schema.optionalKey(Schema.NullOr(SessionDelay)),
+  /**
+   * Claude's sleep (`SessionSleep`), from its call of `sleep_until` to its wake-up message; absent
+   * or `null` otherwise. Kept across restarts. Never its note.
+   */
+  sleep: Schema.optionalKey(Schema.NullOr(SessionSleep)),
+  /**
+   * The turns Daive opened alone in a row, since my last message: its wakes. Absent: none. At
+   * `SLEEP_LIMITS.inARow`, `sleep_until` is refused.
+   */
+  wakesInARow: Schema.optionalKey(Schema.Int),
 }) {}
 
 /** `RequestWait` as a schema: what the request a session waits on asks of me. */
@@ -501,6 +521,8 @@ export const SessionSummary = Schema.Struct({
   readOutside: Schema.Boolean,
   /** Its turn waits for Claude's usage limit to reset (`TurnPause`); absent or `null` otherwise. */
   pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
+  /** Claude's sleep, as every view shows it (never its note); absent or `null` otherwise. */
+  sleep: Schema.optionalKey(Schema.NullOr(SessionSleep)),
 })
 export type SessionSummary = typeof SessionSummary.Type
 
@@ -525,6 +547,7 @@ export const sessionSummaryOf = (session: Session): SessionSummary => {
     updatedAt: session.updatedAt,
     readOutside: session.readOutside,
     ...(session.pause === undefined ? {} : { pause: session.pause }),
+    ...(session.sleep === undefined ? {} : { sleep: session.sleep }),
   }
 }
 
@@ -751,6 +774,8 @@ export class TurnFinished extends Schema.TaggedClass<TurnFinished>()("TurnFinish
   limit: Schema.optionalKey(Schema.Literal("turns")),
   /** The person stopped it: it did not end by itself. */
   stopped: Schema.optionalKey(Schema.Boolean),
+  /** It ended because the session falls asleep (`sleep_until`): its process closes now. */
+  asleep: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 /** Something Daive itself says in a conversation, e.g. that its process was closed. */
 export class SessionNotice extends Schema.TaggedClass<SessionNotice>()("SessionNotice", {
@@ -782,6 +807,16 @@ export class TaskEnded extends Schema.TaggedClass<TaskEnded>()("TaskEnded", {
   durationMs: Schema.NullOr(Schema.Number),
 }) {}
 
+/**
+ * Claude's wait ended without its wake-up message (`Session.sleep` is `null` again): I wrote, I
+ * cancelled it or stopped the session, its turn failed, or tasks still ran in the background when
+ * the turn ended. Told live only: a conversation read again after a restart has none.
+ */
+export class SleepCancelled extends Schema.TaggedClass<SleepCancelled>()("SleepCancelled", {
+  id: Schema.String,
+  why: SleepCancelledWhy,
+}) {}
+
 export const SessionEvent = Schema.Union([
   UserMessage,
   AssistantText,
@@ -794,6 +829,7 @@ export const SessionEvent = Schema.Union([
   SessionNotice,
   ResultDeclared,
   TaskEnded,
+  SleepCancelled,
 ])
 export type SessionEvent = typeof SessionEvent.Type
 

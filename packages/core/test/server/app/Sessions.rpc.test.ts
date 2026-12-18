@@ -812,6 +812,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }),
         "core_find_actions",
         "core_launch",
         "core_runs",
+        "core_sleep_until",
         "core_stop_run",
         "greeter_greet",
       ])

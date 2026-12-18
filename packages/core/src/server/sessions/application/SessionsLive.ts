@@ -2,18 +2,23 @@ import { basename } from "node:path"
 import {
   Allow,
   boundedResultOf,
+  cancelledPrefixOf,
+  canSleepOf,
   type DeclaredResult,
   Deny,
+  isSleeping,
   isTextKey,
   isUnderWay,
   LAUNCH_PARK_MS,
   literal,
   ME_GRANT,
   type MoveTo,
+  modeAtMost,
   nextTurn,
   PermissionAnswered,
   PermissionAsked,
   type PermissionDecision,
+  type PermissionMode,
   PermissionRequest,
   type QueuedMessage,
   type QuotaWindow,
@@ -33,8 +38,12 @@ import {
   type SessionOptions,
   SessionOrigin,
   type SessionSlashCommand,
+  type SessionSleep,
   SessionSpec,
   SessionsMessages,
+  SLEEP_TOOL_NAME,
+  SleepCancelled,
+  type SleepCancelledWhy,
   SPAN_ATTRIBUTES,
   SPAN_NAMES,
   TaskEnded,
@@ -46,7 +55,9 @@ import {
   type TurnWaiting,
   UserMessage,
   VOCABULARY_ONLY,
+  type Wake,
   WorkspacesMessages,
+  wakeMessageOf,
   worksInBackground,
 } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
@@ -86,7 +97,7 @@ import { cleanOutput } from "../domain/commandOutput.ts"
 import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"
-import { reloadLineOf, SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
+import { reloadLineOf, SESSION_MODEL_TEXTS, SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
 import { isMine } from "../domain/mine.ts"
 import {
   asked,
@@ -126,6 +137,18 @@ import {
   SESSIONS_FILE_SPEC,
   SESSIONS_FILE_VERSION,
 } from "../domain/sessionsFile.ts"
+import {
+  armedSleepOf,
+  cursorBefore,
+  dueAtOf,
+  heldAs,
+  keptNoteOf,
+  type SleepAfterTurn,
+  sleepAfterTurn,
+  sleepIdOf,
+  sleepRefusalOf,
+  wokenSleep,
+} from "../domain/sleep.ts"
 import { liveTasks, type TaskReport } from "../domain/taskBook.ts"
 import { resumedTitleOf } from "../domain/titles.ts"
 import {
@@ -139,6 +162,7 @@ import {
   PARKED,
   type TurnRefused,
 } from "../ports/ClaudeCode.ts"
+import { JournalCursor, type JournalReads } from "../ports/JournalCursor.ts"
 import {
   type SessionNoticeKind,
   type SessionNoticeLevel,
@@ -146,7 +170,12 @@ import {
 } from "../ports/SessionNotices.ts"
 import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
-import { HeldSessions, type SendOptions } from "./HeldSessions.ts"
+import {
+  HeldSessions,
+  type SendOptions,
+  type SleepCall,
+  type SleepOutcome,
+} from "./HeldSessions.ts"
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
@@ -273,6 +302,18 @@ interface Held {
    * transcript read back at each opening, until my next message.
    */
   cut: number
+  /**
+   * The note Claude left for its wake-up (`sleep_until`), kept in `sessions.json` beside the
+   * session, never in it; `null` without a sleep.
+   */
+  sleepNote: string | null
+  /** When its turn under way began: a sleep listens to the events from there by default. */
+  turnFrom: number
+  /**
+   * The mode its turns open in since Daive woke it alone: mine by default at most. `null`: its
+   * own. My next message gives it its own again.
+   */
+  lowered: PermissionMode | null
 }
 
 /**
@@ -338,6 +379,11 @@ export const SessionsService = Layer.effectContext(
     const preferences = yield* Preferences
     const quota = yield* Quota
     const timing = yield* PauseTiming
+    // Optional: a test of the sessions alone has no journal, where nothing happened.
+    const journal = Option.getOrElse(
+      yield* Effect.serviceOption(JournalCursor),
+      (): JournalReads => ({ happened: () => Effect.succeed(null) }),
+    )
     const redactor = yield* Redactor
     const gate = yield* PluginGate
     const worktrees = yield* Worktrees
@@ -390,7 +436,7 @@ export const SessionsService = Layer.effectContext(
       )
       yield* file.write({
         version: SESSIONS_FILE_VERSION,
-        sessions: all.map(({ session, spec, waits, cut }) => ({
+        sessions: all.map(({ session, spec, waits, cut, sleepNote }) => ({
           // References and states only: no queued text, no words of Claude,
           // no tool input but what is parked, scrubbed; a restart drops them anyway.
           session: new Session({
@@ -408,6 +454,7 @@ export const SessionsService = Layer.effectContext(
             now,
           ).map((request) => scrubbedRequest(request, scrub)),
           ...(cut > 0 ? { cut } : {}),
+          ...(sleepNote === null || (session.sleep ?? null) === null ? {} : { sleepNote }),
         })),
       })
       const queues = savedQueuesOf(
@@ -511,6 +558,7 @@ export const SessionsService = Layer.effectContext(
       known: boolean,
       parked: ReadonlyArray<PermissionRequest> = [],
       cut = 0,
+      sleepNote: string | null = null,
     ) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
@@ -545,6 +593,9 @@ export const SessionsService = Layer.effectContext(
           resumedFrom: null,
           resuming: false,
           cut,
+          sleepNote,
+          turnFrom: now,
+          lowered: null,
         }
         // What Claude Code keeps of it, for a session that started before this Daive did.
         if (!known) {
@@ -660,9 +711,23 @@ export const SessionsService = Layer.effectContext(
       }
     }
 
+    /** Claude's sleep in `one` ends without its wake-up, and the conversation says why. */
+    const endSleep = (one: Held, why: SleepCancelledWhy) =>
+      Effect.gen(function* () {
+        const sleep = one.session.sleep ?? null
+        if (sleep === null) return
+        one.sleepNote = null
+        yield* update(one, { sleep: null })
+        yield* append(one, new SleepCancelled({ id: sleep.id, why }))
+      })
+
     /** Ends the turn of `one`: nothing is under way, and whoever waited for that is told. */
     const endTurn = (one: Held, ended: "idle" | "failed", stopped = false) =>
       Effect.gen(function* () {
+        // A sleep the turn armed and did not fall into: its turn was cut.
+        if (one.session.sleep?.state === "armed") {
+          yield* endSleep(one, stopped ? "stopped" : ended === "failed" ? "failed" : "cancelled")
+        }
         one.turn = false
         one.stopping = false
         one.resumedFrom = null
@@ -961,6 +1026,7 @@ export const SessionsService = Layer.effectContext(
       Effect.gen(function* () {
         one.turn = true
         one.turnEnded = yield* Deferred.make<void>()
+        one.turnFrom = yield* Clock.currentTimeMillis
         yield* update(one, {
           status: pendingOf(one).length > 0 ? "waiting" : "running",
           stoppedAt: null,
@@ -1250,6 +1316,21 @@ export const SessionsService = Layer.effectContext(
         one.resumedFrom = null
         // Claude Code's own words: scrubbed before they become a literal (conversation, run).
         const error = event.error === null || stopped ? null : yield* redactor.scrub(event.error)
+        // Claude called `sleep_until` in this turn: it falls asleep now, unless the turn says not.
+        const armed = one.session.sleep?.state === "armed" ? one.session.sleep : null
+        const fell: SleepAfterTurn | null =
+          armed === null
+            ? null
+            : sleepAfterTurn(
+                armed,
+                {
+                  queued: one.queue.length > 0,
+                  failed: error !== null,
+                  stopped,
+                  background: worksInBackground(one.session),
+                },
+                yield* Clock.currentTimeMillis,
+              )
         yield* one.draft.offer(null)
         yield* append(
           one,
@@ -1259,10 +1340,19 @@ export const SessionsService = Layer.effectContext(
             costUsd,
             reportedUsd,
             ...(stopped ? { stopped: true } : {}),
+            ...(fell?._tag === "Sleep" ? { asleep: true as const } : {}),
           }),
         )
         one.session = new Session({ ...one.session, costUsd })
         disarm(one)
+        if (fell?._tag === "Cancel") yield* endSleep(one, fell.why)
+        if (fell?._tag === "Sleep") {
+          // Its process closes at once: its place is free, and nothing of Claude Code starts a turn
+          // by itself. No notice that it finished: it sleeps.
+          if (one.process === process) yield* closeProcess(one)
+          one.session = new Session({ ...one.session, sleep: fell.sleep })
+          return yield* endTurn(one, "idle")
+        }
         // Claude's words come first; what Daive says of it is a notice after them.
         if (after !== null && after._tag === "Fail" && !stopped) {
           yield* append(
@@ -1366,6 +1456,18 @@ export const SessionsService = Layer.effectContext(
         const action = spec.action
         // What the session's spec keeps it from, then what plugins keep every session from.
         const disallowed = [...(spec.disallowedTools ?? []), ...(yield* registry.rules)]
+        // The core's `sleep_until` only to a session that may sleep, with its line of instructions.
+        const sleeps = canSleepOf(spec)
+        const given = (yield* registry.toolsFor(
+          spec.tools ?? [],
+          spec.daiveTools,
+          isMine(spec),
+        )).filter((tool) => sleeps || tool.name !== SLEEP_TOOL_NAME)
+        const instructions = given.some((tool) => tool.name === SLEEP_TOOL_NAME)
+          ? [spec.instructions, SESSION_MODEL_TEXTS.sleepHint]
+              .filter((line) => line !== undefined && line !== "")
+              .join("\n\n")
+          : spec.instructions
         return {
           cwd: session.cwd,
           sessionId: session.id,
@@ -1375,15 +1477,13 @@ export const SessionsService = Layer.effectContext(
           effort: session.effort ?? undefined,
           maxTurns: spec.maxTurns,
           result: spec.result,
-          permissionMode: session.permissionMode,
-          instructions: spec.instructions,
+          permissionMode: one.lowered ?? session.permissionMode,
+          instructions,
           ...(action === undefined ? {} : { action }),
           ...(spec.origin === undefined
             ? {}
             : { origin: { plugin: spec.origin.plugin, kind: spec.origin.kind } }),
-          tools: (yield* registry.toolsFor(spec.tools ?? [], spec.daiveTools, isMine(spec))).map(
-            bound(one),
-          ),
+          tools: given.map(bound(one)),
           ...(spec.builtinTools === undefined ? {} : { builtinTools: spec.builtinTools }),
           ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
           // The Claude Code plugin folders the active plugins ship, unless isolated.
@@ -1475,6 +1575,7 @@ export const SessionsService = Layer.effectContext(
         yield* append(one, new UserMessage({ text }))
         one.turn = true
         one.turnEnded = yield* Deferred.make<void>()
+        one.turnFrom = yield* Clock.currentTimeMillis
         arm(one)
         yield* update(one, {
           status: pendingOf(one).length > 0 ? "waiting" : "running",
@@ -1526,6 +1627,35 @@ export const SessionsService = Layer.effectContext(
     /** A session I hold, opened by me: its paused turn resumes as my message would. */
     const heldByMe = (one: Held) => one.session.run === null && one.session.origin === null
 
+    /** Whether `one` is due to wake up, and nothing else of it waits or works. */
+    const wakesUp = (one: Held) =>
+      !one.turn && one.queue.length === 0 && one.session.sleep?.state === "due"
+
+    /**
+     * Starts the turn `one` wakes up on, its message from its sleep and its note: the sleep is
+     * over, and a turn more Daive opened alone is counted. `mine` ("Wake now") keeps the session's
+     * mode; otherwise the turn opens in my default mode at most. `null` when it no longer sleeps.
+     */
+    const beginWake = (one: Held, mine: boolean) =>
+      Effect.gen(function* () {
+        const sleep = one.session.sleep ?? null
+        if (sleep === null || !isSleeping(sleep)) return null
+        const now = yield* Clock.currentTimeMillis
+        // Woken by me while it slept: I am why. Overslept, its deadline still is.
+        const wake: Wake =
+          mine && sleep.state === "asleep" ? { _tag: "Me" } : (sleep.wake ?? { _tag: "Me" })
+        const text = wakeMessageOf(sleep, one.sleepNote ?? "", wake, now)
+        one.sleepNote = null
+        one.lowered = mine ? null : modeAtMost(one.session.permissionMode, yield* defaultMode)
+        one.session = new Session({
+          ...one.session,
+          sleep: null,
+          wakesInARow: mine ? 0 : (one.session.wakesInARow ?? 0) + 1,
+        })
+        yield* beginTurn(one, text)
+        return text
+      })
+
     /** A turn let through the gate: a message to send, or a paused turn to resume (`null`). */
     interface Admitted {
       readonly one: Held
@@ -1538,7 +1668,10 @@ export const SessionsService = Layer.effectContext(
      */
     const letThrough = (due: ReadonlySet<string>) =>
       Effect.gen(function* () {
-        const { atOnce } = (yield* preferences.get).sessions
+        const now = yield* preferences.get
+        const { atOnce } = now.sessions
+        // A wake of Claude is a start nobody launched: the pause of the automations holds it.
+        const paused = now.automations.paused
         const admitted: Array<Admitted> = []
         for (;;) {
           const waiting: Array<TurnWaiting> = []
@@ -1550,6 +1683,12 @@ export const SessionsService = Layer.effectContext(
               waiting.push({ id: one.session.id, since: first.at, mine })
             } else if (due.has(one.session.id) && one.turn && pause !== null && !one.resuming) {
               waiting.push({ id: one.session.id, since: pause.since, mine: heldByMe(one) })
+            } else if (!paused && wakesUp(one)) {
+              // Never mine: one place is always left for me.
+              const sleep = one.session.sleep
+              if (sleep !== null && sleep !== undefined) {
+                waiting.push({ id: one.session.id, since: dueAtOf(sleep), mine: false })
+              }
             }
           }
           const id = nextTurn(waiting, workingNow(), atOnce)
@@ -1560,6 +1699,10 @@ export const SessionsService = Layer.effectContext(
             if (message === null) break
             yield* beginTurn(one, message.text)
             admitted.push({ one, text: message.text })
+          } else if (wakesUp(one)) {
+            const text = yield* beginWake(one, false)
+            if (text === null) break
+            admitted.push({ one, text })
           } else {
             // Taken now, so that the next one counts it: `resumeTaken` gives it back.
             one.resuming = true
@@ -1568,6 +1711,12 @@ export const SessionsService = Layer.effectContext(
         }
         const working = workingNow()
         for (const one of held.values()) {
+          // What holds a due wake now: the pause, or the place kept for me.
+          const sleep = one.session.sleep ?? null
+          if (sleep !== null && wakesUp(one)) {
+            const shown = heldAs(sleep, paused ? "paused" : "place")
+            if (shown !== sleep) yield* update(one, { sleep: shown })
+          }
           const [first] = one.queue
           const now =
             awaitsPlace(one) && first !== undefined ? { since: first.at, working, atOnce } : null
@@ -1608,6 +1757,24 @@ export const SessionsService = Layer.effectContext(
     const wake: Effect.Effect<void> = Effect.asVoid(Effect.forkIn(drain(), scope))
 
     /**
+     * The session's own mode again, after turns Daive opened alone in a lowered one: told to its
+     * process, if it has one, which says the mode in effect, written in the session.
+     */
+    const ownMode = (one: Held) =>
+      Effect.gen(function* () {
+        if (one.lowered === null) return
+        one.lowered = null
+        const process = one.process
+        if (process === null) return
+        const mode = yield* process.conversation
+          .configure({ permissionMode: one.session.permissionMode })
+          .pipe(Effect.orElseSucceed(() => undefined))
+        if (mode !== undefined && mode !== one.session.permissionMode) {
+          yield* update(one, { permissionMode: mode })
+        }
+      })
+
+    /**
      * Sends `text` to `one`: it starts a turn, or waits for the one under way, or for a place
      * (unless `now`). This send answers for its own turn: what it let through for another session
      * goes on by itself. Mine or a plugin's, it lifts the mark of a queue that waited for my word:
@@ -1619,10 +1786,19 @@ export const SessionsService = Layer.effectContext(
         yield* one.load
         // My message: what a restart cut is no longer said (published with what follows).
         one.cut = 0
+        // A sleeping session answers me: its wake-up is cancelled, and Claude reads it first.
+        const sleep = one.session.sleep ?? null
+        const sent =
+          sleep !== null && isSleeping(sleep) ? `${cancelledPrefixOf(sleep.id)}${text}` : text
+        if (sleep !== null && isSleeping(sleep)) yield* endSleep(one, "wrote")
+        if ((one.session.wakesInARow ?? 0) > 0) {
+          one.session = new Session({ ...one.session, wakesInARow: 0 })
+        }
+        yield* ownMode(one)
         const at = yield* Clock.currentTimeMillis
         const message: QueuedMessage = {
           id: crypto.randomUUID(),
-          text,
+          text: sent,
           at,
           ...(options?.by === "plugin" ? { by: "plugin" as const } : {}),
         }
@@ -1729,6 +1905,8 @@ export const SessionsService = Layer.effectContext(
      */
     const interruptTurn = (one: Held, keep = false) =>
       Effect.gen(function* () {
+        // Asleep, due or overslept: stopping it cancels its wake-up.
+        if (!one.turn && isSleeping(one.session.sleep)) return yield* endSleep(one, "stopped")
         const drop = keep ? Effect.void : dropQueue(one)
         // Paused for want of quota: its process is closed, or has nothing under way. Stopping it
         // ends the turn, stopped, whoever is opening the process to resume it.
@@ -1871,8 +2049,13 @@ export const SessionsService = Layer.effectContext(
     // What the last Daive held. A session that was working was cut by the restart, unless it
     // waited on requests, which it kept parked, or for Claude's usage limit to reset: its turn
     // still waits, and goes on by itself, once the runs had the time to follow theirs again.
-    for (const { session, spec, parked, cut } of (yield* file.read).sessions) {
+    for (const { session, spec, parked, cut, sleepNote } of (yield* file.read).sessions) {
       const pause = isUnderWay(session.status) ? (session.pause ?? null) : null
+      // A sleep still armed: the restart cut its turn. One that sleeps, is due or overslept still
+      // does, its deadline where it was; what held a due one is looked at again.
+      const kept = session.sleep ?? null
+      const sleep: SessionSleep | null =
+        kept === null || kept.state === "armed" ? null : { ...kept, held: null }
       // Its queue is read apart, from `session-queues.json`, below.
       const one = yield* hold(
         new Session({
@@ -1885,12 +2068,14 @@ export const SessionsService = Layer.effectContext(
           pending: [],
           pause,
           delay: null,
+          sleep,
         }),
         spec,
         !session.started,
         parked,
         // What ran in its background when the last Daive stopped: Daive never sees its end.
         (cut ?? 0) + (session.background ?? 0),
+        sleep === null ? null : (sleepNote ?? ""),
       )
       if (pause !== null) {
         one.turn = true
@@ -1924,9 +2109,10 @@ export const SessionsService = Layer.effectContext(
       yield* resumeDue(now)
     }).pipe(Effect.repeat(Schedule.spaced(timing.every)), Effect.forkScoped)
 
-    // More places, or fewer: what waits for one is looked at again.
+    // More places, or fewer, or the automations paused or resumed: what waits for one (a due
+    // wake) is looked at again.
     yield* preferences.changes.pipe(
-      Stream.map((now) => now.sessions.atOnce),
+      Stream.map((now) => `${now.sessions.atOnce}:${now.automations.paused}`),
       Stream.changes,
       Stream.runForEach(() => drain()),
       Effect.forkScoped,
@@ -2226,6 +2412,41 @@ export const SessionsService = Layer.effectContext(
         Effect.map(find(id), (one) => Option.fromNullOr(one.session.result)),
       ),
 
+      sleep: Effect.fn("sessions.HeldSessions.sleep")(function* (id, call) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        return yield* sleepIn(yield* find(id), call)
+      }),
+
+      wake: Effect.fn("sessions.HeldSessions.wake")(function* (id, sleepId, cause) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = held.get(id)
+        if (one === undefined) return
+        if (cause._tag === "Me") return yield* Effect.ignore(wakeNowOf(one))
+        yield* wakeSleep(one, sleepId, cause)
+      }),
+
+      wakeNow: Effect.fn("sessions.HeldSessions.wakeNow")(function* (id) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        yield* wakeNowOf(yield* find(id))
+      }),
+
+      cancelSleep: Effect.fn("sessions.HeldSessions.cancelSleep")(function* (id) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        if ((one.session.sleep ?? null) === null) {
+          return yield* refused(SessionsMessages.text("notAsleep"))
+        }
+        yield* endSleep(one, "cancelled")
+      }),
+
+      loseSleep: Effect.fn("sessions.HeldSessions.loseSleep")(function* (id, sleepId, lost) {
+        const one = held.get(id)
+        const sleep = one?.session.sleep ?? null
+        if (one === undefined || sleep === null || sleep.id !== sleepId || sleep.lost === lost)
+          return
+        yield* update(one, { sleep: { ...sleep, lost } })
+      }),
+
       relocate: Effect.fn("sessions.HeldSessions.relocate")(function* (id, cwd, origin) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
@@ -2339,6 +2560,57 @@ export const SessionsService = Layer.effectContext(
         return done.value
       }) as SessionRequests["Service"]["settle"],
     })
+
+    /** Claude's call of `sleep_until` in `one`: armed, or why not. */
+    const sleepIn = (one: Held, call: SleepCall): Effect.Effect<SleepOutcome> =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const from = call.since === "now" ? cursorBefore(now + 1) : cursorBefore(one.turnFrom)
+        const happened = call.until === null ? null : yield* journal.happened(call.until, from)
+        const refusal = sleepRefusalOf({
+          background: one.session.background ?? 0,
+          wakesInARow: one.session.wakesInARow ?? 0,
+          happened,
+        })
+        if (refusal !== null) return refusal
+        const sleep = armedSleepOf({
+          id: sleepIdOf(crypto.randomUUID()),
+          until: call.until,
+          about: call.about,
+          deadline: now + call.minutes * 60_000,
+          from,
+        })
+        one.sleepNote = keptNoteOf(call.note)
+        yield* update(one, { sleep })
+        return { _tag: "Armed", sleep } as const
+      })
+
+    /** The sleep `sleepId` of `one` is due by `wake`, or overslept; the pass of the wakes looks again. */
+    const wakeSleep = (one: Held, sleepId: string, cause: Wake) =>
+      Effect.gen(function* () {
+        const next = wokenSleep(one.session.sleep ?? null, sleepId, cause)
+        if (next === null) return
+        yield* update(one, { sleep: next, updatedAt: yield* Clock.currentTimeMillis })
+        if (next.state === "overslept") yield* notify(one, "overslept", "attention")
+        if (next.state === "due") yield* wake
+      })
+
+    /** "Wake now": `one` wakes up at once, on my place, in its own mode. */
+    const wakeNowOf = (one: Held) =>
+      Effect.gen(function* () {
+        const text = yield* turns.withPermits(1)(
+          Effect.gen(function* () {
+            if (one.turn || !isSleeping(one.session.sleep)) {
+              return yield* refused(SessionsMessages.text("notAsleep"))
+            }
+            return yield* beginWake(one, true)
+          }),
+        )
+        if (text === null) return
+        // Those that still wait are told how many work now.
+        yield* wake
+        yield* openAndSend(one, text)
+      })
 
     const pauses = PausedTurns.of({
       retry: Effect.fn("sessions.PausedTurns.retry")(function* (id) {

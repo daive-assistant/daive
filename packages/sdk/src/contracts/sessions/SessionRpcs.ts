@@ -158,6 +158,23 @@ export class SessionRpcs extends RpcGroup.make(
     payload: { id: Schema.String },
     error: Refused,
   }),
+  /**
+   * "Wake now": the sleeping session `id` (asleep, due or overslept) wakes up at once, in its own
+   * mode, on my place: neither the place kept for me nor the pause of the automations holds it. A
+   * session that does not sleep is refused `core.sessions.notAsleep`.
+   */
+  Rpc.make("WakeSession", {
+    payload: { id: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * "Cancel the wake-up" and "Discard": the session `id` no longer waits; Claude is not told. A
+   * session that does not sleep is refused `core.sessions.notAsleep`.
+   */
+  Rpc.make("CancelSleep", {
+    payload: { id: Schema.String },
+    error: Refused,
+  }),
   /** Ends the turn under way; the session stays, for the next message. */
   Rpc.make("InterruptSession", {
     payload: { id: Schema.String },

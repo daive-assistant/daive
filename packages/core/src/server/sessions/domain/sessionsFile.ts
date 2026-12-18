@@ -21,6 +21,11 @@ export const SavedSession = Schema.Struct({
    * said again at each opening until my next message in it. Absent: none. No label is kept.
    */
   cut: Schema.optionalKey(Schema.Number),
+  /**
+   * The note Claude left for its wake-up (`sleep_until`), while it sleeps: Claude's own words, the
+   * one text of a conversation the file keeps, gone once its wake-up message is sent.
+   */
+  sleepNote: Schema.optionalKey(Schema.String),
 })
 export type SavedSession = typeof SavedSession.Type
 

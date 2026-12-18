@@ -37,6 +37,10 @@ export const SessionsMessages = defineMessages("core.sessions", {
     quotaStillRefused: (p: { at: number; until: number }, f: Formatters) =>
       `Still refused at ${f.time(p.at)}. Resumes at ${f.time(p.until)}.`,
     notPaused: "This turn is not waiting for Claude's usage limit.",
+    notAsleep: "This session is not asleep.",
+    /** The notification `session.overslept`: `dueAt` is when it was due (epoch ms). */
+    overslept: (p: { dueAt: number }, f: Formatters) =>
+      `It was due at ${f.time(p.dueAt)}, while Daive was off or the machine slept. It did not wake up alone.`,
     /** The notification `quota.reached`: `until` is when the limit resets (epoch ms). */
     quotaReachedTitle: (p: { until: number }, f: Formatters) =>
       `Claude's usage limit is reached until ${f.time(p.until)}`,

@@ -37,6 +37,61 @@ export const SESSION_MODEL_TEXTS = {
    */
   ranByPerson:
     "The person ran this command themselves, in their own shell and environment, from the session's folder, instead of letting you run it. Use its output below as the result of this call; do not run it again unless asked.",
+  /** Added to the instructions of a session given `sleep_until`. */
+  sleepHint: "To wait for something, call sleep_until and end your turn.",
+} as const
+
+/** "45 minutes", "3 hours", "2 days": a span as the model reads it. */
+const wordsOf = (ms: number): string => {
+  const minutes = Math.max(0, Math.round(ms / 60_000))
+  if (minutes < 120) return `${minutes} minute${minutes === 1 ? "" : "s"}`
+  const hours = Math.round(minutes / 60)
+  return hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`
+}
+
+/** `(pipeline: failed)`, or nothing. */
+const factsOf = (facts: Readonly<Record<string, string | number | boolean>>): string => {
+  const entries = Object.entries(facts)
+  return entries.length === 0
+    ? ""
+    : ` (${entries.map(([name, value]) => `${name}: ${String(value)}`).join(", ")})`
+}
+
+/** What Claude reads when it calls `sleep_until`, decided by `domain/sleep.ts` and the tool. */
+export const SLEEP_TEXTS = {
+  /** It sleeps once its turn ends. `about`: what the event is about, as its plugin says it. */
+  armed: (input: {
+    readonly event: string | null
+    readonly about: string | null
+    readonly inMs: number
+  }): string => {
+    const what =
+      input.event === null
+        ? `for ${wordsOf(input.inMs)}`
+        : `until ${input.event}${input.about === null ? "" : ` on ${input.about}`} or in ${wordsOf(input.inMs)}`
+    return `You will fall asleep when this turn ends, ${what}. End your turn now.`
+  },
+  /** Armed, on something Daive does not follow now: only the deadline may wake it. */
+  notFollowed: (about: string) =>
+    ` Daive does not follow ${about} now, so this event may never come: the deadline will wake you up.`,
+  happened: (agoMs: number, facts: Readonly<Record<string, string | number | boolean>>) =>
+    `It already happened ${wordsOf(agoMs)} ago${factsOf(facts)}. You are not going to sleep: go on. If this was before your last push, call again with since: "now".`,
+  unknownEvent: (name: string, known: ReadonlyArray<string>, kind: string | null) =>
+    known.length === 0
+      ? `No event is called ${name}, and no event is declared${kind === null ? "" : ` about ${kind}`}.`
+      : `No event is called ${name}. Events${kind === null ? "" : ` about ${kind}`}: ${known.join(", ")}.`,
+  nothingCalled: (about: string) => `Nothing here is called ${about}.`,
+  notAbout: (event: string, kind: string) =>
+    `${event} happens to ${kind}: give a reference of one in about.`,
+  unreadableFilter: (reason: string, fields: ReadonlyArray<string>) =>
+    `${reason} Fields of this event: ${fields.length === 0 ? "none" : fields.join(", ")}.`,
+  background:
+    "Background tasks still run: Claude Code wakes you when they end. You are not going to sleep.",
+  inARow: (count: number) =>
+    `Daive started ${count} turns on its own since the person last wrote. Stop and say where you are.`,
+  minutes: (min: number, max: number) =>
+    `minutes must be a whole number from ${min} to ${max}: a deadline is always required.`,
+  notInTurn: "sleep_until is called last in a turn: you are not in one.",
 } as const
 
 /** What a program a tool of Daive runs reads when it calls another tool of the session. */
