@@ -5,6 +5,7 @@ import {
   type HoldReason,
   literal,
   ME_GRANT,
+  QuotaWindow,
   type Rule,
   type Run,
   TargetUnreachable,
@@ -14,9 +15,10 @@ import type { ActionKind, TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import { gateStateOf } from "../../../src/server/runs/domain/gate.ts"
+import { gateStateOf, quotaUntilOf } from "../../../src/server/runs/domain/gate.ts"
 import { holdOf } from "../../../src/server/runs/domain/runRecord.ts"
 import { Gate, Launcher, REPLAN_AFTER_MS, RunStore } from "../../../src/server/runs/index.ts"
+import { Quota } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { keyOf } from "../../helpers.ts"
 import {
@@ -115,10 +117,22 @@ const registerAcme = (world: Tracker, body: ActionKind["start"]) =>
 
 const issue = (id: string) => ({ kind: "acme.issue", id })
 
-/** My launch of `acme:<name>` on the issue `id`, as the dialog plans it. */
-const mine = (workspaces: ReadonlyArray<Workspace>, name: string, id: string) =>
+/** Registers the kind `chat`, whose every run opens a session of Claude, and its action `ask`. */
+const registerChat = (body: ActionKind["start"]) =>
+  Effect.flatMap(Catalog, (catalog) =>
+    catalog.registerActionKind("acme", {
+      kind: "chat",
+      label: literal("Chat"),
+      alwaysOpensSession: true,
+      definitions: Stream.concat(Stream.make([onIssue("ask")]), Stream.never),
+      start: body,
+    }),
+  )
+
+/** My launch of `<kind>:<name>` (`acme` unless said) on the issue `id`, as the dialog plans it. */
+const mine = (workspaces: ReadonlyArray<Workspace>, name: string, id: string, kind = "acme") =>
   Effect.gen(function* () {
-    const request = yield* requestFor({ kind: "acme", name }, [issue(id)], workspaces)
+    const request = yield* requestFor({ kind, name }, [issue(id)], workspaces)
     return yield* launch((yield* Launcher).launch(request, ME))
   })
 
@@ -501,6 +515,45 @@ describe("the queue's gate", () => {
       gateStateOf(ended, new Set(), ["acme"], preferences).runs.find((run) => run.id === asked.id)
         ?.parent,
     )
+  })
+
+  it.live("holds what opens a session while Claude's limit is reached, and nothing else", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body, release } = releases()
+      const kept = seen()
+      return Effect.gen(function* () {
+        yield* registerAcme(world, body)
+        yield* registerChat(body)
+        const quota = yield* Quota
+        // Claude's limit reached for an hour, as last read.
+        kept.claude.quotaReachedUntil = Date.now() + 3_600_000
+        yield* quota.refresh
+        const talk = (yield* mine(workspaces, "ask", "1", "chat")).run as Run
+        const work = (yield* mine(workspaces, "work", "2")).run as Run
+        assert.deepStrictEqual([talk.claims.claude, work.claims.claude], [true, false])
+        yield* waitStatus(work.id, "running")
+        assert.deepStrictEqual(tags(yield* heldFor(talk.id, (it) => it.length > 0)), ["Quota"])
+        // The limit resets: it starts.
+        kept.claude.quotaReachedUntil = null
+        yield* quota.refresh
+        yield* waitStatus(talk.id, "running")
+        yield* release(work.id)
+        yield* release(talk.id)
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it("tells until when Claude's limit is reached from the windows last read", () => {
+    const window = (kind: QuotaWindow["kind"], utilization: number, resetsAt: number | null) =>
+      new QuotaWindow({ kind, model: kind === "model" ? "Fable" : null, utilization, resetsAt })
+    assert.isNull(quotaUntilOf(null, 10))
+    assert.isNull(quotaUntilOf([window("session", 99, 50), window("week", 64, 90)], 10))
+    // A model's own window holds nothing; one reset already, nothing either.
+    assert.isNull(quotaUntilOf([window("model", 100, 50), window("session", 100, 5)], 10))
+    assert.isNull(quotaUntilOf([window("session", 100, null)], 10))
+    // The latest reset among those reached.
+    assert.strictEqual(quotaUntilOf([window("session", 100, 50), window("week", 100, 90)], 10), 90)
   })
 
   it.live("plans an exclusive run again after its wait without finding itself busy", () =>

@@ -106,7 +106,8 @@ export class SandboxControl extends Context.Service<
     readonly releaseOne: (cue: string) => Effect.Effect<boolean>
     /**
      * Claude's limit as the scripted Claude Code reports it: reached until `resetsAt`, or as it
-     * moves by itself (never past 99 %) with `null`.
+     * moves by itself (never past 99 %) with `null`. Read again at once: while it is reached, the
+     * queue holds the runs that open a session.
      */
     readonly setQuota: (resetsAt: number | null) => Effect.Effect<void>
     /**

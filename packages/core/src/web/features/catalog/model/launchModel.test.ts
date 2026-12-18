@@ -457,12 +457,12 @@ describe("queueStartOf", () => {
   })
 
   it("starts now when a place is free and nothing it takes is held", () => {
-    expect(queueStartOf(queueOf([]), launchable, here, mr, NOW)).toEqual({ _tag: "Now" })
+    expect(queueStartOf(queueOf([]), launchable, here, mr, NOW, false)).toEqual({ _tag: "Now" })
   })
 
   it("starts after the run that holds its folder or its target", () => {
     const folder = gate("w", { claims: { folder: "api", target: null, claude: false } })
-    expect(queueStartOf(queueOf([folder]), launchable, here, mr, NOW)).toEqual({
+    expect(queueStartOf(queueOf([folder]), launchable, here, mr, NOW, false)).toEqual({
       _tag: "After",
       run: "w",
       folder: "api",
@@ -471,7 +471,7 @@ describe("queueStartOf", () => {
       subject: "helper:fix-ci",
       claims: { folder: "web", target: "helper:fix-ci@forge.merge_request:7", claude: false },
     })
-    expect(queueStartOf(queueOf([target]), launchable, here, mr, NOW)).toMatchObject({
+    expect(queueStartOf(queueOf([target]), launchable, here, mr, NOW, false)).toMatchObject({
       _tag: "After",
       run: "t",
     })
@@ -479,11 +479,28 @@ describe("queueStartOf", () => {
 
   it("waits for a place at the end of Up next, around when one frees", () => {
     const full = [gate("w1", {}), gate("w2", {})]
-    expect(queueStartOf(queueOf(full), launchable, here, mr, NOW)).toEqual({
+    expect(queueStartOf(queueOf(full), launchable, here, mr, NOW, false)).toEqual({
       _tag: "Around",
       at: NOW + 5 * MINUTE,
       position: 1,
     })
+  })
+
+  it("waits for Claude's limit to reset when its kind opens a session, and only then", () => {
+    const reached = queueOf([])
+    const view = {
+      ...reached,
+      state: {
+        ...reached.state,
+        limits: { ...reached.state.limits, quotaUntil: NOW + 30 * MINUTE },
+      },
+    }
+    expect(queueStartOf(view, launchable, here, mr, NOW, true)).toEqual({
+      _tag: "Around",
+      at: NOW + 30 * MINUTE,
+      position: 1,
+    })
+    expect(queueStartOf(view, launchable, here, mr, NOW, false)).toEqual({ _tag: "Now" })
   })
 })
 
@@ -560,11 +577,11 @@ describe("a batch", () => {
     }
     const three = ["1", "2", "3"].map((id) => ({ placement: here, targets: mrOf(id) }))
     // All three write in the folder of `api`: each starts when the one before it ends.
-    expect(batchStartOf(empty, launchable, three, NOW)).toEqual({
+    expect(batchStartOf(empty, launchable, three, NOW, false)).toEqual({
       first: NOW,
       last: NOW + 20 * MINUTE,
     })
-    expect(batchStartOf({ ...empty, typicalMs: {} }, launchable, three, NOW)).toEqual({
+    expect(batchStartOf({ ...empty, typicalMs: {} }, launchable, three, NOW, false)).toEqual({
       first: NOW,
       last: null,
     })

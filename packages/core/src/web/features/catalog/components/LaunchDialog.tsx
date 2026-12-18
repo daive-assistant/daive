@@ -8,6 +8,7 @@ import {
   labelOn,
   launchableIn,
   type MenuContext,
+  opensSessionOf,
   pageField,
   plan as planLaunch,
   QueueMessages,
@@ -436,8 +437,15 @@ const LaunchForm = ({
         ? { _tag: "Now" }
         : queueView === null || placement === null || plannedTargets === null
           ? null
-          : queueStartOf(queueView, launchable, placement, plannedTargets, serverNow()),
-    [session, queueView, placement, plannedTargets, launchable],
+          : queueStartOf(
+              queueView,
+              launchable,
+              placement,
+              plannedTargets,
+              serverNow(),
+              opensSessionOf(catalog.actionKinds, launchable.subject.kind),
+            ),
+    [session, queueView, placement, plannedTargets, launchable, catalog],
   )
   // In the page context: what launches on what, which fields there are and whether each is
   // filled, never what was typed in them.

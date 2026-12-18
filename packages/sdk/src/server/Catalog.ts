@@ -253,6 +253,11 @@ export interface ActionKind {
    */
   readonly opensPage?: boolean
   /**
+   * Each of its runs opens a session of Claude Code: while Claude's limit is reached, the queue
+   * holds them (`Claims.claude`). A kind that may run without Claude (a script) leaves it out.
+   */
+  readonly alwaysOpensSession?: boolean
+  /**
    * The page of Daive where I edit the definition `def` (its editor), or `null`: the catalog gives
    * it as `Launchable.editor` when it is a page of Daive.
    */

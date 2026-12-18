@@ -65,6 +65,7 @@ export {
   HeldSessions,
   PLAYED_FILE_NAME,
   PlayedFile,
+  Quota,
   SCRIPTED_MODEL,
   ScriptedClaudeCode,
   ScriptedHub,

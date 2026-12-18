@@ -8,6 +8,7 @@ import {
   isLiteral,
   type PlanChange,
   type Preferences,
+  type QuotaWindow,
   type ResolvedInput,
   type Run,
   subjectKey,
@@ -66,13 +67,34 @@ export const gateRunOf = (
   hold: run.hold,
 })
 
-/** The gate's limits, from my preferences; Claude's limit is not read yet. */
-export const limitsOf = (preferences: Preferences): GateLimits => ({
+/**
+ * Until when Claude's limit is reached, from the windows last read: the latest reset among those
+ * at 100 % or more and still to come. A model's own window (`model`) leaves the others open: it
+ * holds nothing. `null`: not reached, or never read.
+ */
+export const quotaUntilOf = (
+  windows: ReadonlyArray<QuotaWindow> | null,
+  now: number,
+): number | null => {
+  let until: number | null = null
+  for (const window of windows ?? []) {
+    if (window.kind === "model" || window.utilization < 100) continue
+    if (window.resetsAt === null || window.resetsAt <= now) continue
+    if (until === null || window.resetsAt > until) until = window.resetsAt
+  }
+  return until
+}
+
+/** The gate's limits, from my preferences and until when Claude's limit is reached. */
+export const limitsOf = (
+  preferences: Preferences,
+  quotaUntil: number | null = null,
+): GateLimits => ({
   atOnce: preferences.runs.atOnce,
   aloneAtOnce: preferences.automations.atOnce,
   paused: preferences.runs.paused,
   alonePaused: preferences.automations.paused,
-  quotaUntil: null,
+  quotaUntil,
 })
 
 /**
@@ -96,6 +118,7 @@ export const gateStateOf = (
   leaving: ReadonlySet<string>,
   kinds: ReadonlyArray<string>,
   preferences: Preferences,
+  quotaUntil: number | null = null,
 ): GateState => {
   const liveOfSession = new Map<string, string>()
   for (const run of runs.values()) {
@@ -111,7 +134,7 @@ export const gateStateOf = (
       })
       .map((run) => gateRunOf(run, leaving.has(run.id), gateParentOf(run, liveOfSession))),
     kinds: [...kinds],
-    limits: limitsOf(preferences),
+    limits: limitsOf(preferences, quotaUntil),
   }
 }
 

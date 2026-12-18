@@ -72,6 +72,7 @@ import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
+import { ClaudeLimitLive } from "./ClaudeLimitLive.ts"
 import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
@@ -217,7 +218,9 @@ export const makeApp = <E1, E2>(
     ),
     Layer.provideMerge(
       RunsLive.pipe(
-        Layer.provideMerge(Layer.mergeAll(RunNoticesLive, RunStoreReadsLive, LinkedSessionsLive)),
+        Layer.provideMerge(
+          Layer.mergeAll(RunNoticesLive, RunStoreReadsLive, LinkedSessionsLive, ClaudeLimitLive),
+        ),
       ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),

@@ -177,6 +177,7 @@ export const sessionActionKind = (
 ): ActionKind => ({
   kind: SESSION_KIND,
   label: t("kind"),
+  alwaysOpensSession: true,
   editorOf: () => SESSION_EDITOR,
   // Again on every change of the defaults, so that the dialog prefills the new ones.
   definitions: preferences.changes.pipe(

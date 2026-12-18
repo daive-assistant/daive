@@ -8,6 +8,7 @@ import {
   NotificationCenter,
   Planner,
   PluginSettingsStore,
+  Quota,
   RunStore,
   runNoticeKey,
   type ScriptedHub,
@@ -258,6 +259,7 @@ export class SandboxWorld extends Context.Service<
     | Planner
     | Launcher
     | RunStore
+    | Quota
     | Workspaces
     | NotificationCenter
     | FileSystem.FileSystem
@@ -275,6 +277,7 @@ export class SandboxWorld extends Context.Service<
         const planner = yield* Planner
         const launcher = yield* Launcher
         const runStore = yield* RunStore
+        const quota = yield* Quota
         const workspaces = yield* Workspaces
         const notifications = yield* NotificationCenter
         const fs = yield* FileSystem.FileSystem
@@ -358,6 +361,8 @@ export class SandboxWorld extends Context.Service<
             yield* Effect.sync(() => {
               options.hub.quotaReachedUntil = resetsAt
             })
+            // Read again at once: the queue holds what opens a session on what was last read.
+            yield* quota.refresh
           }),
           addPastRuns: Effect.fn("sandbox.SandboxControl.addPastRuns")(function* (
             past: ReadonlyArray<PastRun>,

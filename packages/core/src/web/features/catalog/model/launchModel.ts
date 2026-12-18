@@ -371,7 +371,8 @@ const IMAGINED = "launch-dialog:new"
 /**
  * Where a launch of mine of `launchable`, planned at `placement` on `targets`, would go in the queue
  * `view` at `now`: a run imagined where `placeOfNew` puts it (after my last), then `admit` and
- * `forecast` played on the queue with it, as the server will. Pure.
+ * `forecast` played on the queue with it, as the server will; held while Claude's limit is reached
+ * when its kind always opens a session (`opensSession`, `opensSessionOf`). Pure.
  */
 export const queueStartOf = (
   view: QueueView,
@@ -379,6 +380,7 @@ export const queueStartOf = (
   placement: PlannedPlacement,
   targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>,
   now: number,
+  opensSession: boolean,
 ): QueueStart => {
   const runs = view.state.runs
   const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
@@ -395,7 +397,7 @@ export const queueStartOf = (
     startedAt: null,
     updatedAt: now,
     alone: false,
-    claims: claimsOf(launchable, placement, targets),
+    claims: claimsOf(launchable, placement, targets, opensSession),
     hold: {
       since: now,
       rank: Math.max(now, ...queue.map(rankOf)) + 1,
@@ -579,7 +581,8 @@ export interface BatchStart {
  * When a batch of mine of `launchable` would start, each run planned at its placement on its
  * targets (`planned`, in its order), as the queue `view` sees it at `now`: each imagined where
  * `placeOfNew` puts it, after the one before, then `forecast` played on the queue with them, as
- * the server will. Pure.
+ * the server will; held while Claude's limit is reached when its kind always opens a session
+ * (`opensSession`). Pure.
  */
 export const batchStartOf = (
   view: QueueView,
@@ -589,6 +592,7 @@ export const batchStartOf = (
     readonly targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>
   }>,
   now: number,
+  opensSession: boolean,
 ): BatchStart => {
   const runs = [...view.state.runs]
   const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
@@ -608,7 +612,7 @@ export const batchStartOf = (
       startedAt: null,
       updatedAt: now,
       alone: false,
-      claims: claimsOf(launchable, one.placement, one.targets),
+      claims: claimsOf(launchable, one.placement, one.targets, opensSession),
       hold: {
         since: now,
         rank: Math.max(now, ...queue.map(rankOf)) + 1,
