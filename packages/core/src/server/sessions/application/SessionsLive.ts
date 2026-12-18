@@ -8,10 +8,12 @@ import {
   isUnderWay,
   literal,
   ME_GRANT,
+  nextTurn,
   PermissionAnswered,
   PermissionAsked,
   type PermissionDecision,
   PermissionRequest,
+  type QueuedMessage,
   type QuotaWindow,
   type ReceiptBook,
   Refused,
@@ -39,10 +41,13 @@ import {
   ToolResult,
   TurnFinished,
   type TurnPause,
+  type TurnWaiting,
   UserMessage,
   VOCABULARY_ONLY,
+  WorkspacesMessages,
   worksInBackground,
 } from "@daive/sdk/contracts"
+import { CatalogRegistry } from "@daive/sdk/i18n"
 import type { SessionCall, SessionTool } from "@daive/sdk/server"
 import {
   Clock,
@@ -58,6 +63,7 @@ import {
   Schedule,
   Schema,
   Scope,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect"
@@ -67,11 +73,12 @@ import { Workspaces, Worktrees } from "../../workspaces/index.ts"
 import {
   closeRefusal,
   idlest,
-  MAX_PROCESSES,
+  PROCESSES_AT_MOST,
   processWorks,
   reapable,
   restingStatus,
   statusAfterRestart,
+  takesPlace,
 } from "../domain/activity.ts"
 import { cleanOutput } from "../domain/commandOutput.ts"
 import { contextAfter, withWindow } from "../domain/context.ts"
@@ -128,14 +135,14 @@ import {
 } from "../ports/SessionNotices.ts"
 import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
-import { HeldSessions } from "./HeldSessions.ts"
+import { HeldSessions, type SendOptions } from "./HeldSessions.ts"
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
 
-export { MAX_PROCESSES } from "../domain/activity.ts"
+export { PROCESSES_AT_MOST } from "../domain/activity.ts"
 
 /** How long an interrupted turn has to end before its process is closed. */
 const INTERRUPT_SECONDS = 5
@@ -279,11 +286,16 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  * plugins alike. It knows no feature: a session is what its `SessionSpec` says.
  *
  * - Daive draws the id of a session before its first message, which starts it.
- * - One process stays open per session between turns, closed once idle for `IDLE_MS`, and
- *   `MAX_PROCESSES` at most: the one idle the longest is closed for a new one, never a working
- *   one. The next message opens it again.
+ * - One process stays open per session between turns, closed once idle for `IDLE_MS`; once
+ *   `Preferences.sessions.atOnce` are open, the one idle the longest is closed for a new one,
+ *   never a working one. The next message opens it again.
  * - A message sent during a turn waits for it to end, in `Session.queued`, where it can be written
  *   again or taken out; it enters the conversation when Claude gets it.
+ * - A turn waits for a place while `Preferences.sessions.atOnce` processes work (`takesPlace`):
+ *   my messages, a plugin's outside a run, the resume of a paused turn (`nextTurn`: mine first,
+ *   then the oldest; one not mine leaves a place free). Never a turn the body of a live run sends,
+ *   one Claude Code starts by itself, the "continue" of an answer, nor Start now; past
+ *   `PROCESSES_AT_MOST` working processes, a new one is refused.
  * - A request nobody answers in time parks (`domain/parking.ts`): kept across restarts, answering
  *   it resumes the session with "continue", and Claude's same call gets the answer.
  * - The block Claude writes comes as drafts, at most 10 a second, apart from the conversation.
@@ -333,6 +345,12 @@ export const SessionsService = Layer.effectContext(
     let stopping = false
     /** When this Daive started: nothing paused resumes in its first minute. */
     const startedAt = yield* Clock.currentTimeMillis
+    /** Lets one turn through at a time: who takes a place is decided by one, then the next. */
+    const turns = yield* Semaphore.make(1)
+    /** The sentences of a failure of Daive's own, as the end of a turn tells them (English). */
+    const sentences = new CatalogRegistry({ warn: () => undefined })
+    sentences.register(SessionsMessages)
+    sentences.register(WorkspacesMessages)
 
     /** Shows and saves the sessions as they now are, the latest first. */
     const publish = Effect.gen(function* () {
@@ -351,6 +369,7 @@ export const SessionsService = Layer.effectContext(
           session: new Session({
             ...session,
             queued: [],
+            awaitsPlace: null,
             pending: [],
             lastWords: null,
             lastTool: null,
@@ -612,16 +631,18 @@ export const SessionsService = Layer.effectContext(
           updatedAt: one.idleSince,
           stoppedAt: stopped ? one.idleSince : null,
         })
+        // Its place is free: what waits for one is looked at again.
+        yield* wake
       })
 
     /**
-     * Ends the turn of `one` on a failure of Daive's own (`why`): said in the conversation as a
-     * notice, then the turn ends failed.
+     * Ends the turn of `one` on a failure of Daive's own (`why`): its end says why, as Claude
+     * Code's own error would (the kind of a run reads it, `agent` as `Failed`), then it ends failed.
      */
     const failTurn = (one: Held, why: Text) =>
       Effect.gen(function* () {
-        yield* append(one, new SessionNotice({ level: "error", text: why }))
-        yield* append(one, new TurnFinished({ error: null, costUsd: null, durationMs: null }))
+        const error = yield* redactor.scrub(sentences.render(why, "en"))
+        yield* append(one, new TurnFinished({ error, costUsd: null, durationMs: null }))
         yield* endTurn(one, "failed")
       })
 
@@ -865,6 +886,8 @@ export const SessionsService = Layer.effectContext(
           stoppedAt: null,
           updatedAt: yield* Clock.currentTimeMillis,
         })
+        // It takes a place without waiting for one: those that wait are told.
+        yield* wake
       })
 
     /** `one` is no longer slowed down by `kind`, if it was. */
@@ -899,9 +922,10 @@ export const SessionsService = Layer.effectContext(
     const backgroundChanged = (one: Held, count: number) =>
       Effect.gen(function* () {
         if (count === (one.session.background ?? 0)) return
-        // It works on nothing from the end of its last task on.
+        // It works on nothing from the end of its last task on: its place may be free.
         if (count === 0) one.idleSince = yield* Clock.currentTimeMillis
         yield* update(one, { background: count })
+        if (count === 0) yield* wake
         if (count > 0 || one.turn || one.session.status !== "idle") return
         // I stopped it myself, or a quiet session: nothing to tell me.
         if ((one.session.stoppedAt ?? null) !== null || one.spec.quiet === true) return
@@ -958,6 +982,8 @@ export const SessionsService = Layer.effectContext(
         )
         // "Try now" may have taken the process meanwhile: it is not closed under its feet.
         if (closing && !one.resuming && one.process === process) yield* closeProcess(one)
+        // A paused turn takes no place.
+        yield* wake
       })
 
     /** What the process of `one` tells, as it comes. */
@@ -1202,10 +1228,14 @@ export const SessionsService = Layer.effectContext(
         ),
       )
 
-    /** Closes the process idle the longest when `MAX_PROCESSES` are open; fails if all work. */
+    /**
+     * Closes the process idle the longest once `Preferences.sessions.atOnce` are open. When all
+     * work, the new one opens beside them (a turn that never waits), up to `PROCESSES_AT_MOST`.
+     */
     const makeRoom = Effect.gen(function* () {
+      const { atOnce } = (yield* preferences.get).sessions
       const open = [...held.values()].filter((one) => one.process !== null)
-      if (open.length < MAX_PROCESSES) return
+      if (open.length < atOnce) return
       const chosen = idlest(
         open.map((one) => ({
           one,
@@ -1213,10 +1243,10 @@ export const SessionsService = Layer.effectContext(
           idleSince: one.idleSince,
         })),
       )
-      if (chosen === null) {
-        return yield* refused(SessionsMessages.text("tooManyProcesses", { max: MAX_PROCESSES }))
+      if (chosen !== null) return yield* closeProcess(chosen.one)
+      if (open.length >= PROCESSES_AT_MOST) {
+        return yield* refused(SessionsMessages.text("tooManyProcesses", { max: PROCESSES_AT_MOST }))
       }
-      yield* closeProcess(chosen.one)
     })
 
     /**
@@ -1336,37 +1366,202 @@ export const SessionsService = Layer.effectContext(
         return null
       })
 
-    /** Starts a turn of `one` on `text`, which enters the conversation. */
-    const startTurn = (one: Held, text: string) =>
+    /**
+     * Starts a turn of `one` on `text`, which enters the conversation: from now on it takes its
+     * place. Its process is opened and told by `openAndSend`, out of the gate.
+     */
+    const beginTurn = (one: Held, text: string) =>
       Effect.gen(function* () {
         yield* append(one, new UserMessage({ text }))
         one.turn = true
         one.turnEnded = yield* Deferred.make<void>()
         arm(one)
+        yield* update(one, {
+          status: pendingOf(one).length > 0 ? "waiting" : "running",
+          queued: [...one.queue],
+          awaitsPlace: null,
+          stoppedAt: null,
+          updatedAt: yield* Clock.currentTimeMillis,
+        })
+      })
+
+    /** Opens the process of the turn `one` began (or keeps its own), and sends it `text`. */
+    const openAndSend = (one: Held, text: string) =>
+      Effect.gen(function* () {
         const process = (yield* freshProcess(one)) ?? (yield* openProcess(one))
         yield* process.conversation.send(text)
-        const pending = pendingOf(one)
         yield* update(one, {
-          status: pending.length > 0 ? "waiting" : "running",
+          status: pendingOf(one).length > 0 ? "waiting" : "running",
           started: true,
           live: true,
-          stoppedAt: null,
           updatedAt: yield* Clock.currentTimeMillis,
         })
       }).pipe(Effect.tapError((error) => failTurn(one, error.message)))
 
-    /** Sends `text` to `one`: it starts a turn, or waits for the one under way. */
-    const sendTo = (one: Held, text: string) =>
+    /** Takes the first message `one` queued, which its turn starts on. */
+    const takeFirst = (one: Held): QueuedMessage | null => {
+      const next = Queue.next(one.queue)
+      if (next === null) return null
+      one.queue = next.rest
+      return next.message
+    }
+
+    /** Whether the next turn of `one` waits for a place: its messages wait, and no turn is under way. */
+    const awaitsPlace = (one: Held) => !one.turn && one.queue.length > 0
+
+    /** How many sessions take a place now (`takesPlace`). */
+    const workingNow = () =>
+      [...held.values()].filter((one) =>
+        takesPlace({
+          turn: one.turn,
+          paused: (one.session.pause ?? null) !== null,
+          resuming: one.resuming,
+          background: one.session.background ?? 0,
+        }),
+      ).length
+
+    /** A session I hold, opened by me: its paused turn resumes as my message would. */
+    const heldByMe = (one: Held) => one.session.run === null && one.session.origin === null
+
+    /** A turn let through the gate: a message to send, or a paused turn to resume (`null`). */
+    interface Admitted {
+      readonly one: Held
+      readonly text: string | null
+    }
+
+    /**
+     * Lets through what may start now, one after the other (`nextTurn`), then says to each session
+     * that still waits how many work. `due`: the paused turns that may resume now. Within `turns`.
+     */
+    const letThrough = (due: ReadonlySet<string>) =>
+      Effect.gen(function* () {
+        const { atOnce } = (yield* preferences.get).sessions
+        const admitted: Array<Admitted> = []
+        for (;;) {
+          const waiting: Array<TurnWaiting> = []
+          for (const one of held.values()) {
+            const [first] = one.queue
+            const pause = one.session.pause ?? null
+            if (awaitsPlace(one) && first !== undefined) {
+              const mine = one.queue.some((message) => (message.by ?? "me") === "me")
+              waiting.push({ id: one.session.id, since: first.at, mine })
+            } else if (due.has(one.session.id) && one.turn && pause !== null && !one.resuming) {
+              waiting.push({ id: one.session.id, since: pause.since, mine: heldByMe(one) })
+            }
+          }
+          const id = nextTurn(waiting, workingNow(), atOnce)
+          const one = id === null ? undefined : held.get(id)
+          if (one === undefined) break
+          if (awaitsPlace(one)) {
+            const message = takeFirst(one)
+            if (message === null) break
+            yield* beginTurn(one, message.text)
+            admitted.push({ one, text: message.text })
+          } else {
+            // Taken now, so that the next one counts it: `resumeTaken` gives it back.
+            one.resuming = true
+            admitted.push({ one, text: null })
+          }
+        }
+        const working = workingNow()
+        for (const one of held.values()) {
+          const [first] = one.queue
+          const now =
+            awaitsPlace(one) && first !== undefined ? { since: first.at, working, atOnce } : null
+          const was = one.session.awaitsPlace ?? null
+          const shown = one.session.queued
+          if (
+            (now === was ||
+              (now !== null &&
+                was !== null &&
+                now.since === was.since &&
+                now.working === was.working &&
+                now.atOnce === was.atOnce)) &&
+            shown.length === one.queue.length &&
+            shown.every((message, i) => message.id === one.queue[i]?.id)
+          ) {
+            continue
+          }
+          yield* update(one, { awaitsPlace: now, queued: [...one.queue] })
+        }
+        return admitted
+      })
+
+    /** Goes on with what was let through: its process opens; a failure ends its turn, said there. */
+    const goOn = ({ one, text }: Admitted) =>
+      text === null ? resumeTaken(one, true) : openAndSend(one, text)
+
+    /** Lets through what may start now, each going on by itself. */
+    const drain = (due: ReadonlySet<string> = new Set()): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const admitted = yield* turns.withPermits(1)(letThrough(due))
+        yield* Effect.forEach(admitted, (one) => Effect.forkIn(Effect.ignore(goOn(one)), scope), {
+          discard: true,
+        })
+      })
+
+    /** A place may have freed, or a message left: what waits is looked at again, apart. */
+    const wake: Effect.Effect<void> = Effect.asVoid(Effect.forkIn(drain(), scope))
+
+    /**
+     * Sends `text` to `one`: it starts a turn, or waits for the one under way, or for a place
+     * (unless `now`). This send answers for its own turn: what it let through for another session
+     * goes on by itself.
+     */
+    const sendTo = (one: Held, text: string, options?: SendOptions) =>
       Effect.gen(function* () {
         yield* one.load
         // My message: what a restart cut is no longer said (published with what follows).
         one.cut = 0
-        if (one.turn) {
-          const at = yield* Clock.currentTimeMillis
-          one.queue = Queue.enqueue(one.queue, { id: crypto.randomUUID(), text, at })
-          return yield* update(one, { queued: [...one.queue] })
+        const at = yield* Clock.currentTimeMillis
+        const message: QueuedMessage = {
+          id: crypto.randomUUID(),
+          text,
+          at,
+          ...(options?.by === "plugin" ? { by: "plugin" as const } : {}),
         }
-        yield* startTurn(one, text)
+        const admitted = yield* turns.withPermits(1)(
+          Effect.gen(function* () {
+            one.queue = Queue.enqueue(one.queue, message)
+            if (one.turn) {
+              yield* update(one, { queued: [...one.queue] })
+              return []
+            }
+            if (options?.now !== true) return yield* letThrough(new Set())
+            const first = takeFirst(one)
+            if (first === null) return []
+            yield* beginTurn(one, first.text)
+            return [{ one, text: first.text }]
+          }),
+        )
+        for (const other of admitted) {
+          if (other.one !== one) yield* Effect.forkIn(Effect.ignore(goOn(other)), scope)
+        }
+        // Past the gate: those that wait are told how many work now.
+        if (options?.now === true && admitted.length > 0) yield* wake
+        const own = admitted.find((it) => it.one === one)
+        if (own !== undefined) yield* goOn(own)
+      })
+
+    /** Start now (`start`), or in their turn: what `one` queued for a place. */
+    const releaseQueueOf = (one: Held, start: boolean) =>
+      Effect.gen(function* () {
+        if (one.queue.length === 0) return yield* refused(SessionsMessages.text("notQueued"))
+        if (!start) return yield* drain()
+        const text = yield* turns.withPermits(1)(
+          Effect.gen(function* () {
+            // Under way: they wait for its end, not for a place.
+            if (one.turn) return null
+            const first = takeFirst(one)
+            if (first === null) return null
+            yield* beginTurn(one, first.text)
+            return first.text
+          }),
+        )
+        if (text === null) return
+        // Those that still wait are told how many work now.
+        yield* wake
+        yield* openAndSend(one, text)
       })
 
     /** Drops what waits for the turn of `one` to end, and says so. */
@@ -1428,11 +1623,18 @@ export const SessionsService = Layer.effectContext(
      * The flag goes up before anything that waits, so that a second call leaves at once.
      */
     const resumePaused = (one: Held, quiet: boolean) =>
+      Effect.suspend(() => {
+        if (!one.turn || (one.session.pause ?? null) === null || one.resuming) return Effect.void
+        one.resuming = true
+        return resumeTaken(one, quiet)
+      })
+
+    /** `resumePaused`, its flag already up (the gate let it through): put down at its end. */
+    const resumeTaken = (one: Held, quiet: boolean) =>
       Effect.gen(function* () {
         const pause = one.session.pause ?? null
-        if (!one.turn || pause === null || one.resuming) return
-        one.resuming = true
         yield* Effect.gen(function* () {
+          if (!one.turn || pause === null) return
           const process = (yield* freshProcess(one)) ?? (yield* openProcess(one))
           // The same pause still holds? Stop, or Claude woken by a task of its background, may have
           // passed while the process opened: nothing is sent then.
@@ -1485,28 +1687,22 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
-     * Resumes the paused turns whose limit reset a minute ago: mine first, then the oldest. None in
-     * the first minute after a start (`afterStart`).
+     * Resumes the paused turns whose limit reset a minute ago, as places free: mine first, then
+     * the oldest (`nextTurn`, with the messages that wait). None in the first minute after a start
+     * (`afterStart`). What waits for a place is looked at again in the same pass.
      */
     const resumeDue = (now: number) =>
       Effect.gen(function* () {
-        if (now < startedAt + timing.afterStart) return
-        const paused = [...held.values()].flatMap((one) => {
-          const pause = one.session.pause ?? null
-          return one.turn && pause !== null && !one.resuming
-            ? [
-                {
-                  id: one.session.id,
-                  mine: one.session.run === null && one.session.origin === null,
-                  pause,
-                },
-              ]
-            : []
-        })
-        for (const id of dueToResume(paused, now, timing.margin, timing.atMost)) {
-          const one = held.get(id)
-          if (one !== undefined) yield* resumePaused(one, true)
-        }
+        const paused =
+          now < startedAt + timing.afterStart
+            ? []
+            : [...held.values()].flatMap((one) => {
+                const pause = one.session.pause ?? null
+                return one.turn && pause !== null && !one.resuming
+                  ? [{ id: one.session.id, mine: heldByMe(one), pause }]
+                  : []
+              })
+        yield* drain(new Set(dueToResume(paused, now, timing.margin, timing.atMost)))
       }).pipe(
         // Noted, never the end of the loop that closes idle processes and parks requests.
         Effect.catchCause((cause) =>
@@ -1522,6 +1718,7 @@ export const SessionsService = Layer.effectContext(
         held.delete(one.session.id)
         yield* PubSub.shutdown(one.feed)
         yield* publish
+        yield* wake
       })
 
     // What the last Daive held. A session that was working was cut by the restart, unless it
@@ -1535,6 +1732,7 @@ export const SessionsService = Layer.effectContext(
           ...session,
           status: statusAfterRestart(session.status, parked, pause !== null),
           queued: [],
+          awaitsPlace: null,
           live: false,
           background: 0,
           pending: [],
@@ -1570,6 +1768,14 @@ export const SessionsService = Layer.effectContext(
       }
       yield* resumeDue(now)
     }).pipe(Effect.repeat(Schedule.spaced(timing.every)), Effect.forkScoped)
+
+    // More places, or fewer: what waits for one is looked at again.
+    yield* preferences.changes.pipe(
+      Stream.map((now) => now.sessions.atOnce),
+      Stream.changes,
+      Stream.runForEach(() => drain()),
+      Effect.forkScoped,
+    )
 
     // As Daive stops, so do the processes it started; what waits is kept, parked.
     yield* Effect.addFinalizer(() =>
@@ -1645,11 +1851,16 @@ export const SessionsService = Layer.effectContext(
         return one.session
       }),
 
-      send: Effect.fn("sessions.HeldSessions.send")(function* (id, text) {
+      send: Effect.fn("sessions.HeldSessions.send")(function* (id, text, options) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
-        yield* sendTo(one, text)
+        yield* sendTo(one, text, options)
+      }),
+
+      releaseQueue: Effect.fn("sessions.HeldSessions.releaseQueue")(function* (id, start) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        yield* releaseQueueOf(yield* find(id), start)
       }),
 
       watch: (id) =>
@@ -1695,7 +1906,8 @@ export const SessionsService = Layer.effectContext(
           }),
         )
         yield* syncPending(one)
-        yield* sendTo(one, RESUME_MESSAGE)
+        // My answer: Claude's same call gets it at once, never behind a place.
+        yield* sendTo(one, RESUME_MESSAGE, { now: true })
       }),
 
       interrupt: Effect.fn("sessions.HeldSessions.interrupt")((id) =>
@@ -1805,6 +2017,8 @@ export const SessionsService = Layer.effectContext(
         if (left === null) return yield* refused(SessionsMessages.text("notQueued"))
         one.queue = left
         yield* update(one, { queued: [...left] })
+        // Nothing left to wait for a place: it no longer says it waits.
+        if (left.length === 0) yield* wake
       }),
 
       close: Effect.fn("sessions.HeldSessions.close")(function* (id, worktree) {

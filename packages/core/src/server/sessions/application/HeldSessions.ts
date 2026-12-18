@@ -13,6 +13,14 @@ import type {
 import type { SessionRelocation } from "@daive/sdk/server"
 import { Context, type Effect, type Option, type Stream } from "effect"
 
+/** Who sends a message, and whether it may wait for a place (`Preferences.sessions.atOnce`). */
+export interface SendOptions {
+  /** A plugin's message waits behind mine, and leaves one place free. Absent: me. */
+  readonly by?: "me" | "plugin" | undefined
+  /** It never waits for a place: the body of a live run sends it. */
+  readonly now?: boolean | undefined
+}
+
 /**
  * The sessions of Claude Code this Daive holds, whole: the core's own service, which its RPCs, its
  * runs (through `LinkedSessions`) and the sandbox use. A plugin never gets it: it gets the SDK's
@@ -30,8 +38,16 @@ export class HeldSessions extends Context.Service<
     readonly get: (id: string) => Effect.Effect<Session, Refused>
     /** Holds a new session; it starts with its first message. */
     readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
-    /** Sends `text` to the session `id`, which starts a turn or waits for the one under way. */
-    readonly send: (id: string, text: string) => Effect.Effect<void, Refused>
+    /**
+     * Sends `text` to the session `id`, which starts a turn, or waits for the one under way, or for
+     * a place when as many processes work as `Preferences.sessions.atOnce` (unless `now`).
+     */
+    readonly send: (id: string, text: string, options?: SendOptions) => Effect.Effect<void, Refused>
+    /**
+     * The messages of the session `id` that wait for a place: `start` sends the first one now, past
+     * the places (Start now); otherwise they go in their turn. Refused when nothing is queued.
+     */
+    readonly releaseQueue: (id: string, start: boolean) => Effect.Effect<void, Refused>
     /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
     readonly watch: (id: string) => Stream.Stream<SessionEntry, Refused>
     /** Every event of every session, from now on. */

@@ -38,13 +38,13 @@ export {
   type ScriptedOptions,
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
 export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
-export { HeldSessions } from "./application/HeldSessions.ts"
+export { HeldSessions, type SendOptions } from "./application/HeldSessions.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { PausedTurns } from "./application/PausedTurns.ts"
 export { refusedForSession } from "./application/Permissions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
-export { createInWorkspace, MAX_PROCESSES, PauseTiming } from "./application/SessionsLive.ts"
+export { createInWorkspace, PauseTiming, PROCESSES_AT_MOST } from "./application/SessionsLive.ts"
 export { type SentTasks, SessionTasks } from "./application/SessionTasks.ts"
 export {
   type ClaudePluginFolder,

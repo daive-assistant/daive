@@ -50,8 +50,11 @@ export const closeRefusal = (session: {
     ? "working"
     : null
 
-/** The processes of Claude Code open at once: each takes about 250 MB. */
-export const MAX_PROCESSES = 6
+/**
+ * The processes of Claude Code that may work at once, whatever the turns that never wait for a
+ * place (a run's, Start now): each takes about 250 MB. Beyond, a new one is refused.
+ */
+export const PROCESSES_AT_MOST = 12
 
 /** How long a process that works on nothing stays open, for the next message. */
 export const IDLE_MS = 10 * 60_000
@@ -75,8 +78,24 @@ export const reapable = (
 ): boolean => !processWorks(process) && idleTooLong(process.idleSince, now)
 
 /**
- * Which open process to close for a new one when `MAX_PROCESSES` are open: the one idle the
- * longest; never one that works (`null`: all work, the new one is refused).
+ * Whether a session takes a place (`Preferences.sessions.atOnce`): its process works, on a turn
+ * that is not paused for Claude's usage limit (unless it is resuming), or on tasks of its
+ * background. A turn being opened counts from the moment it was let through.
+ */
+export const takesPlace = (session: {
+  readonly turn: boolean
+  readonly paused: boolean
+  readonly resuming: boolean
+  readonly background: number
+}): boolean =>
+  processWorks({
+    turn: session.turn && (!session.paused || session.resuming),
+    background: session.background,
+  })
+
+/**
+ * Which open process to close for a new one when `Preferences.sessions.atOnce` are open: the one
+ * idle the longest; never one that works (`null`: all work).
  */
 export const idlest = <A extends { readonly working: boolean; readonly idleSince: number }>(
   open: ReadonlyArray<A>,
