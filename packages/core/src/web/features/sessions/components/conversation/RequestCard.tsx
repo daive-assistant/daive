@@ -42,6 +42,7 @@ import {
   useId,
   useState,
 } from "react"
+import { LaunchCard } from "../../../catalog/index.ts"
 import {
   readOutsideAtom,
   requestKey,
@@ -960,6 +961,9 @@ export const RequestCard = ({ item }: { readonly item: RequestItem }) => {
   const request = pending.request ?? item.request
   const id = requestAnchor(request.id)
   if (state === "answered" || state === "closed") return <Resolved item={item} />
+  // A launch Claude drafted is answered on its own card, never as a permission.
+  if (request.launch !== undefined)
+    return <LaunchCard session={session} request={request} parked={state === "parked"} id={id} />
   const props = { request, state, onAnswer, id }
   switch (requestKindOf(request)) {
     case "question":

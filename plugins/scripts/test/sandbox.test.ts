@@ -706,4 +706,132 @@ describe("my actions, as Claude finds them in a session I opened", () => {
       }),
     ),
   )
+
+  it.live(
+    "launches what Claude drafts once I say yes, as Claude's launch, the folder as I approved it",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+          yield* offered(REVIEW_AND_TELL.name)
+          yield* mergeRequestRead
+          const approvedBefore = JSON.stringify(
+            approvalsOn((yield* (yield* sandboxClient).ListSandboxInfo()).home),
+          )
+          const session = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+          yield* core.SendToSession({ id: session.id, text: "/conversation delegate" })
+          const card = yield* launchCardOf(session.id)
+          assert.strictEqual(card.launch?.subject.name, REVIEW_AND_TELL.name)
+          assert.deepStrictEqual(
+            card.launch?.asked.targets.map((one) => one.label),
+            ["team/api!42"],
+          )
+          const { runs } = yield* core.AnswerLaunch({
+            session: session.id,
+            card: card.id,
+            answer: {
+              _tag: "Launch",
+              requests: card.launch?.planned.map((one) => one.request) ?? [],
+            },
+          })
+          assert.lengthOf(runs, 1)
+          const [run] = runs
+          assert.deepStrictEqual(run?.launchedBy, {
+            _tag: "Session",
+            session: session.id,
+            toolUse: card.id,
+            by: "claude",
+          })
+          // Claude's call answered: the turn goes on, and the run runs apart.
+          const answer = yield* toolAnswerOf(session.id, "core_launch")
+          assert.isFalse(answer.isError, answer.text)
+          const read = JSON.parse(answer.text) as { readonly runs: ReadonlyArray<{ run: string }> }
+          assert.strictEqual(read.runs[0]?.run, run?.id)
+          // My yes on Claude's card approves no folder.
+          const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          assert.strictEqual(JSON.stringify(approvalsOn(home)), approvedBefore)
+          // The approved folder started at once, with no card of its own: it went as far as the
+          // agent it launches as a step, whose review waits for me.
+          const started = yield* until(core.WatchRun({ id: run?.id ?? "" }), (it: Run) =>
+            it.waits.some((wait) => wait._tag === "Child"),
+          )
+          assert.isFalse(started.waits.some((wait) => wait._tag === "Confirm"))
+        }),
+      ),
+  )
+
+  it.live("launches three summaries on one card, and a quick end answers in the call", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+        yield* offered(SUMMARIZE.name)
+        yield* mergeRequestRead
+        const session = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+        yield* core.SendToSession({ id: session.id, text: "/conversation delegate-many" })
+        const card = yield* launchCardOf(session.id)
+        assert.lengthOf(card.launch?.planned ?? [], 3)
+        const { runs } = yield* core.AnswerLaunch({
+          session: session.id,
+          card: card.id,
+          answer: {
+            _tag: "Launch",
+            requests: card.launch?.planned.map((one) => one.request) ?? [],
+          },
+        })
+        assert.lengthOf(runs, 3)
+        const answer = yield* toolAnswerOf(session.id, "core_launch")
+        assert.isFalse(answer.isError, answer.text)
+        const read = JSON.parse(answer.text) as {
+          readonly runs: ReadonlyArray<{ readonly status: string; readonly outputs?: unknown }>
+        }
+        assert.deepStrictEqual(
+          read.runs.map((one) => one.status),
+          ["succeeded", "succeeded", "succeeded"],
+        )
+      }),
+    ),
+  )
 })
+
+/** The launch card the session `id` shows, once it shows one. */
+const launchCardOf = (id: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const session = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+      all.some((one) => one.id === id && one.pending.some((it) => it.launch !== undefined)),
+    )
+    const card = session.find((one) => one.id === id)?.pending.find((it) => it.launch !== undefined)
+    return card === undefined ? yield* Effect.die("no launch card") : card
+  })
+
+/** The answer of the first call of `tool` in the session `id`, once it came. */
+const toolAnswerOf = (id: string, tool: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const entries: ReadonlyArray<SessionEntry> = yield* until(
+      core.WatchSession({ id }).pipe(
+        Stream.scan(
+          (): ReadonlyArray<SessionEntry> => [],
+          (all, one) => [...all, one],
+        ),
+      ),
+      (all: ReadonlyArray<SessionEntry>) => resultOf(all, tool) !== undefined,
+    )
+    const result = resultOf(entries, tool)
+    return result === undefined ? yield* Effect.die("no answer") : result
+  })
+
+/** The result of the first call of `tool` among `entries`. */
+const resultOf = (entries: ReadonlyArray<SessionEntry>, tool: string) => {
+  const call = entries.find(
+    ({ event }) => event._tag === "ToolUse" && event.tool === `mcp__daive__${tool}`,
+  )
+  if (call === undefined || call.event._tag !== "ToolUse") return undefined
+  const id = call.event.id
+  for (const { event } of entries) {
+    if (event._tag === "ToolResult" && event.id === id) return event
+  }
+  return undefined
+}

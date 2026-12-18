@@ -368,13 +368,51 @@ export const FIND_ACTIONS_CONVERSATION = conversation("find-actions", {
 })
 
 /**
+ * Claude, in a session I opened, has « Review and tell me » run on `team/api!42`
+ * (`/conversation delegate`): its card asks me first, then the run goes on apart. The second turn
+ * is what Claude says once the run's end comes back to it.
+ */
+export const DELEGATE_CONVERSATION = conversation("delegate", {
+  turns: [
+    [
+      step.callDaive("core_find_actions", { query: "review" }),
+      step.say("I'll have it reviewed."),
+      step.callDaive("core_launch", {
+        action: `script:${REVIEW_AND_TELL.name}`,
+        targets: ["team/api!42"],
+        why: "Have the fix reviewed before you merge it.",
+        wait: 5,
+      }),
+      step.say("The review is running. I'll go on when it ends."),
+    ],
+    [step.say("The review is in.")],
+  ],
+})
+
+/** Claude has « Summarize » run on three merge requests at once (`/conversation delegate-many`). */
+export const DELEGATE_MANY_CONVERSATION = conversation("delegate-many", {
+  turns: [
+    [
+      step.callDaive("core_launch", {
+        action: `script:${SUMMARIZE.name}`,
+        targets: ["team/api!42", "team/api!38", "team/api!40"],
+        why: "Summaries of the three for your review.",
+        wait: 30,
+      }),
+      step.say("Here are the summaries."),
+    ],
+  ],
+})
+
+/**
  * Scripts in the sandbox: `ready` writes « Review and tell me », « Summarize », « List the kinds
  * of targets » and « Ready for review » in my scripts (the sandbox's authored folder, never a
  * project) and approves them. The agent « Review a merge request » that the first launches is the
  * agents plugin's, played by its conversation. The
  * question « Summarize » asks Claude is played by `summarize`: a session a script's run opens is
  * opened for its action (`script:<name>`). Claude docked beside the editor writes « Count my open
- * merge requests » (`script-author`); Claude lists my actions in a session I open (`find-actions`).
+ * merge requests » (`script-author`); Claude lists my actions in a session I open (`find-actions`),
+ * and launches one there once I say yes on its card (`delegate`, `delegate-many`).
  * `empty` writes nothing.
  */
 export default defineSandboxPlugin(ScriptsPlugin, {
@@ -386,5 +424,7 @@ export default defineSandboxPlugin(ScriptsPlugin, {
     }),
     AUTHOR_CONVERSATION,
     FIND_ACTIONS_CONVERSATION,
+    DELEGATE_CONVERSATION,
+    DELEGATE_MANY_CONVERSATION,
   ],
 })
