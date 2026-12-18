@@ -4,7 +4,8 @@ import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { sameValue } from "../model/conversationModel.ts"
 import { HOLDUP_AFTER_MS, isLive, nowOf, nowTitleOf } from "../model/nowModel.ts"
-import { draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
+import { emptyLaneBook, type LaneBook, type Thread, threadsOf } from "../model/threads.ts"
+import { conversationAtom, draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
 
 /**
  * The work of a session as the page draws it: its tasks as the conversation and the line « Now »
@@ -164,6 +165,38 @@ export const nowTitleAtom = Atom.family((id: string) =>
       }),
     )
     return kept(get.self<Text | null>(), word)
+  }),
+)
+
+/**
+ * What the page keeps of the threads of the session `id` while the tab lives (keepAlive): the
+ * lanes given, the ends seen. Fed by `threadsAtom`, never emptied: going to another session and
+ * back, or a reconnection, keeps every thread in its lane.
+ */
+export const laneBookAtom = Atom.family((_id: string) =>
+  Atom.make<LaneBook>(emptyLaneBook).pipe(Atom.keepAlive),
+)
+
+const NO_THREADS: ReadonlyArray<Thread> = []
+
+/**
+ * The threads of the session `id` (`threadsOf` over its conversation, its tasks and its book),
+ * the same array while none moves: a task's progress draws no gutter again.
+ */
+export const threadsAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlyArray<Thread> => {
+    const conversation = get(conversationAtom(id))
+    const items = AsyncResult.isSuccess(conversation) ? conversation.value.items : []
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    const book = get.once(laneBookAtom(id))
+    const { threads, book: next } = threadsOf(
+      items,
+      [...tasks.values()],
+      items.at(-1)?.seq ?? 0,
+      book,
+    )
+    if (next !== book) get.set(laneBookAtom(id), next)
+    return threads.length === 0 ? NO_THREADS : kept(get.self<ReadonlyArray<Thread>>(), threads)
   }),
 )
 
