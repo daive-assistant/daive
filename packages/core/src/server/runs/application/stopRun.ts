@@ -8,8 +8,9 @@ import type { RunStore } from "./RunStore.ts"
  * Stop, without its kind's cancel path (the `Launcher` decides): `halt` interrupts the run's body
  * first, so that nothing it does after can end the run another way (a body that follows its step
  * would see the step end and return, ending the run `succeeded`); then it stops the run's live
- * children, each the same way, and its linked sessions' turns stop (the sessions stay); `stop` then
- * ends it `cancelled`. A run that ended is refused.
+ * children, each the same way, and halts its linked sessions (`LinkedSessions.halt`: their turns
+ * stop, and a process with tasks still alive closes with them; the sessions stay); `stop` then ends
+ * it `cancelled`. A run that ended is refused.
  */
 export const stopRunWith = (store: RunStore["Service"], sessions: LinkedSessions["Service"]) => {
   const halt = (run: Run): Effect.Effect<void> =>
@@ -21,9 +22,9 @@ export const stopRunWith = (store: RunStore["Service"], sessions: LinkedSessions
         (it) => it.parent === run.id && !isEnded(it.status),
       )
       yield* Effect.forEach(children, (child) => Effect.ignore(stop(child.id)), { discard: true })
-      // A linked session's turn stops too; the session stays.
+      // A linked session's turn stops too, and what it left in its background; the session stays.
       const now = yield* Effect.orDie(store.get(run.id))
-      yield* Effect.forEach(now.sessions, (session) => Effect.ignore(sessions.interrupt(session)), {
+      yield* Effect.forEach(now.sessions, (session) => Effect.ignore(sessions.halt(session)), {
         discard: true,
       })
     })

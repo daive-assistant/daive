@@ -41,6 +41,7 @@ import {
   type Quota,
   type SessionCommands,
   SessionsLive,
+  type SessionTasks,
   type ToolRegistry,
 } from "../sessions/index.ts"
 import {
@@ -110,6 +111,7 @@ export type CoreServices =
   | PathCompletions
   | PausedTurns
   | SessionCommands
+  | SessionTasks
   | Preferences
   | PluginSettingsStore
   | PluginSettingsTabs

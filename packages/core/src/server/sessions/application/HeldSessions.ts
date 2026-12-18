@@ -44,6 +44,12 @@ export class HeldSessions extends Context.Service<
     ) => Effect.Effect<void, Refused>
     /** Ends the turn under way; the session stays. */
     readonly interrupt: (id: string) => Effect.Effect<void, Refused>
+    /**
+     * Ends the turn under way of the session `id`, then closes its process if tasks still live
+     * in it: they end with it, stopped by me. The session stays; the next message opens it again.
+     * What a run's Stop and Pause do to its sessions.
+     */
+    readonly halt: (id: string) => Effect.Effect<void, Refused>
     /** Stops holding the session `id`. */
     readonly remove: (id: string) => Effect.Effect<void, Refused>
     /** The most recent sessions Claude Code keeps on this machine. */

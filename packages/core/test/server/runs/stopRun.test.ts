@@ -65,7 +65,7 @@ describe("stopRunWith", () => {
       ])
       const interrupted: Array<string> = []
       const sessions = {
-        interrupt: (id: string) => Effect.sync(() => void interrupted.push(id)),
+        halt: (id: string) => Effect.sync(() => void interrupted.push(id)),
       } as unknown as LinkedSessions["Service"]
       const { stop } = stopRunWith(storeOf(runs, fibers), sessions)
 

@@ -60,6 +60,12 @@ export const SessionsMessages = defineMessages("core.sessions", {
     commandRunning: "A command is already running in this session: stop it first.",
     commandNotRunning: "This command is no longer running.",
     notACommand: "This request is not about a command to run.",
+    taskUnknown: "Daive does not know this task.",
+    taskNotForeground: "Claude no longer waits on this.",
+    taskNoBackground: "Background work is turned off in your Claude Code settings.",
+    taskNotOpen: "This task ended with its process.",
+    /** `error`: what Claude Code said, scrubbed, as a literal. */
+    taskNotStopped: (p: { error: string }) => `Claude Code did not stop it: ${p.error}`,
     waiting: "waits for my answer",
     waitingApproval: (p: { tool: string }) => `waits for my approval (${p.tool})`,
     waitingPlan: "waits for my review of the plan",

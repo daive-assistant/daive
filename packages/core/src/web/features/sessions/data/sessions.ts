@@ -1,4 +1,12 @@
-import type { PermissionRequest, RunningCommand, Session, SessionDraft } from "@daive/sdk/contracts"
+import {
+  keyedAfter,
+  type PermissionRequest,
+  type RunningCommand,
+  type Session,
+  type SessionDraft,
+  type SessionHoldup,
+  type SessionTask,
+} from "@daive/sdk/contracts"
 import {
   connectionLostAtom,
   DaiveClient,
@@ -234,6 +242,41 @@ export const sessionCommandFreeAtom = Atom.family((id: string) =>
   Atom.make((get) => !get(connectionLostAtom) && get(sessionCommandRunAtom(id)) === null),
 )
 
+/** The tasks of a session as far as the server sent them, and what Claude waits on now. */
+export interface HeldTasks {
+  readonly tasks: ReadonlyMap<string, SessionTask>
+  readonly holdup: SessionHoldup | null
+}
+
+const NO_TASKS: HeldTasks = { tasks: new Map(), holdup: null }
+
+/**
+ * The tasks of the session `id` (`WatchSessionTasks`): each change folded onto what was held
+ * (`keyedAfter`), a reset forgetting it, so that a stream subscribed again starts right; the last
+ * `holdup` kept.
+ */
+export const sessionTasksAtom = Atom.family((id: string) =>
+  DaiveClient.runtime.atom(
+    reconnecting(
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const client = yield* DaiveClient
+          return client("WatchSessionTasks", { id })
+        }),
+      ),
+    ).pipe(
+      Stream.scan(
+        (): HeldTasks => NO_TASKS,
+        (held, change): HeldTasks => ({
+          tasks: keyedAfter(held.tasks, change),
+          holdup: change.holdup,
+        }),
+      ),
+    ),
+    { initialValue: NO_TASKS },
+  ),
+)
+
 /**
  * What I am writing to the session `id`, kept across pages (not across reloads: persisted drafts
  * are P1).
@@ -262,6 +305,8 @@ export const runCommandAtom = DaiveClient.mutation("RunCommand")
  */
 export const setRequestedSecretAtom = DaiveClient.mutation("SetPluginSecret")
 export const stopCommandAtom = DaiveClient.mutation("StopCommand")
+export const stopSessionTaskAtom = DaiveClient.mutation("StopSessionTask")
+export const backgroundSessionTaskAtom = DaiveClient.mutation("BackgroundSessionTask")
 
 /** The key of `sessionPathsAtom`: a session and what follows its `@`. */
 export const sessionPathsKey = (id: string, query: string) => `${id}\u0000${query}`

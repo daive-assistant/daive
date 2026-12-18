@@ -7,10 +7,12 @@ import { PausedTurns } from "../application/PausedTurns.ts"
 import { Quota } from "../application/Quota.ts"
 import { SessionCommands } from "../application/SessionCommands.ts"
 import { createInWorkspace } from "../application/SessionsLive.ts"
+import { SessionTasks } from "../application/SessionTasks.ts"
 
 /**
  * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota`, the paths of `@`
- * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`.
+ * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`, the tasks to
+ * `SessionTasks`.
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
@@ -20,6 +22,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const paths = yield* PathCompletions
     const commands = yield* SessionCommands
     const pauses = yield* PausedTurns
+    const tasks = yield* SessionTasks
     return SessionRpcs.of({
       WatchSessions: () => sessions.changes,
       CreateSession: ({ workspace, title }) =>
@@ -46,6 +49,9 @@ export const SessionHandlers = SessionRpcs.toLayer(
       RunCommand: ({ id, command, request }) => commands.run(id, command, request ?? null),
       StopCommand: ({ id, run }) => commands.stop(id, run),
       WatchSessionCommand: ({ id }) => commands.watch(id),
+      WatchSessionTasks: ({ id }) => tasks.watch(id),
+      StopSessionTask: ({ id, task }) => tasks.stop(id, task),
+      BackgroundSessionTask: ({ id, toolUse }) => tasks.background(id, toolUse),
     })
   }),
 )

@@ -32,7 +32,7 @@ import {
 } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Context, Deferred, Effect, FileSystem, Option, Redacted, Stream } from "effect"
+import { Context, Deferred, Effect, FileSystem, Option, Queue, Redacted, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
@@ -40,7 +40,7 @@ import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index.ts"
 import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
-import { eventually, first, keyOf } from "../../helpers.ts"
+import { eventually, first, keyOf, tasksWhen } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -580,6 +580,72 @@ describe("pause, resume, stop and abandon", () => {
           [stopped.waitingForMe, stopped.paused, keyOf(stopped.error)],
           [false, false, "core.run.stopped"],
         )
+      }),
+    ),
+  )
+
+  it.live("after Stop and after Pause, no task of its sessions lives", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const { client } = ctx
+        const opened = yield* Queue.unbounded<string>()
+        yield* registerAcme(
+          {
+            works: (scope) =>
+              Effect.gen(function* () {
+                const session = yield* Effect.orDie(
+                  scope.openSession({ permissionMode: "default" }),
+                )
+                yield* Queue.offer(opened, session.id)
+                yield* Effect.never
+              }),
+          },
+          { resume: () => Effect.never },
+        )
+        /** A run whose session works under way, an agent and a monitor in its background. */
+        const busy = Effect.gen(function* () {
+          const id = yield* launch(ctx, "works")
+          const session = yield* Queue.take(opened)
+          yield* client.SendToSession({ id: session, text: "/conversation work-under-way" })
+          yield* tasksWhen(
+            client.WatchSessionTasks({ id: session }),
+            (held) =>
+              [...held.tasks.values()].filter((task) => task.state === "working").length >= 3,
+          ).pipe(Effect.timeout("15 seconds"))
+          return { id, session }
+        })
+        /** What still lives in `session`, once it no longer works. */
+        const leftIn = (session: string) =>
+          Effect.gen(function* () {
+            const held = yield* tasksWhen(
+              client.WatchSessionTasks({ id: session }),
+              (all) =>
+                all.tasks.size > 0 &&
+                [...all.tasks.values()].every((task) => task.state !== "working"),
+            ).pipe(Effect.timeout("15 seconds"))
+            const after = yield* sessionOf(session)
+            return {
+              causes: [...new Set([...held.tasks.values()].map((task) => task.cause))],
+              background: after.background,
+              live: after.live,
+            }
+          })
+
+        const stopped = yield* busy
+        yield* client.StopRun({ id: stopped.id })
+        yield* runWhen(ctx, stopped.id, statusIs("cancelled"))
+        const afterStop = yield* leftIn(stopped.session)
+        assert.deepStrictEqual(afterStop.background, 0)
+        assert.isFalse(afterStop.live)
+        assert.include(afterStop.causes, "me")
+
+        const paused = yield* busy
+        yield* client.PauseRun({ id: paused.id })
+        yield* runWhen(ctx, paused.id, statusIs("interrupted"))
+        const afterPause = yield* leftIn(paused.session)
+        assert.deepStrictEqual(afterPause.background, 0)
+        assert.isFalse(afterPause.live)
+        assert.include(afterPause.causes, "me")
       }),
     ),
   )

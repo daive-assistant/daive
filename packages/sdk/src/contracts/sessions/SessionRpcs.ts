@@ -14,6 +14,7 @@ import {
   SessionOptions,
   SessionSlashCommand,
 } from "./Session.ts"
+import { SessionTasksChange } from "./SessionTask.ts"
 
 /** The sessions of Claude Code this Daive holds, and their conversations. */
 export class SessionRpcs extends RpcGroup.make(
@@ -128,6 +129,34 @@ export class SessionRpcs extends RpcGroup.make(
   /** Ends the turn under way; the session stays, for the next message. */
   Rpc.make("InterruptSession", {
     payload: { id: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * The tasks of the session `id` (its subagents, commands, monitors, workflows) and what Claude
+   * waits on now: a reset at once, then each change by key, at most 4 times a second for what only
+   * counts. What Claude waits on is told once it waited 2 seconds.
+   */
+  Rpc.make("WatchSessionTasks", {
+    payload: { id: Schema.String },
+    success: SessionTasksChange,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * Stops the task `task` of the session `id`, and first what it started; Claude may start it
+   * again. One that already ended is left as it is. The turn goes on.
+   */
+  Rpc.make("StopSessionTask", {
+    payload: { id: Schema.String, task: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * Sends what the call `toolUse` of the session `id` runs in the foreground to the background, by
+   * its call, which is what Claude Code knows: Claude speaks again, and it goes on. Refused
+   * `core.sessions.taskNotForeground` once Claude no longer waits on it.
+   */
+  Rpc.make("BackgroundSessionTask", {
+    payload: { id: Schema.String, toolUse: Schema.String },
     error: Refused,
   }),
   /** Stops holding the session `id`. Claude Code keeps its conversation. */
