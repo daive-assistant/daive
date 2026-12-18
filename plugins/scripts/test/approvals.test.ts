@@ -57,14 +57,15 @@ const withApprovals = <A, E>(
 }
 
 describe("who may start a script, and which of its writes leave without asking", () => {
-  const me = { behind: "me", step: false } as const
-  const step = { behind: "me", step: true } as const
+  const me = { behind: "me", gesture: true } as const
+  /** Behind me with no gesture of mine on this very run: a step of a run of mine. */
+  const step = { behind: "me", gesture: false } as const
   /** Nobody watching: a rule or a plugin alone, and a step of the run of either. */
   const alone = (["rule", "nobody"] as const).flatMap((behind) =>
-    [false, true].map((one) => ({ behind, step: one })),
+    [false, true].map((one) => ({ behind, gesture: one })),
   )
   const declaring = [false, true]
-  const of = (who: Pick<Start, "behind" | "step">, approved: boolean, writes: boolean) =>
+  const of = (who: Pick<Start, "behind" | "gesture">, approved: boolean, writes: boolean) =>
     admissionOf({ ...who, approved, writes })
 
   it("starts a folder as I approved it, its writes approved, whoever launched it", () => {
@@ -236,7 +237,7 @@ describe("the approvals, as data", () => {
       change: { unseen: false, files: ["lib/helper.ts", "script.ts"] },
       editor: "/p/scripts/s/ready",
       writes: [LABELS],
-      launchedBy: { _tag: "Trigger", trigger: "gitlab/pushed", approved: false },
+      launchedBy: { _tag: "Trigger", trigger: "gitlab/pushed" },
     })
     assert.strictEqual(changed.operation, START_OPERATION)
     assert.deepStrictEqual(changed.label, {
@@ -271,7 +272,7 @@ describe("the approvals, as data", () => {
   })
 
   it("name who started a run: my automation, or the plugin whose trigger or rule did", () => {
-    const rule = { _tag: "Rule", event: "e", approved: true, depth: 1 } as const
+    const rule = { _tag: "Rule", event: "e", depth: 1 } as const
     assert.deepStrictEqual(
       startedByOf({ ...rule, rule: "core/label-mine", name: "Label when approved" }),
       { label: { key: "scripts.guard.byAutomation" }, value: "Label when approved" },
@@ -283,10 +284,10 @@ describe("the approvals, as data", () => {
         { label: { key: "scripts.guard.byAutomation" }, value: "label-mine" },
       )
     }
-    assert.deepStrictEqual(
-      startedByOf({ ...rule, rule: "gitlab/nightly", approved: false, name: "Nightly" }),
-      { label: { key: "scripts.guard.byPlugin" }, value: "Nightly" },
-    )
+    assert.deepStrictEqual(startedByOf({ ...rule, rule: "gitlab/nightly", name: "Nightly" }), {
+      label: { key: "scripts.guard.byPlugin" },
+      value: "Nightly",
+    })
     assert.isNull(startedByOf({ _tag: "Me" }))
   })
 })

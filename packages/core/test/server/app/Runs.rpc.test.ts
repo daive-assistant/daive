@@ -18,6 +18,7 @@ import {
   type Subject,
   subjectKey,
   type TargetLookup,
+  type Text,
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
@@ -703,10 +704,15 @@ interface Opened {
 /**
  * A body that opens one session asking for the mode that does the most without me (told to
  * `opened`), then launches the next step of its chain, as deep as `deepest`, in its folder, and
- * follows it.
+ * follows it. A launch refused is told to `refused` when given (the body then ends), else dies.
  */
 const chain =
-  (deepest: number, opened: Array<Opened>, held: HeldSessions["Service"]): Body =>
+  (
+    deepest: number,
+    opened: Array<Opened>,
+    held: HeldSessions["Service"],
+    refused?: Array<Text>,
+  ): Body =>
   (scope) =>
     Effect.gen(function* () {
       const depth = depthOf(scope)
@@ -719,7 +725,7 @@ const chain =
         unattended: session.unattended === true,
       })
       if (depth >= deepest) return
-      const next = yield* Effect.orDie(
+      const launched = yield* Effect.result(
         scope.children.launch({
           subject: scope.run.subject,
           targets: [],
@@ -728,7 +734,12 @@ const chain =
           step: `${named(scope)}#${depth + 1}`,
         }),
       )
-      yield* Stream.runDrain(scope.children.follow(next.id))
+      if (launched._tag === "Failure") {
+        if (refused === undefined) return yield* Effect.die(launched.failure)
+        refused.push(launched.failure.message)
+        return
+      }
+      yield* Stream.runDrain(scope.children.follow(launched.success.id))
     })
 
 /**
@@ -812,8 +823,8 @@ describe("child runs, the steps of a run", () => {
 
         const child = yield* Deferred.await(launched)
         assert.deepStrictEqual(
-          [child.launchedBy, child.parent, child.attended],
-          [{ _tag: "Run", run: parent, step: "child#1" }, parent, true],
+          [child.launchedBy, child.parent, child.grant.behind],
+          [{ _tag: "Run", run: parent, step: "child#1" }, parent, "me"],
         )
         assert.deepStrictEqual(
           child.inputs.map(({ name, value, trust }) => [name, value, trust]),
@@ -916,7 +927,7 @@ describe("child runs, the steps of a run", () => {
         assert.deepStrictEqual(yield* noticesOf(ctx, mid), [])
         assert.deepStrictEqual(yield* noticesOf(ctx, leaf), [])
 
-        // Its session is the leaf's, in the top's place, attended, with what its parent gave it.
+        // Its session is the leaf's, in the top's place, mine, with what its parent gave it.
         const opening = yield* sessionOf(session)
         assert.deepStrictEqual(
           [opening.run, opening.permissionMode, opening.cwd],
@@ -1009,27 +1020,34 @@ describe("child runs, the steps of a run", () => {
     ),
   )
 
-  it.live("a tree too deep to trace to who launched it is taken as launched by nobody", () =>
-    withApp((ctx) =>
-      Effect.gen(function* () {
-        const opened: Array<Opened> = []
-        yield* registerAcme({ nest: chain(18, opened, yield* HeldSessions) })
-        const tree = yield* treeOf(ctx, yield* launch(ctx, "nest"), 18)
-        assert.lengthOf(tree, 19)
-        assert.isTrue(tree.every((run) => run.status === "succeeded" && run.attended))
-        const [top, ...steps] = tree
-        assert.deepStrictEqual(top?.launchedBy, { _tag: "Me" })
-        assert.deepStrictEqual(
-          steps.map((run) => (run.launchedBy._tag === "Run" ? run.launchedBy.step : null)),
-          steps.map((_, i) => `nest#${i + 1}`),
-        )
-        // 17 parents up are still traced to me; past that, the careful answer: a session that
-        // opens there is unattended, in my default mode.
-        const modes = openedBy(opened, tree).map((one) => [one?.mode, one?.unattended])
-        assert.deepStrictEqual(modes.slice(0, 18), Array(18).fill(["auto", false]))
-        assert.deepStrictEqual(modes[18], ["default", true])
-      }),
-    ),
+  it.live(
+    "a tree goes 16 launches deep at most: the 17th is refused, my mode kept down to it",
+    () =>
+      withApp((ctx) =>
+        Effect.gen(function* () {
+          const opened: Array<Opened> = []
+          const refused: Array<Text> = []
+          yield* registerAcme({ nest: chain(18, opened, yield* HeldSessions, refused) })
+          const tree = yield* treeOf(ctx, yield* launch(ctx, "nest"), 16)
+          assert.lengthOf(tree, 17)
+          assert.isTrue(tree.every((run) => run.status === "succeeded"))
+          const [top, ...steps] = tree
+          assert.deepStrictEqual(top?.launchedBy, { _tag: "Me" })
+          assert.deepStrictEqual(
+            steps.map((run) => (run.launchedBy._tag === "Run" ? run.launchedBy.step : null)),
+            steps.map((_, i) => `nest#${i + 1}`),
+          )
+          // Each step one launch less deep than its parent, its grant kept in its file.
+          assert.deepStrictEqual(
+            tree.map((run) => [run.grant.behind, run.grant.depth, run.grant.gesture]),
+            tree.map((_, i) => ["me", 16 - i, i === 0]),
+          )
+          // The 17th launch in a row is refused, with why; every session of the tree is mine.
+          assert.deepStrictEqual(refused.map(keyOf), ["core.run.limit.depth"])
+          const modes = openedBy(opened, tree).map((one) => [one?.mode, one?.unattended])
+          assert.deepStrictEqual(modes, Array(17).fill(["auto", false]))
+        }),
+      ),
   )
 })
 
@@ -1051,8 +1069,10 @@ describe("the mode of a rule's run launched alone", () => {
         const alone = yield* launcher.launchByRule(ruleOn(acme("lead")), firing)
         const capped = yield* treeOf(ctx, alone.id, 2)
         assert.deepStrictEqual(modesOf(capped), ["default", "default", "default"])
-        // Attended all the same: a rule I saved launches as I would.
-        assert.isTrue(capped.every((run) => run.attended && run.status === "succeeded"))
+        // The rule behind each of them, down the tree; its writes ask me.
+        assert.isTrue(
+          capped.every((run) => run.grant.behind === "rule" && run.status === "succeeded"),
+        )
         // Once the tree is over, its steps' sessions are closed; the top's stays.
         const sessions = yield* HeldSessions
         const held = yield* eventually(sessions.list, (all) =>
@@ -1136,7 +1156,7 @@ describe("the mode of a rule's run launched alone", () => {
           [byFacet[0]?.permissionMode, byFacet[0]?.unattended === true, byFacet[0]?.origin?.plugin],
           ["default", true, "probe"],
         )
-        // From a run of mine, the mode it asks for, attended.
+        // From a run of mine, the mode it asks for, not unattended.
         yield* runWhen(ctx, yield* launch(ctx, "own"), statusIs("succeeded"))
         assert.deepStrictEqual(
           [byFacet[1]?.permissionMode, byFacet[1]?.unattended === true],

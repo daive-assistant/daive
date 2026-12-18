@@ -56,7 +56,6 @@ const summary: RunSummary = {
   placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/w/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: [],

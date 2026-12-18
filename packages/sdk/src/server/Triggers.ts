@@ -17,7 +17,7 @@ export interface TriggerLaunch {
 
 /**
  * The one launch path, as a plugin takes it alone: planned on the server with no dialog, launched
- * with `LaunchedBy.Trigger { approved: false }`. Such a run is never attended: the core refuses
+ * with `LaunchedBy.Trigger` and nobody behind it (`Grant.behind: "nobody"`): the core refuses
  * every write of its sessions toward the outside, before any preview, and opens them in my default
  * permission mode at most, whatever mode its kind asks for. A write of its own body (a function it
  * calls, `RunScope.call`) asks me instead: the run waits for my yes, unless the action is one I
@@ -34,7 +34,7 @@ export interface TriggerLaunch {
  * (`Runs.resume`) keeps to the pause and the cap at once too.
  *
  * What the person asked to happen on an event is a rule (`Rules`), not this: a firing they gave
- * their go-ahead to launches attended.
+ * their go-ahead to launches as their own launch does.
  */
 export class Triggers extends Context.Service<
   Triggers,

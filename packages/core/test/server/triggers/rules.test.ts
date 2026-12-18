@@ -1,14 +1,16 @@
 import {
   type Firing,
+  type Grant,
   isTextKey,
-  type LaunchedBy,
   literal,
+  ME_GRANT,
   type Need,
   type Rule,
   type RuleSpec,
   type Text,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
+import { startedAlone } from "../../../src/server/runs/index.ts"
 import {
   automationNoticeKey,
   waitingByRule,
@@ -128,24 +130,16 @@ describe("the caps of a rule", () => {
     assert.strictEqual(launchedFor(firings, rule, "run-1"), 1)
   })
 
-  it("of the runs at once count the runs a rule launched alone, under way", () => {
-    const alone: LaunchedBy = {
-      _tag: "Rule",
-      rule: "acme/m1",
-      event: "e",
-      approved: true,
-      depth: 1,
-    }
-    const released: LaunchedBy = { ...alone, released: true }
-    const isAlone = (by: LaunchedBy) => by._tag === "Rule" && by.released !== true
+  it("of the runs at once count the runs started alone, under way, never a step nor mine", () => {
+    const grant = (behind: Grant["behind"]): Grant => ({ ...ME_GRANT, behind, gesture: false })
     const runs = [
-      { status: "running" as const, launchedBy: alone },
-      { status: "waiting" as const, launchedBy: alone },
-      { status: "succeeded" as const, launchedBy: alone },
-      { status: "running" as const, launchedBy: released },
-      { status: "running" as const, launchedBy: { _tag: "Me" } as const },
+      { status: "running" as const, parent: null, grant: grant("rule") },
+      { status: "waiting" as const, parent: null, grant: grant("nobody") },
+      { status: "succeeded" as const, parent: null, grant: grant("rule") },
+      { status: "running" as const, parent: "run-1", grant: grant("rule") },
+      { status: "running" as const, parent: null, grant: ME_GRANT },
     ]
-    assert.strictEqual(launchedAlone(runs, isAlone), 2)
+    assert.strictEqual(launchedAlone(runs, startedAlone), 2)
   })
 })
 

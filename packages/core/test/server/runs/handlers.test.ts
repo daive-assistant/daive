@@ -1,4 +1,4 @@
-import { type ActionDef, literal } from "@daive/sdk/contracts"
+import { type ActionDef, literal, ME_GRANT } from "@daive/sdk/contracts"
 import { type ActionKind, RunFailed, RunInterrupted, type TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -86,13 +86,16 @@ describe("the runs, over their RPCs and to a plugin", () => {
         const request = yield* requestFor({ kind: "acme", name: "report" }, [ISSUE], workspaces)
 
         const { run } = yield* client.Launch({ request })
-        assert.deepStrictEqual([run.launchedBy, run.attended], [{ _tag: "Me" }, true])
+        assert.deepStrictEqual(run.launchedBy, { _tag: "Me" })
         // The line of a list holds none of what only its page reads.
         assert.notProperty(run, "request")
+        assert.notProperty(run, "grant")
         const done = yield* first(
           client.WatchRun({ id: run.id }),
           (it) => it.status === "succeeded",
         )
+        // The launch of the web is mine, my gesture on it.
+        assert.deepStrictEqual(done.grant, ME_GRANT)
         assert.deepStrictEqual(done.outputs, { text: "All green." })
         assert.deepStrictEqual(done.result, { verdict: "ok", summary: "Done", url: null })
         assert.deepStrictEqual(done.produced, [{ kind: "acme.issue", id: "8", label: "#8" }])
@@ -202,11 +205,7 @@ describe("the runs, over their RPCs and to a plugin", () => {
           subject: { kind: "acme", name: "report" },
           targets: [ISSUE],
         })
-        assert.deepStrictEqual(launched.launchedBy, {
-          _tag: "Trigger",
-          trigger: "acme/nightly",
-          approved: false,
-        })
+        assert.deepStrictEqual(launched.launchedBy, { _tag: "Trigger", trigger: "acme/nightly" })
         const listed = yield* first(runs.changes, (all) => all[0]?.status === "succeeded")
         assert.deepStrictEqual(
           listed.map((it) => it.id),

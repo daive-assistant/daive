@@ -21,6 +21,7 @@ import { Events } from "../../events/index.ts"
 import { Home, Redactor } from "../../platform/index.ts"
 import { entersNotice, noticeOf } from "../domain/notices.ts"
 import { runEventsOf, runScopeOf } from "../domain/runEvents.ts"
+import { runFileV1toV2, runsIndexV1toV2 } from "../domain/runMigrations.ts"
 import {
   branchOf,
   childWaitOf,
@@ -45,15 +46,25 @@ export const RUNS_INDEX_FILE = "runs.json"
 /** The folder of the run files and logs. */
 export const RUNS_FOLDER = "runs"
 
-const IndexFile = Schema.Struct({ version: Schema.Literal(1), runs: Schema.Array(RunIndexLine) })
-const RunFile = Schema.Struct({ version: Schema.Literal(1), run: Schema.NullOr(Run) })
+const IndexFile = Schema.Struct({ version: Schema.Literal(2), runs: Schema.Array(RunIndexLine) })
+const RunFile = Schema.Struct({ version: Schema.Literal(2), run: Schema.NullOr(Run) })
 
-const INDEX_SPEC = {
+/**
+ * Version 2: a run carries its `Grant`, and `launchedBy` only tells (no `attended`, no `approved`).
+ * An older Daive that opens either file stops (`HomeFileTooNew`) rather than set it aside.
+ */
+export const INDEX_SPEC = {
   schema: IndexFile,
-  version: 1,
-  empty: { version: 1, runs: [] },
+  version: 2,
+  migrations: { 1: runsIndexV1toV2 },
+  empty: { version: 2, runs: [] },
 } as const
-const RUN_SPEC = { schema: RunFile, version: 1, empty: { version: 1, run: null } } as const
+export const RUN_SPEC = {
+  schema: RunFile,
+  version: 2,
+  migrations: { 1: runFileV1toV2 },
+  empty: { version: 2, run: null },
+} as const
 
 /** Whether a child's wait on its parent changed from `before` to `after`. */
 const childWaitChanged = (before: Run | undefined, after: Run): boolean => {
@@ -136,8 +147,8 @@ export class RunStore extends Context.Service<
       /** Writes `run`'s file and the index of `all`, the runs as they will be served. */
       const persist = (run: Run, all: ReadonlyMap<string, Run>) =>
         Effect.gen(function* () {
-          yield* Effect.flatMap(fileOf(run.id), (file) => file.write({ version: 1, run }))
-          yield* index.write({ version: 1, runs: indexOf(all.values()) })
+          yield* Effect.flatMap(fileOf(run.id), (file) => file.write({ version: 2, run }))
+          yield* index.write({ version: 2, runs: indexOf(all.values()) })
         })
 
       const notifyOf = (before: Run | undefined, after: Run) =>
@@ -261,7 +272,7 @@ export class RunStore extends Context.Service<
               if (removed.length === 0) return removed
               const next = new Map(current)
               for (const run of removed) next.delete(run.id)
-              yield* index.write({ version: 1, runs: indexOf(next.values()) })
+              yield* index.write({ version: 2, runs: indexOf(next.values()) })
               yield* Effect.forEach(
                 removed,
                 (run) =>

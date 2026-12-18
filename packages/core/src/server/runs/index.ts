@@ -16,7 +16,6 @@ import { SessionActionKindLive } from "./application/SessionActionKind.ts"
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
 export {
   Launcher,
-  ofTreeLauncher,
   REATTACH_WAIT,
   type RuleFiring,
   RunBody,
@@ -38,9 +37,17 @@ export {
   sessionDefinitions,
 } from "./application/SessionActionKind.ts"
 export { fitData } from "./domain/eventData.ts"
+export {
+  ancestorsOf,
+  grantOf,
+  type LaunchOrigin,
+  openingMode,
+  refusedBelow,
+  startedAlone,
+} from "./domain/grants.ts"
 export { noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
-export { INDEX_LIMIT, isLaunchedAlone, modeAtMost, triggerKeyOf } from "./domain/runRecord.ts"
+export { INDEX_LIMIT, triggerKeyOf } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
 export { LinkedSessions } from "./ports/LinkedSessions.ts"
 export { RunNotices } from "./ports/RunNotices.ts"

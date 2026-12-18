@@ -300,7 +300,7 @@ const failure = (exit: Exit.Exit<void, RunFailed | RunInterrupted>) =>
     : null
 
 /** A plugin's trigger: nobody is behind its runs. */
-const TRIGGER = { _tag: "Trigger", trigger: "probe/alone", approved: false } as const
+const TRIGGER = { _tag: "Trigger", trigger: "probe/alone" } as const
 
 const launched = (name: string, answers: ScopeAnswers, patch: Partial<Run> = {}) =>
   recordingScope(runOf(name, patch), answers)
@@ -548,7 +548,6 @@ describe("a run a rule or a plugin launched alone", () => {
             _tag: "Rule",
             rule: "core/notes",
             event: "e",
-            approved: true,
             depth: 1,
           } as const
           const runs = [

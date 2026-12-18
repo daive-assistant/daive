@@ -54,6 +54,10 @@ export const RunMessages = defineMessages("core.run", {
     abandoning: "Abandoning",
     /** A run that waits on the world (an event, a delay), not on me: never "Waiting for me". */
     waitingWorld: "Waiting",
+    /** A launch refused by its tree's `Grant.depth`. */
+    "limit.depth": (p: { n: number }) => `Too many launches in a row: ${p.n}, the limit.`,
+    /** A launch refused by an ancestor's `Grant.starts`. */
+    "limit.starts": (p: { n: number }) => `This run already started ${p.n} others, the limit.`,
   },
 })
 

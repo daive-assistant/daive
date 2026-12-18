@@ -188,16 +188,15 @@ describe("the firing engine", () => {
         assert.deepStrictEqual(fired.target, ISSUE_7)
         assert.strictEqual(fired.depth, 1)
         const run = yield* succeeded(fired.run)
-        // Alone: approved (I saved it), attended, not released by me.
+        // Alone: the rule behind it, not released by me.
         assert.deepStrictEqual(run.launchedBy, {
           _tag: "Rule",
           rule: "core/r-1",
           event,
-          approved: true,
           depth: 1,
           name: "Ping",
         })
-        assert.isTrue(run.attended)
+        assert.strictEqual(run.grant.behind, "rule")
         assert.deepStrictEqual(
           run.targets.target?.map((one) => one.id),
           ["7"],
@@ -426,7 +425,7 @@ describe("the firing engine", () => {
           assert.strictEqual(other.outcome, "held")
           assert.isFalse((yield* rules.firings).some((one) => one.event.id === off))
 
-          // My go-ahead: its rule launches on its event, released by me, attended.
+          // My go-ahead: its rule launches on its event, released by me, mine.
           const client = yield* RpcTest.makeClient(TriggerRpcs)
           const { run } = yield* client.RunQueuedFiring({ id: waits.id })
           const ran = yield* succeeded(run)
@@ -434,12 +433,11 @@ describe("the firing engine", () => {
             _tag: "Rule",
             rule: "acme/r-1",
             event: on,
-            approved: true,
             depth: 1,
             released: true,
             name: "Ping",
           })
-          assert.isTrue(ran.attended)
+          assert.deepStrictEqual([ran.grant.behind, ran.grant.gesture], ["me", true])
           const released = yield* firingOf(on)
           assert.strictEqual(released.outcome, "started")
           assert.strictEqual(released.run, run)
@@ -513,8 +511,8 @@ describe("the firing engine", () => {
         )
         const first = yield* startedOf("nightly", "1")
         assert.deepStrictEqual(
-          [first.launchedBy, first.attended],
-          [{ _tag: "Trigger", trigger: "acme/nightly", approved: false }, false],
+          [first.launchedBy, first.grant.behind],
+          [{ _tag: "Trigger", trigger: "acme/nightly" }, "nobody"],
         )
         yield* (yield* Rules).save("core", rule())
         const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
@@ -681,7 +679,7 @@ describe("the firing engine", () => {
           id: waits.id,
         })
         const ran = yield* succeeded(run)
-        assert.isTrue(ran.attended)
+        assert.strictEqual(ran.grant.behind, "me")
         assert.isTrue(ran.launchedBy._tag === "Rule" && ran.launchedBy.released === true)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),

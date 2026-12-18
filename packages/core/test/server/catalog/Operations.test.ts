@@ -213,7 +213,7 @@ describe("the operations", () => {
           factsOf: () =>
             Effect.succeed({
               targets: { mr: [{ kind: MR, id: "7", label: "!7" }] },
-              attended: true,
+              behind: "me",
             }),
           produced: () => Effect.void,
         })
@@ -357,7 +357,8 @@ describe("the operations", () => {
           readMr({ id: "add_label", effect: "write", trust: "own", outputs: [] }),
         )
         yield* (yield* Operations).useRuns({
-          factsOf: (run) => Effect.succeed({ targets: {}, attended: run !== "alone" }),
+          factsOf: (run) =>
+            Effect.succeed({ targets: {}, behind: run === "alone" ? "nobody" : "rule" }),
           produced: () => Effect.void,
         })
         const tool = yield* toolNamed("forge_add_label")
@@ -376,7 +377,7 @@ describe("the operations", () => {
         const catalog = yield* withForge
         const produced: Array<[string, ReadonlyArray<string>]> = []
         yield* (yield* Operations).useRuns({
-          factsOf: () => Effect.succeed({ targets: {}, attended: true }),
+          factsOf: () => Effect.succeed({ targets: {}, behind: "me" }),
           produced: (run, made) =>
             Effect.sync(() => void produced.push([run, made.map((it) => it.id)])),
         })

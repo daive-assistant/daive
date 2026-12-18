@@ -1,16 +1,20 @@
-import { type KindWait, literal, type Run, type RunStatus, type Wait } from "@daive/sdk/contracts"
+import {
+  type KindWait,
+  literal,
+  ME_GRANT,
+  type Run,
+  type RunStatus,
+  type Wait,
+} from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { entersNotice, noticeOf } from "../../../src/server/runs/domain/notices.ts"
 import {
-  attendedOf,
   childWaitOf,
   drawnOutputOf,
   failedWith,
   followingSessions,
   indexLineOf,
-  isLaunchedAlone,
   matches,
-  modeAtMost,
   moved,
   nextStepOf,
   sameList,
@@ -38,7 +42,6 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: ["session-1"],
@@ -56,6 +59,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   startedAt: status === "queued" || status === "preparing" ? null : 2,
   endedAt: null,
   updatedAt: 3,
+  grant: ME_GRANT,
   request: {
     subject: { kind: "acme", name: "fix-ci" },
     targets: {},
@@ -274,17 +278,6 @@ describe("child runs", () => {
       waits,
     })
 
-  it("is attended as its parent; me and a rule I saved are, a trigger is not", () => {
-    assert.isTrue(attendedOf({ _tag: "Me" }, undefined))
-    assert.isTrue(
-      attendedOf({ _tag: "Rule", rule: "core/r", event: "e", approved: true, depth: 1 }, undefined),
-    )
-    assert.isFalse(attendedOf({ _tag: "Trigger", trigger: "t", approved: true }, undefined))
-    const by = { _tag: "Run", run: "run-1", step: "a#1" } as const
-    assert.isFalse(attendedOf(by, { attended: false }))
-    assert.isTrue(attendedOf(by, { attended: true }))
-  })
-
   it("never waits for me itself, nor is failed in what waits for me", () => {
     const form = withWaits(child("running", []), [kindWait("form", true)], 10)
     assert.deepStrictEqual([form.status, form.waitingForMe], ["waiting", false])
@@ -409,7 +402,15 @@ describe("followingSessions", () => {
 describe("summaryOf", () => {
   it("keeps the list fields of a run, none of what only its page reads", () => {
     const summary = summaryOf(runOf("succeeded", { page: "/somewhere" }))
-    for (const field of ["request", "inputs", "outputs", "outputForm", "fromParent", "page"]) {
+    for (const field of [
+      "request",
+      "inputs",
+      "outputs",
+      "outputForm",
+      "fromParent",
+      "page",
+      "grant",
+    ]) {
       assert.notProperty(summary, field)
     }
     assert.strictEqual(summary.id, "run-1")
@@ -449,32 +450,5 @@ describe("the line a write leaves in the log", () => {
       writeLineOf("forge.post", on("é".repeat(300)), false),
       `write forge.post on ${"é".repeat(200)}…: confirmed\n`,
     )
-  })
-})
-
-describe("a run launched alone", () => {
-  const rule = { _tag: "Rule", rule: "core/r", event: "e", approved: true, depth: 1 } as const
-
-  it("is one a rule fired with no go-ahead of mine, or a plugin's trigger", () => {
-    assert.isTrue(isLaunchedAlone(rule))
-    assert.isTrue(isLaunchedAlone({ _tag: "Trigger", trigger: "t", approved: false }))
-    assert.isFalse(isLaunchedAlone({ ...rule, released: true }))
-    assert.isFalse(isLaunchedAlone({ _tag: "Me" }))
-    assert.isFalse(isLaunchedAlone({ _tag: "Run", run: "run-1", step: "a#1" }))
-  })
-
-  it("opens its sessions in my default mode at most, whatever its kind asks for", () => {
-    assert.strictEqual(modeAtMost("auto", "default"), "default")
-    assert.strictEqual(modeAtMost("acceptEdits", "default"), "default")
-    assert.strictEqual(modeAtMost("default", "default"), "default")
-    // A kind that asks for less keeps it: the cap never gives more.
-    assert.strictEqual(modeAtMost("plan", "default"), "plan")
-    assert.strictEqual(modeAtMost("default", "acceptEdits"), "default")
-    assert.strictEqual(modeAtMost("auto", "acceptEdits"), "acceptEdits")
-    assert.strictEqual(modeAtMost("default", "plan"), "plan")
-    // My default is the most there is: nothing is capped.
-    assert.strictEqual(modeAtMost("auto", "auto"), "auto")
-    // A kind that asks for none gets mine.
-    assert.strictEqual(modeAtMost(undefined, "acceptEdits"), "acceptEdits")
   })
 })

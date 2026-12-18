@@ -213,7 +213,7 @@ describe("what a run records", () => {
 })
 
 describe("the scope of what happens in a run", () => {
-  const rule = { _tag: "Rule", rule: "core/r-1", event: "ev-1", approved: true, depth: 2 } as const
+  const rule = { _tag: "Rule", rule: "core/r-1", event: "ev-1", depth: 2 } as const
   const top = runOf("running", { id: "top", launchedBy: rule })
   const step = runOf("running", {
     id: "step",

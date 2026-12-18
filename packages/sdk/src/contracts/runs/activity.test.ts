@@ -19,7 +19,6 @@ const run = (
   placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: [],

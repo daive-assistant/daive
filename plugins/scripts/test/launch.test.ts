@@ -105,7 +105,9 @@ describe("a script that calls an agent", () => {
           assert.deepStrictEqual(child.subject, { kind: "agent", name: "review" })
           assert.deepStrictEqual(child.launchedBy, { _tag: "Run", run: parent, step: "script#1" })
           assert.strictEqual(child.parent, parent)
-          assert.isTrue(child.attended)
+          // Its parent's grant, narrowed: mine, with no gesture of mine on it.
+          const whole = yield* until(core.WatchRun({ id: child.id }), () => true)
+          assert.deepStrictEqual([whole.grant.behind, whole.grant.gesture], ["me", false])
           assert.deepStrictEqual(
             Object.values(child.targets)
               .flat()

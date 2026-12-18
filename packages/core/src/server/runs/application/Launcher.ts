@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 import {
   busyNeeds,
-  CORE_RULES_OWNER,
   CORE_SOURCE,
   canAbandon,
   canPause,
   checkValue,
+  type Grant,
   isDaivePage,
   isEnded,
   isLabelledRef,
@@ -52,7 +52,6 @@ import {
   type ChildLaunch,
   OperationCancelled,
   OperationFailed,
-  type RunBehind,
   RunFailed,
   type RunScope,
   type RunStores,
@@ -85,16 +84,14 @@ import {
 import { Home, isWithin, PLUGINS_DATA_FOLDER, Redactor, realPathOf } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
+import { ancestorsOf, grantOf, openingMode, refusedBelow } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
 import {
-  attendedOf,
   drawnOutputOf,
   failedWith,
   followingSessions,
-  isLaunchedAlone,
   isLive,
-  modeAtMost,
   moved,
   nextStepOf,
   summaryOf,
@@ -113,29 +110,6 @@ import { stopRunWith } from "./stopRun.ts"
 
 /** How long, after a restart, a waiting run waits for its kind's plugin to load before it is interrupted. */
 export const REATTACH_WAIT = "60 seconds"
-
-/** How far up a run's parents who launched its tree is looked for. */
-const PARENTS_DEPTH = 16
-
-/**
- * What `judge` says of who launched the tree of `run`: of the run itself, or of the top of its
- * parents for a step, each read with `get`. A parent gone, or past `PARENTS_DEPTH`, counts as
- * `true`: the careful answer of each question asked so (unattended, launched alone).
- */
-export const ofTreeLauncher = <E>(
-  run: Run,
-  get: (id: string) => Effect.Effect<Run, E>,
-  judge: (by: LaunchedBy) => boolean,
-  depth = 0,
-): Effect.Effect<boolean> => {
-  if (run.launchedBy._tag !== "Run") return Effect.succeed(judge(run.launchedBy))
-  return depth > PARENTS_DEPTH
-    ? Effect.succeed(true)
-    : get(run.launchedBy.run).pipe(
-        Effect.flatMap((parent) => ofTreeLauncher(parent, get, judge, depth + 1)),
-        Effect.orElseSucceed(() => true),
-      )
-}
 
 /** How a run's body is entered; `cancel`: its kind's abandon path. */
 type Entry = "start" | "resume" | "reattach" | "cancel"
@@ -188,9 +162,9 @@ const worktreeOf = (run: Run) => {
 
 /** What a session opened for a run gets, whatever its spec asks for. */
 export interface SessionBounds {
-  /** The mode asked for, or my default mode at most when nobody is behind the run. */
+  /** The mode asked for, within the run's grant (`openingMode`). */
   readonly permissionMode: PermissionMode | undefined
-  /** Nobody launched the run: a write from the session is refused before any card. */
+  /** Nobody is behind the run (`Grant.behind`): a write from the session is refused before any card. */
   readonly unattended: boolean
   /** The run read outside text: the session starts marked. */
   readonly readOutside: boolean
@@ -205,7 +179,7 @@ export interface RunBodyContext {
 /**
  * Set by the launcher around a run's body, and only there: a session a plugin opens from it
  * through its `Sessions` facet, not `RunScope.openSession`, gets the run's bounds all the same
- * (my default mode at most, unattended, marked). `null` elsewhere.
+ * (its grant's mode at most, unattended, marked). `null` elsewhere.
  */
 export const RunBody = Context.Reference<RunBodyContext | null>("@daive/core/server/runs/RunBody", {
   defaultValue: () => null,
@@ -257,8 +231,8 @@ export class Launcher extends Context.Service<
     /**
      * A launch of the plugin `plugin`'s trigger, by the firing engine alone, which holds it to the
      * guardrails of Settings › Automations (`TriggerEngine.launchFor`): planned with no dialog,
-     * with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>", approved: false }`. Never
-     * attended.
+     * with `LaunchedBy.Trigger { trigger: "<plugin>/<trigger>" }`, nobody behind it, its sessions
+     * in my default mode at most.
      */
     readonly launchByTrigger: (
       plugin: string,
@@ -266,10 +240,9 @@ export class Launcher extends Context.Service<
     ) => Effect.Effect<Run, LaunchRefused>
     /**
      * A launch of a rule, by the firing engine alone: planned as a trigger's, on the event's
-     * target. A rule I saved myself (owner `core`), or a firing I released, is `approved`:
-     * attended; a plugin's rule launched alone is not (its sessions may not write). An event with no
-     * target places it in `workspace`. A firing I did not release myself is launched alone: its
-     * sessions open in my default permission mode at most.
+     * target. A firing I released is mine (`ME_GRANT`); one that fired alone has the rule behind
+     * it, its sessions in my default permission mode at most, whoever owns the rule. An event with
+     * no target places it in `workspace`.
      */
     readonly launchByRule: (rule: Rule, firing: RuleFiring) => Effect.Effect<Run, LaunchRefused>
     /**
@@ -544,26 +517,11 @@ export class Launcher extends Context.Service<
           }))
         })
 
-      const ofLauncher = (run: Run, judge: (by: LaunchedBy) => boolean) =>
-        ofTreeLauncher(run, store.get, judge)
-
-      /**
-       * Whether nobody launched `run`: a trigger that ran alone, or a step of such a run. A saved
-       * rule's run is launched as if by me. A session's write needs someone behind it.
-       */
-      const unattended = (run: Run) => ofLauncher(run, (by) => !attendedOf(by, undefined))
-
-      /**
-       * Whether `run` was launched alone (a rule with no go-ahead of mine, a plugin's trigger), or
-       * is a step of such a run: its sessions open in my default permission mode at most.
-       */
-      const launchedAlone = (run: Run) => ofLauncher(run, isLaunchedAlone)
-
       /**
        * What a session opened for `run` gets: marked once the run read outside text (as it stands
-       * now), unattended when nobody launched it, and, whatever mode is asked, my default mode at
-       * most when nobody is behind it (a plugin's trigger, a rule that fired alone, a step of
-       * either): no kind can forget it, and none can ask for more.
+       * now), unattended when nobody is behind it, and its mode within the run's grant and, when I
+       * am not behind it, my default mode now (`openingMode`): no kind can forget it, and none can
+       * ask for more.
        */
       const boundsOf =
         (run: Run) =>
@@ -573,33 +531,19 @@ export class Launcher extends Context.Service<
               Effect.map((current) => current.readOutside),
               Effect.orElseSucceed(() => run.readOutside),
             )
-            const alone = yield* unattended(run)
-            // Not attended, yet not launched alone: a step whose parent is gone.
-            const capped = alone || (yield* launchedAlone(run))
+            const mine = (yield* preferences.get).sessions.permissionMode
             return {
-              permissionMode: capped
-                ? modeAtMost(asked, (yield* preferences.get).sessions.permissionMode)
-                : asked,
-              unattended: alone,
+              permissionMode: openingMode(run.grant, asked, mine),
+              unattended: run.grant.behind === "nobody",
               readOutside: marked,
             }
           })
-
-      /**
-       * Who is behind `run`, judged once: nobody when nobody launched its tree (a plugin's trigger,
-       * or a parent that is gone), a rule when one fired it alone, else me.
-       */
-      const behindOf = (run: Run): Effect.Effect<RunBehind> =>
-        Effect.gen(function* () {
-          if (yield* unattended(run)) return "nobody"
-          return (yield* launchedAlone(run)) ? "rule" : "me"
-        })
 
       /** What the kind gets for one run. */
       const scopeOf = (
         run: Run,
         specs: ReadonlyArray<OutputSpec>,
-        behind: RunBehind,
+        behind: RunScope["behind"],
       ): RunScope => ({
         run,
         behind,
@@ -783,8 +727,9 @@ export class Launcher extends Context.Service<
           if (enter === undefined) {
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
+          // A plugin's Resume is never my gesture: nobody is behind the body it enters.
+          const behind = byPlugin ? "nobody" : run.grant.behind
           // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
-          const behind = byPlugin ? "nobody" : yield* behindOf(run)
           yield* Effect.scoped(enter(scopeOf(run, specs, behind))).pipe(
             Effect.provideService(RunBody, { run: run.id, bounds: boundsOf(run) }),
           )
@@ -937,13 +882,13 @@ export class Launcher extends Context.Service<
           yield* store.track(id, fiber)
         })
 
-      // The operations' tools read a run (its targets, whether someone launched it), and link
+      // The operations' tools read a run (its targets, who is behind it), and link
       // what a write created to it.
       yield* operations.useRuns({
         factsOf: (id) =>
           Effect.map(SubscriptionRef.get(store.runs), (runs) => {
             const run = runs.get(id)
-            return run === undefined ? null : { targets: run.targets, attended: run.attended }
+            return run === undefined ? null : { targets: run.targets, behind: run.grant.behind }
           }),
         // An id that names no run any more (purged under its session) is no failure, nor a defect.
         produced: (id, targets) => Effect.ignore(producedOn(id, targets)),
@@ -1067,6 +1012,8 @@ export class Launcher extends Context.Service<
         readonly inputs: ReadonlyArray<ResolvedInput>
         readonly parent: Run | undefined
         readonly fromParent: Run["fromParent"]
+        /** What it may do (`grantOf`): written once, never widened. */
+        readonly grant: Grant
         /** It starts from what someone else wrote: an event of the outside a rule fired on. */
         readonly readOutside?: boolean
       }) =>
@@ -1088,7 +1035,7 @@ export class Launcher extends Context.Service<
             placement: made.placement,
             launchedBy: by,
             parent: by._tag === "Run" ? by.run : null,
-            attended: attendedOf(by, made.parent),
+            grant: made.grant,
             paused: false,
             abandoning: false,
             sessions: [],
@@ -1182,6 +1129,11 @@ export class Launcher extends Context.Service<
               ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
               : undefined
           return yield* create({
+            // What I confirmed in the dialog is mine.
+            grant:
+              parent === undefined
+                ? grantOf({ _tag: "Me" })
+                : grantOf({ _tag: "Step", parent: parent.grant }),
             request,
             by,
             launchable,
@@ -1208,8 +1160,10 @@ export class Launcher extends Context.Service<
 
       /**
        * A child of `parentId`, planned without a dialog and launched with `LaunchedBy.Run`. The
-       * workspace is the parent's; its inputs keep the trust their parent gave them; it is
-       * attended and marked as its parent; it never runs in a plugin's data.
+       * workspace is the parent's; its inputs keep the trust their parent gave them; its grant is
+       * its parent's narrowed, refused past what its tree may start (`refusedBelow`, counted with
+       * the launch, under the same lock); it is marked as its parent; it never runs in a plugin's
+       * data.
        */
       const launchChild = Effect.fn("runs.Launcher.launchChild")(function* (
         parentId: string,
@@ -1234,6 +1188,19 @@ export class Launcher extends Context.Service<
         yield* workspaces.recheck
         return yield* oneAtATime(
           Effect.gen(function* () {
+            // Counted on the runs kept, under the lock: two steps at once never both take the
+            // last place.
+            const ancestors = ancestorsOf(yield* SubscriptionRef.get(store.runs), parent.id)
+            const bound = refusedBelow(ancestors)
+            if (bound === "depth") {
+              const n = ancestors.at(-1)?.grant.depth ?? 0
+              return yield* refusedLaunch([], RunMessages.text("limit.depth", { n }))
+            }
+            if (bound === "starts") {
+              const full = ancestors.find((one) => one.started >= one.grant.starts)
+              const n = full?.grant.starts ?? 0
+              return yield* refusedLaunch([], RunMessages.text("limit.starts", { n }))
+            }
             // A child is refused on a target a live run of its subject holds, as a launch is.
             const { plan, launchable, targets, ...own } = yield* planned(
               request,
@@ -1248,6 +1215,7 @@ export class Launcher extends Context.Service<
               return yield* refusedLaunch([], LaunchMessages.text("childInData"))
             }
             return yield* create({
+              grant: grantOf({ _tag: "Step", parent: parent.grant }),
               request: { ...request, seen: plan.seen ?? "" },
               by: { _tag: "Run", run: parent.id, step: child.step },
               launchable,
@@ -1306,6 +1274,7 @@ export class Launcher extends Context.Service<
           readonly notTwice?: boolean
         },
         by: LaunchedBy,
+        grant: Grant,
       ): Effect.Effect<Run, LaunchRefused> =>
         Effect.gen(function* () {
           const request: LaunchRequest = {
@@ -1334,6 +1303,7 @@ export class Launcher extends Context.Service<
                 if (busy.length > 0) return yield* refusedLaunch(busy, refusalOf(busy, true))
               }
               return yield* create({
+                grant,
                 request: { ...request, seen: plan.seen ?? "" },
                 by,
                 launchable,
@@ -1358,11 +1328,12 @@ export class Launcher extends Context.Service<
         plugin: string,
         launch: TriggerLaunch,
       ) {
-        return yield* launchAlone(launch, {
-          _tag: "Trigger",
-          trigger: triggerKeyOf(plugin, launch.trigger),
-          approved: false,
-        })
+        const mine = (yield* preferences.get).sessions.permissionMode
+        return yield* launchAlone(
+          launch,
+          { _tag: "Trigger", trigger: triggerKeyOf(plugin, launch.trigger) },
+          grantOf({ _tag: "Alone", behind: "nobody", mine }),
+        )
       })
 
       const launchByRule = Effect.fn("runs.Launcher.launchByRule")(function* (
@@ -1371,6 +1342,7 @@ export class Launcher extends Context.Service<
       ) {
         // With no target, the workspace given is its target, as a child's is its parent's.
         const workspace = firing.target === null ? (firing.workspace ?? null) : null
+        const mine = (yield* preferences.get).sessions.permissionMode
         return yield* launchAlone(
           {
             subject: rule.subject,
@@ -1389,13 +1361,14 @@ export class Launcher extends Context.Service<
             _tag: "Rule",
             rule: ruleKeyOf(rule),
             event: firing.event,
-            // Approved by me: a rule I saved myself, or a firing I released. A plugin's rule that
-            // fires alone is not (nobody behind it: its sessions may not write, and are capped).
-            approved: rule.owner === CORE_RULES_OWNER || firing.released === true,
             depth: firing.depth,
             ...(firing.released === true ? { released: true } : {}),
             name: rule.name,
           },
+          // My go-ahead is mine; a rule that fired alone, whoever owns it, has the rule behind it.
+          firing.released === true
+            ? grantOf({ _tag: "Me" })
+            : grantOf({ _tag: "Alone", behind: "rule", mine }),
         )
       })
 

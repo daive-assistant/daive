@@ -3,6 +3,7 @@ import {
   type LabelledRef,
   type LaunchRefused,
   literal,
+  ME_GRANT,
   type NewNotification,
   Notification,
   type OperationPreview,
@@ -68,7 +69,6 @@ export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({
   placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/w/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: [],
@@ -86,6 +86,8 @@ export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({
   startedAt: 0,
   endedAt: null,
   updatedAt: 0,
+  // Mine; a step (a `parent` given) carries no gesture of mine.
+  grant: { ...ME_GRANT, gesture: (patch.parent ?? null) === null },
   request: {
     subject: { kind: "script", name },
     targets: {},

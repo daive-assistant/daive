@@ -6,8 +6,6 @@ import {
   isWaitForMe,
   type LabelledRef,
   type Launchable,
-  type LaunchedBy,
-  type PermissionMode,
   type Run,
   type RunFilter,
   type RunIndexLine,
@@ -34,6 +32,7 @@ export const summaryOf = (run: Run): RunSummary => {
     outputForm: _outputForm,
     fromParent: _fromParent,
     page: _page,
+    grant: _grant,
     ...summary
   } = run
   return summary
@@ -176,33 +175,8 @@ export const withWaits = (run: Run, waits: ReadonlyArray<Wait>, at: number): Run
   return next
 }
 
-/**
- * Whether a run launched by `by` is attended: someone launched it, or a run someone launched. A
- * rule the person saved launches as if they did; a plugin alone never does.
- */
-export const attendedOf = (by: LaunchedBy, parent: Pick<Run, "attended"> | undefined): boolean => {
-  switch (by._tag) {
-    case "Me":
-      return true
-    case "Trigger":
-      return false
-    case "Rule":
-      return by.approved
-    case "Run":
-      return parent?.attended ?? true
-  }
-}
-
 /** The trigger `trigger` of the plugin `plugin`, as its runs name it (`LaunchedBy.Trigger`). */
 export const triggerKeyOf = (plugin: string, trigger: string): string => `${plugin}/${trigger}`
-
-/**
- * Whether it was launched alone: a rule the engine fired with no go-ahead of mine (`released`
- * absent), or a plugin's trigger. Such a run opens its sessions in my default permission mode at
- * most, and counts among the runs launched alone at once.
- */
-export const isLaunchedAlone = (by: LaunchedBy): boolean =>
-  by._tag === "Trigger" || (by._tag === "Rule" && by.released !== true)
 
 /** The characters of a target's label that the line of a write keeps. */
 const WRITE_LABEL_MAX = 200
@@ -237,19 +211,6 @@ export const writeLineOf = (
  */
 export const writeFailedLineOf = (id: string, target: LabelledRef | null): string =>
   `${writeNamed(id, target)}: failed\n`
-
-/** The permission modes, from the one that does the least without me to the one that does the most. */
-const MODE_ORDER: ReadonlyArray<PermissionMode> = ["plan", "default", "acceptEdits", "auto"]
-
-/**
- * The mode of a session whose kind asks for `asked`, when it may have `mine` at most: `asked` when
- * it does no more without me than `mine`, else `mine`. A kind that asks for none gets `mine`.
- */
-export const modeAtMost = (
-  asked: PermissionMode | undefined,
-  mine: PermissionMode,
-): PermissionMode =>
-  asked === undefined || MODE_ORDER.indexOf(asked) > MODE_ORDER.indexOf(mine) ? mine : asked
 
 /** The id of the wait a child run puts on its parent. */
 export const childWaitId = (child: string) => `child:${child}`

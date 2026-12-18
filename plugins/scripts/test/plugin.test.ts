@@ -718,7 +718,7 @@ describe("a run a plugin launched alone", () => {
         })
         const run = yield* succeeded(ctx, yield* trigger)
         assert.strictEqual(run.launchedBy._tag, "Trigger")
-        assert.isFalse(run.attended)
+        assert.strictEqual(run.grant.behind, "nobody")
         assert.deepStrictEqual(ran(ctx), ["v1"])
 
         // Changed on disk since (a pull): nothing runs before my yes.
@@ -962,7 +962,7 @@ describe("what a script launches", () => {
         yield* recordModes
         yield* save(ctx, "opener", opener)
 
-        // Launched by me: the child is attended, and its session in the mode its kind asks for.
+        // Launched by me: the child is mine too, and its session in the mode its kind asks for.
         const mine = yield* childOf(ctx, yield* launchAsMe(ctx, "opener"))
         assert.deepStrictEqual(mine.child.launchedBy, {
           _tag: "Run",
@@ -970,7 +970,7 @@ describe("what a script launches", () => {
           step: "script#1",
         })
         assert.strictEqual(mine.child.parent, mine.parent.id)
-        assert.isTrue(mine.child.attended)
+        assert.strictEqual(mine.child.grant.behind, "me")
         assert.strictEqual(mine.child.sessions.length, 1)
         assert.strictEqual(mine.mode, "auto")
 

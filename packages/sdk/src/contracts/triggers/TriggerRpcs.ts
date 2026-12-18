@@ -14,7 +14,7 @@ export class TriggerRpcs extends RpcGroup.make(
   Rpc.make("WatchAutomations", { success: AutomationsView, stream: true }),
   /**
    * My go-ahead to the firing `id` that waits: its rule, as it is now, launches on its event,
-   * attended. Refused with why when it cannot (gone, no longer waiting, its rule or its event
+   * as a launch of mine. Refused with why when it cannot (gone, no longer waiting, its rule or its event
    * gone, a plan that needs me).
    */
   Rpc.make("RunQueuedFiring", {
