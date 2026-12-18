@@ -172,6 +172,14 @@ describe("makeRemoteClient", () => {
       )
       assert.strictEqual(fewer.sent.length, 2)
       assert.isTrue(two.truncated)
+
+      // More than the default when asked: the default is not a ceiling.
+      const more = service(() => json(pageOf(1, 100)))
+      const eight = yield* clientOf(BEARER, more.client).pipe(
+        Effect.flatMap((one) => one.pages(CONN, "/items", Items, {}, { maxPages: 8 })),
+      )
+      assert.strictEqual(more.sent.length, 8)
+      assert.deepStrictEqual([eight.items.length, eight.truncated], [800, true])
     }),
   )
 
