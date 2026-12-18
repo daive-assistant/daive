@@ -105,6 +105,7 @@ import {
   queuedRootsOf,
   retryAt,
   rootOf,
+  sameClaims,
 } from "../domain/gate.ts"
 import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
@@ -1692,7 +1693,8 @@ export class Launcher extends Context.Service<
       /**
        * The root `run`, waiting since long, planned again on what it would run now, with its
        * ancestors alone (an orphan step has some). `true` when it may start (its plan as it was,
-       * or a new one taken by a run started alone); `false` when it stays queued or ended.
+       * or a new one taken by a run started alone that takes the same folder and target); `false`
+       * when it stays queued (for the gate to admit again on new claims) or ended.
        */
       const plannedAgain = (run: Run) =>
         Effect.gen(function* () {
@@ -1749,6 +1751,8 @@ export class Launcher extends Context.Service<
             trust,
           }))
           const startsAlone = startedAlone(run)
+          const claims = claimsOf(launchable, placement, targets)
+          let starts = false
           yield* whileQueued(run.id, (current, now) => {
             const next: Run = {
               ...current,
@@ -1758,27 +1762,34 @@ export class Launcher extends Context.Service<
               targets,
               inputs,
               placement,
-              claims: claimsOf(launchable, placement, targets),
+              claims,
               updatedAt: now,
             }
             launchedWith.set(run.id, launchable)
             const hold = current.hold ?? holdOf(current)
             // What I launched or approved waits for my yes to what changed; a run started alone
             // has no yes of mine to keep, and takes the new plan.
-            return startsAlone
-              ? next
-              : withHold(
-                  next,
-                  {
-                    ...hold,
-                    approval: true,
-                    note: QueueMessages.text("planChanged"),
-                    changes: planChangesOf(current, next),
-                  },
-                  now,
-                )
+            if (!startsAlone) {
+              return withHold(
+                next,
+                {
+                  ...hold,
+                  approval: true,
+                  note: QueueMessages.text("planChanged"),
+                  changes: planChangesOf(current, next),
+                },
+                now,
+              )
+            }
+            // Another folder or target than the gate admitted it on: admitted again on them, its
+            // wait counted from now (no second replan). Start now does the same: I press again,
+            // told the risk of what it takes now.
+            if (!sameClaims(current.claims, claims))
+              return withHold(next, { ...hold, since: now }, now)
+            starts = true
+            return next
           })
-          return startsAlone
+          return starts
         })
 
       const startAdmitted = Effect.fn("runs.Launcher.startAdmitted")(function* (id: string) {
