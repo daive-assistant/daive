@@ -127,6 +127,45 @@ describe("noticePlan", () => {
     expect(noticePlan(first.seen, list, "/", true, [], () => true).toast).toEqual([])
   })
 
+  it("makes no toast for what has a line on the desk, and keeps it unread, while the tab is visible", () => {
+    const quiet = (one: Notification) => one.id === "a"
+    const plan = noticePlan(new Set(), [notice("a"), notice("b")], "/", true, [], () => true, quiet)
+    expect(plan.toast.map(({ id }) => id)).toEqual(["b"])
+    expect(plan.read).toEqual([])
+    expect([...plan.seen]).toEqual(["a", "b"])
+    // It never toasts later either: it is known.
+    expect(
+      noticePlan(plan.seen, [notice("a"), notice("b")], "/", true, [], () => true, quiet).toast,
+    ).toEqual([])
+  })
+
+  it("toasts what has a line when the tab is hidden: the browser tells it", () => {
+    const plan = noticePlan(
+      new Set(),
+      [notice("a")],
+      "/",
+      false,
+      [],
+      () => true,
+      () => true,
+    )
+    expect(plan.toast.map(({ id }) => id)).toEqual(["a"])
+  })
+
+  it("reads at once what is about my page, quiet or not", () => {
+    const plan = noticePlan(
+      new Set(),
+      [notice("a")],
+      "/sessions/a",
+      true,
+      [],
+      () => true,
+      () => true,
+    )
+    expect(plan.read).toEqual(["a"])
+    expect(plan.toast).toEqual([])
+  })
+
   it("reads what is about my page without waiting for its words", () => {
     const plan = noticePlan(new Set(), [notice("a")], "/sessions/a", true, [], () => false)
     expect(plan.read).toEqual(["a"])

@@ -9,6 +9,10 @@ A **notification** is what Daive tells you: it shows as a toast, waits in the be
 when you click it. The core's own are about your sessions (`session.waiting`, `session.finished`,
 `session.failed`); a plugin brings the ones of its own world.
 
+One exception to the toast: when the desk (the page `/`) is in front, the core's notifications that
+already have a line there make no toast and stay unread; the line tells it. With the tab hidden,
+nothing changes: the toast waits, and the browser notification goes out if you turned it on.
+
 ## Kinds
 
 A plugin declares its kinds of notice in its [handle](/daive/docs/concepts/plugins/) (`Forge`),

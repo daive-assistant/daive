@@ -21,9 +21,9 @@ export const tierGroupsOf = (items: ReadonlyArray<AttentionItem>): ReadonlyArray
 export const waitingCountOf = (view: AttentionView): number | null =>
   view.items.length === 0 ? null : view.items.length
 
-/** The window's title with the count of what waits for me before it: `(7) Desk · Daive`. */
-export const withWaitingCount = (title: string, count: number | null): string =>
-  count === null ? title : `(${count}) ${title}`
+/** The window's title with the mark of what waits for me before it: `(7 · 2:32 PM) Desk · Daive`. */
+export const withWaitingMark = (title: string, mark: string | null): string =>
+  mark === null ? title : `(${mark}) ${title}`
 
 /** How many lines a place shows before "Show more". */
 export const TIER_SHOWN = 20
