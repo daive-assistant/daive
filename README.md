@@ -6,6 +6,7 @@ This repository holds the three packages, the plugin mechanism, the web shell, s
 
 ## Requirements
 
+- macOS or Linux. Windows is not supported.
 - Node 22.18 or later (it runs the TypeScript sources directly)
 - pnpm 11.9
 
@@ -71,6 +72,10 @@ pnpm exec daive start
 runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there. `daive dev` does the same and starts the server again as the clone's sources change.
 
 A plugin of my own lives in such a project, under `plugins/`. The project then also lists what the plugin imports (`@daive/sdk`, `effect`, `react`), each linked to the very copy the clone holds: Daive refuses a project with two. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one, with the whole `package.json`.
+
+## What leaves my machine
+
+Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claude Code: what it reads goes to Claude Code, and so to Anthropic. With the GitLab plugin, that is the content of the merge requests I launch something on, or that a session or a script's question reads: titles, descriptions, commit titles, discussions, names of people, failed jobs, and the code a session reads or changes. **It goes as it is: Daive hides nothing of it**, neither names nor secrets someone pasted there. See [the plugin's docs](plugins/gitlab/docs/en/index.md#what-leaves-my-machine).
 
 ## Packages
 
