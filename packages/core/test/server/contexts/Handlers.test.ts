@@ -5,6 +5,7 @@ import { Effect, FileSystem, Layer, Redacted } from "effect"
 import { RpcTest } from "effect/rpc"
 import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
+  NoSpend,
   ScriptedClaudeCode,
   ScriptedHub,
   SessionHandlers,
@@ -28,7 +29,7 @@ import { WorkspacePortsAt } from "../workspaces/ports.ts"
  */
 const contextsAt = (directory: string) => {
   const services = SessionsLive.pipe(
-    Layer.provideMerge(Layer.merge(SilentNotices.layer, SilentWriteNotes.layer)),
+    Layer.provideMerge(Layer.mergeAll(SilentNotices.layer, SilentWriteNotes.layer, NoSpend.layer)),
     Layer.provideMerge(WorkspacesLive),
     Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),

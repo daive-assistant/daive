@@ -21,6 +21,7 @@ import {
   type PermissionDecision,
   plan,
   type QueueView,
+  type QuotaView,
   type QuotaWindow,
   type Run,
   type Session,
@@ -390,10 +391,10 @@ describe("the agents plugin in the sandbox", () => {
 
           // Claude's limit reached for an hour: told as reached until then.
           yield* sandbox.Happen({ cue: "agents/quota-full" })
-          const windows = yield* until(core.WatchQuota(), (all: ReadonlyArray<QuotaWindow>) =>
-            all.some((one) => one.kind === "session" && one.utilization === 100),
+          const { windows } = yield* until(core.WatchQuota(), (view: QuotaView) =>
+            view.windows.some((one) => one.kind === "session" && one.utilization === 100),
           )
-          const session = windows.find((one) => one.kind === "session")
+          const session = windows.find((one: QuotaWindow) => one.kind === "session")
           assert.isAbove(session?.resetsAt ?? 0, now + 50 * 60_000)
 
           // The queue holds what opens a session until then: the agent, never a script.

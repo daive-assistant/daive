@@ -154,7 +154,12 @@ export const admit = (
     // A pause starts nothing new: what started goes on, its steps included.
     if (!isStep(run) && limits.paused) reasons.push({ _tag: "Paused", only: "all" })
     else if (!isStep(run) && run.alone && limits.alonePaused) {
-      reasons.push({ _tag: "Paused", only: "alone" })
+      const until = limits.alonePausedUntil ?? null
+      reasons.push(
+        until === null
+          ? { _tag: "Paused", only: "alone" }
+          : { _tag: "Paused", only: "alone", until },
+      )
     }
     if (hold !== null && hold.tries >= UNREACHABLE_TRIES) {
       reasons.push({ _tag: "Unreachable", note: hold.note })

@@ -13,6 +13,7 @@ import { SessionTasks } from "./application/SessionTasks.ts"
 import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
+export { NoSpend } from "./adapters/NoSpend.ts"
 export { SilentNotices } from "./adapters/SilentNotices.ts"
 export { SilentWriteNotes } from "./adapters/SilentWriteNotes.ts"
 export {
@@ -48,7 +49,7 @@ export {
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { PausedTurns } from "./application/PausedTurns.ts"
 export { refusedForSession } from "./application/Permissions.ts"
-export { QUOTA_POLL, Quota } from "./application/Quota.ts"
+export { QUOTA_POLL, QUOTA_READINGS_KEPT, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
 export { SessionRequests } from "./application/SessionRequests.ts"
 export { createInWorkspace, PauseTiming, PROCESSES_AT_MOST } from "./application/SessionsLive.ts"
@@ -61,6 +62,7 @@ export {
 export { SESSION_MODEL_TEXTS, SLEEP_TEXTS } from "./domain/ModelTexts.ts"
 export { isMine } from "./domain/mine.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
+export { SPEND_WITHIN_MS, type Spend } from "./domain/quotaSpend.ts"
 export {
   type SessionCoreEvent,
   sessionEventOf,
@@ -101,6 +103,7 @@ export {
   type TurnRefused,
 } from "./ports/ClaudeCode.ts"
 export { JournalCursor, type JournalReads } from "./ports/JournalCursor.ts"
+export { QuotaSpend } from "./ports/QuotaSpend.ts"
 export {
   type SessionNoticeKind,
   type SessionNoticeLevel,

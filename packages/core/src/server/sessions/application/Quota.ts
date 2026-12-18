@@ -1,20 +1,41 @@
-import { type QuotaReading, type QuotaWindow, sameQuota } from "@daive/sdk/contracts"
+import {
+  type QuotaReading,
+  type QuotaView,
+  type QuotaWindow,
+  sameQuota,
+} from "@daive/sdk/contracts"
 import { Clock, Context, Effect, Exit, Layer, Ref, Stream, SubscriptionRef } from "effect"
 import { Redactor } from "../../platform/index.ts"
+import { forecastOf } from "../domain/quotaForecast.ts"
+import { outsideOf, type Spend, spendOf } from "../domain/quotaSpend.ts"
 import { ClaudeCode, type ClaudeCodeError } from "../ports/ClaudeCode.ts"
 
 /** How often the quota is read again while watched: it moves by a point every few minutes. */
 export const QUOTA_POLL = "1 minute"
 
+/** Whether two views say the same: the watch sends only what changed (its time of reading aside). */
+const sameView = (a: QuotaView, b: QuotaView) =>
+  sameQuota(a.windows, b.windows) &&
+  a.outside === b.outside &&
+  JSON.stringify([a.forecast, a.spend]) === JSON.stringify([b.forecast, b.spend])
+
+/** The readings kept in memory, for the forecast: two hours at the pace of a watched page. */
+export const QUOTA_READINGS_KEPT = 120
+
 /**
  * How much of my Claude plan's limits I used (`ClaudeCode.quota`), for the header of the app. Each
- * read starts a process of Claude Code: one read serves every watcher of the same minute.
+ * read starts a process of Claude Code: one read serves every watcher of the same minute. The
+ * last `QUOTA_READINGS_KEPT` readings are kept in memory: where their pace leads is the forecast.
  */
 export class Quota extends Context.Service<
   Quota,
   {
-    /** The windows at once, then on every change, read every `QUOTA_POLL`; a failed read sends nothing. */
-    readonly watch: Stream.Stream<ReadonlyArray<QuotaWindow>>
+    /**
+     * The windows, where their pace leads (`forecastOf`) and who spent what Daive spent
+     * (`spendOf` of `spent`), at once, then on every change, read every `QUOTA_POLL`; a failed
+     * read sends nothing.
+     */
+    readonly view: (spent: Effect.Effect<ReadonlyArray<Spend>>) => Stream.Stream<QuotaView>
     /**
      * The windows now, one read through the cached read `watch` shares (50 s); fails as
      * `ClaudeCode.quota` does, its message not scrubbed.
@@ -41,12 +62,18 @@ export class Quota extends Context.Service<
       const claude = yield* ClaudeCode
       const redactor = yield* Redactor
       const known = yield* SubscriptionRef.make<QuotaReading | null>(null)
+      const readings = yield* Ref.make<ReadonlyArray<QuotaReading>>([])
       const attemptedAt = yield* Ref.make(0)
       // A little under the poll, so that each tick of a watcher reads afresh; a failure is not kept.
       const [read, invalidate] = yield* Effect.cachedInvalidateWithTTL(
         Effect.tap(claude.quota, (windows) =>
           Effect.flatMap(Clock.currentTimeMillis, (readAt) =>
-            SubscriptionRef.set(known, { windows, readAt }),
+            Effect.andThen(
+              SubscriptionRef.set(known, { windows, readAt }),
+              Ref.update(readings, (kept) =>
+                [...kept, { windows, readAt }].slice(-QUOTA_READINGS_KEPT),
+              ),
+            ),
           ),
         ),
         (exit) => (Exit.isSuccess(exit) ? "50 seconds" : 0),
@@ -82,23 +109,38 @@ export class Quota extends Context.Service<
         refresh: Effect.ignore(Effect.andThen(invalidate, read)).pipe(
           Effect.withSpan("sessions.Quota.refresh"),
         ),
-        watch: Stream.tick(QUOTA_POLL).pipe(
-          Stream.mapEffect(() =>
-            read.pipe(
-              Effect.map((windows): ReadonlyArray<ReadonlyArray<QuotaWindow>> => [windows]),
-              Effect.catch((error) =>
-                redactor.scrub(error.message).pipe(
-                  Effect.flatMap((message) =>
-                    Effect.logWarning(`The quota was not read: ${message}`),
+        view: (spent) =>
+          Stream.tick(QUOTA_POLL).pipe(
+            Stream.mapEffect(() =>
+              read.pipe(
+                Effect.flatMap((windows) =>
+                  Effect.gen(function* () {
+                    const now = yield* Clock.currentTimeMillis
+                    const kept = yield* Ref.get(readings)
+                    const spends = yield* spent
+                    const view: QuotaView = {
+                      windows,
+                      readAt: (yield* SubscriptionRef.get(known))?.readAt ?? null,
+                      forecast: windows.length === 0 ? null : forecastOf(kept, now),
+                      spend: spendOf(spends, now),
+                      outside: windows.length > 0 && outsideOf(kept, spends, now),
+                    }
+                    return [view] as ReadonlyArray<QuotaView>
+                  }),
+                ),
+                Effect.catch((error) =>
+                  redactor.scrub(error.message).pipe(
+                    Effect.flatMap((message) =>
+                      Effect.logWarning(`The quota was not read: ${message}`),
+                    ),
+                    Effect.as([] as ReadonlyArray<QuotaView>),
                   ),
-                  Effect.as([]),
                 ),
               ),
             ),
+            Stream.flattenIterable,
+            Stream.changesWith(sameView),
           ),
-          Stream.flattenIterable,
-          Stream.changesWith(sameQuota),
-        ),
       })
     }),
   )
