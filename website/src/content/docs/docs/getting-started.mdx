@@ -50,8 +50,8 @@ repository of its own, and depends on the clone by links:
 ```
 
 Add a [`daive.config.ts`](/daive/docs/concepts/projects/) that lists the plugins, and a
-`.gitignore` with `node_modules/`, `.daive/` and `.daive-sandbox.json`: daive refuses to start
-while git would commit its state. Run `pnpm install` in the clone, then in the project.
+`.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json` (where
+a run and a sandbox listen): daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
 
 - `pnpm exec daive sandbox --seed ready` shows the project on a made-up world, with a scripted
   Claude Code. Nothing of yours is touched.

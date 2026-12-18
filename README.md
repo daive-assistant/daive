@@ -56,7 +56,7 @@ The packages are not published yet. Until they are, a project of my own lives be
 }
 ```
 
-Beside it, a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
+Beside it, a `daive.config.ts` that lists the plugins (the one of [`examples/team`](examples/team/daive.config.ts) is a start) and a `.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json`: Daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
 
 ```bash
 pnpm exec daive sandbox --seed ready
