@@ -123,7 +123,29 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "launchedBy.Run": "launched by another run",
     "launchedBy.Trigger": "launched by a plugin",
     "launchedBy.Rule": "launched by an automation",
-    launchedByParent: (p: { parent: string }) => `Launched by “${p.parent}”`,
+    "launchedBy.Session": "launched from a session",
+    "answers.me": "I started it. Daive writes nothing outside for it without my yes.",
+    "answers.ruleAlone": (p: { rule: string }) =>
+      `“${p.rule}” started it alone, as I allowed. Daive writes nothing outside for it without my yes.`,
+    "answers.ruleReleased": (p: { rule: string }) =>
+      `“${p.rule}” started it, after my go-ahead. Daive writes nothing outside for it without my yes.`,
+    "answers.plugin": (p: { plugin: string }) =>
+      `The ${p.plugin} plugin started it by itself. Its sessions cannot write outside, and Daive writes nothing else for it without my yes.`,
+    "answers.step": (p: { parent: string }) =>
+      `A step of “${p.parent}”. It may do no more than it.`,
+    "answers.claude": (p: { session: string }) =>
+      `Claude started it from “${p.session}”, with my yes. It may do no more than that session.`,
+    "answers.meFrom": (p: { session: string }) =>
+      `I started it from “${p.session}”. Daive writes nothing outside for it without my yes.`,
+    "answers.unreadable": "Daive cannot read what this run was allowed. It may only read.",
+    "answers.gone": (p: { name: string }) => `${p.name} (no longer here)`,
+    "bounds.title": "What it may do",
+    "bounds.mode": (p: { mode: string }) => `Sessions open in “${p.mode}” at most`,
+    "bounds.tree": (p: { starts: number; depth: number }, f: Formatters) =>
+      `Its tree may start ${f.plural(p.starts, { one: "1 run", other: `${f.number(p.starts)} runs` })} at most, ${f.plural(p.depth, { one: "1 launch", other: `${f.number(p.depth)} launches` })} deep`,
+    "bounds.none": "It may start no other run",
+    "bounds.refused": "Its sessions may not write outside",
+    "bounds.writes": "Each write through Daive asks me, or was approved with its script's folder",
     searchRuns: "Action, target, workspace",
     shownOf: (p: { shown: number; total: number }, f: Formatters) =>
       `${f.number(p.shown)} of ${f.number(p.total)}`,
