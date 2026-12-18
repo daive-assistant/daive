@@ -130,10 +130,20 @@ export {
   type MetaPartProps,
   Row,
   type RowProps,
+  type RowSort,
   type Selection,
+  type SortableOptions,
 } from "./data/List.tsx"
 export { MiddleTruncate, type MiddleTruncateProps } from "./data/MiddleTruncate.tsx"
 export { PriorityIcon, type PriorityIconProps } from "./data/PriorityIcon.tsx"
+export {
+  keptOrder,
+  type MovedTo,
+  movedDown,
+  movedTo,
+  movedUp,
+  neighboursOf,
+} from "./data/sortModel.ts"
 export { ProgressBar, type ProgressBarProps } from "./data/ProgressBar.tsx"
 export { RelativeTime, type RelativeTimeProps } from "./data/RelativeTime.tsx"
 export { SegmentedProgress, type SegmentedProgressProps } from "./data/SegmentedProgress.tsx"

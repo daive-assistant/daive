@@ -182,6 +182,9 @@ export const RULES: ReadonlyArray<Rule> = [
       module("@xyflow/react"),
       module("@dagrejs/dagre"),
       module("d3-force"),
+      // A sortable list (`data/List.tsx`): the pointer's drag.
+      module("@dnd-kit/core"),
+      module("@dnd-kit/sortable"),
       module("shiki", true),
       /^@shikijs\/.+$/,
       // The TypeScript editor (`code/`), its entries and workers as Vite reads them.

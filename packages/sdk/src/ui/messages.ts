@@ -254,5 +254,28 @@ export const ComponentsMessages = defineMessages("components", {
     eventPickerNoData: "No data",
     eventPickerData: "Data:",
     eventPickerMoreFields: (p: { n: number }) => `+${p.n}`,
+    // A sortable list
+    moveUp: "Move up",
+    moveDown: "Move down",
+    moveTop: "Move to the top",
+    moveBottom: "Move to the bottom",
+    moveToPosition: "Move to a position",
+    movePositionField: "Move to position",
+    movePositionOf: (p: { total: number }, f: Formatters) => `of ${f.number(p.total)}`,
+    move: "Move",
+    sortHandle: (p: { name: string }) => `Move ${p.name}`,
+    sortInstructions:
+      "Space lifts the row, the up and down arrows move it, Space drops it and Escape puts it back. Alt with an arrow moves it at once.",
+    sortLifted: (p: { name: string; position: number; total: number }, f: Formatters) =>
+      `Lifted ${p.name}, position ${f.number(p.position)} of ${f.number(p.total)}.`,
+    sortPosition: (p: { position: number; total: number }, f: Formatters) =>
+      `Position ${f.number(p.position)} of ${f.number(p.total)}.`,
+    sortPositionMore: (p: { position: number; total: number; more: string }, f: Formatters) =>
+      `Position ${f.number(p.position)} of ${f.number(p.total)}, ${p.more}.`,
+    sortDropped: (p: { position: number; total: number }, f: Formatters) =>
+      `Dropped at position ${f.number(p.position)} of ${f.number(p.total)}.`,
+    sortCancelled: (p: { position: number; total: number }, f: Formatters) =>
+      `Cancelled. Back at position ${f.number(p.position)} of ${f.number(p.total)}.`,
+    sortLeft: (p: { name: string }) => `${p.name} left the list. Nothing moved.`,
   },
 })
