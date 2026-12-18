@@ -77,6 +77,7 @@ describe("sessionMarkOf", () => {
       "waiting",
       "parked",
       "paused",
+      "asleep",
       "idle",
       "failed",
       "interrupted",

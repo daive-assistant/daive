@@ -1,4 +1,4 @@
-import type { Receipt, Session, Value } from "@daive/sdk/contracts"
+import { parseWakeMessage, type Receipt, type Session, type Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { splitStable } from "@daive/sdk/ui/content"
 import { useSeen, useSeenAtomValue, useSlots } from "@daive/sdk/web"
@@ -34,6 +34,7 @@ import {
   isRequestTool,
   liveFrom,
   type RequestItem,
+  SLEEP_CALL,
   type ToolItem,
 } from "../../model/conversationModel.ts"
 import {
@@ -85,6 +86,7 @@ import {
   useSessionActions,
   useSessionFacts,
 } from "./SessionActions.tsx"
+import { CancelledWakeLine, SleepCallCard, WakeCard } from "./SleepCard.tsx"
 import { StepsLine } from "./StepsLine.tsx"
 import { TaskEndLine } from "./TaskEndLine.tsx"
 import { TaskLine } from "./TaskLine.tsx"
@@ -407,16 +409,26 @@ const ItemRow = ({
 }) => {
   const facts = useSessionFacts()
   switch (item.kind) {
-    case "user":
+    case "user": {
+      // A wake-up message is Daive's, drawn as its card; mine that cancelled one says so.
+      const wake = item.command === undefined ? parseWakeMessage(item.text) : null
       return (
         <Marked seq={item.seq}>
-          {item.command === undefined ? (
-            <UserMessage text={item.text} />
-          ) : (
+          {item.command !== undefined ? (
             <RanCommandCard command={item.command} />
+          ) : wake === null ? (
+            <UserMessage text={item.text} />
+          ) : wake.cancelled ? (
+            <div className="flex flex-col gap-1">
+              <CancelledWakeLine />
+              <UserMessage text={wake.rest} />
+            </div>
+          ) : (
+            <WakeCard text={item.text} at={item.at} />
           )}
         </Marked>
       )
+    }
     case "prompt":
       return (
         <Marked seq={item.seq}>
@@ -428,7 +440,13 @@ const ItemRow = ({
       // Drawn by `AnswerBlock`, on its own key.
       return null
     case "tool":
-      return <ToolRow item={item} ended={ended} open={open} onToggle={onToggle} />
+      return item.use.tool === SLEEP_CALL ? (
+        <Marked seq={item.seq}>
+          <SleepCallCard item={item} />
+        </Marked>
+      ) : (
+        <ToolRow item={item} ended={ended} open={open} onToggle={onToggle} />
+      )
     case "request":
       return (
         <Marked seq={item.seq}>
@@ -631,10 +649,13 @@ const TurnView = memo(function TurnView({
   )
   const { toolCards } = useSlots()
   const taskCalls = useContext(TaskCalls)
-  // A call that started a task stands alone in every density; so does one a plugin shows open.
+  // A call that started a task stands alone in every density; so does one a plugin shows open,
+  // and Claude's call of `sleep_until`, drawn as its card.
   const standsAlone = useCallback(
     (call: ToolItem) =>
-      toolCards.get(call.use.tool)?.value.open === true || taskCalls.has(call.use.id),
+      call.use.tool === SLEEP_CALL ||
+      toolCards.get(call.use.tool)?.value.open === true ||
+      taskCalls.has(call.use.id),
     [toolCards, taskCalls],
   )
   const runs = useMemo(() => runKeysOf(turn.answer, standsAlone), [turn.answer, standsAlone])

@@ -68,7 +68,7 @@ export const runWorkState = (
 /**
  * The state of a session, by what its status tells (`sessionStatusLookOf`): a request waiting for
  * me (parked or not) needs me, a turn paused for Claude's limit waits, one that never had a
- * message is held. Pure.
+ * message is held, one asleep waits on the world. Pure.
  */
 export const sessionWorkState = (look: SessionStatusLook): WorkState => {
   switch (look) {
@@ -80,6 +80,7 @@ export const sessionWorkState = (look: SessionStatusLook): WorkState => {
     case "parked":
       return "needsMe"
     case "paused":
+    case "asleep":
       return "waiting"
     case "idle":
       return "done"

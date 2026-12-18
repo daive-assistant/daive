@@ -10,6 +10,7 @@ import {
   Hourglass,
   LoaderCircle,
   MessageCircleQuestionMark,
+  Moon,
   ShieldQuestionMark,
   TimerReset,
 } from "lucide-react"
@@ -64,7 +65,7 @@ export const AWAITED_ICONS: Readonly<Record<Awaited["kind"], LucideIcon>> = {
 
 /**
  * The mark of a session: its state, and the word or icon of its own where it says more (`New`,
- * `Parked`, `Paused`; what it waits on, by `awaited`; a restart's cut). Pure.
+ * `Parked`, `Paused`, `Asleep`; what it waits on, by `awaited`; a restart's cut). Pure.
  */
 export const sessionMarkOf = (look: SessionStatusLook, awaited: Awaited | null): StateMarkProps => {
   const state = sessionWorkState(look)
@@ -77,6 +78,8 @@ export const sessionMarkOf = (look: SessionStatusLook, awaited: Awaited | null):
       return { state, word: WorkMessages.text("session.parked"), icon: Hourglass }
     case "paused":
       return { state, word: WorkMessages.text("session.paused"), icon: TimerReset }
+    case "asleep":
+      return { state, word: WorkMessages.text("session.asleep"), icon: Moon }
     case "interrupted":
       return { state, icon: CirclePause }
     default:

@@ -23,7 +23,7 @@ import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
 import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
-import { SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
+import { isSleeping, SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -552,18 +552,22 @@ export const sessionSummaryOf = (session: Session): SessionSummary => {
 }
 
 /**
- * The one derived state of a session: a request that waits for me wins over the rest.
+ * The one derived state of a session: a request that waits for me wins over the rest; then a
+ * session Claude put to sleep (asleep, due or overslept: no process, it waits to wake) is `asleep`.
  */
-export type SessionActivity = "working" | "waiting" | "ready" | "failed" | "interrupted"
+export type SessionActivity = "working" | "waiting" | "asleep" | "ready" | "failed" | "interrupted"
 
 /** Whether a session's process still runs tasks in the background, its turn over or not. */
 export const worksInBackground = (session: Pick<Session, "background">): boolean =>
   (session.background ?? 0) > 0
 
 export const sessionActivityOf = (
-  session: Pick<Session, "status" | "pending" | "background">,
+  session: Pick<Session, "status" | "pending" | "background"> & {
+    readonly sleep?: SessionSleep | null | undefined
+  },
 ): SessionActivity => {
   if (session.pending.length > 0) return "waiting"
+  if (isSleeping(session.sleep)) return "asleep"
   switch (session.status) {
     case "running":
       return "working"
@@ -582,9 +586,10 @@ export const sessionActivityOf = (
  * every one it waits on is set aside), `paused` while its turn waits for Claude's usage limit to
  * reset, an idle session that never had a message told "new", one I
  * stopped "stopped" until my next message, one that ended "ready", unless tasks still run in its
- * background: then it works.
+ * background: then it works. One Claude put to sleep (`isSleeping`) is "asleep"; armed, its turn
+ * still runs.
  */
-export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped" | "paused"
+export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped" | "paused" | "asleep"
 
 /**
  * Whether the turn of a session waits for Claude's usage limit to reset (`Session.pause`): its
@@ -598,11 +603,13 @@ export const sessionStatusLookOf = (
   session: Pick<Session, "status" | "pending" | "started" | "background"> & {
     readonly stoppedAt?: number | null | undefined
     readonly pause?: TurnPause | null | undefined
+    readonly sleep?: SessionSleep | null | undefined
   },
 ): SessionStatusLook => {
   if (session.pending.length > 0) {
     return session.pending.every((request) => request.parkedAt !== undefined) ? "parked" : "waiting"
   }
+  if (isSleeping(session.sleep)) return "asleep"
   if (isPaused(session)) return "paused"
   if (session.status !== "idle") return session.status
   if (worksInBackground(session)) return "running"

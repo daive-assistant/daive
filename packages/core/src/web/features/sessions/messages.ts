@@ -575,5 +575,50 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     steps: (p: { readonly count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 step", other: `${f.number(p.count)} steps` }),
     stepsOpen: "Show this turn's steps",
+    /** The composer of a session Claude put to sleep: my message wakes it and cancels its wait. */
+    placeholderAsleep: "Write to wake it now",
+    /** The band above the composer of a session Claude put to sleep (`SleepStrip`). */
+    sleepStrip: "Claude's sleep",
+    /** What it waits for, in the band and the cards: an event, on what it is about. */
+    sleepEventOn: (p: { event: string; about: string }) => `${p.event} on ${p.about}`,
+    sleepArmed: (p: { what: string; time: number }, f: Formatters) =>
+      `Will sleep when this answer ends, until ${p.what}, or ${f.time(p.time)}`,
+    sleepArmedTime: (p: { time: number }, f: Formatters) =>
+      `Will sleep when this answer ends, until ${f.time(p.time)}`,
+    /** `what` or a time: the band then says how far it is (`Countdown`). */
+    sleepUntilEvent: (p: { what: string }) => `Asleep until ${p.what}, or`,
+    sleepUntilTime: (p: { time: number }, f: Formatters) => `Asleep until ${f.time(p.time)},`,
+    sleepWaking: "Time to wake up",
+    sleepHeldPlace: "Time to wake up. Waiting for a free place: one is kept for you",
+    sleepHeldPaused: "Time to wake up. Automations are paused",
+    sleepLost: (p: { event: string; plugin: string; time: number }, f: Formatters) =>
+      `Daive no longer knows ${p.event} (is ${p.plugin} still listed?). Waking at ${f.time(p.time)}`,
+    sleepOverslept: (p: { at: number; now: number }, f: Formatters) =>
+      `This was due ${f.relativeTime(p.at, p.now)}, while Daive was off or the machine slept. It did not wake up alone`,
+    wakeNow: "Wake now",
+    cancelWake: "Cancel the wake-up",
+    cancelSleep: "Cancel",
+    discardSleep: "Discard",
+    /** The card of Claude's call of `sleep_until`. */
+    sleepCard: "Claude's sleep",
+    fellAsleepAt: (p: { time: number }, f: Formatters) => `Fell asleep at ${f.time(p.time)}`,
+    fellAsleep: "Fell asleep",
+    sleepDidNot: "Did not fall asleep",
+    sleepCardUntil: (p: { what: string; time: number }, f: Formatters) =>
+      `until ${p.what}, or ${f.time(p.time)}`,
+    sleepCardUntilTime: (p: { time: number }, f: Formatters) => `until ${f.time(p.time)}`,
+    sleepCardFor: (p: { minutes: number }, f: Formatters) =>
+      f.plural(p.minutes, { one: "for 1 minute", other: `for ${f.number(p.minutes)} minutes` }),
+    sleepCardUntilFor: (p: { what: string; minutes: number }, f: Formatters) =>
+      `until ${p.what}, or ${f.plural(p.minutes, { one: "1 minute", other: `${f.number(p.minutes)} minutes` })} at most`,
+    sleepCardNote: (p: { note: string }) => `On waking: “${p.note}”`,
+    /** The card of the message a session woke up with. */
+    wakeCard: "Claude woke up",
+    wokeAt: (p: { time: number }, f: Formatters) => `Woke at ${f.time(p.time)}`,
+    woke: "Woke up",
+    wakeShow: "Show",
+    wakeHide: "Hide",
+    /** Above my message when it cancelled Claude's wait. */
+    wakeCancelledByMe: "My message cancelled Claude's wake-up",
   },
 })

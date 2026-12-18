@@ -21,6 +21,8 @@ export const WorkMessages = defineMessages("core.work", {
     "session.parked": "Parked",
     /** A session whose turn waits for Claude's usage limit to reset. */
     "session.paused": "Paused",
+    /** A session Claude put to sleep: no process, it waits for an event or a deadline. */
+    "session.asleep": "Asleep",
     "kind.run": "Run",
     "kind.session": "Session",
     "kind.agent": "Agent",
@@ -45,6 +47,8 @@ export const WorkMessages = defineMessages("core.work", {
     /** `time`: when Claude's usage limit resets (epoch ms). */
     limited: (p: { time: number }, f: Formatters) =>
       `Claude's limit is reached · back at ${f.time(p.time)}`,
+    /** Why a session waits: Claude put it to sleep until an event, or `time` at the latest. */
+    asleepUntil: (p: { time: number }, f: Formatters) => `Asleep until ${f.dateTime(p.time)}`,
     /** The Stop of a run whose processes close with `count` background tasks. */
     stopWith: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {

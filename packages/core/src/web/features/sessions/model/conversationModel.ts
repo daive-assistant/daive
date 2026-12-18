@@ -3,10 +3,12 @@ import {
   commandOutputOf,
   type PermissionDecision,
   type PermissionRequest,
+  parseWakeMessage,
   type RanCommand,
   type RunResult,
   ranCommandOf,
   type SessionEntry,
+  SLEEP_TOOL_NAME,
   type TaskEnded,
   type Text,
   type ToolResult,
@@ -36,6 +38,8 @@ export type Item =
        * apart.
        */
       readonly command?: RanCommand | undefined
+      /** A wake-up message (`parseWakeMessage`): when it came, for its card. */
+      readonly at?: number | undefined
     }
   /** The first message of a session an action opened: what the action sent, never mine. */
   | { readonly kind: "prompt"; readonly seq: number; readonly text: string }
@@ -49,6 +53,8 @@ export type Item =
       readonly result: ToolResult | null
       /** The request this call made the person answer, shown under the call. */
       readonly request: RequestItem | null
+      /** A call of `sleep_until` (`SLEEP_CALL`): when it was made, for its card. */
+      readonly at?: number | undefined
     }
   /** A request with no call shown for it: it renders on its own. */
   | ({ readonly kind: "request"; readonly seq: number } & RequestItem)
@@ -82,6 +88,9 @@ export type Item =
   | { readonly kind: "taskEnd"; readonly seq: number; readonly event: TaskEnded }
 
 export type ToolItem = Extract<Item, { readonly kind: "tool" }>
+
+/** The core's tool `sleep_until`, as Claude Code names a call of it. */
+export const SLEEP_CALL = `mcp__daive__${SLEEP_TOOL_NAME}`
 
 /**
  * A conversation folded into its items, as far as `entries` goes: what `foldOnto` continues from.
@@ -219,7 +228,11 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
             break
           }
         }
-        items.push({ kind: promptPending ? "prompt" : "user", seq, text })
+        items.push(
+          !promptPending && parseWakeMessage(text) !== null
+            ? { kind: "user", seq, text, at: when }
+            : { kind: promptPending ? "prompt" : "user", seq, text },
+        )
         promptPending = false
         break
       }
@@ -238,7 +251,11 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
           break
         }
         tools.set(event.id, items.length)
-        items.push({ kind: "tool", seq, use: event, result: null, request: null })
+        items.push(
+          event.tool === SLEEP_CALL
+            ? { kind: "tool", seq, use: event, result: null, request: null, at: when }
+            : { kind: "tool", seq, use: event, result: null, request: null },
+        )
         break
       }
       case "ToolResult": {

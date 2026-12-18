@@ -43,6 +43,7 @@ describe("sessionWorkState", () => {
       ["waiting", "needsMe"],
       ["parked", "needsMe"],
       ["paused", "waiting"],
+      ["asleep", "waiting"],
       ["idle", "done"],
       ["failed", "failed"],
       ["interrupted", "stopped"],

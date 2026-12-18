@@ -1,6 +1,7 @@
 import {
   commandWorkId,
   isEnded,
+  isSleeping,
   isWaitForMe,
   isWorkAlive,
   LIVE_RECENT_MS,
@@ -105,6 +106,9 @@ const sessionWhyOf = (session: Session, holdup: SessionHoldup | null): Text | nu
         : WorkMessages.text("asksToUse", { tool: wait.tool })
   }
   if (session.pause != null) return WorkMessages.text("limited", { time: session.pause.until })
+  if (isSleeping(session.sleep)) {
+    return WorkMessages.text("asleepUntil", { time: session.sleep?.deadline ?? 0 })
+  }
   const delay = session.delay
   if (delay != null) {
     return delay._tag === "Compacting"

@@ -7,6 +7,7 @@ import {
   Session,
   SessionEntry,
   type SessionEvent,
+  type SessionSleep,
   type SessionStatus,
   type TurnPause,
 } from "@daive/sdk/contracts"
@@ -45,6 +46,7 @@ export const session = (
     context: ContextUsage
     pause: TurnPause | null
     receipt: ReceiptSummary
+    sleep: SessionSleep | null
   }> = {},
 ) =>
   new Session({
@@ -75,4 +77,24 @@ export const session = (
     receipt: more.receipt ?? null,
     ...(more.stoppedAt === undefined ? {} : { stoppedAt: more.stoppedAt }),
     ...(more.pause === undefined ? {} : { pause: more.pause }),
+    ...(more.sleep === undefined ? {} : { sleep: more.sleep }),
   })
+
+/** Claude's sleep, asleep until a ticket is closed or `deadline`. */
+export const sleep = (more: Partial<SessionSleep> = {}): SessionSleep => ({
+  id: "s-1",
+  until: {
+    name: "acme.ticket.closed",
+    entity: { kind: "acme.ticket", id: "4211" },
+    where: "",
+  },
+  about: "team/api!42",
+  deadline: 2_000_000,
+  from: { at: 0, id: "" },
+  state: "asleep",
+  since: 1_000_000,
+  held: null,
+  lost: false,
+  wake: null,
+  ...more,
+})

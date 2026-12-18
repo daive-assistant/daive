@@ -21,11 +21,13 @@ export { SessionStatus } from "./components/SessionStatus.tsx"
 export { SessionTile } from "./components/SessionTile.tsx"
 export { makeAppComposer } from "./data/composers.ts"
 export {
+  cancelSleepAtom,
   composerTextAtom,
   openSessionsAtom,
   sendToSessionAtom,
   sessionsAtom,
   shownSessionsAtom,
+  wakeSessionAtom,
 } from "./data/sessions.ts"
 export { SessionsWebMessages } from "./messages.ts"
 export {
