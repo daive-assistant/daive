@@ -1,0 +1,7 @@
+# An automation of mine that starts alone: « Fix red pipelines » launches « Fix the pipeline » when
+# a pipeline fails, allowed before Daive kept what I saw (`files/rules.json`): its first start
+# adopts what it sees. `daive happen gitlab/pipeline-fails` starts it alone;
+# `daive happen agents/teammate-edits-agent` changes the agent, and the automation asks me again,
+# with a notice; `daive happen agents/teammate-reverts-agent` puts it back, and it starts alone.
+version: 1
+base: ready
