@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
 import { rankOf } from "./admit.ts"
 import type { GateRun } from "./Queue.ts"
-import { type MoveTo, placeOfNew, ranksFor } from "./rank.ts"
+import { type MoveTo, placeOfNew, queuedRootsOf, ranksFor } from "./rank.ts"
 
 const queued = (id: string, rank: number, more: Partial<GateRun> = {}): GateRun => ({
   id,
@@ -161,4 +161,20 @@ describe("ranksFor", () => {
     },
     { arbitrary: { runs: 200 } },
   )
+})
+
+describe("queuedRootsOf", () => {
+  it("keeps the queued roots by rank, an orphan step among them, not a step of a live run", () => {
+    const runs = [
+      queued("late", 5),
+      queued("live", 0, { status: "running", hold: null }),
+      queued("step", 1, { parent: "live" }),
+      queued("orphan", 2, { parent: "ended" }),
+      queued("first", 1),
+    ]
+    assert.deepStrictEqual(
+      queuedRootsOf(runs).map((run) => run.id),
+      ["first", "orphan", "late"],
+    )
+  })
 })

@@ -4,12 +4,25 @@ import { Banner, Button, toast } from "@daive/sdk/ui"
 import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Hourglass, ShieldQuestionMark, X } from "lucide-react"
-import { approveRunsAtom, queueViewAtom, runOrNoneAtom, useQueueSections } from "../data/queue.ts"
+import { ArrowUpToLine, Hourglass, Play, ShieldQuestionMark, X } from "lucide-react"
+import {
+  approveRunsAtom,
+  moveRunsAtom,
+  queueViewAtom,
+  runOrNoneAtom,
+  useQueueSections,
+} from "../data/queue.ts"
 import { stopRunAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
-import { heldByMe, reasonText, targetLabelOf } from "../model/queueModel.ts"
+import {
+  canStartNow,
+  heldByMe,
+  type ReasonContext,
+  reasonText,
+  targetLabelOf,
+} from "../model/queueModel.ts"
 import { PlanChanges } from "./PlanChanges.tsx"
+import { useStartNow } from "./StartAnywayDialog.tsx"
 
 /** The run a reason names, as its page reads it; `undefined` for none or until it is read. */
 const useNamed = (id: string | null) => {
@@ -19,7 +32,8 @@ const useNamed = (id: string | null) => {
 
 /**
  * The banner of a queued run, on its page: its place in Up next and around when it starts, then
- * why it waits; what changed in its plan with Approve when it waits for my go-ahead; Remove.
+ * why it waits, with Start now and Move to top; what changed in its plan with Approve when it waits
+ * for my go-ahead; Remove.
  */
 export const HoldBanner = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
@@ -35,17 +49,15 @@ export const HoldBanner = ({ run }: { readonly run: Run }) => {
   const approval = run.hold?.approval === true
   const at = line?.expected?._tag === "At" && !heldByMe(line.reasons) ? line.expected.at : null
   const position = line?.position ?? null
-  const why =
-    first === undefined || approval
-      ? null
-      : show(
-          reasonText(first, run.id, {
-            labelOf: (id) => (named?.id === id ? show(named.label) : null),
-            targetOf: (id) =>
-              id === run.id ? targetLabelOf(run) : named?.id === id ? targetLabelOf(named) : null,
-            cut: (id) => named?.id === id && named.status === "interrupted",
-          }),
-        )
+  const context: ReasonContext = {
+    labelOf: (id) => (named?.id === id ? show(named.label) : null),
+    targetOf: (id) =>
+      id === run.id ? targetLabelOf(run) : named?.id === id ? targetLabelOf(named) : null,
+    cut: (id) => named?.id === id && named.status === "interrupted",
+  }
+  const why = first === undefined || approval ? null : show(reasonText(first, run.id, context))
+  const move = useAtomSet(moveRunsAtom, { mode: "promiseExit" })
+  const { start, dialog } = useStartNow(context)
   const done = (exit: Parameters<typeof failureTextOf>[0], title: string) => {
     const failed = failureTextOf(exit)
     toast(
@@ -75,7 +87,30 @@ export const HoldBanner = ({ run }: { readonly run: Run }) => {
             >
               {t("queue.approve")}
             </Button>
-          ) : null}
+          ) : (
+            <>
+              {line !== undefined && canStartNow(line.reasons) ? (
+                <Button size="sm" variant="secondary" icon={Play} onClick={() => void start(line)}>
+                  {t("queue.startNow")}
+                </Button>
+              ) : null}
+              {position === null || position === 1 ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={ArrowUpToLine}
+                  onClick={async () =>
+                    done(
+                      await move({ payload: { ids: [run.id], to: { _tag: "First" } } }),
+                      t("queue.movedTop"),
+                    )
+                  }
+                >
+                  {t("queue.moveTop")}
+                </Button>
+              )}
+            </>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -99,13 +134,16 @@ export const HoldBanner = ({ run }: { readonly run: Run }) => {
             </span>
           ) : (
             <span className="font-medium">
-              {at === null ? t("hold.inLine", { position }) : t("hold.inLineAround", { position, at })}
+              {at === null
+                ? t("hold.inLine", { position })
+                : t("hold.inLineAround", { position, at })}
             </span>
           )}
           {why === null ? null : <> {why}</>}
         </span>
         {approval ? <PlanChanges changes={run.hold?.changes ?? []} /> : null}
       </span>
+      {dialog}
     </Banner>
   )
 }

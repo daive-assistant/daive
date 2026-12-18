@@ -49,12 +49,14 @@ export const ReasonLine = ({
 }
 
 /**
- * A line of the queue: its state's mark, its place in Up next, its action (the link to the run),
- * its target (the link to the target), what it does or why it waits, and its time on the right.
+ * A line of the queue: the grip that moves it in Up next, its state's mark, its place there, its
+ * action (the link to the run), its target (the link to the target), what it does or why it waits,
+ * and its time on the right.
  */
 export const QueueRow = ({
   id,
   run,
+  handle = null,
   mark,
   position = null,
   meta,
@@ -66,6 +68,8 @@ export const QueueRow = ({
   readonly id: string
   /** Its summary, as the runs list follows it; `undefined` while it is not read. */
   readonly run: RunSummary | undefined
+  /** The grip of a sortable list (`RowSort.handle`); `null`: it does not move. */
+  readonly handle?: ReactNode
   readonly mark: StateMarkProps
   readonly position?: number | null
   /** After its target: its folder, how far its steps went. */
@@ -79,7 +83,7 @@ export const QueueRow = ({
   readonly controls?: ReactNode
 }) => {
   const [target] = run === undefined ? [] : Object.values(run.targets).flat()
-  return (
+  const row = (
     <Row
       href={hrefOf(runRoute(id))}
       leading={<StateMark {...mark} iconOnly />}
@@ -109,5 +113,13 @@ export const QueueRow = ({
       controls={controls}
       density="double"
     />
+  )
+  return handle === null ? (
+    row
+  ) : (
+    <div className="flex min-w-0 items-center pl-2">
+      {handle}
+      <div className="min-w-0 flex-1">{row}</div>
+    </div>
   )
 }

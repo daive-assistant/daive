@@ -1,15 +1,61 @@
-import type { HoldReason, QueueView, RunSummary } from "@daive/sdk/contracts"
+import {
+  type Expected,
+  forecast,
+  type HoldReason,
+  type Preferences,
+  type QueueView,
+  RUNS_AT_ONCE,
+  type RunSummary,
+  type Text,
+} from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Banner, Button, ErrorState, List, SkeletonRow, toast } from "@daive/sdk/ui"
-import { causeTextOf, failureTextOf, navigate, runMarkOf } from "@daive/sdk/web"
+import {
+  Banner,
+  Button,
+  ErrorState,
+  IconButton,
+  Input,
+  List,
+  Menu,
+  type MenuEntry,
+  type MovedTo,
+  Popover,
+  type RowSort,
+  SkeletonRow,
+  serverNow,
+  toast,
+} from "@daive/sdk/ui"
+import { causeTextOf, failureTextOf, navigate, runMarkOf, useShortcut } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Exit, Option } from "effect"
+import { Cause, Exit, Option, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { CirclePause, Folder, Hourglass, RotateCcw } from "lucide-react"
-import { type ReactNode, useMemo } from "react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  CirclePause,
+  Ellipsis,
+  Folder,
+  Hourglass,
+  Pause,
+  Play,
+  RotateCcw,
+} from "lucide-react"
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { preferencesAtom, setPreferencesAtom } from "../../settings/index.ts"
 import {
   approveRunsAtom,
+  moveRunsAtom,
   queueAtom,
+  removingAtom,
   seenOfAtom,
   setRunStartAtom,
   useQueueSections,
@@ -17,9 +63,17 @@ import {
 import { runsAtom, stopRunAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import {
+  canStartNow,
   folderLabelOf,
   heldByMe,
+  moveOf,
+  moveToOf,
+  previewOf,
   type ReasonContext,
+  type Shift,
+  shiftsOf,
+  standstillOf,
+  standstillText,
   targetLabelOf,
   type WaitingLine,
   type WorkingLine,
@@ -29,6 +83,12 @@ import { CutByRestart } from "./CutByRestart.tsx"
 import { ExpectedTime } from "./ExpectedTime.tsx"
 import { PlanChanges } from "./PlanChanges.tsx"
 import { QueueRow, ReasonLine } from "./QueueRow.tsx"
+import { useStartNow } from "./StartAnywayDialog.tsx"
+
+/** How long a removed run can come back (`Undo`) before it is stopped. */
+const UNDO_MS = 8_000
+/** How long the times a move changed stay marked `↑` / `↓`. */
+const MARKED_MS = 3_000
 
 /** A section's title, its count, and what it says on its right. */
 const SectionTitle = ({
@@ -97,11 +157,52 @@ const useApprove = () => {
   }
 }
 
-/** Remove a queued run: it is stopped, and nothing of it is recreated. */
+/** The removals that wait for their `Undo` to pass, by run: they outlive the page. */
+const removals = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * Remove a queued run: its line hides, `Undo` brings it back for 8 s, then it is stopped. Nothing
+ * of it is recreated.
+ */
 const useRemove = () => {
   const t = useT(RunsWebMessages)
+  const setRemoving = useAtomSet(removingAtom)
   const stop = useAtomSet(stopRunAtom, { mode: "promiseExit" })
-  return async (id: string) => tell(await stop({ payload: { id } }), t("queue.removed"))
+  return (id: string) => {
+    if (removals.has(id)) return
+    const back = () =>
+      setRemoving((before) => {
+        const next = new Set(before)
+        next.delete(id)
+        return next
+      })
+    setRemoving((before) => new Set(before).add(id))
+    const timer = setTimeout(async () => {
+      removals.delete(id)
+      const exit = await stop({ payload: { id } })
+      // Stopped: its line leaves with the run. Not stopped: it comes back, and why is said.
+      const failed = failureTextOf(exit)
+      if (failed !== null) {
+        back()
+        toast({ tone: "danger", title: <TextView text={failed} /> })
+      }
+    }, UNDO_MS)
+    removals.set(id, timer)
+    toast({
+      key: `queue-remove-${id}`,
+      tone: "neutral",
+      title: t("queue.removed"),
+      durationMs: UNDO_MS,
+      action: {
+        label: t("queue.undo"),
+        onClick: () => {
+          clearTimeout(timer)
+          removals.delete(id)
+          back()
+        },
+      },
+    })
+  }
 }
 
 /** A root that works: its folder, how far its steps went, around when it ends. */
@@ -138,15 +239,16 @@ const ApprovalRow = ({
   line,
   run,
   context,
+  onRemove,
 }: {
   readonly line: WaitingLine
   readonly run: RunSummary | undefined
   readonly context: ReasonContext
+  readonly onRemove: (id: string) => void
 }) => {
   const t = useT(RunsWebMessages)
   const seen = useAtomValue(seenOfAtom(line.id))
   const approve = useApprove()
-  const remove = useRemove()
   const mine = seen?.get(line.id)
   return (
     <div className="flex flex-col">
@@ -160,12 +262,13 @@ const ApprovalRow = ({
             <Button
               size="sm"
               variant="primary"
+              shortcut="Shift+Enter"
               pending={mine === undefined}
               onClick={() => void approve(mine === undefined ? [] : [{ id: line.id, seen: mine }])}
             >
               {t("queue.approve")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => void remove(line.id)}>
+            <Button size="sm" variant="ghost" onClick={() => onRemove(line.id)}>
               {t("queue.remove")}
             </Button>
           </>
@@ -180,38 +283,125 @@ const ApprovalRow = ({
   )
 }
 
-/** A run up next: its place, why it waits, around when it starts; Retry when its target is mute. */
+/** A time a move changed: the old one, an arrow, the new one; `sooner` or `later`, never by color alone. */
+const ShiftedTime = ({ shift }: { readonly shift: Shift }) => {
+  const t = useT(RunsWebMessages)
+  const Arrow = shift.way === "sooner" ? ArrowUp : ArrowDown
+  return (
+    <span
+      data-shift={shift.way}
+      className="flex items-center gap-1 text-small font-medium whitespace-nowrap text-primary tabular-nums"
+    >
+      <span className="sr-only">{t("queue.startsAround")} </span>
+      {t("queue.shift", { from: shift.from, to: shift.to })}
+      <Arrow aria-hidden className="size-3.5 shrink-0" />
+      <span className="sr-only"> {t(shift.way === "sooner" ? "queue.sooner" : "queue.later")}</span>
+    </span>
+  )
+}
+
+/** What a line of Up next shows while I move it, or just after: its place, time and change. */
+interface LineNow {
+  readonly position: number
+  readonly expected: Expected | undefined
+  readonly shift: Shift | undefined
+  /** Why moving it changes nothing, while it is the one lifted. */
+  readonly standstill: Text | null
+}
+
+/**
+ * A run up next: its grip, its place, why it waits, around when it starts (and how a move changes
+ * it); Retry when its target is mute; its menu (`a`): the moves, Start now, Remove.
+ */
 const UpNextRow = ({
   line,
+  now,
   run,
   context,
+  sort,
+  onStart,
+  onRemove,
 }: {
   readonly line: WaitingLine
+  readonly now: LineNow
   readonly run: RunSummary | undefined
   readonly context: ReasonContext
+  readonly sort: RowSort | undefined
+  readonly onStart: (line: WaitingLine) => void
+  readonly onRemove: (id: string) => void
 }) => {
   const t = useT(RunsWebMessages)
+  const show = useText()
   const retry = useAtomSet(setRunStartAtom, { mode: "promiseExit" })
   const mute = line.reasons.some((reason: HoldReason) => reason._tag === "Unreachable")
-  const time = heldByMe(line.reasons) ? null : line.expected?._tag === "At" ? (
-    <ExpectedTime at={line.expected.at} what="starts" />
-  ) : line.expected?._tag === "Mine" ? null : (
+  const time = heldByMe(line.reasons) ? null : now.shift !== undefined ? (
+    <ShiftedTime shift={now.shift} />
+  ) : now.expected?._tag === "At" ? (
+    <ExpectedTime at={now.expected.at} what="starts" />
+  ) : now.expected?._tag === "Mine" ? null : (
     <ExpectedTime at={null} what="starts" />
   )
+  const startable = canStartNow(line.reasons)
+  const name = run === undefined ? line.id : show(run.label)
+  const menu: ReadonlyArray<MenuEntry> = [
+    ...(sort?.menu ?? []),
+    {
+      key: "start",
+      label: t("queue.startNow"),
+      icon: Play,
+      shortcut: "N",
+      onSelect: () => onStart(line),
+      ...(startable
+        ? {}
+        : {
+            disabledReason: line.reasons.some((reason) => reason._tag === "Approval")
+              ? t("queue.startNowHere")
+              : t("queue.startNowMissing"),
+          }),
+    },
+    {
+      key: "remove",
+      label: t("queue.remove"),
+      shortcut: "Backspace",
+      tone: "danger",
+      onSelect: () => onRemove(line.id),
+    },
+  ]
   return (
     <QueueRow
       id={line.id}
       run={run}
+      handle={sort?.handle}
       mark={runMarkOf({ status: "queued" })}
-      position={line.position}
+      position={now.position}
       why={
-        line.reasons.length === 0 ? (
+        now.standstill !== null ? (
+          <span className="min-w-0 truncate">
+            <TextView text={now.standstill} />
+          </span>
+        ) : line.reasons.length === 0 ? (
           t("queue.starting")
         ) : (
           <ReasonLine id={line.id} reasons={line.reasons} context={context} />
         )
       }
       time={time}
+      actions={
+        <Menu
+          align="end"
+          aria-label={t("queue.actions", { name })}
+          items={menu}
+          trigger={
+            <IconButton
+              icon={Ellipsis}
+              size="sm"
+              label={t("queue.actions", { name })}
+              shortcut="A"
+              data-actions=""
+            />
+          }
+        />
+      }
       controls={
         mute ? (
           <Button
@@ -233,18 +423,386 @@ const UpNextRow = ({
   )
 }
 
+/**
+ * The keys of a focused line of the queue: `n` Start now, `Shift+Enter` Approve, `Backspace`
+ * Remove. Read before the list's own (`Shift+Enter` is not its `Enter`).
+ */
+const rowKeysOf =
+  (on: {
+    readonly start?: (id: string) => void
+    readonly approve?: (id: string) => void
+    readonly remove: (id: string) => void
+  }) =>
+  (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof HTMLElement)) return
+    const id = event.target.getAttribute("data-list-key")
+    if (id === null || event.metaKey || event.ctrlKey || event.altKey) return
+    const run =
+      event.key === "Backspace" && !event.shiftKey
+        ? on.remove
+        : event.key === "n" && !event.shiftKey
+          ? on.start
+          : event.key === "Enter" && event.shiftKey
+            ? on.approve
+            : undefined
+    if (run === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    run(id)
+  }
+
+/** The moved order: `ids` without `moving`, then them at `index`. */
+const orderAfter = (
+  ids: ReadonlyArray<string>,
+  moving: ReadonlyArray<string>,
+  index: number,
+): ReadonlyArray<string> => {
+  const rest = ids.filter((id) => !moving.includes(id))
+  return [...rest.slice(0, index), ...moving, ...rest.slice(index)]
+}
+
+/** What the forecast says of a moved order: its times, how they changed, the moved view. */
+interface Played {
+  readonly at: number
+  readonly order: ReadonlyArray<string>
+  readonly moved: QueueView
+  readonly expected: ReadonlyMap<string, Expected>
+  readonly shifts: ReadonlyMap<string, Shift>
+}
+
+/** Plays the forecast again on `order`, an order of `ids` (Up next) that one move made. */
+const playOf = (view: QueueView, ids: ReadonlyArray<string>, order: ReadonlyArray<string>) => {
+  const at = serverNow()
+  const before = forecast(view.state, view.typicalMs, at)
+  const move = moveOf(ids, order)
+  const moved = move === null ? view : previewOf(view, move.ids, move.to)
+  const expected = move === null ? before : forecast(moved.state, view.typicalMs, at)
+  return { at, order, moved, expected, shifts: shiftsOf(before, expected) } satisfies Played
+}
+
+/**
+ * Up next, a list I put in order: by its grips, `Alt+↑` / `Alt+↓` or its lines' menus. While a
+ * line is lifted the forecast plays again on the order under it: the times that change show the
+ * old one, an arrow and the new one; `Esc` puts everything back, dropping saves. Just after a move,
+ * the changed times stay marked three seconds.
+ */
+const UpNextList = ({
+  view,
+  lines,
+  byId,
+  context,
+  stale,
+}: {
+  readonly view: QueueView
+  readonly lines: ReadonlyArray<WaitingLine>
+  readonly byId: ReadonlyMap<string, RunSummary>
+  readonly context: ReasonContext
+  readonly stale: boolean
+}) => {
+  const t = useT(RunsWebMessages)
+  const show = useText()
+  const move = useAtomSet(moveRunsAtom, { mode: "promiseExit" })
+  const removing = useAtomValue(removingAtom)
+  const remove = useRemove()
+  const { start, dialog } = useStartNow(context)
+  const shown = lines.filter((line) => !removing.has(line.id))
+  const ids = shown.map((line) => line.id)
+  const [preview, setPreview] = useState<ReadonlyArray<string> | null>(null)
+  const [lifted, setLifted] = useState<string | null>(null)
+  const [recent, setRecent] = useState<Played | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const key = ids.join(",")
+  // `key` is `ids`, as text: the same lines give the same play.
+  const played = useMemo(
+    () => (preview === null ? null : playOf(view, ids, preview)),
+    [preview, view, key],
+  )
+
+  const nowOf = (line: WaitingLine): LineNow => {
+    const order = played?.order ?? recent?.order ?? ids
+    const shift = played?.shifts.get(line.id) ?? recent?.shifts.get(line.id)
+    const standstill =
+      played !== null &&
+      lifted === line.id &&
+      played.order.indexOf(line.id) !== ids.indexOf(line.id)
+        ? standstillOf(played.moved, line.id, shift, played.at)
+        : null
+    return {
+      position: order.indexOf(line.id) + 1,
+      expected: played?.expected.get(line.id) ?? recent?.expected.get(line.id) ?? line.expected,
+      shift,
+      standstill: standstill === null ? null : standstillText(standstill, context.labelOf),
+    }
+  }
+
+  /** Keeps the times a move changed marked a while; `null` clears them. */
+  const mark = (next: Played | null) => {
+    clearTimeout(timer.current)
+    setRecent(next)
+    if (next !== null) timer.current = setTimeout(() => setRecent(null), MARKED_MS)
+  }
+
+  const onMove = async (moving: ReadonlyArray<string>, to: MovedTo): Promise<Text | null> => {
+    mark(playOf(view, ids, orderAfter(ids, moving, to.index)))
+    const exit = await move({ payload: { ids: moving, to: moveToOf(to.before) } })
+    if (Exit.isSuccess(exit)) return null
+    mark(null)
+    // Refused: the gate says why; anything else, Daive did not answer.
+    return Predicate.isTagged(Cause.squash(exit.cause), "Refused")
+      ? causeTextOf(exit.cause)
+      : RunsWebMessages.text("queue.notMoved")
+  }
+
+  return (
+    <div
+      onKeyDownCapture={rowKeysOf({
+        start: (id) => {
+          const line = shown.find((one) => one.id === id)
+          if (line !== undefined) void start(line)
+        },
+        remove,
+      })}
+    >
+      <List
+        aria-label={t("queue.upNext")}
+        items={shown}
+        getKey={(line) => line.id}
+        onOpen={(line) => navigate(runRoute(line.id))}
+        sortable={{
+          nameOf: (line) => {
+            const run = byId.get(line.id)
+            return run === undefined ? line.id : show(run.label)
+          },
+          onMove,
+          onPreview: (order) => {
+            setPreview(order)
+            if (order === null) setLifted(null)
+          },
+          announce: (id, order) => {
+            setLifted(id)
+            const expected = playOf(view, ids, order).expected.get(id)
+            return expected?._tag === "At" ? t("queue.announce", { at: expected.at }) : null
+          },
+          disabled: stale ? t("queue.offline") : undefined,
+        }}
+        renderRow={(line, { sort }) => (
+          <UpNextRow
+            line={line}
+            now={nowOf(line)}
+            run={byId.get(line.id)}
+            context={context}
+            sort={sort}
+            onStart={(one) => void start(one)}
+            onRemove={remove}
+          />
+        )}
+      />
+      {dialog}
+    </div>
+  )
+}
+
+/** The pauses of the queue, saved at once: everything (`runs.paused`) or what starts alone. */
+const usePauses = (preferences: Preferences | null) => {
+  const t = useT(RunsWebMessages)
+  const save = useAtomSet(setPreferencesAtom, { mode: "promiseExit" })
+  const set = async (which: "all" | "alone", paused: boolean) => {
+    if (preferences === null) return
+    const exit = await save({
+      payload: {
+        patch:
+          which === "all"
+            ? { runs: { ...preferences.runs, paused } }
+            : { automations: { ...preferences.automations, paused } },
+      },
+    })
+    if (Exit.isFailure(exit)) toast({ tone: "danger", title: t("queue.pauseFailed") })
+  }
+  return {
+    all: preferences?.runs.paused ?? false,
+    alone: preferences?.automations.paused ?? false,
+    set,
+  }
+}
+
+/** `4 at once ▾`: how many runs work at the same time, typed and saved in a popover. */
+const AtOnce = ({ preferences }: { readonly preferences: Preferences }) => {
+  const t = useT(RunsWebMessages)
+  const id = useId()
+  const save = useAtomSet(setPreferencesAtom, { mode: "promiseExit" })
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState(String(preferences.runs.atOnce))
+  const [pending, setPending] = useState(false)
+  const value = Number(typed)
+  const valid = Number.isInteger(value) && value >= RUNS_AT_ONCE.min && value <= RUNS_AT_ONCE.max
+  const submit = async () => {
+    if (!valid) return
+    setPending(true)
+    const exit = await save({
+      payload: { patch: { runs: { ...preferences.runs, atOnce: value } } },
+    })
+    setPending(false)
+    if (Exit.isFailure(exit)) toast({ tone: "danger", title: t("queue.atOnceFailed") })
+    else setOpen(false)
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) setTyped(String(preferences.runs.atOnce))
+      }}
+      align="end"
+      className="w-72"
+      aria-label={t("queue.atOnceField")}
+      trigger={
+        <Button size="sm" variant="ghost" iconEnd={ChevronDown}>
+          {t("queue.atOnce", { n: preferences.runs.atOnce })}
+        </Button>
+      }
+    >
+      <form
+        className="flex flex-col gap-2 p-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <label htmlFor={id} className="text-body font-medium text-primary">
+          {t("queue.atOnceField")}
+        </label>
+        <p className="text-small text-secondary">{t("queue.atOnceHelp")}</p>
+        <div className="flex items-center gap-2">
+          <Input
+            id={id}
+            type="number"
+            inputMode="numeric"
+            min={RUNS_AT_ONCE.min}
+            max={RUNS_AT_ONCE.max}
+            size="sm"
+            className="w-20"
+            invalid={!valid}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <Button type="submit" size="sm" variant="primary" pending={pending} disabled={!valid}>
+            {t("queue.atOnceSave")}
+          </Button>
+        </div>
+        {valid ? null : (
+          <p className="text-small text-danger">
+            {t("queue.atOnceInvalid", { min: RUNS_AT_ONCE.min, max: RUNS_AT_ONCE.max })}
+          </p>
+        )}
+      </form>
+    </Popover>
+  )
+}
+
+/**
+ * The queue's controls in the header of `/runs`: `4 at once ▾` and `Pause ▾` (`Everything`, `Only
+ * what starts alone`); `p` pauses or resumes everything.
+ */
+export const QueueControls = () => {
+  const t = useT(RunsWebMessages)
+  const result = useAtomValue(preferencesAtom)
+  const preferences = AsyncResult.isSuccess(result) ? result.value : null
+  const pauses = usePauses(preferences)
+  useShortcut(
+    {
+      id: "runs.pause",
+      keys: ["p"],
+      scope: "list",
+      group: RunsWebMessages.text("queue.shortcutGroup"),
+      label: RunsWebMessages.text("queue.shortcutPause"),
+      run: () => void pauses.set("all", !pauses.all),
+    },
+    [preferences],
+  )
+  if (preferences === null) return null
+  const paused = pauses.all || pauses.alone
+  return (
+    <>
+      <AtOnce preferences={preferences} />
+      <Menu
+        align="end"
+        aria-label={t("queue.pause")}
+        items={[
+          {
+            key: "all",
+            label: t("queue.pauseEverything"),
+            shortcut: "P",
+            checked: pauses.all,
+            onSelect: () => void pauses.set("all", !pauses.all),
+          },
+          {
+            key: "alone",
+            label: t("queue.pauseAlone"),
+            checked: pauses.alone,
+            onSelect: () => void pauses.set("alone", !pauses.alone),
+          },
+        ]}
+        trigger={
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={paused ? CirclePause : Pause}
+            iconEnd={ChevronDown}
+          >
+            {paused ? t("queue.pausedButton") : t("queue.pause")}
+          </Button>
+        }
+      />
+    </>
+  )
+}
+
+/** The banner of a pause, with `Resume`. */
+const PausedBanner = ({ which }: { readonly which: "all" | "alone" }) => {
+  const t = useT(RunsWebMessages)
+  const result = useAtomValue(preferencesAtom)
+  const pauses = usePauses(AsyncResult.isSuccess(result) ? result.value : null)
+  return (
+    <Banner
+      tone="neutral"
+      icon={CirclePause}
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={Play}
+          onClick={() => void pauses.set(which, false)}
+        >
+          {t("queue.resume")}
+        </Button>
+      }
+    >
+      {t(which === "all" ? "queue.paused" : "queue.alonePaused")}
+    </Banner>
+  )
+}
+
 /** The three sections of a queue read at least once; greyed while it cannot be read again. */
 const Sections = ({ view, stale }: { readonly view: QueueView; readonly stale: boolean }) => {
   const t = useT(RunsWebMessages)
   const sections = useQueueSections(view)
   const { byId, context } = useRunsById()
   const approve = useApprove()
-  const pending = sections?.approval.filter((line) => line.changes.length === 0) ?? []
+  const remove = useRemove()
+  const removing = useAtomValue(removingAtom)
+  const approval = sections?.approval.filter((line) => !removing.has(line.id)) ?? []
+  const pending = approval.filter((line) => line.changes.length === 0)
   const seen = useAtomValue(seenOfAtom(pending.map((line) => line.id).join(",")))
+  const every = useAtomValue(seenOfAtom(approval.map((line) => line.id).join(",")))
   if (sections === null) return null
-  const { working, approval, upNext } = sections
+  const { working, upNext } = sections
   if (working.length === 0 && approval.length === 0 && upNext.length === 0) return null
   const open = (line: { readonly id: string }) => navigate(runRoute(line.id))
+  const approveOne = (id: string) => {
+    const one = every?.get(id)
+    if (one !== undefined) void approve([{ id, seen: one }])
+  }
   return (
     <div
       aria-busy={stale}
@@ -255,13 +813,9 @@ const Sections = ({ view, stale }: { readonly view: QueueView; readonly stale: b
           {t("queue.notReady")}
         </Banner>
       ) : sections.paused ? (
-        <Banner tone="neutral" icon={CirclePause}>
-          {t("queue.paused")}
-        </Banner>
+        <PausedBanner which="all" />
       ) : sections.alonePaused ? (
-        <Banner tone="neutral" icon={CirclePause}>
-          {t("queue.alonePaused")}
-        </Banner>
+        <PausedBanner which="alone" />
       ) : null}
       {working.length === 0 ? null : (
         <section className="flex flex-col gap-1">
@@ -303,21 +857,28 @@ const Sections = ({ view, stale }: { readonly view: QueueView; readonly stale: b
               )
             }
           />
-          <List
-            aria-label={t("queue.approval")}
-            items={approval}
-            getKey={(line) => line.id}
-            onOpen={open}
-            renderRow={(line) => (
-              <ApprovalRow line={line} run={byId.get(line.id)} context={context} />
-            )}
-          />
+          <div onKeyDownCapture={rowKeysOf({ approve: approveOne, remove })}>
+            <List
+              aria-label={t("queue.approval")}
+              items={approval}
+              getKey={(line) => line.id}
+              onOpen={open}
+              renderRow={(line) => (
+                <ApprovalRow
+                  line={line}
+                  run={byId.get(line.id)}
+                  context={context}
+                  onRemove={remove}
+                />
+              )}
+            />
+          </div>
         </section>
       )}
       <section className="flex flex-col gap-1">
         <SectionTitle
           title={t("queue.upNext")}
-          count={String(upNext.length)}
+          count={String(upNext.filter((line) => !removing.has(line.id)).length)}
           right={
             sections.doneAt === null || upNext.length === 0 ? undefined : (
               <span className="text-small text-secondary tabular-nums">
@@ -326,18 +887,10 @@ const Sections = ({ view, stale }: { readonly view: QueueView; readonly stale: b
             )
           }
         />
-        {upNext.length === 0 ? (
+        {upNext.every((line) => removing.has(line.id)) ? (
           <p className="px-1 text-small text-secondary">{t("queue.empty")}</p>
         ) : (
-          <List
-            aria-label={t("queue.upNext")}
-            items={upNext}
-            getKey={(line) => line.id}
-            onOpen={open}
-            renderRow={(line) => (
-              <UpNextRow line={line} run={byId.get(line.id)} context={context} />
-            )}
-          />
+          <UpNextList view={view} lines={upNext} byId={byId} context={context} stale={stale} />
         )}
       </section>
     </div>

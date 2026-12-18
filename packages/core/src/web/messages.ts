@@ -119,6 +119,7 @@ export const ShellMessages = defineMessages("core.shell", {
     shortcutGoHome: "Go home",
     shortcutDeskOverlay: "Show what waits for me, over the page",
     shortcutGoSessions: "Go to sessions",
+    shortcutGoRuns: "Go to runs",
     shortcutGoWorkspaces: "Go to workspaces",
     shortcutGoPlugins: "Go to plugins",
     shortcutPageSearch: "Search the page",

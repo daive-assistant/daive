@@ -6,10 +6,13 @@ import {
   type HoldReason,
   isEnded,
   isStepIn,
+  type MoveTo,
   type PlanChange,
   placesOf,
   type QueueView,
+  queuedRootsOf,
   type RunSummary,
+  ranksFor,
   type Text,
   typicalOf,
 } from "@daive/sdk/contracts"
@@ -223,3 +226,141 @@ export const cutByRestartOf = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<R
     (run) =>
       run.parent === null && run.status === "interrupted" && !run.paused && run.startedAt !== null,
   )
+
+/**
+ * The view as it would be once the queued roots `ids` went to `to`, their ranks written as the
+ * gate writes them (`ranksFor`): what the forecast plays again while I drag. The same view when
+ * `to` names a run that left. Pure.
+ */
+export const previewOf = (view: QueueView, ids: ReadonlyArray<string>, to: MoveTo): QueueView => {
+  const ranks = ranksFor(queuedRootsOf(view.state.runs), ids, to)
+  if (ranks === null || ranks.size === 0) return view
+  return {
+    ...view,
+    state: {
+      ...view.state,
+      runs: view.state.runs.map((run) => {
+        const rank = ranks.get(run.id)
+        return rank === undefined || run.hold === null
+          ? run
+          : { ...run, hold: { ...run.hold, rank } }
+      }),
+    },
+  }
+}
+
+/** Where moved rows of Up next go for the gate: after the row now above them, else at the top. */
+export const moveToOf = (above: string | null): MoveTo =>
+  above === null ? { _tag: "First" } : { _tag: "After", run: above }
+
+/**
+ * The move that turns the order `shown` into `order` (one row lifted to another place): the row and
+ * where it goes, `null` when nothing moved. Two rows that swap places are the same move whichever
+ * of them was lifted. Pure.
+ */
+export const moveOf = (
+  shown: ReadonlyArray<string>,
+  order: ReadonlyArray<string>,
+): { readonly ids: ReadonlyArray<string>; readonly to: MoveTo } | null => {
+  if (shown.length !== order.length || shown.every((id, place) => id === order[place])) return null
+  for (const id of shown) {
+    const rest = shown.filter((one) => one !== id)
+    const other = order.filter((one) => one !== id)
+    if (rest.length === other.length && rest.every((one, place) => one === other[place])) {
+      const at = order.indexOf(id)
+      return { ids: [id], to: moveToOf(at <= 0 ? null : (order[at - 1] as string)) }
+    }
+  }
+  return null
+}
+
+/** How a line's time changes with a move: from, to, and which way (never by color alone). */
+export interface Shift {
+  readonly from: number
+  readonly to: number
+  readonly way: "sooner" | "later"
+}
+
+const MINUTE_MS = 60_000
+
+/**
+ * The lines whose time changes from `before` to `after` (two forecasts), as the page shows a time:
+ * to the minute. A line with no time on either side is left out. Pure.
+ */
+export const shiftsOf = (
+  before: ReadonlyMap<string, Expected>,
+  after: ReadonlyMap<string, Expected>,
+): ReadonlyMap<string, Shift> => {
+  const shifts = new Map<string, Shift>()
+  for (const [id, was] of before) {
+    const now = after.get(id)
+    if (was._tag !== "At" || now?._tag !== "At") continue
+    const from = Math.floor(was.at / MINUTE_MS)
+    const to = Math.floor(now.at / MINUTE_MS)
+    if (from === to) continue
+    shifts.set(id, { from: was.at, to: now.at, way: to < from ? "sooner" : "later" })
+  }
+  return shifts
+}
+
+/** What another family holds of a queued run: its folder, or the target of an `exclusive` action. */
+export type HeldBy = Extract<HoldReason, { readonly _tag: "Folder" | "Target" }>
+
+const isHeldBy = (reason: HoldReason): reason is HeldBy =>
+  reason._tag === "Folder" || reason._tag === "Target"
+
+/** What another family holds of a line, which Start now asks a second click for; `null`: none. */
+export const startRiskOf = (reasons: ReadonlyArray<HoldReason>): HeldBy | null =>
+  reasons.find(isHeldBy) ?? null
+
+/** Whether Start now is offered on a line: not on one that waits for my yes, nor without its plugin. */
+export const canStartNow = (reasons: ReadonlyArray<HoldReason>): boolean =>
+  !reasons.some((reason) => reason._tag === "Approval" || reason._tag === "KindMissing")
+
+/**
+ * Why moving the run `id` changes nothing, as the moved view says it at `now`: another family
+ * writes in its folder (or works on its target), until around when that family's root ends
+ * (`null`: no idea). `null` when its time changes (`shift`), or when nothing of the kind holds it.
+ * Pure.
+ */
+export const standstillOf = (
+  moved: QueueView,
+  id: string,
+  shift: Shift | undefined,
+  now: number,
+): { readonly reason: HeldBy; readonly until: number | null } | null => {
+  if (shift !== undefined) return null
+  const reason = startRiskOf(admit(moved.state, now).held.get(id) ?? [])
+  if (reason === null) return null
+  const byId = new Map(moved.state.runs.map((run) => [run.id, run]))
+  const { ancestorsOf } = placesOf(
+    moved.state.runs.map((run) => ({ id: run.id, parent: run.parent, busy: isBusy(run) })),
+  )
+  const root = byId.get(ancestorsOf(reason.run).at(-1)?.id ?? reason.run)
+  return {
+    reason,
+    until: root === undefined || !isBusy(root) ? null : endOf(root, moved.typicalMs, now),
+  }
+}
+
+/**
+ * Why moving a line changes nothing, in a sentence (`web.runs`): the run that holds it named by
+ * `labelOf`, and until when. Pure.
+ */
+export const standstillText = (
+  standstill: { readonly reason: HeldBy; readonly until: number | null },
+  labelOf: (id: string) => string | null,
+): Text => {
+  const text = RunsWebMessages.text
+  const action = labelOf(standstill.reason.run)
+  const at = standstill.until
+  if (action === null) return text("queue.standstill")
+  if (standstill.reason._tag === "Folder") {
+    return at === null
+      ? text("queue.standstillFolderUnknown", { action })
+      : text("queue.standstillFolder", { action, at })
+  }
+  return at === null
+    ? text("queue.standstillTargetUnknown", { action })
+    : text("queue.standstillTarget", { action, at })
+}
