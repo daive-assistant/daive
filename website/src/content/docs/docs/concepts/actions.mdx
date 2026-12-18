@@ -42,9 +42,13 @@ A **run** is one launch of an action on its targets: from the launch dialog, fro
 from a plugin's `Triggers`. Daive keeps it, with its sessions, what it waits for and its log, and
 tells you when it waits for you, succeeds or fails.
 
-A run you launched, or one an automation launched, is **attended**: a write toward the outside asks
-you. A run a plugin launched alone (`Triggers`) is not: its sessions' writes are refused before any
-preview, and a write of its own code asks you, unless you approved it with the script.
+Each run carries what it may do, written when it starts and never widened: who answers for it (you,
+an automation you let start alone, or nobody: a plugin alone), the widest permission mode its
+sessions may open in, and how far its tree may go (16 launches in a row, 1,000 runs in all). A step
+gets its parent's, narrowed. A run you launched, or one an automation launched, asks you before a
+write toward the outside. A run a plugin launched alone (`Triggers`) has nobody behind it: its
+sessions' writes are refused before any preview, and a write of its own code asks you, unless you
+approved it with the script.
 
 ## Automations
 

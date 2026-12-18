@@ -190,14 +190,14 @@ export const triggeredOn = (
 
 /**
  * How many of `runs` launched alone are under way: what the cap of the runs launched alone at once
- * counts. `alone` says whether a run was launched alone (the runs' own `isLaunchedAlone`).
+ * counts. `alone` says whether a run was launched alone (the runs' own `startedAlone`).
  */
-export const launchedAlone = (
-  runs: Iterable<{ readonly status: RunStatus; readonly launchedBy: LaunchedBy }>,
-  alone: (by: LaunchedBy) => boolean,
+export const launchedAlone = <R extends { readonly status: RunStatus }>(
+  runs: Iterable<R>,
+  alone: (run: R) => boolean,
 ): number => {
   let count = 0
-  for (const run of runs) if (isRunUnderWay(run.status) && alone(run.launchedBy)) count += 1
+  for (const run of runs) if (isRunUnderWay(run.status) && alone(run)) count += 1
   return count
 }
 

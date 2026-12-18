@@ -14,6 +14,7 @@ import {
   type LaunchRequest,
   launchableIn,
   literal,
+  ME_GRANT,
   type NewNotification,
   NO_CHOICES,
   type Need,
@@ -444,7 +445,6 @@ export const storedRun = (
   placement: { workspace: "ws-1", checkout: { _tag: "Main" }, path: "/w/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: [],
@@ -465,6 +465,7 @@ export const storedRun = (
       ? now - daysAgo * DAY
       : null,
   updatedAt: now - daysAgo * DAY,
+  grant: ME_GRANT,
   request: {
     subject: { kind: "acme", name: "build" },
     targets: {},

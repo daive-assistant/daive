@@ -1,5 +1,6 @@
 import { Context, type Effect, Schema, type Stream } from "effect"
 import type {
+  Behind,
   LabelledRef,
   LaunchRefused,
   OperationPreview,
@@ -139,8 +140,9 @@ export interface ChildLaunch {
 export interface RunChildren {
   /**
    * Plans it without a dialog (the parent's launch was the person's confirmation) and launches it
-   * with `LaunchedBy.Run`. A plan with needs fails with them (`LaunchRefused`). It starts marked
-   * `readOutside` when the parent is, and `attended` as the parent.
+   * with `LaunchedBy.Run`. A plan with needs fails with them (`LaunchRefused`), and so does one past
+   * what the tree may start (its `Grant`: launches in a row, runs in all). It starts marked
+   * `readOutside` when the parent is, with the parent's grant narrowed (`narrow`): never more.
    */
   readonly launch: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
   /** The child, live: at once, then on every change; ends after it ended (`isEnded`). Empty for a run that is not its child. */
@@ -152,22 +154,22 @@ export interface RunChildren {
 }
 
 /**
- * Who is behind a run, as the core judges it once from who launched its tree (a step is judged by
- * the top of its parents; a parent that is gone counts as `nobody`):
+ * Who is behind a run (`Behind` of its `Grant`), as the core gives it to its body:
  * - `me`: I launched it, or released its firing, or it is a step of such a run.
- * - `rule`: a rule I saved fired alone, with no go-ahead of mine, or it is a step of such a run.
- * - `nobody`: a plugin's trigger, or a plugin's rule that fired alone, or a step of either; and
- *   whatever run a plugin's Resume (`Runs.resume`) enters again, mine too.
+ * - `rule`: a rule fired alone, with no go-ahead of mine, or it is a step of such a run.
+ * - `nobody`: a plugin's trigger, or a step of its run; and whatever run a plugin's Resume
+ *   (`Runs.resume`) enters again, mine too.
  */
-export type RunBehind = "me" | "rule" | "nobody"
+export type RunBehind = Behind
 
 /** What the core gives an action kind for one run. Every call is recorded on the run at once. */
 export interface RunScope {
   /** The run as it is now (status `running`). */
   readonly run: Run
   /**
-   * Who is behind it (`RunBehind`): judged by the core once, when the body is entered, so that a
-   * kind never reads `launchedBy` itself nor walks the parents.
+   * Who is behind it (`RunBehind`): its grant's (`run.grant.behind`), except when a plugin's Resume
+   * entered the body, which is `nobody`. A kind never reads `launchedBy` itself; the rest of what
+   * the run may do is `run.grant`.
    */
   readonly behind: RunBehind
   /** By name, with their trust: give them to `renderTemplate`. */
@@ -256,8 +258,9 @@ export class Runs extends Context.Service<
     /**
      * The core's Resume of a run, `interrupted` or `failed`, by its kind's `resume`: for a plugin
      * that offers its own way to go on (a cap raised for one run), checked as `ResumeRun`. A run
-     * launched alone (a rule's or a trigger's), or a step of one, goes on alone again: like a launch
-     * alone, it is refused with why while automations are paused or their cap at once is reached.
+     * I am not behind (`grant.behind`: a rule's or a trigger's, or a step of one) goes on alone
+     * again: like a launch alone, it is refused with why while automations are paused or their cap
+     * at once is reached.
      * Whoever launched it, its body is entered with nobody behind it (`RunBehind`): a plugin's
      * Resume is never my gesture.
      */

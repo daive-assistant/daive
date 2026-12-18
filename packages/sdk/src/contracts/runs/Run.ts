@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Subject } from "../actions/Action.ts"
 import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
+import { StoredGrant } from "../launch/Grant.ts"
 import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
 import { LinkCertainty } from "../targets/Link.ts"
 import { TargetRef, TargetSummary } from "../targets/Target.ts"
@@ -114,13 +115,6 @@ const RunSummaryFields = {
   launchedBy: LaunchedBy,
   /** The run of which it is a step, or `null`. Children are found by this field. */
   parent: Schema.NullOr(Schema.String),
-  /**
-   * Someone launched it, or a run someone launched: `Me` and `Rule` are, `Trigger` is not, a child
-   * is as its parent. The sessions of a run that is not attended may not write toward the outside:
-   * refused before any preview. A write of the run's own body asks me all the same
-   * (`RunScope.call`): its card waits for my yes.
-   */
-  attended: Schema.Boolean,
   sessions: Schema.Array(Schema.String),
   status: RunStatus,
   waits: Schema.Array(Wait),
@@ -171,6 +165,12 @@ export type RunSummary = typeof RunSummary.Type
 /** One record for every launch. Steps are runs too. */
 export const Run = Schema.Struct({
   ...RunSummaryFields,
+  /**
+   * What it may do (`Grant`), written when it was launched and never widened: who answers for it,
+   * the widest mode of its sessions, how deep and how many more runs its tree may start. One that
+   * cannot be read is the narrowest (`StoredGrant`). Not in lists: its page reads it.
+   */
+  grant: StoredGrant,
   /** What was confirmed: "Run again" opens the dialog prefilled from it. */
   request: LaunchRequest,
   inputs: Schema.Array(ResolvedInput),

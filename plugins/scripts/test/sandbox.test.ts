@@ -580,11 +580,7 @@ describe("« Ready for review », the scripts' milestone in the team's sandbox",
 
           const alone = yield* ended(yield* trigger)
           assert.strictEqual(alone.status, "succeeded", JSON.stringify(alone.error))
-          assert.deepStrictEqual(alone.launchedBy, {
-            _tag: "Trigger",
-            trigger: "probe/alone",
-            approved: false,
-          })
+          assert.deepStrictEqual(alone.launchedBy, { _tag: "Trigger", trigger: "probe/alone" })
           assert.deepStrictEqual(alone.waits, [])
           assert.deepStrictEqual(yield* daiveLinesOf(alone.id), approvedLines)
           assert.lengthOf(yield* gitlabWrites, 2)

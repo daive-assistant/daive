@@ -1,6 +1,7 @@
 import {
   AssistantText,
   AssistantThinking,
+  ME_GRANT,
   type Run,
   Session,
   SessionSpec,
@@ -323,7 +324,7 @@ export const heavyRuns = (
       placement: { workspace: READY_WORKSPACE, checkout: { _tag: "Main" }, path: cwd },
       launchedBy: { _tag: "Me" },
       parent: null,
-      attended: true,
+      grant: ME_GRANT,
       sessions: [],
       status,
       waits: [],

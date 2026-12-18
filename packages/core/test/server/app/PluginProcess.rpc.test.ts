@@ -217,17 +217,18 @@ describe("a plugin's process, targets and who is behind its runs", () => {
           yield* outputOf(ctx, yield* launchByRule(ctx, "who", "core", false), "behind"),
           "rule",
         )
-        // A plugin's trigger, or a plugin's rule that fired alone: nobody.
+        // A plugin's trigger: nobody.
         assert.strictEqual(
           yield* outputOf(ctx, yield* launchByTrigger(ctx, "who"), "behind"),
           "nobody",
         )
+        // A plugin's rule I let fire alone: the rule, as one of mine.
         assert.strictEqual(
           yield* outputOf(ctx, yield* launchByRule(ctx, "who", "spawner", false), "behind"),
-          "nobody",
+          "rule",
         )
 
-        // A step is judged by the top of its tree.
+        // A step holds its parent's grant, narrowed: who is behind it does not change.
         assert.deepStrictEqual(yield* parentAndChild(ctx, yield* launchAsMe(ctx, "parent")), [
           "me",
           "me",

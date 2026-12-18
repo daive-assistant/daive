@@ -1,4 +1,4 @@
-import { type LabelledRef, literal, PluginManifest, type Run } from "@daive/sdk/contracts"
+import { type LabelledRef, literal, ME_GRANT, PluginManifest, type Run } from "@daive/sdk/contracts"
 
 /** A run of the agent `name`, `running`, on `targets` by role, in the workspace `api`. */
 export const runOf = (
@@ -14,7 +14,6 @@ export const runOf = (
   placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/w/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions,
@@ -32,6 +31,7 @@ export const runOf = (
   startedAt: 0,
   endedAt: null,
   updatedAt: 0,
+  grant: ME_GRANT,
   request: {
     subject: { kind: "agent", name },
     targets: {},

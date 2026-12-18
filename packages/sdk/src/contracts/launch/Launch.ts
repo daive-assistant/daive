@@ -32,32 +32,26 @@ export const LaunchRequest = Schema.Struct({
 export type LaunchRequest = typeof LaunchRequest.Type
 
 /**
- * Who started a run. Set by the server, never sent by the web.
+ * Who started a run: it tells, and authorizes nothing (what a run may do is its `Grant`). Set by
+ * the server, never sent by the web.
  * - `Me`: the person, from a launch dialog.
  * - `Run`: a step of another run: `step` names it (`agent#1`, a name of the kind's own).
- * - `Trigger`: a plugin launched it alone (`Triggers` facet, always `approved: false`): `trigger`
- *   is `<plugin>/<id>`. Never attended: its sessions may not write toward the outside.
- * - `Rule`: the firing engine launched it for a rule the person saved.
+ * - `Trigger`: a plugin launched it alone (`Triggers` facet): `trigger` is `<plugin>/<id>`.
+ * - `Rule`: the firing engine launched it for a rule.
  */
 export const LaunchedBy = Schema.TaggedUnion({
   Me: {},
   Run: { run: Schema.String, step: Schema.String },
-  Trigger: { trigger: Schema.String, approved: Schema.Boolean },
+  Trigger: { trigger: Schema.String },
   /**
-   * A rule the person saved, fired by the engine on the event `event`: `rule` is `<owner>/<id>`,
-   * `approved` is true (I saved the rule), and the run is attended like a launch of mine. `depth`:
-   * how many rules led to it, this one included. Only the engine launches so.
+   * A rule, fired by the engine on the event `event`: `rule` is `<owner>/<id>`. `depth`: how many
+   * rules led to it, this one included. Only the engine launches so.
    */
   Rule: {
     rule: Schema.String,
     event: Schema.String,
-    approved: Schema.Boolean,
     depth: Schema.Number,
-    /**
-     * I gave this firing my go-ahead myself: the rule asks first, or a guardrail held it for me.
-     * Absent: the rule launched it alone. Such a run opens its sessions in my default permission
-     * mode at most, and counts among the runs launched alone at once.
-     */
+    /** I gave this firing my go-ahead myself: the rule asks first, or a guardrail held it for me. */
     released: Schema.optionalKey(Schema.Boolean),
     /**
      * The rule's name as it was when it fired: how what the run shows says who started it. Runs

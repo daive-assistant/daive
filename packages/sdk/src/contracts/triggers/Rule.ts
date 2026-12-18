@@ -23,8 +23,8 @@ export const RULE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 
 /**
  * How a rule acts on an event: `queue`, the firing waits for my go-ahead (what a new rule does);
- * `auto`, it launches alone, a choice made per rule. A run a rule launched alone is attended like
- * a launch of mine, and still asks me before any write toward the outside.
+ * `auto`, it launches alone, a choice made per rule. A run a rule launched alone has the rule
+ * behind it (`Grant.behind: "rule"`), and still asks me before any write toward the outside.
  */
 export const RuleMode = Schema.Literals(["auto", "queue"])
 export type RuleMode = typeof RuleMode.Type

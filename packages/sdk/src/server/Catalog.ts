@@ -221,7 +221,7 @@ export interface OperationSpec<E> {
   }
   /**
    * Inputs checked against `inputs` first; outputs checked against `outputs` after (a wrong one
-   * dies), `partial` ones too. 30 s timeout. In a run nobody launched (`Run.attended` false), the
+   * dies), `partial` ones too. 30 s timeout. In a run nobody is behind (`Run.grant.behind` is `nobody`), the
    * core never runs an operation's write, nor asks its preview; a function's waits for my yes.
    */
   readonly run: (

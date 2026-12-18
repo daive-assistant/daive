@@ -129,7 +129,7 @@ const ASKS_AT_ONCE = `A script asks Claude ${SCRIPT_LIMITS.asksAtOnce} questions
  *   core asks me before every write, on the function's own preview, whoever is behind the run, but
  *   for the writes the kind hands over with the run (`writes`): those the folder declared when I
  *   approved it. Nothing the script says, nor its `script.json` since, adds one;
- * - a launch goes to `RunScope.children.launch`: a step of this run, attended and marked as it is;
+ * - a launch goes to `RunScope.children.launch`: a step of this run, its grant narrowed, marked as it is;
  * - a question to Claude goes to `Asks`, which opens its session through `RunScope.openSession`;
  * - the plugins' stores are read through `RunScope.stores`, which marks the run itself;
  *   `SCRIPT_LIMITS.rowsBytes` of rows at most in one answer.

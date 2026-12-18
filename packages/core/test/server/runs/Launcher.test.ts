@@ -2,8 +2,9 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import {
   type ActionDef,
-  type LaunchedBy,
+  type LaunchRefused,
   literal,
+  ME_GRANT,
   type Need,
   type PermissionMode,
   type Rule,
@@ -462,29 +463,32 @@ describe("the sessions a run opens", () => {
     }),
   )
 
-  it.live("are unattended when nobody launched the run, attended when I or my rule did", () =>
+  it.live("are unattended when nobody is behind the run, not when I or a rule am", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
         yield* registerAcme(triage())
         const request = yield* requestFor({ kind: "acme", name: "triage" }, [ISSUE], workspaces)
         const launcher = yield* Launcher
-        const launched = (by: LaunchedBy) =>
-          Effect.flatMap(launcher.launch(request, by), (run) => sessionOf(run.id))
-        const alone = yield* launched({ _tag: "Trigger", trigger: "acme/t1", approved: false })
-        assert.isTrue(alone.unattended)
-        // A trigger is never attended, approved or not; a rule I saved is.
-        const approved = yield* launched({ _tag: "Trigger", trigger: "acme/t1", approved: true })
-        assert.isTrue(approved.unattended)
-        const saved = yield* launched({
-          _tag: "Rule",
-          rule: "core/r-1",
-          event: "e-1",
-          approved: true,
-          depth: 1,
-        })
-        assert.isUndefined(saved.unattended)
-        assert.isUndefined((yield* launched(ME)).unattended)
+        const opened = (launched: Effect.Effect<Run, LaunchRefused>) =>
+          Effect.flatMap(launched, (run) =>
+            Effect.map(sessionOf(run.id), (session) => [run.grant.behind, session.unattended]),
+          )
+        // A plugin's trigger: nobody behind it.
+        const alone = yield* opened(
+          launcher.launchByTrigger("acme", {
+            trigger: "t1",
+            subject: { kind: "acme", name: "triage" },
+            targets: [ISSUE],
+          }),
+        )
+        assert.deepStrictEqual(alone, ["nobody", true])
+        // A rule I saved, fired alone: the rule behind it.
+        const saved = yield* opened(
+          launcher.launchByRule(ruleOf(), { event: "e-1", depth: 1, target: ISSUE }),
+        )
+        assert.deepStrictEqual(saved, ["rule", undefined])
+        assert.deepStrictEqual(yield* opened(launcher.launch(request, ME)), ["me", undefined])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
@@ -507,11 +511,19 @@ describe("the sessions a run opens", () => {
             _tag: "Rule",
             rule: "core/r-1",
             event: "ev-1",
-            approved: true,
             depth: 1,
             name: "On a new issue",
           })
-          assert.isTrue(alone.attended)
+          // The rule behind it, my default mode of that moment at most, no gesture of mine.
+          assert.deepStrictEqual(alone.grant, {
+            behind: "rule",
+            maxMode: "default",
+            depth: 16,
+            starts: 1000,
+            budgetUsd: null,
+            shadow: false,
+            gesture: false,
+          })
           assert.strictEqual(yield* modeOf(alone), "default")
 
           // I gave the go-ahead myself: the kind's own mode.
@@ -520,6 +532,7 @@ describe("the sessions a run opens", () => {
             released.launchedBy._tag === "Rule" && released.launchedBy.released,
             true,
           )
+          assert.deepStrictEqual(released.grant, ME_GRANT)
           assert.strictEqual(yield* modeOf(released), "auto")
 
           // My own launch too.
@@ -547,14 +560,14 @@ describe("the sessions a run opens", () => {
           subject: { kind: "acme", name: "triage" },
           targets: [ISSUE],
         })
-        assert.isFalse(run.attended)
+        assert.deepStrictEqual([run.grant.behind, run.grant.maxMode], ["nobody", "default"])
         const session = yield* sessionOf(run.id)
         assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", true])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
 
-  it.live("of a plugin's rule launched alone are capped and unattended: only I approve", () =>
+  it.live("of a plugin's rule launched alone are capped, with the rule behind them", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
@@ -563,28 +576,27 @@ describe("the sessions a run opens", () => {
         const theirs = ruleOf({ owner: "acme" })
         const firing = { event: "ev-1", depth: 1, target: ISSUE }
 
-        // A plugin's rule that fired alone (one kept in `auto` before it had to ask first).
+        // A plugin's rule that fired alone (only my yes lets one): the rule behind it, as one of
+        // mine, never nobody; capped to my default mode, its writes asking me.
         const alone = yield* launcher.launchByRule(theirs, firing)
         assert.deepStrictEqual(alone.launchedBy, {
           _tag: "Rule",
           rule: "acme/r-1",
           event: "ev-1",
-          approved: false,
           depth: 1,
           name: "On a new issue",
         })
-        assert.isFalse(alone.attended)
+        assert.deepStrictEqual([alone.grant.behind, alone.grant.gesture], ["rule", false])
         const session = yield* sessionOf(alone.id)
-        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", true])
+        assert.deepStrictEqual([session.permissionMode, session.unattended], ["default", undefined])
 
-        // My go-ahead approves it: attended, the kind's own mode.
+        // My go-ahead is mine: the kind's own mode.
         const released = yield* launcher.launchByRule(theirs, {
           ...firing,
           event: "ev-2",
           released: true,
         })
-        assert.isTrue(released.launchedBy._tag === "Rule" && released.launchedBy.approved)
-        assert.isTrue(released.attended)
+        assert.deepStrictEqual(released.grant, ME_GRANT)
         assert.strictEqual((yield* sessionOf(released.id)).permissionMode, "auto")
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
@@ -611,7 +623,7 @@ describe("the sessions a run opens", () => {
 })
 
 describe("launches with no dialog", () => {
-  it.live("a plugin's trigger launches alone, under its id, never attended", () =>
+  it.live("a plugin's trigger launches alone, under its id, nobody behind it", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
       return Effect.gen(function* () {
@@ -622,12 +634,8 @@ describe("launches with no dialog", () => {
           subject: { kind: "acme", name: "triage" },
           targets: [ISSUE],
         })
-        assert.deepStrictEqual(run.launchedBy, {
-          _tag: "Trigger",
-          trigger: "acme/nightly",
-          approved: false,
-        })
-        assert.isFalse(run.attended)
+        assert.deepStrictEqual(run.launchedBy, { _tag: "Trigger", trigger: "acme/nightly" })
+        assert.strictEqual(run.grant.behind, "nobody")
         assert.strictEqual((yield* runEnded(run.id)).status, "succeeded")
         // A plan that needs something only I can give is refused with its needs.
         const refused = yield* Effect.flip(
@@ -869,7 +877,7 @@ describe("a function a run's body calls", () => {
           subject: { kind: "acme", name: "move" },
           targets: [ISSUE],
         })
-        assert.isFalse(run.attended)
+        assert.strictEqual(run.grant.behind, "nobody")
         const asked = yield* asking(run.id)
         assert.isTrue(asked.run.waitingForMe)
         assert.deepStrictEqual(written, [])
@@ -1052,95 +1060,98 @@ describe("a function a run's body calls", () => {
 })
 
 describe("the steps of a run", () => {
-  it.live("are runs of their own: in their parent's folder, attended and marked as it is", () =>
-    withHome((home, folder) => {
-      const workspaces = [workspaceAt("api", folder)]
-      return Effect.gen(function* () {
-        const children: Array<Run> = []
-        const opened: Array<boolean | undefined> = []
-        const sessions = yield* HeldSessions
-        const child = (scope: RunScope, step: string) =>
-          scope.children
-            .launch({
-              subject: { kind: "acme", name: "step" },
-              targets: [ISSUE],
-              inputs: {},
-              place: "parent",
-              step,
-            })
-            .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
-        yield* registerAcme(
-          acmeKind([onIssue("flow"), onIssue("step")], {
-            flow: (scope) =>
-              Effect.gen(function* () {
-                yield* scope.markOutside
-                const launched = yield* child(scope, "review#1")
-                const ended = yield* Stream.runLast(scope.children.follow(launched.id))
-                if (ended._tag === "Some") children.push(ended.value)
-              }),
-            // Seen while its tree runs: a step's session closes once its tree is over.
-            step: (scope) =>
-              Effect.gen(function* () {
-                const session = yield* scope.openSession({})
-                opened.push((yield* sessions.get(session.id)).unattended)
-              }).pipe(Effect.orDie),
-          }),
-        )
-        const launcher = yield* Launcher
-        const request = yield* requestFor({ kind: "acme", name: "flow" }, [ISSUE], workspaces)
-        const parent = yield* launcher.launch(request, {
-          _tag: "Trigger",
-          trigger: "acme/t",
-          approved: false,
-        })
-        const done = yield* runEnded(parent.id)
-        assert.strictEqual(done.status, "succeeded")
-        const [step] = children
-        if (step === undefined) throw new Error("no step")
-        assert.deepStrictEqual(
-          [step.status, step.parent, step.launchedBy, step.attended, step.readOutside],
-          ["succeeded", parent.id, { _tag: "Run", run: parent.id, step: "review#1" }, false, true],
-        )
-        assert.deepStrictEqual(step.placement, done.placement)
-        // Its session is unattended as its tree is, and what happens in it is its root's.
-        assert.deepStrictEqual(opened, [true])
-        assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(step.id), {
-          run: step.id,
-          root: parent.id,
-        })
-        const told = yield* eventually(
-          Effect.map((yield* Events).view({ root: parent.id }), ({ events }) =>
-            events.filter((event) => event.scope?.run === parent.id).map((event) => event.name),
-          ),
-          (names) => names.includes("core.run.returned"),
-        )
-        assert.includeMembers(told, ["core.run.childLaunched", "core.run.returned"])
+  it.live(
+    "are runs of their own: in their parent's folder, its grant narrowed, marked as it is",
+    () =>
+      withHome((home, folder) => {
+        const workspaces = [workspaceAt("api", folder)]
+        return Effect.gen(function* () {
+          const children: Array<Run> = []
+          const opened: Array<boolean | undefined> = []
+          const sessions = yield* HeldSessions
+          const child = (scope: RunScope, step: string) =>
+            scope.children
+              .launch({
+                subject: { kind: "acme", name: "step" },
+                targets: [ISSUE],
+                inputs: {},
+                place: "parent",
+                step,
+              })
+              .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
+          yield* registerAcme(
+            acmeKind([onIssue("flow"), onIssue("step")], {
+              flow: (scope) =>
+                Effect.gen(function* () {
+                  yield* scope.markOutside
+                  const launched = yield* child(scope, "review#1")
+                  const ended = yield* Stream.runLast(scope.children.follow(launched.id))
+                  if (ended._tag === "Some") children.push(ended.value)
+                }),
+              // Seen while its tree runs: a step's session closes once its tree is over.
+              step: (scope) =>
+                Effect.gen(function* () {
+                  const session = yield* scope.openSession({})
+                  opened.push((yield* sessions.get(session.id)).unattended)
+                }).pipe(Effect.orDie),
+            }),
+          )
+          const launcher = yield* Launcher
+          const parent = yield* launcher.launchByTrigger("acme", {
+            trigger: "t",
+            subject: { kind: "acme", name: "flow" },
+            targets: [ISSUE],
+          })
+          const done = yield* runEnded(parent.id)
+          assert.strictEqual(done.status, "succeeded")
+          const [step] = children
+          if (step === undefined) throw new Error("no step")
+          assert.deepStrictEqual(
+            [step.status, step.parent, step.launchedBy, step.readOutside],
+            ["succeeded", parent.id, { _tag: "Run", run: parent.id, step: "review#1" }, true],
+          )
+          // Its parent's grant, one launch less deep, with no gesture of mine.
+          assert.deepStrictEqual(step.grant, { ...parent.grant, depth: 15, gesture: false })
+          assert.deepStrictEqual(step.placement, done.placement)
+          // Its session is unattended as its tree is, and what happens in it is its root's.
+          assert.deepStrictEqual(opened, [true])
+          assert.deepStrictEqual(yield* (yield* RunStore).scopeOf(step.id), {
+            run: step.id,
+            root: parent.id,
+          })
+          const told = yield* eventually(
+            Effect.map((yield* Events).view({ root: parent.id }), ({ events }) =>
+              events.filter((event) => event.scope?.run === parent.id).map((event) => event.name),
+            ),
+            (names) => names.includes("core.run.returned"),
+          )
+          assert.includeMembers(told, ["core.run.childLaunched", "core.run.returned"])
 
-        // A numbered step goes on counting from the run's children.
-        const numbered = yield* launcher.launchNumbered(parent.id, "review", {
-          subject: { kind: "acme", name: "step" },
-          targets: [ISSUE],
-          inputs: {},
-          place: "parent",
-        })
-        assert.deepStrictEqual(numbered.launchedBy, {
-          _tag: "Run",
-          run: parent.id,
-          step: "review#2",
-        })
-        // A run is the child of its parent alone.
-        const stranger = yield* Effect.flip(
-          launcher.launchChild("run-nobody", {
+          // A numbered step goes on counting from the run's children.
+          const numbered = yield* launcher.launchNumbered(parent.id, "review", {
             subject: { kind: "acme", name: "step" },
             targets: [ISSUE],
             inputs: {},
             place: "parent",
-            step: "x",
-          }),
-        )
-        assert.strictEqual(keyOf(stranger.message), "core.run.unknown")
-      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
-    }),
+          })
+          assert.deepStrictEqual(numbered.launchedBy, {
+            _tag: "Run",
+            run: parent.id,
+            step: "review#2",
+          })
+          // A run is the child of its parent alone.
+          const stranger = yield* Effect.flip(
+            launcher.launchChild("run-nobody", {
+              subject: { kind: "acme", name: "step" },
+              targets: [ISSUE],
+              inputs: {},
+              place: "parent",
+              step: "x",
+            }),
+          )
+          assert.strictEqual(keyOf(stranger.message), "core.run.unknown")
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      }),
   )
 
   it.live("never run in what a plugin keeps", () =>

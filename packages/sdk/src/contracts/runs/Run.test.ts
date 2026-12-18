@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
+import { ME_GRANT, NARROWEST } from "../launch/Grant.ts"
 import { literal } from "../values/Text.ts"
 import { runStatusWord, verdictText } from "./messages.ts"
 import {
@@ -131,9 +132,8 @@ describe("the run record", () => {
     label: literal("Fix CI"),
     targets: { target: [{ kind: "gitlab.merge_request", id: "42", label: "team/api!42" }] },
     placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/code/api" },
-    launchedBy: { _tag: "Rule", rule: "core/r-1", event: "e1", approved: true, depth: 1 },
+    launchedBy: { _tag: "Rule", rule: "core/r-1", event: "e1", depth: 1 },
     parent: null,
-    attended: true,
     sessions: ["s1"],
     status: "running",
     waits: [],
@@ -154,6 +154,7 @@ describe("the run record", () => {
   }
   const run: Run = {
     ...summary,
+    grant: { ...ME_GRANT, behind: "rule", maxMode: "default", gesture: false },
     request: {
       subject: summary.subject,
       targets: { target: [{ kind: "gitlab.merge_request", id: "42" }] },
@@ -174,6 +175,17 @@ describe("the run record", () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(RunSummary)(json), summary)
   })
 
+  it("reads a grant it cannot read, or none, as the narrowest, and the rest of it as it is", () => {
+    const json = JSON.parse(JSON.stringify(Schema.encodeSync(Run)(run)))
+    const decode = Schema.decodeUnknownSync(Run)
+    const { grant: _grant, ...without } = json
+    assert.deepStrictEqual(decode(without), { ...run, grant: NARROWEST })
+    assert.deepStrictEqual(decode({ ...json, grant: { ...run.grant, more: 1 } }), {
+      ...run,
+      grant: NARROWEST,
+    })
+  })
+
   it("says whether I released the firing that launched it, only when I did", () => {
     const decode = Schema.decodeUnknownSync(RunSummary)
     const released = { ...summary, launchedBy: { ...summary.launchedBy, released: true } }
@@ -181,7 +193,6 @@ describe("the run record", () => {
       _tag: "Rule",
       rule: "core/r-1",
       event: "e1",
-      approved: true,
       depth: 1,
       released: true,
     })
@@ -193,7 +204,7 @@ describe("the run record", () => {
     for (const launchedBy of [
       { _tag: "Me" },
       { _tag: "Run", run: "r0", step: "agent#1" },
-      { _tag: "Trigger", trigger: "gitlab/t1", approved: false },
+      { _tag: "Trigger", trigger: "gitlab/t1" },
     ] as const) {
       assert.deepStrictEqual(decode({ ...summary, launchedBy }).launchedBy, launchedBy)
     }

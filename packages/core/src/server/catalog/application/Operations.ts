@@ -1,4 +1,5 @@
 import {
+  type Behind,
   checkValue,
   type FieldType,
   FileValue,
@@ -43,11 +44,11 @@ export const OPERATION_TIMEOUT = "30 seconds"
 // biome-ignore lint/suspicious/noExplicitAny: operations on entities of any kind
 export type AnyOperation = OperationSpec<any>
 
-/** What the runs context tells the operations of a run: its targets by role, and whether someone launched it. */
+/** What the runs context tells the operations of a run: its targets by role, and who is behind it. */
 export interface RunFacts {
   readonly targets: Readonly<Record<string, ReadonlyArray<LabelledRef>>>
-  /** `Run.attended`: a session's write is refused when it is `false`. */
-  readonly attended: boolean
+  /** `Run.grant.behind`: a session's write is refused when it is `nobody`. */
+  readonly behind: Behind
 }
 
 /** The runs context's side of the operations' tools (it depends on the catalog, not the reverse). */
@@ -398,7 +399,7 @@ export const derivedTool = (
       ? {
           refuse: (call: ToolCall) =>
             Effect.map(factsOf(call), (facts) =>
-              facts?.attended === false ? OPERATION_TEXTS.unattended : null,
+              facts?.behind === "nobody" ? OPERATION_TEXTS.unattended : null,
             ),
           confirm: {
             preview: (args: Readonly<Record<string, unknown>>, call: SessionCall) =>

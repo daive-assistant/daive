@@ -1,4 +1,4 @@
-import { literal, Refused, type Run, type RunSummary, t } from "@daive/sdk/contracts"
+import { literal, ME_GRANT, Refused, type Run, type RunSummary, t } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   actionFilterOf,
@@ -37,7 +37,6 @@ const summary = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/tmp/api" },
   launchedBy: { _tag: "Me" },
   parent: null,
-  attended: true,
   paused: false,
   abandoning: false,
   sessions: [],
@@ -269,6 +268,7 @@ describe("a run", () => {
     }
     const run: Run = {
       ...summary("a"),
+      grant: ME_GRANT,
       request,
       inputs: [],
       outputs: {},

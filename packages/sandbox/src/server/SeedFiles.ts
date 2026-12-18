@@ -426,7 +426,7 @@ export const writeHeavySeed = (
     for (const run of runs) {
       yield* fs.writeFileString(
         path.join(home, RUNS_FOLDER, `${run.id}.json`),
-        `${JSON.stringify({ version: 1, run: Schema.encodeSync(Run)(run) }, null, 2)}\n`,
+        `${JSON.stringify({ version: 2, run: Schema.encodeSync(Run)(run) }, null, 2)}\n`,
       )
     }
     const lines = runs.map(
@@ -445,6 +445,6 @@ export const writeHeavySeed = (
     )
     yield* fs.writeFileString(
       path.join(home, RUNS_INDEX_FILE),
-      `${JSON.stringify({ version: 1, runs: Schema.encodeSync(Schema.Array(RunIndexLine))(lines) }, null, 2)}\n`,
+      `${JSON.stringify({ version: 2, runs: Schema.encodeSync(Schema.Array(RunIndexLine))(lines) }, null, 2)}\n`,
     )
   }).pipe(Effect.orDie)

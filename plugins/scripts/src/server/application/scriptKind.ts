@@ -132,7 +132,7 @@ export const makeScriptKind = Effect.gen(function* () {
         const writes = writesOf(now.script.file)
         const admission = admissionOf({
           behind: scope.behind,
-          step: scope.run.parent !== null,
+          gesture: scope.run.grant.gesture,
           approved: yield* approvals.isApproved(name, now.fingerprints),
           writes: writes.length > 0,
         })

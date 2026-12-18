@@ -277,7 +277,7 @@ describe("the agents plugin in the sandbox", () => {
           const launched = yield* until(core.WatchRun({ id: run }), () => true)
           assert.deepStrictEqual(launched.subject, FIX)
           assert.strictEqual(launched.launchedBy._tag, "Rule")
-          assert.isTrue(launched.attended)
+          assert.deepStrictEqual([launched.grant.behind, launched.grant.gesture], ["me", true])
           const { asked, done } = yield* answerThePost(run, new Deny({ reason: "Not now." }))
           assert.strictEqual(asked.preview?.text, FIX_THE_PIPELINE_COMMENT)
           assert.strictEqual(done.status, "succeeded")

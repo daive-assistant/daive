@@ -40,8 +40,8 @@ only for what the person set up in the plugin itself.
 - `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of
   its own: it always asks first, whatever mode it is given. Save one only for what the person saved
   in an editor of the plugin, never for what a model proposed.
-- `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Such a run is
-  never attended: every write of its sessions toward the outside is refused, its sessions run in
+- `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Nobody is behind
+  such a run: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it
   with the script. A script whose folder is not as you approved it waits for your yes before it
   starts. The launch keeps to the limits of Settings › Automations, and fails with `LaunchRefused`

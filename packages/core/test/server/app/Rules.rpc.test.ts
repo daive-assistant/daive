@@ -34,8 +34,8 @@ import {
 } from "../../../src/server/triggers/index.ts"
 import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
-import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { fire, firedOf } from "../runs/runsKit.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
 // Real git on real repositories: slower than the default 5 s when the machine is busy.
@@ -250,19 +250,18 @@ describe("automations over WebSocket", () => {
             ["core", AUTOMATION_WAITING_KIND, AUTOMATIONS_PAGE, "core.triggers.notice.waiting"],
           )
 
-          // My go-ahead: launched as released by me, attended, its session in the kind's own mode.
+          // My go-ahead: launched as released by me, mine, its session in the kind's own mode.
           const { run } = yield* client.RunQueuedFiring({ id: waits.id })
           const ran = yield* runWhen(run, (it) => it.sessions.length > 0)
           assert.deepStrictEqual(ran.launchedBy, {
             _tag: "Rule",
             rule: "core/r-1",
             event,
-            approved: true,
             depth: 1,
             released: true,
             name: "Ping",
           })
-          assert.isTrue(ran.attended)
+          assert.deepStrictEqual([ran.grant.behind, ran.grant.gesture], ["me", true])
           assert.strictEqual(yield* modeOf(run), "auto")
           const launched = yield* firingOf(event)
           assert.deepStrictEqual([launched.outcome, launched.run], ["started", run])
@@ -277,29 +276,34 @@ describe("automations over WebSocket", () => {
     ),
   )
 
-  it.live("alone, it launches as a rule I saved, its sessions in my default mode at most", () =>
-    withApp((home) =>
-      onApp(home, () =>
-        Effect.gen(function* () {
-          const client = yield* triggersClient
-          yield* client.SaveRule({ rule: rule("open") })
-          const event = yield* ping()
-          const fired = yield* firingOf(event)
-          assert.strictEqual(fired.outcome, "started")
-          const run = yield* runWhen(fired.run ?? "", (it) => it.sessions.length > 0)
-          assert.deepStrictEqual(run.launchedBy, {
-            _tag: "Rule",
-            rule: "core/r-1",
-            event,
-            approved: true,
-            depth: 1,
-            name: "Ping",
-          })
-          assert.isTrue(run.attended)
-          assert.strictEqual(yield* modeOf(run.id), "default")
-        }),
+  it.live(
+    "alone, it launches with the rule behind it, its sessions in my default mode at most",
+    () =>
+      withApp((home) =>
+        onApp(home, () =>
+          Effect.gen(function* () {
+            const client = yield* triggersClient
+            yield* client.SaveRule({ rule: rule("open") })
+            const event = yield* ping()
+            const fired = yield* firingOf(event)
+            assert.strictEqual(fired.outcome, "started")
+            const run = yield* runWhen(fired.run ?? "", (it) => it.sessions.length > 0)
+            assert.deepStrictEqual(run.launchedBy, {
+              _tag: "Rule",
+              rule: "core/r-1",
+              event,
+              depth: 1,
+              name: "Ping",
+            })
+            // The rule behind it, my default mode at most, no gesture of mine.
+            assert.deepStrictEqual(
+              [run.grant.behind, run.grant.maxMode, run.grant.gesture],
+              ["rule", "default", false],
+            )
+            assert.strictEqual(yield* modeOf(run.id), "default")
+          }),
+        ),
       ),
-    ),
   )
 
   it.live("fires nothing on what Daive made happen, nor on what happened before the rule", () =>

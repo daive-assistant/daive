@@ -32,14 +32,7 @@ import {
 } from "effect"
 import { Events } from "../../events/index.ts"
 import { Redactor } from "../../platform/index.ts"
-import {
-  isLaunchedAlone,
-  Launcher,
-  ofTreeLauncher,
-  RunStore,
-  Runs,
-  triggerKeyOf,
-} from "../../runs/index.ts"
+import { Launcher, RunStore, Runs, startedAlone, triggerKeyOf } from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
   heldBackOf,
@@ -60,7 +53,7 @@ const dayOf = (at: number): string => calendarDayOf(at)
  * a firing once (a rule fires once per event, across restarts):
  * - a rule in `queue` (what a new rule does) waits for my go-ahead;
  * - a rule in `auto` (only one of mine: a plugin's always asks first) launches its action alone on
- *   the event's entity (attended: a rule I saved), unless a guardrail of Settings › Automations
+ *   the event's entity (the rule behind it), unless a guardrail of Settings › Automations
  *   holds it: the pause, the cap of the day and the cap of the runs launched alone at once let it
  *   wait for me; the depth of the chain, the cap of its run's tree and the same action already
  *   there on the target (checked again with the launch) skip it. A launch whose plan needs me
@@ -72,13 +65,14 @@ const dayOf = (at: number): string => calendarDayOf(at)
  * which counts the rules' runs and the triggers' together. Nothing waits for me there: what they
  * hold back is refused to the plugin, with why.
  *
- * `resumeFor` is the core's Resume a plugin asks for (its `Runs` facet): a run launched alone, or a
- * step of one, goes on only within the same pause and cap at once, refused with why otherwise.
+ * `resumeFor` is the core's Resume a plugin asks for (its `Runs` facet): a run I am not behind
+ * (`Grant.behind`), a step of one too, goes on only within the same pause and cap at once, refused
+ * with why otherwise.
  * Whoever launched it, its body is entered with nobody behind it: the plugin's gesture is not mine.
  * My own Resume (`ResumeRun`) is not held.
  *
  * `release` is my go-ahead to a firing that waits (`RunQueuedFiring`): its rule, as it is now,
- * launches on its event, attended and released by me; the guardrails that held it back do not
+ * launches on its event as a launch of mine, released by me; the guardrails that held it back do not
  * hold me, but a rule I turned off launches nothing.
  */
 export class TriggerEngine extends Context.Service<
@@ -139,7 +133,7 @@ const make = Effect.gen(function* () {
 
   /** How many runs launched alone are under way now. */
   const aloneUnderWay = Effect.map(SubscriptionRef.get(store.runs), (all) =>
-    launchedAlone(all.values(), isLaunchedAlone),
+    launchedAlone(all.values(), startedAlone),
   )
 
   /**
@@ -386,8 +380,8 @@ const make = Effect.gen(function* () {
   const resumeFor = Effect.fn("triggers.TriggerEngine.resumeFor")(function* (id: string) {
     return yield* oneAlone(
       Effect.gen(function* () {
-        // A step of a run launched alone is held as its run is: the launcher counts it alone.
-        if (yield* ofTreeLauncher(yield* runs.get(id), runs.get, isLaunchedAlone)) {
+        // A run I am not behind is held, a step of one too: it holds its parent's grant, narrowed.
+        if ((yield* store.get(id)).grant.behind !== "me") {
           const held = (message: Text) => new Refused({ message })
           const guard = (yield* preferences.get).automations
           if (guard.paused) return yield* held(TriggersMessages.text("note.paused"))
