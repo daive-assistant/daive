@@ -59,6 +59,14 @@ export const restartAtom = SandboxClient.mutation("RestartSandbox")
 export const playConversationAtom = SandboxClient.mutation("PlayConversation")
 
 /**
+ * The sessions the tab "Speed" holds to measure, and the messages it sends them: its three writers,
+ * closed once measured.
+ */
+export const createSessionAtom = DaiveClient.mutation("CreateSession")
+export const sendToSessionAtom = DaiveClient.mutation("SendToSession")
+export const closeSessionAtom = DaiveClient.mutation("CloseSession")
+
+/**
  * Saves the theme in the person's preferences: the shell follows them (`WatchPreferences`) and
  * repaints. Kept alive: a save whose last reader leaves is not cut.
  */

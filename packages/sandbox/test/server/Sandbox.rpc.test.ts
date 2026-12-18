@@ -213,7 +213,7 @@ describe("the sandbox", () => {
         yield* Effect.gen(function* () {
           const info = yield* (yield* sandboxClient).ListSandboxInfo()
           assert.deepStrictEqual([info.seed, info.profile], ["heavy", "heavy"])
-          const sessions = yield* (yield* Sessions).list
+          const sessions = yield* (yield* HeldSessions).list
           // What ready holds, the plugin's own session among it: its seed was given `ready`.
           for (const title of ["Look around the API", "Greet the visitors"]) {
             assert.isTrue(

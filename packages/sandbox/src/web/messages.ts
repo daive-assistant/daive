@@ -2,7 +2,7 @@ import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /**
  * What the Devtools say, namespace `web.devtools`: the floating panel of the sandbox, its tabs
- * "World", "Page context", "Faults" and "Sandbox". Loaded with their chunk, only in the sandbox.
+ * "World", "Page context", "Faults", "Sandbox" and "Speed". Loaded with their chunk, only in the sandbox.
  */
 export const DevtoolsWebMessages = defineMessages("web.devtools", {
   en: {
@@ -22,6 +22,7 @@ export const DevtoolsWebMessages = defineMessages("web.devtools", {
     tabPageContext: "Page context",
     tabFaults: "Faults",
     tabSandbox: "Sandbox",
+    tabSpeed: "Speed",
     faultsBadge: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 fault", other: `${p.count} faults` }),
     // World
@@ -127,5 +128,45 @@ export const DevtoolsWebMessages = defineMessages("web.devtools", {
     conversationBoundAction: (p: { conversation: string; action: string }) =>
       `The next session of ${p.action} plays ${p.conversation}.`,
     home: "Folder",
+    // Speed
+    speedIntro:
+      "How smooth the page stays while Claude writes, and how fast a long conversation opens.",
+    speedWhich: "What to measure",
+    measureWriting: "Three sessions write at once",
+    measureOpening: "Open a long conversation",
+    measure: "Measure",
+    speedDevelopment:
+      "This interface is a development build: its numbers would mislead. Start the sandbox with --built.",
+    speedNoLongConversation: "This sandbox has no long conversation. Start it with --seed heavy.",
+    speedMeasuring: (p: { seconds: number }) => `Measuring, ${p.seconds} s left`,
+    speedOpening: (p: { done: number; total: number }) =>
+      `Measuring, opening ${p.done} of ${p.total}`,
+    speedHidden: "Keep this tab in front while I measure.",
+    speedNoWorkspace: "This sandbox has no workspace api. Start it with --seed ready or heavy.",
+    speedNotFound: "I can't find the long conversation of this sandbox.",
+    speedOpenTimeout: "The conversation didn't open within 10 s.",
+    speedFailed: "The measure stopped.",
+    speedResults: "Results",
+    within: "Within",
+    over: "Over",
+    columnVerdict: "Verdict",
+    columnMeasure: "Measure",
+    columnValue: "Value",
+    columnLimit: "Limit",
+    metricFramesUnder17ms: "Frames under 17 ms",
+    metricLongestFrameMs: "Longest frame",
+    metricFinishedNodesRedrawn: "Finished nodes redrawn",
+    metricOpenMs: "Opening, median of three",
+    valuePercent: (p: { ratio: number }, f: Formatters) =>
+      `${f.number(p.ratio * 100, { maximumFractionDigits: 1 })} %`,
+    valueMs: (p: { ms: number }, f: Formatters) => `${f.number(Math.round(p.ms))} ms`,
+    valueCount: (p: { count: number }, f: Formatters) => f.number(p.count),
+    atLeast: (p: { value: string }) => `at least ${p.value}`,
+    atMost: (p: { value: string }) => `at most ${p.value}`,
+    showRedraws: "Show what redraws",
+    showRedrawsHelp: "Outlines for a moment every part of the page that is drawn again.",
+    copyTable: "Copy as a table",
+    speedFootnote: (p: { width: number; height: number; hz: number }) =>
+      `Built interface, ${p.width} × ${p.height}, ${p.hz} Hz. Over a limit is not a failure of this machine: compare with main.`,
   },
 })
