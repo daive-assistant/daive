@@ -1,5 +1,5 @@
 import type { AttentionItem, AttentionTier, AttentionView } from "@daive/sdk/contracts"
-import { pageField, requestKindOf } from "@daive/sdk/contracts"
+import { pageField } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -24,18 +24,20 @@ import {
   usePageContext,
   useShortcut,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUp, Bot, Inbox } from "lucide-react"
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { waitingBadgeAtom } from "../../automations/index.ts"
 import { answerSentWithin, answerSettling } from "../../sessions/index.ts"
 import { DeskRow, TIER_LOOKS } from "../components/DeskRow.tsx"
-import { doneAttentionAtom } from "../data/desk.ts"
+import { deskReturnAtom, doneAttentionAtom } from "../data/desk.ts"
 import { DeskWebMessages } from "../messages.ts"
 import { afterAnswer, type DeskKind } from "../model/afterAnswer.ts"
 import { shownLinesOf } from "../model/desk.ts"
+import { deskKindOf } from "../model/deskKind.ts"
 import { type DeskKeyAction, deskKeyAction } from "../model/deskKeys.ts"
+import { backToDeskOf } from "../model/deskReturn.ts"
 import { settle } from "../model/settle.ts"
 
 /** How long a line open that no longer waits stays, greyed, before it goes. */
@@ -66,6 +68,15 @@ const isTyping = (target: EventTarget | null): boolean =>
 const lineOf = (element: Element | null): string | null =>
   element?.closest("li")?.querySelector<HTMLElement>("[data-desk-line]")?.dataset.deskLine ?? null
 
+/** The frame `element` scrolls in: its nearest ancestor that scrolls, else `null`. */
+const scrollFrameOf = (element: Element | null): HTMLElement | null => {
+  for (let at = element?.parentElement ?? null; at !== null; at = at.parentElement) {
+    const overflow = getComputedStyle(at).overflowY
+    if (overflow === "auto" || overflow === "scroll") return at
+  }
+  return null
+}
+
 /** The keys of the desk, as its foot shows them. */
 const KEYS: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
   [["J", "K"], "keys.move"],
@@ -74,6 +85,7 @@ const KEYS: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
   [["D"], "keys.done"],
   [["Shift+Enter"], "keys.page"],
   [["U"], "keys.admit"],
+  [["Mod+."], "keys.overlay"],
 ]
 
 const KeysHint = () => {
@@ -149,6 +161,11 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
   const sessions = useAtomValue(heldSessionsAtom)
   const lost = useAtomValue(connectionLostAtom)
   const done = useAtomSet(doneAttentionAtom, { mode: "promiseExit" })
+  // Back from the page `Shift+Enter` opened (the pill, the browser's Back): where the desk was.
+  const [kept, setKept] = useAtom(deskReturnAtom)
+  const [restored] = useState(() =>
+    backToDeskOf(kept, "/") === "desk" && kept !== null ? kept : null,
+  )
   const ranked = view.items
   const rankedIds = useMemo(() => ranked.map((item) => item.id), [ranked])
 
@@ -156,7 +173,11 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
   const known = useRef(new Map<string, AttentionItem>())
   for (const item of ranked) known.current.set(item.id, item)
 
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(() =>
+    restored?.open !== null && restored?.open !== undefined && rankedIds.includes(restored.open)
+      ? restored.open
+      : null,
+  )
   const [shown, setShown] = useState<ReadonlyArray<string>>(rankedIds)
   const [expanded, setExpanded] = useState<ReadonlySet<AttentionTier>>(new Set())
   const [error, setError] = useState<ReturnType<typeof failureTextOf>>(null)
@@ -202,32 +223,52 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
       line?.closest<HTMLElement>("li")?.focus()
     })
   }, [])
-  // Opened, the desk puts the focus on its first line.
+  // Opened, the desk puts the focus on its first line; back from a page, on the line it was on, as
+  // far down as it was. A line opened again puts the focus inside its card by itself.
   const focusedOnce = useRef(false)
   useEffect(() => {
     if (focusedOnce.current || lineIds[0] === undefined) return
     focusedOnce.current = true
-    focusLine(lineIds[0])
-  }, [lineIds, focusLine])
+    if (restored === null) {
+      focusLine(lineIds[0])
+      return
+    }
+    setKept(null)
+    const at =
+      restored.cursor !== null && lineIds.includes(restored.cursor)
+        ? restored.cursor
+        : (lineIds[0] ?? null)
+    cursor.current = at
+    requestAnimationFrame(() => {
+      const frame = scrollFrameOf(list.current)
+      if (open === null && at !== null) {
+        list.current
+          ?.querySelector<HTMLElement>(`[data-desk-line="${CSS.escape(at)}"]`)
+          ?.closest<HTMLElement>("li")
+          ?.focus({ preventScroll: true })
+      }
+      if (frame !== null) frame.scrollTop = restored.scrollTop
+    })
+  }, [lineIds, focusLine, restored, setKept, open])
+
+  /** Opens the page of `item`, the way back to the desk kept for its pill and the browser's Back. */
+  const keepReturn = (item: AttentionItem) =>
+    setKept({
+      cursor: item.id,
+      open,
+      scrollTop: scrollFrameOf(list.current)?.scrollTop ?? 0,
+      page: item.href,
+    })
 
   /** What a line asks, to know whether it may open by itself after an answer. */
-  const kindOf = (id: string): DeskKind => {
-    const item = known.current.get(id)
-    if (item === undefined) return "other"
-    if (item.group === "approve") return "approval"
-    const source = item.source
-    if (source._tag === "Request") {
-      const held = AsyncResult.isSuccess(sessions)
-        ? sessions.value.find((one) => one.id === source.session)
-        : undefined
-      const request = held?.pending.find((one) => one.id === source.request)
-      return request === undefined ? "other" : requestKindOf(request)
-    }
-    if (source._tag === "Run" && source.wait !== null) {
-      return source.wait.startsWith("confirm:") ? "confirm" : "wait"
-    }
-    return "other"
-  }
+  const kindOf = (id: string): DeskKind =>
+    deskKindOf(known.current.get(id), (session, request) =>
+      AsyncResult.isSuccess(sessions)
+        ? sessions.value
+            .find((one) => one.id === session)
+            ?.pending.find((one) => one.id === request)
+        : undefined,
+    )
 
   /** My answer, or my "done", went through: the cursor goes on, a permission or a question open. */
   const moveOn = (id: string) => {
@@ -263,8 +304,10 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
         return true
       case "openPage": {
         const item = at === null ? undefined : known.current.get(at)
-        if (item !== undefined) navigate(item.href)
-        return item !== undefined
+        if (item === undefined) return false
+        keepReturn(item)
+        navigate(item.href)
+        return true
       }
       case "done": {
         const item = at === null ? undefined : known.current.get(at)
@@ -443,6 +486,7 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
             onToggle={() => setOpen((current) => (current === item.id ? null : item.id))}
             onAnswered={moveOn}
             onDone={onDone}
+            onOpenPage={keepReturn}
           />
         )}
       />
@@ -465,6 +509,12 @@ const DeskPage = () => {
   usePageContext({ owner: "core", kind: "page", fields: { page: pageField.technical("desk") } })
   const t = useT(DeskWebMessages)
   const view = useAtomValue(attentionAtom)
+  // Nothing waits any more: no line to come back to, the way back from a page is spent.
+  const setKept = useAtomSet(deskReturnAtom)
+  const empty = AsyncResult.isSuccess(view) && view.value.items.length === 0
+  useEffect(() => {
+    if (empty) setKept(null)
+  }, [empty, setKept])
   // What the header says: how many things wait, and when Claude stops next.
   const summary = (value: AttentionView) =>
     value.nextDeadline === null

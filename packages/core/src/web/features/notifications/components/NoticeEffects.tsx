@@ -5,7 +5,7 @@ import { hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
-import { deskItemsAtom, noticeHasLine } from "../../desk/index.ts"
+import { deskItemsAtom, deskOverlayAtom, noticeHasLine } from "../../desk/index.ts"
 import { shownSessionsAtom } from "../../sessions/index.ts"
 import { preferencesAtom } from "../../settings/index.ts"
 import { markNotificationsReadAtom, notificationsAtom } from "../data/notifications.ts"
@@ -63,8 +63,9 @@ export const NoticeEffects = () => {
   const showing = useAtomValue(showingAtom)
   const shownKey = placesShown(shownIds, showing).join("\n")
   const shown = useMemo(() => (shownKey === "" ? [] : shownKey.split("\n")), [shownKey])
-  // What already has a line on the desk, which is under my eyes on `/`: no toast for it.
+  // What already has a line on the desk, under my eyes on `/` or over the page: no toast for it.
   const deskItems = useAtomValue(deskItemsAtom)
+  const deskOver = useAtomValue(deskOverlayAtom)
   const sourceName = (source: string) =>
     source === CORE_SOURCE ? t("core") : (plugins.find(({ id }) => id === source)?.name ?? source)
 
@@ -80,7 +81,7 @@ export const NoticeEffects = () => {
       visible,
       shown,
       worded,
-      (notification) => path === "/" && noticeHasLine(deskItems, notification),
+      (notification) => (path === "/" || deskOver) && noticeHasLine(deskItems, notification),
     )
     seen.current = plan.seen
     if (plan.read.length > 0) markRead({ payload: { ids: plan.read } })

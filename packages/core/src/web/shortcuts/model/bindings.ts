@@ -21,6 +21,7 @@ export type CoreShortcutId =
   | "newSession"
   | "sidebar"
   | "goHome"
+  | "deskOverlay"
   | "goSessions"
   | "goWorkspaces"
   | "goPlugins"
@@ -52,6 +53,8 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   { id: "newSession", keys: ["c"], scope: "global", group: "everywhere" },
   { id: "sidebar", keys: ["mod+b"], scope: "global", group: "everywhere" },
   { id: "goHome", keys: ["g h"], scope: "global", group: "everywhere" },
+  // The desk over any page; `g n` never from a field, where it is text.
+  { id: "deskOverlay", keys: ["mod+.", "g n"], scope: "global", group: "everywhere" },
   { id: "goSessions", keys: ["g s"], scope: "global", group: "everywhere" },
   { id: "goWorkspaces", keys: ["g w"], scope: "global", group: "everywhere" },
   { id: "goPlugins", keys: ["g p"], scope: "global", group: "everywhere" },
