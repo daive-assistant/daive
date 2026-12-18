@@ -27,7 +27,7 @@ export {
   DAIVE_TOOL_PREFIX,
   type DynamicConversation,
 } from "./adapters/scripted/engine.ts"
-export { PLAYED_FILE_NAME } from "./adapters/scripted/played.ts"
+export { PLAYED_FILE_NAME, PlayedFile } from "./adapters/scripted/played.ts"
 export {
   SCRIPTED_MODEL,
   ScriptedClaudeCode,

@@ -12,7 +12,7 @@ export const SANDBOX_RPC_PATH = "/rpc/sandbox"
 /** A seed a sandbox can start from (`daive sandbox --seed <name>`): a base, or a seed of its own. */
 export const SeedInfo = Schema.Struct({
   name: Schema.String,
-  base: Schema.Literals(["empty", "ready"]),
+  base: Schema.Literals(["empty", "ready", "heavy"]),
   /** Its plugins, when it names them; all of them otherwise. */
   plugins: Schema.optionalKey(Schema.Array(Schema.String)),
 })
@@ -22,7 +22,8 @@ export const SandboxInfo = Schema.Struct({
   home: Schema.String,
   /** Milliseconds between scripted steps. */
   pace: Schema.Number,
-  profile: Schema.Literals(["empty", "ready"]),
+  /** Its base: `heavy` is `ready` with a long past, to measure it on. */
+  profile: Schema.Literals(["empty", "ready", "heavy"]),
   /**
    * Whether `RestartSandbox` can start it again on a new home: only under `daive sandbox`, which
    * starts it again.

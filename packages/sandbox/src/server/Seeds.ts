@@ -16,14 +16,14 @@ import type { ChildProcessSpawner } from "effect/process"
 import { CORE_REPOS, READY_SESSIONS, READY_WORKSPACE } from "./coreSeeds.ts"
 import { createRepo } from "./repos.ts"
 import { SANDBOX_FILE, SANDBOX_FILE_SPEC } from "./SandboxFile.ts"
-import type { SeedProfile } from "./SandboxOptions.ts"
+import { pluginProfileOf, type SeedProfile } from "./SandboxOptions.ts"
 import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
 import { SandboxWorld } from "./SandboxWorld.ts"
 import type { SeedCue, SeedRepo } from "./SeedFiles.ts"
 
 export interface SeedsOptions {
   readonly plugins: ReadonlyArray<LoadedSandboxPlugin>
-  /** The seed's base: what each plugin's seed is given. */
+  /** The seed's base; each plugin's seed is given it, `heavy` as `ready` (`pluginProfileOf`). */
   readonly profile: SeedProfile
   /** The seed's name, kept in `sandbox.json`; the base's own when absent. */
   readonly seed?: string
@@ -52,7 +52,8 @@ const orBroken =
 
 /**
  * Seeds a new home, once, through the real services: the core's repositories `api` and `web`
- * (with `ready`, the workspace `api` and two sessions in it), or the seed's own repositories and
+ * (with `ready` and `heavy`, the workspace `api` and two sessions in it; `heavy`'s long past was
+ * written before the services opened their files, `writeHeavySeed`), or the seed's own repositories and
  * the workspaces they name; then each plugin's seed; then the seed's cues in order. A home that
  * was seeded is taken as it is.
  */
@@ -133,7 +134,7 @@ export const Seeds = (
         const folders = yield* Effect.forEach(CORE_REPOS, repo)
         const ready = CORE_REPOS.findIndex((spec) => spec.name === READY_WORKSPACE)
         const folder = folders[ready]
-        if (options.profile === "ready" && folder !== undefined) {
+        if (options.profile !== "empty" && folder !== undefined) {
           added.push({ path: folder, name: READY_WORKSPACE })
         }
       } else {
@@ -147,7 +148,7 @@ export const Seeds = (
           .add(workspace)
           .pipe(orBroken(`The workspace ${workspace.name} could not be added`))
       }
-      if (options.profile === "ready" && options.repos == null) {
+      if (options.profile !== "empty" && options.repos == null) {
         for (const session of READY_SESSIONS) {
           yield* createSession({ workspace: READY_WORKSPACE, ...session }).pipe(
             orBroken(`The session ${session.title} could not be held`),
@@ -158,7 +159,7 @@ export const Seeds = (
       for (const { id, entry } of options.plugins) {
         if (entry.seed === undefined) continue
         const context: SeedContext = {
-          profile: options.profile,
+          profile: pluginProfileOf(options.profile),
           remoteUrl: world.remoteOf(id),
           dataDirectory: yield* home.dataOf(id),
           // A plugin whose id is refused there was not loaded: its seed has nowhere to write.

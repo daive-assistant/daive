@@ -53,6 +53,7 @@ describe("the start of a sandbox", () => {
       "--home",
       "/tmp/h",
       "--watch",
+      "--built",
       "--seed=ready",
       "--pace",
       "0",

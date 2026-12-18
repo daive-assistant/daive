@@ -7,14 +7,15 @@ import {
   ScriptedHub,
 } from "@daive/core/composition"
 import type { SeedInfo } from "@daive/sdk/contracts"
-import { Effect, Layer, type Redacted } from "effect"
+import { Clock, Effect, Layer, type Redacted } from "effect"
 import type { HttpRouter } from "effect/http"
+import type { HeavyShape } from "./coreSeeds.ts"
 import { SandboxRpcServer } from "./rpc/SandboxRpcServer.ts"
 import { SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
 import { isSeeded, markHome } from "./SandboxFile.ts"
 import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
 import { SandboxWorld } from "./SandboxWorld.ts"
-import { copySeedFiles, type Seed } from "./SeedFiles.ts"
+import { copySeedFiles, type Seed, writeHeavySeed } from "./SeedFiles.ts"
 import { Seeds } from "./Seeds.ts"
 
 export interface SandboxAppOptions {
@@ -30,6 +31,8 @@ export interface SandboxAppOptions {
   readonly pace: number
   /** What a new home is seeded with (`resolveSeed`). */
   readonly seed: Seed
+  /** How long a past the base `heavy` writes: `HEAVY` when absent (the bench's test makes it short). */
+  readonly heavy?: HeavyShape
   /** Every seed a new sandbox can start from, for `ListSandboxInfo`; the bases alone when absent. */
   readonly seeds?: ReadonlyArray<SeedInfo>
   /** Its access token (`AccessToken`): its launcher's, or the test's; a new one when missing. */
@@ -53,7 +56,8 @@ export interface SandboxAppOptions {
  * route), the routes of `SandboxRpcs`, the faults, the plugins' fake remotes (each on a server of
  * its own, on `127.0.0.1`), and the seeds of a new home. The home is
  * marked as a sandbox's before anything is written there, and a new one gets the seed's `files/`
- * before any service reads it. `HttpRouter.serve` it on a server of its own.
+ * (and `heavy`'s long past) before any service reads it. A plugin's seed is given `heavy` as
+ * `ready` (`pluginProfileOf`). `HttpRouter.serve` it on a server of its own.
  */
 export const SandboxApp = (
   options: SandboxAppOptions,
@@ -88,7 +92,12 @@ export const SandboxApp = (
   const app = Layer.unwrap(
     Effect.gen(function* () {
       yield* markHome(options.home, options.project.root)
-      if (options.seed.files !== null && !(yield* isSeeded(options.home))) {
+      const fresh = !(yield* isSeeded(options.home))
+      // `heavy`'s long past, as files the services read when they open them.
+      if (options.seed.base === "heavy" && fresh) {
+        yield* writeHeavySeed(options.home, yield* Clock.currentTimeMillis, options.heavy)
+      }
+      if (options.seed.files !== null && fresh) {
         yield* copySeedFiles(options.seed.files, options.home)
       }
       return isolatedApp({

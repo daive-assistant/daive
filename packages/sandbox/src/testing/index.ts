@@ -27,6 +27,7 @@ import {
 import { HttpRouter, HttpServer } from "effect/http"
 import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc"
 import {
+  type HeavyShape,
   listSeeds,
   loadSandboxPlugins,
   resolveSeed,
@@ -44,6 +45,8 @@ export {
   type TestAppOptions,
 } from "@daive/core/testing"
 
+export type { HeavyShape } from "../server/index.ts"
+
 /** The scripted Claude Code of a sandbox under test: its cues, what it opened, its pace. */
 export class SandboxScripted extends Context.Service<SandboxScripted, ScriptedHub>()(
   "@daive/sandbox/testing/SandboxScripted",
@@ -58,6 +61,8 @@ export interface SandboxTestAppOptions {
   readonly seed?: string
   /** What `RestartSandbox` asks of its launcher; refused without. */
   readonly restart?: (seed: string) => Effect.Effect<void>
+  /** How long a past the base `heavy` writes; the full one (`HEAVY`) when absent. */
+  readonly heavy?: HeavyShape
 }
 
 /**
@@ -89,6 +94,7 @@ export const SandboxTestApp = (
         seeds: yield* listSeeds(seedsFolder),
         vault: "memory",
         restart: options.restart ?? null,
+        ...(options.heavy === undefined ? {} : { heavy: options.heavy }),
       })
       return HttpRouter.serve(sandbox.app, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(Layer.succeed(SandboxScripted, sandbox.hub)),

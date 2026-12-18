@@ -27,7 +27,10 @@ they stop.
 - `--home <folder>`: the sandbox's home. By default, a temporary folder, removed when it stops.
 - `--keep`: keep the temporary home when it stops.
 - `--watch`: start its server again as the project's sources change, even after it failed.
-- `--seed <name>`: what a new home is seeded with: `empty`, `ready`, or a seed of the project.
+- `--built`: build its interface for production and serve it from its server, as an installed Daive
+  always does. What the Devtools' tab "Speed" measures: a development build would falsify it.
+- `--seed <name>`: what a new home is seeded with: `empty`, `ready`, `heavy`, or a seed of the
+  project.
 - `--pace <ms>`: the milliseconds before each step of the scripted Claude Code.
 
 It writes where it listens in `<project>/.daive-sandbox.json`, for `daive happen`.

@@ -82,17 +82,18 @@ describe("resolveSeed", () => {
           reason._tag === "Fail" ? [reason.error] : [],
         )
         assert.instanceOf(error, SandboxUsageError)
-        assert.match(error?.message ?? "", /empty, ready, visited, not nobody/)
+        assert.match(error?.message ?? "", /empty, ready, heavy, visited, not nobody/)
       }
       assert.deepStrictEqual(yield* listSeeds(SEEDS), [
         { name: "empty", base: "empty" },
         { name: "ready", base: "ready" },
+        { name: "heavy", base: "heavy" },
         { name: "visited", base: "ready" },
       ])
       // A project with no seeds of its own: the bases.
       assert.deepStrictEqual(
         (yield* listSeeds(join(PROJECT, "nowhere"))).map((seed) => seed.name),
-        ["empty", "ready"],
+        ["empty", "ready", "heavy"],
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

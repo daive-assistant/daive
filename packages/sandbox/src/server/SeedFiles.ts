@@ -1,8 +1,17 @@
-import { isolatedUserHome } from "@daive/core/composition"
-import { type SeedInfo, WorkspaceId } from "@daive/sdk/contracts"
+import {
+  isolatedUserHome,
+  PLAYED_FILE_NAME,
+  PlayedFile,
+  RUNS_FOLDER,
+  RUNS_INDEX_FILE,
+  SESSIONS_FILE_NAME,
+  SessionsFile,
+} from "@daive/core/composition"
+import { Run, RunIndexLine, type SeedInfo, UserMessage, WorkspaceId } from "@daive/sdk/contracts"
 import type { RepoSpec } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path, Schema } from "effect"
 import { parse as parseYaml } from "yaml"
+import { HEAVY, type HeavyShape, heavyRuns, heavySessions, READY_WORKSPACE } from "./coreSeeds.ts"
 import { SandboxUsageError, SEED_NAME, SEED_PROFILES, type SeedProfile } from "./SandboxOptions.ts"
 
 /**
@@ -362,4 +371,80 @@ export const copySeedFiles = (
       if (text === null) yield* fs.writeFile(target, bytes)
       else yield* fs.writeFileString(target, fillPlaceholders(text, values))
     }
+  }).pipe(Effect.orDie)
+
+/** `value` as `schema` encodes it, in a file's text. */
+const jsonOf = <A, I>(schema: Schema.Codec<A, I>, value: A): string =>
+  `${JSON.stringify(Schema.encodeSync(schema)(value), null, 2)}\n`
+
+/**
+ * Writes the long past of `heavy` (`HEAVY`, or `shape`) into the new home `home`, as the app keeps
+ * it, before any service opens its files: its sessions at rest in the workspace `api`
+ * (`sessions.json`), what the scripted Claude Code keeps of them (`claude-code.json`), and its
+ * finished runs (`runs/`, `runs.json`). Nothing is played; `Seeds` then makes what `ready` makes.
+ */
+export const writeHeavySeed = (
+  home: string,
+  now: number,
+  shape: HeavyShape = HEAVY,
+): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const cwd = path.join(home, "repos", READY_WORKSPACE)
+    const sessions = heavySessions(cwd, now, shape)
+    yield* fs.writeFileString(
+      path.join(home, SESSIONS_FILE_NAME),
+      jsonOf(SessionsFile, {
+        version: 1,
+        sessions: sessions.map(({ session, spec }) => ({ session, spec, parked: [] })),
+      }),
+      { mode: 0o600 },
+    )
+    yield* fs.writeFileString(
+      path.join(home, PLAYED_FILE_NAME),
+      jsonOf(PlayedFile, {
+        version: 1,
+        sessions: sessions.map(({ session, transcript }) => {
+          const turns = transcript.filter((event) => event instanceof UserMessage).length
+          return {
+            id: session.id,
+            cwd,
+            title: session.title,
+            conversation: "echo",
+            turn: turns,
+            transcript,
+            answered: turns,
+            open: null,
+            updatedAt: session.updatedAt,
+          }
+        }),
+      }),
+    )
+    const runs = heavyRuns(cwd, now, shape)
+    yield* fs.makeDirectory(path.join(home, RUNS_FOLDER), { recursive: true })
+    for (const run of runs) {
+      yield* fs.writeFileString(
+        path.join(home, RUNS_FOLDER, `${run.id}.json`),
+        `${JSON.stringify({ version: 1, run: Schema.encodeSync(Run)(run) }, null, 2)}\n`,
+      )
+    }
+    const lines = runs.map(
+      (run): RunIndexLine => ({
+        id: run.id,
+        subject: run.subject,
+        targets: [],
+        workspace: run.placement.workspace,
+        branch: null,
+        launchedBy: run.launchedBy,
+        parent: null,
+        status: run.status,
+        produced: [],
+        at: run.updatedAt,
+      }),
+    )
+    yield* fs.writeFileString(
+      path.join(home, RUNS_INDEX_FILE),
+      `${JSON.stringify({ version: 1, runs: Schema.encodeSync(Schema.Array(RunIndexLine))(lines) }, null, 2)}\n`,
+    )
   }).pipe(Effect.orDie)

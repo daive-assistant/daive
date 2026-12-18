@@ -45,8 +45,10 @@ to read again (`SandboxControl.refreshSources`). The Devtools can slow it down o
 
 ## Seeds
 
-A **seed** is the world a new sandbox starts from. `empty` and `ready` (a repository, a workspace
-and a few sessions) are built in. A project adds its own in `fixtures/seeds/<name>/seed.yaml`:
+A **seed** is the world a new sandbox starts from. `empty`, `ready` (a repository, a workspace
+and a few sessions) and `heavy` are built in. `heavy` is `ready` with a long past to measure Daive
+on: 60 sessions at rest, a conversation of 2 000 entries in one turn and another over 80 turns, and
+200 finished runs. A plugin's seed is given `ready` there. A project adds its own in `fixtures/seeds/<name>/seed.yaml`:
 
 ```yaml title="fixtures/seeds/greeted/seed.yaml"
 version: 1

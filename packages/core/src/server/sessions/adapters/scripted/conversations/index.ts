@@ -5,6 +5,7 @@ import { demo } from "./demo.ts"
 import { echo } from "./echo.ts"
 import { editAndTest } from "./editAndTest.ts"
 import { longTurn } from "./longTurn.ts"
+import { writing } from "./writing.ts"
 
 export { asks } from "./asks.ts"
 export { asksPermission } from "./asksPermission.ts"
@@ -12,11 +13,13 @@ export { demo } from "./demo.ts"
 export { echo, HANG_CUE } from "./echo.ts"
 export { editAndTest } from "./editAndTest.ts"
 export { longTurn } from "./longTurn.ts"
+export { writing } from "./writing.ts"
 
 /**
  * The core's conversations. `echo` plays for a session that asked for none; `edit-and-test` works
  * on a file, `asks` asks every kind of question, `long-turn` holds halfway on a cue; `demo` is a
- * whole session as the session page shows it; `asks-permission` asks one permission and waits.
+ * whole session as the session page shows it; `asks-permission` asks one permission and waits;
+ * `writing` writes a long answer, for the measures of the Devtools and the bench.
  */
 export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   echo,
@@ -25,4 +28,5 @@ export const CORE_CONVERSATIONS: ReadonlyArray<AnyConversation> = [
   asksPermission,
   longTurn,
   demo,
+  writing,
 ]

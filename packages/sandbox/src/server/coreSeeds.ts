@@ -1,3 +1,14 @@
+import {
+  AssistantText,
+  AssistantThinking,
+  type Run,
+  Session,
+  SessionSpec,
+  ToolResult,
+  ToolUse,
+  UserMessage,
+} from "@daive/sdk/contracts"
+import { literal } from "@daive/sdk/i18n"
 import type { RepoSpec } from "@daive/sdk/sandbox"
 
 /**
@@ -67,3 +78,274 @@ export const READY_SESSIONS: ReadonlyArray<{
   { title: "Look around the API", isolated: false },
   { title: "Add a version endpoint", isolated: true },
 ]
+
+/**
+ * How long a past `heavy` holds, on top of `ready`: what the bench (`pnpm bench`) and the Devtools'
+ * tab "Speed" measure on. Written as files before any service opens them (`writeHeavySeed`), never
+ * played.
+ */
+export interface HeavyShape {
+  /** Sessions at rest in the workspace `api`, each a short exchange. */
+  readonly resting: number
+  /** The entries of each long conversation: one in a single turn, one over `turns` turns. */
+  readonly entries: number
+  /** The turns of the second long conversation. */
+  readonly turns: number
+  /** Finished runs, the newest first. */
+  readonly runs: number
+}
+
+/** `heavy` as `daive sandbox --seed heavy` writes it. */
+export const HEAVY: HeavyShape = { resting: 60, entries: 2000, turns: 80, runs: 200 }
+
+/** The title of the long conversation of one turn: an agent's run, which never folds by turn. */
+export const HEAVY_ONE_TURN_TITLE = "Migrate the mailer to the new queue"
+/** The title of the long conversation of many turns. */
+export const HEAVY_MANY_TURNS_TITLE = "Review the billing module, turn by turn"
+
+/** What a transcript of the scripted Claude Code holds, as `claude-code.json` keeps it. */
+export type HeavyEvent = UserMessage | AssistantText | AssistantThinking | ToolUse | ToolResult
+
+/** A session `heavy` holds, with what its scripted Claude Code keeps of it. */
+export interface HeavySession {
+  readonly session: Session
+  readonly spec: SessionSpec
+  readonly transcript: ReadonlyArray<HeavyEvent>
+}
+
+/** The files the long past works on: made up, in the repository `api`. */
+const PAST_FILES = [
+  "src/notifications/mailer.ts",
+  "src/queue/worker.ts",
+  "src/queue/retry.ts",
+  "src/billing/invoice.ts",
+  "src/billing/customer.ts",
+  "src/users/service.ts",
+  "test/mailer.test.ts",
+  "test/queue.test.ts",
+]
+
+/** The call `index` of a long past, `id` its tool id: a read, a search, an edit or a test. */
+const callOf = (id: string, index: number): readonly [ToolUse, ToolResult] => {
+  const file = PAST_FILES[index % PAST_FILES.length] ?? "src/index.ts"
+  const failed = index % 37 === 36
+  switch (index % 4) {
+    case 0:
+      return [
+        new ToolUse({ id, tool: "Read", input: { file_path: file } }),
+        new ToolResult({
+          id,
+          isError: false,
+          text: `     1\texport const step${index} = (job: Job) => queue.push(job)\n     2\t`,
+        }),
+      ]
+    case 1:
+      return [
+        new ToolUse({ id, tool: "Grep", input: { pattern: `step${index}`, path: "src" } }),
+        new ToolResult({ id, isError: false, text: `${file}\nsrc/index.ts` }),
+      ]
+    case 2:
+      return [
+        new ToolUse({
+          id,
+          tool: "Edit",
+          input: {
+            file_path: file,
+            old_string: `mailer.send(job${index})`,
+            new_string: `queue.push(job${index})`,
+          },
+        }),
+        new ToolResult({
+          id,
+          isError: false,
+          text: `The file ${file} has been updated successfully.`,
+        }),
+      ]
+    default:
+      return [
+        new ToolUse({
+          id,
+          tool: "Bash",
+          input: { command: "pnpm vitest run test/mailer.test.ts", description: "Run the tests" },
+        }),
+        new ToolResult({
+          id,
+          isError: failed,
+          text: failed
+            ? " FAIL test/mailer.test.ts > sends once\nExpected 1 call, got 2"
+            : " ✓ test/mailer.test.ts (6 tests) 12ms",
+        }),
+      ]
+  }
+}
+
+/**
+ * A transcript of exactly `entries` events over `turns` turns (at least two events each): each
+ * turn my message, Claude's calls two by two (a thought and a word every fifteenth), and its
+ * answer. Tool ids start with `prefix`. Pure.
+ */
+export const heavyTranscript = (
+  entries: number,
+  turns: number,
+  prefix: string,
+): ReadonlyArray<HeavyEvent> => {
+  const count = Math.max(1, Math.min(turns, Math.floor(entries / 2)))
+  const events: Array<HeavyEvent> = []
+  let calls = 0
+  for (let turn = 0; turn < count; turn++) {
+    const size = Math.floor(entries / count) + (turn < entries % count ? 1 : 0)
+    events.push(
+      new UserMessage({
+        text:
+          turn === 0
+            ? "Move the mailer to the new queue, file by file, and keep the tests green."
+            : `Go on with part ${turn + 1}.`,
+      }),
+    )
+    let middle = size - 2
+    if (middle % 2 === 1) {
+      events.push(new AssistantThinking({ text: `Part ${turn + 1}: what is left to move.` }))
+      middle -= 1
+    }
+    for (let unit = 0; unit < middle / 2; unit++) {
+      if (unit % 15 === 14) {
+        events.push(
+          new AssistantThinking({ text: "The retries must not send a mail twice." }),
+          new AssistantText({ text: `${calls} steps done; the queue takes the next jobs.` }),
+        )
+        continue
+      }
+      events.push(...callOf(`${prefix}-${calls}`, calls))
+      calls += 1
+    }
+    events.push(
+      new AssistantText({
+        text: `Part ${turn + 1} is done: the jobs go through \`queue.push\`, and the tests pass.`,
+      }),
+    )
+  }
+  return events
+}
+
+/** A session id of `heavy`, `index` from 1: the shape of Claude Code's own. */
+export const heavySessionId = (index: number): string =>
+  `5e55a000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`
+
+/**
+ * The sessions `heavy` holds in the workspace `api` (folder `cwd`), all at rest: the two long
+ * conversations, then `shape.resting` short ones, the newest first, the last change at `now`. Pure.
+ */
+export const heavySessions = (
+  cwd: string,
+  now: number,
+  shape: HeavyShape = HEAVY,
+): ReadonlyArray<HeavySession> => {
+  const held = (
+    index: number,
+    title: string,
+    transcript: ReadonlyArray<HeavyEvent>,
+  ): HeavySession => {
+    const at = now - index * 60_000
+    return {
+      session: new Session({
+        id: heavySessionId(index),
+        title,
+        cwd,
+        status: "idle",
+        model: null,
+        effort: null,
+        permissionMode: "default",
+        origin: null,
+        run: null,
+        workspace: READY_WORKSPACE,
+        worktree: null,
+        result: null,
+        readOutside: false,
+        createdAt: at - 3_600_000,
+        updatedAt: at,
+        started: true,
+        live: false,
+        pending: [],
+        queued: [],
+        costUsd: 0,
+        lastWords: null,
+        lastTool: null,
+        context: null,
+      }),
+      spec: new SessionSpec({ cwd, workspace: READY_WORKSPACE, title }),
+      transcript,
+    }
+  }
+  return [
+    held(1, HEAVY_ONE_TURN_TITLE, heavyTranscript(shape.entries, 1, "toolu_heavy_one")),
+    held(
+      2,
+      HEAVY_MANY_TURNS_TITLE,
+      heavyTranscript(shape.entries, shape.turns, "toolu_heavy_many"),
+    ),
+    ...Array.from({ length: shape.resting }, (_, at) =>
+      held(at + 3, `Look at part ${at + 1} of the API`, [
+        new UserMessage({ text: `What does part ${at + 1} of the API do?` }),
+        new AssistantText({ text: `Part ${at + 1} answers the health check and nothing else.` }),
+      ]),
+    ),
+  ]
+}
+
+/** The words of the finished runs of `heavy`. */
+const RUN_LABELS = [
+  "Fix the flaky invoice test",
+  "Update the changelog",
+  "Review the retry policy",
+  "Rename getUser to fetchUser",
+]
+
+/**
+ * The finished runs `heavy` keeps (`shape.runs`), the newest first, one a minute before `now`:
+ * mostly succeeded, some failed or cancelled, on the workspace `api` (folder `cwd`). Pure.
+ */
+export const heavyRuns = (
+  cwd: string,
+  now: number,
+  shape: HeavyShape = HEAVY,
+): ReadonlyArray<Run> =>
+  Array.from({ length: shape.runs }, (_, index): Run => {
+    const subject = { kind: "session", name: "new" }
+    const endedAt = now - (index + 1) * 60_000
+    const startedAt = endedAt - 45_000
+    const status = index % 23 === 22 ? "cancelled" : index % 9 === 8 ? "failed" : "succeeded"
+    return {
+      id: `heavy-run-${String(index + 1).padStart(4, "0")}`,
+      subject,
+      digest: "heavy",
+      label: literal(`${RUN_LABELS[index % RUN_LABELS.length]} #${index + 1}`),
+      targets: {},
+      placement: { workspace: READY_WORKSPACE, checkout: { _tag: "Main" }, path: cwd },
+      launchedBy: { _tag: "Me" },
+      parent: null,
+      attended: true,
+      sessions: [],
+      status,
+      waits: [],
+      waitingForMe: false,
+      readOutside: false,
+      result: null,
+      produced: [],
+      error: status === "failed" ? literal("The tests failed.") : null,
+      paused: false,
+      abandoning: false,
+      exit: null,
+      limit: null,
+      usage: { costUsd: 0.04, durationMs: 45_000, turns: 3 },
+      createdAt: startedAt - 1_000,
+      startedAt,
+      endedAt,
+      updatedAt: endedAt,
+      request: { subject, targets: {}, inputs: {}, workspace: null, seen: "heavy" },
+      inputs: [],
+      outputs: {},
+      outputForm: null,
+      fromParent: null,
+      page: null,
+    }
+  })
