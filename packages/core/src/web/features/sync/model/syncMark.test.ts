@@ -49,6 +49,18 @@ describe("syncMarkOf", () => {
     assert.strictEqual(syncMarkOf([reading], NOW)?._tag, "Synced")
   })
 
+  it("is never failing for a service that limits the requests: it keeps the age of the last read", () => {
+    const limited = source("a", { state: "limited", nextAt: NOW + 120_000 })
+    assert.deepStrictEqual(syncMarkOf([limited, source("b")], NOW), {
+      _tag: "Synced",
+      readAt: NOW - 60_000,
+    })
+    assert.deepStrictEqual(failingOwners([limited]), [])
+    // Limited before any read: late, never red.
+    const never = source("a", { state: "limited", readAt: null })
+    assert.deepStrictEqual(syncMarkOf([never], NOW), { _tag: "Late", readAt: null })
+  })
+
   it("names the failing instances and their plugins once each, since the first failed", () => {
     const all = [
       source("a", { state: "failing", failingSince: NOW - 5_000, owner: "acme" }),

@@ -82,6 +82,7 @@ import {
   type FrameStageModel,
   filterOptionsOf,
   frameModel,
+  isNotRead,
   LIST_CODEC,
   LIST_MEMORY,
   type ListQuery,
@@ -382,7 +383,7 @@ const ReadyList = ({
   const text = useText()
   const phase = listPhaseOf(state.views)
   // Nothing ever read (nor kept from before), and the read fails: an error, never an empty list.
-  const failing = state.views.find((view) => view.status?.state === "failing")?.status ?? null
+  const failing = state.views.find((view) => isNotRead(view.status))?.status ?? null
   if (phase === "error" && failing !== null) {
     return <SyncError status={failing} settingsHref={hrefOf(SETTINGS_ROUTE)} />
   }

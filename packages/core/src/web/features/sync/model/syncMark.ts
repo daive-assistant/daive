@@ -5,7 +5,9 @@ import type { DataSourceStatus, Text } from "@daive/sdk/contracts"
  * the instances' last reads (null while one was never read).
  * - `Synced` while every instance was read and none is overdue;
  * - `Late` while one was never read or is past its next read by more than a minute;
- * - `Failing` while one fails, with their labels and plugins, and since when.
+ * - `Failing` while one fails, with their labels and plugins, and since when. A service that
+ *   limits the requests (`limited`) is not failing: the mark keeps the age of the last read, and
+ *   is never red for it.
  * Null when nothing is read, or before the server told.
  */
 export type SyncMark =

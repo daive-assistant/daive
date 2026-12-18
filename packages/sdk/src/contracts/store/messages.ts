@@ -1,4 +1,4 @@
-import { defineMessages, type Formatters } from "../../i18n/index.ts"
+import { defineMessages, type Formatters, type Text } from "../../i18n/index.ts"
 
 /**
  * What the store says, namespace `core.store`: the words of a data source's state, the refusals
@@ -11,6 +11,10 @@ export const StoreMessages = defineMessages("core.store", {
     "state.reading": "Reading",
     "state.ok": "Up to date",
     "state.failing": "Failing",
+    "source.limited": "Rate limited",
+    "source.limitedNext": (p: { in: string }) => `Rate limited · next read ${p.in}`,
+    /** Its next read is due within the minute, or is waiting for its turn. */
+    "source.limitedSoon": "Rate limited · next read soon",
     unknownSource: "No plugin reads this data source.",
     /** What a run's body reads by a whole name (`RunScope.stores`) and no plugin declares. */
     unknownKind: (p: { kind: string }) =>
@@ -73,3 +77,12 @@ export const StoreMessages = defineMessages("core.store", {
       `The data source ${p.source} lists ${p.kind}, which ${p.owner} owns: its rows come under their owners.`,
   },
 })
+
+/**
+ * What an instance the service limits says of itself: "Rate limited · next read in 2 minutes",
+ * or "…next read soon" within the minute (or past due, while it waits for its turn).
+ */
+export const limitedTextOf = (nextAt: number | null, now: number, f: Formatters): Text =>
+  nextAt === null || nextAt - now < 60_000
+    ? StoreMessages.text("source.limitedSoon")
+    : StoreMessages.text("source.limitedNext", { in: f.relativeTime(nextAt, now) })

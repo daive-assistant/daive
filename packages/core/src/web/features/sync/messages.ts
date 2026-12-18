@@ -19,6 +19,7 @@ export const SyncWebMessages = defineMessages("web.sync", {
     markSourceRead: (p: { label: string; time: string }) => `${p.label}: read ${p.time}`,
     markSourceNever: (p: { label: string }) => `${p.label}: not read yet`,
     markSourceReading: (p: { label: string }) => `${p.label}: reading`,
+    markSourceLimited: (p: { label: string; state: string }) => `${p.label}: ${p.state}`,
     markSourceFailing: (p: { label: string; time: string }) =>
       `${p.label}: no longer answers since ${p.time}`,
 

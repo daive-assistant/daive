@@ -59,6 +59,10 @@ describe("Settings › Data sources", () => {
       readStateOf(source("a", "s", "k", { state: "failing", failingSince: NOW - 5 }), NOW),
       { _tag: "Failing", since: NOW - 5 },
     )
+    assert.deepStrictEqual(
+      readStateOf(source("a", "s", "k", { state: "limited", nextAt: NOW + 5 }), NOW),
+      { _tag: "Limited", nextAt: NOW + 5 },
+    )
     assert.deepStrictEqual(readStateOf(source("a", "s", "k", { state: "reading" }), NOW), {
       _tag: "Reading",
     })

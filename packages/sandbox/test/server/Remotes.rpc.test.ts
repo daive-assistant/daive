@@ -221,14 +221,14 @@ describe("the sandbox's fake remotes", () => {
         yield* sources.refreshOf(PLUGIN)
         const waiting = yield* statusWhen(
           (one) =>
-            one.state === "failing" && one.nextAt !== null && one.nextAt - Date.now() > 50 * 60_000,
+            one.state === "limited" && one.nextAt !== null && one.nextAt - Date.now() > 50 * 60_000,
         )
         assert.strictEqual(waiting.rows, 1)
         // Clearing the fault does not open the door, as with a real service: it still asks to wait.
         yield* client.ClearFault({ fault: { _tag: "Remote", plugin: PLUGIN } })
         yield* sources.refreshOf(PLUGIN)
         yield* sources.refreshOf(PLUGIN)
-        const held = yield* statusWhen((one) => one.state === "failing" && one.nextAt !== null)
+        const held = yield* statusWhen((one) => one.state === "limited" && one.nextAt !== null)
         assert.isAbove((held.nextAt ?? 0) - Date.now(), 50 * 60_000 - 5_000)
       }).pipe(Effect.provide(sandbox()), Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

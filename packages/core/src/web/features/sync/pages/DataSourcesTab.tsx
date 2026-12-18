@@ -1,4 +1,9 @@
-import { type DataSourceStatus, pageField, type StoreInfo } from "@daive/sdk/contracts"
+import {
+  type DataSourceStatus,
+  pageField,
+  type StoreInfo,
+  StoreMessages,
+} from "@daive/sdk/contracts"
 import { TextView, useFormatters, useHasText, useT, useText } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -29,6 +34,7 @@ const TONES = {
   idle: "neutral",
   ok: "success",
   reading: "working",
+  limited: "waiting",
   failing: "danger",
 } as const satisfies Record<DataSourceStatus["state"], string>
 
@@ -51,14 +57,17 @@ const SourceRow = ({
   const text = useText()
   const f = useFormatters()
   const read = readStateOf(source, now)
+  // Limited: the service goes well and gave the hour; a calm sentence, never the danger tone.
   const state =
     read._tag === "Failing"
       ? t("failingSince", { time: f.time(read.since) })
-      : read._tag === "Reading"
-        ? t("reading")
-        : read._tag === "Never"
-          ? t("never")
-          : t("read", { time: f.relativeTime(read.at, now) })
+      : read._tag === "Limited"
+        ? text(StoreMessages.text("source.limited"))
+        : read._tag === "Reading"
+          ? t("reading")
+          : read._tag === "Never"
+            ? t("never")
+            : t("read", { time: f.relativeTime(read.at, now) })
   const label = withKey ? `${text(source.label)} · ${source.key}` : text(source.label)
   return (
     <li className="flex flex-wrap items-start gap-x-6 gap-y-2 px-4 py-4">
@@ -89,14 +98,14 @@ const SourceRow = ({
         ) : null}
       </div>
       <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-small">
-        {/* Failing: when it last worked, by the clock, which is how old what it shows may be. */}
+        {/* Failing or limited: when it last worked, by the clock, which is how old what it shows may be. */}
         <dt className="text-tertiary">
           {source.state === "failing" ? t("lastSuccess") : t("lastRead")}
         </dt>
         <dd className="text-secondary tabular-nums">
           {source.readAt === null
             ? t("none")
-            : source.state === "failing"
+            : source.state === "failing" || source.state === "limited"
               ? f.time(source.readAt)
               : f.relativeTime(source.readAt, now)}
         </dd>

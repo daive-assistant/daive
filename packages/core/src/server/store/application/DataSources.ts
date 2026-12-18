@@ -428,7 +428,7 @@ export class DataSources extends Context.Service<
               instance.limitedMs = limit
               yield* setStatus(id, (status) => ({
                 ...status,
-                state: "failing",
+                state: "limited",
                 message,
                 nextAt: dueAfter(instance, at, at),
               }))

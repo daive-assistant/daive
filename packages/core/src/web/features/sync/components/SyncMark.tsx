@@ -1,3 +1,4 @@
+import { limitedTextOf } from "@daive/sdk/contracts"
 import { useFormatters, useHasText, useT, useText } from "@daive/sdk/i18n/react"
 import { StatusDot, Tooltip, useNow } from "@daive/sdk/ui"
 import { Link, useSlots } from "@daive/sdk/web"
@@ -53,11 +54,16 @@ export const SyncMark = ({ mode }: { readonly mode: "full" | "rail" }) => {
           <span key={source.id}>
             {state._tag === "Failing"
               ? t("markSourceFailing", { label, time: f.relativeTime(state.since, now) })
-              : state._tag === "Reading"
-                ? t("markSourceReading", { label })
-                : state._tag === "Never"
-                  ? t("markSourceNever", { label })
-                  : t("markSourceRead", { label, time: f.relativeTime(state.at, now) })}
+              : state._tag === "Limited"
+                ? t("markSourceLimited", {
+                    label,
+                    state: text(limitedTextOf(state.nextAt, now, f)),
+                  })
+                : state._tag === "Reading"
+                  ? t("markSourceReading", { label })
+                  : state._tag === "Never"
+                    ? t("markSourceNever", { label })
+                    : t("markSourceRead", { label, time: f.relativeTime(state.at, now) })}
           </span>
         )
       })}
