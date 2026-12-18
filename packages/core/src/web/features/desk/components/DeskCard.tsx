@@ -22,6 +22,8 @@ export interface DeskCardActions {
   readonly onAnswered: (id: string) => void
   /** Dismiss, mark read or hide (`DoneAttention`). */
   readonly onDone: (id: string) => void
+  /** Its page is about to open: the desk keeps its way back, the overlay closes. */
+  readonly onOpenPage?: ((item: AttentionItem) => void) | undefined
 }
 
 /** What a session's line says it is about: its id, else `null`. */
@@ -234,6 +236,7 @@ export const DeskCard = ({
   item,
   onAnswered,
   onDone,
+  onOpenPage,
 }: { readonly item: AttentionItem } & DeskCardActions) => {
   const t = useT(DeskWebMessages)
   const lost = useAtomValue(connectionLostAtom)
@@ -284,6 +287,7 @@ export const DeskCard = ({
           icon={ArrowUpRight}
           shortcut="Shift+Enter"
           href={hrefOf(item.href)}
+          onClick={() => onOpenPage?.(item)}
         >
           {session === null ? t("openRun") : t("openSession")}
         </Button>

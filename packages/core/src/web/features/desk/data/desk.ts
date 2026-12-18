@@ -3,6 +3,7 @@ import type { NavBadge } from "@daive/sdk/web"
 import { attentionAtom, DaiveClient } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { waitingCountOf } from "../model/desk.ts"
+import type { DeskReturn } from "../model/deskReturn.ts"
 
 /** How many things wait for me now; `null` for none, or while it is unread. */
 export const waitingCountAtom = Atom.make((get): number | null => {
@@ -30,3 +31,12 @@ export const deskBadgeAtom = Atom.make((get): NavBadge | null => {
 
 /** "Done" on lines of the desk: dismiss, mark read or hide (`DoneAttention`). */
 export const doneAttentionAtom = DaiveClient.mutation("DoneAttention")
+
+/** Whether the desk is shown over the page (`Mod+.` or `g n`), from any page. */
+export const deskOverlayAtom = Atom.make(false).pipe(Atom.keepAlive)
+
+/**
+ * Where the desk was when `Shift+Enter` opened a page, and that page: the pill "← Desk" shows on
+ * it, and the desk takes its place back when it is shown again.
+ */
+export const deskReturnAtom = Atom.make<DeskReturn | null>(null).pipe(Atom.keepAlive)

@@ -1,7 +1,7 @@
 import { useT } from "@daive/sdk/i18n/react"
 import { Toaster } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
-import { DeskSignals } from "../features/desk/index.ts"
+import { DeskOverlay, DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
@@ -10,6 +10,7 @@ import { DevtoolsMount } from "../plugins/DevtoolsMount.tsx"
 import { PluginBackgrounds } from "../plugins/PluginBackgrounds.tsx"
 import { Router } from "../router/Router.tsx"
 import { CoreShortcuts } from "../shortcuts/CoreShortcuts.tsx"
+import { BackToDesk } from "./BackToDesk.tsx"
 import { Footer } from "./Footer.tsx"
 import { Header } from "./Header.tsx"
 import { PluginOverlays } from "./PluginOverlays.tsx"
@@ -23,10 +24,10 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
  * The frame of the app: the sandbox line on top, the sidebar on the canvas, the header above the
  * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
  * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
- * plugins' controls under it. Once for the app: the palette, the core's shortcuts and their
- * sheet, the plugins' overlays, what the plugins keep up in the background, the desk's hourglass in the tab's icon, and in the
- * sandbox
- * its Devtools (outside `<main>`).
+ * plugins' controls under it, the way back to the desk on the page it opened. Once for the app:
+ * the palette, the core's shortcuts and their sheet, the plugins' overlays, what the plugins keep
+ * up in the background, the desk's hourglass in the tab's icon and the desk over the page, and in
+ * the sandbox its Devtools (outside `<main>`).
  */
 export const Shell = () => {
   const t = useT(ShellMessages)
@@ -56,6 +57,7 @@ export const Shell = () => {
                 <Router />
               </main>
             </div>
+            <BackToDesk />
             <Toaster contained />
           </div>
           <Footer />
@@ -67,6 +69,7 @@ export const Shell = () => {
       <PluginBackgrounds />
       <NoticeEffects />
       <DeskSignals />
+      <DeskOverlay />
       <PresenceReporter />
       <DevtoolsMount />
     </div>

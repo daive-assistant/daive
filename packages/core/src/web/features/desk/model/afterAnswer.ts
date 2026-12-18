@@ -31,3 +31,6 @@ export const afterAnswer = (
   const next = at === -1 ? (order[0] ?? null) : (order[at + 1] ?? order[at - 1] ?? null)
   return { next, open: next !== null && OPENS_ALONE.has(kindOf(next)) }
 }
+
+/** Whether a line of this kind may open by itself: a permission or a question, never a write. */
+export const opensAlone = (kind: DeskKind): boolean => OPENS_ALONE.has(kind)
