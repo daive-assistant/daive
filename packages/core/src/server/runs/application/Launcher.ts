@@ -16,9 +16,11 @@ import {
   isRequired,
   isRunUnderWay,
   isUnderWay,
+  LAUNCH_MANY_AT_MOST,
   type LabelledRef,
   type Launchable,
   type LaunchedBy,
+  type LaunchedMany,
   LaunchMessages,
   LaunchRefused,
   type LaunchRequest,
@@ -74,6 +76,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Result,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -222,6 +225,23 @@ export const RunBody = Context.Reference<RunBodyContext | null>("@daive/core/ser
   defaultValue: () => null,
 })
 
+/** What a new run is made of, once planned (`create`). */
+interface Made {
+  readonly request: LaunchRequest
+  readonly by: LaunchedBy
+  readonly launchable: Launchable
+  readonly role: string
+  readonly targets: ReadonlyArray<TargetSnapshot>
+  readonly placement: PlannedPlacement
+  readonly inputs: ReadonlyArray<ResolvedInput>
+  readonly parent: Run | undefined
+  readonly fromParent: Run["fromParent"]
+  /** What it may do (`grantOf`): written once, never widened. */
+  readonly grant: Grant
+  /** It starts from what someone else wrote: an event of the outside a rule fired on. */
+  readonly readOutside?: boolean
+}
+
 /** What a rule's firing gives its launch (`launchByRule`). */
 export interface RuleFiring {
   /** The id of the event it fired on. */
@@ -258,6 +278,15 @@ export class Launcher extends Context.Service<
   {
     /** A launch the person confirmed in a dialog (`seen`). */
     readonly launch: (request: LaunchRequest, by: LaunchedBy) => Effect.Effect<Run, LaunchRefused>
+    /**
+     * A batch I confirmed (`LaunchMany`): each request planned and checked as `launch` does, four
+     * at a time, then the runs it allows written at once, labelled with one `group`, queued one
+     * after the other. A refused one never stops the others; refused whole past
+     * `LAUNCH_MANY_AT_MOST`.
+     */
+    readonly launchMany: (
+      requests: ReadonlyArray<LaunchRequest>,
+    ) => Effect.Effect<LaunchedMany, Refused>
     /** A child of the run `parent`, launched by its body (`RunScope.children.launch`). */
     readonly launchChild: (parent: string, child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
     /**
@@ -1129,28 +1158,17 @@ export class Launcher extends Context.Service<
        * target (a double click). The run of a rule's firing has an id of the rule and the event: a
        * firing launched twice gives the run it made. Under `oneAtATime`.
        */
-      const create = (made: {
-        readonly request: LaunchRequest
-        readonly by: LaunchedBy
-        readonly launchable: Launchable
-        readonly role: string
-        readonly targets: ReadonlyArray<TargetSnapshot>
-        readonly placement: PlannedPlacement
-        readonly inputs: ReadonlyArray<ResolvedInput>
-        readonly parent: Run | undefined
-        readonly fromParent: Run["fromParent"]
-        /** What it may do (`grantOf`): written once, never widened. */
-        readonly grant: Grant
-        /** It starts from what someone else wrote: an event of the outside a rule fired on. */
-        readonly readOutside?: boolean
-      }) =>
+      /**
+       * The run `made` would be among the runs `held`, at `now`, not kept yet: its `Hold`, its
+       * `Claims`, and the ranks of other queued roots to write again (no number was left between
+       * two); `again`, the run a rule's firing already made. Refused for a double (`Need.Busy`).
+       */
+      const draft = (made: Made, held: ReadonlyMap<string, Run>, now: number) =>
         Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis
           const { request, by, launchable } = made
-          const held = yield* SubscriptionRef.get(store.runs)
           const id = by._tag === "Rule" ? ruleRunIdOf(by.rule, by.event) : `run-${randomUUID()}`
           const again = held.get(id)
-          if (again !== undefined) return again
+          if (again !== undefined) return { _tag: "Again", run: again } as const
           const targets = {
             [made.role]: made.targets.map((target) => ({
               kind: target.ref.kind,
@@ -1248,21 +1266,95 @@ export class Launcher extends Context.Service<
             page: null,
             outputForm: null,
           }
-          yield* store.put(run)
-          for (const [other, otherRank] of renumbered) {
-            yield* Effect.ignore(
+          return { _tag: "New", run, renumbered } as const
+        })
+
+      /** The ranks of queued roots written again, as a new run's draft asked. */
+      const renumber = (ranks: ReadonlyMap<string, number>) =>
+        Effect.forEach(
+          ranks,
+          ([other, rank]) =>
+            Effect.ignore(
               store.update(other, (current, at) =>
                 current.status === "queued" && current.hold !== null
-                  ? withHold(current, { ...current.hold, rank: otherRank }, at)
+                  ? withHold(current, { ...current.hold, rank }, at)
                   : current,
               ),
-            )
-          }
-          // The runs purged since need theirs no more.
+            ),
+          { discard: true },
+        )
+
+      /** The launchable of each run kept now; those of the runs purged since go. */
+      const remember = (
+        launched: ReadonlyArray<{ readonly id: string; readonly with: Launchable }>,
+      ) =>
+        Effect.gen(function* () {
           const kept = yield* SubscriptionRef.get(store.runs)
           for (const one of launchedWith.keys()) if (!kept.has(one)) launchedWith.delete(one)
-          launchedWith.set(run.id, launchable)
+          for (const one of launched) launchedWith.set(one.id, one.with)
+        })
+
+      /**
+       * A new run, written `queued`: what I want of it (`Hold`, its rank among the queued roots,
+       * a step at its root's), what it takes while its family lives (`Claims`). The queue's `Gate`
+       * starts it. Refused when the same `exclusive` action already waits in the queue on the same
+       * target (a double click). The run of a rule's firing has an id of the rule and the event: a
+       * firing launched twice gives the run it made. Under `oneAtATime`.
+       */
+      const create = (made: Made) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const drafted = yield* draft(made, yield* SubscriptionRef.get(store.runs), now)
+          if (drafted._tag === "Again") return drafted.run
+          const run = yield* store.put(drafted.run)
+          yield* renumber(drafted.renumbered)
+          yield* remember([{ id: run.id, with: made.launchable }])
           return run
+        })
+
+      /**
+       * A batch's runs, each drafted among the runs as they are and those of the batch before it
+       * (queued one after the other; a double within the batch refused), labelled `group`, then
+       * kept at once (`putMany`). Gives, for each of `all`, its run or why it was refused. Under
+       * `oneAtATime`.
+       */
+      const createMany = (all: ReadonlyArray<Made>, group: string) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const held = new Map(yield* SubscriptionRef.get(store.runs))
+          const fresh: Array<{ readonly id: string; readonly with: Launchable }> = []
+          const ranks = new Map<string, number>()
+          const outcomes: Array<Result.Result<string, LaunchRefused>> = []
+          for (const made of all) {
+            const drafted = yield* Effect.result(draft(made, held, now))
+            if (Result.isFailure(drafted)) {
+              outcomes.push(Result.fail(drafted.failure))
+              continue
+            }
+            const { success } = drafted
+            if (success._tag === "Again") {
+              outcomes.push(Result.succeed(success.run.id))
+              continue
+            }
+            held.set(success.run.id, { ...success.run, group })
+            fresh.push({ id: success.run.id, with: made.launchable })
+            outcomes.push(Result.succeed(success.run.id))
+            for (const [other, rank] of success.renumbered) {
+              const current = held.get(other)
+              if (current?.status === "queued" && current.hold !== null) {
+                held.set(other, withHold(current, { ...current.hold, rank }, now))
+              }
+              if (!fresh.some((one) => one.id === other)) ranks.set(other, rank)
+            }
+          }
+          const made = fresh.flatMap((one) => {
+            const run = held.get(one.id)
+            return run === undefined ? [] : [run]
+          })
+          const kept = yield* store.putMany(made)
+          yield* renumber(ranks)
+          yield* remember(fresh)
+          return { outcomes, kept }
         })
 
       /**
@@ -1355,6 +1447,84 @@ export class Launcher extends Context.Service<
         // A session I open starts at once: its task is a conversation, which no place holds.
         if (by._tag === "Me" && run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
         return run
+      })
+
+      const launchMany = Effect.fn("runs.Launcher.launchMany")(function* (
+        requests: ReadonlyArray<LaunchRequest>,
+      ) {
+        if (requests.length > LAUNCH_MANY_AT_MOST) {
+          return yield* Effect.fail(
+            new Refused({ message: QueueMessages.text("tooMany", { max: LAUNCH_MANY_AT_MOST }) }),
+          )
+        }
+        yield* gate.settled
+        yield* workspaces.recheck
+        const by: LaunchedBy = { _tag: "Me" }
+        // Planned outside the lock, four at a time: a slow forge holds no other launch.
+        const plans = yield* Effect.forEach(
+          requests,
+          (request) =>
+            Effect.result(
+              Effect.gen(function* () {
+                const one = yield* planned(request, by._tag, [])
+                if (one.plan.seen !== request.seen) {
+                  return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
+                }
+                return one
+              }),
+            ),
+          { concurrency: 4 },
+        )
+        const ready = plans.flatMap((planned, index) => {
+          if (Result.isFailure(planned)) return []
+          const { plan, launchable, targets, placement, role } = planned.success
+          const request = requests[index]
+          if (request === undefined) return []
+          const made: Made = {
+            grant: grantOf({ _tag: "Me" }),
+            request,
+            by,
+            launchable,
+            role,
+            targets,
+            placement,
+            inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+              name,
+              value,
+              source,
+              trust,
+            })),
+            parent: undefined,
+            fromParent: null,
+          }
+          return [{ index, made }]
+        })
+        const group = `group-${randomUUID()}`
+        const { outcomes, kept } = yield* oneAtATime(
+          createMany(
+            ready.map((one) => one.made),
+            group,
+          ),
+        )
+        const launched: Array<string> = []
+        const refused: Array<{ readonly index: number; readonly needs: LaunchRefused["needs"] }> =
+          []
+        plans.forEach((planned, index) => {
+          if (Result.isFailure(planned)) refused.push({ index, needs: planned.failure.needs })
+        })
+        ready.forEach((one, place) => {
+          const outcome = outcomes[place]
+          if (outcome === undefined) return
+          if (Result.isSuccess(outcome)) launched.push(outcome.success)
+          else refused.push({ index: one.index, needs: outcome.failure.needs })
+        })
+        // Sessions I open start at once, as one launched alone does.
+        for (const run of kept) if (run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
+        return {
+          group,
+          launched,
+          refused: refused.toSorted((a, b) => a.index - b.index),
+        }
       })
 
       /** Whether `path` is inside `dir`, as written or as the disk resolves both. */
@@ -1829,6 +1999,7 @@ export class Launcher extends Context.Service<
 
       return Launcher.of({
         launch,
+        launchMany,
         launchChild,
         launchNumbered,
         launchByTrigger,

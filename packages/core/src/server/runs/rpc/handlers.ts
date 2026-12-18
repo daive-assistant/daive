@@ -41,11 +41,21 @@ export const RunHandlers = RunRpcs.toLayer(
 export const QueueHandlers = QueueRpcs.toLayer(
   Effect.gen(function* () {
     const gate = yield* Gate
+    const launcher = yield* Launcher
     return QueueRpcs.of({
       WatchQueue: () => gate.view,
       MoveRuns: ({ ids, to }) => gate.move(ids, to),
       SetRunStart: ({ id, start }) => gate.setStart(id, start),
       ApproveRuns: ({ runs }) => Effect.map(gate.approve(runs), (changed) => ({ changed })),
+      /** A batch of mine; `start`, how each of its runs leaves the queue, as `Launch` takes it. */
+      LaunchMany: ({ requests, start }) =>
+        Effect.gen(function* () {
+          const made = yield* launcher.launchMany(requests)
+          if (start._tag !== "InTurn") {
+            for (const id of made.launched) yield* Effect.ignore(gate.setStart(id, start))
+          }
+          return made
+        }),
     })
   }),
 )

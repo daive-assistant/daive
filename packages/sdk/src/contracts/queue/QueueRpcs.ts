@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { LaunchRequest, Need } from "../launch/Launch.ts"
 import { Refused } from "../values/Refused.ts"
 import { QueueView } from "./Queue.ts"
 import { MoveTo } from "./rank.ts"
@@ -18,6 +19,21 @@ export const RunStart = Schema.TaggedUnion({
   NotBefore: { at: Schema.Number },
 })
 export type RunStart = typeof RunStart.Type
+
+/** The most runs one batch (`LaunchMany`) launches. */
+export const LAUNCH_MANY_AT_MOST = 200
+
+/**
+ * What a batch made: its `group` (the label each of its runs carries, `Run.group`), the runs it
+ * launched in the order of the requests, and those it refused, by their index in the requests,
+ * with what each needs.
+ */
+export const LaunchedMany = Schema.Struct({
+  group: Schema.String,
+  launched: Schema.Array(Schema.String),
+  refused: Schema.Array(Schema.Struct({ index: Schema.Number, needs: Schema.Array(Need) })),
+})
+export type LaunchedMany = typeof LaunchedMany.Type
 
 /**
  * The queue of the runs: one ordered list, one gate. None of these is offered to a plugin nor to
@@ -41,6 +57,16 @@ export class QueueRpcs extends RpcGroup.make(
       runs: Schema.Array(Schema.Struct({ id: Schema.String, seen: Schema.String })),
     },
     success: Schema.Struct({ changed: Schema.Array(Schema.String) }),
+    error: Refused,
+  }),
+  /**
+   * A batch, mine: one run per request (each planned again and checked as `Launch` does), at most
+   * `LAUNCH_MANY_AT_MOST`, all labelled with one `group`, queued one after the other. A refused one
+   * never stops the others; refused whole only past the most.
+   */
+  Rpc.make("LaunchMany", {
+    payload: { requests: Schema.Array(LaunchRequest), start: RunStart },
+    success: LaunchedMany,
     error: Refused,
   }),
 ) {}
