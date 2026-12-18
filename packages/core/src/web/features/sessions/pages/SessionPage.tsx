@@ -45,6 +45,7 @@ const SessionPage = ({ params }: PageProps) => {
   const query = useQuery()
   const request = query.get("request")
   const at = atOf(query.get("at"))
+  const task = query.get("task")
   const known = session != null
   // The title as the frame formats it (what waits for me, and the name of the app).
   const format = useContext(DocumentTitleContext)
@@ -53,7 +54,16 @@ const SessionPage = ({ params }: PageProps) => {
   }, [known, t, format])
 
   if (session != null) {
-    return <SessionView key={session.id} session={session} tab={tab} request={request} at={at} />
+    return (
+      <SessionView
+        key={session.id}
+        session={session}
+        tab={tab}
+        request={request}
+        at={at}
+        task={task}
+      />
+    )
   }
   if (session === null) {
     return (

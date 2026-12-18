@@ -505,7 +505,8 @@ const merged = (
  * The slices of `rows` drawn: the end, and what I opened, searched or was sent to (`wanted`, a
  * `seq`). The end shows the last `ROWS_SHOWN` rows at first; while I am at the bottom it moves on
  * by `ROWS_STEP` once it holds `ROWS_SHOWN + ROWS_STEP`; higher up, it does not move. The slices
- * of `before` stay; `before` itself when nothing changed.
+ * of `before` stay; `before` itself when nothing changed. A turn that fits (another density folded
+ * it) is drawn whole: its caller keeps `before` for when it is long again.
  */
 export const shownRows = (
   rows: ReadonlyArray<Row>,
@@ -516,7 +517,7 @@ export const shownRows = (
   },
 ): ReadonlyArray<Shown> => {
   const { atBottom, before, wanted } = reading
-  if (rows.length <= ROWS_SHOWN && (before === ALL || before.length === 0)) return ALL
+  if (rows.length <= ROWS_SHOWN) return ALL
   const seqs = rows.map(seqOfRow)
   const count = seqs.length
   const end = before.find((slice) => slice.toSeq === Number.POSITIVE_INFINITY)

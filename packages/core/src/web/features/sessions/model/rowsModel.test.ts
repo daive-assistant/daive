@@ -363,6 +363,13 @@ describe("shownRows", () => {
     assert.strictEqual(shownRows(rows, { atBottom: true, before: shown, wanted: null }), shown)
   })
 
+  it("draws a turn that fits whole, even with the slices of when it was long", () => {
+    const shown = shownRows(rowsOfCount(2000), { atBottom: false, before: [], wanted: null })
+    const folded = rowsOfCount(ROWS_SHOWN)
+    const whole = shownRows(folded, { atBottom: false, before: shown, wanted: null })
+    assert.strictEqual(drawnCount(folded, whole), ROWS_SHOWN)
+  })
+
   it(`draws the last ${ROWS_SHOWN} rows of a long turn, and counts those above`, () => {
     const rows = rowsOfCount(2000)
     const shown = shownRows(rows, { atBottom: true, before: [], wanted: null })

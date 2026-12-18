@@ -70,6 +70,8 @@ export interface FakeDaive {
   readonly emit: (tag: string, value: unknown) => Promise<void>
   /** How many times the stream `tag` (with that payload's `id`, if given) was subscribed. */
   readonly subscriptions: (tag: string, id?: string) => number
+  /** A new subscription of the stream `tag` (key as `subscriptions`) fails with `error`; `null`: it no longer does. */
+  readonly failing: (tag: string, error: unknown) => void
   /** What a call `tag` that is not a stream answers, from its payload; never answered without. */
   readonly answer: (tag: string, answer: (payload: unknown) => unknown) => void
   /** The payloads of the calls `tag` that are not streams, in the order they were made. */
@@ -87,6 +89,7 @@ export const makeFakeDaive = (): FakeDaive => {
   const counts = new Map<string, number>()
   const answers = new Map<string, (payload: unknown) => unknown>()
   const made = new Map<string, Array<unknown>>()
+  const failures = new Map<string, unknown>()
   const keyOf = (tag: string, payload: unknown) => {
     const field = (name: string) =>
       typeof payload === "object" && payload !== null && name in payload
@@ -116,6 +119,7 @@ export const makeFakeDaive = (): FakeDaive => {
     const key = keyOf(tag, payload)
     return Stream.suspend(() => {
       counts.set(key, (counts.get(key) ?? 0) + 1)
+      if (failures.has(key)) return Stream.fail(failures.get(key))
       const stream = watched(key)
       return Stream.concat(Stream.fromIterable(stream.current), Stream.fromPubSub(stream.pubsub))
     })
@@ -144,6 +148,10 @@ export const makeFakeDaive = (): FakeDaive => {
       publish(`WatchSessionTask:${id}/${task}`, [change], false),
     emit: (tag, value) => publish(tag, [value], false),
     subscriptions: (tag, id) => counts.get(id === undefined ? tag : `${tag}:${id}`) ?? 0,
+    failing: (tag, error) => {
+      if (error === null) failures.delete(tag)
+      else failures.set(tag, error)
+    },
     answer: (tag, answer) => {
       answers.set(tag, answer)
     },

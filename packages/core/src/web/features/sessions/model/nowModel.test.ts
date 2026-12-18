@@ -119,6 +119,56 @@ describe("nowOf", () => {
     assert.strictEqual(tagOf({ session: session("s", "t", "idle", { started: false }) }), "New")
   })
 
+  it("keeps the first row of the table for every pair that holds at once", () => {
+    // One condition per row of the table, in its order; each sets only its own fields.
+    const rows: ReadonlyArray<{
+      readonly tag: Now["_tag"]
+      readonly session?: Partial<Session>
+      readonly rest?: Partial<NowInput>
+    }> = [
+      { tag: "Lost", rest: { lostSince: 5 } },
+      { tag: "Refused", rest: { refused } },
+      { tag: "NeedsMe", session: { pending: [asking] } },
+      { tag: "Holdup", rest: { holdup } },
+      { tag: "Paused", session: { status: "running", pause } },
+      {
+        tag: "Retrying",
+        session: { delay: { _tag: "Retrying", attempt: 2, of: 10, at: 50, status: 529 } },
+      },
+      { tag: "Compacting", session: { delay: { _tag: "Compacting", since: 3 } } },
+      { tag: "Held", session: { awaitsPlace: { since: 1, working: 4, atOnce: 4 } } },
+      { tag: "Interrupted", session: { status: "interrupted" } },
+      { tag: "Failed", session: { status: "failed" } },
+      { tag: "Working", session: { status: "running" } },
+      { tag: "Background", rest: { tasks: [task("a")] } },
+      { tag: "Stopped", session: { stoppedAt: 7 } },
+      { tag: "Ready", session: { started: true } },
+      { tag: "New" },
+    ]
+    const base = session("s", "t", "idle", { started: false })
+    // Two conditions that set one field to two values cannot hold at once (a status, a delay).
+    const clash = (a: object | undefined, b: object | undefined) =>
+      Object.entries(a ?? {}).some(
+        ([key, value]) => key in (b ?? {}) && (b as Record<string, unknown>)[key] !== value,
+      )
+    let pairs = 0
+    rows.forEach((first, i) => {
+      for (const second of rows.slice(i + 1)) {
+        if (clash(first.session, second.session) || clash(first.rest, second.rest)) continue
+        pairs += 1
+        const got = tagOf({
+          session: sessionWith(base, { ...first.session, ...second.session }),
+          ...first.rest,
+          ...second.rest,
+        })
+        assert.strictEqual(got, first.tag, `${first.tag} with ${second.tag}`)
+      }
+    })
+    // Every pair but the six that clash: Paused with Interrupted and Failed, Retrying with
+    // Compacting, and Interrupted, Failed and Working with one another.
+    assert.strictEqual(pairs, (rows.length * (rows.length - 1)) / 2 - 6)
+  })
+
   it("keeps the first that holds when two hold at once", () => {
     const waiting = sessionWith(running, { pending: [asking], pause })
     // The connection lost wins over all: nothing else is sure.

@@ -12,12 +12,12 @@ import {
 } from "@daive/sdk/contracts"
 import { useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import type { ReactNode } from "react"
+import { act, type ReactNode } from "react"
 import { SessionConversation } from "./components/SessionConversation.tsx"
 import { SessionTile } from "./components/SessionTile.tsx"
 import { shownSessionsAtom } from "./data/sessions.ts"
 import SessionPage from "./pages/SessionPage.tsx"
-import { cleanup, makeFakeDaive, mountOn } from "./redrawsHarness.tsx"
+import { cleanup, makeFakeDaive, mountOn, settle } from "./redrawsHarness.tsx"
 
 const session = (id: string, patch: Partial<Session> = {}) =>
   new Session({
@@ -170,6 +170,45 @@ describe("a session's body", () => {
     )
     assert.include(panel.container.textContent, "Write an agent with me")
     assert.notInclude(panel.container.textContent, "Explain this repository to me")
+  })
+
+  it("opens a task from a tile on the session's page, with the task beside", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1", { background: 1 })])
+    await fake.addEntries(
+      "s1",
+      numbered([
+        new UserMessage({ text: "Run the tests in the background" }),
+        new ToolUse({
+          id: "t1",
+          tool: "Bash",
+          input: { command: "pnpm test --watch", run_in_background: true },
+        }),
+        new TurnFinished({ error: null, costUsd: 0.1, durationMs: 1_000 }),
+      ]),
+    )
+    await fake.changeTasks("s1", { reset: true, put: [watching], gone: [], holdup: null })
+    fake.answer("ReadSessionTaskOutput", () => ({
+      text: "",
+      totalBytes: null,
+      truncated: false,
+      available: true,
+    }))
+    window.location.hash = "/sessions"
+    const tile = await mountOn(fake, <SessionTile session="s1" actions={null} />)
+    const open = [...tile.container.querySelectorAll('[data-testid="now-dock"] li button')].find(
+      (button) => button.textContent?.trim() === "Open it beside",
+    )
+    assert.isDefined(open, "a tile's row opens its task too")
+    await act(async () => (open as HTMLElement).click())
+    assert.strictEqual(window.location.hash, "#/sessions/s1?task=t1")
+    await cleanup()
+
+    // The page it leads to opens that task beside, once, and the address forgets it.
+    const page = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    await settle()
+    assert.isNotNull(page.container.querySelector('[data-side="task:t1"]'))
+    assert.strictEqual(window.location.hash, "#/sessions/s1")
   })
 
   it("draws two tiles of two sessions side by side, each told shown", async () => {

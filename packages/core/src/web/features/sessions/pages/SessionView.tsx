@@ -87,6 +87,7 @@ export const SessionView = ({
   tab: routed,
   request,
   at,
+  task: sentTask = null,
 }: {
   readonly session: Session
   /** The tab the route shows (`/sessions/<id>/changes`): switching tabs changes the route. */
@@ -95,6 +96,8 @@ export const SessionView = ({
   readonly request: string | null
   /** `?at=<seq>`: that entry comes into view, once. */
   readonly at: number | null
+  /** `?task=<id>` (a tile's, a panel's « Open »): that task opens beside, once. */
+  readonly task?: string | null
 }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -214,6 +217,12 @@ export const SessionView = ({
     },
     [openTask],
   )
+  // `?task=` opens its task beside once, then leaves the address.
+  useEffect(() => {
+    if (sentTask === null) return
+    openWork(sentTask, null)
+    navigate(sessionTabRoute(id, "conversation"), { replace: true })
+  }, [sentTask, openWork, id])
   // « Show in the conversation »: the call that started a task, its old turn opened.
   const { openTurn: openTurnOf } = reading
   const showCall = useCallback(

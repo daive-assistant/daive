@@ -15,7 +15,7 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { act } from "react"
 import { SessionTile } from "./components/SessionTile.tsx"
 import { densityAtom } from "./data/work.ts"
-import type { Density, DensityPlace } from "./model/densityModel.ts"
+import { type Density, type DensityPlace, rowHolding } from "./model/densityModel.ts"
 import SessionPage from "./pages/SessionPage.tsx"
 import { cleanup, type Mounted, makeFakeDaive, mountOn, settle } from "./redrawsHarness.tsx"
 
@@ -139,87 +139,118 @@ describe("the three densities", () => {
   })
 
   it("keeps the row I read where it stood when the density changes", async () => {
-    const fake = makeFakeDaive()
-    await fake.setSessions([session])
-    await fake.addEntries(
-      "s1",
-      numbered(Array.from({ length: 8 }, (_, index) => turn(index + 1, 6)).flat()),
+    await keepsTheRowRead(
+      Array.from({ length: 8 }, (_, index) => turn(index + 1, 6)).flat(),
+      "Step 5.3",
     )
-    const mounted = await mountOn(
-      fake,
-      <>
-        <SessionPage params={{ id: "s1" }} />
-        <Setter place="page" density="summary" />
-        <Setter place="page" density="everything" />
-      </>,
-    )
-    const box = mounted.container.querySelector<HTMLElement>("[data-conversation-scroll]")
-    if (box === null) throw new Error("no conversation")
-    // A layout of rows 20 px high, one under the other, in a view of 300 px.
-    const ROW = 20
-    const rows = () => [...box.querySelectorAll<HTMLElement>("[data-row]")]
-    const topOf = (element: Element): number => {
-      if (element === box) return 0
-      const all = rows()
-      const at = element.matches("[data-row]")
-        ? all.indexOf(element as HTMLElement)
-        : all.findIndex((row) => element.contains(row))
-      return at * ROW - box.scrollTop
-    }
-    const original = Element.prototype.getBoundingClientRect
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      const top = topOf(this)
-      const height = this === box ? 300 : ROW
-      return {
-        top,
-        bottom: top + height,
-        left: 0,
-        right: 0,
-        width: 0,
-        height,
-        x: 0,
-        y: top,
-      } as DOMRect
-    }
-    Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 300 })
-    Object.defineProperty(box, "scrollHeight", {
-      configurable: true,
-      get: () => rows().length * ROW,
-    })
-    try {
-      // I scroll up into a turn, and read the middle of one of its rows.
-      const read = rows().find((row) => row.textContent?.includes("Step 5.3") === true)
-      if (read === undefined) throw new Error("no row to read")
-      const turnKey = read.closest<HTMLElement>("[data-turn]")?.dataset.turn
-      const inTurn = (row: Element) =>
-        row.closest<HTMLElement>("[data-turn]")?.dataset.turn === turnKey
-      const offset = -7
-      await act(async () => {
-        box.dispatchEvent(new Event("wheel"))
-        box.scrollTop = rows().indexOf(read) * ROW - offset
-        box.dispatchEvent(new Event("scroll"))
-      })
-      await settle()
-      const before = read.getBoundingClientRect().top
-      assert.strictEqual(before, offset)
+  })
 
-      await press(mounted, "summary")
-      // Folded, it is under the steps of its turn: they stand where it stood.
-      const folded = rows().find(
-        (row) => inTurn(row) && row.textContent?.includes("steps") === true,
-      )
-      if (folded === undefined) throw new Error("no steps")
-      assert.isBelow(Math.abs(folded.getBoundingClientRect().top - offset), 2)
-
-      await press(mounted, "everything")
-      const again = rows().find(
-        (row) => inTurn(row) && row.textContent?.includes("Step 5.0") === true,
-      )
-      if (again === undefined) throw new Error("no row")
-      // The row that holds what I read (its turn's steps start there) is back where it stood.
-      assert.isBelow(Math.abs(again.getBoundingClientRect().top - offset), 2)
-    } finally {
-      Element.prototype.getBoundingClientRect = original
-    }
+  it("keeps it in a turn of 2 000 entries, under its « Show N earlier steps »", async () => {
+    // One turn past the rows drawn at once (`ROWS_SHOWN`): its start is hidden above a row.
+    const events = turn(1, 222)
+    assert.isAtLeast(events.length, 2_000)
+    await keepsTheRowRead(events, "Step 1.200", true)
   })
 })
+
+const spanOf = (row: HTMLElement) => ({
+  first: Number(row.dataset.first),
+  last: row.dataset.last === "" || row.dataset.last === undefined ? null : Number(row.dataset.last),
+})
+
+/**
+ * Mounts the page on `events` in Normal, scrolls to the row that says `read`, 7 px above the
+ * view's top, then goes to Summary and to Everything: each time, the row that holds what I read
+ * stands where it stood, to 2 px. `underEarlier`: that row is drawn under « Show N earlier steps ».
+ */
+const keepsTheRowRead = async (
+  events: ReadonlyArray<SessionEvent>,
+  read: string,
+  underEarlier = false,
+) => {
+  const fake = makeFakeDaive()
+  await fake.setSessions([session])
+  await fake.addEntries("s1", numbered(events))
+  const mounted = await mountOn(
+    fake,
+    <>
+      <SessionPage params={{ id: "s1" }} />
+      <Setter place="page" density="summary" />
+      <Setter place="page" density="everything" />
+    </>,
+  )
+  const box = mounted.container.querySelector<HTMLElement>("[data-conversation-scroll]")
+  if (box === null) throw new Error("no conversation")
+  // A layout of rows 20 px high, one under the other, in a view of 300 px.
+  const ROW = 20
+  const rows = () => [...box.querySelectorAll<HTMLElement>("[data-row]")]
+  const topOf = (element: Element): number => {
+    if (element === box) return 0
+    const all = rows()
+    const at = element.matches("[data-row]")
+      ? all.indexOf(element as HTMLElement)
+      : all.findIndex((row) => element.contains(row))
+    return at * ROW - box.scrollTop
+  }
+  const original = Element.prototype.getBoundingClientRect
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const top = topOf(this)
+    const height = this === box ? 300 : ROW
+    return {
+      top,
+      bottom: top + height,
+      left: 0,
+      right: 0,
+      width: 0,
+      height,
+      x: 0,
+      y: top,
+    } as DOMRect
+  }
+  Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 300 })
+  Object.defineProperty(box, "scrollHeight", {
+    configurable: true,
+    get: () => rows().length * ROW,
+  })
+  try {
+    // I scroll up into a turn, and read the middle of one of its rows.
+    const row = rows().find((one) => one.textContent?.includes(read) === true)
+    if (row === undefined) throw new Error("no row to read")
+    const turnKey = row.closest<HTMLElement>("[data-turn]")?.dataset.turn
+    const inTurn = (one: Element) =>
+      one.closest<HTMLElement>("[data-turn]")?.dataset.turn === turnKey
+    if (underEarlier) {
+      const earlier = rows().findIndex(
+        (one) => inTurn(one) && /Show [\d,]+ earlier steps/.test(one.textContent ?? ""),
+      )
+      assert.isAtLeast(earlier, 0)
+      assert.isBelow(earlier, rows().indexOf(row))
+    }
+    const offset = -7
+    await act(async () => {
+      box.dispatchEvent(new Event("wheel"))
+      box.scrollTop = rows().indexOf(row) * ROW - offset
+      box.dispatchEvent(new Event("scroll"))
+    })
+    await settle()
+    assert.strictEqual(row.getBoundingClientRect().top, offset)
+
+    await press(mounted, "summary")
+    // Folded, it is under the steps of its turn: they stand where it stood.
+    const folded = rows().find(
+      (one) => inTurn(one) && /^[\d,]+ steps/.test(one.textContent?.trim() ?? ""),
+    )
+    if (folded === undefined) throw new Error("no steps")
+    assert.isBelow(Math.abs(folded.getBoundingClientRect().top - offset), 2)
+    const steps = spanOf(folded).first
+
+    await press(mounted, "everything")
+    // The row that holds what I read (its turn's steps start there) is back where it stood.
+    const mine = rows().filter(inTurn)
+    const again = mine[rowHolding(mine.map(spanOf), steps)]
+    if (again === undefined) throw new Error("no row")
+    assert.isBelow(Math.abs(again.getBoundingClientRect().top - offset), 2)
+  } finally {
+    Element.prototype.getBoundingClientRect = original
+  }
+}

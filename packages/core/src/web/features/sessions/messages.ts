@@ -495,6 +495,8 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     taskEndOpenHint: "Open this task beside the conversation",
     overviewWork: "Work",
     overviewWorkLabel: "The work of this session",
+    overviewWorkFailed: "The work under way cannot be read.",
+    overviewWorkRetry: "Try again",
     overviewStopAll: "Stop everything",
     overviewStopAllConfirm: "Stop everything?",
     overviewStopAllHint:
