@@ -154,7 +154,7 @@ export const EventKind = Schema.Struct({
 export type EventKind = typeof EventKind.Type
 
 /**
- * A kind of event as a plugin declares it in `defineServerPlugin({ events })`: its name is local
+ * A kind of event a plugin declares in `defineServerPlugin(plugin, { events })`: its name is local
  * to the plugin (`merge_request.pipelineFailed` is `forge.merge_request.pipelineFailed` for the
  * plugin `forge`), and so is the kind of its store it is about (`entity`, `merge_request`).
  */

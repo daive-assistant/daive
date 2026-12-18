@@ -158,12 +158,28 @@ export class TrackerRpcs extends RpcGroup.make(
 ) {}
 ```
 
-The server side answers it. `defineServerPlugin` takes the group and a layer of its handlers; the
-issues are made up for now.
+## Declared once
+
+The plugin is declared once, in a file every side of it imports: `definePlugin` takes its id, as
+its manifest says it, and what it declares, here its group of RPCs. What it gives back is its
+**handle**: the server, the page, the sandbox and the tests are written with it, so that a name
+mistyped is an error of `pnpm typecheck`. A side whose handle names another id than the manifest
+is not loaded, and the Plugins page says why.
+
+```ts title="plugins/tracker/src/shared/plugin.ts"
+import { definePlugin } from "@daive/sdk/plugin"
+import { TrackerRpcs } from "./rpcs.ts"
+
+export const TrackerPlugin = definePlugin("tracker", { rpcs: TrackerRpcs })
+```
+
+The server side answers the call. `defineServerPlugin` takes the handle and a layer of the
+handlers of its group; the issues are made up for now.
 
 ```ts title="plugins/tracker/src/server/index.ts"
 import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect } from "effect"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { type Issue, TrackerRpcs } from "../shared/rpcs.ts"
 
 const SAMPLE: ReadonlyArray<Issue> = [
@@ -175,26 +191,28 @@ const Handlers = TrackerRpcs.toLayer(
   Effect.succeed(TrackerRpcs.of({ ListIssues: () => Effect.succeed(SAMPLE) })),
 )
 
-export default defineServerPlugin({ rpcs: TrackerRpcs, layer: Handlers })
+export default defineServerPlugin(TrackerPlugin, { layer: Handlers })
 ```
 
 ## A page
 
-The web side declares its pages and its entry in the sidebar.
+The web side, written with the same handle, declares its pages and its entry in the sidebar.
 
 ```tsx title="plugins/tracker/src/web/index.tsx"
 import { defineWebPlugin } from "@daive/sdk/web"
 import { ListTodo } from "lucide-react"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { IssuesPage } from "./IssuesPage.tsx"
 
-export default defineWebPlugin({
+export default defineWebPlugin(TrackerPlugin, {
   pages: [{ path: "/", component: IssuesPage, title: TrackerMessages.text("title") }],
   navigation: [{ label: TrackerMessages.text("title"), icon: ListTodo }],
 })
 ```
 
-The page asks the server through `pluginClient`, which knows the plugin's id and its group. It is
+The page asks the server through `pluginClient`, which reads the plugin's id and its group from
+its handle. It is
 built with the components of `@daive/sdk/ui` and says what it shows while it loads, when the list
 is empty and when the call fails.
 
@@ -205,9 +223,9 @@ import { loadableOf, pluginClient } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import type { ReactNode } from "react"
 import { TrackerMessages } from "../messages.ts"
-import { TrackerRpcs } from "../shared/rpcs.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 
-const TrackerClient = pluginClient("tracker", TrackerRpcs)
+const TrackerClient = pluginClient(TrackerPlugin)
 
 const issuesAtom = TrackerClient.query("ListIssues", undefined)
 

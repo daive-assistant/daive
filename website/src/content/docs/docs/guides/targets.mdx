@@ -350,13 +350,13 @@ and `WatchIssues` reads `open`:
 ```ts title="plugins/tracker/src/server/index.ts"
 import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { TrackerRpcs } from "../shared/rpcs.ts"
 import { EVENTS, NOTICES } from "./events.ts"
 import { syncIssues } from "./issues.ts"
 import { registerIssueKind } from "./kind.ts"
 import { registerOperations } from "./operations.ts"
 import { Pins } from "./pins.ts"
-import { SETTINGS } from "./settings.ts"
 import { TRACKER_STORE } from "./store.ts"
 import { makeTracker, readEndpoint } from "./tracker.ts"
 
@@ -399,10 +399,8 @@ const Live = Layer.unwrap(
   }),
 )
 
-export default defineServerPlugin({
-  rpcs: TrackerRpcs,
+export default defineServerPlugin(TrackerPlugin, {
   layer: Live.pipe(Layer.provide(Pins.layer)),
-  settings: SETTINGS,
   store: TRACKER_STORE,
   events: EVENTS,
   notices: NOTICES,

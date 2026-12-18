@@ -24,7 +24,10 @@ a seed of the project, and tests the plugin with the same pieces.
   bound in the Devtools.
 
 `FakeWrites.record` keeps what the plugin wrote to the fake, which a real service would have taken.
-The sandbox entry imports `src/shared/` and `src/messages.ts`, never the server side.
+The sandbox entry is written with the plugin's handle, as its other sides: the seed saves the
+settings it declares, typed (`seed.settings.save`, a value they do not take is an error of
+`pnpm typecheck`), and a secret by its reference (`seed.settings.secret`). It imports
+`src/shared/` and `src/messages.ts`, never the server side.
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
 import { entityRefOf } from "@daive/sdk/contracts"
@@ -40,6 +43,7 @@ import {
 import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 
 /** The made-up token the seed saves, and the one the fake accepts. */
@@ -143,13 +147,13 @@ const routes = Layer.unwrap(
   }),
 )
 
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(TrackerPlugin, {
   remote: { routes },
   seed: (seed) =>
     Effect.gen(function* () {
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
       yield* seed.settings.save({ url: seed.remoteUrl })
-      yield* seed.settings.secret("token", FAKE_TOKEN)
+      yield* seed.settings.secret(TrackerPlugin.settings.token, FAKE_TOKEN)
     }),
   cues: [
     defineCue({
@@ -207,7 +211,7 @@ import { fileURLToPath } from "node:url"
 import { pluginClient, TestApp } from "@daive/sandbox/testing"
 import { assert, layer } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
-import { TrackerRpcs } from "../src/shared/rpcs.ts"
+import { TrackerPlugin } from "../src/shared/plugin.ts"
 
 /** The project whose `daive.config.ts` lists the plugin. */
 const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
@@ -215,7 +219,7 @@ const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
 layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the tracker", (it) => {
   it.effect("shows no issue while no tracker is set", () =>
     Effect.gen(function* () {
-      const client = yield* pluginClient("tracker", TrackerRpcs)
+      const client = yield* pluginClient(TrackerPlugin)
       const issues = yield* client.WatchIssues().pipe(Stream.runHead, Effect.map(Option.getOrThrow))
       assert.deepStrictEqual(issues, [])
     }),
@@ -230,14 +234,14 @@ import { fileURLToPath } from "node:url"
 import { pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
 import { assert, it } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
-import { TrackerRpcs } from "../src/shared/rpcs.ts"
+import { TrackerPlugin } from "../src/shared/plugin.ts"
 
 /** The project whose sandbox these tests run. */
 const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
 
 it.live("reads the fake tracker, keeps a pin, and the cue closes issue #1", () =>
   Effect.gen(function* () {
-    const client = yield* pluginClient("tracker", TrackerRpcs)
+    const client = yield* pluginClient(TrackerPlugin)
     const sandbox = yield* sandboxClient
     /** The page's list, once `done` says it is the one awaited: `#id` of each, `*` if pinned. */
     const shown = (done: (rows: ReadonlyArray<string>) => boolean) =>
@@ -260,7 +264,7 @@ it.live("reads the fake tracker, keeps a pin, and the cue closes issue #1", () =
 
 it.live("the seed one-closed starts with issue #1 closed", () =>
   Effect.gen(function* () {
-    const client = yield* pluginClient("tracker", TrackerRpcs)
+    const client = yield* pluginClient(TrackerPlugin)
     const ids = yield* client.WatchIssues().pipe(
       Stream.map((issues) => issues.map((issue) => issue.id)),
       Stream.filter((open) => open.length > 0),

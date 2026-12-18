@@ -10,13 +10,14 @@ Code** in place of the real one. Nothing there touches your own Daive, your fold
 Code. It needs `@daive/sandbox`.
 
 A plugin brings its part of the sandbox in `src/sandbox/index.ts`, or the file its `package.json`
-exports as `./sandbox`:
+exports as `./sandbox`, written with the plugin's handle like its other sides:
 
 ```ts title="src/sandbox/index.ts"
 import { conversation, defineCue, defineSandboxPlugin, step } from "@daive/sdk/sandbox"
 import { Effect } from "effect"
+import { Hello } from "../shared/plugin.ts"
 
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(Hello, {
   seed: (seed) => Effect.void,
   cues: [defineCue({ name: "wave", description: "Someone waves back", run: () => Effect.void })],
   conversations: [

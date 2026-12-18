@@ -14,10 +14,15 @@ one step by step, follow [Write a plugin](/daive/docs/guides/start/).
 | Part | What it is |
 | --- | --- |
 | `daive-plugin.json` | Its manifest: `id`, `name`, `description`, `category`; optionally the plugins it needs (`dependencies`) or uses when present (`uses`), and the action kinds it registers (`actionKinds`). |
-| `server` | `defineServerPlugin`: its RPCs and the layer that answers them, and what it declares as data: `settings`, `store`, `events`, `notices`. |
-| `web` | `defineWebPlugin`: its pages and its entry in the sidebar. |
+| `shared` | `definePlugin`, of `@daive/sdk/plugin`: its **handle**, its id and what it declares once for every side: its RPCs and its `settings`. |
+| `server` | `defineServerPlugin(handle, …)`: the layer that answers its RPCs, and what it declares as data: `store`, `events`, `notices`. |
+| `web` | `defineWebPlugin(handle, …)`: its pages and its entry in the sidebar; `pluginClient(handle)` calls its RPCs. |
 | `messages` | Its message catalogs: every sentence it shows, in English. |
-| `sandbox` | `defineSandboxPlugin`: a fake of its service, a seed, cues and scripted conversations. |
+| `sandbox` | `defineSandboxPlugin(handle, …)`: a fake of its service, a seed, cues and scripted conversations. |
+
+The handle's id is the manifest's: a side written with another one is not loaded, and the Plugins
+page says why. The handle lives in a file of `src/shared/` (`src/shared/plugin.ts`), which every
+side imports.
 
 A folder with no `package.json`, or one with no `exports`, has its parts at `src/server/index.ts`,
 `src/web/index.tsx`, `src/messages.ts` and `src/sandbox/index.ts`. A package names them in

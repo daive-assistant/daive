@@ -34,7 +34,9 @@ carry no trace header. The helpers of `@daive/sdk/server` turn what goes wrong i
 which names a reason and a status, never the address, a header or what the service answered:
 `sendRemote` sends within 20 seconds, `failOnStatus` fails on a status of 400 and above,
 `decodeRemote` checks the body against a schema, and `retryRemote` tries a read twice more after a
-failure that may pass. The token goes from the vault to the request's header and nowhere else.
+failure that may pass. The token goes from the vault to the request's header and nowhere else. The settings are read
+typed, through the handle: `url` is `null` until an http(s) address is saved, and a value that
+does not read as its type is its default, never a failure.
 
 ```ts title="plugins/tracker/src/server/tracker.ts"
 import {
@@ -47,6 +49,7 @@ import {
 } from "@daive/sdk/server"
 import { Effect, type Redacted, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 
 /** Where the tracker answers, and with what token. */
@@ -57,29 +60,19 @@ export interface Endpoint {
 
 const Me = Schema.Struct({ username: Schema.String })
 
-/** The settings as saved: a field never saved is absent. */
-const Saved = Schema.Struct({
-  url: Schema.optionalKey(Schema.String),
-  project: Schema.optionalKey(Schema.String),
-})
-
 /** The project the settings name, or `null` while none is. */
 export const readProject = Effect.gen(function* () {
-  const saved = yield* (yield* PluginSettings)
-    .read(Saved)
-    .pipe(Effect.orElseSucceed((): typeof Saved.Type => ({})))
-  return saved.project ?? null
+  const { project } = yield* (yield* PluginSettings).read(TrackerPlugin.settings)
+  return project
 })
 
 /** The endpoint the settings say, or `null` while the address or the token is missing. */
 export const readEndpoint = Effect.gen(function* () {
   const settings = yield* PluginSettings
-  const saved = yield* settings
-    .read(Saved)
-    .pipe(Effect.orElseSucceed((): typeof Saved.Type => ({})))
-  const token = yield* settings.secret("token")
-  if (saved.url === undefined || token === null) return null
-  return { url: saved.url.replace(/\/+$/, ""), token } satisfies Endpoint
+  const { url } = yield* settings.read(TrackerPlugin.settings)
+  const token = yield* settings.secret(TrackerPlugin.settings.token)
+  if (url === null || token === null) return null
+  return { url: url.replace(/\/+$/, ""), token } satisfies Endpoint
 })
 
 /** The tracker's API, through the `HttpClient` the core gives the plugin. */
@@ -198,10 +191,10 @@ export const syncIssues = (tracker: Tracker, connection: Connection<Endpoint>) =
 ```ts title="plugins/tracker/src/server/index.ts"
 import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { TrackerRpcs } from "../shared/rpcs.ts"
 import { syncIssues } from "./issues.ts"
 import { Pins } from "./pins.ts"
-import { SETTINGS } from "./settings.ts"
 import { TRACKER_STORE } from "./store.ts"
 import { makeTracker, readEndpoint } from "./tracker.ts"
 
@@ -242,10 +235,8 @@ const Live = Layer.unwrap(
   }),
 )
 
-export default defineServerPlugin({
-  rpcs: TrackerRpcs,
+export default defineServerPlugin(TrackerPlugin, {
   layer: Live.pipe(Layer.provide(Pins.layer)),
-  settings: SETTINGS,
   store: TRACKER_STORE,
 })
 ```
@@ -333,6 +324,7 @@ saves the fake's address and a made-up token.
 import { defineSandboxPlugin, FakeStore } from "@daive/sdk/sandbox"
 import { Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
 
 /** The made-up token the seed saves, and the one the fake accepts. */
@@ -401,13 +393,13 @@ const routes = Layer.unwrap(
   }),
 )
 
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(TrackerPlugin, {
   remote: { routes },
   seed: (seed) =>
     Effect.gen(function* () {
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
       yield* seed.settings.save({ url: seed.remoteUrl })
-      yield* seed.settings.secret("token", FAKE_TOKEN)
+      yield* seed.settings.secret(TrackerPlugin.settings.token, FAKE_TOKEN)
     }),
 })
 ```

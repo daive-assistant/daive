@@ -10,11 +10,11 @@ for 30 days, and every plugin can read and follow every event.
 
 ## Declaring kinds
 
-A plugin declares the kinds it records, with local names; the full name is `<plugin>.<name>`:
+A plugin declares the kinds it records, with local names, on its server side (`Forge` is its
+[handle](/daive/docs/concepts/plugins/)); the full name is `<plugin>.<name>`:
 
 ```ts title="src/server/index.ts"
-export default defineServerPlugin({
-  rpcs: ForgeRpcs,
+export default defineServerPlugin(Forge, {
   layer: Live,
   events: [
     {

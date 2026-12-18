@@ -36,8 +36,11 @@ export const FORGE_STORE = defineStore({
 })
 ```
 
+The server side declares it, beside its layer (`Forge` is the plugin's
+[handle](/daive/docs/concepts/plugins/)):
+
 ```ts title="src/server/index.ts"
-export default defineServerPlugin({ rpcs: ForgeRpcs, layer: Live, store: FORGE_STORE })
+export default defineServerPlugin(Forge, { layer: Live, store: FORGE_STORE })
 ```
 
 A row is a JSON object that the plugin decodes with its own schemas; the declaration names only the

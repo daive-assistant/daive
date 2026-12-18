@@ -5,34 +5,40 @@ sidebar:
   order: 4
 ---
 
-A plugin declares its settings next to its server side. Daive generates a tab for them under
-Settings › Plugins, with a "Test connection" button when the plugin registers a check.
+A plugin declares its settings in its handle, each by its name, with `setting` of
+`@daive/sdk/plugin`: `text`, `url`, `secret`, `number`, `toggle`, `select`, `list` and `path`.
+Daive generates a tab for them under Settings › Plugins, with a "Test connection" button when the
+plugin registers a check.
 
-```ts title="src/server/index.ts"
-export default defineServerPlugin({
+```ts title="src/shared/plugin.ts"
+import { definePlugin, setting } from "@daive/sdk/plugin"
+import { HelloMessages } from "../messages.ts"
+import { HelloRpcs } from "./rpcs.ts"
+
+export const Hello = definePlugin("hello", {
   rpcs: HelloRpcs,
-  layer: Handlers,
-  settings: [
-    {
-      type: "text",
-      name: "greeting",
+  settings: {
+    greeting: setting.text({
       label: HelloMessages.text("greetingLabel"),
       default: "Hello",
       required: true,
-    },
-  ],
+    }),
+  },
 })
 ```
 
-The server side reads them through `PluginSettings`: `settings.read(schema)` gives the value you
-saved, the declared default for a field never saved, or the project's value for a field the project
-fixes.
+The server side reads them through `PluginSettings`: `settings.read(Hello.settings)` gives each
+value typed, by its name: the value you saved, the project's value for a field the project fixes,
+or else the declared default (`null` for a field with none). It never fails: a value that does not
+read as its type (an address that is not http or https, a number out of its bounds, a choice the
+setting does not offer) reads as the default. A name mistyped is an error of `pnpm typecheck`.
 
 ## Secrets
 
 A field of type `secret` is written to the vault, from the web, and never read back: the page shows
-whether it is set and its last four characters. A plugin reads it with `settings.secret(name)`. It
-never reaches `process.env`, a log, an event or an error.
+whether it is set and its last four characters. It is declared with `setting.secret`, and a plugin
+reads it by its reference in the handle, such as `settings.secret(Tracker.settings.token)`, which
+gives the redacted value or `null`; `settings.read` leaves secrets out. It never reaches `process.env`, a log, an event or an error.
 
 ## Fixed by the project
 
