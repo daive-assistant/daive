@@ -1,9 +1,15 @@
 import { pageField } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
-import { ErrorState, PageNotFound, SkeletonHeader, SkeletonText } from "@daive/sdk/ui"
+import {
+  DocumentTitleContext,
+  ErrorState,
+  PageNotFound,
+  SkeletonHeader,
+  SkeletonText,
+} from "@daive/sdk/ui"
 import { hrefOf, type PageProps, routeOf, usePageContext, usePath, useQuery } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { useEffect } from "react"
+import { useContext, useEffect } from "react"
 import { sessionAtom, sessionsFailedAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { sessionTabOf } from "../model/sessionsModel.ts"
@@ -32,9 +38,11 @@ const SessionPage = ({ params }: PageProps) => {
   })
   const request = useQuery().get("request")
   const known = session != null
+  // The title as the frame formats it (what waits for me, and the name of the app).
+  const format = useContext(DocumentTitleContext)
   useEffect(() => {
-    if (!known) document.title = `${t("title")} · Daive`
-  }, [known, t])
+    if (!known) document.title = format(t("title"))
+  }, [known, t, format])
 
   if (session != null) {
     return <SessionView key={session.id} session={session} tab={tab} request={request} />

@@ -11,6 +11,7 @@ export const DeskWebMessages = defineMessages("web.desk", {
     waiting: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: "1 waits for me", other: `${p.count} wait for me` }),
     nextStop: (p: { at: number }, f: Formatters) => `Claude stops next at ${f.time(p.at)}`,
+    tabMark: (p: { count: number; at: number }, f: Formatters) => `${p.count} · ${f.time(p.at)}`,
     list: "What waits for me",
     readFailed: "I could not read what waits for me.",
     emptyTitle: "Nothing waits for me",

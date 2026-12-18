@@ -5,6 +5,7 @@ import { hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
+import { deskItemsAtom, noticeHasLine } from "../../desk/index.ts"
 import { shownSessionsAtom } from "../../sessions/index.ts"
 import { preferencesAtom } from "../../settings/index.ts"
 import { markNotificationsReadAtom, notificationsAtom } from "../data/notifications.ts"
@@ -37,6 +38,8 @@ const browserGranted = (): boolean =>
  * What notifications do by themselves, mounted once by the shell:
  * - a notification that arrives while Daive is open shows as a toast, unless it is about the page
  *   I look at, which reads it at once; what arrived while Daive was closed stays in the bell;
+ * - the desk, when I look at it, already shows what waits for me: a notification that has a line
+ *   there makes no toast and stays unread;
  * - while Daive is not in front, the browser shows it too, when I asked for it in Settings ›
  *   Notifications and the browser allows it;
  * - the page I look at reads the unread notifications about it, as soon as the tab is visible:
@@ -60,6 +63,8 @@ export const NoticeEffects = () => {
   const showing = useAtomValue(showingAtom)
   const shownKey = placesShown(shownIds, showing).join("\n")
   const shown = useMemo(() => (shownKey === "" ? [] : shownKey.split("\n")), [shownKey])
+  // What already has a line on the desk, which is under my eyes on `/`: no toast for it.
+  const deskItems = useAtomValue(deskItemsAtom)
   const sourceName = (source: string) =>
     source === CORE_SOURCE ? t("core") : (plugins.find(({ id }) => id === source)?.name ?? source)
 
@@ -68,7 +73,15 @@ export const NoticeEffects = () => {
   // It runs on a new list or new words only; the rest is read as it is then.
   useEffect(() => {
     if (list === null) return
-    const plan = noticePlan(seen.current, list, path, visible, shown, worded)
+    const plan = noticePlan(
+      seen.current,
+      list,
+      path,
+      visible,
+      shown,
+      worded,
+      (notification) => path === "/" && noticeHasLine(deskItems, notification),
+    )
     seen.current = plan.seen
     if (plan.read.length > 0) markRead({ payload: { ids: plan.read } })
     for (const notification of browserNotices(plan.toast, {

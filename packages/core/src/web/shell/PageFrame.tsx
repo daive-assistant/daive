@@ -7,10 +7,9 @@ import {
   ListSkeleton,
   SkeletonHeader,
 } from "@daive/sdk/ui"
-import { useAtomValue } from "@effect/atom-react"
 import { RotateCw } from "lucide-react"
 import { Component, type ReactNode, Suspense, useCallback, useLayoutEffect } from "react"
-import { waitingCountAtom, withWaitingCount } from "../features/desk/index.ts"
+import { useTabMark, withWaitingMark } from "../features/desk/index.ts"
 import { ShellMessages } from "../messages.ts"
 
 const formatTitle = (page: string) => `${page} · Daive`
@@ -73,7 +72,8 @@ class PageBoundary extends Component<{ readonly children: ReactNode }, BoundaryS
 
 /**
  * The frame of every page, the core's and the plugins': the window's title ("Plugins · Daive"),
- * with the count of what waits for me before it ("(7) Plugins · Daive"), until the page's own
+ * with the count of what waits for me and the time of Claude's next stop before it
+ * ("(7 · 2:32 PM) Plugins · Daive"), until the page's own
  * header sets one through the same format, a skeleton while the page's chunk loads, its failure kept
  * inside the frame, and the layout: `scroll`, the frame scrolls; `fill`, the page's panes manage
  * their own.
@@ -89,12 +89,10 @@ export const PageFrame = ({
 }) => {
   const text = useText()
   const fallback = text(title)
-  const waiting = useAtomValue(waitingCountAtom)
-  // The count of what waits for me before every title: a page that sets its own goes through it.
-  const format = useCallback(
-    (page: string) => withWaitingCount(formatTitle(page), waiting),
-    [waiting],
-  )
+  const mark = useTabMark()
+  // What waits for me, and when Claude stops next, before every title: a page that sets its own
+  // goes through it.
+  const format = useCallback((page: string) => withWaitingMark(formatTitle(page), mark), [mark])
   // Before the page's own effects, so that its header's title wins.
   useLayoutEffect(() => {
     document.title = format(fallback)

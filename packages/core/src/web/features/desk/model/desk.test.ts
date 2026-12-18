@@ -1,6 +1,6 @@
 import { AttentionItem, type AttentionTier, literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { shownLinesOf, TIER_SHOWN, tierGroupsOf, waitingCountOf, withWaitingCount } from "./desk.ts"
+import { shownLinesOf, TIER_SHOWN, tierGroupsOf, waitingCountOf, withWaitingMark } from "./desk.ts"
 
 const item = (id: string, tier: AttentionTier) =>
   new AttentionItem({
@@ -40,8 +40,8 @@ describe("the desk's model", () => {
     const view = { items: [item("a", "review")], snoozed: [], nextDeadline: null }
     assert.strictEqual(waitingCountOf(view), 1)
     assert.isNull(waitingCountOf({ ...view, items: [] }))
-    assert.strictEqual(withWaitingCount("Desk · Daive", 7), "(7) Desk · Daive")
-    assert.strictEqual(withWaitingCount("Desk · Daive", null), "Desk · Daive")
+    assert.strictEqual(withWaitingMark("Desk · Daive", "7"), "(7) Desk · Daive")
+    assert.strictEqual(withWaitingMark("Desk · Daive", null), "Desk · Daive")
   })
 
   it("draws 20 lines a place, the rest counted, the line open always, a place expanded whole", () => {

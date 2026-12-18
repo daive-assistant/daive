@@ -1,6 +1,7 @@
 import { useT } from "@daive/sdk/i18n/react"
 import { Toaster } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
+import { DeskSignals } from "../features/desk/index.ts"
 import { NoticeEffects } from "../features/notifications/index.ts"
 import { PresenceReporter } from "../features/sync/index.ts"
 import { ShellMessages } from "../messages.ts"
@@ -23,7 +24,8 @@ import { useMediaQuery, WIDE } from "./useWide.ts"
  * page on the canvas, aligned right, the page in a card floating beside it (radius 16, a soft
  * shadow and a hairline ring), the connection banner over it, the toasts in its corner, the
  * plugins' controls under it. Once for the app: the palette, the core's shortcuts and their
- * sheet, the plugins' overlays, what the plugins keep up in the background, and in the sandbox
+ * sheet, the plugins' overlays, what the plugins keep up in the background, the desk's hourglass in the tab's icon, and in the
+ * sandbox
  * its Devtools (outside `<main>`).
  */
 export const Shell = () => {
@@ -64,6 +66,7 @@ export const Shell = () => {
       <PluginOverlays />
       <PluginBackgrounds />
       <NoticeEffects />
+      <DeskSignals />
       <PresenceReporter />
       <DevtoolsMount />
     </div>

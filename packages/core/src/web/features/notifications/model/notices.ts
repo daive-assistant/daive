@@ -59,7 +59,10 @@ export const MAX_NOTICE_TOASTS = 4
  * - the other unread ones are toasted, the newest last, four at most, once their words are here
  *   (`worded`): a plugin's notices may come before its catalogs do, and a toast's title is
  *   rendered once. One still waiting is left out of the next `seen`, so that it toasts when its
- *   words come.
+ *   words come;
+ * - those `quiet` (which already have a line on the desk, when it is under my eyes) make no toast
+ *   and stay unread, while the tab is visible: a hidden tab changes nothing, they toast and the
+ *   browser tells them.
  */
 export const noticePlan = (
   seen: ReadonlySet<string> | null,
@@ -68,6 +71,7 @@ export const noticePlan = (
   visible: boolean,
   shown: ReadonlyArray<string> = [],
   worded: (notification: Notification) => boolean = () => true,
+  quiet: (notification: Notification) => boolean = () => false,
 ): {
   readonly toast: ReadonlyArray<Notification>
   readonly read: ReadonlyArray<string>
@@ -82,8 +86,11 @@ export const noticePlan = (
   const here = fresh.filter(
     (notification) => visible && isAboutShown(notification.href, path, shown),
   )
+  const quieted = fresh.filter(
+    (notification) => visible && !here.includes(notification) && quiet(notification),
+  )
   const elsewhere = fresh
-    .filter((notification) => !here.includes(notification))
+    .filter((notification) => !here.includes(notification) && !quieted.includes(notification))
     .toSorted((a, b) => a.at - b.at)
   const waiting = new Set(elsewhere.filter((notification) => !worded(notification)))
   return {
