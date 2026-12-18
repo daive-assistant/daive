@@ -35,7 +35,16 @@ import {
   triggersFacetOf,
 } from "../../../src/server/triggers/index.ts"
 import { keyOf } from "../../helpers.ts"
-import { requestFor, runsApp, runWhen, withHome, workspaceAt } from "../runs/runsKit.ts"
+import {
+  fire,
+  launch as launched,
+  requestFor,
+  runOf,
+  runsApp,
+  waitStatus,
+  withHome,
+  workspaceAt,
+} from "../runs/runsKit.ts"
 
 const ISSUE_7 = { kind: "acme.issue", id: "7" } as const
 const ISSUE_8 = { kind: "acme.issue", id: "8" } as const
@@ -108,23 +117,12 @@ const ping = (
     }),
   ).pipe(Effect.map((dispatched) => dispatched.event.id))
 
-/** The firing of the rule `id` of `owner` for `event`, once it settled. */
+/** What came of `event` for the rule `id` of `owner`, once it settled. */
 const firingOf = (event: string, id = "r-1", owner = "acme") =>
-  Effect.flatMap(Rules, (rules) =>
-    rules.view.pipe(
-      Stream.map((view) =>
-        view.firings.find(
-          (one) => one.id === `${owner}/${id}@${event}` && one.status !== "launching",
-        ),
-      ),
-      Stream.filter((one): one is Firing => one !== undefined),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-      Effect.timeout("10 seconds"),
-    ),
-  )
+  Effect.flatMap(Rules, (rules) => fire(rules.firingsChanges, event, id, owner))
 
-const succeeded = (run: Run) => run.status === "succeeded"
+/** The run `id` once it succeeded. */
+const succeeded = (id: string | null) => waitStatus(id ?? "", "succeeded")
 
 const setGuardrails = (patch: Partial<typeof DEFAULT_AUTOMATIONS>) =>
   Effect.flatMap(Preferences, (preferences) =>
@@ -186,10 +184,10 @@ describe("the firing engine", () => {
 
         const event = yield* ping(ISSUE_7, { branch: "feature" })
         const fired = yield* firingOf(event, "r-1", "core")
-        assert.strictEqual(fired.status, "launched")
+        assert.strictEqual(fired.outcome, "started")
         assert.deepStrictEqual(fired.target, ISSUE_7)
         assert.strictEqual(fired.depth, 1)
-        const run = yield* runWhen(fired.run ?? "", succeeded)
+        const run = yield* succeeded(fired.run)
         // Alone: approved (I saved it), attended, not released by me.
         assert.deepStrictEqual(run.launchedBy, {
           _tag: "Rule",
@@ -206,7 +204,7 @@ describe("the firing engine", () => {
         )
         // In `queue`, it waits for my go-ahead, launches nothing, and tells me once.
         const queued = yield* firingOf(event, "r-3")
-        assert.strictEqual(queued.status, "queued")
+        assert.strictEqual(queued.outcome, "held")
         assert.isNull(queued.run)
         yield* Effect.sleep("50 millis")
         assert.deepStrictEqual(
@@ -243,7 +241,7 @@ describe("the firing engine", () => {
         const own = yield* ping(ISSUE_7, {}, { byDaive: true })
         const after = yield* ping()
         // Read in order: once the last one fired, the others were read.
-        assert.strictEqual((yield* firingOf(after)).status, "queued")
+        assert.strictEqual((yield* firingOf(after)).outcome, "held")
         const all = yield* rules.firings
         assert.deepStrictEqual(
           all.map((one) => one.event.id),
@@ -264,7 +262,7 @@ describe("the firing engine", () => {
           yield* (yield* Rules).save("acme", rule())
           const event = yield* ping()
           const fired = yield* firingOf(event)
-          yield* runWhen(fired.run ?? "", succeeded)
+          yield* succeeded(fired.run)
           return { event, fired }
         }).pipe(Effect.provide(triggersApp(home, workspaces)), Effect.scoped)
 
@@ -274,10 +272,11 @@ describe("the firing engine", () => {
         writeFileSync(rulesPath, JSON.stringify({ ...held, readUpTo: { at: 0, id: "" } }))
         const firingsPath = join(home, FIRINGS_FILE_NAME)
         const fired = JSON.parse(readFileSync(firingsPath, "utf8"))
+        const kept = fired.firings.find((one: Firing) => one.id === first.fired.id)
         const cut = {
-          ...first.fired,
+          ...kept,
           id: "acme/r-1@cut",
-          event: { ...first.fired.event, id: "cut" },
+          event: { ...kept.event, id: "cut" },
           status: "launching",
           run: null,
         }
@@ -291,11 +290,11 @@ describe("the firing engine", () => {
           yield* start
           const rules = yield* Rules
           const recovered = yield* firingOf("cut")
-          assert.strictEqual(recovered.status, "queued")
+          assert.strictEqual(recovered.outcome, "held")
           assert.strictEqual(keyOf(recovered.note), "core.triggers.note.interrupted")
           // Its run was made: launched, never offered to run a second time.
           const made = yield* firingOf(first.event)
-          assert.strictEqual(made.status, "launched")
+          assert.strictEqual(made.outcome, "started")
           assert.strictEqual(made.run, first.fired.run)
           // A new event fires; the one read again does not, a second time.
           const next = yield* ping()
@@ -317,29 +316,29 @@ describe("the firing engine", () => {
 
           yield* setGuardrails({ paused: true })
           const paused = yield* firingOf(yield* ping())
-          assert.strictEqual(paused.status, "queued")
+          assert.strictEqual(paused.outcome, "held")
           assert.strictEqual(keyOf(paused.note), "core.triggers.note.paused")
 
           yield* setGuardrails({ perRuleDay: 1 })
           const once = yield* firingOf(yield* ping())
-          assert.strictEqual(once.status, "launched")
-          yield* runWhen(once.run ?? "", succeeded)
+          assert.strictEqual(once.outcome, "started")
+          yield* succeeded(once.run)
           const twice = yield* firingOf(yield* ping())
-          assert.strictEqual(twice.status, "queued")
+          assert.strictEqual(twice.outcome, "held")
           assert.strictEqual(keyOf(twice.note), "core.triggers.note.capReached")
 
           yield* setGuardrails({ perRun: 1 })
           const inRun = yield* firingOf(yield* ping(ISSUE_7, {}, { run: "r-x", root: "r-x" }))
-          assert.strictEqual(inRun.status, "launched")
+          assert.strictEqual(inRun.outcome, "started")
           assert.strictEqual(inRun.root, "r-x")
-          yield* runWhen(inRun.run ?? "", succeeded)
+          yield* succeeded(inRun.run)
           const againInRun = yield* firingOf(yield* ping(ISSUE_7, {}, { run: "r-x", root: "r-x" }))
-          assert.strictEqual(againInRun.status, "skipped")
+          assert.strictEqual(againInRun.outcome, "skipped")
           assert.strictEqual(keyOf(againInRun.note), "core.triggers.note.perRun")
 
           yield* setGuardrails({ depth: 3 })
           const deep = yield* firingOf(yield* ping(ISSUE_7, {}, { depth: 3 }))
-          assert.strictEqual(deep.status, "skipped")
+          assert.strictEqual(deep.outcome, "skipped")
           assert.strictEqual(deep.depth, 4)
           assert.strictEqual(keyOf(deep.note), "core.triggers.note.depth")
         }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
@@ -355,28 +354,28 @@ describe("the firing engine", () => {
           const rules = yield* Rules
           yield* rules.save("acme", rule())
           const first = yield* firingOf(yield* ping())
-          assert.strictEqual(first.status, "launched")
-          yield* runWhen(first.run ?? "", (it) => it.status === "running")
+          assert.strictEqual(first.outcome, "started")
+          yield* waitStatus(first.run ?? "", "running")
           const busy = yield* firingOf(yield* ping())
-          assert.strictEqual(busy.status, "skipped")
+          assert.strictEqual(busy.outcome, "skipped")
           assert.strictEqual(busy.run, first.run)
           assert.strictEqual(keyOf(busy.note), "core.triggers.note.busy")
 
           // One run launched alone is under way: with a cap of one, the next waits for me.
           yield* setGuardrails({ atOnce: 1 })
           const crowded = yield* firingOf(yield* ping(ISSUE_8))
-          assert.strictEqual(crowded.status, "queued")
+          assert.strictEqual(crowded.outcome, "held")
           assert.strictEqual(keyOf(crowded.note), "core.triggers.note.atOnce")
           // My go-ahead is not held by it.
           const { run } = yield* (yield* RpcTest.makeClient(TriggerRpcs)).RunQueuedFiring({
             id: crowded.id,
           })
-          const released = yield* runWhen(run, (it) => it.status === "running")
+          const released = yield* waitStatus(run, "running")
           assert.isTrue(released.launchedBy._tag === "Rule" && released.launchedBy.released)
           // Nor does a run I released count among those launched alone.
           yield* setGuardrails({ atOnce: 2 })
           const second = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }))
-          assert.strictEqual(second.status, "launched")
+          assert.strictEqual(second.outcome, "started")
 
           // On no target, it cannot be planned alone: it waits for me, saying why.
           yield* setGuardrails({})
@@ -388,7 +387,7 @@ describe("the firing engine", () => {
             trust: "own",
           })
           const waits = yield* firingOf(nowhere.event.id, "r-2")
-          assert.strictEqual(waits.status, "queued")
+          assert.strictEqual(waits.outcome, "held")
           assert.isNull(waits.run)
           assert.isNotNull(waits.note)
         }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
@@ -415,7 +414,7 @@ describe("the firing engine", () => {
           const off = yield* ping(ISSUE_7, { branch: "feature" })
           const on = yield* ping(ISSUE_7, { branch: "main" })
           const waits = yield* firingOf(on)
-          assert.strictEqual(waits.status, "queued")
+          assert.strictEqual(waits.outcome, "held")
           const pong = yield* (yield* Events).dispatch({
             name: "custom.pong",
             data: { branch: "feature" },
@@ -424,13 +423,13 @@ describe("the firing engine", () => {
             entity: ISSUE_8,
           })
           const other = yield* firingOf(pong.event.id)
-          assert.strictEqual(other.status, "queued")
+          assert.strictEqual(other.outcome, "held")
           assert.isFalse((yield* rules.firings).some((one) => one.event.id === off))
 
           // My go-ahead: its rule launches on its event, released by me, attended.
           const client = yield* RpcTest.makeClient(TriggerRpcs)
           const { run } = yield* client.RunQueuedFiring({ id: waits.id })
-          const ran = yield* runWhen(run, succeeded)
+          const ran = yield* succeeded(run)
           assert.deepStrictEqual(ran.launchedBy, {
             _tag: "Rule",
             rule: "acme/r-1",
@@ -441,18 +440,16 @@ describe("the firing engine", () => {
             name: "Ping",
           })
           assert.isTrue(ran.attended)
-          const released = (yield* rules.firings).find((one) => one.id === waits.id)
-          assert.strictEqual(released?.status, "launched")
-          assert.strictEqual(released?.run, run)
-          assert.isTrue(released?.released)
+          const released = yield* firingOf(on)
+          assert.strictEqual(released.outcome, "started")
+          assert.strictEqual(released.run, run)
+          assert.isTrue(released.released)
           // Its owner reads it again, launched: it followed it while it waited.
-          const followed = yield* rules.follow("acme", waits.settledAt).pipe(
-            Stream.filter((one) => one.id === waits.id),
-            Stream.runHead,
-            Effect.map(Option.getOrThrow),
-            Effect.timeout("10 seconds"),
+          const followed = yield* fire(
+            rules.follow("acme", waits.settledAt).pipe(Stream.map((one) => [one])),
+            on,
           )
-          assert.strictEqual(followed.status, "launched")
+          assert.strictEqual(followed.outcome, "started")
 
           // Twice, or one that is not there: refused, saying why.
           const again = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
@@ -486,19 +483,27 @@ describe("the firing engine", () => {
         yield* registerAcme(() => Deferred.await(left))
         const engine = yield* TriggerEngine
         const launch = (trigger: string, id: string, plugin = "acme") =>
-          triggersFacetOf(engine, plugin).launch({
-            trigger,
-            subject: TRIAGE,
-            targets: [{ kind: "acme.issue", id }],
+          launched(
+            triggersFacetOf(engine, plugin).launch({
+              trigger,
+              subject: TRIAGE,
+              targets: [{ kind: "acme.issue", id }],
+            }),
+          )
+        /** What came of the launch, and why when it did not start. */
+        const outcomeOf = (trigger: string, id: string, plugin?: string) =>
+          Effect.map(launch(trigger, id, plugin), (one) => {
+            assert.deepStrictEqual(one.needs, [])
+            return [one.outcome, keyOf(one.message)]
           })
-        const refusalOf = (trigger: string, id: string, plugin?: string) =>
-          Effect.map(Effect.flip(launch(trigger, id, plugin)), (refused) => {
-            assert.deepStrictEqual(refused.needs, [])
-            return keyOf(refused.message)
-          })
+        const startedOf = (trigger: string, id: string, plugin?: string) =>
+          Effect.map(launch(trigger, id, plugin), runOf)
 
         yield* setGuardrails({ paused: true })
-        assert.strictEqual(yield* refusalOf("nightly", "1"), "core.triggers.note.paused")
+        assert.deepStrictEqual(yield* outcomeOf("nightly", "1"), [
+          "refused",
+          "core.triggers.note.paused",
+        ])
 
         // At once: the runs of the rules and of the triggers count together, mine does not.
         yield* setGuardrails({ atOnce: 2, perRuleDay: 2 })
@@ -506,25 +511,31 @@ describe("the firing engine", () => {
           yield* requestFor(TRIAGE, [ISSUE_8], [workspaceAt("api", folder)]),
           { _tag: "Me" },
         )
-        const first = yield* launch("nightly", "1")
+        const first = yield* startedOf("nightly", "1")
         assert.deepStrictEqual(
           [first.launchedBy, first.attended],
           [{ _tag: "Trigger", trigger: "acme/nightly", approved: false }, false],
         )
         yield* (yield* Rules).save("core", rule())
         const fired = yield* firingOf(yield* ping(ISSUE_7), "r-1", "core")
-        assert.strictEqual(fired.status, "launched")
-        assert.strictEqual(yield* refusalOf("nightly", "2"), "core.triggers.note.atOnce")
+        assert.strictEqual(fired.outcome, "started")
+        assert.deepStrictEqual(yield* outcomeOf("nightly", "2"), [
+          "refused",
+          "core.triggers.note.atOnce",
+        ])
         const held = yield* firingOf(yield* ping({ kind: "acme.issue", id: "9" }), "r-1", "core")
         assert.strictEqual(keyOf(held.note), "core.triggers.note.atOnce")
 
         // Of the day: each trigger has its own count, as each rule has; a refusal does not count.
         yield* Deferred.succeed(left, undefined)
-        for (const id of [mine.id, first.id, fired.run ?? ""]) yield* runWhen(id, succeeded)
-        yield* runWhen((yield* launch("nightly", "2")).id, succeeded)
-        assert.strictEqual(yield* refusalOf("nightly", "3"), "core.triggers.note.capReached")
-        yield* runWhen((yield* launch("weekly", "3")).id, succeeded)
-        yield* runWhen((yield* launch("nightly", "3", "other")).id, succeeded)
+        for (const id of [mine.id, first.id, fired.run]) yield* succeeded(id)
+        yield* succeeded((yield* startedOf("nightly", "2")).id)
+        assert.deepStrictEqual(yield* outcomeOf("nightly", "3"), [
+          "refused",
+          "core.triggers.note.capReached",
+        ])
+        yield* succeeded((yield* startedOf("weekly", "3")).id)
+        yield* succeeded((yield* startedOf("nightly", "3", "other")).id)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -552,29 +563,29 @@ describe("the firing engine", () => {
             subject: TRIAGE,
             targets: [{ kind: "acme.issue", id }],
           })
-        const failed = (run: Run) => run.status === "failed"
+        // A plugin's Resume stays refused past the pause and the cap at once: nothing queues it.
         const refusalOf = (id: string) =>
           Effect.map(Effect.flip(engine.resumeFor(id)), (refused) => keyOf(refused.message))
         const broke = yield* launch("7")
-        yield* runWhen(broke.id, failed)
+        yield* waitStatus(broke.id, "failed")
         const mine = yield* (yield* Launcher).launch(
           yield* requestFor(TRIAGE, [ISSUE_7], [workspaceAt("api", folder)]),
           { _tag: "Me" },
         )
-        yield* runWhen(mine.id, failed)
+        yield* waitStatus(mine.id, "failed")
 
         yield* setGuardrails({ paused: true })
         assert.strictEqual(yield* refusalOf(broke.id), "core.triggers.note.paused")
         // A run I launched is no automation's: nothing holds it.
         yield* engine.resumeFor(mine.id)
-        yield* runWhen(mine.id, succeeded)
+        yield* succeeded(mine.id)
 
         yield* setGuardrails({ atOnce: 1 })
         yield* launch("8")
         assert.strictEqual(yield* refusalOf(broke.id), "core.triggers.note.atOnce")
         yield* setGuardrails({ atOnce: 2 })
         yield* engine.resumeFor(broke.id)
-        yield* runWhen(broke.id, succeeded)
+        yield* succeeded(broke.id)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -614,14 +625,14 @@ describe("the firing engine", () => {
           targets: [ISSUE_7],
         })
         const child = yield* Deferred.await(stepped)
-        yield* runWhen(child, (run) => run.status === "failed")
+        yield* waitStatus(child, "failed")
 
         yield* setGuardrails({ paused: true })
         const refused = yield* Effect.flip(engine.resumeFor(child))
         assert.strictEqual(keyOf(refused.message), "core.triggers.note.paused")
         yield* setGuardrails({ paused: false })
         yield* engine.resumeFor(child)
-        yield* runWhen(child, succeeded)
+        yield* succeeded(child)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -634,7 +645,7 @@ describe("the firing engine", () => {
         const triggers = triggersFacetOf(yield* TriggerEngine, "acme")
         const both = yield* Effect.all(
           ["1", "2"].map((id) =>
-            Effect.result(
+            launched(
               triggers.launch({
                 trigger: "nightly",
                 subject: TRIAGE,
@@ -644,7 +655,7 @@ describe("the firing engine", () => {
           ),
           { concurrency: "unbounded" },
         )
-        assert.deepStrictEqual(both.map((one) => one._tag).sort(), ["Failure", "Success"])
+        assert.deepStrictEqual(both.map((one) => one.outcome).sort(), ["refused", "started"])
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -664,12 +675,12 @@ describe("the firing engine", () => {
 
         const event = yield* ping()
         const waits = yield* firingOf(event)
-        assert.strictEqual(waits.status, "queued")
+        assert.strictEqual(waits.outcome, "held")
         assert.isNull(waits.run)
         const { run } = yield* (yield* RpcTest.makeClient(TriggerRpcs)).RunQueuedFiring({
           id: waits.id,
         })
-        const ran = yield* runWhen(run, succeeded)
+        const ran = yield* succeeded(run)
         assert.isTrue(ran.attended)
         assert.isTrue(ran.launchedBy._tag === "Rule" && ran.launchedBy.released === true)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
@@ -682,13 +693,14 @@ describe("the firing engine", () => {
         yield* registerAcme(() => Effect.void)
         const client = yield* RpcTest.makeClient(TriggerRpcs)
         yield* client.SaveRule({ rule: rule({ mode: "queue" }) })
-        const waits = yield* firingOf(yield* ping(), "r-1", "core")
-        assert.strictEqual(waits.status, "queued")
+        const event = yield* ping()
+        const waits = yield* firingOf(event, "r-1", "core")
+        assert.strictEqual(waits.outcome, "held")
         yield* client.SaveRule({ rule: rule({ mode: "queue", enabled: false }) })
         const refused = yield* client.RunQueuedFiring({ id: waits.id }).pipe(Effect.flip)
         assert.strictEqual(keyOf(refused.message), "core.triggers.release.ruleOff")
-        const still = (yield* (yield* Rules).firings).find((one) => one.id === waits.id)
-        assert.deepStrictEqual([still?.status, still?.run], ["queued", null])
+        const still = yield* firingOf(event, "r-1", "core")
+        assert.deepStrictEqual([still.outcome, still.run], ["held", null])
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
@@ -699,16 +711,17 @@ describe("the firing engine", () => {
         yield* registerAcme(() => Effect.void)
         const client = yield* RpcTest.makeClient(TriggerRpcs)
         yield* client.SaveRule({ rule: rule() })
-        const fired = yield* firingOf(yield* ping(), "r-1", "core")
+        const event = yield* ping()
+        const fired = yield* firingOf(event, "r-1", "core")
         assert.deepStrictEqual(
-          [fired.status, fired.run, keyOf(fired.note)],
-          ["queued", null, "core.triggers.note.launchFailed"],
+          [fired.outcome, fired.run, keyOf(fired.note)],
+          ["held", null, "core.triggers.note.launchFailed"],
         )
         // My go-ahead dies the same: refused with why, and it waits again.
         const refused = yield* client.RunQueuedFiring({ id: fired.id }).pipe(Effect.flip)
         assert.strictEqual(keyOf(refused.message), "core.triggers.note.launchFailed")
-        const again = (yield* (yield* Rules).firings).find((one) => one.id === fired.id)
-        assert.deepStrictEqual([again?.status, again?.released], ["queued", undefined])
+        const again = yield* firingOf(event, "r-1", "core")
+        assert.deepStrictEqual([again.outcome, again.released], ["held", false])
       }).pipe(
         Effect.provide(
           triggersApp(home, [workspaceAt("api", folder)], told(), (real) =>
@@ -728,16 +741,16 @@ describe("the firing engine", () => {
       const workspaces = [workspaceAt("api", folder)]
       // Set once the test has planned it: my launch, made just before the rule's launch.
       let mine: LaunchRequest | undefined
-      const launched: Array<string> = []
+      const mineLaunched: Array<string> = []
       return Effect.gen(function* () {
         yield* registerAcme(() => Effect.never)
         mine = yield* requestFor(TRIAGE, [ISSUE_7], workspaces)
         yield* (yield* Rules).save("core", rule())
         const fired = yield* firingOf(yield* ping(), "r-1", "core")
-        assert.strictEqual(launched.length, 1)
+        assert.strictEqual(mineLaunched.length, 1)
         assert.deepStrictEqual(
-          [fired.status, fired.run, keyOf(fired.note)],
-          ["skipped", launched[0], "core.triggers.note.busy"],
+          [fired.outcome, fired.run, keyOf(fired.note)],
+          ["skipped", mineLaunched[0], "core.triggers.note.busy"],
         )
       }).pipe(
         Effect.provide(
@@ -748,7 +761,7 @@ describe("the firing engine", () => {
                 Effect.gen(function* () {
                   if (mine !== undefined) {
                     const run = yield* Effect.orDie(real.launch(mine, { _tag: "Me" }))
-                    launched.push(run.id)
+                    mineLaunched.push(run.id)
                   }
                   return yield* real.launchByRule(rule, firing)
                 }),
@@ -772,34 +785,28 @@ describe("the firing engine", () => {
         const event = yield* ping()
         const waiting = yield* firingOf(event, "r-1", "core")
         const theirs = yield* firingOf(event, "r-1", "acme")
-        assert.deepStrictEqual([waiting.status, theirs.status], ["queued", "queued"])
+        assert.deepStrictEqual([waiting.outcome, theirs.outcome], ["held", "held"])
 
         // I dismiss what waits for me, mine and the plugin's alike: the page drains both queues.
         yield* client.DismissFirings({ ids: [waiting.id, theirs.id] })
-        const after = yield* rules.firings
-        assert.strictEqual(after.find((one) => one.id === waiting.id)?.status, "skipped")
-        assert.strictEqual(after.find((one) => one.id === theirs.id)?.status, "skipped")
-        assert.strictEqual(
-          keyOf(after.find((one) => one.id === theirs.id)?.note),
-          "core.triggers.note.dismissed",
-        )
+        assert.strictEqual((yield* firingOf(event, "r-1", "core")).outcome, "skipped")
+        const dismissed = yield* firingOf(event, "r-1", "acme")
+        assert.strictEqual(dismissed.outcome, "skipped")
+        assert.strictEqual(keyOf(dismissed.note), "core.triggers.note.dismissed")
         // A plugin's dismissal still touches its own only.
         const again = yield* ping()
         const mineAgain = yield* firingOf(again, "r-1", "core")
         yield* rules.dismiss("acme", [mineAgain.id])
-        assert.strictEqual(
-          (yield* rules.firings).find((one) => one.id === mineAgain.id)?.status,
-          "queued",
-        )
+        assert.strictEqual((yield* firingOf(again, "r-1", "core")).outcome, "held")
 
         // Deleting my rule dismisses what waits for it; the plugin's rule stays.
         const next = yield* ping()
         const left = yield* firingOf(next, "r-1", "core")
-        assert.strictEqual(left.status, "queued")
+        assert.strictEqual(left.outcome, "held")
         yield* client.DeleteRule({ id: "r-1" })
-        const gone = (yield* rules.firings).find((one) => one.id === left.id)
-        assert.strictEqual(gone?.status, "skipped")
-        assert.strictEqual(keyOf(gone?.note), "core.triggers.note.dismissed")
+        const gone = yield* firingOf(next, "r-1", "core")
+        assert.strictEqual(gone.outcome, "skipped")
+        assert.strictEqual(keyOf(gone.note), "core.triggers.note.dismissed")
         assert.deepStrictEqual(
           (yield* rules.list).map((one) => `${one.owner}/${one.id}`),
           ["acme/r-1"],

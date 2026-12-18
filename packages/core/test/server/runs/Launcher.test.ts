@@ -34,10 +34,13 @@ import { HeldSessions } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import {
+  type Launched,
+  launch,
   onDisk,
   planFor,
   requestFor,
   runEnded,
+  runOf,
   runsApp,
   runWhen,
   seen,
@@ -49,6 +52,16 @@ const ME = { _tag: "Me" } as const
 const NEW_SESSION = { kind: "session", name: "new" } as const
 const API = [{ kind: "workspace", id: "api" }] as const
 const ISSUE = { kind: "acme.issue", id: "7" } as const
+
+/** The runs a `Busy` names, else the tag of each need, for each launch that did not start. */
+const busyOf = (launches: ReadonlyArray<Launched>) =>
+  launches
+    .filter((one) => one.outcome !== "started")
+    .map((one) => one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)))
+
+/** The runs of the launches that started. */
+const startedOf = (launches: ReadonlyArray<Launched>) =>
+  launches.filter((one) => one.outcome === "started").map(runOf)
 
 const needKeys = (needs: ReadonlyArray<Need>) =>
   needs.map((need) =>
@@ -166,22 +179,18 @@ describe("Launcher.launch", () => {
         const request = yield* requestFor({ kind: "acme", name: "hold" }, [ISSUE], workspaces)
         const launcher = yield* Launcher
         const both = yield* Effect.all(
-          [
-            Effect.result(launcher.launch(request, ME)),
-            Effect.result(launcher.launch(request, ME)),
-          ],
+          [launch(launcher.launch(request, ME)), launch(launcher.launch(request, ME))],
           { concurrency: "unbounded" },
         )
-        const started = both.flatMap((one) => (one._tag === "Success" ? [one.success] : []))
-        const refused = both.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []))
+        const started = startedOf(both)
         assert.strictEqual(started.length, 1)
         assert.deepStrictEqual(
-          refused.map((one) =>
-            one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)),
-          ),
-          [[started[0]?.id]],
+          both.map((one) => one.outcome).sort(),
+          ["refused", "started"],
         )
-        assert.strictEqual(keyOf(refused[0]?.message), "core.launch.busy")
+        assert.deepStrictEqual(busyOf(both), [[started[0]?.id]])
+        const refused = both.find((one) => one.outcome === "refused")
+        assert.strictEqual(keyOf(refused?.message), "core.launch.busy")
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
@@ -199,11 +208,9 @@ describe("Launcher.launch", () => {
 
         // A launch of mine there first: the rule's is refused, naming my run.
         const mine = yield* launcher.launch(yield* requestFor(subject, [ISSUE], workspaces), ME)
-        const refused = yield* Effect.flip(launcher.launchByRule(rule, firing))
-        assert.deepStrictEqual(
-          refused.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)),
-          [mine.id],
-        )
+        const refused = yield* launch(launcher.launchByRule(rule, firing))
+        assert.strictEqual(refused.outcome, "refused")
+        assert.deepStrictEqual(busyOf([refused]), [[mine.id]])
         // My go-ahead is not held by it.
         const released = yield* launcher.launchByRule(rule, {
           ...firing,
@@ -216,18 +223,14 @@ describe("Launcher.launch", () => {
         const other = { ...firing, target: { kind: "acme.issue", id: "8" } }
         const both = yield* Effect.all(
           [
-            Effect.result(launcher.launchByRule(rule, { ...other, event: "ev-2" })),
-            Effect.result(launcher.launchByRule(rule, { ...other, event: "ev-3" })),
+            launch(launcher.launchByRule(rule, { ...other, event: "ev-2" })),
+            launch(launcher.launchByRule(rule, { ...other, event: "ev-3" })),
           ],
           { concurrency: "unbounded" },
         )
-        const started = both.flatMap((one) => (one._tag === "Success" ? [one.success] : []))
-        const held = both.flatMap((one) => (one._tag === "Failure" ? [one.failure] : []))
+        const started = startedOf(both)
         assert.strictEqual(started.length, 1)
-        assert.deepStrictEqual(
-          held.map((one) => one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag))),
-          [[started[0]?.id]],
-        )
+        assert.deepStrictEqual(busyOf(both), [[started[0]?.id]])
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
