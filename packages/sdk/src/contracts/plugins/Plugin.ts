@@ -10,6 +10,19 @@ import { PluginManifest } from "./Manifest.ts"
 export const PluginState = Schema.Literals(["active", "failed"])
 export type PluginState = typeof PluginState.Type
 
+/**
+ * What of a plugin ran and kept it from being swapped: a run of one of its kinds, or a call of
+ * one of its tools or functions; `href` leads to it.
+ */
+export const ReloadBusy = Schema.Struct({
+  kind: Schema.Literals(["run", "call"]),
+  label: Schema.String,
+  /** Epoch ms. */
+  since: Schema.Number,
+  href: Schema.NullOr(Schema.String),
+})
+export type ReloadBusy = typeof ReloadBusy.Type
+
 /** A plugin the project lists, and what this Daive does with it: listed is active. */
 export class Plugin extends Schema.Class<Plugin>("Plugin")({
   manifest: PluginManifest,
