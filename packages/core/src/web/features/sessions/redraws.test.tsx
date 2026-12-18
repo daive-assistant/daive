@@ -178,7 +178,7 @@ describe("what a draft redraws", () => {
       }
       assert.include(mounted.container.textContent, `Hel${"lo".repeat(10)}`)
       assert.strictEqual(rendersOf("AnswerBlock"), 10)
-      for (const part of ["RowView", "TurnView", "SessionTop", "Composer"]) {
+      for (const part of ["RowView", "TurnView", "SessionHeader", "Composer"]) {
         assert.strictEqual(rendersOf(part), 0, part)
       }
     })

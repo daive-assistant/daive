@@ -18,6 +18,18 @@ export const OPEN_SIDES_KEPT = 64
  */
 export const TARGET_SIDE = "target:"
 
+/**
+ * The core's own side: the session's overview (its subagents, the files Claude edited, its context
+ * and cost, the plugins' panels, its details). Never a plugin's id, which has no `:`.
+ */
+export const OVERVIEW_SIDE = "core:overview"
+
+/** The sides a session can open: the overview first, then those that exist for it now. */
+export const availableSidesOf = (others: ReadonlyArray<string>): ReadonlyArray<string> => [
+  OVERVIEW_SIDE,
+  ...others,
+]
+
 /** The side left open for each session, as stored; anything else stored is left out. */
 export const parseOpenSides = (raw: string | null): Readonly<Record<string, string>> => {
   if (raw === null) return {}

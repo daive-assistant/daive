@@ -1,9 +1,11 @@
 import type { Session } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
+  availableSidesOf,
   baseNameOf,
   fileOfCall,
   fileSidesOf,
+  OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
   sidesOf,
@@ -48,6 +50,12 @@ describe("openSideOf", () => {
     assert.strictEqual(openSideOf("vscode", ["vscode"]), "vscode")
     assert.strictEqual(openSideOf("vscode", []), null)
     assert.strictEqual(openSideOf(null, ["vscode"]), null)
+  })
+
+  it("opens the overview again whatever the plugins are, kept apart from their ids", () => {
+    assert.strictEqual(openSideOf(OVERVIEW_SIDE, availableSidesOf([])), OVERVIEW_SIDE)
+    assert.deepStrictEqual(availableSidesOf(["vscode"]), [OVERVIEW_SIDE, "vscode"])
+    assert.include(OVERVIEW_SIDE, ":")
   })
 })
 

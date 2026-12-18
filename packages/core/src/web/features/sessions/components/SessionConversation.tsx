@@ -32,7 +32,7 @@ import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, openedTurnsAtom, useOpenLine } from "./conversation/folds.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
-import { OptionsControls } from "./session/SessionTop.tsx"
+import { OptionsControls } from "./session/OptionsButton.tsx"
 import { ErrorStrip, StatusStrip } from "./session/Strips.tsx"
 import { useReceipts, useTurns } from "./session/useSessionReading.ts"
 

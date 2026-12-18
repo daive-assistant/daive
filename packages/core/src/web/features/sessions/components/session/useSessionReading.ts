@@ -26,7 +26,7 @@ import { markMoved } from "../conversation/Conversation.tsx"
 import { openedTurnsAtom, useOpenLine } from "../conversation/folds.tsx"
 import { useCardOutOfView } from "../conversation/RequestCard.tsx"
 import { useSearchHighlight } from "../conversation/searchHighlight.ts"
-import type { SearchState } from "./TurnsBar.tsx"
+import type { SearchState } from "./TurnsMenu.tsx"
 
 /** Scrolls the box of the conversation to `element`, centered or at its top. */
 export const reveal = (element: Element | null, block: ScrollLogicalPosition = "center") => {

@@ -1,41 +1,21 @@
 /**
- * The Activity panel of a session: the tools it used and what its answers
- * cost and took, from its conversation alone. Pure.
+ * The overview of a session (`OverviewSide`): its subagents, the files Claude edited, what its
+ * answers cost and took and how full its context is, from its conversation and its receipts
+ * alone. Pure.
  */
-import { type ContextUsage, contextTokensOf, type WorkspaceGit } from "@daive/sdk/contracts"
-import { type Item, isRequestTool } from "./conversationModel.ts"
+import {
+  type ContextUsage,
+  contextTokensOf,
+  type Receipt,
+  type WorkspaceGit,
+} from "@daive/sdk/contracts"
+import type { Item } from "./conversationModel.ts"
 import { isFailedResult } from "./toolLooks.ts"
-
-/** A tool and how many times the conversation called it. */
-export interface ToolCount {
-  readonly tool: string
-  readonly count: number
-}
 
 /** The tools that send a subagent: told apart, under "Subagents". */
 const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["Task", "Agent"])
 
-/**
- * The tools `items` called, the most called first, then in the order they first came; a call
- * still waiting for my yes did not run, a question or a plan is mine to answer, and a subagent
- * is not a tool here (`subagentsOf`).
- */
-export const toolsUsedOf = (items: ReadonlyArray<Item>): ReadonlyArray<ToolCount> => {
-  const counts = new Map<string, number>()
-  for (const item of items) {
-    // A question or a plan is a card I answered, not a tool Claude ran.
-    if (item.kind !== "tool" || SUBAGENT_TOOLS.has(item.use.tool) || isRequestTool(item.use.tool))
-      continue
-    if (item.request !== null && item.request.answer === null) continue
-    counts.set(item.use.tool, (counts.get(item.use.tool) ?? 0) + 1)
-  }
-  const order = [...counts.keys()]
-  return [...counts.entries()]
-    .map(([tool, count]) => ({ tool, count }))
-    .toSorted((a, b) => b.count - a.count || order.indexOf(a.tool) - order.indexOf(b.tool))
-}
-
-/** A subagent Claude sent, for the Activity panel: what it was sent to do, and whether it is back. */
+/** A subagent Claude sent, for the overview: what it was sent to do, and whether it is back. */
 export interface SubagentOf {
   readonly seq: number
   readonly description: string
@@ -104,4 +84,39 @@ export const contextFillOf = (
   const window =
     context.windowTokens !== null && context.windowTokens > 0 ? context.windowTokens : null
   return { used, window, share: window === null ? null : used / window }
+}
+
+/** A file Claude edited in the session, over all its turns. */
+export interface EditedFile {
+  /** Relative to the folder; absolute outside it. */
+  readonly path: string
+  /** The calls that edited it and went well. */
+  readonly edits: number
+  /** Of its last edit's call: where the conversation shows it. */
+  readonly seq: number
+  readonly outside: boolean
+}
+
+/**
+ * The files Claude edited over the turns of `receipts` (18: edits, not lines), the most recently
+ * edited first; `more` counts those the receipts did not name (beyond their limit).
+ */
+export const editedFilesOf = (
+  receipts: ReadonlyArray<Receipt>,
+): { readonly files: ReadonlyArray<EditedFile>; readonly more: number } => {
+  const byPath = new Map<string, EditedFile>()
+  let more = 0
+  for (const receipt of receipts) {
+    more += receipt.filesMore
+    for (const file of receipt.files) {
+      const known = byPath.get(file.path)
+      byPath.set(file.path, {
+        path: file.path,
+        edits: (known?.edits ?? 0) + file.edits,
+        seq: Math.max(known?.seq ?? file.seq, file.seq),
+        outside: file.outside,
+      })
+    }
+  }
+  return { files: [...byPath.values()].toSorted((a, b) => b.seq - a.seq), more }
 }

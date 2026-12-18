@@ -1,5 +1,6 @@
 import {
   PermissionAsked,
+  type Receipt,
   ToolResult,
   ToolUse,
   TurnFinished,
@@ -10,8 +11,8 @@ import { assert, describe, it } from "@effect/vitest"
 import {
   changesCountOf,
   contextFillOf,
+  editedFilesOf,
   subagentsOf,
-  toolsUsedOf,
   usageOf,
 } from "./activityModel.ts"
 import { itemsOf, runningCallOf } from "./conversationModel.ts"
@@ -19,26 +20,8 @@ import { entries, request } from "./testing.ts"
 
 const call = (id: string, tool: string) => new ToolUse({ id, tool, input: {} })
 
-describe("toolsUsedOf", () => {
-  it("counts each tool, the most called first, then in the order they came", () => {
-    const items = itemsOf(
-      entries(
-        new UserMessage({ text: "go" }),
-        call("1", "Read"),
-        call("2", "Bash"),
-        call("3", "Grep"),
-        call("4", "Bash"),
-      ),
-    )
-    assert.deepStrictEqual(toolsUsedOf(items), [
-      { tool: "Bash", count: 2 },
-      { tool: "Read", count: 1 },
-      { tool: "Grep", count: 1 },
-    ])
-    assert.deepStrictEqual(toolsUsedOf([]), [])
-  })
-
-  it("leaves out a call waiting for my yes, and the subagents, said apart", () => {
+describe("subagentsOf", () => {
+  it("lists the subagents Claude sent, and whether they are back", () => {
     const items = itemsOf(
       entries(
         new UserMessage({ text: "go" }),
@@ -51,7 +34,6 @@ describe("toolsUsedOf", () => {
         new PermissionAsked({ request: request("p") }),
       ),
     )
-    assert.deepStrictEqual(toolsUsedOf(items), [{ tool: "Read", count: 1 }])
     assert.deepStrictEqual(subagentsOf(items), [
       { seq: 3, description: "Find the webhooks", state: "done" },
     ])
@@ -146,5 +128,48 @@ describe("contextFillOf", () => {
       window: null,
       share: null,
     })
+  })
+})
+
+const receipt = (files: Receipt["files"], filesMore = 0): Receipt => ({
+  files,
+  filesMore,
+  commands: [],
+  commandsMore: 0,
+  ran: 0,
+  failed: 0,
+  signal: "quiet",
+  check: null,
+  weakerSince: false,
+  editedAfter: [],
+  editedAfterCount: 0,
+  subagentAfter: false,
+  costUsd: null,
+  durationMs: null,
+})
+
+const file = (path: string, edits: number, seq: number) => ({
+  path,
+  outside: false,
+  inert: false,
+  edits,
+  seq,
+  at: null,
+})
+
+describe("editedFilesOf", () => {
+  it("adds up a file's edits over the turns, the most recently edited first", () => {
+    const edited = editedFilesOf([
+      receipt([file("src/webhooks.ts", 2, 4), file("README.md", 1, 3)]),
+      receipt([file("src/webhooks.ts", 1, 9)], 2),
+    ])
+    assert.deepStrictEqual(edited, {
+      files: [
+        { path: "src/webhooks.ts", edits: 3, seq: 9, outside: false },
+        { path: "README.md", edits: 1, seq: 3, outside: false },
+      ],
+      more: 2,
+    })
+    assert.deepStrictEqual(editedFilesOf([]), { files: [], more: 0 })
   })
 })
