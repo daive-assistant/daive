@@ -67,5 +67,16 @@ export const ReceiptsMessages = defineMessages("core.receipts", {
     close: "Hide what happened",
     showCall: "Show it in the conversation",
     shortcutToggle: "Show or hide what the last answer did",
+    /** The mark of a row, a tile, a run: short, for the two signals that ask me something. */
+    markStale: "Edited after check",
+    markFailed: "Check failed",
+    /** `file`: a path of the folder, plain text; `others`: how many more changed after. */
+    markStaleDetail: (p: { file: string; others: number }, f: Formatters) =>
+      p.others === 0
+        ? `${p.file} changed after the last check.`
+        : f.plural(p.others, {
+            one: `${p.file} and 1 more changed after the last check.`,
+            other: `${p.file} and ${p.others} more changed after the last check.`,
+          }),
   },
 })
