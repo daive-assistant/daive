@@ -195,8 +195,28 @@ export const Automations = Schema.Struct({
    * week's passes this share (a percent); 100 never yields.
    */
   quotaYieldAt: bounded(AUTOMATIONS_QUOTA_YIELD_AT),
+  /**
+   * Nothing starts alone until then (epoch ms), as `paused` holds it, and then it expires by
+   * itself: "Hold automatic work" of the menu of Claude's limit, until the window resets.
+   */
+  pausedUntil: Schema.NullOr(Schema.Number).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 })
 export type Automations = typeof Automations.Type
+
+/**
+ * Until when what starts alone is held at `now`: `Infinity` while `paused`, the time of
+ * `pausedUntil` while it is still to come, `null` when nothing holds it.
+ */
+export const aloneHeldUntil = (
+  automations: Pick<Automations, "paused" | "pausedUntil">,
+  now: number,
+): number | null => {
+  if (automations.paused) return Number.POSITIVE_INFINITY
+  const until = automations.pausedUntil
+  return until !== null && until > now ? until : null
+}
 
 export const DEFAULT_AUTOMATIONS: Automations = {
   paused: false,
@@ -205,6 +225,7 @@ export const DEFAULT_AUTOMATIONS: Automations = {
   depth: AUTOMATIONS_DEPTH.default,
   atOnce: AUTOMATIONS_AT_ONCE.default,
   quotaYieldAt: AUTOMATIONS_QUOTA_YIELD_AT.default,
+  pausedUntil: null,
 }
 
 /** Nothing muted, nothing turned on, no notice of the browser's own. */

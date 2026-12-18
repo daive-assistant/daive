@@ -9,7 +9,8 @@ import { Text } from "../values/Text.ts"
  * - `KindMissing`: the plugin of its action kind is not here; it goes by itself when it comes back.
  * - `Reloading`: the plugin of its action kind is being swapped for its new code; it goes by itself
  *   once the swap ends.
- * - `Paused`: the whole queue (`all`), or only what starts alone (`alone`).
+ * - `Paused`: the whole queue (`all`), or only what starts alone (`alone`); `until`: held alone
+ *   until then (`automations.pausedUntil`), not paused.
  * - `Unreachable`: its target did not answer `UNREACHABLE_TRIES` times; it waits for my Retry.
  * - `Later`: not before `at` (my "not before", or a target that did not answer yet).
  * - `Quota`: its kind opens a session and Claude's limit is reached until `resetsAt`; or, with
@@ -23,7 +24,7 @@ export const HoldReason = Schema.TaggedUnion({
   Approval: { note: Schema.NullOr(Text) },
   KindMissing: { kind: Schema.String },
   Reloading: { plugin: Schema.String },
-  Paused: { only: Schema.Literals(["all", "alone"]) },
+  Paused: { only: Schema.Literals(["all", "alone"]), until: Schema.optionalKey(Schema.Number) },
   Unreachable: { note: Schema.NullOr(Text) },
   Later: { at: Schema.Number, note: Schema.NullOr(Text) },
   Quota: {
@@ -75,8 +76,13 @@ export const GateLimits = Schema.Struct({
   aloneAtOnce: Schema.Number,
   /** Nothing new starts (`runs.paused`). */
   paused: Schema.Boolean,
-  /** Nothing new starts alone (`automations.paused`). */
+  /** Nothing new starts alone (`automations.paused`, or `pausedUntil` still to come). */
   alonePaused: Schema.Boolean,
+  /**
+   * Until when what starts alone is held (`automations.pausedUntil`), when that is what holds it
+   * and not the pause; absent or `null` otherwise.
+   */
+  alonePausedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   /** Until when Claude's limit is reached; `null`: not reached, or unknown. */
   quotaUntil: Schema.NullOr(Schema.Number),
   /** What starts alone and opens Claude leaves the room to me; `null`: no, or unknown. */

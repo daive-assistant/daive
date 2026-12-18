@@ -4,7 +4,7 @@ import { MoveTo } from "../queue/rank.ts"
 import { Refused } from "../values/Refused.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
-import { QuotaWindow } from "./Quota.ts"
+import { QuotaView } from "./Quota.ts"
 import {
   PastSession,
   PathCompletion,
@@ -270,12 +270,13 @@ export class SessionRpcs extends RpcGroup.make(
     error: Refused,
   }),
   /**
-   * How much of my Claude plan's limits I used, at once and then on every change: read again every
-   * minute while it is watched. No window when they do not apply (an API key); a read that fails
-   * sends nothing, so what was sent last stays.
+   * How much of my Claude plan's limits I used, where the pace leads and who spent what Daive
+   * spent, at once and then on every change: read again every minute while it is watched. No
+   * window when they do not apply (an API key); a read that fails sends nothing, so what was sent
+   * last stays.
    */
   Rpc.make("WatchQuota", {
-    success: Schema.Array(QuotaWindow),
+    success: QuotaView,
     stream: true,
   }),
 ) {}

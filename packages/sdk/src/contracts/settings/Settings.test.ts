@@ -3,6 +3,7 @@ import { Schema } from "effect"
 import { literal } from "../values/Text.ts"
 import {
   AUTOMATIONS_AT_ONCE,
+  aloneHeldUntil,
   DEFAULT_AUTOMATIONS,
   DEFAULT_PREFERENCES,
   KEEP_RUNS_DAYS,
@@ -156,8 +157,20 @@ describe("DEFAULT_PREFERENCES", () => {
       depth: 3,
       atOnce: 3,
       quotaYieldAt: 80,
+      pausedUntil: null,
     })
     assert.deepStrictEqual(read.automations, DEFAULT_AUTOMATIONS)
+  })
+
+  it("holds what starts alone while paused, and until a hold to come, which expires by itself", () => {
+    const now = 1_000
+    assert.strictEqual(
+      aloneHeldUntil({ paused: true, pausedUntil: null }, now),
+      Number.POSITIVE_INFINITY,
+    )
+    assert.strictEqual(aloneHeldUntil({ paused: false, pausedUntil: 5_000 }, now), 5_000)
+    assert.isNull(aloneHeldUntil({ paused: false, pausedUntil: now }, now))
+    assert.isNull(aloneHeldUntil({ paused: false, pausedUntil: null }, now))
   })
 
   it("gives a guardrail a file does not name its default, and keeps the others", () => {

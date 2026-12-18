@@ -496,7 +496,7 @@ describe("the queue's gate", () => {
       })
     const asked = fromSession("s-1")
     const runs = new Map([agent, asked].map((run) => [run.id, run]))
-    const state = gateStateOf(runs, new Set(), ["acme"], preferences)
+    const state = gateStateOf(runs, new Set(), ["acme"], preferences, 10)
     assert.strictEqual(state.runs.find((run) => run.id === asked.id)?.parent, agent.id)
     // A step of its family: its folder is its own, its place the one its parent lends.
     assert.strictEqual(admit(state, 10).start, asked.id)
@@ -508,6 +508,7 @@ describe("the queue's gate", () => {
       new Set(),
       ["acme"],
       preferences,
+      10,
     )
     assert.isNull(alone.runs.find((run) => run.id === other.id)?.parent)
     assert.deepStrictEqual(tags(admit(alone, 10).held.get(other.id) ?? []), ["Folder", "Slot"])
@@ -519,8 +520,9 @@ describe("the queue's gate", () => {
       ]),
     )
     assert.isNull(
-      gateStateOf(ended, new Set(), ["acme"], preferences).runs.find((run) => run.id === asked.id)
-        ?.parent,
+      gateStateOf(ended, new Set(), ["acme"], preferences, 10).runs.find(
+        (run) => run.id === asked.id,
+      )?.parent,
     )
   })
 
@@ -586,6 +588,35 @@ describe("the queue's gate", () => {
         yield* release(rule.id)
         yield* release(talk.id)
         yield* release(work.id)
+      }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("holds what starts alone until the time I chose, then lets it start by itself", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body, release } = releases()
+      const kept = seen()
+      return Effect.gen(function* () {
+        yield* registerAcme(world, body)
+        yield* registerChat(body)
+        const preferences = yield* Preferences
+        const current = yield* preferences.get
+        // "Hold automatic work" until a reset two seconds from now.
+        const until = Date.now() + 2_000
+        yield* preferences.set({ automations: { ...current.automations, pausedUntil: until } })
+        const rule = (yield* aloneChat("1", "ev-1")).run as Run
+        assert.deepStrictEqual(yield* heldFor(rule.id, (it) => it.length > 0), [
+          { _tag: "Paused", only: "alone", until },
+        ])
+        // Mine goes.
+        const talk = (yield* mine(workspaces, "ask", "2", "chat")).run as Run
+        yield* waitStatus(talk.id, "running")
+        // The hold expires by itself: the rule goes, the setting untouched.
+        yield* waitStatus(rule.id, "running")
+        assert.strictEqual((yield* preferences.get).automations.pausedUntil, until)
+        yield* release(rule.id)
+        yield* release(talk.id)
       }).pipe(Effect.provide(runsApp(home, workspaces, "at once", kept)), Effect.scoped)
     }),
   )

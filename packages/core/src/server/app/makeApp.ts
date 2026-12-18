@@ -83,6 +83,7 @@ import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 import { QuotaNoticesLive } from "./QuotaNoticesLive.ts"
+import { QuotaSpendLive } from "./QuotaSpendLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
@@ -189,7 +190,7 @@ export interface MakeAppOptions<E1, E2> {
  * What only the app can wire, since it sees every context, sits beside the sessions and the runs:
  * they tell the person through the notifications (`SessionNoticesLive`, `RunNoticesLive`), a
  * notice that a session or a run waits is read once it no longer does (`ConditionsLive`), the limit
- * of Claude reached is told once (`QuotaNoticesLive`), what waits for me is ranked from the sessions,
+ * of Claude reached is told once (`QuotaNoticesLive`), who spent it is kept (`QuotaSpendLive`), what waits for me is ranked from the sessions,
  * the runs and the notifications (`AttentionInputsLive`), and
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
  * them (`SessionEventsOfCore`). Claude's sleep is wired here too: its tool (`SessionSleepTool`),
@@ -215,7 +216,13 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(
-      Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore, SessionSleepTool),
+      Layer.mergeAll(
+        ConditionsLive,
+        QuotaNoticesLive,
+        QuotaSpendLive,
+        SessionEventsOfCore,
+        SessionSleepTool,
+      ),
     ),
     Layer.provideMerge(AttentionLive.pipe(Layer.provide(AttentionInputsLive))),
     // The tree of the work reads the sessions and the runs.

@@ -1,4 +1,5 @@
 import {
+  aloneHeldUntil,
   type Claims,
   type GateLimits,
   type GateRun,
@@ -76,18 +77,23 @@ export const gateRunOf = (
   hold: run.hold,
 })
 
-/** The gate's limits, from my preferences and what the quota says (`quotaLimitsOf`). */
-export const limitsOf = (
-  preferences: Preferences,
-  quota: QuotaLimits = NO_QUOTA_LIMITS,
-): GateLimits => ({
-  atOnce: preferences.runs.atOnce,
-  aloneAtOnce: preferences.automations.atOnce,
-  paused: preferences.runs.paused,
-  alonePaused: preferences.automations.paused,
-  quotaUntil: quota.quotaUntil,
-  quotaYield: quota.quotaYield,
-})
+/**
+ * The gate's limits at `now`, from my preferences and what the quota says (`quotaLimitsOf`): what
+ * starts alone is held while the automations are paused, and until `pausedUntil` while it is to
+ * come.
+ */
+export const limitsOf = (preferences: Preferences, quota: QuotaLimits, now: number): GateLimits => {
+  const held = aloneHeldUntil(preferences.automations, now)
+  return {
+    atOnce: preferences.runs.atOnce,
+    aloneAtOnce: preferences.automations.atOnce,
+    paused: preferences.runs.paused,
+    alonePaused: held !== null,
+    alonePausedUntil: held === null || held === Number.POSITIVE_INFINITY ? null : held,
+    quotaUntil: quota.quotaUntil,
+    quotaYield: quota.quotaYield,
+  }
+}
 
 /**
  * The parent of `run` for the gate: its own; for a root a session launched, the live run (preparing,
@@ -110,6 +116,7 @@ export const gateStateOf = (
   leaving: ReadonlySet<string>,
   kinds: ReadonlyArray<string>,
   preferences: Preferences,
+  now: number,
   quota: QuotaLimits = NO_QUOTA_LIMITS,
 ): GateState => {
   const liveOfSession = new Map<string, string>()
@@ -126,7 +133,7 @@ export const gateStateOf = (
       })
       .map((run) => gateRunOf(run, leaving.has(run.id), gateParentOf(run, liveOfSession))),
     kinds: [...kinds],
-    limits: limitsOf(preferences, quota),
+    limits: limitsOf(preferences, quota, now),
   }
 }
 

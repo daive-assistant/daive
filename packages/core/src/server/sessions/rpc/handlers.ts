@@ -8,9 +8,11 @@ import { Quota } from "../application/Quota.ts"
 import { SessionCommands } from "../application/SessionCommands.ts"
 import { createInWorkspace } from "../application/SessionsLive.ts"
 import { SessionTasks } from "../application/SessionTasks.ts"
+import { QuotaSpend } from "../ports/QuotaSpend.ts"
 
 /**
- * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota`, the paths of `@`
+ * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota` (with what Daive
+ * spent, `QuotaSpend`), the paths of `@`
  * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`, the tasks to
  * `SessionTasks`.
  */
@@ -19,6 +21,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const sessions = yield* HeldSessions
     const workspaces = yield* Workspaces
     const quota = yield* Quota
+    const spend = yield* QuotaSpend
     const paths = yield* PathCompletions
     const commands = yield* SessionCommands
     const pauses = yield* PausedTurns
@@ -49,7 +52,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
       MoveQueuedMessage: ({ id, message, to }) => sessions.moveQueued(id, message, to),
       SendQueuedNow: ({ id, message }) => sessions.sendQueuedNow(id, message),
       CloseSession: ({ id, worktree }) => sessions.close(id, worktree),
-      WatchQuota: () => quota.watch,
+      WatchQuota: () => quota.view(spend.recent),
       ListSessionPaths: ({ id, query }) => paths.list(id, query),
       RunCommand: ({ id, command, request }) => commands.run(id, command, request ?? null),
       StopCommand: ({ id, run }) => commands.stop(id, run),

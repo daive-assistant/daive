@@ -1,4 +1,5 @@
 import {
+  aloneHeldUntil,
   aloneSightOf,
   cursorOf,
   type DaiveEvent,
@@ -405,7 +406,9 @@ const make = Effect.gen(function* () {
         if ((yield* store.get(id)).grant.behind !== "me") {
           const held = (message: Text) => new Refused({ message })
           const guard = (yield* preferences.get).automations
-          if (guard.paused) return yield* held(TriggersMessages.text("note.paused"))
+          if (aloneHeldUntil(guard, yield* Clock.currentTimeMillis) !== null) {
+            return yield* held(TriggersMessages.text("note.paused"))
+          }
           const alone = yield* aloneUnderWay
           if (alone >= guard.atOnce) {
             return yield* held(TriggersMessages.text("note.atOnce", { count: alone }))

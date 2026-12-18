@@ -137,6 +137,21 @@ export class Gate extends Context.Service<
         Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       )
 
+      /** Wakes when the hold of what starts alone (`automations.pausedUntil`) expires by itself. */
+      const holdEnds = preferences.changes.pipe(
+        Stream.map((prefs) => prefs.automations.pausedUntil),
+        Stream.changes,
+        Stream.switchMap((until) =>
+          until === null
+            ? Stream.empty
+            : Stream.fromEffect(
+                Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                  Effect.sleep(Math.max(0, until - now + 1)),
+                ),
+              ),
+        ),
+      )
+
       const stateNow: Effect.Effect<GateState> = Effect.gen(function* () {
         const runs = yield* SubscriptionRef.get(store.runs)
         const prefs = yield* preferences.get
@@ -145,6 +160,7 @@ export class Gate extends Context.Service<
           leaving,
           yield* kindsNow,
           prefs,
+          yield* Clock.currentTimeMillis,
           yield* quotaNow(prefs.automations.quotaYieldAt),
         )
         const closed = yield* closedNow
@@ -198,6 +214,7 @@ export class Gate extends Context.Service<
         plugins.closed,
         limit.reading,
         reachedChanges,
+        holdEnds,
         Stream.tick(GATE_EVERY),
       ] as ReadonlyArray<Stream.Stream<unknown>>) {
         yield* Effect.forkIn(
@@ -229,6 +246,7 @@ export class Gate extends Context.Service<
           plugins.closed,
           limit.reading,
           reachedChanges,
+          holdEnds,
           // Claude's limit reset: what it held shows no reason of it any more.
           Stream.tick(GATE_EVERY),
           // Ready at the latest once the kinds had their time.

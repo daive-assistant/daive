@@ -1,6 +1,7 @@
 import { basename } from "node:path"
 import {
   Allow,
+  aloneHeldUntil,
   boundedResultOf,
   cancelledPrefixOf,
   canSleepOf,
@@ -1670,8 +1671,9 @@ export const SessionsService = Layer.effectContext(
       Effect.gen(function* () {
         const now = yield* preferences.get
         const { atOnce } = now.sessions
-        // A wake of Claude is a start nobody launched: the pause of the automations holds it.
-        const paused = now.automations.paused
+        // A wake of Claude is a start nobody launched: the pause of the automations holds it, and
+        // so does their hold until a time.
+        const paused = aloneHeldUntil(now.automations, yield* Clock.currentTimeMillis) !== null
         const admitted: Array<Admitted> = []
         for (;;) {
           const waiting: Array<TurnWaiting> = []
