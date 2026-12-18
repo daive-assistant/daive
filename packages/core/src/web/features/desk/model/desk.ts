@@ -1,4 +1,10 @@
-import type { AttentionItem, AttentionTier, AttentionView } from "@daive/sdk/contracts"
+import type {
+  AttentionItem,
+  AttentionTier,
+  AttentionView,
+  Text,
+  Wait,
+} from "@daive/sdk/contracts"
 
 /** The lines of one place of the order, in order. */
 export interface TierGroup {
@@ -56,3 +62,14 @@ export const shownLinesOf = (
 
 /** The five places, the first first (the server's order). */
 const TIERS: ReadonlyArray<AttentionTier> = ["expiring", "blocking", "approve", "broken", "review"]
+
+/**
+ * What a run's line says beside its `why`: what a Confirm does (`preview.label`), why a Reply or a
+ * Kind waits; nothing for the others.
+ */
+export const waitDetailOf = (wait: Wait): Text | null =>
+  wait._tag === "Confirm"
+    ? wait.preview.label
+    : wait._tag === "Reply" || wait._tag === "Kind"
+      ? wait.reason
+      : null

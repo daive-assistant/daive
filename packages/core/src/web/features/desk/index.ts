@@ -11,6 +11,7 @@ export {
   deskItemsAtom,
   deskOverlayAtom,
   deskReturnAtom,
+  thingLookupAtom,
   waitingCountAtom,
 } from "./data/desk.ts"
 export { useTabMark } from "./data/useTabMark.ts"

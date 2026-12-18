@@ -1,9 +1,11 @@
 import type { AttentionItem } from "@daive/sdk/contracts"
 import type { NavBadge } from "@daive/sdk/web"
-import { attentionAtom, DaiveClient } from "@daive/sdk/web"
+import { attentionAtom, DaiveClient, heldSessionsAtom } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { runsAtom } from "../../runs/index.ts"
 import { waitingCountOf } from "../model/desk.ts"
 import type { DeskReturn } from "../model/deskReturn.ts"
+import type { ThingLookup } from "../model/signals.ts"
 
 /** How many things wait for me now; `null` for none, or while it is unread. */
 export const waitingCountAtom = Atom.make((get): number | null => {
@@ -21,6 +23,24 @@ export const nextStopAtom = Atom.make((get): number | null => {
 export const deskItemsAtom = Atom.make((get): ReadonlyArray<AttentionItem> => {
   const view = get(attentionAtom)
   return AsyncResult.isSuccess(view) ? view.value.items : []
+})
+
+/** Which run each session and each step belongs to, as far as the sessions and runs read say. */
+export const thingLookupAtom = Atom.make((get): ThingLookup => {
+  const sessions = get(heldSessionsAtom)
+  const runs = get(runsAtom)
+  const runOf = new Map(
+    AsyncResult.isSuccess(sessions)
+      ? sessions.value.map((session) => [session.id, session.run] as const)
+      : [],
+  )
+  const parents = new Map(
+    AsyncResult.isSuccess(runs) ? runs.value.map((run) => [run.id, run.parent] as const) : [],
+  )
+  return {
+    runOfSession: (session) => runOf.get(session) ?? null,
+    parentOf: (run) => parents.get(run) ?? null,
+  }
 })
 
 /** The desk's count in the sidebar: what waits for me, never by color alone. */

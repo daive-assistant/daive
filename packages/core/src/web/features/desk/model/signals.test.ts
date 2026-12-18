@@ -1,4 +1,4 @@
-import { AttentionItem, literal } from "@daive/sdk/contracts"
+import { AttentionItem, type AttentionSource, literal } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   hourglassOf,
@@ -13,12 +13,12 @@ import {
 const MINUTE = 60_000
 const now = 1_000_000
 
-const line = (id: string, href: string) =>
+const line = (id: string, href: string, source: AttentionSource = { _tag: "Session", id }) =>
   new AttentionItem({
     id,
     group: "review",
     tier: "review",
-    source: { _tag: "Session", id },
+    source,
     title: literal(id),
     context: null,
     why: literal("waits"),
@@ -72,17 +72,48 @@ describe("the hourglass", () => {
 })
 
 describe("noticeHasLine", () => {
-  const notice = (id: string, href: string | null, source = "core") => ({ id, source, href })
+  const notice = (id: string, href: string | null, source = "core", key: string | null = null) => ({
+    id,
+    source,
+    href,
+    key,
+  })
+  const none = { runOfSession: () => null, parentOf: () => null }
+  // The agent run r1 opened the session s1; its step r2 opened s2.
+  const lookup = {
+    runOfSession: (session: string) => ({ s1: "r1", s2: "r2" })[session] ?? null,
+    parentOf: (run: string) => ({ r2: "r1" })[run] ?? null,
+  }
 
   it("is a core notice that is a line, or whose line leads to the same place", () => {
     const items = [line("notice:a", "/sessions/a"), line("request:b:r", "/sessions/b?request=r")]
-    assert.isTrue(noticeHasLine(items, notice("a", "/sessions/a")))
-    assert.isTrue(noticeHasLine(items, notice("n9", "/sessions/b?request=r")))
-    assert.isFalse(noticeHasLine(items, notice("c", "/sessions/c")))
-    assert.isFalse(noticeHasLine(items, notice("d", null)))
+    assert.isTrue(noticeHasLine(items, notice("a", "/sessions/a"), none))
+    assert.isTrue(noticeHasLine(items, notice("n9", "/sessions/b?request=r"), none))
+    assert.isFalse(noticeHasLine(items, notice("c", "/sessions/c"), none))
+    assert.isFalse(noticeHasLine(items, notice("d", null), none))
+  })
+
+  it("is a run's notice when a line belongs to that run: a request of its session, a step's wait", () => {
+    const waiting = notice("n1", "/runs/r1", "core", "run:r1")
+    const request = line("request:s1:q", "/sessions/s1?request=q", {
+      _tag: "Request",
+      session: "s1",
+      request: "q",
+    })
+    assert.isTrue(noticeHasLine([request], waiting, lookup))
+    const stepRequest = line("request:s2:q", "/sessions/s2?request=q", {
+      _tag: "Request",
+      session: "s2",
+      request: "q",
+    })
+    assert.isTrue(noticeHasLine([stepRequest], waiting, lookup))
+    const stepWait = line("run:r2:w", "/runs/r2", { _tag: "Run", id: "r2", wait: "w" })
+    assert.isTrue(noticeHasLine([stepWait], waiting, lookup))
+    assert.isFalse(noticeHasLine([request], notice("n2", "/runs/r9", "core", "run:r9"), lookup))
+    assert.isFalse(noticeHasLine([request], waiting, none))
   })
 
   it("is never a plugin's", () => {
-    assert.isFalse(noticeHasLine([line("notice:a", "/p/x")], notice("a", "/p/x", "gitlab")))
+    assert.isFalse(noticeHasLine([line("notice:a", "/p/x")], notice("a", "/p/x", "gitlab"), none))
   })
 })
