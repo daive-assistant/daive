@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import {
   createSdkMcpServer,
   getSessionMessages,
+  getSubagentMessages,
   listSessions,
   query,
   type SDKUserMessage,
@@ -263,6 +264,19 @@ export const ClaudeCodeSdk = {
                 (message): ReadonlyArray<SessionEvent> =>
                   message.parent_tool_use_id !== null ? [] : transcriptEventsOf(message),
               ),
+            ),
+          ),
+        ),
+        // The subagent's own file: its every message is its own, none of the conversation's.
+        thread: Effect.fn("sessions.ClaudeCode.thread")((session, cwd, task) =>
+          Effect.tryPromise({
+            try: () => getSubagentMessages(session, task, { dir: cwd }),
+            catch: claudeCodeErrorOf,
+          }).pipe(
+            Effect.map((messages) =>
+              messages.length === 0
+                ? null
+                : messages.flatMap((message) => transcriptEventsOf(message)),
             ),
           ),
         ),

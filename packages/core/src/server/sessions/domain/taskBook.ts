@@ -1019,3 +1019,31 @@ export const wentToBackground = (book: TaskBook, toolUse: string): boolean =>
   [...book.tasks.values()].some(
     (task) => task.toolUse === toolUse && task.force === ALIVE && backgroundOf(task),
   )
+
+/**
+ * The task whose own work `signal` tells, which its thread may then show: a subagent's call or
+ * its answer (by the subagent, else by the task its call started), a progress, a change, a report.
+ * `null` for any other signal.
+ */
+export const movedTaskOf = (book: TaskBook, signal: TaskSignal): string | null => {
+  switch (signal._tag) {
+    case "TaskCalled":
+    case "TaskAnswered": {
+      if (signal.agentId !== null && book.tasks.has(signal.agentId)) return signal.agentId
+      for (const task of book.tasks.values()) {
+        if (task.toolUse === signal.parentToolUse) return task.id
+      }
+      return signal.agentId
+    }
+    case "TaskProgressed":
+    case "TaskChanged":
+    case "TaskReported":
+      return signal.task
+    default:
+      return null
+  }
+}
+
+/** The kind of the task `id`, as the book knows it; `null` for one it does not know. */
+export const kindOfTask = (book: TaskBook, id: string): SessionTaskKind | null =>
+  book.tasks.get(id)?.kind ?? null

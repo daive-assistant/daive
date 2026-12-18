@@ -15,6 +15,7 @@ import {
   SessionSlashCommand,
 } from "./Session.ts"
 import { SessionTasksChange } from "./SessionTask.ts"
+import { SessionTaskThread } from "./SessionTaskThread.ts"
 
 /** The sessions of Claude Code this Daive holds, and their conversations. */
 export class SessionRpcs extends RpcGroup.make(
@@ -149,6 +150,18 @@ export class SessionRpcs extends RpcGroup.make(
   Rpc.make("WatchSessionTasks", {
     payload: { id: Schema.String },
     success: SessionTasksChange,
+    error: Refused,
+    stream: true,
+  }),
+  /**
+   * What the subagent `task` of the session `id` did, read again from what Claude Code keeps once
+   * it moved, at most once a second: the whole of it at once, then from its first entry that
+   * changed. Empty, and open, while Claude Code keeps nothing of it yet. Refused
+   * `core.sessions.taskNoThread` for a task that is not a subagent.
+   */
+  Rpc.make("WatchSessionTask", {
+    payload: { id: Schema.String, task: Schema.String },
+    success: SessionTaskThread,
     error: Refused,
     stream: true,
   }),

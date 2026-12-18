@@ -290,6 +290,16 @@ export class ClaudeCode extends Context.Service<
       cwd: string,
     ) => Effect.Effect<ReadonlyArray<SessionEvent>, ClaudeCodeError>
     /**
+     * What the subagent `task` of the session `session` that worked in `cwd` did, as Claude Code
+     * keeps it beside the transcript: what Claude asked it (a `UserMessage`), then what it said
+     * and called. `null`: it keeps nothing of it (yet).
+     */
+    readonly thread: (
+      session: string,
+      cwd: string,
+      task: string,
+    ) => Effect.Effect<ReadonlyArray<SessionEvent> | null, ClaudeCodeError>
+    /**
      * Moves what Claude Code keeps of the session `id` that worked in `from` (its transcript) to
      * where it keeps the sessions of `to`, so that a process opened in `to` resumes it. Nothing
      * kept is no error.

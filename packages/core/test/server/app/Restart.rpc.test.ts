@@ -26,7 +26,7 @@ import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { PauseTiming } from "../../../src/server/sessions/index.ts"
 import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { eventually, first, keyOf } from "../../helpers.ts"
+import { eventually, first, keyOf, threadWhen } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -50,11 +50,33 @@ const REFUSED_THEN_LONG = conversation("refusedThenLong", {
 const TWO_WATCHES = conversation("twoWatches", {
   turns: [
     [
-      step.task({ kind: "monitor", label: "Watch the checks", steps: [step.waitCue({ name: "never" })] }),
+      step.task({
+        kind: "monitor",
+        label: "Watch the checks",
+        steps: [step.waitCue({ name: "never" })],
+      }),
       step.task({ kind: "shell", label: "pnpm dev", steps: [step.waitCue({ name: "never" })] }),
       step.say("Both run in the background."),
     ],
     [step.say("Noted.")],
+  ],
+})
+
+/** An agent in the background that calls a tool and answers, then ends. */
+const AGENT_ENDS = conversation("agentEnds", {
+  turns: [
+    [
+      step.task({
+        kind: "agent",
+        label: "Find flaky tests",
+        steps: [
+          step.tool({ tool: "Grep", input: { pattern: "retry" }, result: "3 matches" }),
+          step.say("Two tests are flaky."),
+        ],
+        end: { state: "done", summary: "Two tests are flaky." },
+      }),
+      step.say("It looks."),
+    ],
   ],
 })
 
@@ -309,6 +331,44 @@ describe("a restart of Daive", () => {
           yield* toldAtOpening(id).pipe(Effect.provide(daive), Effect.scoped),
           [],
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    "reads the thread of a subagent again after a restart, from what Claude Code kept",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        const daive = TestApp({ home, conversations: [AGENT_ENDS] })
+        const whole = [
+          "UserMessage: Find flaky tests",
+          "ToolUse",
+          "ToolResult: 3 matches",
+          "AssistantText: Two tests are flaky.",
+        ]
+
+        const [id, task] = yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          const client = yield* coreClient
+          const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Agent" })
+          yield* sessions.send(session.id, "/conversation agentEnds")
+          const ended = yield* first(client.WatchSessionTasks({ id: session.id }), (change) =>
+            change.put.some((one) => one.label === "Find flaky tests" && one.state === "done"),
+          )
+          const agent = ended.put.find((one) => one.label === "Find flaky tests")
+          if (agent === undefined) return yield* Effect.die("no agent")
+          return [session.id, agent.id] as const
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        // Daive kept nothing of it: Claude Code did.
+        const read = yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          return yield* threadWhen(client.WatchSessionTask({ id, task }), () => true)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+        assert.deepStrictEqual(read, whole)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
