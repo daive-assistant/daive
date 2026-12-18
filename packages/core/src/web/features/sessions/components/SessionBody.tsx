@@ -11,7 +11,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react"
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef } from "react"
 import {
   composerTextAtom,
   interruptSessionAtom,
@@ -27,6 +27,7 @@ import { SessionsWebMessages } from "../messages.ts"
 import { sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
+import type { Thread, Tick } from "../model/threads.ts"
 import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
@@ -61,6 +62,11 @@ export interface SessionBodyProps extends Omit<SessionConversationProps, "sessio
    * tile, a panel), the session's page opens.
    */
   readonly onOverview?: (() => void) | undefined
+  /**
+   * Opens a piece of work beside (a thread of the margin, clicked or reached with `t`); absent (a
+   * tile, a panel), the session's page opens on the call that started it.
+   */
+  readonly onOpenWork?: ((id: string, tick: Tick | null) => void) | undefined
 }
 
 /** What a new session suggests to start with on its page: a click sends it. */
@@ -195,6 +201,7 @@ const Body = ({
   options = false,
   placeholder,
   onOverview,
+  onOpenWork,
 }: BodyProps & { readonly reading: SessionReading }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -240,6 +247,27 @@ const Body = ({
           )
         }
   const overview = onOverview ?? (() => navigate(sessionTabRoute(id, "conversation")))
+  // A thread of the margin opens its task beside; until the page has a task's side, the page
+  // brings the call that started it into view, and a tile or a panel opens the page there.
+  const { openTurn, scrollToSeq } = reading
+  const turnsNow = useRef(turns)
+  turnsNow.current = turns
+  const openThread = useCallback(
+    (thread: Thread) => {
+      if (onOpenWork !== undefined) return onOpenWork(thread.id, null)
+      if (surface !== "page") {
+        navigate(`${sessionTabRoute(id, "conversation")}?at=${thread.from}`)
+        return
+      }
+      const turn = turnsNow.current.find(
+        (one) =>
+          one.message?.seq === thread.from || one.answer.some((item) => item.seq === thread.from),
+      )
+      if (turn !== undefined) openTurn(turn.key)
+      scrollToSeq(thread.from)
+    },
+    [onOpenWork, surface, id, openTurn, scrollToSeq],
+  )
   // In a tile, the keys of the line act only while it has the focus.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (surface !== "tile" || event.defaultPrevented) return
@@ -324,6 +352,9 @@ const Body = ({
               hit={reading.hit}
               wanted={wanted}
               receipts={reading.receipts}
+              onOpenThread={openThread}
+              onOverview={overview}
+              threadKeys={surface === "page"}
             />
           </Seen>
         )}

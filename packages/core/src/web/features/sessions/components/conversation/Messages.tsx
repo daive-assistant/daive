@@ -17,7 +17,6 @@ import {
   Info,
   Play,
   Quote,
-  Sparkles,
   TriangleAlert,
 } from "lucide-react"
 import type { ReactNode } from "react"
@@ -47,16 +46,6 @@ export const UserMessage = ({ text }: { readonly text: string }) => {
     </div>
   )
 }
-
-/** The mark of Claude beside an answer, where the conversation is wide enough (`@xl`). */
-export const ClaudeMark = () => (
-  <span
-    aria-hidden
-    className="mt-0.5 hidden size-6 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-from to-brand-to text-primary-fg @xl:flex"
-  >
-    <Sparkles className="size-3" />
-  </span>
-)
 
 /**
  * What the action that opened the session sent as its first message, the card of a message

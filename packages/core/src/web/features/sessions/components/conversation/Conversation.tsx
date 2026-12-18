@@ -50,13 +50,16 @@ import {
   showStart,
   type WritingPlace,
 } from "../../model/rowsModel.ts"
+import type { Thread } from "../../model/threads.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
 import { ConversationSession, foldsAtom, ShownHit, useFold } from "./folds.tsx"
-import { ActionPrompt, ClaudeMark, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
+import { ThreadKeys, ThreadPointer } from "./Gutter.tsx"
+import { ActionPrompt, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
 import { ReceiptLine } from "./ReceiptLine.tsx"
 import { RequestCard } from "./RequestCard.tsx"
+import { Row as GutterRow } from "./Row.tsx"
 import {
   type SessionActions,
   SessionActionsContext,
@@ -599,60 +602,133 @@ const TurnView = memo(function TurnView({
       element.scrollIntoView({ block: "start" })
     })
   }
+  // Where each row stands among the `seq`s: what its margin draws beside it.
+  const lastSeq = lastSeqOf(turn)
+  const spans = useMemo(
+    () => spansOf(answer, message === null ? (turn.answer[0]?.seq ?? 0) - 1 : seqOfRow(message)),
+    [answer, message, turn],
+  )
+  const index = useMemo(() => new Map(answer.map((row, at) => [row.key, at])), [answer])
+  /** The span of the `count` rows hidden right above `row`. */
+  const hiddenSpan = (row: Row | undefined, count: number): Span => {
+    const at = row === undefined ? answer.length : (index.get(row.key) ?? 0)
+    const above = answer[at - count]
+    const below = answer[at - 1]
+    const from = above === undefined ? undefined : spans.get(above.key)
+    const to = below === undefined ? undefined : spans.get(below.key)
+    return [from?.[0] ?? lastSeq + 0.5, to?.[1] ?? to?.[0] ?? lastSeq + 0.5]
+  }
+  // The rows of the turns above the last one are skipped while out of sight, margin included.
+  const lazy = !receiptLast
+  const after = Math.floor(lastSeq) + 0.5
   return (
-    <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
-      {message === null ? null : <RowView key={message.key} row={message} ended last={false} />}
-      {answer.length === 0 && receipt === null ? null : (
-        <div className="flex gap-3">
-          <ClaudeMark />
-          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {/* One list of siblings, keyed: a row keeps its node when the slices around it move. */}
-            {parts.flatMap((part, at) => [
-              ...(part.hidden === 0
-                ? []
-                : [
-                    <EarlierRows
-                      key={`earlier-${part.rows[0]?.key ?? at}`}
-                      count={part.hidden}
-                      first={at === 0}
-                      onEarlier={onEarlier(part.slice)}
-                      onStart={onStart}
-                    />,
-                  ]),
-              ...part.rows.map((row, index) =>
-                row.kind === "answer" ? (
-                  <AnswerBlock
-                    key={row.key}
-                    turn={turn.key}
-                    rank={row.rank}
-                    landed={row.landed}
-                    writing={row.writing}
-                  />
-                ) : (
-                  <RowView
-                    key={row.key}
-                    row={row}
-                    ended={seqOfRow(row) < from}
-                    last={row.kind === "call" && endsRun(row, part.rows[index + 1])}
-                  />
-                ),
-              ),
-            ])}
-            {receipt === null ? null : (
-              <ReceiptLine
-                receipt={receipt}
-                foldKey={receiptFoldKey(turn.key)}
-                last={receiptLast}
-                editedBefore={editedBefore}
-                onShow={onShow}
-              />
-            )}
-          </div>
-        </div>
+    <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col">
+      {message === null ? null : (
+        <GutterRow
+          first={seqOfRow(message)}
+          last={seqOfRow(message)}
+          head
+          lazy={lazy}
+          className="pb-4"
+        >
+          <RowView key={message.key} row={message} ended last={false} />
+        </GutterRow>
       )}
+      {/* One list of siblings, keyed: a row keeps its node when the slices around it move. */}
+      {parts.flatMap((part, at) => [
+        ...(part.hidden === 0
+          ? []
+          : [
+              <GutterRow
+                key={`earlier-${part.rows[0]?.key ?? at}`}
+                first={hiddenSpan(part.rows[0], part.hidden)[0]}
+                last={hiddenSpan(part.rows[0], part.hidden)[1]}
+                lazy={lazy}
+              >
+                <EarlierRows
+                  count={part.hidden}
+                  first={at === 0}
+                  onEarlier={onEarlier(part.slice)}
+                  onStart={onStart}
+                />
+              </GutterRow>,
+            ]),
+        ...part.rows.map((row, place) => {
+          const [first, last] = spans.get(row.key) ?? [after, after]
+          return (
+            <GutterRow key={row.key} first={first} last={last} lazy={lazy}>
+              {row.kind === "answer" ? (
+                <AnswerBlock
+                  turn={turn.key}
+                  rank={row.rank}
+                  landed={row.landed}
+                  writing={row.writing}
+                />
+              ) : (
+                <RowView
+                  row={row}
+                  ended={seqOfRow(row) < from}
+                  last={row.kind === "call" && endsRun(row, part.rows[place + 1])}
+                />
+              )}
+            </GutterRow>
+          )
+        }),
+      ])}
+      {receipt === null ? null : (
+        <GutterRow first={after} last={after} lazy={lazy}>
+          <ReceiptLine
+            receipt={receipt}
+            foldKey={receiptFoldKey(turn.key)}
+            last={receiptLast}
+            editedBefore={editedBefore}
+            onShow={onShow}
+          />
+        </GutterRow>
+      )}
+      {/* The space between two turns, the margin through it. */}
+      <GutterRow first={after} last={after} className="h-1.5" />
     </div>
   )
 })
+
+/** The `seq`s a row holds, first and last; `null` last for the row being written. */
+type Span = readonly [number, number | null]
+
+/**
+ * Where each row of an answer stands among the `seq`s, `before` the last one above it: a row that
+ * holds none (an open group's header, a block being written) stands between its neighbours, and
+ * the block being written last stands open to what comes.
+ */
+const spansOf = (rows: ReadonlyArray<Row>, before: number): ReadonlyMap<string, Span> => {
+  const spans = new Map<string, Span>()
+  let previous = before
+  for (const [at, row] of rows.entries()) {
+    const between = Math.floor(previous) + 0.5
+    let span: Span
+    switch (row.kind) {
+      case "item":
+      case "call":
+        span = [row.item.seq, row.item.seq]
+        break
+      case "run": {
+        const first = row.calls[0]?.seq ?? between
+        span = row.open ? [first - 0.5, first - 0.5] : [first, row.calls.at(-1)?.seq ?? first]
+        break
+      }
+      case "answer":
+        span =
+          row.landed !== null
+            ? [row.landed.seq, row.landed.seq]
+            : at === rows.length - 1
+              ? [between, null]
+              : [between, between]
+    }
+    spans.set(row.key, span)
+    previous = span[1] ?? span[0]
+  }
+  return spans
+}
 
 /** Whether the call `row` is its group's last, `next` the row after it. */
 const endsRun = (row: Extract<Row, { readonly kind: "call" }>, next: Row | undefined) =>
@@ -662,9 +738,12 @@ const endsRun = (row: Extract<Row, { readonly kind: "call" }>, next: Row | undef
 const FoldedTurn = memo(function FoldedTurn({ turn }: { readonly turn: Turn }) {
   const t = useT(SessionsWebMessages)
   const actions = useSessionActions()
+  const first = (turn.message ?? turn.answer[0])?.seq ?? 0
   return (
     <div data-turn={turn.key} className="scroll-mt-2">
-      <TurnSummary turn={turn} title={t("turnOpen")} onClick={() => actions.openTurn(turn.key)} />
+      <GutterRow first={first} last={lastSeqOf(turn)} head lazy className="pb-1">
+        <TurnSummary turn={turn} title={t("turnOpen")} onClick={() => actions.openTurn(turn.key)} />
+      </GutterRow>
     </div>
   )
 })
@@ -795,6 +874,9 @@ export const Conversation = ({
   hit,
   wanted = null,
   receipts = NO_RECEIPTS,
+  onOpenThread,
+  onOverview,
+  threadKeys = false,
 }: {
   readonly session: Session
   readonly items: ReadonlyArray<Item>
@@ -812,6 +894,12 @@ export const Conversation = ({
   readonly wanted?: number | null
   /** The receipt of each turn, in the same order (`useReceipts`). */
   readonly receipts?: ReadonlyArray<Receipt>
+  /** Opens the task of a thread of the margin, clicked or reached with `t`. */
+  readonly onOpenThread?: ((thread: Thread) => void) | undefined
+  /** Opens every piece of work: a bundle of threads, the narrow margin. */
+  readonly onOverview?: (() => void) | undefined
+  /** `t` and `Shift+T` go through the threads where I read (the session's page). */
+  readonly threadKeys?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
   const id = session.id
@@ -865,6 +953,8 @@ export const Conversation = ({
   // A block written before any turn holds it (nothing was said yet): alone, at the end.
   const alone = writing !== null && !drawn.has(writing.turn) ? writing : null
   const last = turns.length - 1
+  const after = Math.floor(items.at(-1)?.seq ?? 0) + 0.5
+  const scope = useId()
   return (
     <ConversationSession value={id}>
       <SessionFactsContext value={facts ?? NO_FACTS_OF(session)}>
@@ -877,14 +967,15 @@ export const Conversation = ({
                     ref={scroller}
                     data-conversation-scroll=""
                     tabIndex={-1}
-                    className="@container h-full overflow-y-auto overscroll-contain px-4 py-4 outline-hidden [scrollbar-gutter:stable]"
+                    className="@container h-full overflow-y-auto overscroll-contain px-4 pt-4 outline-hidden [scrollbar-gutter:stable]"
                   >
                     <div
                       ref={content}
                       role="log"
                       aria-label={t("tabConversation")}
                       aria-live="off"
-                      className="mx-auto flex max-w-3xl flex-col gap-4"
+                      data-threads={scope}
+                      className="mx-auto flex max-w-3xl flex-col"
                     >
                       {items.length === 0 ? empty : null}
                       {turns.map((turn, index) =>
@@ -910,22 +1001,35 @@ export const Conversation = ({
                         ),
                       )}
                       {alone === null ? null : (
-                        <div className="flex gap-3">
-                          <ClaudeMark />
-                          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-                            <AnswerBlock
-                              key={`answer-${alone.turn}-${alone.rank}`}
-                              turn={alone.turn}
-                              rank={alone.rank}
-                              landed={null}
-                              writing={alone}
-                            />
-                          </div>
-                        </div>
+                        <GutterRow first={after} last={null}>
+                          <AnswerBlock
+                            key={`answer-${alone.turn}-${alone.rank}`}
+                            turn={alone.turn}
+                            rank={alone.rank}
+                            landed={null}
+                            writing={alone}
+                          />
+                        </GutterRow>
                       )}
-                      <LiveCommand />
+                      <GutterRow first={after} last={after} className="">
+                        <LiveCommand />
+                      </GutterRow>
+                      {/* The threads that live go down to the line « Now ». */}
+                      {items.length === 0 ? null : (
+                        <GutterRow first={after} last={null} tail className="h-4" />
+                      )}
                     </div>
                   </div>
+                  <ThreadPointer
+                    session={id}
+                    scope={scope}
+                    content={content}
+                    onOpen={onOpenThread}
+                    onOverview={onOverview}
+                  />
+                  {threadKeys ? (
+                    <ThreadKeys session={id} scroller={scroller} onOpen={onOpenThread} />
+                  ) : null}
                   {atBottom && !(held && underWay) ? null : (
                     <button
                       type="button"
