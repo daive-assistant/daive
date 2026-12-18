@@ -810,7 +810,9 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }),
       // Greeter's, and the core's of a session I opened myself.
       assert.deepStrictEqual(opened?.tools.map((tool) => tool.name).toSorted(), [
         "core_find_actions",
+        "core_launch",
         "core_runs",
+        "core_stop_run",
         "greeter_greet",
       ])
       // Read again as each process opens: the folder of the current greeting.

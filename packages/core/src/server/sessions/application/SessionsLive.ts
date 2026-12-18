@@ -6,6 +6,7 @@ import {
   Deny,
   isTextKey,
   isUnderWay,
+  LAUNCH_PARK_MS,
   literal,
   ME_GRANT,
   type MoveTo,
@@ -95,6 +96,7 @@ import {
   RESUME_MESSAGE,
   sameCall,
   scrubbedRequest,
+  settling,
   shownOf,
   step,
   type Wait,
@@ -148,6 +150,7 @@ import { HeldSessions, type SendOptions } from "./HeldSessions.ts"
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
+import { SessionRequests } from "./SessionRequests.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
 
@@ -249,6 +252,11 @@ interface Held {
    * its result comes from Claude Code and carries them. In memory only.
    */
   readonly calls: Map<string, ToolCallDetails>
+  /**
+   * Each call of a tool of Daive whose handler runs, by its `tool_use` id: its result coming
+   * meanwhile means Claude Code sent the call to the background. In memory only.
+   */
+  readonly running: Map<string, { readonly name: string; backgrounded: boolean }>
   /**
    * What Daive did with each file Claude wrote that belongs to a plugin it reloads, by its
    * `tool_use` id, until its result comes from Claude Code and carries it. In memory only.
@@ -531,6 +539,7 @@ export const SessionsService = Layer.effectContext(
           idleSince: now,
           stopping: false,
           calls: new Map(),
+          running: new Map(),
           reloads: new Map(),
           refused: null,
           resumedFrom: null,
@@ -726,11 +735,12 @@ export const SessionsService = Layer.effectContext(
           }
           const answer = yield* Deferred.make<AskOutcome>()
           const { parkAfterMinutes } = (yield* preferences.get).sessions
-          const wait = asked(
-            new PermissionRequest({ ...given, id }),
-            now,
-            parkAfterMinutes * 60_000,
-          )
+          // A launch card parks early enough for the call that asked it to end in time.
+          const after =
+            given.launch === undefined
+              ? parkAfterMinutes * 60_000
+              : Math.min(parkAfterMinutes * 60_000, LAUNCH_PARK_MS)
+          const wait = asked(new PermissionRequest({ ...given, id }), now, after)
           const waiting: Waiting = { wait, answer, armed: false }
           one.waits.set(id, waiting)
           const revived = id !== given.id
@@ -745,6 +755,8 @@ export const SessionsService = Layer.effectContext(
                 if (stopping) return
                 if (Exit.isSuccess(exit) && exit.value._tag === "Parked") return
                 if (one.waits.get(id) !== waiting) return
+                // My answer acts on it: it goes when that ends (`settle`).
+                if (waiting.wait._tag === "Settling") return
                 one.waits.delete(id)
                 const decision = Exit.isSuccess(exit) ? exit.value : undefined
                 yield* append(
@@ -867,9 +879,17 @@ export const SessionsService = Layer.effectContext(
               log = next.length > CALL_LOG_LIMIT ? next.slice(next.length - CALL_LOG_LIMIT) : next
             }),
         }
+        const live = { name, backgrounded: false }
+        if (at.toolUseId !== undefined) one.running.set(at.toolUseId, live)
         const keep = Effect.gen(function* () {
           const id = at.toolUseId
           if (id === undefined) return
+          if (one.running.get(id) === live) one.running.delete(id)
+          if (live.backgrounded) {
+            // Claude Code went on without it: its end comes to Claude another way.
+            yield* Effect.annotateCurrentSpan("tool.backgrounded", true)
+            return
+          }
           const durationMs = (yield* Clock.currentTimeMillis) - started
           one.calls.set(id, { durationMs, log: log === "" ? null : log })
         })
@@ -884,6 +904,7 @@ export const SessionsService = Layer.effectContext(
           Effect.flatMap((decoded) =>
             guarded({
               tool,
+              mine: registered.mine === true,
               name: `mcp__daive__${name}`,
               args: decoded,
               call,
@@ -1171,6 +1192,14 @@ export const SessionsService = Layer.effectContext(
             yield* one.draft.offer(null)
             // A call of a tool of Daive: what it took and logged goes with its result; a write of
             // a plugin's file, what Daive did with it.
+            // Its handler still runs: Claude Code sent the call to the background.
+            const running = one.running.get(event.id)
+            if (running !== undefined && !running.backgrounded) {
+              running.backgrounded = true
+              yield* Effect.logWarning(
+                `[daive] ${running.name} went to the background before it answered`,
+              ).pipe(Effect.annotateLogs({ [SPAN_ATTRIBUTES.session]: one.session.id }))
+            }
             const details = one.calls.get(event.id)
             const reload = one.reloads.get(event.id)
             if (details === undefined && reload === undefined) return yield* append(one, event)
@@ -2014,8 +2043,16 @@ export const SessionsService = Layer.effectContext(
         // What Claude Code kept comes first, then what this answer does.
         yield* one.load
         const waiting = one.waits.get(requestId)
-        if (waiting === undefined || waiting.wait._tag === "Answered") {
+        if (
+          waiting === undefined ||
+          waiting.wait._tag === "Answered" ||
+          waiting.wait._tag === "Settling"
+        ) {
           return yield* refused(SessionsMessages.text("notAsked"))
+        }
+        // A launch Claude asks for is answered by launching it (`AnswerLaunch`), on its card.
+        if (waiting.wait.request.launch !== undefined) {
+          return yield* refused(SessionsMessages.text("answerOnCard"))
         }
         const decision = normalized(waiting.wait.request, given)
         if (waiting.answer !== null) return yield* Deferred.succeed(waiting.answer, decision)
@@ -2251,6 +2288,58 @@ export const SessionsService = Layer.effectContext(
       }),
     })
 
+    const requests = SessionRequests.of({
+      // Typed by the service: what `act` gives and fails with goes through as it is.
+      settle: Effect.fn("sessions.SessionRequests.settle")(function* (
+        id: string,
+        card: string,
+        act: (asked: {
+          readonly request: PermissionRequest
+          readonly live: boolean
+        }) => Effect.Effect<unknown, unknown>,
+        decide: (value: unknown) => PermissionDecision,
+      ) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        yield* one.load
+        // Read and taken with no yield between: a second answer finds it settling.
+        const waiting = one.waits.get(card)
+        const taken = waiting === undefined ? null : settling(waiting.wait)
+        if (waiting === undefined || taken === null || taken._tag !== "Settling") {
+          return yield* refused(SessionsMessages.text("notAsked"))
+        }
+        waiting.wait = taken
+        yield* syncPending(one)
+        const done = yield* Effect.exit(
+          act({ request: taken.request, live: waiting.answer !== null }),
+        )
+        if (Exit.isFailure(done)) {
+          // Answerable again, as it was, unless something else ended it meanwhile.
+          if (one.waits.get(card) === waiting && waiting.wait._tag === "Settling") {
+            waiting.wait = taken.from
+            yield* syncPending(one)
+          }
+          return yield* done
+        }
+        const decision = decide(done.value)
+        const answer = waiting.answer
+        waiting.answer = null
+        if (one.waits.get(card) === waiting) one.waits.delete(card)
+        yield* append(
+          one,
+          new PermissionAnswered({
+            requestId: card,
+            allowed: decision._tag !== "Deny",
+            decision,
+          }),
+        )
+        yield* syncPending(one)
+        // A live call resumes with it; a parked card just goes: nothing wakes the session.
+        if (answer !== null) yield* Deferred.succeed(answer, decision)
+        return done.value
+      }) as SessionRequests["Service"]["settle"],
+    })
+
     const pauses = PausedTurns.of({
       retry: Effect.fn("sessions.PausedTurns.retry")(function* (id) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
@@ -2258,7 +2347,10 @@ export const SessionsService = Layer.effectContext(
       }),
     })
 
-    return Context.make(HeldSessions, sessions).pipe(Context.add(PausedTurns, pauses))
+    return Context.make(HeldSessions, sessions).pipe(
+      Context.add(PausedTurns, pauses),
+      Context.add(SessionRequests, requests),
+    )
   }),
 )
 

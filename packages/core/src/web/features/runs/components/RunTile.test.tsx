@@ -114,6 +114,7 @@ const run = (more: Partial<Run> = {}): Run =>
     hold: null,
     claims: { folder: null, target: null, claude: false },
     group: null,
+    tell: null,
     createdAt: 1,
     startedAt: 1,
     endedAt: null,

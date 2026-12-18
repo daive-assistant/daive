@@ -382,6 +382,32 @@ describe("plan", () => {
     assert.deepStrictEqual(planned.request?.targets, { target: [wsApi.ref] })
   })
 
+  it("runs `Here` in the folder of the session it is launched from, in its workspace", () => {
+    const worktree = {
+      _tag: "Existing",
+      branch: "feat/z",
+      path: "/code/api/.claude/worktrees/feat-z",
+    } as const
+    const inSession = plan(
+      planInput(here, [mr42], { here: { workspace: "api", checkout: worktree } }),
+    )
+    assert.deepStrictEqual(inSession.placement, {
+      workspace: "api",
+      checkout: worktree,
+      path: "/code/api/.claude/worktrees/feat-z",
+    })
+    // Another workspace's session: its main folder, as from nowhere.
+    const elsewhere = plan(
+      planInput(here, [mr42], { here: { workspace: "web", checkout: worktree } }),
+    )
+    assert.deepStrictEqual(elsewhere.placement?.checkout, { _tag: "Main" })
+    // The session moved: what would run changed.
+    const main = plan(
+      planInput(here, [mr42], { here: { workspace: "api", checkout: { _tag: "Main" } } }),
+    )
+    assert.notStrictEqual(main.seen, inSession.seen)
+  })
+
   it("runs a new session in the worktree it is launched on", () => {
     const planned = plan(planInput(sessionNew, [wt]))
     assert.deepStrictEqual(planned.placement?.checkout, {

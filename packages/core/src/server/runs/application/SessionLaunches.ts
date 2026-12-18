@@ -1,0 +1,236 @@
+import {
+  Allow,
+  changesOf,
+  Deny,
+  type DraftChange,
+  hereOf,
+  LAUNCH_TARGETS_AT_MOST,
+  LAUNCH_WHY_AT_MOST,
+  type LabelledRef,
+  type LaunchAnswer,
+  type LaunchDraft,
+  LaunchMessages,
+  LaunchRefused,
+  type Refused,
+  type Run,
+  requestsOf,
+  type Session,
+  SessionsMessages,
+  subjectKey,
+  type Text,
+  type Value,
+} from "@daive/sdk/contracts"
+import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
+import { Catalog, Planner } from "../../catalog/index.ts"
+import { grantOf } from "../domain/grants.ts"
+import { englishReader, LAUNCH_TEXTS, needsEnglish } from "../domain/launchTexts.ts"
+import { launchableFromSession } from "../domain/sessionRuns.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
+import { Launcher } from "./Launcher.ts"
+import { RunStore } from "./RunStore.ts"
+
+/** What Claude asks of `core_launch`, decoded. */
+export interface LaunchArgs {
+  readonly action: string
+  readonly targets?: ReadonlyArray<string> | undefined
+  readonly inputs?: Readonly<Record<string, Value>> | undefined
+  readonly why: string
+}
+
+/** What my yes launched for a call that still waits, until its handler reads it. */
+export interface Launched {
+  readonly runs: ReadonlyArray<Run>
+  readonly changed: ReadonlyArray<DraftChange>
+  readonly note?: string
+}
+
+/** A refusal of the card as the card shows it. */
+const refusedCard = (message: Text) => new LaunchRefused({ needs: [], message })
+
+/**
+ * The launches Claude asks for from a session I opened, and my answer to them:
+ * - `draftOf`: what `core_launch` asked, planned by the server as the launcher would (each target
+ *   read with the catalog's `parse`, the session's workspace by default and its folder for `Here`);
+ *   every need refused to Claude, in English, so that it corrects its call;
+ * - `answer`: my answer to the card (`AnswerLaunch`), through the session's request (`settle`), so
+ *   that nobody else answers it meanwhile: `Launch` launches every request with `launchAll`, from
+ *   the session, its grant narrowed for Claude, `tell: "wake"`; a card whose runs exist already
+ *   (a restart at the wrong moment) gives those, never a second launch. `Decline` launches nothing.
+ * - `taken`: what my yes launched for a call that still waits, read once by its handler.
+ */
+export class SessionLaunches extends Context.Service<
+  SessionLaunches,
+  {
+    readonly draftOf: (
+      args: LaunchArgs,
+      session: Session,
+    ) => Effect.Effect<LaunchDraft, { readonly message: string }>
+    readonly answer: (
+      session: string,
+      card: string,
+      answer: LaunchAnswer,
+    ) => Effect.Effect<ReadonlyArray<Run>, LaunchRefused | Refused>
+    readonly taken: (card: string) => Effect.Effect<Launched | undefined>
+  }
+>()("@daive/core/server/runs/SessionLaunches") {
+  static readonly layer = Layer.effect(
+    SessionLaunches,
+    Effect.gen(function* () {
+      const catalog = yield* Catalog
+      const planner = yield* Planner
+      const sessions = yield* LinkedSessions
+      const launcher = yield* Launcher
+      const store = yield* RunStore
+      const english = englishReader()
+      /** What my yes launched, by card, for a call that still waits for it. */
+      const kept = new Map<string, Launched>()
+
+      /** The target `text` names (`team/api!42`, a URL), or why Claude must name it otherwise. */
+      const targetOf = (text: string) =>
+        Effect.gen(function* () {
+          const found = yield* catalog.parse(text)
+          const [only] = found
+          if (only === undefined)
+            return yield* Effect.fail({ message: LAUNCH_TEXTS.unknownTarget(text) })
+          if (found.length > 1) {
+            const kinds = [...new Set(found.map((one) => one.ref.kind))].join(", ")
+            return yield* Effect.fail({ message: LAUNCH_TEXTS.ambiguous(text, kinds) })
+          }
+          return { kind: only.ref.kind, id: only.ref.id, label: only.label } satisfies LabelledRef
+        })
+
+      const draftOf = Effect.fn("runs.SessionLaunches.draftOf")(function* (
+        args: LaunchArgs,
+        session: Session,
+      ) {
+        const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
+        // Listed actions alone, never the core's `session` kind.
+        const launchable = snapshot?.launchables.find(
+          (one) => subjectKey(one.subject) === args.action && launchableFromSession(one),
+        )
+        if (launchable === undefined) {
+          return yield* Effect.fail({ message: LAUNCH_TEXTS.unknownAction(args.action) })
+        }
+        const texts = args.targets ?? []
+        if (texts.length > LAUNCH_TARGETS_AT_MOST) {
+          return yield* Effect.fail({ message: LAUNCH_TEXTS.tooMany(LAUNCH_TARGETS_AT_MOST) })
+        }
+        if (session.grant.depth <= 0) return yield* Effect.fail({ message: LAUNCH_TEXTS.tooDeep })
+        const targets: Array<LabelledRef> = []
+        for (const text of texts) targets.push(yield* targetOf(text))
+        const inputs = { ...(args.inputs ?? {}) }
+        const here = hereOf(session)
+        const planned: Array<LaunchDraft["planned"][number]> = []
+        for (const request of requestsOf(launchable, targets, inputs, session)) {
+          const prepared = yield* planner.prepare(request, undefined, [], here)
+          if (prepared.unlisted) {
+            return yield* Effect.fail({ message: LAUNCH_TEXTS.unknownAction(args.action) })
+          }
+          const { plan } = prepared
+          if (plan.needs.length > 0 || plan.request === null || plan.placement === null) {
+            return yield* Effect.fail({
+              message: needsEnglish(plan.needs, LaunchMessages.text("refused"), english),
+            })
+          }
+          planned.push({
+            request: { ...plan.request, session: session.id },
+            placement: plan.placement,
+          })
+        }
+        return {
+          subject: launchable.subject,
+          label: launchable.label,
+          why: args.why.slice(0, LAUNCH_WHY_AT_MOST),
+          asked: { inputs, targets },
+          planned,
+          outside: session.readOutside,
+        } satisfies LaunchDraft
+      })
+
+      /** The runs already launched from the card `card` of `session`, oldest first. */
+      const launchedFrom = (session: string, card: string) =>
+        Effect.map(SubscriptionRef.get(store.runs), (runs) =>
+          [...runs.values()]
+            .filter(
+              (run) =>
+                run.launchedBy._tag === "Session" &&
+                run.launchedBy.session === session &&
+                run.launchedBy.toolUse === card,
+            )
+            .toSorted((a, b) => a.createdAt - b.createdAt),
+        )
+
+      const answer = Effect.fn("runs.SessionLaunches.answer")(function* (
+        session: string,
+        card: string,
+        given: LaunchAnswer,
+      ) {
+        if (given._tag === "Decline") {
+          return yield* sessions.settle(
+            session,
+            card,
+            () => Effect.succeed([] as ReadonlyArray<Run>),
+            () => new Deny({ reason: given.reason }),
+          )
+        }
+        return yield* sessions.settle(
+          session,
+          card,
+          ({ request, live }) =>
+            Effect.gen(function* () {
+              const draft = request.launch
+              if (draft === undefined) {
+                return yield* refusedCard(SessionsMessages.text("notAsked"))
+              }
+              // Already launched, and the card came back (a restart at the wrong moment).
+              const already = yield* launchedFrom(session, card)
+              if (already.length > 0) return already
+              const key = subjectKey(draft.subject)
+              if (given.requests.some((one) => subjectKey(one.subject) !== key)) {
+                return yield* refusedCard(LaunchMessages.text("refused"))
+              }
+              const held = yield* sessions
+                .get(session)
+                .pipe(Effect.mapError(() => refusedCard(LaunchMessages.text("sessionGone"))))
+              const requests = given.requests.map((one) => ({ ...one, session }))
+              const runs = yield* launcher.launchAll(
+                requests,
+                { _tag: "Session", session, toolUse: card, by: "claude" },
+                {
+                  tell: "wake",
+                  outside: held.readOutside,
+                  grant: grantOf({
+                    _tag: "Claude",
+                    session: held.grant,
+                    mode: held.permissionMode,
+                  }),
+                },
+              )
+              if (live) {
+                const note = given.note?.trim() ?? ""
+                kept.set(card, {
+                  runs,
+                  changed: changesOf(draft, requests),
+                  ...(note === "" ? {} : { note }),
+                })
+              }
+              return runs
+            }),
+          () => new Allow(),
+        )
+      })
+
+      return SessionLaunches.of({
+        draftOf,
+        answer,
+        taken: Effect.fn("runs.SessionLaunches.taken")((card: string) =>
+          Effect.sync(() => {
+            const launched = kept.get(card)
+            kept.delete(card)
+            return launched
+          }),
+        ),
+      })
+    }),
+  )
+}

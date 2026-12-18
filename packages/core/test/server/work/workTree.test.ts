@@ -81,6 +81,7 @@ const run = (id: string, status: RunStatus, more: Partial<RunSummary> = {}): Run
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: 1,
   startedAt: 2,
   endedAt: null,

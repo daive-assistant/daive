@@ -4,6 +4,7 @@ import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputForm } from "../actions/OutputForm.ts"
 import { isRequired, OutputSpec } from "../actions/Specs.ts"
 import { StoredGrant } from "../launch/Grant.ts"
+import { LaunchDraft } from "../launch/LaunchDraft.ts"
 import { ReloadBusy } from "../plugins/Plugin.ts"
 import { ReceiptSummary } from "../receipts/Receipt.ts"
 import { RunResult } from "../runs/RunResult.ts"
@@ -234,6 +235,13 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
    * no right: its request takes the same card.
    */
   task: Schema.optionalKey(Schema.String),
+  /**
+   * A launch Claude asks for (`core_launch`): its draft, which the card shows and my answer
+   * launches (`AnswerLaunch`), never `AnswerPermission`.
+   */
+  launch: Schema.optionalKey(LaunchDraft),
+  /** My yes to its launch is under way (`AnswerLaunch`): every tab shows it launching. */
+  launching: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 export class Allow extends Schema.TaggedClass<Allow>()("Allow", {

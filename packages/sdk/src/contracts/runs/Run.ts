@@ -190,6 +190,10 @@ export const claimsOf = (
   }
 }
 
+/** What a run owes the session it was launched from, once it ends (`RunSummary.tell`). */
+export const RunTell = Schema.Literals(["wake", "next", "told"])
+export type RunTell = typeof RunTell.Type
+
 const RunSummaryFields = {
   id: Schema.String,
   subject: Subject,
@@ -249,6 +253,11 @@ const RunSummaryFields = {
   claims: Claims.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_CLAIMS))),
   /** The batch it was launched with, or `null`. */
   group: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * Owed to the session that launched it once it ended: `wake`, a turn of its own when the session
+   * is ready; `next`, with my next message; `told`, Claude read it. `null`: nobody asked.
+   */
+  tell: Schema.NullOr(RunTell).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),

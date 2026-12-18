@@ -338,6 +338,7 @@ const summary = (more: Partial<RunSummary> = {}): RunSummary => ({
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: null,

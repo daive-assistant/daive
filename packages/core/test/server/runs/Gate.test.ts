@@ -222,6 +222,7 @@ const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run 
   hold: status === "queued" ? holdOf({ createdAt: 2 }) : null,
   claims: { folder: "api", target: null, claude: true },
   group: null,
+  tell: null,
   createdAt: 2,
   startedAt: status === "queued" ? null : 2,
   endedAt: null,

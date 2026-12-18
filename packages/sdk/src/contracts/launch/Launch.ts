@@ -11,7 +11,7 @@ import { Issue } from "../values/Issue.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
-import { PlannedPlacement } from "../workspaces/Placement.ts"
+import { type Checkout, PlannedPlacement } from "../workspaces/Placement.ts"
 import { type Workspace, WorkspaceId } from "../workspaces/Workspace.ts"
 
 /**
@@ -28,6 +28,11 @@ export const LaunchRequest = Schema.Struct({
   workspace: Schema.NullOr(WorkspaceId),
   /** Fingerprint of what the dialog showed: the server refuses when what would run differs. */
   seen: Schema.String,
+  /**
+   * The session it is launched from: `Here` is its folder (`PlanInput.here`), its workspace the
+   * default. Absent: launched from nowhere.
+   */
+  session: Schema.optionalKey(Schema.String),
 })
 export type LaunchRequest = typeof LaunchRequest.Type
 
@@ -38,7 +43,7 @@ export type LaunchRequest = typeof LaunchRequest.Type
  * - `Run`: a step of another run: `step` names it (`agent#1`, a name of the kind's own).
  * - `Trigger`: a plugin launched it alone (`Triggers` facet): `trigger` is `<plugin>/<id>`.
  * - `Rule`: the firing engine launched it for a rule.
- * - `Session`: launched from a session, after my yes (nothing launches so yet).
+ * - `Session`: launched from a session, after my yes (Claude's card, or my own launch from it).
  */
 export const LaunchedBy = Schema.TaggedUnion({
   Me: {},
@@ -196,6 +201,11 @@ export interface PlanInput {
    * nothing is busy.
    */
   readonly runs?: ReadonlyArray<PlanRun>
+  /**
+   * The place of the session it is launched from, for `Here`: its worktree as `Existing`, else
+   * `Main`, in its workspace (`hereOf`). Set from `LaunchRequest.session`; absent: from nowhere.
+   */
+  readonly here?: { readonly workspace: WorkspaceId; readonly checkout: Checkout }
 }
 
 /** What the planner reads of a run (a `RunSummary` is one). */

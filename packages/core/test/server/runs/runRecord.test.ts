@@ -63,6 +63,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: 1,
   startedAt: status === "queued" || status === "preparing" ? null : 2,
   endedAt: null,

@@ -30,6 +30,7 @@ export const runOf = (
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: 0,
   startedAt: 0,
   endedAt: null,

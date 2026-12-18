@@ -333,7 +333,7 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   // 6. Placement, once the workspace is known.
-  const placement = ws === null ? null : placementOf(rule, ws, targets, inputs, needs)
+  const placement = ws === null ? null : placementOf(rule, ws, targets, inputs, needs, input.here)
 
   // 7. Seen.
   const anyReading = inputs.some((it) => it.state === "reading")
@@ -517,6 +517,7 @@ const placementOf = (
   targets: ReadonlyArray<TargetSnapshot>,
   inputs: ReadonlyArray<PlannedInput>,
   needs: Array<Need>,
+  here: PlanInput["here"],
 ): PlannedPlacement | null => {
   const place = (checkout: Checkout): PlannedPlacement => ({
     workspace: ws.id,
@@ -531,6 +532,8 @@ const placementOf = (
       : rule
   switch (effective._tag) {
     case "Here": {
+      // Launched from a session of this workspace: its own folder, its worktree or the main one.
+      if (here !== undefined && here.workspace === ws.id) return place(here.checkout)
       const [only] = targets
       if (
         targets.length === 1 &&

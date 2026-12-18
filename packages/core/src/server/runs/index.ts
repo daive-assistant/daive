@@ -14,6 +14,7 @@ import { RunRetention } from "./application/RunRetention.ts"
 import { RunStore } from "./application/RunStore.ts"
 import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
+import { SessionLaunches } from "./application/SessionLaunches.ts"
 import { SessionRunToolsLive } from "./application/SessionRunTools.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
@@ -42,6 +43,7 @@ export {
   sessionActionKind,
   sessionDefinitions,
 } from "./application/SessionActionKind.ts"
+export { type Launched, SessionLaunches } from "./application/SessionLaunches.ts"
 export { fitData } from "./domain/eventData.ts"
 export {
   ancestorsOf,
@@ -77,6 +79,7 @@ export const RunsLive = SessionRunToolsLive.pipe(
       RunRetention.layer,
       ChildSessionsLive,
       SessionActionKindLive,
+      SessionLaunches.layer,
     ).pipe(
       Layer.provideMerge(Launcher.layer),
       Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer)),

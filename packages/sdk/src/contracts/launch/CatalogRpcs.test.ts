@@ -33,11 +33,12 @@ describe("the RPCs of the catalog and of the runs", () => {
     )
   })
 
-  it("are one launch, and what I do to a run", () => {
+  it("are one launch, my answer to Claude's, and what I do to a run", () => {
     assert.deepStrictEqual(
       [...RunRpcs.requests.keys()],
       [
         "Launch",
+        "AnswerLaunch",
         "WatchRuns",
         "WatchRun",
         "WatchRunLog",
