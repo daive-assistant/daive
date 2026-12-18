@@ -416,8 +416,13 @@ export class Session extends Schema.Class<Session>("Session")({
   background: Schema.optionalKey(Schema.Number),
   /** The requests that wait for an answer. */
   pending: Schema.Array(PermissionRequest),
-  /** Messages sent during the turn under way, in order. */
+  /** Messages sent during the turn under way, or that wait for a place, in order. */
   queued: Schema.Array(QueuedMessage),
+  /**
+   * Its messages wait for my word: Daive restarted, or the last turn of a session I hold failed.
+   * Nothing leaves until a new message, Send now or Send all. Absent: `false`.
+   */
+  queueKept: Schema.optionalKey(Schema.Boolean),
   /** What its turns cost so far, as Claude Code estimates it, in dollars. */
   costUsd: Schema.Number,
   /**
@@ -442,7 +447,7 @@ export class Session extends Schema.Class<Session>("Session")({
   pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
   /**
    * Its next turn waits for a place (`AwaitsPlace`), its messages in `queued`; absent or `null`
-   * otherwise. Cleared by a restart, with the queue.
+   * otherwise. Cleared by a restart: what was queued then waits for my word (`queueKept`).
    */
   awaitsPlace: Schema.optionalKey(Schema.NullOr(AwaitsPlace)),
   /**

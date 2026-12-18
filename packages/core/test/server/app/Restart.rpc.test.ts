@@ -123,8 +123,12 @@ describe("a restart of Daive", () => {
           assert.strictEqual(back.status, "interrupted")
           assert.isFalse(back.live)
           assert.isTrue(back.started)
-          // What waited for the cut turn is not sent by itself.
-          assert.deepStrictEqual(back.queued, [])
+          // What waited for the cut turn is kept, and not sent by itself: it waits for my word.
+          assert.deepStrictEqual(
+            back.queued.map((one) => one.text),
+            ["queued"],
+          )
+          assert.isTrue(back.queueKept)
           assert.strictEqual((yield* sessions.get(quiet)).status, "idle")
 
           // Daive kept no conversation: it reads again what Claude Code kept (the message the cut

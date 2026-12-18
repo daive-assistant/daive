@@ -8,6 +8,7 @@ import {
   isUnderWay,
   literal,
   ME_GRANT,
+  type MoveTo,
   nextTurn,
   PermissionAnswered,
   PermissionAsked,
@@ -111,6 +112,13 @@ import {
   samePause,
 } from "../domain/pause.ts"
 import * as Queue from "../domain/queue.ts"
+import {
+  queuedOf,
+  SESSION_QUEUES_FILE_NAME,
+  SESSION_QUEUES_FILE_SPEC,
+  type SessionQueuesFile,
+  savedQueuesOf,
+} from "../domain/sessionQueuesFile.ts"
 import {
   SESSIONS_FILE_NAME,
   SESSIONS_FILE_SPEC,
@@ -223,8 +231,13 @@ interface Held {
   turn: boolean
   /** Completed when the turn under way ends. */
   turnEnded: Deferred.Deferred<void> | null
-  /** The messages that wait for the turn under way to end (`Session.queued`). */
+  /** The messages that wait for the turn under way to end, or for a place (`Session.queued`). */
   queue: Queue.Queue
+  /**
+   * Its queue waits for my word (`Session.queueKept`): Daive restarted, or the last turn of a
+   * session of no run failed. Nothing leaves it until I send, Send now or Send all.
+   */
+  kept: boolean
   /** The requests that wait for the person, asked live or parked, by id. */
   readonly waits: Map<string, Waiting>
   /** Since when it works on nothing, epoch milliseconds. */
@@ -291,7 +304,9 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  *   `Preferences.sessions.atOnce` are open, the one idle the longest is closed for a new one,
  *   never a working one. The next message opens it again.
  * - A message sent during a turn waits for it to end, in `Session.queued`, where it can be written
- *   again or taken out; it enters the conversation when Claude gets it.
+ *   again at its place, moved, taken out or sent now; it enters the conversation when Claude gets
+ *   it. What a session of no run queued is kept in `session-queues.json`: after a restart, or once
+ *   its turn failed, it waits for my word (`queueKept`), and nothing leaves until I say so.
  * - A turn waits for a place while `Preferences.sessions.atOnce` processes work (`takesPlace`):
  *   my messages, a plugin's outside a run, the resume of a paused turn (`nextTurn`: mine first,
  *   then the oldest; one not mine leaves a place free). Never a turn the body of a live run sends,
@@ -324,6 +339,9 @@ export const SessionsService = Layer.effectContext(
     const home = yield* Home
     const scope = yield* Effect.scope
     const file = yield* home.file(SESSIONS_FILE_NAME, SESSIONS_FILE_SPEC)
+    const queuesFile = yield* home.file(SESSION_QUEUES_FILE_NAME, SESSION_QUEUES_FILE_SPEC)
+    /** What `session-queues.json` holds, as last written: written again only once it changed. */
+    let savedQueues = JSON.stringify(yield* queuesFile.read)
 
     /** A sentence from outside (Claude Code, a decoder), scrubbed of every known secret. */
     const outside = (message: string) => Effect.map(redactor.scrub(message), literal)
@@ -384,6 +402,19 @@ export const SessionsService = Layer.effectContext(
           ...(cut > 0 ? { cut } : {}),
         })),
       })
+      const queues = savedQueuesOf(
+        all.map(({ session, queue, kept }) => ({
+          session: session.id,
+          run: session.run,
+          kept,
+          messages: queue,
+        })),
+        scrub,
+      )
+      const written = JSON.stringify(queues)
+      if (written === savedQueues) return
+      savedQueues = written
+      yield* queuesFile.write(queues)
     })
 
     const update = (one: Held, patch: Partial<Session>) =>
@@ -391,6 +422,15 @@ export const SessionsService = Layer.effectContext(
         one.session = new Session({ ...one.session, ...patch })
         return publish
       })
+
+    /**
+     * What `one` shows of its queue: its messages, and whether they wait for my word. An empty
+     * queue waits for nothing: the mark goes with its last message.
+     */
+    const queueShown = (one: Held) => {
+      if (one.queue.length === 0) one.kept = false
+      return { queued: [...one.queue], queueKept: one.kept }
+    }
 
     /** What `one` shows as waiting for the person, from its waits. */
     const pendingOf = (one: Held) =>
@@ -481,6 +521,7 @@ export const SessionsService = Layer.effectContext(
           turn: false,
           turnEnded: null,
           queue: [],
+          kept: false,
           waits: new Map(
             parked.map((request) => [
               request.id,
@@ -615,7 +656,6 @@ export const SessionsService = Layer.effectContext(
       Effect.gen(function* () {
         one.turn = false
         one.stopping = false
-        one.queue = []
         one.resumedFrom = null
         disarm(one)
         one.idleSince = yield* Clock.currentTimeMillis
@@ -626,7 +666,7 @@ export const SessionsService = Layer.effectContext(
         yield* update(one, {
           status: restingStatus(pending, ended),
           pending,
-          queued: [],
+          ...queueShown(one),
           pause: null,
           delay: null,
           updatedAt: one.idleSince,
@@ -644,8 +684,18 @@ export const SessionsService = Layer.effectContext(
       Effect.gen(function* () {
         const error = yield* redactor.scrub(sentences.render(why, "en"))
         yield* append(one, new TurnFinished({ error, costUsd: null, durationMs: null }))
+        keepAfterFailure(one)
         yield* endTurn(one, "failed")
       })
+
+    /**
+     * What waited for a turn of `one` that failed: a session of no run keeps it for my word
+     * (`kept`); a run's session drops it, its kind decides what comes next.
+     */
+    const keepAfterFailure = (one: Held) => {
+      if (one.session.run !== null) one.queue = []
+      else if (one.queue.length > 0) one.kept = true
+    }
 
     /** Asks the person what the process of `one` leaves to one, until they answer or it parks. */
     const ask =
@@ -870,13 +920,15 @@ export const SessionsService = Layer.effectContext(
     /** Starts the next queued message of `one`, if one waits; whether it did. */
     const nextQueued = (one: Held, process: Process) =>
       Effect.gen(function* () {
+        // It waits for my word: nothing leaves.
+        if (one.kept) return false
         const next = Queue.next(one.queue)
         if (next === null) return false
         one.queue = next.rest
         arm(one)
         yield* append(one, new UserMessage({ text: next.message.text }))
         yield* process.conversation.send(next.message.text)
-        yield* update(one, { status: "running", queued: [...one.queue] })
+        yield* update(one, { status: "running", ...queueShown(one) })
         return true
       })
 
@@ -1195,8 +1247,10 @@ export const SessionsService = Layer.effectContext(
             }),
           )
         }
-        // What waited for this turn starts the next one.
-        if (yield* nextQueued(one, process)) return
+        // What waited for this turn starts the next one, unless it failed in a session of no run:
+        // that waits for my word. Stopped, it ends: Send now starts its message after it.
+        if (error !== null && one.session.run === null) keepAfterFailure(one)
+        else if (!stopped && (yield* nextQueued(one, process))) return
         yield* endTurn(one, error === null ? "idle" : "failed", stopped)
         // I stopped it myself: nothing to tell me.
         if (one.session.status === "waiting" || stopped) return
@@ -1234,6 +1288,7 @@ export const SessionsService = Layer.effectContext(
                   durationMs: null,
                 }),
               )
+              keepAfterFailure(one)
               yield* endTurn(one, "failed")
             }
             yield* notify(one, "failed", "error")
@@ -1394,7 +1449,7 @@ export const SessionsService = Layer.effectContext(
         arm(one)
         yield* update(one, {
           status: pendingOf(one).length > 0 ? "waiting" : "running",
-          queued: [...one.queue],
+          ...queueShown(one),
           awaitsPlace: null,
           stoppedAt: null,
           updatedAt: yield* Clock.currentTimeMillis,
@@ -1422,8 +1477,11 @@ export const SessionsService = Layer.effectContext(
       return next.message
     }
 
-    /** Whether the next turn of `one` waits for a place: its messages wait, and no turn is under way. */
-    const awaitsPlace = (one: Held) => !one.turn && one.queue.length > 0
+    /**
+     * Whether the next turn of `one` waits for a place: its messages wait, not for my word, and no
+     * turn is under way.
+     */
+    const awaitsPlace = (one: Held) => !one.turn && !one.kept && one.queue.length > 0
 
     /** How many sessions take a place now (`takesPlace`). */
     const workingNow = () =>
@@ -1487,6 +1545,7 @@ export const SessionsService = Layer.effectContext(
           const was = one.session.awaitsPlace ?? null
           const shown = one.session.queued
           if (
+            (one.session.queueKept ?? false) === one.kept &&
             (now === was ||
               (now !== null &&
                 was !== null &&
@@ -1498,7 +1557,7 @@ export const SessionsService = Layer.effectContext(
           ) {
             continue
           }
-          yield* update(one, { awaitsPlace: now, queued: [...one.queue] })
+          yield* update(one, { awaitsPlace: now, ...queueShown(one) })
         }
         return admitted
       })
@@ -1522,7 +1581,9 @@ export const SessionsService = Layer.effectContext(
     /**
      * Sends `text` to `one`: it starts a turn, or waits for the one under way, or for a place
      * (unless `now`). This send answers for its own turn: what it let through for another session
-     * goes on by itself.
+     * goes on by itself. Mine or a plugin's, it lifts the mark of a queue that waited for my word:
+     * what waited goes first. One sent `now` (my answer's "continue", a live run's body) starts the
+     * turn itself, and what waits stays as it is.
      */
     const sendTo = (one: Held, text: string, options?: SendOptions) =>
       Effect.gen(function* () {
@@ -1536,38 +1597,58 @@ export const SessionsService = Layer.effectContext(
           at,
           ...(options?.by === "plugin" ? { by: "plugin" as const } : {}),
         }
+        const now = options?.now === true
         const admitted = yield* turns.withPermits(1)(
           Effect.gen(function* () {
-            one.queue = Queue.enqueue(one.queue, message)
+            if (one.turn || !now) {
+              one.queue = Queue.enqueue(one.queue, message)
+              if (!now) one.kept = false
+            }
             if (one.turn) {
-              yield* update(one, { queued: [...one.queue] })
+              yield* update(one, queueShown(one))
               return []
             }
-            if (options?.now !== true) return yield* letThrough(new Set())
-            const first = takeFirst(one)
-            if (first === null) return []
-            yield* beginTurn(one, first.text)
-            return [{ one, text: first.text }]
+            if (!now) return yield* letThrough(new Set())
+            yield* beginTurn(one, message.text)
+            return [{ one, text: message.text }]
           }),
         )
         for (const other of admitted) {
           if (other.one !== one) yield* Effect.forkIn(Effect.ignore(goOn(other)), scope)
         }
         // Past the gate: those that wait are told how many work now.
-        if (options?.now === true && admitted.length > 0) yield* wake
+        if (now && admitted.length > 0) yield* wake
         const own = admitted.find((it) => it.one === one)
         if (own !== undefined) yield* goOn(own)
       })
 
-    /** Start now (`start`), or in their turn: what `one` queued for a place. */
+    /**
+     * Start now (`start`), or in their turn: what `one` queued for a place, or kept for my word
+     * (Send all), whose mark it lifts.
+     */
     const releaseQueueOf = (one: Held, start: boolean) =>
       Effect.gen(function* () {
         if (one.queue.length === 0) return yield* refused(SessionsMessages.text("notQueued"))
+        // What Claude Code kept of the conversation comes before what leaves now.
+        yield* one.load
+        if (one.kept) {
+          one.kept = false
+          yield* update(one, queueShown(one))
+        }
         if (!start) return yield* drain()
+        yield* startFirstNow(one)
+      })
+
+    /**
+     * Starts the turn of `one` on its first queued message now, past the places; with `only`, only
+     * if that message is still the first. Under way, they wait for its end, not for a place.
+     */
+    const startFirstNow = (one: Held, only?: string) =>
+      Effect.gen(function* () {
         const text = yield* turns.withPermits(1)(
           Effect.gen(function* () {
-            // Under way: they wait for its end, not for a place.
             if (one.turn) return null
+            if (only !== undefined && one.queue[0]?.id !== only) return null
             const first = takeFirst(one)
             if (first === null) return null
             yield* beginTurn(one, first.text)
@@ -1580,13 +1661,30 @@ export const SessionsService = Layer.effectContext(
         yield* openAndSend(one, text)
       })
 
+    /**
+     * Send now: the message `id` of `one` goes first and lifts the mark of its queue; the turn under
+     * way is stopped, the others staying queued, and it starts the next one, past the places.
+     */
+    const sendQueuedNow = (one: Held, id: string) =>
+      Effect.gen(function* () {
+        const moved = Queue.move(one.queue, id, { _tag: "First" })
+        if (moved === null) return yield* refused(SessionsMessages.text("notQueued"))
+        yield* one.load
+        one.queue = moved
+        one.kept = false
+        yield* update(one, queueShown(one))
+        if (one.turn) yield* interruptTurn(one, true)
+        // A place that freed may have let it through already: then it is no longer first.
+        yield* startFirstNow(one, id)
+      })
+
     /** Drops what waits for the turn of `one` to end, and says so. */
     const dropQueue = (one: Held) =>
       Effect.gen(function* () {
         const dropped = one.queue.length
         one.queue = []
         if (dropped === 0) return
-        yield* update(one, { queued: [] })
+        yield* update(one, queueShown(one))
         yield* append(
           one,
           new SessionNotice({
@@ -1596,13 +1694,17 @@ export const SessionsService = Layer.effectContext(
         )
       })
 
-    /** Ends the turn under way of `one`, its queue dropped; closes its process if it hangs. */
-    const interruptTurn = (one: Held) =>
+    /**
+     * Ends the turn under way of `one`, its queue dropped (unless `keep`: Send now); closes its
+     * process if it hangs.
+     */
+    const interruptTurn = (one: Held, keep = false) =>
       Effect.gen(function* () {
+        const drop = keep ? Effect.void : dropQueue(one)
         // Paused for want of quota: its process is closed, or has nothing under way. Stopping it
         // ends the turn, stopped, whoever is opening the process to resume it.
         if (one.turn && (one.session.pause ?? null) !== null) {
-          yield* dropQueue(one)
+          yield* drop
           yield* append(
             one,
             new TurnFinished({ error: null, costUsd: null, durationMs: null, stopped: true }),
@@ -1612,7 +1714,7 @@ export const SessionsService = Layer.effectContext(
         const { process, turnEnded } = one
         if (!one.turn || process === null || turnEnded === null) return
         one.stopping = true
-        yield* dropQueue(one)
+        yield* drop
         yield* Effect.ignore(process.conversation.interrupt)
         // Claude Code ends the turn itself, most of the time. When it does not, its process
         // is closed: the next message opens another one on the same conversation.
@@ -1742,7 +1844,7 @@ export const SessionsService = Layer.effectContext(
     // still waits, and goes on by itself, once the runs had the time to follow theirs again.
     for (const { session, spec, parked, cut } of (yield* file.read).sessions) {
       const pause = isUnderWay(session.status) ? (session.pause ?? null) : null
-      // A restart empties the queues.
+      // Its queue is read apart, from `session-queues.json`, below.
       const one = yield* hold(
         new Session({
           ...session,
@@ -1766,8 +1868,16 @@ export const SessionsService = Layer.effectContext(
         one.turnEnded = yield* Deferred.make<void>()
       }
     }
+    // What a session of no run queued waits for my word: nothing leaves until I say so.
+    const savedQueuesRead: SessionQueuesFile = yield* queuesFile.read
+    for (const [id, saved] of Object.entries(savedQueuesRead.queues)) {
+      const one = held.get(id)
+      if (one === undefined || one.session.run !== null || saved.messages.length === 0) continue
+      one.queue = queuedOf(saved)
+      one.kept = true
+    }
     for (const one of held.values())
-      one.session = new Session({ ...one.session, pending: pendingOf(one) })
+      one.session = new Session({ ...one.session, pending: pendingOf(one), ...queueShown(one) })
     yield* publish
 
     // Processes that work on nothing are closed after a while: the next message opens one again.
@@ -2021,10 +2131,10 @@ export const SessionsService = Layer.effectContext(
       editQueued: Effect.fn("sessions.HeldSessions.editQueued")(function* (id, message, text) {
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
-        const edited = Queue.edit(one.queue, message, text, yield* Clock.currentTimeMillis)
+        const edited = Queue.edit(one.queue, message, text)
         if (edited === null) return yield* refused(SessionsMessages.text("notQueued"))
         one.queue = edited
-        yield* update(one, { queued: [...edited] })
+        yield* update(one, queueShown(one))
       }),
 
       removeQueued: Effect.fn("sessions.HeldSessions.removeQueued")(function* (id, message) {
@@ -2032,9 +2142,28 @@ export const SessionsService = Layer.effectContext(
         const left = Queue.remove(one.queue, message)
         if (left === null) return yield* refused(SessionsMessages.text("notQueued"))
         one.queue = left
-        yield* update(one, { queued: [...left] })
+        yield* update(one, queueShown(one))
         // Nothing left to wait for a place: it no longer says it waits.
         if (left.length === 0) yield* wake
+      }),
+
+      moveQueued: Effect.fn("sessions.HeldSessions.moveQueued")(function* (
+        id,
+        message,
+        to: MoveTo,
+      ) {
+        const one = yield* find(id)
+        const moved = Queue.move(one.queue, message, to)
+        if (moved === null) return yield* refused(SessionsMessages.text("queueChanged"))
+        one.queue = moved
+        yield* update(one, queueShown(one))
+        // Its first message may have changed: what waits for a place says since when again.
+        yield* wake
+      }),
+
+      sendQueuedNow: Effect.fn("sessions.HeldSessions.sendQueuedNow")(function* (id, message) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        yield* sendQueuedNow(yield* find(id), message)
       }),
 
       close: Effect.fn("sessions.HeldSessions.close")(function* (id, worktree) {

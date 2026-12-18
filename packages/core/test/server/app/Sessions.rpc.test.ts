@@ -437,12 +437,12 @@ layer(TestApp({ conversations: CONVERSATIONS }), { excludeTestServices: true })(
           const [firstOne, secondOne] = queued.queued
           if (firstOne === undefined || secondOne === undefined) return assert.fail("No queue.")
 
-          // Written again, it goes to the end.
+          // Written again, it keeps its place.
           yield* client.EditQueuedMessage({ id, message: firstOne.id, text: "first, again" })
-          const edited = yield* sessionWhen(id, (one) => one.queued.at(-1)?.text === "first, again")
+          const edited = yield* sessionWhen(id, (one) => one.queued[0]?.text === "first, again")
           assert.deepStrictEqual(
             edited.queued.map((one) => one.text),
-            ["second", "first, again"],
+            ["first, again", "second"],
           )
           yield* client.RemoveQueuedMessage({ id, message: secondOne.id })
           yield* sessionWhen(id, (one) => one.queued.length === 1)
