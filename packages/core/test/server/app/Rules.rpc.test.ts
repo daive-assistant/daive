@@ -3,19 +3,29 @@ import { join } from "node:path"
 import {
   type ActionDef,
   type AutomationsView,
+  admit,
+  type CatalogSnapshot,
   CORE_RPC_PATH,
   DEFAULT_AUTOMATIONS,
   DEFAULT_RULE_MODE,
   type EntityRef,
   type EventScope,
   type Firing,
+  type HoldReason,
   literal,
+  NO_CHOICES,
   type Notification,
   type PermissionMode,
+  plan,
+  type QueueView,
+  QuotaWindow,
   type RuleSpec,
   type Run,
   type Session,
+  type Subject,
   seenOf,
+  subjectKey,
+  type TargetLookup,
   TriggerRpcs,
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
@@ -35,7 +45,7 @@ import {
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
 } from "../../../src/server/triggers/index.ts"
-import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
+import { accessHeaders, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { fire, firedOf } from "../runs/runsKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -243,6 +253,51 @@ const noticeOf = (id: string, when: (notice: Notification) => boolean) =>
     )
     return all.find((one) => one.key === key && when(one)) as Notification
   })
+
+/** The kind `talk`, whose action `chat` on a thing opens Claude, then works until stopped. */
+const registerTalk = Effect.flatMap(Catalog, (catalog) =>
+  catalog.registerActionKind("probe", {
+    kind: "talk",
+    label: literal("Talk"),
+    alwaysOpensSession: true,
+    definitions: Stream.concat(Stream.make([definition("chat")]), Stream.never),
+    start: (scope) =>
+      Effect.andThen(Effect.orDie(scope.openSession({ permissionMode: "default" })), Effect.never),
+  }),
+)
+
+/** My launch of `talk:chat` on the thing `id`, planned as the dialog plans it; its run. */
+const launchChat = (id: string) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const subject: Subject = { kind: "talk", name: "chat" }
+    const snapshot = yield* first(client.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+    )
+    const launchable = snapshot.launchables.find(
+      (one) => subjectKey(one.subject) === subjectKey(subject),
+    )
+    if (launchable === undefined) return yield* Effect.die("unknown subject")
+    const found = yield* client.ListTargets({ refs: [thing(id)] })
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces: yield* first(client.WatchWorkspaces()),
+      reads: {},
+      choices: NO_CHOICES,
+    })
+    if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+    return (yield* client.Launch({ request: planned.request })).run.id
+  })
+
+/** Why the queue holds the run `id`, as the page works it out, once `when` holds of it. */
+const heldOn = (id: string, when: (reasons: ReadonlyArray<HoldReason>) => boolean) =>
+  Effect.flatMap(coreClient, (client) =>
+    first(client.WatchQueue(), (view: QueueView) =>
+      when(admit(view.state, Date.now()).held.get(id) ?? []),
+    ).pipe(Effect.map((view) => admit(view.state, Date.now()).held.get(id) ?? [])),
+  )
 
 const setGuardrails = (patch: Partial<typeof DEFAULT_AUTOMATIONS>) =>
   Effect.flatMap(coreClient, (client) =>
@@ -527,6 +582,47 @@ describe("automations over WebSocket", () => {
       ),
     // Two Daives start one after the other.
     90_000,
+  )
+
+  it.live("leaves Claude to me above the share: at 84 % a rule waits, my launch goes", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          yield* registerTalk
+          const scripted = yield* Scripted
+          const resetsAt = Date.now() + 3_600_000
+          scripted.quotaWindows = [
+            new QuotaWindow({ kind: "session", model: null, utilization: 84, resetsAt }),
+          ]
+          yield* saveAlone({ ...rule("chat"), subject: { kind: "talk", name: "chat" } })
+          const fired = yield* firingOf(yield* ping())
+          assert.strictEqual(fired.outcome, "started")
+          const held = fired.run ?? ""
+          assert.deepStrictEqual(yield* heldOn(held, (it) => it.length > 0), [
+            { _tag: "Quota", resetsAt, yielding: { window: "session", utilization: 84 } },
+          ])
+          // Mine goes, the rule's still waits.
+          yield* runWhen(yield* launchChat("2"), running)
+          assert.strictEqual((yield* runWhen(held, () => true)).status, "queued")
+        }),
+      ),
+    ),
+  )
+
+  it.live("starts both, a rule's and mine, when the quota cannot be read", () =>
+    withApp((home) =>
+      onApp(home, () =>
+        Effect.gen(function* () {
+          yield* registerTalk
+          ;(yield* Scripted).quotaUnreadable = true
+          yield* saveAlone({ ...rule("chat"), subject: { kind: "talk", name: "chat" } })
+          const fired = yield* firingOf(yield* ping())
+          assert.strictEqual(fired.outcome, "started")
+          yield* runWhen(fired.run ?? "", running)
+          yield* runWhen(yield* launchChat("2"), running)
+        }),
+      ),
+    ),
   )
 
   it.live(
