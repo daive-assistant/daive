@@ -1,6 +1,7 @@
 import {
   canMove,
   type DrawnOutput,
+  type Hold,
   isEnded,
   isLiteral,
   isWaitForMe,
@@ -19,6 +20,7 @@ import {
   type Value,
   type Wait,
 } from "@daive/sdk/contracts"
+import { cutChange } from "./gate.ts"
 
 /** How many lines `runs.json` keeps, the newest. */
 export const INDEX_LIMIT = 2000
@@ -103,15 +105,44 @@ export const waitsForMe = (
     : (status === "failed" || status === "interrupted") && !dismissed
 
 /**
- * Whether `run` is in "waiting for me" with `status` and `waits`: as `waitsForMe`, never for a
- * child run (its parent carries its waits, `Wait.Child`, and is the one line).
+ * Whether `run` is in "waiting for me" with `status` and `waits`: as `waitsForMe`, and `queued`
+ * while it waits for my go-ahead (`Hold.approval`); never for a child run (its parent carries its
+ * waits, `Wait.Child`, and is the one line).
  */
 export const forMeOf = (
-  run: Pick<Run, "parent">,
+  run: Pick<Run, "parent" | "hold">,
   status: RunStatus,
   waits: ReadonlyArray<Wait>,
   dismissed: boolean,
-): boolean => run.parent === null && waitsForMe(status, waits, dismissed)
+): boolean =>
+  run.parent === null &&
+  (status === "queued" ? run.hold?.approval === true : waitsForMe(status, waits, dismissed))
+
+/** `run` with `hold`, at `at`: "waiting for me" follows my go-ahead it waits for, or not. */
+export const withHold = (run: Run, hold: Hold | null, at: number): Run => ({
+  ...run,
+  hold,
+  waitingForMe: forMeOf({ parent: run.parent, hold }, run.status, run.waits, false),
+  updatedAt: at,
+})
+
+/** What a queued run kept without one wants: its turn by its creation, nothing else. */
+export const holdOf = (run: Pick<Run, "createdAt">): Hold => ({
+  since: run.createdAt,
+  rank: run.createdAt,
+  notBefore: null,
+  approval: false,
+  tries: 0,
+  note: null,
+  changes: [],
+})
+
+/**
+ * `run` as the store reads it: a `queued` run with no `hold` (kept by a Daive that queued nothing,
+ * cut between two lines) waits for its turn by its creation; itself otherwise.
+ */
+export const repairedHold = (run: Run): Run =>
+  run.status === "queued" && run.hold === null ? { ...run, hold: holdOf(run) } : run
 
 /**
  * `run` moved to `status` at `at`: its times and "waiting for me" follow; `more` comes with it, or
@@ -139,6 +170,8 @@ export const moved = (
     ...run,
     ...more,
     status,
+    // It left the queue: what I wanted of it there is over.
+    hold: status === "queued" ? run.hold : null,
     paused,
     abandoning: isLive(status) && (more.abandoning ?? run.abandoning),
     waitingForMe: forMeOf(run, status, waits, paused),
@@ -290,12 +323,19 @@ export const listed = (runs: Iterable<Run>, filter: RunFilter): ReadonlyArray<Ru
 export const ranOn = (run: Run, ref: TargetRef): boolean =>
   targetRefsOf(run).some((it) => sameRef(it, ref)) || run.produced.some((it) => sameRef(it, ref))
 
-/** The index of `runs`: the newest `INDEX_LIMIT`. */
-export const indexOf = (runs: Iterable<Run>): ReadonlyArray<RunIndexLine> =>
-  [...runs]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, INDEX_LIMIT)
-    .map(indexLineOf)
+/**
+ * The index of `runs`: every run that has not ended (a queue as long as it is, so that a restart
+ * finds it whole), then the newest ended, `INDEX_LIMIT` in all when the open ones leave room.
+ */
+export const indexOf = (runs: Iterable<Run>): ReadonlyArray<RunIndexLine> => {
+  const newest = [...runs].sort((a, b) => b.createdAt - a.createdAt)
+  const open = newest.filter((run) => !isEnded(run.status))
+  const ended = newest
+    .filter((run) => isEnded(run.status))
+    .slice(0, Math.max(0, INDEX_LIMIT - open.length))
+  const kept = new Set([...open, ...ended])
+  return newest.filter((run) => kept.has(run)).map(indexLineOf)
+}
 
 /**
  * What a run of `launchable` that succeeded drew its output with: its form and its specs as they
@@ -438,7 +478,32 @@ export const scrubbedRun = (before: Run | undefined, after: Run, scrub: Scrub): 
     const scrubbed = after.waits.map((wait) => scrubbedWait(wait, scrub))
     if (scrubbed.some((wait, i) => wait !== after.waits[i])) waits = scrubbed
   }
-  return error === after.error && outputs === after.outputs && waits === after.waits
+  const hold =
+    after.hold === null || after.hold === before?.hold
+      ? after.hold
+      : scrubbedHold(after.hold, scrub)
+  return error === after.error &&
+    outputs === after.outputs &&
+    waits === after.waits &&
+    hold === after.hold
     ? after
-    : { ...after, error, outputs, waits }
+    : { ...after, error, outputs, waits, hold }
+}
+
+/**
+ * `hold` with its note through `scrub`, and each value of its changes scrubbed then cut to
+ * `CHANGE_MAX` characters; itself when nothing changed.
+ */
+const scrubbedHold = (hold: Hold, scrub: Scrub): Hold => {
+  const note = hold.note === null ? null : scrubbedText(hold.note, scrub)
+  const changes = hold.changes.map((change) => {
+    const before = cutChange(scrub(change.before))
+    const after = cutChange(scrub(change.after))
+    return before === change.before && after === change.after
+      ? change
+      : { ...change, before, after }
+  })
+  return note === hold.note && changes.every((change, i) => change === hold.changes[i])
+    ? hold
+    : { ...hold, note, changes }
 }

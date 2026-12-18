@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  admit,
   CatalogRpcs,
   type Checkout,
   CORE_EVENT_KINDS,
@@ -31,13 +32,15 @@ import {
   worktreePathFor,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
-import { Effect, FileSystem, Layer, Option, Stream } from "effect"
+import { Clock, Effect, FileSystem, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { LinkedSessionsLive } from "../../../src/server/app/LinkedSessionsLive.ts"
 import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
 import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
+  Gate,
+  QueueHandlers,
   RUNS_FOLDER,
   RunHandlers,
   RunNotices,
@@ -229,7 +232,7 @@ export const runsApp = (
     Layer.provideMerge(WorkspacePortsAt(home)),
     Layer.provideMerge(Home.layerAt(home)),
   )
-  return Layer.mergeAll(RunHandlers, CatalogHandlers).pipe(
+  return Layer.mergeAll(RunHandlers, QueueHandlers, CatalogHandlers).pipe(
     Layer.provideMerge(services),
     Layer.provideMerge(NodeServices.layer),
   )
@@ -321,10 +324,30 @@ export interface Launched {
   readonly message: Text | null
 }
 
+/**
+ * Whether the run `id` waits in the queue now: the gate holds it for a reason (`admit`). One the
+ * gate is about to start, or started, is not held.
+ */
+export const heldNow = (id: string) =>
+  Effect.gen(function* () {
+    const view = Option.getOrThrow(yield* Stream.runHead((yield* Gate).view))
+    return admit(view.state, yield* Clock.currentTimeMillis).held.has(id)
+  })
+
 /** Launches with `launching` (mine, a rule's, a plugin's alone) and says what came of it. */
 export const launch = <R>(launching: Effect.Effect<Run, LaunchRefused, R>) =>
   launching.pipe(
-    Effect.map((run): Launched => ({ outcome: "started", run, needs: [], message: null })),
+    Effect.flatMap((run) =>
+      Effect.map(
+        heldNow(run.id),
+        (held): Launched => ({
+          outcome: held ? "held" : "started",
+          run,
+          needs: [],
+          message: null,
+        }),
+      ),
+    ),
     Effect.catchTag("LaunchRefused", (refused) =>
       Effect.succeed<Launched>({
         outcome: "refused",
@@ -456,6 +479,9 @@ export const storedRun = (
   exit: null,
   limit: null,
   usage: null,
+  hold: null,
+  claims: { folder: null, target: null, claude: false },
+  group: null,
   createdAt: now - (daysAgo + 1) * DAY,
   startedAt: now - (daysAgo + 1) * DAY,
   endedAt:

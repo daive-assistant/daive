@@ -1,0 +1,209 @@
+import {
+  type GateLimits,
+  type GateRun,
+  type GateState,
+  isEnded,
+  isLabelledRef,
+  isStepIn,
+  type PlanChange,
+  type Preferences,
+  type ResolvedInput,
+  type Run,
+  rankOf,
+  subjectKey,
+  type Value,
+} from "@daive/sdk/contracts"
+import { startedAlone } from "./grants.ts"
+
+/** The root of the run `id` in `runs`: itself when it has no parent kept. A loop ends the climb. */
+export const rootOf = (runs: ReadonlyMap<string, Run>, id: string): Run | undefined => {
+  let current = runs.get(id)
+  const seen = new Set<string>()
+  while (current !== undefined && current.parent !== null && !seen.has(current.id)) {
+    seen.add(current.id)
+    const parent = runs.get(current.parent)
+    if (parent === undefined) break
+    current = parent
+  }
+  return current
+}
+
+/** The runs above the run `id` in `runs`, its parent first: never itself. A loop ends the climb. */
+export const ancestorRunsOf = (runs: ReadonlyMap<string, Run>, id: string): ReadonlyArray<Run> => {
+  const chain: Array<Run> = []
+  const seen = new Set<string>([id])
+  let parent = runs.get(id)?.parent ?? null
+  while (parent !== null && !seen.has(parent)) {
+    seen.add(parent)
+    const run = runs.get(parent)
+    if (run === undefined) break
+    chain.push(run)
+    parent = run.parent
+  }
+  return chain
+}
+
+/** `run` as the gate sees it: facts only. `leaving`: elected, its start under way. */
+export const gateRunOf = (run: Run, leaving: boolean): GateRun => ({
+  id: run.id,
+  parent: run.parent,
+  kind: run.subject.kind,
+  subject: subjectKey(run.subject),
+  status: leaving && run.status === "queued" ? "preparing" : run.status,
+  createdAt: run.createdAt,
+  startedAt: run.startedAt,
+  updatedAt: run.updatedAt,
+  alone: startedAlone(run),
+  claims: run.claims,
+  hold: run.hold,
+})
+
+/** The gate's limits, from my preferences; Claude's limit is not read yet. */
+export const limitsOf = (preferences: Preferences): GateLimits => ({
+  atOnce: preferences.runs.atOnce,
+  aloneAtOnce: preferences.automations.atOnce,
+  paused: preferences.runs.paused,
+  alonePaused: preferences.automations.paused,
+  quotaUntil: null,
+})
+
+/**
+ * What the gate decides on: every run not ended, and every ended run whose root has not ended (its
+ * folder and target stay its family's); the runs in `leaving` as `preparing`.
+ */
+export const gateStateOf = (
+  runs: ReadonlyMap<string, Run>,
+  leaving: ReadonlySet<string>,
+  kinds: ReadonlyArray<string>,
+  preferences: Preferences,
+): GateState => ({
+  runs: [...runs.values()]
+    .filter((run) => {
+      if (!isEnded(run.status)) return true
+      const root = rootOf(runs, run.id)
+      return root !== undefined && !isEnded(root.status)
+    })
+    .map((run) => gateRunOf(run, leaving.has(run.id))),
+  kinds: [...kinds],
+  limits: limitsOf(preferences),
+})
+
+/** The queued roots of `runs` (an orphan step is one), in the order of their ranks. */
+export const queuedRootsOf = (runs: ReadonlyArray<GateRun>): ReadonlyArray<GateRun> => {
+  const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
+  return runs
+    .filter((run) => run.status === "queued" && !isStep(run))
+    .sort((a, b) => rankOf(a) - rankOf(b) || a.createdAt - b.createdAt)
+}
+
+/** How many of an action's last roots that succeeded give its typical duration. */
+export const TYPICAL_OF_LAST = 20
+/** Under this many, an action has no typical duration of its own. */
+export const TYPICAL_FROM = 3
+
+const median = (values: ReadonlyArray<number>): number => {
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1
+    ? (sorted[middle] as number)
+    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2
+}
+
+/**
+ * The typical durations, in ms: by `subjectKey`, the median of the last `TYPICAL_OF_LAST` roots of
+ * that action that succeeded, from `TYPICAL_FROM` of them; by kind (`agent:`), the same over all its
+ * actions.
+ */
+export const typicalMsOf = (runs: Iterable<Run>): Record<string, number> => {
+  const done = [...runs]
+    .filter(
+      (run) =>
+        run.parent === null &&
+        run.status === "succeeded" &&
+        run.startedAt !== null &&
+        run.endedAt !== null,
+    )
+    .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  const groups = new Map<string, Array<number>>()
+  for (const run of done) {
+    const took = (run.endedAt ?? 0) - (run.startedAt ?? 0)
+    for (const key of [subjectKey(run.subject), `${run.subject.kind}:`]) {
+      const group = groups.get(key) ?? []
+      if (group.length < TYPICAL_OF_LAST) group.push(took)
+      groups.set(key, group)
+    }
+  }
+  return Object.fromEntries(
+    [...groups].flatMap(([key, took]) =>
+      took.length >= TYPICAL_FROM ? [[key, median(took)] as const] : [],
+    ),
+  )
+}
+
+/** The characters of a value a plan's change shows. */
+export const CHANGE_MAX = 60
+/** The lines of a plan's change shown. */
+export const CHANGES_AT_MOST = 5
+
+/** `text` cut to `CHANGE_MAX` characters, an ellipsis last when it was longer. */
+export const cutChange = (text: string): string => {
+  const chars = Array.from(text)
+  return chars.length > CHANGE_MAX ? `${chars.slice(0, CHANGE_MAX - 1).join("")}…` : text
+}
+
+const shown = (value: Value | undefined): string =>
+  value === undefined || value === null
+    ? ""
+    : typeof value === "string"
+      ? value
+      : isLabelledRef(value)
+        ? value.label
+        : JSON.stringify(value)
+
+type Planned = Pick<Run, "inputs" | "placement">
+
+/**
+ * What changed in a run's plan between `before` and `after`: its inputs by name, then where it
+ * would run; `CHANGES_AT_MOST` lines at most. Values are cut by the store, once scrubbed.
+ */
+export const planChangesOf = (before: Planned, after: Planned): ReadonlyArray<PlanChange> => {
+  const changes: Array<PlanChange> = []
+  const inputOf = (inputs: ReadonlyArray<ResolvedInput>, name: string) =>
+    inputs.find((input) => input.name === name)?.value
+  const names = [...before.inputs, ...after.inputs]
+    .map((input) => input.name)
+    .filter((name, i, all) => all.indexOf(name) === i)
+  for (const name of names) {
+    const was = shown(inputOf(before.inputs, name))
+    const is = shown(inputOf(after.inputs, name))
+    if (was !== is) changes.push({ what: name, before: was, after: is })
+  }
+  const branchOf = (placement: Planned["placement"]) =>
+    placement.checkout._tag === "Main" ? "" : placement.checkout.branch
+  if (before.placement.workspace !== after.placement.workspace) {
+    changes.push({
+      what: "workspace",
+      before: before.placement.workspace,
+      after: after.placement.workspace,
+    })
+  }
+  if (branchOf(before.placement) !== branchOf(after.placement)) {
+    changes.push({
+      what: "branch",
+      before: branchOf(before.placement),
+      after: branchOf(after.placement),
+    })
+  }
+  return changes.slice(0, CHANGES_AT_MOST)
+}
+
+/** How long a target that did not answer waits before it is tried again: 1, 5, then 15 minutes. */
+export const UNREACHABLE_BACKOFF_MS: ReadonlyArray<number> = [60_000, 5 * 60_000, 15 * 60_000]
+
+/** When a target that did not answer `tries` times is tried again, from `now`. */
+export const retryAt = (tries: number, now: number): number =>
+  now +
+  (UNREACHABLE_BACKOFF_MS[Math.min(Math.max(tries, 1), UNREACHABLE_BACKOFF_MS.length) - 1] ?? 0)
+
+/** A folder's key as a sentence shows it: `api · fix/login`. */
+export const folderLabelOf = (folder: string): string => folder.replace("#", " · ")

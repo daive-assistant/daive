@@ -106,12 +106,17 @@ const ruleOf = (name: string, owner: string): Rule => ({
   updatedAt: 0,
 })
 
+/** How many events the rules fired on: each launch is on an event of its own. */
+let fired = 0
+
 /** Launches `spawner:<name>` for a rule's firing on the workspace: released by me, or alone. */
 const launchByRule = (ctx: Ctx, name: string, owner: string, released: boolean) =>
   Effect.gen(function* () {
     const launcher = yield* Launcher
+    // A rule's run is one per event: the same event again would give the run it made.
+    fired += 1
     const run = yield* launcher.launchByRule(ruleOf(name, owner), {
-      event: "e-1",
+      event: `e-${fired}`,
       depth: 1,
       target: { kind: WORKSPACE_KIND, id: ctx.workspace },
       ...(released ? { released: true } : {}),

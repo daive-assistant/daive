@@ -58,8 +58,9 @@ export class Planner extends Context.Service<
   {
     /**
      * `launchable`, when given, is planned instead of the catalog's definition of the subject (the
-     * definition a run kept). `runs`: the runs Daive holds, for `Need.Busy` (the runs context gives
-     * them: the catalog does not depend on the runs).
+     * definition a run kept). `runs`: for `Need.Busy`, the ancestors of a step, none for a root (the
+     * runs context gives them: the catalog does not depend on the runs). Another family holding the
+     * target is the queue's to tell, not a need.
      */
     readonly prepare: (
       request: LaunchRequest,

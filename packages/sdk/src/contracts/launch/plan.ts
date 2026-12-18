@@ -377,7 +377,9 @@ export const plan = (input: PlanInput): LaunchPlan => {
 
 /**
  * A `Busy` need for each run of `launchable`'s subject, not ended, that holds one of `targets`
- * (the first it holds, as the launch names it).
+ * (the first it holds, as the launch names it). The server gives `plan` the ancestors of a step
+ * alone: a target another family holds makes a run wait in the queue (`Claims.target`), never
+ * refuses it; a step whose ancestor holds it can never start, and is refused.
  */
 export const busyNeeds = (
   launchable: Pick<Launchable, "subject">,

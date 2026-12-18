@@ -43,12 +43,14 @@ export const noticeOf = (run: Run): NewNotification | null => {
   if (run.status === "waiting" && !run.waitingForMe) return null
   // My own pause is not news.
   if (run.status === "interrupted" && run.paused) return null
-  const notice = NOTICE_OF[run.status]
+  // A queued run says nothing, unless it waits for my go-ahead: it waits for me as any other.
+  const status = run.status === "queued" && run.waitingForMe ? "waiting" : run.status
+  const notice = NOTICE_OF[status]
   // A run that gave an output says so; the output itself is never in a notification.
   const title =
-    run.status === "succeeded" && run.outputForm !== null
+    status === "succeeded" && run.outputForm !== null
       ? "noticeOutput"
-      : NOTICE_TITLE[run.status as keyof typeof NOTICE_TITLE]
+      : NOTICE_TITLE[status as keyof typeof NOTICE_TITLE]
   if (notice === undefined || title === undefined) return null
   const targets = Object.values(run.targets)
     .flat()
@@ -65,8 +67,11 @@ export const noticeOf = (run: Run): NewNotification | null => {
 
 /**
  * Whether `after` may have a notice that `before` had not: it entered its status, or it waits and
- * now waits for me (a kind added a wait for me to a run that waited on nothing of mine).
+ * now waits for me (a kind added a wait for me to a run that waited on nothing of mine; a queued
+ * run's plan changed and waits for my go-ahead).
  */
 export const entersNotice = (before: Run | undefined, after: Run): boolean =>
   before?.status !== after.status ||
-  (after.status === "waiting" && after.waitingForMe && before?.waitingForMe !== true)
+  ((after.status === "waiting" || after.status === "queued") &&
+    after.waitingForMe &&
+    before?.waitingForMe !== true)

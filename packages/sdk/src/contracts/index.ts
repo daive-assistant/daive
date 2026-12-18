@@ -20,6 +20,8 @@ import { PlatformMessages } from "./platform/messages.ts"
 import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
+import { QueueMessages } from "./queue/messages.ts"
+import { QueueRpcs } from "./queue/QueueRpcs.ts"
 import { ReceiptsMessages } from "./receipts/messages.ts"
 import { RunMessages } from "./runs/messages.ts"
 import { RunRpcs } from "./runs/RunRpcs.ts"
@@ -89,8 +91,10 @@ export * from "./plugins/messages.ts"
 export * from "./plugins/Plugin.ts"
 export * from "./queue/admit.ts"
 export * from "./queue/forecast.ts"
+export * from "./queue/messages.ts"
 export * from "./queue/places.ts"
 export * from "./queue/Queue.ts"
+export * from "./queue/QueueRpcs.ts"
 export * from "./queue/rank.ts"
 export * from "./receipts/book.ts"
 export * from "./receipts/checks.ts"
@@ -162,6 +166,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   NotificationRpcs,
   CatalogRpcs,
   RunRpcs,
+  QueueRpcs,
   TriggerRpcs,
   AttentionRpcs,
 )
@@ -184,6 +189,7 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   ...ActionsCatalogs,
   LaunchMessages,
   RunMessages,
+  QueueMessages,
   DraftMessages,
   TriggersMessages,
   ClockMessages,

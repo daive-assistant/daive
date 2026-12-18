@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import {
   type ActionDef,
+  admit,
   type LaunchRefused,
   literal,
   ME_GRANT,
@@ -20,10 +21,11 @@ import {
   type TargetKind,
 } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Stream, SubscriptionRef } from "effect"
+import { Deferred, Effect, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog, Operations } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import {
+  Gate,
   Launcher,
   LOG_CAP,
   NOTES_ROOM,
@@ -59,6 +61,13 @@ const busyOf = (launches: ReadonlyArray<Launched>) =>
   launches
     .filter((one) => one.outcome !== "started")
     .map((one) => one.needs.map((need) => (need._tag === "Busy" ? need.run : need._tag)))
+
+/** Why the gate holds the run `id` now. */
+const reasonsOf = (id: string) =>
+  Effect.gen(function* () {
+    const view = Option.getOrThrow(yield* Stream.runHead((yield* Gate).view))
+    return admit(view.state, Date.now()).held.get(id) ?? []
+  })
 
 /** The runs of the launches that started. */
 const startedOf = (launches: ReadonlyArray<Launched>) =>
@@ -185,10 +194,18 @@ describe("Launcher.launch", () => {
         )
         const started = startedOf(both)
         assert.strictEqual(started.length, 1)
-        assert.deepStrictEqual(both.map((one) => one.outcome).sort(), ["refused", "started"])
-        assert.deepStrictEqual(busyOf(both), [[started[0]?.id]])
-        const refused = both.find((one) => one.outcome === "refused")
-        assert.strictEqual(keyOf(refused?.message), "core.launch.busy")
+        const other = both.find((one) => one.outcome !== "started")
+        if (other?.outcome === "refused") {
+          // The first still waited in the queue: the second is its double, refused.
+          assert.deepStrictEqual(busyOf(both), [[started[0]?.id]])
+          assert.strictEqual(keyOf(other.message), "core.launch.busy")
+        } else {
+          // The first had left the queue: the second waits for the target it holds.
+          assert.strictEqual(other?.outcome, "held")
+          assert.deepStrictEqual(yield* reasonsOf(runOf(other as Launched).id), [
+            { _tag: "Target", run: started[0]?.id ?? "" },
+          ])
+        }
       }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
     }),
   )
@@ -526,8 +543,13 @@ describe("the sessions a run opens", () => {
           })
           assert.strictEqual(yield* modeOf(alone), "default")
 
-          // I gave the go-ahead myself: the kind's own mode.
-          const released = yield* launcher.launchByRule(ruleOf(), { ...firing, released: true })
+          // I gave the go-ahead myself: the kind's own mode. (Another event: the same one would
+          // give the run it already made.)
+          const released = yield* launcher.launchByRule(ruleOf(), {
+            ...firing,
+            event: "ev-3",
+            released: true,
+          })
           assert.strictEqual(
             released.launchedBy._tag === "Rule" && released.launchedBy.released,
             true,

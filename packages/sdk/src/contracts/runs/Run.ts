@@ -1,11 +1,11 @@
-import { Schema } from "effect"
-import { Subject } from "../actions/Action.ts"
+import { Effect, Schema } from "effect"
+import { type Launchable, Subject, subjectKey } from "../actions/Action.ts"
 import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
 import { StoredGrant } from "../launch/Grant.ts"
 import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
 import { LinkCertainty } from "../targets/Link.ts"
-import { TargetRef, TargetSummary } from "../targets/Target.ts"
+import { TargetRef, TargetSummary, targetKey } from "../targets/Target.ts"
 import { Text } from "../values/Text.ts"
 import { Trust } from "../values/Trust.ts"
 import { LabelledRef, Value } from "../values/Value.ts"
@@ -154,6 +154,41 @@ export const Claims = Schema.Struct({
 })
 export type Claims = typeof Claims.Type
 
+/** What a run takes when it takes nothing: what a run kept before claims were reads as. */
+export const NO_CLAIMS: Claims = { folder: null, target: null, claude: false }
+
+/**
+ * The folder a placement writes in, as the queue keys it: `<workspace>` for its own folder,
+ * `<workspace>#<branch>` for a checkout of a branch. `Existing`, `Branch` and `Isolated` of the same
+ * branch give the same key.
+ */
+export const folderKeyOf = (placement: Pick<PlannedPlacement, "workspace" | "checkout">): string =>
+  placement.checkout._tag === "Main"
+    ? placement.workspace
+    : `${placement.workspace}#${placement.checkout.branch}`
+
+/**
+ * What a run of `launchable` placed at `placement` on `targets` takes while its family lives: its
+ * folder unless it only reads (`effects: "read"`), its target when the action is `exclusive`
+ * (`<subjectKey>@<targetKey>`). `claude` stays `false` until a kind can say it always opens a
+ * session.
+ */
+export const claimsOf = (
+  launchable: Pick<Launchable, "subject" | "effects" | "exclusive">,
+  placement: Pick<PlannedPlacement, "workspace" | "checkout">,
+  targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>,
+): Claims => {
+  const first = Object.values(targets).flat()[0]
+  return {
+    folder: launchable.effects === "read" ? null : folderKeyOf(placement),
+    target:
+      launchable.exclusive === true && first !== undefined
+        ? `${subjectKey(launchable.subject)}@${targetKey(first)}`
+        : null,
+    claude: false,
+  }
+}
+
 const RunSummaryFields = {
   id: Schema.String,
   subject: Subject,
@@ -204,6 +239,15 @@ const RunSummaryFields = {
   /** A limit stopped the answer (`RunScope.limitReached`): its own badge. */
   limit: Schema.NullOr(RunLimit),
   usage: Schema.NullOr(Usage),
+  /**
+   * What I want of it while it is `queued` (`Hold`): its rank, my go-ahead, "not before"; `null`
+   * once it left the queue. Read as `null` from a file kept before the queue.
+   */
+  hold: Schema.NullOr(Hold).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What it takes while its family lives (`claimsOf`): fixed when it is planned. */
+  claims: Claims.pipe(Schema.withDecodingDefaultKey(Effect.succeed(NO_CLAIMS))),
+  /** The batch it was launched with, or `null`. */
+  group: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),

@@ -1,5 +1,6 @@
-import { RunRpcs } from "@daive/sdk/contracts"
+import { QueueRpcs, RunRpcs } from "@daive/sdk/contracts"
 import { Effect, Stream } from "effect"
+import { Gate } from "../application/Gate.ts"
 import { Launcher } from "../application/Launcher.ts"
 import { RunLog } from "../application/RunLog.ts"
 import { Runs } from "../application/Runs.ts"
@@ -25,6 +26,19 @@ export const RunHandlers = RunRpcs.toLayer(
       DismissRun: ({ id }) => runs.dismiss(id),
       ListRanHere: ({ target }) => runs.ranHere(target),
       WatchSessionTargets: ({ session }) => runs.sessionTargets(session),
+    })
+  }),
+)
+
+/** `QueueRpcs`: each hands over to the queue's `Gate`. */
+export const QueueHandlers = QueueRpcs.toLayer(
+  Effect.gen(function* () {
+    const gate = yield* Gate
+    return QueueRpcs.of({
+      WatchQueue: () => gate.view,
+      MoveRuns: ({ ids, to }) => gate.move(ids, to),
+      SetRunStart: ({ id, start }) => gate.setStart(id, start),
+      ApproveRuns: ({ runs }) => Effect.map(gate.approve(runs), (changed) => ({ changed })),
     })
   }),
 )
