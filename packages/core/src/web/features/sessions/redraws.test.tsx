@@ -5,6 +5,8 @@ import "./redrawsCounter.ts"
 import {
   AssistantText,
   ME_GRANT,
+  PermissionAsked,
+  PermissionRequest,
   Session,
   type SessionDraft,
   SessionEntry,
@@ -33,7 +35,11 @@ import {
 const session = (
   id: string,
   updatedAt = 0,
-  more: Partial<{ status: SessionStatus; workspace: string }> = {},
+  more: Partial<{
+    status: SessionStatus
+    workspace: string
+    pending: ReadonlyArray<PermissionRequest>
+  }> = {},
 ) =>
   new Session({
     id,
@@ -54,7 +60,7 @@ const session = (
     updatedAt,
     started: true,
     live: false,
-    pending: [],
+    pending: more.pending ?? [],
     queued: [],
     costUsd: 0,
     lastWords: null,
@@ -249,6 +255,35 @@ describe("what a draft redraws", () => {
     assert.include(mounted.container.textContent, "Hello!!!!!")
     assert.strictEqual(fake.subscriptions("WatchSessionDraft", "s1"), before + 1)
   })
+
+  it("draws no entry behind the Changes tab, and reads them once back", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1", 0, { status: "running", workspace: "api" })])
+    await fake.addEntries("s1", conversation(3))
+    window.location.hash = "#/sessions/s1"
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    assert.include(mounted.container.textContent, "Answer 3")
+    await act(async () => {
+      window.location.hash = "#/sessions/s1/changes"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    resetRenders()
+    for (let more = 0; more < 20; more++) {
+      await fake.addEntries(
+        "s1",
+        numbered(10 + more, [new AssistantText({ text: `Behind ${more + 1}` })]),
+      )
+    }
+    for (const part of ["SessionView", "Conversation", "TurnView", "RowView"]) {
+      assert.strictEqual(rendersOf(part), 0, part)
+    }
+    assert.notInclude(mounted.container.textContent, "Behind 20")
+    await act(async () => {
+      window.location.hash = "#/sessions/s1"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    assert.include(mounted.container.textContent, "Behind 20")
+  })
 })
 
 describe("what stays still", () => {
@@ -310,7 +345,7 @@ describe("where my hand and the address send me", () => {
     const shown: Array<string | null> = []
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) {
-      shown.push(this.getAttribute("data-seq"))
+      shown.push(this.getAttribute("data-seq") ?? this.id)
     }
     return { shown, restore: () => (Element.prototype.scrollIntoView = original) }
   }
@@ -337,6 +372,44 @@ describe("where my hand and the address send me", () => {
       await fake.addEntries("s1", numbered(16, [new UserMessage({ text: "Question 6" })]))
       await frames()
       assert.deepStrictEqual(reveals.shown, ["5"])
+    } finally {
+      reveals.restore()
+    }
+  })
+
+  it("reads ?request= once: its card comes into view and flashes, the address forgets it", async () => {
+    const reveals = watchReveals()
+    try {
+      const fake = makeFakeDaive()
+      const request = new PermissionRequest({
+        id: "p1",
+        tool: "Bash",
+        input: { command: "pnpm test" },
+        title: null,
+        reason: null,
+        preview: null,
+      })
+      await fake.setSessions([session("s1", 0, { status: "waiting", pending: [request] })])
+      await fake.addEntries("s1", [
+        ...conversation(5),
+        ...numbered(16, [
+          new UserMessage({ text: "Test it" }),
+          new ToolUse({ id: "p1", tool: "Bash", input: { command: "pnpm test" } }),
+          new PermissionAsked({ request }),
+        ]),
+      ])
+      window.location.hash = "#/sessions/s1?request=p1"
+      const mounted = await mountOn(fake, ROOTS.page(new Map()))
+      await frames()
+      assert.deepStrictEqual(reveals.shown, ["request-p1"])
+      assert.isTrue(
+        mounted.container.querySelector("#request-p1")?.classList.contains("animate-flash"),
+      )
+      assert.notInclude(window.location.hash, "request=")
+      // An entry that comes after does not bring me back there.
+      await fake.addEntries("s1", numbered(19, [new AssistantText({ text: "While it waits" })]))
+      await frames()
+      assert.deepStrictEqual(reveals.shown, ["request-p1"])
     } finally {
       reveals.restore()
     }
@@ -375,7 +448,9 @@ describe("where my hand and the address send me", () => {
     await fake.setDraft("s1", null)
     await fake.addEntries(
       "s1",
-      numbered(122, [new TurnFinished({ error: null, costUsd: null, durationMs: 1, stopped: true })]),
+      numbered(122, [
+        new TurnFinished({ error: null, costUsd: null, durationMs: 1, stopped: true }),
+      ]),
     )
     await act(async () => new Promise((done) => setTimeout(done, 400)))
     assert.include(mounted.container.textContent, "I give each round its own")

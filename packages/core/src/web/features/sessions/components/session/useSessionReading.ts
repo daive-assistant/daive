@@ -6,6 +6,7 @@ import {
   type SessionEntry,
   VOCABULARY_ONLY,
 } from "@daive/sdk/contracts"
+import { useSeenAtomValue } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -117,11 +118,12 @@ export const useReceipts = (
  * reader (`conversationAtom`): a session opened by an action shows its first message as the
  * action's.
  */
-export const useSessionReading = (session: Session): SessionReading => {
+export const useSessionReading = (session: Session, seen = true): SessionReading => {
   const id = session.id
   const scroller = useRef<HTMLDivElement>(null)
-  // The entries alone: what Claude is writing is read by its block, never here.
-  const conversation = useAtomValue(conversationAtom(id))
+  // The entries alone: what Claude is writing is read by its block, never here. Unseen (another
+  // tab, off screen, the browser tab behind), the last ones read, without listening.
+  const conversation = useSeenAtomValue(conversationAtom(id), { when: seen })
   const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
   const entries = folded?.entries
   const items = folded?.items ?? NO_ITEMS
