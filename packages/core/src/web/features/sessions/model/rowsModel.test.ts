@@ -14,10 +14,17 @@ import { GROUP_FROM, itemsOf } from "./conversationModel.ts"
 import {
   LANDING_MS,
   placeOf,
+  ROWS_SHOWN,
+  ROWS_STEP,
   type Row,
   type RowsOptions,
   rowsOf,
   runKeysOf,
+  type Shown,
+  showEarlier,
+  showStart,
+  shownParts,
+  shownRows,
   type Writing,
   writingOf,
 } from "./rowsModel.ts"
@@ -264,5 +271,109 @@ describe("writingOf", () => {
     const place = placeOf(writing, null)
     assert.strictEqual(placeOf(writingOf(writing, draft("Hello"), asked, 20), place), place)
     assert.isNull(placeOf(null, place))
+  })
+})
+
+describe("writingOf, once I stopped it", () => {
+  const draft = (text: string) => ({ block: "text" as const, text, at: 0 })
+  const stopped = new TurnFinished({ error: null, costUsd: 0, durationMs: 1, stopped: true })
+  const asked = turns(new UserMessage({ text: "go" }))
+  const cutShort = turns(new UserMessage({ text: "go" }), stopped)
+
+  it(`keeps the last text, cut, when my stop came within ${LANDING_MS} ms`, () => {
+    const writing = writingOf(null, draft("Half a sen"), asked, 10)
+    const cut = writingOf(writing, null, cutShort, 20)
+    assert.deepStrictEqual(cut, { ...writing, cut: true } as Writing)
+    // It stays, however long, until my next message.
+    assert.strictEqual(writingOf(cut, null, cutShort, 10_000), cut)
+    const mine = turns(new UserMessage({ text: "go" }), stopped, new UserMessage({ text: "next" }))
+    assert.isNull(writingOf(cut, null, mine, 10_001))
+  })
+
+  it("lets the text go when the answer ended by itself, or the stop came too late", () => {
+    const writing = writingOf(null, draft("Hello"), asked, 10)
+    const ended = turns(new UserMessage({ text: "go" }), end)
+    assert.strictEqual(writingOf(writing, null, ended, 20), writing)
+    assert.isNull(writingOf(writing, null, cutShort, 10 + LANDING_MS))
+  })
+
+  it("draws what I stopped before the end of its answer, on the key it was written on", () => {
+    const turn = lastTurn(new UserMessage({ text: "go" }), use("a"), ok("a"), stopped)
+    const writing = { turn: turn.key, rank: 0, block: "text" as const, cut: true }
+    assert.deepStrictEqual(keys(rowsOf(turn, { ...OPTIONS, writing })), [
+      "1",
+      "call-2",
+      `answer-${turn.key}-0`,
+      "4",
+    ])
+  })
+})
+
+describe("shownRows", () => {
+  /** `count` rows of a turn, at seq 1 to `count`. */
+  const rowsOfCount = (count: number): ReadonlyArray<Row> =>
+    Array.from({ length: count }, (_, index) => ({
+      kind: "item" as const,
+      key: `${index + 1}` as const,
+      item: { kind: "notice" as const, seq: index + 1, level: "info" as const, text: { literal: "" } },
+    }))
+  const drawnCount = (rows: ReadonlyArray<Row>, shown: ReadonlyArray<Shown>) =>
+    shownParts(rows, shown).reduce((sum, part) => sum + part.rows.length, 0)
+  const hiddenFirst = (rows: ReadonlyArray<Row>, shown: ReadonlyArray<Shown>) =>
+    shownParts(rows, shown)[0]?.hidden ?? 0
+
+  it(`draws a turn of ${ROWS_SHOWN} rows or fewer whole, and the same slices while nothing moves`, () => {
+    const rows = rowsOfCount(ROWS_SHOWN)
+    const shown = shownRows(rows, { atBottom: true, before: [], wanted: null })
+    assert.strictEqual(drawnCount(rows, shown), ROWS_SHOWN)
+    assert.strictEqual(shownRows(rows, { atBottom: true, before: shown, wanted: null }), shown)
+  })
+
+  it(`draws the last ${ROWS_SHOWN} rows of a long turn, and counts those above`, () => {
+    const rows = rowsOfCount(2000)
+    const shown = shownRows(rows, { atBottom: true, before: [], wanted: null })
+    assert.strictEqual(drawnCount(rows, shown), ROWS_SHOWN)
+    assert.strictEqual(hiddenFirst(rows, shown), 2000 - ROWS_SHOWN)
+  })
+
+  it(`moves the end on by ${ROWS_STEP} while I follow it, never while I read above`, () => {
+    let rows = rowsOfCount(2000)
+    let shown = shownRows(rows, { atBottom: true, before: [], wanted: null })
+    rows = rowsOfCount(2000 + ROWS_STEP - 1)
+    shown = shownRows(rows, { atBottom: true, before: shown, wanted: null })
+    assert.strictEqual(drawnCount(rows, shown), ROWS_SHOWN + ROWS_STEP - 1)
+    rows = rowsOfCount(2000 + ROWS_STEP)
+    const followed = shownRows(rows, { atBottom: true, before: shown, wanted: null })
+    assert.strictEqual(drawnCount(rows, followed), ROWS_SHOWN)
+    const read = shownRows(rows, { atBottom: false, before: shown, wanted: null })
+    assert.strictEqual(drawnCount(rows, read), ROWS_SHOWN + ROWS_STEP)
+  })
+
+  it(`shows ${ROWS_SHOWN} earlier rows, and the start, kept as the end moves on`, () => {
+    const rows = rowsOfCount(2000)
+    const shown = shownRows(rows, { atBottom: false, before: [], wanted: null })
+    const earlier = showEarlier(rows, shown, 0)
+    assert.strictEqual(drawnCount(rows, earlier), 2 * ROWS_SHOWN)
+    assert.strictEqual(hiddenFirst(rows, earlier), 2000 - 2 * ROWS_SHOWN)
+    const start = showStart(rows, earlier)
+    assert.strictEqual(hiddenFirst(rows, start), 0)
+    assert.strictEqual(drawnCount(rows, start), 3 * ROWS_SHOWN)
+    const parts = shownParts(rows, start)
+    assert.strictEqual(parts[1]?.hidden, 2000 - 3 * ROWS_SHOWN)
+    // The end moves on: what I asked for above stays.
+    const more = rowsOfCount(2000 + 2 * ROWS_STEP)
+    const after = shownRows(more, { atBottom: true, before: start, wanted: null })
+    assert.strictEqual(hiddenFirst(more, after), 0)
+    assert.isAtLeast(drawnCount(more, after), 3 * ROWS_SHOWN)
+  })
+
+  it("draws the slice of the entry I searched or was sent to, and keeps it", () => {
+    const rows = rowsOfCount(2000)
+    const shown = shownRows(rows, { atBottom: true, before: [], wanted: 500 })
+    const parts = shownParts(rows, shown)
+    assert.isTrue(parts[0]?.rows.some((row) => row.key === "500"))
+    assert.strictEqual(drawnCount(rows, shown), 2 * ROWS_SHOWN)
+    const kept = shownRows(rows, { atBottom: true, before: shown, wanted: null })
+    assert.strictEqual(kept, shown)
   })
 })

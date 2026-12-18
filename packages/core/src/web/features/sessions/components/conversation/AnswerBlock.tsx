@@ -1,7 +1,9 @@
+import { useT } from "@daive/sdk/i18n/react"
 import { useSeenAtomValue } from "@daive/sdk/web"
 import { Atom } from "effect/reactivity"
 import { memo, useContext } from "react"
 import { writingAtom } from "../../data/sessions.ts"
+import { SessionsWebMessages } from "../../messages.ts"
 import type { AnswerItem, Writing, WritingPlace } from "../../model/rowsModel.ts"
 import { runBlockAction } from "./Commands.tsx"
 import { ConversationSession, ShownHit } from "./folds.tsx"
@@ -26,6 +28,7 @@ export const AnswerBlock = memo(function AnswerBlock({
   readonly landed: AnswerItem | null
   readonly writing: WritingPlace | null
 }) {
+  const t = useT(SessionsWebMessages)
   const session = useContext(ConversationSession)
   const written = useSeenAtomValue(writing === null ? NOT_WRITTEN : writingAtom(session))
   const hit = useContext(ShownHit)
@@ -35,6 +38,7 @@ export const AnswerBlock = memo(function AnswerBlock({
       : null
   const thinking = live === null ? landed?.kind === "thinking" : live.block === "thinking"
   const text = live?.text ?? landed?.text ?? ""
+  const cut = live?.cut === true
   const seq = landed?.seq
   const marked = seq !== undefined && hit === seq
   return (
@@ -48,10 +52,16 @@ export const AnswerBlock = memo(function AnswerBlock({
       }
     >
       {thinking ? (
-        <Thinking text={text} live={live !== null} foldKey={`thinking:${turn}-${rank}`} />
+        <Thinking text={text} live={live !== null && !cut} foldKey={`thinking:${turn}-${rank}`} />
       ) : (
-        <AssistantMessage text={text} codeAction={runBlockAction} streaming={live !== null} />
+        <AssistantMessage
+          text={text}
+          codeAction={runBlockAction}
+          streaming={live !== null}
+          cut={cut}
+        />
       )}
+      {cut ? <p className="mt-1 text-small text-tertiary">{t("stoppedHere")}</p> : null}
     </div>
   )
 })

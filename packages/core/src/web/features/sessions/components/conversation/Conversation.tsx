@@ -1,9 +1,10 @@
 import { isPaused, type Receipt, type Session, type Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
 import { TONE_DOT_TEXT } from "@daive/sdk/ui"
-import { useSeenAtomValue, useSlots, WORK_LOOK } from "@daive/sdk/web"
+import { splitStable } from "@daive/sdk/ui/content"
+import { useSeen, useSeenAtomValue, useSlots, WORK_LOOK } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { ArrowDown, ChevronRight } from "lucide-react"
+import { ArrowDown, ChevronRight, ChevronUp } from "lucide-react"
 import {
   createContext,
   memo,
@@ -24,6 +25,7 @@ import {
   requestStateAtom,
   sessionCommandRunAtom,
   sessionFactsAtom,
+  writingAtom,
   writingPlaceAtom,
 } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
@@ -37,7 +39,18 @@ import {
 } from "../../model/conversationModel.ts"
 import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
 import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
-import { type Row, rowsOf, runKeysOf, seqOfRow, type WritingPlace } from "../../model/rowsModel.ts"
+import {
+  type Row,
+  rowsOf,
+  runKeysOf,
+  type Shown,
+  seqOfRow,
+  showEarlier,
+  showStart,
+  shownParts,
+  shownRows,
+  type WritingPlace,
+} from "../../model/rowsModel.ts"
 import { lookOf } from "../../model/toolLooks.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
@@ -75,29 +88,82 @@ export const markMoved = (element: HTMLElement | null) => {
   if (element !== null) element.dataset.movedAt = String(performance.now())
 }
 
+/** Where a selection starts and ends, to know it again. */
+const selectionOf = (selection: Selection | null) =>
+  selection === null || selection.isCollapsed
+    ? null
+    : `${selection.anchorOffset}:${selection.focusOffset}:${selection.toString().length}`
+
+/**
+ * Whether my hand holds the conversation in `content`: a selection that starts in it, or the
+ * mouse button pressed on it. While it does, the page does not move under it.
+ */
+export const selectionHeld = (content: RefObject<HTMLElement | null>, pressed: () => boolean) => {
+  const inner = content.current
+  if (inner === null) return false
+  if (pressed()) return true
+  const selection = document.getSelection()
+  return (
+    selection !== null &&
+    !selection.isCollapsed &&
+    selection.anchorNode !== null &&
+    inner.contains(selection.anchorNode)
+  )
+}
+
 /**
  * Follows the bottom of `scroller` as its content grows, as long as I am there: scrolled up,
- * it stays put and says so; `toBottom` goes back and follows again.
+ * it stays put and says so; `toBottom` goes back and follows again. While my hand holds the text
+ * (`held`: a selection, the mouse pressed on it) it stops following and says so (`held`), and
+ * once I let go it goes on if I was following.
  */
 export const useFollow = (
   scroller: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
+  options: { readonly held?: (pressed: () => boolean) => boolean } = {},
 ) => {
   const [atBottom, setAtBottom] = useState(true)
+  const [held, setHeld] = useState(false)
   const following = useRef(true)
+  const holding = useRef(false)
+  /** The selection that held it when I asked to go down anyway: it holds nothing more. */
+  const ignored = useRef<string | null>(null)
+  const isHeld = options.held
   useEffect(() => {
     const element = scroller.current
+    const inner = content.current
     if (element === null) return
     // Only I leave the bottom: a scroll the browser makes as the content shrinks and grows again
     // (a card folding into its line) must not stop the following.
     let touched = 0
+    let pressed = false
     const touch = () => {
       touched = performance.now()
+    }
+    const holdNow = () => {
+      if (isHeld === undefined) return
+      const now =
+        isHeld(() => pressed) && (pressed || selectionOf(document.getSelection()) !== ignored.current)
+      if (now === holding.current) return
+      holding.current = now
+      setHeld(now)
+      // Let go: back where I was following.
+      if (!now && following.current) element.scrollTop = element.scrollHeight
     }
     // The scrollbar is the box itself; a click on a button inside is no scroll.
     const press = (event: PointerEvent) => {
       if (event.target === element) touch()
+      else if (inner?.contains(event.target as Node) === true && event.button === 0) {
+        pressed = true
+        holdNow()
+      }
     }
+    const release = () => {
+      if (!pressed) return
+      pressed = false
+      holdNow()
+    }
+    const selected = () => holdNow()
     const key = (event: KeyboardEvent) => {
       const typing =
         event.target instanceof HTMLElement &&
@@ -117,20 +183,26 @@ export const useFollow = (
     element.addEventListener("touchmove", touch, { passive: true })
     element.addEventListener("pointerdown", press, { passive: true })
     element.addEventListener("keydown", key, { passive: true })
+    window.addEventListener("pointerup", release, { passive: true })
+    window.addEventListener("pointercancel", release, { passive: true })
+    document.addEventListener("selectionchange", selected)
     return () => {
       element.removeEventListener("scroll", onScroll)
       element.removeEventListener("wheel", touch)
       element.removeEventListener("touchmove", touch)
       element.removeEventListener("pointerdown", press)
       element.removeEventListener("keydown", key)
+      window.removeEventListener("pointerup", release)
+      window.removeEventListener("pointercancel", release)
+      document.removeEventListener("selectionchange", selected)
     }
-  }, [scroller])
+  }, [scroller, content, isHeld])
   useLayoutEffect(() => {
     const element = scroller.current
     const inner = content.current
     if (element === null || inner === null) return
     const observer = new ResizeObserver(() => {
-      if (following.current) element.scrollTop = element.scrollHeight
+      if (following.current && !holding.current) element.scrollTop = element.scrollHeight
     })
     observer.observe(inner)
     return () => observer.disconnect()
@@ -139,10 +211,16 @@ export const useFollow = (
     const element = scroller.current
     if (element === null) return
     following.current = true
+    // Asked to go down: the selection stays, and holds the page no more.
+    if (holding.current) {
+      ignored.current = selectionOf(document.getSelection())
+      holding.current = false
+      setHeld(false)
+    }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     element.scrollTo({ top: element.scrollHeight, behavior: reduce || !smooth ? "auto" : "smooth" })
   }
-  return { atBottom, toBottom }
+  return { atBottom, held, toBottom }
 }
 
 const WorkingIcon = WORK_LOOK.working.icon
@@ -381,17 +459,67 @@ const RowView = memo(function RowView({
 /** The seq of the last thing a turn holds. */
 const lastSeqOf = (turn: Turn) => (turn.answer.at(-1) ?? turn.message)?.seq ?? -1
 
+/** The rows of a long turn hidden above a slice: they are drawn on demand, 120 at a time. */
+const EarlierRows = ({
+  count,
+  first,
+  onEarlier,
+  onStart,
+}: {
+  readonly count: number
+  /** It is above the first slice: the start of the turn can be shown. */
+  readonly first: boolean
+  readonly onEarlier: (box: HTMLElement | null) => void
+  readonly onStart: () => void
+}) => {
+  const t = useT(SessionsWebMessages)
+  const box = useRef<HTMLDivElement>(null)
+  return (
+    <div
+      ref={box}
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-default bg-raised px-2 py-1"
+    >
+      <button
+        type="button"
+        onClick={() => onEarlier(box.current)}
+        className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-small text-secondary transition-colors hover:bg-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <ChevronUp aria-hidden className="size-3.5" />
+        {t("earlierSteps", { count })}
+      </button>
+      {first ? (
+        <button
+          type="button"
+          onClick={onStart}
+          className="ml-auto rounded-md px-1.5 py-1 text-small text-secondary transition-colors hover:bg-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          {t("showStart")}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Where a line I was reading stood before rows came above it: it is kept there. */
+interface Anchor {
+  readonly element: Element
+  readonly top: number
+}
+
 /**
  * A turn in full: my message on the right (or the action's card), then the answer beside
  * Claude's mark, its rows 10 px apart, its receipt's line, the working line last. Drawn again only
- * when its turn, where calls may still run (`from`), what is written in it, the search hit in it,
- * its receipt or my folds of its groups change; its rows only when they do.
+ * when its turn, where calls may still run (`from`), what is written in it, the search hit or the
+ * entry I was sent to in it (`hit`), whether I follow its end (`atBottom`), its receipt or my folds
+ * of its groups change; its rows only when they do. A long answer draws `ROWS_SHOWN` rows at a time
+ * (`shownRows`): its end, and what I asked for above.
  */
 const TurnView = memo(function TurnView({
   turn,
   from,
   writing,
   hit,
+  atBottom,
   working,
   receipt,
   receiptLast,
@@ -401,7 +529,10 @@ const TurnView = memo(function TurnView({
   readonly turn: Turn
   readonly from: number
   readonly writing: WritingPlace | null
+  /** The `seq` of the search hit, or of the entry I was sent to, in this turn. */
   readonly hit: number | null
+  /** I follow the end of the conversation, and this is its last turn. */
+  readonly atBottom: boolean
   readonly working: boolean
   /** The line under its answer; `null`: it shows none. */
   readonly receipt: Receipt | null
@@ -438,32 +569,83 @@ const TurnView = memo(function TurnView({
   }, [turn, standsAlone, runs, chosen, writing, from, hit])
   const [first] = rows
   const message = turn.message !== null && first !== undefined ? first : null
-  const answer = message === null ? rows : rows.slice(1)
+  const answer = useMemo(() => (message === null ? rows : rows.slice(1)), [rows, message])
+  // The slices of a long answer drawn; what I ask for is kept in them.
+  const slices = useRef<ReadonlyArray<Shown>>([])
+  const [asked, ask] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` counts what I asked for, kept in `slices`.
+  const drawn = useMemo(() => {
+    const next = shownRows(answer, { atBottom, before: slices.current, wanted: hit })
+    slices.current = next
+    return next
+  }, [answer, atBottom, asked, hit])
+  const parts = useMemo(() => shownParts(answer, drawn), [answer, drawn])
+  const anchor = useRef<Anchor | null>(null)
+  useLayoutEffect(() => {
+    const kept = anchor.current
+    if (kept === null) return
+    anchor.current = null
+    const box = kept.element.closest<HTMLElement>("[data-conversation-scroll]")
+    if (box === null) return
+    markMoved(box)
+    box.scrollTop += kept.element.getBoundingClientRect().top - kept.top
+  })
+  const onEarlier = (index: number) => (box: HTMLElement | null) => {
+    const next = box?.nextElementSibling ?? null
+    anchor.current = next === null ? null : { element: next, top: next.getBoundingClientRect().top }
+    slices.current = showEarlier(answer, slices.current, index)
+    ask((count) => count + 1)
+  }
+  const turnBox = useRef<HTMLDivElement>(null)
+  const onStart = () => {
+    slices.current = showStart(answer, slices.current)
+    ask((count) => count + 1)
+    requestAnimationFrame(() => {
+      const element = turnBox.current
+      if (element === null) return
+      markMoved(element.closest<HTMLElement>("[data-conversation-scroll]"))
+      element.scrollIntoView({ block: "start" })
+    })
+  }
   return (
-    <div data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
+    <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
       {message === null ? null : <RowView key={message.key} row={message} ended last={false} />}
       {answer.length === 0 && !working && receipt === null ? null : (
         <div className="flex gap-3">
           <ClaudeMark />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {answer.map((row, index) =>
-              row.kind === "answer" ? (
-                <AnswerBlock
-                  key={row.key}
-                  turn={turn.key}
-                  rank={row.rank}
-                  landed={row.landed}
-                  writing={row.writing}
-                />
-              ) : (
-                <RowView
-                  key={row.key}
-                  row={row}
-                  ended={seqOfRow(row) < from}
-                  last={row.kind === "call" && endsRun(row, answer[index + 1])}
-                />
+            {/* One list of siblings, keyed: a row keeps its node when the slices around it move. */}
+            {parts.flatMap((part, at) => [
+              ...(part.hidden === 0
+                ? []
+                : [
+                    <EarlierRows
+                      key={`earlier-${part.rows[0]?.key ?? at}`}
+                      count={part.hidden}
+                      first={at === 0}
+                      onEarlier={onEarlier(part.slice)}
+                      onStart={onStart}
+                    />,
+                  ]),
+              ...part.rows.map((row, index) =>
+                row.kind === "answer" ? (
+                  <AnswerBlock
+                    key={row.key}
+                    turn={turn.key}
+                    rank={row.rank}
+                    landed={row.landed}
+                    writing={row.writing}
+                  />
+                ) : (
+                  <RowView
+                    key={row.key}
+                    row={row}
+                    ended={seqOfRow(row) < from}
+                    last={row.kind === "call" && endsRun(row, part.rows[index + 1])}
+                  />
+                ),
               ),
-            )}
+            ])}
             {receipt === null ? null : (
               <ReceiptLine
                 receipt={receipt}
@@ -547,6 +729,61 @@ export const TurnSummary = ({
   )
 }
 
+/**
+ * "Still writing below", and how many blocks Claude finished since my hand held the page: the
+ * finished parts of the text being written (`splitStable`) and each block that landed.
+ */
+const StillWriting = ({ session }: { readonly session: string }) => {
+  const t = useT(SessionsWebMessages)
+  const written = useSeenAtomValue(writingAtom(session))
+  const [count, setCount] = useState(0)
+  const last = useRef<{ readonly key: string; readonly done: number } | null>(null)
+  useEffect(() => {
+    const before = last.current
+    if (written === null) {
+      // What was written landed: its end is finished too.
+      if (before !== null) setCount((value) => value + 1)
+      last.current = null
+      return
+    }
+    const key = `${written.turn}-${written.rank}`
+    const done = splitStable(written.text).done.length
+    if (before !== null) {
+      const more = before.key === key ? Math.max(0, done - before.done) : 1 + done
+      if (more > 0) setCount((value) => value + more)
+    }
+    last.current = { key, done }
+  }, [written])
+  return (
+    <span>
+      {t("stillWriting")}
+      {count === 0 ? null : ` · ${t("newParagraphs", { count })}`}
+    </span>
+  )
+}
+
+/**
+ * "Claude finished writing.", said once per end of an answer while the page is seen; never for
+ * the ends already there when it opened.
+ */
+const FinishedWriting = ({ items }: { readonly items: ReadonlyArray<Item> }) => {
+  const t = useT(SessionsWebMessages)
+  const seen = useSeen()
+  const lastEnd = useMemo(() => items.findLast((item) => item.kind === "end")?.seq ?? null, [items])
+  const known = useRef(lastEnd)
+  const [said, setSaid] = useState(0)
+  useEffect(() => {
+    if (lastEnd === known.current) return
+    known.current = lastEnd
+    if (lastEnd !== null && seen) setSaid((count) => count + 1)
+  }, [lastEnd, seen])
+  return (
+    <p role="status" className="sr-only">
+      {said === 0 ? null : <span key={said}>{t("finishedWriting")}</span>}
+    </p>
+  )
+}
+
 /** Whether `turn` holds the item `seq`. */
 const holds = (turn: Turn, seq: number) =>
   turn.message?.seq === seq || turn.answer.some((item) => item.seq === seq)
@@ -565,6 +802,7 @@ export const Conversation = ({
   empty,
   scroller,
   hit,
+  wanted = null,
   receipts = NO_RECEIPTS,
 }: {
   readonly session: Session
@@ -579,6 +817,8 @@ export const Conversation = ({
   readonly scroller: RefObject<HTMLDivElement | null>
   /** The `seq` of the search hit shown. */
   readonly hit: number | null
+  /** The `seq` of the entry I was sent to (`?request=`, `?at=`): its slice is drawn. */
+  readonly wanted?: number | null
   /** The receipt of each turn, in the same order (`useReceipts`). */
   readonly receipts?: ReadonlyArray<Receipt>
 }) => {
@@ -586,7 +826,8 @@ export const Conversation = ({
   const id = session.id
   const ids = useId()
   const content = useRef<HTMLDivElement>(null)
-  const { atBottom, toBottom } = useFollow(scroller, content)
+  const heldIn = useCallback((pressed: () => boolean) => selectionHeld(content, pressed), [])
+  const { atBottom, held, toBottom } = useFollow(scroller, content, { held: heldIn })
   const facts = useAtomValue(sessionFactsAtom(id))
   const writing = useSeenAtomValue(writingPlaceAtom(id))
   const underWay = session.status === "running" || session.status === "waiting"
@@ -608,9 +849,11 @@ export const Conversation = ({
   const waiting = session.pending.length > 0
   // A turn that waits for Claude's usage limit does not work: its banner says so.
   const working = session.status === "running" && !isPaused(session) && writing === null && !waiting
+  // The search hit, else the entry I was sent to: the turn that holds it draws its slice.
+  const place = hit ?? wanted
   const hitTurn = useMemo(
-    () => (hit === null ? null : (turns.find((turn) => holds(turn, hit))?.key ?? null)),
-    [turns, hit],
+    () => (place === null ? null : (turns.find((turn) => holds(turn, place))?.key ?? null)),
+    [turns, place],
   )
   // What I send lands at the end: the view goes there and follows again.
   const mine = items.findLast((item) => item.kind === "user")?.seq ?? null
@@ -660,7 +903,8 @@ export const Conversation = ({
                           turn={turn}
                           from={lastSeqOf(turn) >= from ? from : Number.POSITIVE_INFINITY}
                           writing={writing !== null && writing.turn === turn.key ? writing : null}
-                          hit={hitTurn === turn.key ? hit : null}
+                          hit={hitTurn === turn.key ? place : null}
+                          atBottom={index === last && atBottom && !held}
                           working={index === last && working}
                           receipt={
                             showsReceipt(receipts[index], index, turns.length, underWay)
@@ -695,16 +939,23 @@ export const Conversation = ({
                     <LiveCommand />
                   </div>
                 </div>
-                {atBottom ? null : (
+                {atBottom && !(held && underWay) ? null : (
                   <button
                     type="button"
                     onClick={() => toBottom()}
                     className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-tooltip/90 px-3 py-1.5 text-small font-medium text-tooltip-fg shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <ArrowDown aria-hidden className="size-3.5" />
-                    {waiting ? t("latestWaiting") : t("latest")}
+                    {held && underWay ? (
+                      <StillWriting session={id} />
+                    ) : waiting ? (
+                      t("latestWaiting")
+                    ) : (
+                      t("latest")
+                    )}
                   </button>
                 )}
+                <FinishedWriting items={items} />
               </div>
             </ShownHit>
           </RowIds>

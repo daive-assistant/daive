@@ -199,12 +199,32 @@ export const rowsOf = (
   }
 
   let rank = 0
+  let cutDrawn = false
+  /** What I stopped stays before the end of its answer, on the key it was written on. */
+  const addWriting = (place: WritingPlace) =>
+    add({
+      kind: "answer",
+      key: `answer-${turn.key}-${place.rank}`,
+      rank: place.rank,
+      landed: null,
+      writing: place,
+    })
   for (const item of turn.answer) {
     if (groupable(item, options.standsAlone)) {
       run.push(item)
       continue
     }
     flush()
+    if (
+      item.kind === "end" &&
+      writingHere !== null &&
+      writingHere.cut &&
+      !cutDrawn &&
+      writingHere.rank >= rank
+    ) {
+      addWriting(writingHere)
+      cutDrawn = true
+    }
     if (isAnswer(item)) {
       add({
         kind: "answer",
@@ -219,15 +239,7 @@ export const rowsOf = (
     }
   }
   flush()
-  if (writingHere !== null && writingHere.rank >= rank) {
-    add({
-      kind: "answer",
-      key: `answer-${turn.key}-${writingHere.rank}`,
-      rank: writingHere.rank,
-      landed: null,
-      writing: writingHere,
-    })
-  }
+  if (writingHere !== null && !cutDrawn && writingHere.rank >= rank) addWriting(writingHere)
   return sameObjects(rows, before) ? before : rows
 }
 
@@ -255,6 +267,25 @@ const answersOf = (turn: Turn | undefined): ReadonlyArray<AnswerItem> =>
 const landed = (writing: Writing, turns: ReadonlyArray<Turn>) =>
   answersOf(turns.find((turn) => turn.key === writing.turn)).length > writing.rank
 
+/** The turns from the one `writing` lands in on: where what stops it and what follows come. */
+const turnsFrom = (writing: Writing, turns: ReadonlyArray<Turn>) => {
+  const at = turns.findIndex((turn) => turn.key === writing.turn)
+  return at < 0 ? [] : turns.slice(at)
+}
+
+/** The `seq` of the end I stopped, from the turn `writing` lands in on; `null` when none came. */
+const stopOf = (writing: Writing, turns: ReadonlyArray<Turn>): number | null => {
+  for (const turn of turnsFrom(writing, turns)) {
+    const stopped = turn.answer.find((item) => item.kind === "end" && item.stoppedAt !== null)
+    if (stopped !== undefined) return stopped.seq
+  }
+  return null
+}
+
+/** Whether a message of mine came after the entry `seq`. */
+const mineAfter = (turns: ReadonlyArray<Turn>, seq: number) =>
+  turns.some((turn) => turn.message?.kind === "user" && turn.message.seq > seq)
+
 /**
  * Whether `draft` is of a block that already landed in `turn` (the draft and the entries come by
  * two streams): its last block of that kind starts with it, and no end came after it.
@@ -279,7 +310,9 @@ const landedAlready = (draft: SessionDraft, turn: Turn | undefined) => {
  *   message that opens a turn);
  * - once its entry landed, nothing: the row reads the entry, on the same key;
  * - the draft gone before its entry (two streams), its last text, until the entry comes or
- *   `LANDING_MS` passed (`at`).
+ *   `LANDING_MS` passed (`at`);
+ * - an end I stopped ("Stop") come meanwhile, that last text `cut`, until my next message: the
+ *   server forgets it, the page keeps it.
  * `last` itself while nothing changed.
  */
 export const writingOf = (
@@ -290,7 +323,10 @@ export const writingOf = (
 ): Writing | null => {
   if (draft === null || draft.text.trim() === "") {
     if (last === null || landed(last, turns)) return null
-    return now - last.at < LANDING_MS ? last : null
+    const stop = stopOf(last, turns)
+    if (last.cut) return stop !== null && !mineAfter(turns, stop) ? last : null
+    if (now - last.at >= LANDING_MS) return null
+    return stop === null ? last : { ...last, cut: true }
   }
   if (last !== null && last.block === draft.block && draft.text.startsWith(last.text)) {
     if (landed(last, turns)) return null
@@ -316,4 +352,155 @@ export const placeOf = (
   if (writing === null) return null
   const place = { turn: writing.turn, rank: writing.rank, block: writing.block, cut: writing.cut }
   return samePlace(before, place) ? before : place
+}
+
+/** How many rows of a turn are drawn at most, groups open included: the end, or a slice I asked. */
+export const ROWS_SHOWN = 120
+
+/** How far the slice at the end moves at once while I follow it. */
+export const ROWS_STEP = 60
+
+/** A slice of a turn's rows drawn, by `seq` (`seqOfRow`), inclusive; `toSeq` is `Infinity` for the end. */
+export interface Shown {
+  readonly fromSeq: number
+  readonly toSeq: number
+}
+
+/** Every row: a turn short enough to draw whole. */
+const ALL: ReadonlyArray<Shown> = [
+  { fromSeq: Number.NEGATIVE_INFINITY, toSeq: Number.POSITIVE_INFINITY },
+]
+
+const isIn = (seq: number, slice: Shown) => seq >= slice.fromSeq && seq <= slice.toSeq
+
+/** The slice of the rows `from` to `to` (indices, inclusive). */
+const sliceOf = (seqs: ReadonlyArray<number>, from: number, to: number): Shown => ({
+  fromSeq: seqs[from] ?? Number.NEGATIVE_INFINITY,
+  toSeq: seqs[to] ?? Number.POSITIVE_INFINITY,
+})
+
+/** The first index whose row stands at `seq` or after; `seqs.length` when none. */
+const indexFrom = (seqs: ReadonlyArray<number>, seq: number) => {
+  const at = seqs.findIndex((one) => one >= seq)
+  return at < 0 ? seqs.length : at
+}
+
+/**
+ * `slices` in order, those that overlap made one; `before` when the same. Slices that only touch
+ * stay apart: the end moving on never takes with it the rows I asked for above it.
+ */
+const merged = (
+  slices: ReadonlyArray<Shown>,
+  before: ReadonlyArray<Shown>,
+): ReadonlyArray<Shown> => {
+  const sorted = [...slices].sort((a, b) => a.fromSeq - b.fromSeq)
+  const out: Array<Shown> = []
+  for (const slice of sorted) {
+    const last = out.at(-1)
+    if (last !== undefined && slice.fromSeq <= last.toSeq) {
+      out[out.length - 1] = { fromSeq: last.fromSeq, toSeq: Math.max(last.toSeq, slice.toSeq) }
+    } else out.push(slice)
+  }
+  const same =
+    out.length === before.length &&
+    out.every((one, index) => {
+      const old = before[index]
+      return old !== undefined && old.fromSeq === one.fromSeq && old.toSeq === one.toSeq
+    })
+  return same ? before : out
+}
+
+/**
+ * The slices of `rows` drawn: the end, and what I opened, searched or was sent to (`wanted`, a
+ * `seq`). The end shows the last `ROWS_SHOWN` rows at first; while I am at the bottom it moves on
+ * by `ROWS_STEP` once it holds `ROWS_SHOWN + ROWS_STEP`; higher up, it does not move. The slices
+ * of `before` stay; `before` itself when nothing changed.
+ */
+export const shownRows = (
+  rows: ReadonlyArray<Row>,
+  reading: {
+    readonly atBottom: boolean
+    readonly before: ReadonlyArray<Shown>
+    readonly wanted: number | null
+  },
+): ReadonlyArray<Shown> => {
+  const { atBottom, before, wanted } = reading
+  if (rows.length <= ROWS_SHOWN && (before === ALL || before.length === 0)) return ALL
+  const seqs = rows.map(seqOfRow)
+  const count = seqs.length
+  const end = before.find((slice) => slice.toSeq === Number.POSITIVE_INFINITY)
+  let start =
+    end === undefined
+      ? Math.max(0, count - ROWS_SHOWN)
+      : Math.min(indexFrom(seqs, end.fromSeq), Math.max(0, count - 1))
+  if (atBottom) while (count - start >= ROWS_SHOWN + ROWS_STEP) start += ROWS_STEP
+  const slices: Array<Shown> = before.filter((slice) => slice.toSeq !== Number.POSITIVE_INFINITY)
+  slices.push({ fromSeq: seqs[start] ?? Number.NEGATIVE_INFINITY, toSeq: Number.POSITIVE_INFINITY })
+  if (wanted !== null && !slices.some((slice) => isIn(wanted, slice))) {
+    const at = Math.max(0, seqs.findLastIndex((seq) => seq <= wanted))
+    const from = Math.max(0, at - ROWS_STEP)
+    slices.push(sliceOf(seqs, from, Math.min(count - 1, from + ROWS_SHOWN - 1)))
+  }
+  return merged(slices, before)
+}
+
+/** A run of rows drawn, and how many rows are hidden before it. */
+export interface ShownPart {
+  /** Hidden rows before it: "Show 412 earlier steps". */
+  readonly hidden: number
+  /** Its place in `shown`. */
+  readonly slice: number
+  readonly rows: ReadonlyArray<Row>
+}
+
+/** `rows` cut by `shown`: each slice's rows, and how many hide before it. */
+export const shownParts = (
+  rows: ReadonlyArray<Row>,
+  shown: ReadonlyArray<Shown>,
+): ReadonlyArray<ShownPart> => {
+  const parts: Array<ShownPart> = []
+  let hidden = 0
+  let current: { slice: number; rows: Array<Row>; hidden: number } | null = null
+  for (const row of rows) {
+    const seq = seqOfRow(row)
+    const slice = shown.findIndex((one) => isIn(seq, one))
+    if (slice < 0) {
+      if (current !== null) parts.push(current)
+      current = null
+      hidden++
+      continue
+    }
+    if (current === null || current.slice !== slice) {
+      if (current !== null) parts.push(current)
+      current = { slice, rows: [], hidden }
+      hidden = 0
+    }
+    current.rows.push(row)
+  }
+  if (current !== null) parts.push(current)
+  return parts
+}
+
+/** `shown` and the `ROWS_SHOWN` rows right above its slice `index` ("Show 412 earlier steps"). */
+export const showEarlier = (
+  rows: ReadonlyArray<Row>,
+  shown: ReadonlyArray<Shown>,
+  index: number,
+): ReadonlyArray<Shown> => {
+  const slice = shown[index]
+  if (slice === undefined) return shown
+  const seqs = rows.map(seqOfRow)
+  const to = indexFrom(seqs, slice.fromSeq) - 1
+  if (to < 0) return shown
+  return merged([...shown, sliceOf(seqs, Math.max(0, to - ROWS_SHOWN + 1), to)], shown)
+}
+
+/** `shown` and the first `ROWS_SHOWN` rows ("Show the start"). */
+export const showStart = (
+  rows: ReadonlyArray<Row>,
+  shown: ReadonlyArray<Shown>,
+): ReadonlyArray<Shown> => {
+  const seqs = rows.map(seqOfRow)
+  if (seqs.length === 0) return shown
+  return merged([...shown, sliceOf(seqs, 0, Math.min(seqs.length, ROWS_SHOWN) - 1)], shown)
 }
