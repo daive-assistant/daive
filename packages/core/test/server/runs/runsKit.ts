@@ -493,6 +493,7 @@ export const storedRun = (
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: now - (daysAgo + 1) * DAY,
   startedAt: now - (daysAgo + 1) * DAY,
   endedAt:

@@ -14,6 +14,7 @@ export const SessionsMessages = defineMessages("core.sessions", {
     tooManyProcesses: (p: { max: number }) =>
       `${p.max} sessions are already working at the same time: wait for one of them to finish.`,
     notAsked: "This request no longer waits for an answer.",
+    answerOnCard: "This launch is answered on its card.",
     pastUnknown: (p: { id: string }) => `Claude Code does not know the session ${p.id}.`,
     pastHasNoFolder: "Claude Code no longer knows which folder this session worked in.",
     /** `reason`: what Claude Code said, scrubbed, as a literal. */

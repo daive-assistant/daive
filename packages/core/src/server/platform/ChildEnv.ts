@@ -5,6 +5,7 @@ import { Layer } from "effect"
 import {
   absolutePath,
   BASE_ALLOW,
+  CLAUDE_CODE_FORCED,
   claudeCodeEnvOf,
   type Environment,
   FORBIDDEN_PROGRAMS,
@@ -127,5 +128,5 @@ export const ChildEnvIsolated = (home: string): Layer.Layer<ChildEnv> =>
       TZ: "UTC",
       ...ISOLATED_GIT_IDENTITY,
     }
-    return childEnvOf(base, { ...base, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, ISOLATED_GIT_IDENTITY)
+    return childEnvOf(base, { ...base, ...CLAUDE_CODE_FORCED }, ISOLATED_GIT_IDENTITY)
   })

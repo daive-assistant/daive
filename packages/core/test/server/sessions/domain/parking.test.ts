@@ -9,6 +9,7 @@ import {
   parkedAt,
   sameCall,
   scrubbedRequest,
+  settling,
   shownOf,
   step,
   type Wait,
@@ -128,5 +129,33 @@ describe("a parked request as sessions.json keeps it", () => {
     })
     expect(sameCall(kept, again)).toBe(false)
     expect(sameCall(kept, scrubbedRequest(again, scrub))).toBe(true)
+  })
+})
+
+describe("a launch card my answer acts on", () => {
+  it("is neither parked by the clock nor dropped by the end of the turn, and a restart parks it", () => {
+    const live = asked(request("card"), 0, 1_000)
+    const taken = settling(live)
+    if (taken === null) return expect.unreachable()
+    expect(taken).toMatchObject({ _tag: "Settling", from: live })
+    expect(through(taken, { _tag: "Tick", now: 5_000 })).toBe(taken)
+    expect(through(taken, { _tag: "TurnEnded" })).toBe(taken)
+    expect(through(taken, { _tag: "Asked", request: request("other"), now: 6 })).toBe(taken)
+    expect(through(taken, { _tag: "Restart", now: 9 })).toMatchObject({
+      _tag: "Parked",
+      since: 9,
+    })
+    expect(keptOf([taken], 9).map((one) => one.id)).toEqual(["card"])
+  })
+
+  it("refuses a second answer, and shows it launching", () => {
+    const parked = parkedAt(request("card"), 3)
+    const taken = settling(parked)
+    if (taken === null) return expect.unreachable()
+    expect(taken).toMatchObject({ _tag: "Settling", from: parked })
+    expect(settling(taken)).toBeNull()
+    expect(settling({ _tag: "Answered", request: request("x"), decision: new Allow() })).toBeNull()
+    expect(shownOf(taken)?.launching).toBe(true)
+    expect(shownOf(parked)?.launching).toBeUndefined()
   })
 })

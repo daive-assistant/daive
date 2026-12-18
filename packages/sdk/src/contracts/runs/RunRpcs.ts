@@ -6,6 +6,15 @@ import { TargetRef } from "../targets/Target.ts"
 import { Refused } from "../values/Refused.ts"
 import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
 
+/** My answer to Claude's launch card (`AnswerLaunch`). */
+export const LaunchAnswer = Schema.TaggedUnion({
+  /** The requests as the card shows them now, each with its `seen`; `note`: why I changed them. */
+  Launch: { requests: Schema.Array(LaunchRequest), note: Schema.optionalKey(Schema.String) },
+  /** Not now: Claude reads `reason`, maybe "". */
+  Decline: { reason: Schema.String },
+})
+export type LaunchAnswer = typeof LaunchAnswer.Type
+
 /**
  * Runs and launch. Starting a run is the runs context's job, and runs depends on the catalog, not
  * the reverse. "Run again" has no RPC: the web opens the launch dialog prefilled from
@@ -23,6 +32,16 @@ export class RunRpcs extends RpcGroup.make(
     payload: { request: LaunchRequest, start: Schema.optionalKey(RunStart) },
     success: Schema.Struct({ run: RunSummary }),
     error: LaunchRefused,
+  }),
+  /**
+   * Answers Claude's launch card `card` of the session `session`: a second answer is refused
+   * (`notAsked`); `Launch` plans every request again, and one refusal starts none while the card
+   * stays answerable. Never `AnswerPermission`, which refuses a card that carries a launch.
+   */
+  Rpc.make("AnswerLaunch", {
+    payload: { session: Schema.String, card: Schema.String, answer: LaunchAnswer },
+    success: Schema.Struct({ runs: Schema.Array(RunSummary) }),
+    error: Schema.Union([LaunchRefused, Refused]),
   }),
   Rpc.make("WatchRuns", { payload: RunFilter, success: Schema.Array(RunSummary), stream: true }),
   Rpc.make("WatchRun", {

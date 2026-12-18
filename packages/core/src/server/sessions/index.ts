@@ -37,6 +37,7 @@ export {
   ScriptedHub,
   type ScriptedOptions,
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
+export type { CoreTool } from "./application/CoreTool.ts"
 export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
 export { HeldSessions, type SendOptions } from "./application/HeldSessions.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
@@ -44,6 +45,7 @@ export { PausedTurns } from "./application/PausedTurns.ts"
 export { refusedForSession } from "./application/Permissions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
+export { SessionRequests } from "./application/SessionRequests.ts"
 export { createInWorkspace, PauseTiming, PROCESSES_AT_MOST } from "./application/SessionsLive.ts"
 export { type SentTasks, SessionTasks } from "./application/SessionTasks.ts"
 export {
@@ -95,7 +97,8 @@ export { AFTER_WRITE_WAIT_MS, WriteNotes } from "./ports/WriteNotes.ts"
 export { SessionHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context: `HeldSessions` (the sessions, whole: the core's own), the
+ * Every service of the context: `HeldSessions` (the sessions, whole: the core's own),
+ * `SessionRequests` (a request answered by doing something, a launch card's), the
  * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself
  * and the `SessionTasks` of each session.
  * Needs the `ClaudeCode`, `SessionNotices` and `WriteNotes` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,

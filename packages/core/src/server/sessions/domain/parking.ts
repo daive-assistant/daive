@@ -11,6 +11,9 @@ import { Schema } from "effect"
  * - **Answered** (a parked one): the decision is held while the session resumes; when Claude asks
  *   the same call again, it gets the decision without asking the person twice. A turn that ends
  *   without asking it again drops it.
+ * - **Settling**: my answer acts on it (a launch card's `AnswerLaunch`), from the wait it was
+ *   (`from`): nobody else may answer it, the clock and the end of the turn leave it, a restart parks
+ *   it. It goes once the act succeeded, and is `from` again if it failed.
  */
 export type Wait =
   | { readonly _tag: "Asked"; readonly request: PermissionRequest; readonly parksAt: number }
@@ -20,6 +23,7 @@ export type Wait =
       readonly request: PermissionRequest
       readonly decision: PermissionDecision
     }
+  | { readonly _tag: "Settling"; readonly request: PermissionRequest; readonly from: Wait }
 
 export type WaitEvent =
   /** The person decided. */
@@ -129,12 +133,32 @@ export const step = (wait: Wait, event: WaitEvent): Wait | null => {
         default:
           return wait
       }
+    case "Settling":
+      // What my answer does goes to its end; only a restart cuts it, and the card stays.
+      return event._tag === "Restart" ? parkedAt(wait.request, event.now) : wait
   }
 }
 
+/**
+ * `wait` once my answer starts to act on it (`SessionRequests.settle`): `null` when it cannot be
+ * answered (answered already, or another answer acts on it).
+ */
+export const settling = (wait: Wait): Wait | null =>
+  wait._tag === "Asked" || wait._tag === "Parked"
+    ? { _tag: "Settling", request: wait.request, from: wait }
+    : null
+
 /** The request a wait shows to the person, `null` when it shows none (an answered one). */
-export const shownOf = (wait: Wait): PermissionRequest | null =>
-  wait._tag === "Answered" ? null : wait.request
+export const shownOf = (wait: Wait): PermissionRequest | null => {
+  switch (wait._tag) {
+    case "Answered":
+      return null
+    case "Settling":
+      return new PermissionRequest({ ...wait.request, launching: true })
+    default:
+      return wait.request
+  }
+}
 
 /** Whether a wait holds the decision for `request`, Claude asking its call again. */
 export const decisionFor = (

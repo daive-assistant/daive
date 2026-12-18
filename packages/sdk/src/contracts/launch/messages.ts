@@ -22,6 +22,9 @@ export const LaunchMessages = defineMessages("core.launch", {
     notAChild: "This run was not launched by this one.",
     notFromRun:
       "This plugin launches nothing from this run: the run is not calling any of its tools right now.",
+    sessionGone: "The session it was asked from is no longer here.",
+    nobodyBehind: "Nobody is behind this session: it launches nothing.",
+    tooManyTargets: (p: { max: number }) => `At most ${p.max} targets in one launch.`,
     /** `Need.Busy`, and the refusal of a launch for it. */
     busy: (p: { target: string }) => `Already running on ${p.target}`,
   },

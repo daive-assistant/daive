@@ -3,6 +3,7 @@ import type { SessionCall, SessionTool } from "@daive/sdk/server"
 import { Effect, type Schema } from "effect"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
 import type { AskOutcome } from "../ports/ClaudeCode.ts"
+import type { CoreTool } from "./CoreTool.ts"
 
 /**
  * Confirmation and outside text. A call to a tool Daive gave the
@@ -19,7 +20,10 @@ import type { AskOutcome } from "../ports/ClaudeCode.ts"
  * - none can be "always allowed": their request says it would allow nothing more;
  * - a tool of trust `outside` that returned marks the session, for good;
  * - before all this, a tool's own `refuse` may turn the call down, so that no preview is ever
- *   asked for it.
+ *   asked for it;
+ * - a tool of the core's own that carries a launch draft (`CoreTool.draft`) always asks, with the
+ *   draft and never a grant, under the call's own id: my answer launches (`AnswerLaunch`), and the
+ *   handler runs once it did.
  *
  * The rule is kept in the tool's handler rather than in Claude Code's permission callback, so that
  * no permission mode ("Auto" included) can let such a call through.
@@ -79,8 +83,28 @@ export const confirmRequestOf = (input: {
     ...(input.secret === undefined ? {} : { secret: input.secret }),
   })
 
+/** A launch card: its draft, no grant, no preview (`PermissionRequest.launch`). */
+export const launchRequestOf = (input: {
+  readonly id: string
+  readonly name: string
+  readonly args: unknown
+  readonly launch: NonNullable<PermissionRequest["launch"]>
+}): PermissionRequest =>
+  new PermissionRequest({
+    id: input.id,
+    tool: input.name,
+    input: input.args,
+    title: null,
+    reason: null,
+    preview: null,
+    grants: [],
+    launch: input.launch,
+  })
+
 export interface GuardedCall {
   readonly tool: AnyTool
+  /** It is the core's own (`"mine"`): only then may it carry a launch draft. */
+  readonly mine?: boolean
   /** The name the model calls it by, `mcp__daive__<name>`. */
   readonly name: string
   /** The arguments, decoded by the tool's `parameters`. */
@@ -103,6 +127,34 @@ export const guarded = (guard: GuardedCall): Effect.Effect<unknown, { readonly m
     }
     const refusal = tool.refuse === undefined ? null : yield* tool.refuse(call)
     if (refusal !== null) return yield* Effect.fail({ message: refusal })
+    // biome-ignore lint/suspicious/noExplicitAny: a tool of any parameters
+    const core = guard.mine === true ? (tool as CoreTool<any>) : undefined
+    if (core?.draft !== undefined) {
+      const draft = yield* core.draft(guard.args, call)
+      // The card's id is the call's, so that it stands under its line; drawn when there is none.
+      const card = call.toolUse ?? guard.requestId
+      const outcome = yield* guard.ask(
+        launchRequestOf({ id: card, name: guard.name, args: guard.args, launch: draft }),
+      )
+      switch (outcome._tag) {
+        case "Parked":
+          return yield* Effect.fail({
+            message: core.unlaunched?.parked ?? SESSION_MODEL_TEXTS.notConfirmed,
+          })
+        case "Deny":
+          return yield* Effect.fail({
+            message:
+              core.unlaunched?.declined(outcome.reason) ??
+              SESSION_MODEL_TEXTS.declined(outcome.reason),
+          })
+        default:
+          return yield* tool.handler(guard.args, {
+            ...call,
+            toolUse: card,
+            markOutside: guard.markOutside,
+          })
+      }
+    }
     if (mustConfirm(tool, guard.args)) {
       const asksSecret = secretOf(tool)
       const secret =

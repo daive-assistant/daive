@@ -68,12 +68,19 @@ export const pick = (
 }
 
 /**
- * Claude Code's environment: the SDK's entrypoint is always its own, which a server started from a
- * Claude Code session would otherwise inherit as `cli`.
+ * What Claude Code always gets, whatever the server's environment: the SDK's entrypoint as its own
+ * (a server started from a Claude Code session would otherwise pass `cli`), and no call of a tool
+ * of Daive sent to the background on its own (`core_launch` waits for my card). Neither is a secret.
  */
+export const CLAUDE_CODE_FORCED: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+  CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+}
+
+/** Claude Code's environment: what is allowed of the server's, and `CLAUDE_CODE_FORCED`. */
 export const claudeCodeEnvOf = (env: Environment): Record<string, string> => ({
   ...pick(env, CLAUDE_CODE_ALLOW),
-  CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+  ...CLAUDE_CODE_FORCED,
 })
 
 /**

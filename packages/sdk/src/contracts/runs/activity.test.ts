@@ -35,6 +35,7 @@ const run = (
   hold: null,
   claims: { folder: null, target: null, claude: false },
   group: null,
+  tell: null,
   createdAt: options.createdAt ?? 0,
   startedAt: null,
   endedAt: null,

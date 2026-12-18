@@ -10,6 +10,7 @@ import {
   type GateRun,
   type Grant,
   type Hold,
+  hereOf,
   isDaivePage,
   isEnded,
   isLabelledRef,
@@ -17,6 +18,7 @@ import {
   isRunUnderWay,
   isUnderWay,
   LAUNCH_MANY_AT_MOST,
+  LAUNCH_TARGETS_AT_MOST,
   type LabelledRef,
   type Launchable,
   type LaunchedBy,
@@ -241,6 +243,8 @@ interface Made {
   readonly grant: Grant
   /** It starts from what someone else wrote: an event of the outside a rule fired on. */
   readonly readOutside?: boolean
+  /** What it owes the session it is launched from once it ends (`Run.tell`); absent: nothing. */
+  readonly tell?: Run["tell"]
 }
 
 /** What a rule's firing gives its launch (`launchByRule`). */
@@ -288,6 +292,18 @@ export class Launcher extends Context.Service<
     readonly launchMany: (
       requests: ReadonlyArray<LaunchRequest>,
     ) => Effect.Effect<LaunchedMany, Refused>
+    /**
+     * Every request planned (each `seen` checked), refused at the first need, then all created at
+     * once, roots (`parent: null`) with one `group` when there are several: a launch from a
+     * session (`LaunchedBy.Session`), which I confirmed on a card. The session must be held and
+     * somebody behind it; it counts as the ancestor of what it launched (`refusedBelow`). Each run
+     * gets `grant`, owes `tell` and starts `readOutside` when `outside`.
+     */
+    readonly launchAll: (
+      requests: ReadonlyArray<LaunchRequest>,
+      by: LaunchedBy,
+      options: { readonly tell: Run["tell"]; readonly outside: boolean; readonly grant: Grant },
+    ) => Effect.Effect<ReadonlyArray<Run>, LaunchRefused>
     /** A child of the run `parent`, launched by its body (`RunScope.children.launch`). */
     readonly launchChild: (parent: string, child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
     /**
@@ -1268,6 +1284,7 @@ export class Launcher extends Context.Service<
             hold,
             claims,
             group: null,
+            tell: made.tell ?? null,
             createdAt: now,
             startedAt: null,
             endedAt: null,
@@ -1331,7 +1348,7 @@ export class Launcher extends Context.Service<
        * kept at once (`putMany`). Gives, for each of `all`, its run or why it was refused. Under
        * `oneAtATime`.
        */
-      const createMany = (all: ReadonlyArray<Made>, group: string) =>
+      const createMany = (all: ReadonlyArray<Made>, group: string | null, strict = false) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const held = new Map(yield* SubscriptionRef.get(store.runs))
@@ -1341,6 +1358,8 @@ export class Launcher extends Context.Service<
           for (const made of all) {
             const drafted = yield* Effect.result(draft(made, held, now))
             if (Result.isFailure(drafted)) {
+              // All or nothing: one refused, none is kept.
+              if (strict) return yield* drafted.failure
               outcomes.push(Result.fail(drafted.failure))
               continue
             }
@@ -1390,10 +1409,16 @@ export class Launcher extends Context.Service<
         ancestors: ReadonlyArray<Run>,
       ) =>
         Effect.gen(function* () {
+          // Launched from a session: `Here` is its folder.
+          const from =
+            request.session === undefined
+              ? undefined
+              : Option.getOrUndefined(yield* Effect.option(sessions.get(request.session)))
           const { plan, launchable, unlisted, targets } = yield* planner.prepare(
             request,
             undefined,
             ancestors,
+            from === undefined ? undefined : hereOf(from),
           )
           if (unlisted && by !== "Me") {
             return yield* refusedLaunch([], LaunchMessages.text("unlistedAction"))
@@ -1518,7 +1543,8 @@ export class Launcher extends Context.Service<
             ready.map((one) => one.made),
             group,
           ),
-        )
+          // Not strict: a refused one is an outcome, never a failure.
+        ).pipe(Effect.orDie)
         const launched: Array<string> = []
         const refused: Array<{ readonly index: number; readonly needs: LaunchRefused["needs"] }> =
           []
@@ -1538,6 +1564,94 @@ export class Launcher extends Context.Service<
           launched,
           refused: refused.toSorted((a, b) => a.index - b.index),
         }
+      })
+
+      const launchAll = Effect.fn("runs.Launcher.launchAll")(function* (
+        requests: ReadonlyArray<LaunchRequest>,
+        by: LaunchedBy,
+        options: { readonly tell: Run["tell"]; readonly outside: boolean; readonly grant: Grant },
+      ) {
+        if (requests.length === 0 || requests.length > LAUNCH_TARGETS_AT_MOST) {
+          return yield* refusedLaunch(
+            [],
+            LaunchMessages.text("tooManyTargets", { max: LAUNCH_TARGETS_AT_MOST }),
+          )
+        }
+        yield* gate.settled
+        yield* workspaces.recheck
+        const from = by._tag === "Session" ? by.session : null
+        if (from !== null) {
+          const session = yield* sessions
+            .get(from)
+            .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("sessionGone"))))
+          if (session.grant.behind === "nobody" || session.grant.shadow) {
+            return yield* refusedLaunch([], LaunchMessages.text("nobodyBehind"))
+          }
+        }
+        // Planned one after the other, refused at the first need: nothing starts.
+        const ready: Array<Made> = []
+        for (const request of requests) {
+          const { plan, launchable, targets, placement, role } = yield* planned(
+            request,
+            by._tag,
+            [],
+          )
+          if (plan.seen !== request.seen) {
+            return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
+          }
+          ready.push({
+            grant: options.grant,
+            request,
+            by,
+            launchable,
+            role,
+            targets,
+            placement,
+            inputs: plan.inputs.map(({ name, value, source, trust }) => ({
+              name,
+              value,
+              source,
+              // What a session that read outside text asked for is outside, whoever typed it.
+              trust: options.outside ? "outside" : trust,
+            })),
+            parent: undefined,
+            fromParent: null,
+            readOutside: options.outside,
+            tell: options.tell,
+          })
+        }
+        const group = ready.length > 1 ? `group-${randomUUID()}` : null
+        const { kept } = yield* oneAtATime(
+          Effect.gen(function* () {
+            if (from !== null) {
+              // The session counts as the ancestor of what it launched, counted under the lock.
+              const session = yield* sessions
+                .get(from)
+                .pipe(Effect.mapError(() => refusedLaunch([], LaunchMessages.text("sessionGone"))))
+              // Its tree: the runs it launched, and their steps at any depth.
+              const runs = yield* SubscriptionRef.get(store.runs)
+              const started = [...runs.keys()].filter((id) => {
+                const root = rootOf(runs, id)?.launchedBy
+                return root?._tag === "Session" && root.session === from
+              }).length
+              const bound = refusedBelow([{ grant: session.grant, started }])
+              if (bound === "depth") {
+                return yield* refusedLaunch(
+                  [],
+                  RunMessages.text("limit.depth", { n: session.grant.depth }),
+                )
+              }
+              if (bound === "starts") {
+                return yield* refusedLaunch(
+                  [],
+                  RunMessages.text("limit.starts", { n: session.grant.starts }),
+                )
+              }
+            }
+            return yield* createMany(ready, group, true)
+          }),
+        )
+        return kept
       })
 
       /** Whether `path` is inside `dir`, as written or as the disk resolves both. */
@@ -2018,6 +2132,7 @@ export class Launcher extends Context.Service<
       return Launcher.of({
         launch,
         launchMany,
+        launchAll,
         launchChild,
         launchNumbered,
         launchByTrigger,

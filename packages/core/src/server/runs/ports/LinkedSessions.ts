@@ -1,6 +1,30 @@
-import type { Refused, Session, SessionEntry, SessionSpec } from "@daive/sdk/contracts"
-import type { OwnSession, SessionTool } from "@daive/sdk/server"
-import { Context, type Effect, type Scope, type Stream } from "effect"
+import type {
+  LaunchDraft,
+  PermissionDecision,
+  PermissionRequest,
+  Refused,
+  Session,
+  SessionEntry,
+  SessionSpec,
+} from "@daive/sdk/contracts"
+import type { OwnSession, SessionCall, SessionTool } from "@daive/sdk/server"
+import { Context, type Effect, type Schema, type Scope, type Stream } from "effect"
+
+/**
+ * A tool of the core's own that may carry a launch draft: the shape of the sessions' `CoreTool`,
+ * which the runs may not import. Its guard asks with the draft, and its handler runs once my
+ * answer launched.
+ */
+export interface LaunchTool<P extends Schema.Struct.Fields> extends SessionTool<P> {
+  readonly draft?: (
+    args: Schema.Struct.Type<P>,
+    call: SessionCall,
+  ) => Effect.Effect<LaunchDraft, { readonly message: string }>
+  readonly unlaunched?: {
+    readonly parked: string
+    readonly declined: (reason: string) => string
+  }
+}
 
 /**
  * The port through which the runs reach the sessions they open and follow: what the launcher, the
@@ -36,8 +60,22 @@ export class LinkedSessions extends Context.Service<
      * the scope closes: never by its name, never to another session.
      */
     readonly registerTool: (
-      // biome-ignore lint/suspicious/noExplicitAny: a tool of any parameters
+      // biome-ignore lint/suspicious/noExplicitAny: a tool of any parameters, maybe a `LaunchTool`
       tool: SessionTool<any>,
     ) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * Answers the request `card` of the session `session` by doing `act` (the sessions'
+     * `SessionRequests.settle`): nobody else answers it meanwhile; `decide(value)` once it
+     * succeeded, and answerable again, as it was, if it failed.
+     */
+    readonly settle: <A, E>(
+      session: string,
+      card: string,
+      act: (asked: {
+        readonly request: PermissionRequest
+        readonly live: boolean
+      }) => Effect.Effect<A, E>,
+      decide: (value: A) => PermissionDecision,
+    ) => Effect.Effect<A, E | Refused>
   }
 >()("@daive/core/server/runs/LinkedSessions") {}

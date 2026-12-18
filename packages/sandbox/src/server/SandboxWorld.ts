@@ -168,6 +168,7 @@ const pastRunOf = (
     hold: null,
     claims: { folder: null, target: null, claude: false },
     group: null,
+    tell: null,
     createdAt: startedAt - 1_000,
     startedAt,
     endedAt,

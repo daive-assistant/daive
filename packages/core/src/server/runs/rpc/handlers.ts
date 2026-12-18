@@ -4,6 +4,7 @@ import { Gate } from "../application/Gate.ts"
 import { Launcher } from "../application/Launcher.ts"
 import { RunLog } from "../application/RunLog.ts"
 import { Runs } from "../application/Runs.ts"
+import { SessionLaunches } from "../application/SessionLaunches.ts"
 import { summaryOf } from "../domain/runRecord.ts"
 
 /** `RunRpcs`: each handler hands over to its service; a launch from the web is the person's. */
@@ -13,6 +14,7 @@ export const RunHandlers = RunRpcs.toLayer(
     const launcher = yield* Launcher
     const log = yield* RunLog
     const gate = yield* Gate
+    const launches = yield* SessionLaunches
     return RunRpcs.of({
       Launch: ({ request, start }) =>
         Effect.gen(function* () {
@@ -22,6 +24,10 @@ export const RunHandlers = RunRpcs.toLayer(
           yield* Effect.ignore(gate.setStart(run.id, start))
           return { run: summaryOf(yield* Effect.orElseSucceed(runs.get(run.id), () => run)) }
         }),
+      AnswerLaunch: ({ session, card, answer }) =>
+        Effect.map(launches.answer(session, card, answer), (launched) => ({
+          runs: launched.map(summaryOf),
+        })),
       WatchRuns: (filter) => runs.changes(filter),
       WatchRun: ({ id }) => runs.watch(id),
       WatchRunLog: ({ id, from }) => Stream.unwrap(Effect.as(runs.get(id), log.watch(id, from))),

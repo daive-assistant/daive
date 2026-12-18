@@ -51,6 +51,8 @@ describe("the environment of a child", () => {
     assert.strictEqual(env.ANTHROPIC_API_KEY, "sk-ant")
     assert.strictEqual(env.AWS_SECRET_ACCESS_KEY, "aws-secret")
     assert.strictEqual(env.CLAUDE_CODE_ENTRYPOINT, "sdk-ts")
+    // A call of a tool of Daive is never sent to the background on its own.
+    assert.strictEqual(env.CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS, "0")
     assert.isUndefined(env.GITLAB_TOKEN)
     assert.isUndefined(env.GIT_DIR)
     assert.isUndefined(env.NODE_OPTIONS)

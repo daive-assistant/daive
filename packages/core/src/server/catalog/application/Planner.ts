@@ -60,12 +60,14 @@ export class Planner extends Context.Service<
      * `launchable`, when given, is planned instead of the catalog's definition of the subject (the
      * definition a run kept). `runs`: for `Need.Busy`, the ancestors of a step, none for a root (the
      * runs context gives them: the catalog does not depend on the runs). Another family holding the
-     * target is the queue's to tell, not a need.
+     * target is the queue's to tell, not a need. `here`: the place of the session it is launched
+     * from (`hereOf`), for `Here` (the catalog does not depend on the sessions).
      */
     readonly prepare: (
       request: LaunchRequest,
       launchable?: Launchable,
       runs?: ReadonlyArray<PlanRun>,
+      here?: PlanInput["here"],
     ) => Effect.Effect<Prepared>
     /** `prepare`'s plan. */
     readonly plan: (request: LaunchRequest) => Effect.Effect<LaunchPlan>
@@ -81,6 +83,7 @@ export class Planner extends Context.Service<
         request: LaunchRequest,
         given?: Launchable,
         runs: ReadonlyArray<PlanRun> = [],
+        here?: PlanInput["here"],
       ) {
         const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
         const launchable =
@@ -117,6 +120,7 @@ export class Planner extends Context.Service<
           reads,
           choices: { inputs: request.inputs, workspace: request.workspace },
           runs,
+          ...(here === undefined ? {} : { here }),
         })
         let reads: Record<string, ReadState> = {}
         let planned = plan(input(reads))
