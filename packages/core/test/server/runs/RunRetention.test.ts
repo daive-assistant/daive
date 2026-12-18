@@ -8,7 +8,7 @@ import { Deferred, Effect, FileSystem, Layer, Option, Stream, SubscriptionRef } 
 import { TestClock } from "effect/testing"
 import { Catalog, Links } from "../../../src/server/catalog/index.ts"
 import { EventsLive } from "../../../src/server/events/index.ts"
-import { Home, Redactor } from "../../../src/server/platform/index.ts"
+import { Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import { indexLineOf } from "../../../src/server/runs/domain/runRecord.ts"
 import {
   RUNS_FOLDER,
@@ -87,7 +87,7 @@ const retentionAt = (home: string) =>
         } as unknown as Catalog["Service"]),
       ),
     ),
-    Layer.provideMerge(Redactor.layer),
+    Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
     Layer.provideMerge(Home.layerAt(home)),
   )
 

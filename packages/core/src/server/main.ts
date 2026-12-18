@@ -34,6 +34,11 @@ import {
  */
 const given = await takeAccessToken()
 const access = given ?? makeAccessToken()
+/**
+ * Whether a `daive` command watches this server (`dev`): it opened the IPC channel, over which it
+ * asks for its plugins to be reloaded (`DevChannel`). Never under `start`.
+ */
+const watched = typeof process.send === "function"
 
 const Main = Layer.unwrap(
   Effect.gen(function* () {
@@ -50,7 +55,7 @@ const Main = Layer.unwrap(
         makeApp({
           // What the person writes with a plugin goes in the project, in git (`authoredOf`).
           home: Home.exclusive(config.home, { authored: project.root }),
-          adapters: RealAdapters(config, project),
+          adapters: RealAdapters(config, project, watched),
           plugins: project.plugins,
           access,
           webPort: Option.getOrNull(config.webPort),

@@ -30,7 +30,7 @@ import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "
 import { RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
 import { PluginSettingsStore, Preferences, Secrets, SettingsChecks } from "../settings/index.ts"
-import { DataSources, isOwnWrite, Stores } from "../store/index.ts"
+import { DataSources, fingerprintTextOf, isOwnWrite, Stores } from "../store/index.ts"
 import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers/index.ts"
 import { Workspaces } from "../workspaces/index.ts"
 import { heldRequests } from "./heldRequests.ts"
@@ -253,6 +253,7 @@ export const PluginEnvLive = Layer.effect(
     })
 
     return PluginEnvFactory.of({
+      storeFingerprintOf: (store) => (store === null ? null : fingerprintTextOf(store)),
       declareWithoutServer: Effect.fn("app.PluginEnvFactory.declareWithoutServer")(function* (
         plugin: PluginIdentity,
         scope: Scope.Scope,
@@ -301,11 +302,19 @@ export const PluginEnvLive = Layer.effect(
           yield* stores.declare(id, declarations.store).pipe(untilUnloaded)
         }
         const dataDirectory = yield* home.dataOf(id)
+        // The files it opened are forgotten when it is unloaded, left on disk: a version that
+        // follows opens them again with its own spec.
+        const opened = new Set<string>()
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.suspend(() => Effect.forEach(opened, (name) => home.forget(name))),
+        )
         const files = Sdk.PluginFiles.of({
           file: (name, spec) =>
             Effect.gen(function* () {
               const named = yield* homeNameOf(id, name)
               yield* home.folder(dirname(named))
+              opened.add(named)
               return yield* home.file(named, spec)
             }).pipe(
               Effect.catchTag("HomeFileTooNew", (tooNew) =>

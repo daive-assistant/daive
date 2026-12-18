@@ -53,7 +53,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Confinement, Home, MODEL_TEXTS, Redactor } from "../../platform/index.ts"
+import { Confinement, Home, MODEL_TEXTS, PluginGate, Redactor } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces, Worktrees } from "../../workspaces/index.ts"
 import {
@@ -275,6 +275,7 @@ export const SessionsService = Layer.effectContext(
     const quota = yield* Quota
     const timing = yield* PauseTiming
     const redactor = yield* Redactor
+    const gate = yield* PluginGate
     const worktrees = yield* Worktrees
     const workspaces = yield* Workspaces
     const fs = yield* FileSystem.FileSystem
@@ -678,7 +679,7 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
-     * A call of `tool` (its full name `name`) in `one`, with the rules of `Permissions.ts`: timed,
+     * A call of the tool `name` of `owner` in `one`, with the rules of `Permissions.ts`: timed,
      * its log kept, and able to call another tool of the session through the same rules
      * (`SessionCall.callTool`), which is `nested`. An outer call that Claude Code made gives
      * its `toolUseId`: its duration and log wait there for its result.
@@ -686,11 +687,32 @@ export const SessionsService = Layer.effectContext(
     const callOf = (
       one: Held,
       name: string,
-      tool: AnyTool,
+      owner: string,
+      args: unknown,
+      at: { readonly toolUseId?: string | undefined; readonly nested: boolean },
+    ): Effect.Effect<unknown, { readonly message: string }> =>
+      // A call into its owner's code: counted, so that the owner is not swapped under it, and
+      // held while it is swapped. Its tool is looked up by name now: a process opened before a
+      // swap calls the handler of the version that runs, never one of a closed scope.
+      gate.within(
+        owner,
+        { kind: "call", label: name, href: `/sessions/${one.session.id}` },
+        Effect.suspend(() => callNow(one, name, args, at)),
+      )
+
+    /** The call of `callOf`, once in its owner's gate: the tool as it is registered now. */
+    const callNow = (
+      one: Held,
+      name: string,
       args: unknown,
       at: { readonly toolUseId?: string | undefined; readonly nested: boolean },
     ): Effect.Effect<unknown, { readonly message: string }> =>
       Effect.gen(function* () {
+        const registered = (yield* registry.registered).find((it) => it.name === name)
+        if (registered === undefined) {
+          return yield* Effect.fail({ message: SESSION_TOOL_TEXTS.notGiven(name) })
+        }
+        const tool: AnyTool = registered.tool
         const started = yield* Clock.currentTimeMillis
         let log = ""
         const call: SessionCall = {
@@ -704,7 +726,7 @@ export const SessionsService = Layer.effectContext(
               if (found === undefined) {
                 return yield* Effect.fail({ message: SESSION_TOOL_TEXTS.notGiven(inner) })
               }
-              return yield* callOf(one, inner, found.tool, innerArgs, { nested: true })
+              return yield* callOf(one, inner, found.owner, innerArgs, { nested: true })
             }),
           log: (text) =>
             Effect.sync(() => {
@@ -754,12 +776,12 @@ export const SessionsService = Layer.effectContext(
     /** The tool `registered` as the process of `one` gets it: confirmed and marked as it must. */
     const bound =
       (one: Held) =>
-      ({ name, tool }: RegisteredTool): BoundTool => ({
+      ({ name, owner, tool }: RegisteredTool): BoundTool => ({
         name,
         description: tool.description,
         parameters: tool.parameters,
         call: (args, at) =>
-          callOf(one, name, tool, args, { toolUseId: at?.toolUseId, nested: false }),
+          callOf(one, name, owner, args, { toolUseId: at?.toolUseId, nested: false }),
       })
 
     /** Starts the next queued message of `one`, if one waits; whether it did. */
@@ -1098,6 +1120,8 @@ export const SessionsService = Layer.effectContext(
 
     const openProcess = (one: Held) =>
       Effect.gen(function* () {
+        // A plugin being swapped has no tools now: the process waits for them, 5 s at most.
+        yield* gate.settled
         yield* makeRoom
         const processScope = yield* Scope.make()
         // Read before the request: a change in between makes the next turn open it again.

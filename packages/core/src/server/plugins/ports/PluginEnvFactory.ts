@@ -63,5 +63,11 @@ export class PluginEnvFactory extends Context.Service<
       plugin: PluginIdentity,
       scope: Scope.Scope,
     ) => Effect.Effect<void, Refused>
+    /**
+     * What of the store declaration `store` decides how its rows are kept, as the store judges
+     * it (the text its fingerprint is made of): two equal ones keep the rows, two that differ
+     * empty them. `null` for no store. Pure.
+     */
+    readonly storeFingerprintOf: (store: StoreSpec | null) => string | null
   }
 >()("@daive/core/server/plugins/PluginEnvFactory") {}

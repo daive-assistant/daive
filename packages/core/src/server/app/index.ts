@@ -3,6 +3,7 @@ export { BusyCheckoutsHolder, BusyCheckoutsLive, holdsIn, worksIn } from "./Busy
 export { ConditionsLive } from "./ConditionsLive.ts"
 export { CoreEventKinds } from "./CoreEventKinds.ts"
 export { CoreHandlers, CoreRpcServer } from "./CoreRpcServer.ts"
+export { DevReloads, devAdaptersOf, lineOf, RENEWALS_BEFORE_REST } from "./DevReloads.ts"
 export { type IsolatedAppOptions, isolatedApp } from "./isolatedApp.ts"
 export { type CoreServices, type MakeAppOptions, makeApp } from "./makeApp.ts"
 export { PluginEnvLive } from "./PluginEnvLive.ts"

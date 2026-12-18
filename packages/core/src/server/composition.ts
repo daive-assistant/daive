@@ -17,6 +17,7 @@ export {
   CORE_STATE_NAMES,
   type CorePorts,
   type CoreServices,
+  devAdaptersOf,
   type IsolatedAppOptions,
   isolatedApp,
   type MakeAppOptions,

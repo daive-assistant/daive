@@ -1,6 +1,7 @@
 import { Layer, type Redacted } from "effect"
 import { FetchHttpClient, type HttpRouter } from "effect/http"
 import type { ProjectDescriptor } from "../../project/index.ts"
+import type { DevChannel } from "../platform/index.ts"
 import {
   AppInfo,
   ChildEnvIsolated,
@@ -8,10 +9,11 @@ import {
   type HomeFileTooNew,
   makeAccessToken,
 } from "../platform/index.ts"
-import { DynamicImportLoader } from "../plugins/index.ts"
+import type { PluginLoader } from "../plugins/index.ts"
 import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
 import { FileVault, MemoryVault } from "../settings/index.ts"
 import { NodeGit } from "../workspaces/index.ts"
+import { devAdaptersOf } from "./DevReloads.ts"
 import { type CoreServices, makeApp } from "./makeApp.ts"
 import type { PlatformServices } from "./ports.ts"
 
@@ -42,6 +44,13 @@ export interface IsolatedAppOptions {
    * keeps them), or memory only (`memory`, for tests).
    */
   readonly vault?: "file" | "memory"
+  /**
+   * How its plugins are imported, and whether a `daive` command watches it (`DevChannel`), both
+   * given by its caller: a sandbox under `--watch` composes `devAdaptersOf(project, true)`; a test
+   * its own loader and channel. Without, each file is imported once and nothing watches: never
+   * chosen by `process.send`, which a test's process may have.
+   */
+  readonly reloading?: Layer.Layer<PluginLoader | DevChannel>
   /** Routes only this composition root serves, as `makeApp` takes them. */
   readonly extraRoutes?: Layer.Layer<
     never,
@@ -66,7 +75,7 @@ export const isolatedApp = (
     adapters: Layer.mergeAll(
       ScriptedClaudeCode.layer(options.scripted ?? { hub: new ScriptedHub(), pace: 0 }),
       options.vault === "memory" ? MemoryVault.layer : FileVault.layer,
-      DynamicImportLoader.layer,
+      options.reloading ?? devAdaptersOf(options.project, false),
       FetchHttpClient.layer,
       AppInfo.layerFrom({
         mode: options.mode,

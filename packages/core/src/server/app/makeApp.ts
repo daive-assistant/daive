@@ -22,6 +22,7 @@ import {
   type Home,
   type HomeFileTooNew,
   LocalOnly,
+  PluginGate,
   Redactor,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
@@ -53,7 +54,7 @@ import {
   type SettingsChecks,
   SettingsLive,
 } from "../settings/index.ts"
-import { type DataSources, StoreLive, type Stores } from "../store/index.ts"
+import { type DataSources, StoreLive, type StoreReads, type Stores } from "../store/index.ts"
 import { type Rules, type TriggerEngine, TriggersLive } from "../triggers/index.ts"
 import {
   type BusyCheckouts,
@@ -72,6 +73,7 @@ import { ClockStart } from "./ClockStart.ts"
 import { ConditionsLive } from "./ConditionsLive.ts"
 import { CoreEventKinds } from "./CoreEventKinds.ts"
 import { CoreRpcServer } from "./CoreRpcServer.ts"
+import { DevReloads } from "./DevReloads.ts"
 import { LinkedSessionsLive } from "./LinkedSessionsLive.ts"
 import { PluginEnvLive } from "./PluginEnvLive.ts"
 import { PluginRpcRoute } from "./PluginRpcRoute.ts"
@@ -82,6 +84,17 @@ import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 
+/**
+ * The gate the plugins' code is called through while one is swapped (`PluginGate`): each action
+ * kind owned by the plugin whose manifest lists it.
+ */
+const gateOf = (plugins: ReadonlyArray<PluginSource>) =>
+  PluginGate.layer(
+    new Map(
+      plugins.flatMap(({ id, manifest }) => (manifest.actionKinds ?? []).map((kind) => [kind, id])),
+    ),
+  )
+
 /** Every core service a composition root gets, beside the HTTP routes. */
 export type CoreServices =
   | CorePorts
@@ -89,6 +102,7 @@ export type CoreServices =
   | Home
   | Redactor
   | Confinement
+  | PluginGate
   | Plugins
   | HeldSessions
   | ToolRegistry
@@ -108,6 +122,7 @@ export type CoreServices =
   | FolderBrowser
   | BusyCheckouts
   | Stores
+  | StoreReads
   | DataSources
   | Events
   | EventKinds
@@ -183,6 +198,7 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
+    Layer.provideMerge(DevReloads),
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
@@ -214,7 +230,7 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(SettingsLive),
     // The redactor knows the access token too: nothing the app keeps ever holds it.
     Layer.provideMerge(AccessToken.layer(options.access)),
-    Layer.provideMerge(Layer.merge(Redactor.layer, Confinement.layer)),
+    Layer.provideMerge(Layer.mergeAll(Redactor.layer, Confinement.layer, gateOf(options.plugins))),
     Layer.provideMerge(options.adapters),
     Layer.provideMerge(options.home),
   )

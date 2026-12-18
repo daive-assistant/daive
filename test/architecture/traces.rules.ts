@@ -32,6 +32,8 @@ export const CONVERTED: ReadonlyArray<string> = Object.keys(CONTEXTS)
 export const UNTRACED: Readonly<Record<string, string>> = {
   "platform.ChildEnv.forScript":
     "returns a plain record (the allow-listed variables with a script's own), neither an Effect nor a Stream",
+  "platform.PluginGate.ownerOfKind":
+    "returns a plain string (the plugin that registers a kind of action, `core` for the core's), neither an Effect nor a Stream",
   "sessions.TaskBooks.apply":
     "folds one message of a process into its session's book: told for every task's progress and call, its span would only hide those of the turn",
 }
@@ -43,6 +45,8 @@ export const UNTRACED: Readonly<Record<string, string>> = {
 export const VALUES: Readonly<Record<string, string>> = {
   "platform.AppInfo.mode": "the mode the composition root gives (`options.mode`), a string",
   "platform.AppInfo.home": "the home's folder (`home.directory`), a string",
+  "platform.DevChannel.asked":
+    "what the command asks, a Stream (`Stream.never` when nobody watches)",
 }
 
 /** The marks of `UNTRACED` and `VALUES` that name no entry of a service any more. */

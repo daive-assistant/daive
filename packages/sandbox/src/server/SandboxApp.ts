@@ -1,6 +1,7 @@
 import {
   type CoreServices,
   type HomeFileTooNew,
+  type IsolatedAppOptions,
   isolatedApp,
   type PlatformServices,
   type ProjectDescriptor,
@@ -49,6 +50,12 @@ export interface SandboxAppOptions {
    * without, a restart is refused.
    */
   readonly restart?: ((seed: string) => Effect.Effect<void>) | null
+  /**
+   * How its plugins are imported and whether its launcher watches it (`isolatedApp`'s
+   * `reloading`): `daive sandbox --watch` reloads a plugin without a restart. Its fakes are
+   * mounted once, at start, whatever this says.
+   */
+  readonly reloading?: IsolatedAppOptions["reloading"]
 }
 
 /**
@@ -119,6 +126,7 @@ export const SandboxApp = (
           conversations: options.plugins.flatMap(({ entry }) => entry.conversations ?? []),
         },
         vault: options.vault ?? "file",
+        ...(options.reloading === undefined ? {} : { reloading: options.reloading }),
         extraRoutes,
         // Below every service, and handed to the HTTP server with them: the fibers of its RPCs
         // read this time too.

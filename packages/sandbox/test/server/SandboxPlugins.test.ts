@@ -42,7 +42,10 @@ describe("loadSandboxPlugins", () => {
     return loadSandboxPlugins([source]).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.succeed(PluginLoader, PluginLoader.of({ load: () => Effect.succeed(exported) })),
+          Layer.succeed(
+            PluginLoader,
+            PluginLoader.of({ load: () => Effect.succeed(exported), renew: null }),
+          ),
           NodeServices.layer,
         ),
       ),

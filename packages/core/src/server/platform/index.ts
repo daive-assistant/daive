@@ -40,6 +40,7 @@ export {
   pick,
 } from "./childEnvAllowList.ts"
 export { claudeFolderOf } from "./claudeFolder.ts"
+export { DevChannel } from "./DevChannel.ts"
 export {
   AUTHORED_FOLDER,
   AuthoredFolderReserved,
@@ -55,6 +56,7 @@ export {
 } from "./Home.ts"
 export { type Caller, isLocal, LocalOnly } from "./LocalOnly.ts"
 export { MODEL_TEXTS } from "./ModelTexts.ts"
+export { type Busy, PluginGate, SETTLE_MS } from "./PluginGate.ts"
 export { isWithin, realPathOf } from "./paths.ts"
 export {
   REDACTED_MARK,

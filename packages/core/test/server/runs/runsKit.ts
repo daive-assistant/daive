@@ -15,9 +15,9 @@ import {
   launchableIn,
   literal,
   ME_GRANT,
+  type Need,
   type NewNotification,
   NO_CHOICES,
-  type Need,
   type PlannedPlacement,
   plan,
   Refused,
@@ -36,7 +36,7 @@ import { RpcTest } from "effect/rpc"
 import { LinkedSessionsLive } from "../../../src/server/app/LinkedSessionsLive.ts"
 import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
-import { AppInfo, Home, Redactor } from "../../../src/server/platform/index.ts"
+import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
   RUNS_FOLDER,
   RunHandlers,
@@ -211,7 +211,7 @@ export const runsApp = (
     Layer.provideMerge(CoreEventKinds.pipe(Layer.provideMerge(EventsLive))),
     Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),
-    Layer.provideMerge(Redactor.layer),
+    Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
     Layer.provideMerge(
       Layer.mergeAll(
         MemoryVault.layer,
@@ -324,9 +324,7 @@ export interface Launched {
 /** Launches with `launching` (mine, a rule's, a plugin's alone) and says what came of it. */
 export const launch = <R>(launching: Effect.Effect<Run, LaunchRefused, R>) =>
   launching.pipe(
-    Effect.map(
-      (run): Launched => ({ outcome: "started", run, needs: [], message: null }),
-    ),
+    Effect.map((run): Launched => ({ outcome: "started", run, needs: [], message: null })),
     Effect.catchTag("LaunchRefused", (refused) =>
       Effect.succeed<Launched>({
         outcome: "refused",

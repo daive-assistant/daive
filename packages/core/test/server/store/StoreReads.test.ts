@@ -10,7 +10,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Option, Ref, type Scope } from "effect"
-import { Home, Redactor } from "../../../src/server/platform/index.ts"
+import { Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import { DataSources, StoreLive, StoreReads, Stores } from "../../../src/server/store/index.ts"
 
 const MINUTE = 60_000
@@ -103,7 +103,7 @@ const withForge = <A, E>(
     }).pipe(
       Effect.provide(
         StoreLive.pipe(
-          Layer.provideMerge(Redactor.layer),
+          Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
           Layer.provideMerge(Home.layerAt(directory)),
         ),
       ),
