@@ -70,6 +70,11 @@ export interface ThreadRun {
   readonly toolUse: string
   /** It has not ended: its thread goes on. */
   readonly live: boolean
+  /**
+   * The `seq` of its end line (the report of its end, spec 06 step 4), when the conversation has
+   * it: the thread goes back to Claude there. Absent until that line exists.
+   */
+  readonly line?: number | null
 }
 
 /**
@@ -112,7 +117,8 @@ const byFrom = (a: Pick<Thread, "from" | "id">, b: Pick<Thread, "from" | "id">) 
 /**
  * The threads of the conversation: those of its end lines (`taskEnd` items whose call is in it),
  * those of `tasks` that start one, and those of the `runs` Claude launched by a call in it (they
- * have no end line yet: they end where Daive saw them end). A thread in `book` keeps its lane. A new one, taken in the
+ * end on their line when `runs` gives it, else where Daive saw them end, and one first seen already
+ * ended, with no line, ends at its call). A thread in `book` keeps its lane. A new one, taken in the
  * order of `from`, gets the smallest of 1 and 2 free over its whole span, else 3. Gives the book
  * back, grown; never changes what it held (`book` itself when it does not grow).
  *
@@ -164,14 +170,19 @@ export const threadsOf = (
     )
   }
 
+  const endSeen = new Map(book.endSeen)
   for (const run of runs) {
     const from = calls.get(run.toolUse)
-    if (from !== undefined) {
-      candidates.set(run.id, { id: run.id, kind: "run", from, line: null, live: run.live })
+    if (from === undefined) continue
+    const line = run.line ?? null
+    // Ended before the tab saw it (a reload, a run of another day): it ran beside nothing the tab
+    // knows, so its thread stops at its call rather than spanning the rows written since.
+    if (!run.live && line === null && !book.lanes.has(run.id) && !endSeen.has(run.id)) {
+      endSeen.set(run.id, from)
     }
+    candidates.set(run.id, { id: run.id, kind: "run", from, line, live: run.live })
   }
 
-  const endSeen = new Map(book.endSeen)
   /** Where a thread ends without the lane's next holder in mind: its line, its end seen, or on. */
   const endOf = (candidate: Candidate): Pick<Thread, "to" | "back"> => {
     if (candidate.line !== null) return { to: candidate.line, back: true }
