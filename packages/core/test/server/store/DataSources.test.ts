@@ -295,7 +295,7 @@ describe("DataSources", () => {
       Effect.gen(function* () {
         const sources = yield* DataSources
         const store = yield* sources.facetOf("forge")
-        const { reader } = yield* recording((read) =>
+        const { reader, recorded } = yield* recording((read) =>
           read === 1 || read === 4
             ? Effect.succeed(rowsOf(["a", "opened"]))
             : Effect.fail(
@@ -323,15 +323,16 @@ describe("DataSources", () => {
         // Due when the service said, or the interval when that is longer: here the interval.
         assert.strictEqual((stopped.nextAt ?? 0) - Date.now() > 9 * MINUTE, true)
 
-        // A second limit does not double the wait.
+        // A second limit does not double the wait. A refresh returns once its read is over: the
+        // third read is the one shown (both limits may end in the same millisecond, so their
+        // `nextAt` cannot tell them apart).
         yield* handle.refresh("me")
+        assert.strictEqual((yield* recorded).reads.length, 3)
         const again = yield* until(
           "forge.mine:me",
-          (status) =>
-            status.nextAt !== null &&
-            status.nextAt !== stopped.nextAt &&
-            status.state === "limited",
+          (status) => status.nextAt !== null && status.state === "limited",
         )
+        assert.isAtLeast(again.nextAt ?? 0, stopped.nextAt ?? 0)
         assert.isNull(again.failingSince)
         assert.isBelow((again.nextAt ?? 0) - Date.now(), 11 * MINUTE)
 
