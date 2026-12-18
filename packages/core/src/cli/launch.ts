@@ -16,10 +16,13 @@ import { Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { loadProject } from "../loadProject.ts"
 import {
+  type Batch,
   batchOf,
   type Change,
   changeOf,
+  isInstalled,
   type LocalPlugin,
+  ownPluginsOf,
   PROJECT_CONFIG_FILE,
   PROJECT_STATE_FOLDER,
   type ProjectDescriptor,
@@ -37,13 +40,12 @@ import {
   type Asked,
   ENTRIES,
   entryUrlOf,
-  restartWhyOf,
   SANDBOX_DEVTOOLS,
   type ServerVariables,
   sandboxServerEnv,
   serverEnv,
 } from "./commands.ts"
-import { hold, type Server, serverOf } from "./hold.ts"
+import { hold, type Server, type ServerChannel, serverOf } from "./hold.ts"
 import { offsetOf, PORTS, portOf } from "./ports.ts"
 import {
   BUILT_FLAG,
@@ -119,9 +121,6 @@ export const projectFolder = (given: string | null, from: string): string => {
   }
 }
 
-/** Whether `path` (a real path) lies in an installed package. */
-export const isInstalled = (path: string): boolean => path.split(sep).includes("node_modules")
-
 /**
  * The real entry point: this package's own file, run as a process, never imported; built like
  * this one, so that an installed package (only `dist/**\/*.js`) finds it too.
@@ -179,6 +178,12 @@ export interface ServerStart {
   readonly said: ServerVariables
   /** The run's access token. */
   readonly token: string
+  /**
+   * Whether the run watches the server's sources (`dev`, `sandbox --watch`): it opens Node's IPC
+   * channel to it, the fifth of its stdio, over which it asks for a plugin to be reloaded. Never
+   * under `start`.
+   */
+  readonly ipc: boolean
 }
 
 /**
@@ -190,7 +195,12 @@ export interface ServerStart {
  */
 export const startServer = (start: ServerStart): ChildProcess => {
   const child = spawn(process.execPath, [...start.args, ACCESS_PIPE_FLAG], {
-    stdio: ["inherit", "inherit", "inherit", "pipe"],
+    // The fourth stays the token's pipe (`ACCESS_PIPE_FD`). Node names the channel in the
+    // server's environment (`NODE_CHANNEL_FD`) and takes it out once opened; no allow-list of
+    // `ChildEnv` keeps it either: it reaches none of the server's children.
+    stdio: start.ipc
+      ? ["inherit", "inherit", "inherit", "pipe", "ipc"]
+      : ["inherit", "inherit", "inherit", "pipe"],
     env: start.sandbox
       ? sandboxServerEnv(start.ambient, start.said)
       : serverEnv(start.ambient, start.said),
@@ -206,6 +216,25 @@ export const startServer = (start: ServerStart): ChildProcess => {
   }
   return child
 }
+
+/** The IPC channel of `child`, when the run opened one. */
+const channelOf = (child: ChildProcess): ServerChannel | null =>
+  typeof child.send === "function" && child.connected
+    ? {
+        send: (message, failed) => {
+          try {
+            child.send(message, (error) => {
+              if (error !== null && error !== undefined) failed()
+            })
+          } catch {
+            failed()
+          }
+        },
+        onMessage: (listener) => {
+          child.on("message", listener)
+        },
+      }
+    : null
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
@@ -234,16 +263,6 @@ interface Watched {
   readonly folder: string
   readonly recursive: boolean
 }
-
-/** The plugins `project` lists that are someone's sources rather than installed. */
-const ownPluginsOf = (project: ProjectDescriptor): ReadonlyArray<LocalPlugin> =>
-  project.plugins
-    .map((plugin) => ({
-      id: plugin.id,
-      directory: realpathSync(plugin.directory),
-      server: plugin.entries.server !== undefined,
-    }))
-    .filter(({ directory }) => !isInstalled(directory))
 
 /**
  * The folders a watched sandbox of `project` starts again for: its folder, and each plugin it
@@ -282,7 +301,7 @@ const watchSources = (
   watched: ReadonlyArray<Watched>,
   plugins: ReadonlyArray<LocalPlugin>,
   mode: "dev" | "sandbox",
-  changed: (why: string) => void,
+  changed: (batch: Batch) => void,
 ): (() => void) => {
   let timer: NodeJS.Timeout | null = null
   let seen: Array<Change> = []
@@ -295,9 +314,9 @@ const watchSources = (
       if (timer !== null) clearTimeout(timer)
       timer = setTimeout(() => {
         timer = null
-        const why = restartWhyOf(batchOf(seen))
+        const batch = batchOf(seen)
         seen = []
-        if (why !== null) changed(why)
+        if (batch._tag !== "None") changed(batch)
       }, WATCH_SETTLE_MS)
     }),
   )
@@ -330,16 +349,27 @@ const real = async (mode: "dev" | "start", root: string, launch: Launch): Promis
 
   // `dev` starts its server again itself, rather than with `node --watch`, whose new process
   // would not get the pipe the token comes on.
-  const serve = (): Server =>
-    serverOf(
-      startServer({ args: [mainFile()], sandbox: false, ambient: env, said: variables, token }),
-      serve,
-    )
-  // `dev` outlives a server that fails while I edit: the next save starts it again.
-  const run = hold(serve(), { watching: mode === "dev", what: "The server" })
+  const serve = (): Server => {
+    const child = startServer({
+      args: [mainFile()],
+      sandbox: false,
+      ambient: env,
+      said: variables,
+      token,
+      ipc: mode === "dev",
+    })
+    return serverOf(child, serve, undefined, channelOf(child))
+  }
+  // `dev` outlives a server that fails while I edit: the next save starts it again, or reloads
+  // the plugin it changed.
+  const run = hold(serve(), {
+    watching: mode === "dev",
+    what: "The server",
+    named: `Daive (${mode})`,
+  })
   if (watching !== null) run.closing(watching.close)
   if (mode === "dev")
-    run.closing(watchSources(devWatchedOf(project), ownPluginsOf(project), "dev", run.changed))
+    run.closing(watchSources(devWatchedOf(project), ownPluginsOf(project), "dev", run.batch))
 
   const url = `http://localhost:${webPort}`
   const runFile = join(launch.runFiles, RUN_FILE)
@@ -448,6 +478,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
       ambient: env,
       said: { DAIVE_PROJECT: project.root },
       token,
+      ipc: watching,
     })
     return serverOf(
       child,
@@ -462,6 +493,7 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
         rmSync(restartFile, { force: true })
         return restart
       },
+      channelOf(child),
     )
   }
 
@@ -469,12 +501,12 @@ const sandbox = async (root: string, launch: Launch, given: ReadonlyArray<string
   const first = firstStart(given)
   const run = hold(
     serve(watching && first.home === null ? { ...first, home: freshHome(), made: true } : first),
-    { watching, what: "The sandbox's server" },
+    { watching, what: "The sandbox's server", named: "Daive (sandbox)" },
   )
   if (interfaceBuild !== null) run.closing(interfaceBuild.close)
   if (watching)
     run.closing(
-      watchSources(sandboxWatchedOf(project), ownPluginsOf(project), "sandbox", run.changed),
+      watchSources(sandboxWatchedOf(project), ownPluginsOf(project), "sandbox", run.batch),
     )
 
   said("sandbox", [
