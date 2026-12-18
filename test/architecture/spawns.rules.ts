@@ -17,6 +17,12 @@
  * script). There it may read its environment and start processes of its own with Node, as any
  * program the person runs. It imports nothing of the server (imports.rules.ts); every other file
  * of a plugin stays under the rules above.
+ *
+ * These rules read the text of the sources: they see what is written, not what code computes. So
+ * a plugin's server and web sides also name every module they import or require by a literal,
+ * and hold `process` nowhere but before a `.` (`process.execPath`): a module named by a computed
+ * string, or `process` kept under another name, would pass every rule unseen. A plugin is trusted
+ * code that runs in the server: the rules keep honest mistakes out, not a plugin that means harm.
  */
 
 import { filesJudged, foldersJudged, type Judged, topsJudged } from "./idle.ts"
@@ -44,7 +50,19 @@ const READS_PROCESS_ENV = [
   /\bglobalThis\s*\.\s*process\s*\.\s*env\b/,
 ]
 
-const ENV_MESSAGE = "process.env is read only in platform/Config.ts and platform/ChildEnv.ts"
+export const ENV_MESSAGE = "process.env is read only in platform/Config.ts and platform/ChildEnv.ts"
+
+/** The sources of a plugin that run in the server or in a browser: all but its runtime. */
+const PLUGIN_SOURCES = `${PLUGIN_PLACES}/src/**`
+
+/** An `import(…)` or `require(…)` whose one argument is not a string literal. */
+const COMPUTED_IMPORT = /(?<![.\w$])(?:import|require)\s*\((?!\s*"#\d+"\s*\))/g
+/** A `createRequire(…)` used for anything but `.resolve`: a `require` of its own. */
+const OWN_REQUIRE = /\bcreateRequire\s*\([^()]*(?:\([^()]*\)[^()]*)*\)(?!\s*\.\s*resolve\b)/g
+/** `process` itself, not one of its members: kept, passed or reflected on. */
+const PROCESS_HELD = /(?<![.\w$])process\b(?!\s*\.(?!\.))/g
+
+const lineIn = (code: string, index: number): number => code.slice(0, index).split("\n").length
 
 export interface SpawnViolation {
   readonly path: string
@@ -88,6 +106,16 @@ export const spawnViolations = (sources: ReadonlyArray<Source>): ReadonlyArray<S
 
     // The environment it reads, and the processes it starts, are those of a child already.
     if (matchesGlob(path, RUNTIME)) return found
+
+    if (matchesGlob(path, PLUGIN_SOURCES)) {
+      for (const [pattern, message] of [
+        [COMPUTED_IMPORT, "a plugin names each module it imports by a string literal"],
+        [OWN_REQUIRE, "a plugin uses createRequire only to resolve a path"],
+        [PROCESS_HELD, "a plugin reads process only through one of its members"],
+      ] as const) {
+        for (const match of code.matchAll(pattern)) fail(lineIn(code, match.index), message)
+      }
+    }
 
     for (const ref of importsOf(text)) {
       if (/^(?:node:)?child_process$/.test(ref.specifier)) {

@@ -39,9 +39,13 @@ does with them is code.
 | What it reads from a service goes in its store; what you write goes in files (`PluginFiles`, one JSON file per thing, with a `version`). | The store is a cache, emptied when a declaration changes. |
 | A write always asks: an operation of `effect: "write"` confirms every call, with its preview. | No permission mode or automation skips it; in a session of a run a plugin launched alone (`Triggers`), the model is told the call was refused and nothing was done. |
 | A function of `effect: "write"` asks the same way, unless the person approved the script that names it in its `writes`. | The plugin cannot skip the question, nor can the script's code: only the person's approval of the folder does, until the folder changes. |
-| It starts a process only through `ChildEnv`, and never reads `process.env`. | No secret reaches a child's environment. |
+| It starts a process only through `ChildEnv`, and never reads `process.env`. It names each module it imports by a string literal, and reads `process` only through one of its members (`process.execPath`). | No secret reaches a child's environment. The architecture tests read the text of the sources: a module named by a computed string, or `process` under another name, would pass them unseen. |
 | It sends no notification about its own write (`Applied.mine`), and nothing on the first read (`Applied.first`). | You are told what is news. |
 | Every page says what it shows while it loads, when it is empty, when it fails, and when what it shows is not found. | `AsyncContent` takes the first three. |
+
+A plugin runs in the server, with your rights: these rules, and the tests that check them, keep
+honest mistakes out. They do not hold back a plugin that means harm, so install only plugins you
+trust.
 
 See also [Plugins](/daive/docs/concepts/plugins/) and the
 [`@daive/sdk` entry points](/daive/docs/reference/packages/).

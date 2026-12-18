@@ -5,6 +5,7 @@ import { sourcesOf } from "./scan.ts"
 import {
   CHILD_ENV,
   CONFIG,
+  ENV_MESSAGE,
   LAUNCHER,
   RUNTIME,
   scanned,
@@ -133,7 +134,8 @@ describe("the spawn rules reject", () => {
 
   it("process.env anywhere but its two files", () => {
     assert.match(check(SERVER, `const a = process.env.HOME`)[0] ?? "", /process\.env/)
-    assert.match(check(PLUGIN, `const { env } = process`)[0] ?? "", /process\.env/)
+    // A plugin that holds `process` is told that too (below).
+    assert.include(check(PLUGIN, `const { env } = process`), ENV_MESSAGE)
     assert.match(check(SERVER, `import { env } from "node:process"`)[0] ?? "", /process\.env/)
     assert.match(
       check("packages/sandbox/src/main.ts", `const home = process.env.DAIVE_HOME`)[0] ?? "",
@@ -142,6 +144,33 @@ describe("the spawn rules reject", () => {
     assert.deepStrictEqual(check(CONFIG, `const a = process.env.HOME`), [])
     assert.deepStrictEqual(check(CHILD_ENV, `const a = process.env`), [])
     assert.deepStrictEqual(check(SERVER, `// process.env\nconst a = "process.env"`), [])
+  })
+
+  it("a module a plugin names by a computed string, or process it holds, which no rule would see", () => {
+    const evasions = [
+      `const load = createRequire(import.meta.url)\nload(["node:child", "process"].join("_"))`,
+      "const proc = process\nproc.env",
+      `Reflect.get(process, "env")`,
+      `await import(\`node:\${name}\`)`,
+      `await import(["@daive", "core"].join("/"))`,
+      "require(name)",
+      "const { env } = globalThis.process ?? process",
+    ]
+    for (const text of evasions) {
+      assert.isNotEmpty(check(PLUGIN, text), text)
+      // A plugin's runtime is a child's: it may.
+      assert.isEmpty(check("plugins/demo/src/runtime/core.ts", text), text)
+    }
+    for (const text of [
+      `const types = createRequire(import.meta.url).resolve("@types/node/package.json")`,
+      "const node = process.execPath",
+      `const loaded = await import("./b.ts")`,
+      `type Daive = import("daive:core").Daive`,
+      "one.process = held",
+      `const quoted = \`process \${count}\``,
+    ]) {
+      assert.deepStrictEqual(check(PLUGIN, text), [], text)
+    }
   })
 
   it("a process started or the environment read outside a plugin's runtime, and accepts both in it", () => {
