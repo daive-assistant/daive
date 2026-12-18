@@ -4,6 +4,7 @@ import { OperationPreview } from "../actions/OperationPreview.ts"
 import { OutputForm } from "../actions/OutputForm.ts"
 import { isRequired, OutputSpec } from "../actions/Specs.ts"
 import { StoredGrant } from "../launch/Grant.ts"
+import { ReloadBusy } from "../plugins/Plugin.ts"
 import { ReceiptSummary } from "../receipts/Receipt.ts"
 import { RunResult } from "../runs/RunResult.ts"
 import {
@@ -616,6 +617,24 @@ export const ToolCallDetails = Schema.Struct({
 })
 export type ToolCallDetails = typeof ToolCallDetails.Type
 
+/**
+ * What Daive did with a file a session wrote that belongs to the server side of a plugin it
+ * reloads: the swap that began after the write, as it ended (`reloaded`, `kept`, `held`, `failed`),
+ * or still under way when Daive stopped waiting (`reloading`). `plugin` is its id, `name` the name
+ * its manifest gives it; `error` is one line of the plugin's own code, shown as text. A fact of the
+ * live conversation, as `ToolCallDetails`: one read again after a restart has none.
+ */
+export const ReloadNote = Schema.Struct({
+  plugin: Schema.String,
+  name: Schema.String,
+  outcome: Schema.Literals(["reloaded", "kept", "held", "failed", "reloading"]),
+  ms: Schema.NullOr(Schema.Number),
+  error: Schema.NullOr(Schema.String),
+  busy: Schema.Array(ReloadBusy),
+  storeChanged: Schema.Boolean,
+})
+export type ReloadNote = typeof ReloadNote.Type
+
 export class ToolResult extends Schema.TaggedClass<ToolResult>()("ToolResult", {
   /** The id of the `ToolUse` it answers. */
   id: Schema.String,
@@ -624,6 +643,8 @@ export class ToolResult extends Schema.TaggedClass<ToolResult>()("ToolResult", {
   text: Schema.String,
   /** A call of a tool of Daive: its duration and its log. */
   details: Schema.optionalKey(ToolCallDetails),
+  /** A write of a file of a plugin Daive reloads: what came of it, as Claude read it. */
+  reload: Schema.optionalKey(ReloadNote),
 }) {}
 export class PermissionAsked extends Schema.TaggedClass<PermissionAsked>()("PermissionAsked", {
   request: PermissionRequest,
