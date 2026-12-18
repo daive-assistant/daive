@@ -1,4 +1,10 @@
-import type { PermissionDecision, Session, SessionOptions, Text } from "@daive/sdk/contracts"
+import {
+  type PermissionDecision,
+  ReceiptsMessages,
+  type Session,
+  type SessionOptions,
+  type Text,
+} from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { SkeletonText, SplitPane } from "@daive/sdk/ui"
 import {
@@ -18,7 +24,7 @@ import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../.
 import { CheckoutChanges } from "../../workspaces/index.ts"
 import { Composer } from "../components/composer/Composer.tsx"
 import { Conversation } from "../components/conversation/Conversation.tsx"
-import { ConversationSession } from "../components/conversation/folds.tsx"
+import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { useStableActions } from "../components/conversation/SessionActions.tsx"
 import { ActivityPanel } from "../components/session/ActivityPanel.tsx"
@@ -38,6 +44,7 @@ import {
 import { SessionsWebMessages } from "../messages.ts"
 import { lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
 import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
+import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
 import {
   fileSidesOf,
@@ -229,6 +236,29 @@ export const SessionView = ({
     },
     [jump],
   )
+  // `r`: what the last answer did, in the Conversation tab alone.
+  const toggleLine = useToggleLine()
+  const lastReceipt =
+    tab === "conversation"
+      ? lastReceiptKeyOf(
+          turns,
+          reading.receipts,
+          session.status === "running" || session.status === "waiting",
+        )
+      : null
+  useShortcut(
+    {
+      id: "session.receipt",
+      keys: lastReceipt === null ? [] : ["r"],
+      scope: "target",
+      group: SessionsWebMessages.text("shortcutsGroup"),
+      label: ReceiptsMessages.text("shortcutToggle"),
+      run: () => {
+        if (lastReceipt !== null) toggleLine(id, lastReceipt)
+      },
+    },
+    [lastReceipt, toggleLine, id],
+  )
   const searchable = turns.length > 0 && tab === "conversation"
   useShortcut(
     {
@@ -360,6 +390,7 @@ export const SessionView = ({
             empty={empty}
             scroller={scroller}
             hit={reading.hit}
+            receipts={reading.receipts}
           />
         </Seen>
       )}

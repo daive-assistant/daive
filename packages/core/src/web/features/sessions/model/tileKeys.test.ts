@@ -28,6 +28,14 @@ describe("tileKeyAction", () => {
     assert.isNull(tileKeyAction(press("f", { mod: true, shift: true })))
   })
 
+  it("opens what the last answer did with r, once it shows its line", () => {
+    assert.strictEqual(tileKeyAction(press("r", { receipt: true })), "receipt")
+    assert.isNull(tileKeyAction(press("r")))
+    assert.isNull(tileKeyAction(press("r", { receipt: true, typing: true })))
+    assert.isNull(tileKeyAction(press("R", { receipt: true, shift: true })))
+    assert.isNull(tileKeyAction(press("r", { receipt: true, mod: true })))
+  })
+
   it("leaves any other key alone", () => {
     assert.isNull(tileKeyAction(press("Escape")))
     assert.isNull(tileKeyAction(press("[", { mod: true })))

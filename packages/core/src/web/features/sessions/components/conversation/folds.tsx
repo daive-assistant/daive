@@ -78,5 +78,17 @@ export const useOpenLine = () => {
   )
 }
 
+/** Opens the line `key` of the session `session` if it is closed, closes it if it is open. */
+export const useToggleLine = () => {
+  const registry = useContext(RegistryContext)
+  return useCallback(
+    (session: string, key: string) => {
+      const line = foldAtom(lineKey(session, key))
+      registry.set(line, !(registry.get(line) ?? false))
+    },
+    [registry],
+  )
+}
+
 /** The `seq` of the search hit shown, for its block to stand out. */
 export const ShownHit = createContext<number | null>(null)

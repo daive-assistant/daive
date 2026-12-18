@@ -1,9 +1,17 @@
-import { isPaused, type Session, type SessionEntry } from "@daive/sdk/contracts"
+import {
+  isPaused,
+  type Receipt,
+  receiptsOf,
+  type Session,
+  type SessionEntry,
+  VOCABULARY_ONLY,
+} from "@daive/sdk/contracts"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { conversationAtom } from "../../data/sessions.ts"
-import { callsOf, type Item } from "../../model/conversationModel.ts"
+import { callsOf, type Item, sameValue } from "../../model/conversationModel.ts"
+import { turnStartsOf } from "../../model/receiptModel.ts"
 import { firstWaiting } from "../../model/requests.ts"
 import { planOf } from "../../model/toolLooks.ts"
 import {
@@ -38,6 +46,8 @@ export interface SessionReading {
   readonly failed: boolean
   readonly items: ReadonlyArray<Item>
   readonly turns: ReadonlyArray<Turn>
+  /** The receipt of each turn, in the same order (`useReceipts`). */
+  readonly receipts: ReadonlyArray<Receipt>
   readonly full: ReadonlyArray<boolean>
   readonly plan: ReturnType<typeof planOf>
   readonly waiting: ReturnType<typeof firstWaiting>
@@ -72,6 +82,34 @@ export const useTurns = (
   }, [items, underWay, paused, cut])
 }
 
+const NO_RECEIPTS: ReadonlyArray<Receipt> = []
+
+/**
+ * The receipt of each of `turns`, computed in the browser from `entries` and the vocabulary alone
+ * (`receiptsOf`). A receipt equal to the one drawn before is that very object: a turn whose
+ * receipt did not change is not drawn again.
+ */
+export const useReceipts = (
+  session: Session | undefined,
+  entries: ReadonlyArray<SessionEntry> | undefined,
+  turns: ReadonlyArray<Turn>,
+): ReadonlyArray<Receipt> => {
+  const shown = useRef<ReadonlyArray<Receipt>>(NO_RECEIPTS)
+  const folder = session?.cwd ?? ""
+  return useMemo(() => {
+    if (entries === undefined || turns.length === 0) return NO_RECEIPTS
+    const next = receiptsOf(entries, turnStartsOf(turns), { folder, known: VOCABULARY_ONLY })
+    const before = shown.current
+    const kept = next.map((receipt, index) => {
+      const old = before[index]
+      return old !== undefined && sameValue(old, receipt) ? old : receipt
+    })
+    const same = kept.length === before.length && kept.every((one, index) => one === before[index])
+    shown.current = same ? before : kept
+    return shown.current
+  }, [entries, turns, folder])
+}
+
 /**
  * What a reader of a session's conversation needs, from the conversation folded once for every
  * reader (`conversationAtom`): a session opened by an action shows its first message as the
@@ -90,6 +128,7 @@ export const useSessionReading = (
   const underWay = session.status === "running" || session.status === "waiting"
   const paused = isPaused(session)
   const turns = useTurns(items, { underWay, paused, cut: session.status === "interrupted" })
+  const receipts = useReceipts(session, entries, turns)
   const plan = useMemo(() => planOf(callsOf(items)), [items])
   const waiting = firstWaiting(session)
   const waitingAway = useCardOutOfView(waiting?.id ?? null, items.length)
@@ -175,6 +214,7 @@ export const useSessionReading = (
     failed: AsyncResult.isFailure(conversation),
     items,
     turns,
+    receipts,
     full,
     plan,
     waiting,

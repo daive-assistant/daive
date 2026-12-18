@@ -24,11 +24,12 @@ import {
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
+import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES } from "../model/sessionsModel.ts"
 import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
-import { ConversationSession } from "./conversation/folds.tsx"
+import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
 import { requestAnchor } from "./conversation/RequestCard.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { SessionStatus } from "./SessionStatus.tsx"
@@ -187,8 +188,14 @@ const LiveTile = ({
   const onScreen = useOnScreen(frame)
   const reading = useSessionReading(session, scroller)
   const { items, turns, search, waiting, waitingAway, plan } = reading
+  const toggleLine = useToggleLine()
+  const lastReceipt = lastReceiptKeyOf(
+    turns,
+    reading.receipts,
+    session.status === "running" || session.status === "waiting",
+  )
 
-  // `[`, `]` and `mod+f` of the session's page, here only while the focus is in this tile.
+  // `[`, `]`, `mod+f` and `r` of the session's page, here only while the focus is in this tile.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) return
     const action = tileKeyAction({
@@ -198,10 +205,13 @@ const LiveTile = ({
       shift: event.shiftKey,
       typing: typingIn(event.target),
       searchable: turns.length > 0,
+      receipt: lastReceipt !== null,
     })
     if (action === null) return
     event.preventDefault()
-    if (action === "search") search.start()
+    if (action === "receipt") {
+      if (lastReceipt !== null) toggleLine(id, lastReceipt)
+    } else if (action === "search") search.start()
     else reading.jump(action === "next" ? 1 : -1)
   }
 
@@ -292,6 +302,7 @@ const LiveTile = ({
                 }
                 scroller={scroller}
                 hit={reading.hit}
+                receipts={reading.receipts}
               />
             </Seen>
           )}
