@@ -111,7 +111,7 @@ export const makeRemoteClient = <C>(
         const items: Array<(typeof schema.Type)[number]> = []
         let total: number | null = null
         const perPage = options.perPage ?? REMOTE_PER_PAGE
-        const most = Math.min(REMOTE_MAX_PAGES, options.maxPages ?? REMOTE_MAX_PAGES)
+        const most = options.maxPages ?? REMOTE_MAX_PAGES
         for (let page = 1; page <= most; page++) {
           const response = yield* read(connection, path, { ...params, per_page: perPage, page })
           const said = response.headers["x-total"]
