@@ -6,7 +6,7 @@ import {
   type RunSummary,
   type Wait,
 } from "@daive/sdk/contracts"
-import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, SkeletonText, toast } from "@daive/sdk/ui"
 import {
   failureTextOf,
@@ -21,8 +21,8 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpRight, Check } from "lucide-react"
-import { useState } from "react"
-import { OperationPreviewView } from "../../sessions/index.ts"
+import { type KeyboardEvent, useState } from "react"
+import { answerSettling, markAnswerSent, OperationPreviewView } from "../../sessions/index.ts"
 import { answerWaitAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { runRoute } from "../model/runsModel.ts"
@@ -35,24 +35,31 @@ const DAY_MS = 24 * 3_600_000
 
 /**
  * A write of the run that waits for my yes (`Wait.Confirm`): what leaves, as it will leave, and my
- * two answers, in the operation's own words when it has some. Nothing else: never "always allow".
+ * two answers, in the operation's own words when it has some, `Mod+Enter` from inside it sending
+ * it. Nothing else: never "always allow".
  * That the run read outside text is its header's badge.
  */
 export const ConfirmWaitView = ({
   run,
   wait,
+  onAnswered,
 }: {
   readonly run: Pick<RunSummary, "id">
   readonly wait: ConfirmWait
+  /** Hears my answer once it went through. */
+  readonly onAnswered?: ((allow: boolean) => void) | undefined
 }) => {
   const t = useT(RunsWebMessages)
+  const text = useText()
   const answer = useAtomSet(answerWaitAtom, { mode: "promiseExit" })
   const [pending, setPending] = useState<"allow" | "deny" | null>(null)
   const reply = async (allow: boolean) => {
     setPending(allow ? "allow" : "deny")
+    markAnswerSent()
     const exit = await answer({ payload: { run: run.id, wait: wait.id, allow } })
     setPending(null)
     const failed = failureTextOf(exit)
+    if (failed === null) onAnswered?.(allow)
     toast(
       failed === null
         ? {
@@ -62,8 +69,21 @@ export const ConfirmWaitView = ({
         : { tone: "danger", title: <TextView text={failed} /> },
     )
   }
+  // `Mod+Enter` sends it, as on a request's card: not held down, nor right after an answer.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return
+    event.preventDefault()
+    if (event.repeat || answerSettling() || pending !== null) return
+    void reply(true)
+  }
   return (
-    <div data-testid="run-confirm" className="flex w-full min-w-0 flex-col gap-2">
+    <section
+      data-testid="run-confirm"
+      aria-label={text(wait.preview.label)}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className="flex w-full min-w-0 flex-col gap-2 outline-hidden"
+    >
       <span className="font-medium text-primary">
         <TextView text={wait.preview.label} />
       </span>
@@ -73,6 +93,7 @@ export const ConfirmWaitView = ({
           variant="success-solid"
           size="sm"
           icon={Check}
+          shortcut="Mod+Enter"
           pending={pending === "allow"}
           disabled={pending !== null}
           onClick={() => void reply(true)}
@@ -89,7 +110,7 @@ export const ConfirmWaitView = ({
           {wait.deny === null ? t("confirmCancel") : <TextView text={wait.deny} />}
         </Button>
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -174,15 +195,18 @@ export const WaitView = ({
   run,
   wait,
   depth = 0,
+  onAnswered,
 }: {
   readonly run: RunSummary
   readonly wait: Wait
   readonly depth?: number
+  /** Hears my answer to a write that waits for my yes, once it went through. */
+  readonly onAnswered?: ((allow: boolean) => void) | undefined
 }) => {
   const t = useT(RunsWebMessages)
   switch (wait._tag) {
     case "Confirm":
-      return <ConfirmWaitView run={run} wait={wait} />
+      return <ConfirmWaitView run={run} wait={wait} onAnswered={onAnswered} />
     case "Kind":
       return <KindWaitView run={run} wait={wait} />
     case "Child":

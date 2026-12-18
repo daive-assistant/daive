@@ -1,9 +1,4 @@
-import {
-  isPaused,
-  type PermissionDecision,
-  type SessionOptions,
-  type Text,
-} from "@daive/sdk/contracts"
+import { isPaused, type SessionOptions, type Text } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import {
@@ -18,7 +13,6 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
-  answerPermissionAtom,
   composerTextAtom,
   conversationAtom,
   interruptSessionAtom,
@@ -37,6 +31,7 @@ import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, openedTurnsAtom, useOpenLine } from "./conversation/folds.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
+import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, StatusStrip } from "./session/Strips.tsx"
 import { useReceipts, useTurns } from "./session/useSessionReading.ts"
@@ -205,7 +200,6 @@ const LiveConversation = ({
   // The entries alone: what Claude is writing is read by its block, never here.
   const conversation = useAtomValue(conversationAtom(id))
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
-  const answer = useAtomSet(answerPermissionAtom, { mode: "promiseExit" })
   const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
   const removeQueued = useAtomSet(removeQueuedMessageAtom, { mode: "promiseExit" })
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
@@ -253,12 +247,8 @@ const LiveConversation = ({
     failureTextOf(await send({ payload: { id, text: message } }))
   const onOptions = async (options: SessionOptions) =>
     setError(failureTextOf(await setOptions({ payload: { id, options } })))
-  const actions = useStableActions({
-    answer: async (requestId: string, decision: PermissionDecision) =>
-      failureTextOf(await answer({ payload: { id, requestId, decision } })),
-    planApproved: () => void onOptions({ permissionMode: "auto" }),
-    openTurn,
-  })
+  const answering = useRequestAnswer(id, { onFailure: setError })
+  const actions = useStableActions({ ...answering, openTurn })
 
   if (session === undefined) {
     return failed ? (

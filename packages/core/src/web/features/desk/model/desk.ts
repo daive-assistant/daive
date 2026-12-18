@@ -24,3 +24,35 @@ export const waitingCountOf = (view: AttentionView): number | null =>
 /** The window's title with the count of what waits for me before it: `(7) Desk · Daive`. */
 export const withWaitingCount = (title: string, count: number | null): string =>
   count === null ? title : `(${count}) ${title}`
+
+/** How many lines a place shows before "Show more". */
+export const TIER_SHOWN = 20
+
+/**
+ * The lines of `order` to draw, by place (a stable sort: the settled order stays within a place),
+ * each place cut at 20 unless `expanded`; the line `open` is always drawn. With how many more each
+ * place holds.
+ */
+export const shownLinesOf = (
+  order: ReadonlyArray<AttentionItem>,
+  expanded: ReadonlySet<AttentionTier>,
+  open: string | null,
+): {
+  readonly lines: ReadonlyArray<AttentionItem>
+  readonly more: ReadonlyMap<AttentionTier, number>
+} => {
+  const sorted = order.toSorted((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier))
+  const counts = new Map<AttentionTier, number>()
+  const more = new Map<AttentionTier, number>()
+  const lines = sorted.filter((item) => {
+    const count = (counts.get(item.tier) ?? 0) + 1
+    counts.set(item.tier, count)
+    if (count <= TIER_SHOWN || expanded.has(item.tier) || item.id === open) return true
+    more.set(item.tier, (more.get(item.tier) ?? 0) + 1)
+    return false
+  })
+  return { lines, more }
+}
+
+/** The five places, the first first (the server's order). */
+const TIERS: ReadonlyArray<AttentionTier> = ["expiring", "blocking", "approve", "broken", "review"]
