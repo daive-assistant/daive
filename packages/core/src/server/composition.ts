@@ -26,7 +26,9 @@ export {
   WebDist,
   webFrom,
 } from "./app/index.ts"
+export { Catalog, Planner } from "./catalog/index.ts"
 export { Alarms } from "./clock/index.ts"
+export { NotificationCenter } from "./notifications/index.ts"
 export {
   ACCESS_PIPE_FLAG,
   AccessToken,
@@ -50,7 +52,14 @@ export {
 } from "./platform/index.ts"
 export { DynamicImportLoader, PluginLoader, Plugins } from "./plugins/index.ts"
 // What a sandbox writes before the app opens it (`heavy`'s long past): the files' names and shapes.
-export { RUNS_FOLDER, RUNS_INDEX_FILE } from "./runs/index.ts"
+// What its cues launch and write while it runs (`SandboxControl.launch`, `addPastRuns`).
+export {
+  Launcher,
+  RUNS_FOLDER,
+  RUNS_INDEX_FILE,
+  RunStore,
+  runNoticeKey,
+} from "./runs/index.ts"
 export {
   HANG_CUE,
   HeldSessions,

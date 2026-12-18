@@ -15,7 +15,14 @@ import {
   type SubscriptionRef,
 } from "effect"
 import type { HttpRouter } from "effect/http"
-import type { EntityRef, FakeWrite, Text, Workspace } from "../contracts/index.ts"
+import type {
+  EntityRef,
+  FakeWrite,
+  TargetRef,
+  Text,
+  Value,
+  Workspace,
+} from "../contracts/index.ts"
 import type { AnyPluginHandle, SecretRef, SettingsOf, ToolRef } from "../plugin/index.ts"
 
 /**
@@ -91,8 +98,53 @@ export class SandboxControl extends Context.Service<
      * recorded from then on is dated that much later. Dies for what is not a duration.
      */
     readonly advanceClock: (by: Duration.Input) => Effect.Effect<void>
+    /**
+     * Launches the action `action` (`agent:review`) on `targets`, as I would from its dialog: planned
+     * on the server, then queued as any launch of mine; gives its run's id. What its session plays
+     * is chosen before, by `playConversation(conversation, { action })`. Tried again while the
+     * catalog does not offer it yet or its targets are not read yet, 30 s at most; dies for a plan
+     * that still has needs.
+     */
+    readonly launch: (request: SandboxLaunch) => Effect.Effect<string>
+    /**
+     * Releases the oldest scripted session that waits for the cue `cue` (`step.waitCue`), the
+     * others waiting on; `Happen` releases them all. `false` when none waits.
+     */
+    readonly releaseOne: (cue: string) => Effect.Effect<boolean>
+    /**
+     * Claude's limit as the scripted Claude Code reports it: reached until `resetsAt`, or as it
+     * moves by itself (never past 99 %) with `null`.
+     */
+    readonly setQuota: (resetsAt: number | null) => Effect.Effect<void>
+    /**
+     * Writes finished runs of the past, each launched by me and succeeded, on no target, in the
+     * first workspace: what gives an action its typical duration, so that the queue's times are
+     * steady. In order, one ending a minute before the next, the last a minute ago; they tell
+     * nothing (no notice is left).
+     */
+    readonly addPastRuns: (runs: ReadonlyArray<PastRun>) => Effect.Effect<void>
   }
 >()("@daive/sdk/sandbox/SandboxControl") {}
+
+/** What `SandboxControl.launch` launches. */
+export interface SandboxLaunch {
+  /** The action, by `subjectKey`: `agent:review`. */
+  readonly action: string
+  /** What it runs on; the plan gives each its role. */
+  readonly targets?: ReadonlyArray<TargetRef>
+  /** What I would type in its dialog. */
+  readonly inputs?: Readonly<Record<string, Value>>
+  /** The workspace I would pick, when the plan asks. */
+  readonly workspace?: string
+}
+
+/** A finished run of the past (`SandboxControl.addPastRuns`). */
+export interface PastRun {
+  /** Its action, by `subjectKey`: `agent:review`. */
+  readonly action: string
+  /** How long it took, in milliseconds. */
+  readonly tookMs: number
+}
 
 /** What a plugin's fake remote, seeds and cues are given. */
 export type SandboxEnv = FakeStore | FakeWrites | SandboxControl | FileSystem.FileSystem | Path.Path

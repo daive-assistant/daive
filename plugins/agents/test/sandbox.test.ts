@@ -10,14 +10,18 @@ import {
 } from "@daive/sandbox/testing"
 import {
   Allow,
+  admit,
   type CatalogSnapshot,
   CORE_SOURCE,
   Deny,
   type Firing,
+  forecast,
   isTextKey,
   NO_CHOICES,
   type PermissionDecision,
   plan,
+  type QueueView,
+  type QuotaWindow,
   type Run,
   type Session,
   type SessionEntry,
@@ -30,12 +34,16 @@ import { Effect, Option, Stream } from "effect"
 import sandbox, {
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
+  QUEUE_SIX,
   seededAgents,
 } from "../src/sandbox/index.ts"
 import { AgentsPlugin, agentIssues, environmentIssues } from "../src/shared/index.ts"
 
 /** A project with this plugin and the GitLab plugin, whose sandbox these tests run. */
 const PROJECT = fileURLToPath(new URL("./fixtures/team", import.meta.url))
+
+/** The team's example project, whose seed `busy-queue` fills the queue. */
+const TEAM = fileURLToPath(new URL("../../../examples/team", import.meta.url))
 
 /** `team/api!42` of the GitLab sandbox's fake, as the catalog names it. */
 const MERGE_REQUEST = { kind: "gitlab.merge_request", id: "1042" } as const
@@ -52,6 +60,19 @@ const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
     Effect.scoped,
     Effect.provide(NodeServices.layer),
   )
+
+/** The test `body` on the team's sandbox, seeded `busy-queue`, on a home of its own. */
+const onBusyQueue = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  body.pipe(
+    Effect.provide(SandboxTestApp({ project: TEAM, seed: "busy-queue" })),
+    Effect.scoped,
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  )
+
+/** The roots of the queue's view in `status`. */
+const rootsIn = (view: QueueView, status: Run["status"]) =>
+  view.state.runs.filter((run) => run.parent === null && run.status === status)
 
 /** `team/api!42`, once the store read it: the GitLab plugin's first read has ended. */
 const mergeRequestRead = Effect.gen(function* () {
@@ -291,5 +312,60 @@ describe("the agents plugin in the sandbox", () => {
         }),
       ),
     60_000,
+  )
+
+  it.live(
+    "fills the queue in `busy-queue`: every run that waits says why, and around when it starts",
+    () =>
+      onBusyQueue(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const sandbox = yield* sandboxClient
+          // Four places: four work, two wait; their past gives each agent its usual time.
+          const view = yield* until(
+            core.WatchQueue(),
+            (it: QueueView) =>
+              rootsIn(it, "running").length === 4 &&
+              rootsIn(it, "queued").length === 2 &&
+              it.typicalMs["agent:review"] !== undefined,
+          )
+          assert.strictEqual(view.state.runs.length, QUEUE_SIX.length)
+          assert.deepStrictEqual(
+            [view.typicalMs[`agent:${FIX_THE_PIPELINE.name}`], view.typicalMs["agent:review"]],
+            [12 * 60_000, 7 * 60_000],
+          )
+          const now = Date.now()
+          const { held } = admit(view.state, now)
+          const expected = forecast(view.state, view.typicalMs, now)
+          const waiting = rootsIn(view, "queued")
+          // One waits for the folder « Fix the pipeline » writes in, the other for a place.
+          assert.deepStrictEqual(waiting.map((run) => held.get(run.id)?.[0]?._tag).sort(), [
+            "Folder",
+            "Slot",
+          ])
+          for (const run of waiting) {
+            const when = expected.get(run.id)
+            assert.strictEqual(when?._tag, "At", run.id)
+            assert.isAbove(when?._tag === "At" ? when.at : 0, now, run.id)
+          }
+
+          // The oldest agent ends: one more starts, in its place or its folder.
+          yield* sandbox.Happen({ cue: "agents/finish-one" })
+          yield* until(
+            core.WatchQueue(),
+            (it: QueueView) =>
+              rootsIn(it, "queued").length === 1 && rootsIn(it, "running").length === 4,
+          )
+
+          // Claude's limit reached for an hour: told as reached until then.
+          yield* sandbox.Happen({ cue: "agents/quota-full" })
+          const windows = yield* until(core.WatchQuota(), (all: ReadonlyArray<QuotaWindow>) =>
+            all.some((one) => one.kind === "session" && one.utilization === 100),
+          )
+          const session = windows.find((one) => one.kind === "session")
+          assert.isAbove(session?.resetsAt ?? 0, now + 50 * 60_000)
+        }),
+      ),
+    120_000,
   )
 })

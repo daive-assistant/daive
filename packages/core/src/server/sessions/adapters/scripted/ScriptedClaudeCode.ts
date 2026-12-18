@@ -88,20 +88,26 @@ export class ScriptedHub {
   conversations: ReadonlySet<string> = new Set()
   /** What the next session opened plays (`PlayConversation`), until one takes it. */
   #next: string | null = null
-  /** What the next session opened for an action plays, by action, until one takes it. */
-  readonly #nextByAction = new Map<string, string>()
+  /**
+   * Claude's limit reached until this time, as `SandboxControl.setQuota` set it; `null`: the
+   * windows move by themselves (`quotaAt`).
+   */
+  quotaReachedUntil: number | null = null
+  /** What the next sessions opened for an action play, by action, in order, until each is taken. */
+  readonly #nextByAction = new Map<string, Array<string>>()
   readonly #waiting = new Map<string, Array<Deferred.Deferred<void>>>()
 
   /**
    * The next session opened plays `conversation`, in place of whatever was asked before (the
    * Devtools' `PlayConversation`); with `action` (`agent:review-security`), the next session
-   * opened for that action only, so that several opening at once each play their own. `false`,
-   * and nothing changes, for a conversation it lacks.
+   * opened for that action only, so that several opening at once each play their own: asked again
+   * for the same action, the session after it, in order. `false`, and nothing changes, for a
+   * conversation it lacks.
    */
   playNext(conversation: string, action?: string): boolean {
     if (!this.conversations.has(conversation)) return false
     if (action === undefined) this.#next = conversation
-    else this.#nextByAction.set(action, conversation)
+    else this.#nextByAction.set(action, [...(this.#nextByAction.get(action) ?? []), conversation])
     return true
   }
 
@@ -111,9 +117,10 @@ export class ScriptedHub {
    */
   takeNext(action?: string): string | null {
     if (action !== undefined) {
-      const bound = this.#nextByAction.get(action)
+      const [bound, ...rest] = this.#nextByAction.get(action) ?? []
       if (bound !== undefined) {
-        this.#nextByAction.delete(action)
+        if (rest.length === 0) this.#nextByAction.delete(action)
+        else this.#nextByAction.set(action, rest)
         return bound
       }
     }
@@ -148,6 +155,21 @@ export class ScriptedHub {
       waiting.delete(cue)
       for (const done of released) yield* Deferred.succeed(done, undefined)
       return released.length
+    })
+  }
+
+  /**
+   * Releases the oldest of what waits for `cue`, the others waiting on; says whether one waited.
+   */
+  releaseOne(cue: string): Effect.Effect<boolean> {
+    const waiting = this.#waiting
+    return Effect.gen(function* () {
+      const [oldest, ...rest] = waiting.get(cue) ?? []
+      if (oldest === undefined) return false
+      if (rest.length === 0) waiting.delete(cue)
+      else waiting.set(cue, rest)
+      yield* Deferred.succeed(oldest, undefined)
+      return true
     })
   }
 
@@ -746,7 +768,7 @@ export const ScriptedClaudeCode = {
               session === undefined ? null : pastOf(session),
             ),
           ),
-          quota: Effect.map(Clock.currentTimeMillis, (now) => quotaAt(now)),
+          quota: Effect.map(Clock.currentTimeMillis, (now) => quotaAt(now, hub.quotaReachedUntil)),
           transcript: Effect.fn("sessions.ClaudeCode.transcript")((id) =>
             Effect.map(played.get(id), (session) => session?.transcript ?? []),
           ),

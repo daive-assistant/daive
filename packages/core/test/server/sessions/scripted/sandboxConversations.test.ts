@@ -1,5 +1,6 @@
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, describe, it } from "@effect/vitest"
+import { Effect, Fiber } from "effect"
 import { quotaAt } from "../../../../src/server/sessions/adapters/scripted/quota.ts"
 import { conversationsById } from "../../../../src/server/sessions/adapters/scripted/ScriptedClaudeCode.ts"
 import { ScriptedHub } from "../../../../src/server/sessions/index.ts"
@@ -52,6 +53,39 @@ describe("the next session bound to a conversation", () => {
   it("refuses a conversation it lacks", () => {
     assert.isFalse(hub().playNext("nothing", "agent:review"))
   })
+
+  it("asked twice for one action, binds its next two sessions, in order", () => {
+    const held = hub()
+    assert.isTrue(held.playNext("review-security", "agent:review"))
+    assert.isTrue(held.playNext("echo", "agent:review"))
+    assert.strictEqual(held.takeNext("agent:review"), "review-security")
+    assert.strictEqual(held.takeNext("agent:review"), "echo")
+    assert.isNull(held.takeNext("agent:review"))
+  })
+})
+
+describe("what waits for a cue", () => {
+  it.effect("is released one at a time, the oldest first, by releaseOne", () =>
+    Effect.gen(function* () {
+      const held = new ScriptedHub()
+      const ended: Array<string> = []
+      const waiter = (name: string) =>
+        held.wait("queue-hold").pipe(Effect.andThen(Effect.sync(() => ended.push(name))))
+      const first = yield* Effect.forkChild(waiter("first"))
+      yield* Effect.yieldNow
+      const second = yield* Effect.forkChild(waiter("second"))
+      yield* Effect.yieldNow
+      assert.isTrue(yield* held.releaseOne("queue-hold"))
+      yield* Fiber.join(first)
+      assert.deepStrictEqual(ended, ["first"])
+      assert.deepStrictEqual(held.waitedFor, ["queue-hold"])
+      assert.isTrue(yield* held.releaseOne("queue-hold"))
+      yield* Fiber.join(second)
+      assert.deepStrictEqual(ended, ["first", "second"])
+      assert.isFalse(yield* held.releaseOne("queue-hold"))
+      assert.deepStrictEqual(held.waitedFor, [])
+    }),
+  )
 })
 
 describe("the quota of a sandbox", () => {
@@ -66,5 +100,12 @@ describe("the quota of a sandbox", () => {
         ["model", "Fable", 91],
       ],
     )
+  })
+
+  it("is reached until the time it was set to, then moves again", () => {
+    const until = now + 3_600_000
+    const [session] = quotaAt(now, until)
+    assert.deepStrictEqual([session?.utilization, session?.resetsAt], [100, until])
+    assert.isBelow(quotaAt(until + 60_000, until)[0]?.utilization ?? 100, 100)
   })
 })

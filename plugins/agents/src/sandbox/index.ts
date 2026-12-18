@@ -1,8 +1,15 @@
 import { literal, type RunResult } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { toolOf } from "@daive/sdk/plugin"
-import { conversation, defineSandboxPlugin, type SeedContext, step } from "@daive/sdk/sandbox"
-import { Effect, FileSystem, Path } from "effect"
+import {
+  conversation,
+  defineCue,
+  defineSandboxPlugin,
+  SandboxControl,
+  type SeedContext,
+  step,
+} from "@daive/sdk/sandbox"
+import { Clock, Effect, FileSystem, Path } from "effect"
 import { AgentMessages } from "../messages.ts"
 import {
   type AgentDocument,
@@ -148,14 +155,115 @@ export const AUTHOR_CONVERSATION = conversation("agent-author", {
 })
 
 /**
+ * What the agents the queue's cue launches play: they work, without asking anything, until the cue
+ * `queue-hold` happens (`agents/finish-one` lets the oldest of them end).
+ */
+export const QUEUE_HOLD = "queue-hold"
+
+const QUEUE_HOLD_CONVERSATION = conversation(QUEUE_HOLD, {
+  turns: [
+    [
+      step.say("I read the merge request and work on it."),
+      step.waitCue({ name: QUEUE_HOLD }),
+      verdict("ok", "Done, nothing more to say."),
+    ],
+  ],
+})
+
+/** `agent:<name>`, the action of a seeded agent. */
+const actionOf = (name: string) => `agent:${name}`
+
+/** A merge request of the GitLab sandbox's fake, by its id: named as text, as the templates do. */
+const mergeRequest = (id: string) => ({ kind: MERGE_REQUEST, id })
+
+/**
+ * The six agents `agents/queue-six` launches, in order, on merge requests of `team/api`: « Fix the
+ * pipeline » works in the workspace's own folder, a review on the merge request's branch. With
+ * four places, the first four work; the second « Fix the pipeline » waits for the folder the first
+ * writes in, the last review for a place.
+ */
+export const QUEUE_SIX: ReadonlyArray<{ readonly agent: string; readonly target: string }> = [
+  { agent: FIX_THE_PIPELINE.name, target: "1042" },
+  { agent: "review", target: "1042" },
+  { agent: "review", target: "1038" },
+  { agent: "review", target: "1040" },
+  { agent: FIX_THE_PIPELINE.name, target: "1041" },
+  { agent: "review", target: "1043" },
+]
+
+/**
+ * What the agents took before, ten of each, in minutes: their typical durations (the median), so
+ * that the queue's times are steady.
+ */
+export const QUEUE_PAST_MINUTES: Readonly<Record<string, ReadonlyArray<number>>> = {
+  [FIX_THE_PIPELINE.name]: [11, 12, 13, 12, 14, 12, 10, 12, 13, 11],
+  review: [7, 6, 8, 7, 7, 9, 6, 7, 8, 7],
+}
+
+/**
+ * The cues of the queue: six agents launched at once, one of them let to end, Claude's limit
+ * reached for an hour.
+ */
+const QUEUE_CUES = [
+  defineCue({
+    name: "queue-six",
+    description:
+      "Six agents launched at once: four work, one waits for the folder of another, one for a place",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        const control = yield* SandboxControl
+        const launch = ({ agent, target }: (typeof QUEUE_SIX)[number]) =>
+          Effect.gen(function* () {
+            yield* control.playConversation(QUEUE_HOLD, { action: actionOf(agent) })
+            return yield* control.launch({
+              action: actionOf(agent),
+              targets: [mergeRequest(target)],
+            })
+          })
+        const [first, ...rest] = QUEUE_SIX
+        // The first waits until the catalog offers the agents: the past is named as they are.
+        if (first !== undefined) yield* launch(first)
+        yield* control.addPastRuns(
+          Object.entries(QUEUE_PAST_MINUTES).flatMap(([agent, minutes]) =>
+            minutes.map((took) => ({ action: actionOf(agent), tookMs: took * 60_000 })),
+          ),
+        )
+        for (const one of rest) yield* launch(one)
+      }),
+  }),
+  defineCue({
+    name: "finish-one",
+    description: "The agent of the queue that waits the longest ends",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        yield* (yield* SandboxControl).releaseOne(QUEUE_HOLD)
+      }),
+  }),
+  defineCue({
+    name: "quota-full",
+    description: "Claude's limit is reached for an hour",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        yield* (yield* SandboxControl).setQuota(now + 60 * 60_000)
+      }),
+  }),
+]
+
+/**
  * The agents in the sandbox: `ready` writes « Fix the pipeline » and « Review a merge request » in
  * my agents (the sandbox's authored folder, never a project), and a scripted Claude Code plays
  * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
  * review, which asks me first. The Author plays `agent-author` once its first message is
- * `/conversation agent-author`. `empty` writes nothing.
+ * `/conversation agent-author`. `empty` writes nothing. The cues of the queue (`queue-six`,
+ * `finish-one`, `quota-full`) fill it, let it move and hold it.
  */
 export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) => (seed.profile === "ready" ? writeAgents(seed) : Effect.void),
+  cues: QUEUE_CUES,
   conversations: [
     conversation("fix-the-pipeline", {
       plays: { action: `agent:${FIX_THE_PIPELINE.name}` },
@@ -202,5 +310,6 @@ export default defineSandboxPlugin(AgentsPlugin, {
       ],
     }),
     AUTHOR_CONVERSATION,
+    QUEUE_HOLD_CONVERSATION,
   ],
 })
