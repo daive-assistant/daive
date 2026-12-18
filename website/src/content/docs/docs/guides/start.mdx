@@ -12,17 +12,8 @@ memory.
 
 ## Where the project lives
 
-A project is a folder of yours, in a git repository of its own. Daive has no release yet, so the
-project takes Daive's packages from a clone of the
-[repository](https://github.com/daive-assistant/daive), installed as
-[Getting started](/daive/docs/getting-started/) says, and lives beside it:
-
-```
-daive/      the clone, after pnpm install
-tracker/    your project
-```
-
-Make `tracker/` and run `git init` there, then write four files.
+A project is a folder of yours, in a git repository of its own. Make `tracker/` and run `git init`
+there, then write four files.
 
 ```json title="package.json"
 {
@@ -35,29 +26,29 @@ Make `tracker/` and run `git init` there, then write four files.
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@daive/core": "link:../daive/packages/core",
-    "@daive/sdk": "link:../daive/packages/sdk",
-    "@effect/atom-react": "link:../daive/packages/sandbox/node_modules/@effect/atom-react",
-    "effect": "link:../daive/packages/sandbox/node_modules/effect",
-    "lucide-react": "link:../daive/packages/sandbox/node_modules/lucide-react",
-    "react": "link:../daive/packages/sandbox/node_modules/react"
+    "@daive/core": "0.1.0-alpha.0",
+    "@daive/sdk": "0.1.0-alpha.0",
+    "@effect/atom-react": "4.2.0",
+    "effect": "4.2.0",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@daive/sandbox": "link:../daive/packages/sandbox",
-    "@effect/vitest": "link:../daive/packages/sandbox/node_modules/@effect/vitest",
-    "@types/node": "link:../daive/packages/sandbox/node_modules/@types/node",
-    "@types/react": "link:../daive/packages/sandbox/node_modules/@types/react",
-    "typescript": "link:../daive/node_modules/typescript",
-    "vitest": "link:../daive/node_modules/vitest"
+    "@daive/sandbox": "0.1.0-alpha.0",
+    "@effect/vitest": "4.2.0",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.3.3",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2"
   }
 }
 ```
 
 `@daive/core` and `@daive/sandbox` run the project. The other `dependencies` are what the files of a
-plugin import, and the other `devDependencies` are what its typecheck and its tests need. Each is a
-link to the very copy the clone holds: a plugin's `effect` or `react` must be the module Daive
-loaded, and Daive refuses a project that holds two. Once Daive is released, a version will take the
-place of each link; the rest of the project will not change.
+plugin import, and the other `devDependencies` are what its typecheck and its tests need. Daive's own
+packages share one version. `effect` and `@effect/atom-react` are at the exact version that Daive has:
+a plugin's `effect` or `react` must be the module Daive loaded, and Daive refuses a project that
+holds two.
 
 ```json title="tsconfig.json"
 {

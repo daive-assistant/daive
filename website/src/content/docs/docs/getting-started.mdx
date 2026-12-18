@@ -1,17 +1,76 @@
 ---
 title: Getting started
-description: How to try daive while it is in development.
+description: How to install daive in a project of yours, and how to try it from its repository.
 ---
 
 import { Steps } from "@astrojs/starlight/components"
 
-daive is not published on npm yet. Until the first release, you run it from the
-[main repository](https://github.com/daive-assistant/daive), which also holds example projects.
+You need macOS or Linux (Windows is not supported), Node 22.18 or later and pnpm. daive is on npm in
+an early version, under the tag `alpha`: what it offers may change from one release to the next.
+
+## A project of your own
+
+A project is a folder of yours, in a git repository of its own.
 
 <Steps>
 
-1. Clone the repository and install its dependencies. You need macOS or Linux (Windows
-   is not supported), Node 22.18 or later and pnpm.
+1. Make it, and install daive with the plugins you want.
+
+   ```sh
+   mkdir my-project && cd my-project
+   git init && pnpm init
+   pnpm add @daive/core@alpha @daive/plugin-agents@alpha @daive/plugin-gitlab@alpha @daive/plugin-scripts@alpha
+   pnpm add --save-dev @daive/sandbox@alpha
+   ```
+
+2. Add a [`daive.config.ts`](/daive/docs/concepts/projects/) that lists the plugins.
+
+   ```ts title="daive.config.ts"
+   import { defineConfig } from "@daive/core"
+
+   export default defineConfig({
+     name: "my-project",
+     plugins: ["@daive/plugin-agents", "@daive/plugin-gitlab", "@daive/plugin-scripts"],
+   })
+   ```
+
+3. Keep what daive writes of this machine out of git: it refuses to start while git would commit its
+   state.
+
+   ```txt title=".gitignore"
+   node_modules/
+   .daive/
+   .daive-dev.json
+   .daive-sandbox.json
+   ```
+
+4. Look at it on a made-up world, with a scripted Claude Code. Nothing of yours is touched.
+
+   ```sh
+   pnpm exec daive sandbox --seed ready
+   ```
+
+5. Run it for real, with the real Claude Code. It prints the link that opens it, keeps this machine's
+   state and secrets in `.daive/`, and what you write (`agents/`, `scripts/`) in the project, to
+   commit.
+
+   ```sh
+   pnpm exec daive start
+   ```
+
+</Steps>
+
+A plugin of your own lives in such a project, which then also lists what the plugin imports (the
+SDK, `effect`, `react`), at the versions daive has.
+[Write a plugin](/daive/docs/guides/start/) builds one, from an empty project.
+
+## From the repository
+
+The [repository](https://github.com/daive-assistant/daive) also holds example projects.
+
+<Steps>
+
+1. Clone it and install its dependencies.
 
    ```sh
    git clone https://github.com/daive-assistant/daive.git
@@ -27,41 +86,3 @@ daive is not published on npm yet. Until the first release, you run it from the
    ```
 
 </Steps>
-
-## A project of your own
-
-Until the first release, a project of your own lives beside the clone, in a folder and a git
-repository of its own, and depends on the clone by links:
-
-```json title="package.json"
-{
-  "name": "my-project",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@daive/core": "link:../daive/packages/core",
-    "@daive/plugin-agents": "link:../daive/plugins/agents",
-    "@daive/plugin-gitlab": "link:../daive/plugins/gitlab",
-    "@daive/plugin-scripts": "link:../daive/plugins/scripts"
-  },
-  "devDependencies": {
-    "@daive/sandbox": "link:../daive/packages/sandbox"
-  }
-}
-```
-
-Add a [`daive.config.ts`](/daive/docs/concepts/projects/) that lists the plugins, and a
-`.gitignore` with `node_modules/`, `.daive/`, `.daive-dev.json` and `.daive-sandbox.json` (where
-a run and a sandbox listen): daive refuses to start while git would commit its state. Run `pnpm install` in the clone, then in the project.
-
-- `pnpm exec daive sandbox --seed ready` shows the project on a made-up world, with a scripted
-  Claude Code. Nothing of yours is touched.
-- `pnpm exec daive start` runs it for real, with the real Claude Code. It prints the link that
-  opens it, keeps this machine's state and secrets in `.daive/`, and what you write (`agents/`,
-  `scripts/`) in the project, to commit.
-
-Once daive is released, a version will take the place of each link.
-
-A plugin of your own lives in such a project, which then also lists what the plugin imports (the
-SDK, `effect`, `react`), each linked to the very copy the clone holds.
-[Write a plugin](/daive/docs/guides/start/) builds one, from an empty project.
