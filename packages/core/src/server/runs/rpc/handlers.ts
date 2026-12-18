@@ -12,9 +12,16 @@ export const RunHandlers = RunRpcs.toLayer(
     const runs = yield* Runs
     const launcher = yield* Launcher
     const log = yield* RunLog
+    const gate = yield* Gate
     return RunRpcs.of({
-      Launch: ({ request }) =>
-        Effect.map(launcher.launch(request, { _tag: "Me" }), (run) => ({ run: summaryOf(run) })),
+      Launch: ({ request, start }) =>
+        Effect.gen(function* () {
+          const run = yield* launcher.launch(request, { _tag: "Me" })
+          if (start === undefined || start._tag === "InTurn") return { run: summaryOf(run) }
+          // A start it cannot take leaves it in its turn; the run is sent back as it is now.
+          yield* Effect.ignore(gate.setStart(run.id, start))
+          return { run: summaryOf(yield* Effect.orElseSucceed(runs.get(run.id), () => run)) }
+        }),
       WatchRuns: (filter) => runs.changes(filter),
       WatchRun: ({ id }) => runs.watch(id),
       WatchRunLog: ({ id, from }) => Stream.unwrap(Effect.as(runs.get(id), log.watch(id, from))),

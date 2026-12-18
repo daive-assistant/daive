@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
+import { RunStart } from "../queue/QueueRpcs.ts"
 import { TargetRef } from "../targets/Target.ts"
 import { Refused } from "../values/Refused.ts"
 import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
@@ -14,9 +15,12 @@ export class RunRpcs extends RpcGroup.make(
   /**
    * The one way to start anything from the web: the server plans again from the request, on
    * targets it reads again, and refuses when what would run differs from what the dialog showed.
+   * `start` (absent: `InTurn`) is how it leaves the queue, as `SetRunStart` says. A start it cannot
+   * take (`Now` while another family holds its folder or target, and `over` is false) leaves it
+   * in its turn: the run is launched all the same, and the one sent back says where it is.
    */
   Rpc.make("Launch", {
-    payload: { request: LaunchRequest },
+    payload: { request: LaunchRequest, start: Schema.optionalKey(RunStart) },
     success: Schema.Struct({ run: RunSummary }),
     error: LaunchRefused,
   }),
