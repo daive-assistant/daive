@@ -6,6 +6,7 @@ import {
   type SessionDraft,
   type SessionHoldup,
   type SessionTask,
+  type Text,
 } from "@daive/sdk/contracts"
 import {
   connectionLostAtom,
@@ -285,10 +286,16 @@ export const sessionTasksAtom = Atom.family((id: string) =>
 export const composerTextAtom = Atom.family((_id: string) => Atom.make("").pipe(Atom.keepAlive))
 
 /**
- * The sessions whose conversation a panel shows outside their page (Daive's assistant, a plugin's
- * Author, a run's page), once per panel: what arrives about them is read there, not toasted.
+ * The sessions whose conversation shows now, once per surface that draws it (`SessionBody`: its
+ * page, a tile, a plugin's panel, a run's page): what arrives about them is read there, not toasted.
  */
 export const shownSessionsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive)
+
+/**
+ * What the server refused last about the session `id` (an answer, its options), told above its
+ * composer for a few seconds by every surface that draws it; `null` otherwise.
+ */
+export const sessionRefusedAtom = Atom.family((_id: string) => Atom.make<Text | null>(null))
 
 export const sendToSessionAtom = DaiveClient.mutation("SendToSession")
 export const answerPermissionAtom = DaiveClient.mutation("AnswerPermission")
