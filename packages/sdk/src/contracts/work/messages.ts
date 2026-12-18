@@ -32,6 +32,33 @@ export const WorkMessages = defineMessages("core.work", {
     /** How far a piece of work went, beside its row: "3 of 5". */
     progress: (p: { done: number; total: number }, f: Formatters) =>
       `${f.number(p.done)} of ${f.number(p.total)}`,
+    /** Why a session works: the call Claude waits on, `label` its command, as a literal. */
+    runningOn: (p: { label: string }) => `Running ${p.label}`,
+    /** Why a session works: the agent Claude waits on, which calls nothing, `label` its own. */
+    agentWorking: (p: { label: string }) => `${p.label} is working`,
+    asksToUse: (p: { tool: string }) => `Asks to use ${p.tool}`,
+    asksQuestion: "Asks a question",
+    asksPlan: "Asks to approve a plan",
+    compacting: "Making room in the conversation",
+    retrying: (p: { attempt: number; of: number }, f: Formatters) =>
+      `Claude did not answer. Trying again, ${f.number(p.attempt)} of ${f.number(p.of)}`,
+    /** `time`: when Claude's usage limit resets (epoch ms). */
+    limited: (p: { time: number }, f: Formatters) =>
+      `Claude's limit is reached · back at ${f.time(p.time)}`,
+    /** The Stop of a run whose processes close with `count` background tasks. */
+    stopWith: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Stop · and ${p.count} background task`,
+        other: `Stop · and ${p.count} background tasks`,
+      }),
+    /** The Pause of a run whose processes close with `count` background tasks. */
+    pauseWith: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Pause · ${p.count} background task stops`,
+        other: `Pause · ${p.count} background tasks stop`,
+      }),
+    unknownNode: "This work is no longer known.",
+    cannotStop: "It already ended.",
   },
 })
 
