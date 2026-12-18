@@ -5,6 +5,7 @@ import {
   type DeclaredResult,
   Deny,
   isTextKey,
+  isUnderWay,
   literal,
   PermissionAnswered,
   PermissionAsked,
@@ -88,6 +89,7 @@ import {
   PAUSE_EVERY_MS,
   PAUSE_MARGIN_MS,
   REFUSALS_AT_MOST,
+  RESUME_AFTER_START_MS,
   RESUME_AT_MOST,
   samePause,
 } from "../domain/pause.ts"
@@ -132,17 +134,20 @@ const REFUSAL_QUOTA_SECONDS = 30
 
 /**
  * The rhythm of the turns paused for want of quota: how often they are looked at, how long past
- * the reset one resumes, how many resume at one pass. A reference, so that a test shortens it.
+ * the reset one resumes, how many resume at one pass, and how long after a start none does (ms). A
+ * reference, so that a test shortens it.
  */
 export const PauseTiming = Context.Reference<{
   readonly every: Duration.Input
   readonly margin: number
   readonly atMost: number
+  readonly afterStart: number
 }>("@daive/core/server/sessions/PauseTiming", {
   defaultValue: () => ({
     every: `${PAUSE_EVERY_MS / 1000} seconds` as const,
     margin: PAUSE_MARGIN_MS,
     atMost: RESUME_AT_MOST,
+    afterStart: RESUME_AFTER_START_MS,
   }),
 })
 
@@ -257,7 +262,8 @@ const normalized = (request: PermissionRequest, decision: PermissionDecision) =>
  * - The block Claude writes comes as drafts, at most 10 a second, apart from the conversation.
  * - Daive keeps no conversation: Claude Code's transcript is read again after a restart.
  * - After a restart, a session that was working comes back `interrupted` (or `waiting`, on what
- *   it parked), and nothing starts again by itself.
+ *   it parked), and nothing starts again by itself; but a turn paused for Claude's usage limit
+ *   keeps its pause, and resumes once due, never in the first minute (`PauseTiming.afterStart`).
  */
 export const SessionsService = Layer.effectContext(
   Effect.gen(function* () {
@@ -296,6 +302,8 @@ export const SessionsService = Layer.effectContext(
     }>()
     /** Daive stops: what waits is kept as it stands, parked, for the next one. */
     let stopping = false
+    /** When this Daive started: nothing paused resumes in its first minute. */
+    const startedAt = yield* Clock.currentTimeMillis
 
     /** Shows and saves the sessions as they now are, the latest first. */
     const publish = Effect.gen(function* () {
@@ -456,17 +464,28 @@ export const SessionsService = Layer.effectContext(
                 ),
               ),
               Effect.andThen(
-                Effect.suspend(() =>
-                  session.status === "interrupted"
-                    ? append(
+                Effect.suspend(() => {
+                  if (session.status === "interrupted") {
+                    return append(
+                      one,
+                      new SessionNotice({
+                        level: "info",
+                        text: SessionsMessages.text("interruptedByRestart"),
+                      }),
+                    )
+                  }
+                  // A turn the restart found paused, and still is: it says until when again.
+                  const pause = one.session.pause ?? null
+                  return pause === null
+                    ? Effect.void
+                    : append(
                         one,
                         new SessionNotice({
                           level: "info",
-                          text: SessionsMessages.text("interruptedByRestart"),
+                          text: SessionsMessages.text("quotaPaused", { until: pause.until }),
                         }),
                       )
-                    : Effect.void,
-                ),
+                }),
               ),
             ),
           )
@@ -1272,9 +1291,13 @@ export const SessionsService = Layer.effectContext(
         yield* resumePaused(one, false)
       })
 
-    /** Resumes the paused turns whose limit reset a minute ago: mine first, then the oldest. */
+    /**
+     * Resumes the paused turns whose limit reset a minute ago: mine first, then the oldest. None in
+     * the first minute after a start (`afterStart`).
+     */
     const resumeDue = (now: number) =>
       Effect.gen(function* () {
+        if (now < startedAt + timing.afterStart) return
         const paused = [...held.values()].flatMap((one) => {
           const pause = one.session.pause ?? null
           return one.turn && pause !== null && !one.resuming
@@ -1309,24 +1332,29 @@ export const SessionsService = Layer.effectContext(
       })
 
     // What the last Daive held. A session that was working was cut by the restart, unless it
-    // waited on requests, which it kept parked.
+    // waited on requests, which it kept parked, or for Claude's usage limit to reset: its turn
+    // still waits, and goes on by itself, once the runs had the time to follow theirs again.
     for (const { session, spec, parked } of (yield* file.read).sessions) {
+      const pause = isUnderWay(session.status) ? (session.pause ?? null) : null
       // A restart empties the queues.
-      yield* hold(
+      const one = yield* hold(
         new Session({
           ...session,
-          status: statusAfterRestart(session.status, parked),
+          status: statusAfterRestart(session.status, parked, pause !== null),
           queued: [],
           live: false,
           background: 0,
           pending: [],
-          // A paused turn does not survive a restart: the session comes back interrupted.
-          pause: null,
+          pause,
         }),
         spec,
         !session.started,
         parked,
       )
+      if (pause !== null) {
+        one.turn = true
+        one.turnEnded = yield* Deferred.make<void>()
+      }
     }
     for (const one of held.values())
       one.session = new Session({ ...one.session, pending: pendingOf(one) })

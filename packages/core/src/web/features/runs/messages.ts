@@ -72,6 +72,8 @@ export const RunsWebMessages = defineMessages("web.runs", {
     waitingNotForMeTitle: "This run waits, without asking anything of me.",
     waitingSession: "A session waits for my answer.",
     waitingUntil: "Expected to go on by itself",
+    /** A linked session waits for Claude's usage limit to reset: `time`, already formatted. */
+    waitingLimit: (p: { time: string }) => `Waiting · Claude's limit until ${p.time}`,
     waitingChild: "Open the step",
     childLoading: "Reading the step",
     childLoadFailed: "This step could not be read.",

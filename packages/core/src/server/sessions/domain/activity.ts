@@ -21,14 +21,17 @@ export const restingStatus = (
 
 /**
  * The status of a session as the last Daive saved it, for this one: a turn it was in was cut by the
- * restart; it still waits for the person when it kept requests parked.
+ * restart, unless it was `paused` for Claude's usage limit (it still waits for the reset, and goes
+ * on by itself); it still waits for the person when it kept requests parked.
  */
 export const statusAfterRestart = (
   status: SessionStatus,
   parked: ReadonlyArray<PermissionRequest>,
+  paused = false,
 ): SessionStatus => {
   if (!isUnderWay(status)) return status
-  return parked.length > 0 ? "waiting" : "interrupted"
+  if (parked.length > 0) return "waiting"
+  return paused ? "running" : "interrupted"
 }
 
 /**

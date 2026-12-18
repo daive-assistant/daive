@@ -820,7 +820,12 @@ const REFUSED_LONG = conversation("refusedLong", {
 const REFUSED_NO_TIME = conversation("refusedNoTime", { turns: [[step.quota(0)]] })
 
 /** The paused turns are looked at every 20 ms, and resume the moment the limit resets. */
-const QUICK_PAUSES = Layer.succeed(PauseTiming, { every: "20 millis", margin: 0, atMost: 3 })
+const QUICK_PAUSES = Layer.succeed(PauseTiming, {
+  every: "20 millis",
+  margin: 0,
+  atMost: 3,
+  afterStart: 0,
+})
 
 layer(
   Layer.provide(

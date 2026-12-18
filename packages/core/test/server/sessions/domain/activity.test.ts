@@ -37,6 +37,12 @@ describe("the activity of a session", () => {
     expect(statusAfterRestart("failed", [])).toBe("failed")
   })
 
+  it("after a restart, a turn paused for the usage limit still works, and waits on what parked", () => {
+    expect(statusAfterRestart("running", [], true)).toBe("running")
+    expect(statusAfterRestart("running", [request(1)], true)).toBe("waiting")
+    expect(statusAfterRestart("idle", [], true)).toBe("idle")
+  })
+
   it("cannot be closed while it works, or waits in a live turn", () => {
     expect(closeRefusal({ status: "running", pending: [] })).toBe("working")
     expect(closeRefusal({ status: "waiting", pending: [request()] })).toBe("working")

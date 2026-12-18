@@ -38,7 +38,7 @@ import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index.ts"
 import { Secrets } from "../../../src/server/settings/index.ts"
-import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -453,6 +453,57 @@ describe("the waits of a run", () => {
           requestId: request.request,
           decision: new Allow(),
         })
+        const back = yield* runWhen(ctx, id, (it) => it.waits.length === 0)
+        assert.deepStrictEqual([back.status, back.waitingForMe], ["running", false])
+        yield* Deferred.succeed(go, undefined)
+        yield* runWhen(ctx, id, statusIs("succeeded"))
+      }),
+    ),
+  )
+
+  it.live("waits, without asking me, while its session waits for Claude's usage limit", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const { client } = ctx
+        const opened = yield* Deferred.make<string>()
+        const go = yield* Deferred.make<void>()
+        const scripted = yield* Scripted
+        scripted.turnFault = "quota"
+        yield* registerAcme({
+          talks: (scope) =>
+            Effect.gen(function* () {
+              const session = yield* Effect.orDie(scope.openSession({ permissionMode: "default" }))
+              yield* Effect.orDie(session.send("hello"))
+              yield* Deferred.succeed(opened, session.id)
+              yield* Deferred.await(go)
+            }),
+        })
+        const id = yield* launch(ctx, "talks")
+        const session = yield* Deferred.await(opened)
+
+        // Paused: the run waits on the limit, until its reset, and asks nothing of me.
+        const limited = yield* runWhen(ctx, id, (it) => it.waits.some((w) => w._tag === "Limit"))
+        const paused = yield* sessionOf(session)
+        assert.deepStrictEqual(
+          [limited.status, limited.waitingForMe, limited.waits],
+          [
+            "waiting",
+            false,
+            [
+              {
+                _tag: "Limit",
+                id: `limit:${session}`,
+                since: paused.pause?.since ?? 0,
+                session,
+                until: paused.pause?.until ?? 0,
+              },
+            ],
+          ],
+        )
+
+        // The limit gone, "Try now" sends the turn: the run goes on.
+        scripted.turnFault = null
+        yield* client.RetryPausedTurn({ id: session })
         const back = yield* runWhen(ctx, id, (it) => it.waits.length === 0)
         assert.deepStrictEqual([back.status, back.waitingForMe], ["running", false])
         yield* Deferred.succeed(go, undefined)

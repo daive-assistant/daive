@@ -6,9 +6,9 @@ import {
   type Text,
   valueProblems,
 } from "@daive/sdk/contracts"
-import type { OwnSession, RunScope, RunSessionSpec } from "@daive/sdk/server"
-import { Context, Duration, Effect, Layer, Stream } from "effect"
-import { ASK_LIMITS } from "../../shared/script.ts"
+import { type OwnSession, type RunScope, type RunSessionSpec, Sessions } from "@daive/sdk/server"
+import { Clock, Context, Duration, Effect, Layer, Option, Stream, SubscriptionRef } from "effect"
+import { ASK_LIMITS, SCRIPT_LIMITS } from "../../shared/script.ts"
 import { askSecondsOf, type English, englishReader } from "../domain/calls.ts"
 
 /** What a script asks Claude (`ask` of `daive:core`). */
@@ -62,6 +62,39 @@ type Asked =
 const failedWith = (message: string): Asked => ({ _tag: "Failed", message })
 
 /**
+ * Ends once Claude had `seconds` to answer: the time `paused` says its turn waits for Claude's
+ * usage limit to reset is left out, up to `SCRIPT_LIMITS.heldSecondsAtMost` in all, the bound the
+ * script's own timeout already leaves to what holds its calls.
+ */
+export const answerTime = (paused: Stream.Stream<boolean>, seconds: number) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const now = yield* SubscriptionRef.make(false)
+      yield* paused.pipe(
+        Stream.runForEach((one) => SubscriptionRef.set(now, one)),
+        Effect.forkScoped,
+      )
+      let left = seconds * 1000
+      let held = SCRIPT_LIMITS.heldSecondsAtMost * 1000
+      while (left > 0 && held > 0) {
+        const waits = yield* SubscriptionRef.get(now)
+        const from = yield* Clock.currentTimeMillis
+        // Until its time runs out, or the turn pauses or goes on.
+        yield* Effect.raceFirst(
+          Effect.sleep(Duration.millis(waits ? held : left)),
+          SubscriptionRef.changes(now).pipe(
+            Stream.filter((one) => one !== waits),
+            Stream.runHead,
+          ),
+        )
+        const spent = (yield* Clock.currentTimeMillis) - from
+        if (waits) held -= spent
+        else left -= spent
+      }
+    }),
+  )
+
+/**
  * The questions scripts ask Claude (`ask` of `daive:core`). One question is one session opened for
  * the script's run (`RunScope.openSession`), so that it is linked to the run and bounded by the
  * core as every session of a run is. The call is held until Claude answered or the time ran out;
@@ -82,6 +115,14 @@ export class Asks extends Context.Service<
     Asks,
     Effect.gen(function* () {
       const english: English = englishReader()
+      const sessions = yield* Sessions
+
+      /** Whether the turn of the session `id` waits for Claude's usage limit, on every change. */
+      const pausedOf = (id: string) =>
+        sessions.changes.pipe(
+          Stream.map((all) => (all.find((one) => one.id === id)?.pause ?? null) !== null),
+          Stream.changes,
+        )
 
       /** What an answer of Claude decides: the ask ended, or Claude is told what is wrong. */
       const judge = (question: Ask, text: string, corrections: number): Asked | string => {
@@ -151,8 +192,11 @@ export class Asks extends Context.Service<
         const session = yield* scope
           .openSession(askSessionOf(script, question))
           .pipe(Effect.mapError(refusedAs))
-        const asked: Asked = yield* converse(session, question).pipe(
-          Effect.timeoutOption(Duration.seconds(seconds)),
+        // The time a pause for Claude's usage limit takes is not Claude's: its clock stops.
+        const asked: Asked = yield* Effect.raceFirst(
+          Effect.map(converse(session, question), Option.some),
+          Effect.as(answerTime(pausedOf(session.id), seconds), Option.none<Asked>()),
+        ).pipe(
           Effect.map((done) =>
             done._tag === "Some"
               ? done.value

@@ -397,6 +397,31 @@ describe("followingSessions", () => {
     assert.isTrue(followingSessions(plain, [], true, 50).readOutside)
     assert.isFalse(followingSessions(plain, [], false, 50).readOutside)
   })
+
+  it("waits on a paused session without asking me, moves with its time, and goes on after it", () => {
+    const limit = (until: number) =>
+      ({ _tag: "Limit", id: "limit:s1", since: 10, session: "s1", until }) as const
+    const kind = {
+      _tag: "Kind",
+      id: "k",
+      since: 1,
+      reason: literal("Later"),
+      forMe: false,
+      until: null,
+    } as const
+    const running = runOf("running", { waits: [], waitingForMe: false })
+    const paused = followingSessions(running, [limit(100)], false, 20)
+    assert.deepStrictEqual([paused.status, paused.waitingForMe], ["waiting", false])
+    assert.isFalse(waitsForMe("waiting", paused.waits, false))
+    // Refused again, its time moves: the wait is replaced.
+    const later = followingSessions(paused, [limit(200)], false, 30)
+    assert.deepStrictEqual(later.waits, [limit(200)])
+    assert.strictEqual(followingSessions(later, [limit(200)], false, 40), later)
+    // Resumed: the wait goes, a kind's own stays.
+    const withKind = { ...later, waits: [limit(200), kind] }
+    assert.deepStrictEqual(followingSessions(withKind, [], false, 50).waits, [kind])
+    assert.strictEqual(followingSessions(later, [], false, 50).status, "running")
+  })
 })
 
 describe("summaryOf", () => {

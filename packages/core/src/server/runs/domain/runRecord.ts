@@ -151,6 +151,8 @@ export const moved = (
 /** Whether two waits are the same: by id, and a kind's wait by what it says too (it may be replaced). */
 const sameWait = (a: Wait, b: Wait | undefined): boolean => {
   if (b === undefined || a.id !== b.id || a._tag !== b._tag) return false
+  // A pause Claude refused again moves its time.
+  if (a._tag === "Limit" && b._tag === "Limit") return a.until === b.until
   if (a._tag !== "Kind" || b._tag !== "Kind") return true
   return (
     a.forMe === b.forMe &&
@@ -336,9 +338,9 @@ export const nextStepOf = (
 }
 
 /**
- * `run` as its linked sessions leave it: their pending requests as its `Session` waits, its kind's
- * own waits kept; marked `readOutside` once one of them read outside text, and never unmarked,
- * whatever marked it.
+ * `run` as its linked sessions leave it: their pending requests as its `Session` waits and their
+ * paused turns as its `Limit` waits, its kind's own waits kept; marked `readOutside` once one of
+ * them read outside text, and never unmarked, whatever marked it.
  */
 export const followingSessions = (
   run: Run,
@@ -346,7 +348,7 @@ export const followingSessions = (
   sessionsRead: boolean,
   at: number,
 ): Run => {
-  const kept = run.waits.filter((wait) => wait._tag !== "Session")
+  const kept = run.waits.filter((wait) => wait._tag !== "Session" && wait._tag !== "Limit")
   const next = withWaits(run, [...fromSessions, ...kept], at)
   const readOutside = run.readOutside || sessionsRead
   return next.readOutside === readOutside ? next : { ...next, readOutside, updatedAt: at }
@@ -410,6 +412,7 @@ const scrubbedWait = (wait: Wait, scrub: Scrub): Wait => {
     }
     case "Session":
     case "Confirm":
+    case "Limit":
       return wait
   }
 }
