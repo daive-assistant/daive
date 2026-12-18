@@ -394,6 +394,8 @@ export const SessionSummary = Schema.Struct({
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   readOutside: Schema.Boolean,
+  /** Its turn waits for Claude's usage limit to reset (`TurnPause`); absent or `null` otherwise. */
+  pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
 })
 export type SessionSummary = typeof SessionSummary.Type
 
@@ -417,6 +419,7 @@ export const sessionSummaryOf = (session: Session): SessionSummary => {
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     readOutside: session.readOutside,
+    ...(session.pause === undefined ? {} : { pause: session.pause }),
   }
 }
 

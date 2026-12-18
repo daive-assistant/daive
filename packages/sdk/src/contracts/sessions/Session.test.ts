@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { literal } from "../values/Text.ts"
-import { resultJsonSchemaOf } from "./Session.ts"
+import { resultJsonSchemaOf, SESSION_DEFAULTS, Session, sessionSummaryOf } from "./Session.ts"
 
 describe("resultJsonSchemaOf", () => {
   it("asks for the verdict", () => {
@@ -94,5 +94,35 @@ describe("resultJsonSchemaOf", () => {
     }
     assert.deepStrictEqual(schema.required, ["verdict", "summary", "url"])
     assert.deepStrictEqual(schema.properties.data.required, ["text"])
+  })
+})
+
+describe("sessionSummaryOf", () => {
+  const sessionWith = (pause?: Session["pause"]) =>
+    new Session({
+      ...SESSION_DEFAULTS,
+      id: "s1",
+      title: "Fix the pipeline",
+      cwd: "/w/api",
+      status: "running",
+      model: null,
+      permissionMode: "default",
+      origin: null,
+      createdAt: 0,
+      updatedAt: 0,
+      started: true,
+      live: true,
+      pending: [],
+      costUsd: 0,
+      ...(pause === undefined ? {} : { pause }),
+    })
+
+  it("carries the pause of a turn that waits for the limit to reset", () => {
+    const pause = { window: "session", model: null, since: 1, until: 2, refusals: 0 } as const
+    assert.deepStrictEqual(sessionSummaryOf(sessionWith(pause)).pause, pause)
+  })
+
+  it("has no pause when the session has none", () => {
+    assert.isFalse("pause" in sessionSummaryOf(sessionWith()))
   })
 })
