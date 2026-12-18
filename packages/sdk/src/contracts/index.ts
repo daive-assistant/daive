@@ -4,6 +4,7 @@
  */
 import type { AnyCatalog } from "../i18n/index.ts"
 import { ActionsCatalogs } from "./actions/messages.ts"
+import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
 import { EventRpcs } from "./events/EventRpcs.ts"
@@ -45,6 +46,10 @@ export * from "./actions/OutputForm.ts"
 export * from "./actions/Specs.ts"
 export * from "./actions/sessionKind.messages.ts"
 export * from "./actions/template.ts"
+export * from "./clock/messages.ts"
+export * from "./clock/times.ts"
+export * from "./clock/When.ts"
+export * from "./clock/whenText.ts"
 export * from "./connections/messages.ts"
 export * from "./connections/Remote.ts"
 export * from "./drafts/Draft.ts"
@@ -157,4 +162,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   RunMessages,
   DraftMessages,
   TriggersMessages,
+  ClockMessages,
 ]
