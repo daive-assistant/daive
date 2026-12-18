@@ -15,7 +15,7 @@ A session opened by an automation acting alone has nobody to answer it. So it ru
 
 ## A write asks me
 
-An agent an automation launched cannot write outside Daive without me. When it calls an operation that writes, such as posting a review on GitLab, the run waits and tells me: the card shows exactly what will leave, and nothing sends it before my yes. For a run launched alone, GitLab's own rule goes further: a post nobody attends is refused before any card.
+An agent an automation launched cannot write outside Daive without me. When it calls an operation that writes, such as posting a review on GitLab, the run waits and tells me: the card shows exactly what will leave, and nothing sends it before my yes. An automation acting alone changes nothing to that: its run waits for my yes as well.
 
 A script is the one exception: the writes its `script.json` declares leave without a card once I approved its folder, whoever launched it, an automation acting alone included. I approved those writes with the folder; any other write it calls shows its card, and the run waits for my yes. See the scripts docs, "Automations and what runs alone".
 
