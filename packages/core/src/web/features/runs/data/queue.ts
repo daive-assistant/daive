@@ -17,6 +17,15 @@ export const queueViewAtom = Atom.make((get): QueueView | null => {
   return AsyncResult.isSuccess(result) ? result.value : null
 })
 
+/** Moves queued roots of Up next where I put them. */
+export const moveRunsAtom = DaiveClient.mutation("MoveRuns")
+
+/**
+ * The queued runs I removed and may still bring back (`Undo`): hidden from the queue until they are
+ * stopped, or back once I undo.
+ */
+export const removingAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive)
+
 /** My go-ahead to queued runs, each on the plan the page showed (`seen`). */
 export const approveRunsAtom = DaiveClient.mutation("ApproveRuns")
 /** In its turn (Retry), not before an hour, or now. */
@@ -43,8 +52,9 @@ const noRunAtom: Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> = Atom.make(
 )
 
 /** The run `id` as its page reads it (`runAtom`); nothing is read for `null`. */
-export const runOrNoneAtom = (id: string | null): Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> =>
-  id === null ? noRunAtom : runAtom(id)
+export const runOrNoneAtom = (
+  id: string | null,
+): Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> => (id === null ? noRunAtom : runAtom(id))
 
 /** The time, on the server's clock, moved every minute: what the forecast is played at. */
 export const useMinute = (): number => {

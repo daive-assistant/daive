@@ -4,12 +4,10 @@ import {
   type GateState,
   isEnded,
   isLabelledRef,
-  isStepIn,
   type PlanChange,
   type Preferences,
   type ResolvedInput,
   type Run,
-  rankOf,
   subjectKey,
   type Value,
 } from "@daive/sdk/contracts"
@@ -88,13 +86,8 @@ export const gateStateOf = (
   limits: limitsOf(preferences),
 })
 
-/** The queued roots of `runs` (an orphan step is one), in the order of their ranks. */
-export const queuedRootsOf = (runs: ReadonlyArray<GateRun>): ReadonlyArray<GateRun> => {
-  const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
-  return runs
-    .filter((run) => run.status === "queued" && !isStep(run))
-    .sort((a, b) => rankOf(a) - rankOf(b) || a.createdAt - b.createdAt)
-}
+/** The queued roots of the gate's runs, in the order of their ranks: the page moves the same. */
+export { queuedRootsOf } from "@daive/sdk/contracts"
 
 /** How many of an action's last roots that succeeded give its typical duration. */
 export const TYPICAL_OF_LAST = 20

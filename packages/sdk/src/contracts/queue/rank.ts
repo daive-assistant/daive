@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { rankOf } from "./admit.ts"
+import { isStepIn, rankOf } from "./admit.ts"
 import type { GateRun } from "./Queue.ts"
 
 /** Where runs go in the queue: at its top, at its end, or beside a run of it. */
@@ -22,6 +22,17 @@ export const placeOfNew = (queue: ReadonlyArray<GateRun>, alone: boolean): MoveT
   if (alone) return { _tag: "Last" }
   const last = queue.findLast((run) => run.parent === null && !run.alone)
   return last === undefined ? { _tag: "First" } : { _tag: "After", run: last.id }
+}
+
+/**
+ * The queued roots of `runs` (an orphan step is one), in the order of their ranks: what a move
+ * reorders, on the server as on the page.
+ */
+export const queuedRootsOf = (runs: ReadonlyArray<GateRun>): ReadonlyArray<GateRun> => {
+  const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
+  return runs
+    .filter((run) => run.status === "queued" && !isStep(run))
+    .sort((a, b) => rankOf(a) - rankOf(b) || a.createdAt - b.createdAt)
 }
 
 const byRank = (a: GateRun, b: GateRun) =>

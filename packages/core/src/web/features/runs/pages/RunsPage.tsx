@@ -23,7 +23,7 @@ import {
 import { useAtomValue } from "@effect/atom-react"
 import { Play } from "lucide-react"
 import { kindLabelOf, useKindLook } from "../../catalog/index.ts"
-import { QueueBlock } from "../components/QueueBlock.tsx"
+import { QueueBlock, QueueControls } from "../components/QueueBlock.tsx"
 import { RunRow } from "../components/RunRow.tsx"
 import { useNow } from "../components/useNow.ts"
 import { runsAtom } from "../data/runs.ts"
@@ -80,7 +80,12 @@ const RunsPage = () => {
     <Page
       width="full"
       header={
-        <PageHeader title={t("title")} documentTitle={t("title")} description={t("description")} />
+        <PageHeader
+          title={t("title")}
+          documentTitle={t("title")}
+          description={t("description")}
+          actions={<QueueControls />}
+        />
       }
     >
       <AsyncContent

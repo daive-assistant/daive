@@ -1,4 +1,5 @@
 import {
+  forecast,
   type GateRun,
   type GateState,
   literal,
@@ -8,14 +9,22 @@ import {
 import { describe, expect, it } from "vitest"
 import { RunsWebMessages } from "../messages.ts"
 import {
+  canStartNow,
   cutByRestartOf,
   endOf,
   folderLabelOf,
   heldByMe,
+  moveOf,
+  moveToOf,
+  previewOf,
   type ReasonContext,
   reasonRun,
   reasonText,
   sectionsOf,
+  shiftsOf,
+  standstillOf,
+  standstillText,
+  startRiskOf,
 } from "./queueModel.ts"
 
 const NOW = 50_000_000
@@ -96,7 +105,13 @@ describe("sectionsOf", () => {
       NOW,
     )
     expect(sections.working).toEqual([
-      { id: "w", status: "running", startedAt: NOW - 4 * MINUTE, steps: null, endsAt: NOW + 6 * MINUTE },
+      {
+        id: "w",
+        status: "running",
+        startedAt: NOW - 4 * MINUTE,
+        steps: null,
+        endsAt: NOW + 6 * MINUTE,
+      },
     ])
     expect(sections.taken).toBe(1)
     expect(sections.atOnce).toBe(2)
@@ -177,9 +192,9 @@ describe("reasonText", () => {
   })
 
   it("says the places, the quota, a later start and my go-ahead", () => {
-    expect(
-      reasonText({ _tag: "Slot", working: 4, atOnce: 4, alone: false }, "q", context),
-    ).toEqual(text("reason.slot", { n: 4 }))
+    expect(reasonText({ _tag: "Slot", working: 4, atOnce: 4, alone: false }, "q", context)).toEqual(
+      text("reason.slot", { n: 4 }),
+    )
     expect(reasonText({ _tag: "Quota", resetsAt: NOW }, "q", context)).toEqual(
       text("reason.quota", { at: NOW }),
     )
@@ -210,5 +225,104 @@ describe("cutByRestartOf", () => {
       summary("never", { parent: null, status: "interrupted", paused: false, startedAt: null }),
     ]
     expect(cutByRestartOf(runs).map((one) => one.id)).toEqual(["cut"])
+  })
+})
+
+describe("moving Up next", () => {
+  // One place, ten minutes each: `w` ends at +10, then a, b and c in their turn.
+  const busy = view([working("w", NOW), queued("a", 1), queued("b", 2), queued("c", 3)], {
+    atOnce: 1,
+  })
+  const startsOf = (moved: typeof busy) =>
+    [...forecast(moved.state, moved.typicalMs, NOW)].map(([id, expected]) => [
+      id,
+      expected._tag === "At" ? (expected.at - NOW) / MINUTE : expected._tag,
+    ])
+
+  it("plays the gate's order on the ranks a move would write", () => {
+    expect(startsOf(busy)).toEqual([
+      ["a", 10],
+      ["b", 20],
+      ["c", 30],
+    ])
+    expect(startsOf(previewOf(busy, ["c"], { _tag: "First" }))).toEqual([
+      ["c", 10],
+      ["a", 20],
+      ["b", 30],
+    ])
+    expect(startsOf(previewOf(busy, ["a"], { _tag: "After", run: "b" }))).toEqual([
+      ["b", 10],
+      ["a", 20],
+      ["c", 30],
+    ])
+    // A neighbour that left: nothing moves.
+    expect(previewOf(busy, ["a"], { _tag: "After", run: "gone" })).toBe(busy)
+  })
+
+  it("finds the one row a gesture moved, and where it goes for the gate", () => {
+    expect(moveOf(["a", "b", "c"], ["c", "a", "b"])).toEqual({
+      ids: ["c"],
+      to: { _tag: "First" },
+    })
+    expect(moveOf(["a", "b", "c"], ["b", "c", "a"])).toEqual({
+      ids: ["a"],
+      to: { _tag: "After", run: "c" },
+    })
+    // Two rows that swap: either was lifted, the order is the same.
+    const swap = moveOf(["a", "b", "c"], ["a", "c", "b"])
+    expect(swap).not.toBeNull()
+    const moved = previewOf(busy, swap?.ids ?? [], swap?.to ?? { _tag: "First" })
+    expect(startsOf(moved).map(([id]) => id)).toEqual(["a", "c", "b"])
+    expect(moveOf(["a", "b"], ["a", "b"])).toBeNull()
+    expect(moveToOf(null)).toEqual({ _tag: "First" })
+    expect(moveToOf("b")).toEqual({ _tag: "After", run: "b" })
+  })
+
+  it("says which times change, to the minute, and which way", () => {
+    const before = forecast(busy.state, busy.typicalMs, NOW)
+    const moved = previewOf(busy, ["c"], { _tag: "First" })
+    const after = forecast(moved.state, moved.typicalMs, NOW)
+    expect([...shiftsOf(before, after)]).toEqual([
+      ["a", { from: NOW + 10 * MINUTE, to: NOW + 20 * MINUTE, way: "later" }],
+      ["b", { from: NOW + 20 * MINUTE, to: NOW + 30 * MINUTE, way: "later" }],
+      ["c", { from: NOW + 30 * MINUTE, to: NOW + 10 * MINUTE, way: "sooner" }],
+    ])
+    expect(shiftsOf(before, before).size).toBe(0)
+  })
+
+  it("says when a move changes nothing: another family writes in its folder until it ends", () => {
+    const api = { folder: "api", target: null, claude: false }
+    const held = view([
+      working("w", NOW, { claims: api }),
+      queued("a", 1, { claims: api }),
+      queued("b", 2),
+    ])
+    const moved = previewOf(held, ["a"], { _tag: "Last" })
+    const standstill = standstillOf(moved, "a", undefined, NOW)
+    expect(standstill).toEqual({
+      reason: { _tag: "Folder", folder: "api", run: "w" },
+      until: NOW + 10 * MINUTE,
+    })
+    expect(
+      standstillText(
+        standstill ?? { reason: { _tag: "Target", run: "w" }, until: null },
+        () => "Review",
+      ),
+    ).toEqual(text("queue.standstillFolder", { action: "Review", at: NOW + 10 * MINUTE }))
+    expect(
+      standstillText({ reason: { _tag: "Target", run: "w" }, until: null }, () => null),
+    ).toEqual(text("queue.standstill"))
+    // Its time changes, or nothing holds it: no such sentence.
+    expect(standstillOf(moved, "a", { from: 0, to: 1, way: "later" }, NOW)).toBeNull()
+    expect(standstillOf(moved, "b", undefined, NOW)).toBeNull()
+  })
+
+  it("offers Start now but past my go-ahead and a missing plugin, and asks before a folder", () => {
+    const folder = { _tag: "Folder", folder: "api", run: "w" } as const
+    expect(canStartNow([{ _tag: "Slot", working: 1, atOnce: 1, alone: false }, folder])).toBe(true)
+    expect(canStartNow([{ _tag: "Approval", note: null }])).toBe(false)
+    expect(canStartNow([{ _tag: "KindMissing", kind: "agent" }])).toBe(false)
+    expect(startRiskOf([{ _tag: "Paused", only: "all" }, folder])).toEqual(folder)
+    expect(startRiskOf([{ _tag: "Paused", only: "all" }])).toBeNull()
   })
 })
