@@ -2,9 +2,8 @@ import type { NewNotification } from "@daive/sdk/contracts"
 import { Context, type Effect } from "effect"
 
 /**
- * The port through which the triggers tell the person that an automation waits for their go-ahead
- * (`automation.waiting`, one notice per rule), or that one they let start alone no longer does
- * (`automation.changed`), and that it no longer is so. Its adapter is in
+ * The port through which the triggers tell the person that an automation they let start alone no
+ * longer does (`automation.changed`, one notice per rule), and that it no longer is so. Its adapter is in
  * `app/`, which sees the notifications and sends each as the core's; `SilentAutomationNotices`
  * tells nobody.
  */

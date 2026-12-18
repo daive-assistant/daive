@@ -13,10 +13,10 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
  * person saved themself in an editor of the plugin, never for what a model proposes: a proposal
  * stays the plugin's until they save it.
  *
- * What fires keeps a `Firing`: `launched` (its run), `queued` (a rule that asks first, or one that
- * could not start alone: its `note` says why) or `skipped` (a guardrail, or the same action already
- * on the target). The Automations page shows every rule and what waits for me, the plugin's too; my
- * go-ahead launches the firing, as a launch of mine.
+ * What fires keeps a `Firing`: `launched`, its run in the queue (`mode: "ask"` when it waits for my
+ * go-ahead there, its `note` saying why), or `skipped` (a guardrail, the same action already on the
+ * target, or a plan that needs me: its `note` says which). The queue shows what waits for me, the
+ * plugin's too; my go-ahead makes the run mine. A rule removed cancels the runs it left there.
  */
 export class Rules extends Context.Service<
   Rules,
@@ -37,12 +37,12 @@ export class Rules extends Context.Service<
      */
     readonly follow: (after: number | null) => Stream.Stream<Firing>
     /**
-     * The plugin's firings `ids` that still wait for my go-ahead no longer do: settled `skipped`,
-     * their note saying I dismissed them. Call it when what offered them goes: I dismiss them,
-     * delete their rule, or one of their events ran and the others are no longer to run. A firing
-     * that no longer waits is left as it is.
+     * The runs `runIds` (a firing's `run`) that the plugin's rules launched and that still wait in
+     * the queue are cancelled, saying their automation withdrew them. Call it when what they were
+     * for goes: one of their events ran and the others are no longer to run. Refused, nothing
+     * cancelled, when one of them is not a queued run of the plugin's rules.
      */
-    readonly dismiss: (ids: ReadonlyArray<string>) => Effect.Effect<void>
+    readonly withdraw: (runIds: ReadonlyArray<string>) => Effect.Effect<void, Refused>
     /** The guardrails of Settings › Automations, at once and on every change. */
     readonly guardrails: Stream.Stream<Automations>
   }

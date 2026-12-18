@@ -16,7 +16,6 @@ import {
   Deny,
   type Firing,
   forecast,
-  isTextKey,
   NO_CHOICES,
   type PermissionDecision,
   plan,
@@ -32,7 +31,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Option, Stream } from "effect"
+import { Effect, FileSystem, Stream } from "effect"
 import sandbox, {
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
@@ -277,7 +276,7 @@ describe("the agents plugin in the sandbox", () => {
   )
 
   it.live(
-    "runs « Fix the pipeline » when a pipeline fails, once I give my go-ahead to the automation",
+    "runs « Fix the pipeline » when a pipeline fails, once I give my go-ahead to its run",
     () =>
       onReady(
         Effect.gen(function* () {
@@ -302,45 +301,41 @@ describe("the agents plugin in the sandbox", () => {
 
           yield* sandbox.Happen({ cue: "pipeline-fails" })
           const isOurs = (one: Firing) => one.owner === CORE_SOURCE && one.rule === rule.id
-          const waiting = yield* until(core.WatchAutomations(), (view) =>
-            view.firings.some((one) => isOurs(one) && one.status === "queued"),
+          const fired = yield* until(core.WatchAutomations(), (view) =>
+            view.firings.some((one) => isOurs(one) && one.status === "launched"),
           )
-          const firing = waiting.firings.find(isOurs)
+          const firing = fired.firings.find(isOurs)
           assert.deepStrictEqual(firing?.target, MERGE_REQUEST)
           assert.deepStrictEqual(firing?.subject, FIX)
           assert.strictEqual(firing?.event.name, "gitlab.merge_request.pipelineFailed")
-          // Nothing runs before my go-ahead; I am told it waits.
-          assert.isNull(firing?.run)
-          const notices = yield* until(core.WatchNotifications(), (all) =>
-            all.some((one) => one.source === CORE_SOURCE && one.kind === "automation.waiting"),
-          )
-          const notice = notices.find((one) => one.kind === "automation.waiting")
-          assert.strictEqual(notice?.href, "/automations")
+          // Its run waits in the queue for my go-ahead, and I am told so, as of any run.
+          const run = firing?.run ?? ""
+          const queued = yield* until(core.WatchRun({ id: run }), () => true)
           assert.deepStrictEqual(
-            notice !== undefined && isTextKey(notice.title) ? notice.title.params : null,
-            { rule: "Fix failed pipelines", count: 1 },
+            [queued.status, queued.hold?.approval, queued.waitingForMe],
+            ["queued", true, true],
           )
-          const runs = yield* core
-            .WatchRuns({ subject: subjectKey(FIX), limit: 10 })
-            .pipe(Stream.runHead, Effect.map(Option.getOrThrow), Effect.timeout("10 seconds"))
-          assert.deepStrictEqual(runs, [])
+          const notices = yield* until(core.WatchNotifications(), (all) =>
+            all.some((one) => one.source === CORE_SOURCE && one.kind === "run.waiting"),
+          )
+          const notice = notices.find((one) => one.kind === "run.waiting")
+          assert.strictEqual(notice?.href, `/runs/${run}`)
 
-          // Released: it runs, launched by the rule with my go-ahead, and still asks to post.
-          const { run } = yield* core.RunQueuedFiring({ id: firing?.id ?? "" })
-          const launched = yield* until(core.WatchRun({ id: run }), () => true)
+          // Approved: it runs, launched by the rule with my go-ahead, and still asks to post.
+          const approved = yield* core.ApproveRuns({
+            runs: [{ id: run, seen: queued.request.seen }],
+          })
+          assert.deepStrictEqual(approved.changed, [])
+          const launched = yield* until(core.WatchRun({ id: run }), (it) => it.status !== "queued")
           assert.deepStrictEqual(launched.subject, FIX)
-          assert.strictEqual(launched.launchedBy._tag, "Rule")
+          assert.isTrue(
+            launched.launchedBy._tag === "Rule" && launched.launchedBy.released === true,
+          )
           assert.deepStrictEqual([launched.grant.behind, launched.grant.gesture], ["me", true])
           const { asked, done } = yield* answerThePost(run, new Deny({ reason: "Not now." }))
           assert.strictEqual(asked.preview?.text, FIX_THE_PIPELINE_COMMENT)
           assert.strictEqual(done.status, "succeeded")
           assert.deepStrictEqual(yield* sandbox.ListFakeWrites({ plugin: "gitlab" }), [])
-          const after = yield* until(core.WatchAutomations(), (view) =>
-            view.firings.some((one) => isOurs(one) && one.status === "launched"),
-          )
-          const released = after.firings.find(isOurs)
-          assert.strictEqual(released?.run, run)
-          assert.isTrue(released?.released)
         }),
       ),
     60_000,

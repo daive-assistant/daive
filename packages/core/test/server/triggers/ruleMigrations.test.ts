@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   firingsFileV1toV2,
+  firingsFileV2toV3,
   rulesFileV1toV2,
 } from "../../../src/server/triggers/domain/ruleMigrations.ts"
 
@@ -71,6 +72,18 @@ describe("firings.json, 1 → 2", () => {
     assert.deepStrictEqual(firingsFileV1toV2({ version: 1, firings: [] }), {
       version: 2,
       firings: [],
+    })
+  })
+})
+
+describe("firings.json, 2 → 3", () => {
+  it("sets aside what waited for my go-ahead, still to launch, and keeps the rest", () => {
+    const launched = { id: "a", status: "launched", run: "run-a" }
+    const waited = { id: "b", status: "queued", run: null, note: null }
+    assert.deepStrictEqual(firingsFileV2toV3({ version: 2, firings: [launched, waited] }), {
+      version: 3,
+      firings: [launched],
+      setAside: [{ id: "b", status: "launching", run: null, note: null }],
     })
   })
 })

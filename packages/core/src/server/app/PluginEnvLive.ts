@@ -419,7 +419,7 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.Catalog, catalogFacetOf(catalog, id, plugin.manifest.actionKinds ?? [])),
           Context.add(Sdk.Runs, runsFacet),
           Context.add(Sdk.Triggers, triggersFacetOf(engine, id)),
-          Context.add(Sdk.Rules, rulesFacetOf(rules, preferences, id)),
+          Context.add(Sdk.Rules, rulesFacetOf(rules, engine, preferences, id)),
         )
       }),
     })

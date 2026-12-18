@@ -4,10 +4,9 @@ import { NotificationCenter } from "../notifications/index.ts"
 import { AutomationNotices } from "../triggers/index.ts"
 
 /**
- * The `AutomationNotices` that reaches the person: an automation that waits for my go-ahead is a
- * notification of the core (`automation.waiting`), one per rule, read once nothing of it waits; so
- * is one I let start alone that no longer does (`automation.changed`), read once it does again or
- * asks me first.
+ * The `AutomationNotices` that reaches the person: an automation I let start alone that no longer
+ * does is a notification of the core (`automation.changed`), one per rule, read once it does again
+ * or asks me first. What waits for my go-ahead is a run, told by the runs (`run.waiting`).
  * The app wires it: the triggers know nothing of notifications.
  */
 export const AutomationNoticesLive = Layer.effect(

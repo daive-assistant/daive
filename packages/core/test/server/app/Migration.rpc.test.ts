@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { CORE_RPC_PATH, ME_GRANT, type RunSummary, TriggerRpcs } from "@daive/sdk/contracts"
 import { NodeServices, NodeSocket } from "@effect/platform-node"
@@ -7,7 +7,7 @@ import { Effect, FileSystem, Layer } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { accessHeaders, coreClient, TestApp } from "../../../src/testing/index.ts"
-import { first } from "../../helpers.ts"
+import { first, keyOf } from "../../helpers.ts"
 
 /** A run as a Daive of version 1 kept it, ended a minute ago. */
 const v1Run = (id: string, launchedBy: unknown, more: Record<string, unknown> = {}) => {
@@ -273,11 +273,27 @@ describe("a home of version 1", () => {
               ["theirs", "ask", null],
             ],
           )
+          // What waited for my go-ahead comes back as a run that waits for it, or is skipped when
+          // it cannot: here its event is no longer kept.
+          const settled = yield* first(
+            (yield* triggersClient).WatchAutomations(),
+            (view) =>
+              view.firings.length === 2 && view.firings.every((one) => one.status === "skipped"),
+          )
           assert.deepStrictEqual(
-            automations.firings.map((one) => one.mode),
-            ["alone", "ask"],
+            settled.firings
+              .map((one) => [one.rule, one.mode, keyOf(one.note)])
+              .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+            [
+              ["alone", "alone", "core.triggers.note.eventGone"],
+              ["asks", "ask", "core.triggers.note.eventGone"],
+            ],
           )
         }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+
+        // Kept as version 3, nothing set aside any more.
+        const firings = JSON.parse(readFileSync(join(home, "firings.json"), "utf8"))
+        assert.deepStrictEqual([firings.version, firings.setAside], [3, []])
 
         const names = [...readdirSync(home), ...readdirSync(join(home, "runs"))]
         assert.include(names, "sessions.json")

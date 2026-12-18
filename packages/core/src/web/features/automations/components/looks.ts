@@ -8,7 +8,6 @@ export const FIRING_LOOKS: Readonly<
 > = {
   launching: { icon: LoaderCircle, tone: "working" },
   launched: { icon: Play, tone: "success" },
-  queued: { icon: Hand, tone: "waiting" },
   skipped: { icon: CircleSlash, tone: "neutral" },
 }
 

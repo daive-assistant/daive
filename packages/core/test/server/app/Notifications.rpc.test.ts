@@ -118,12 +118,6 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
               { source: "core", kind: "quota.reached", level: "info", defaultOn: undefined },
               {
                 source: "core",
-                kind: "automation.waiting",
-                level: "attention",
-                defaultOn: undefined,
-              },
-              {
-                source: "core",
                 kind: "automation.changed",
                 level: "attention",
                 defaultOn: undefined,

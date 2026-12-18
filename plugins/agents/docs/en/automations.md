@@ -4,14 +4,14 @@ An automation is a rule of Daive's **Automations** page: when an event happens (
 
 ## Asks me first, or alone
 
-- **Asks me first** (the default of a new automation): each time the event happens, the launch waits in **Waiting for my go-ahead**, and a notification tells me. I run it or dismiss it.
+- **Asks me first** (the default of a new automation): each time the event happens, its run waits for my go-ahead in the queue of **Runs**, and a notification tells me. I approve it or remove it.
 - **Alone**: the launch starts without me. I choose it per automation, knowing what it means. My yes holds for what I saw: when the agent's file changes (my edit, a `git pull`), or the automation's inputs, events or workspace, the automation asks me again (**Asks me again**), and a notification tells me at once. Undo the change, and it starts alone again.
 
-Limits hold back an automation that acts alone: a number of starts per day and per automation, per run, at once, in a row, never twice on the same target, and a pause for all of them (Settings › Automations). What is held back waits for my go-ahead. An automation never fires on what Daive wrote itself, such as a review it posted, nor on an event older than the automation.
+Limits hold back an automation that acts alone: a number of starts per day and per automation, per run, places of the queue at once, in a row, never twice on the same target, and a pause for all of them (Settings › Automations). During the pause or with its places taken, its run waits in the queue; past its starts of the day, it waits there for my go-ahead; too many in a row or in one run, it is skipped, saying why. An automation never fires on what Daive wrote itself, such as a review it posted, nor on an event older than the automation.
 
 ## Launched alone: my default permission mode at most
 
-A session opened by an automation acting alone has nobody to answer it. So it runs in my **default permission mode at most**, whatever the agent says: an agent set to **Auto** asks me before it runs a command, as it would for a new agent. An automation I released myself (I ran its waiting launch) keeps the agent's autonomy, because I said yes to that launch.
+A session opened by an automation acting alone has nobody to answer it. So it runs in my **default permission mode at most**, whatever the agent says: an agent set to **Auto** asks me before it runs a command, as it would for a new agent. An automation I released myself (I approved its waiting run) keeps the agent's autonomy, because I said yes to that launch.
 
 ## A write asks me
 

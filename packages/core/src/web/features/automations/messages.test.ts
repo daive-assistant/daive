@@ -7,12 +7,12 @@ describe("the automations' catalog", () => {
     assert.deepStrictEqual(copyIssues(AutomationsWebMessages), [])
   })
 
-  it("counts what it is asked to dismiss, one or many", () => {
+  it("counts the runs that wait for my go-ahead, one or many", () => {
     const registry = new CatalogRegistry()
     registry.register(AutomationsWebMessages)
     const said = (count: number) =>
-      registry.render(AutomationsWebMessages.text("waiting.confirmDismissAll", { count }), "en")
-    assert.strictEqual(said(1), "Dismiss 1 launch")
-    assert.strictEqual(said(3), "Dismiss 3 launches")
+      registry.render(AutomationsWebMessages.text("waiting.count", { count }), "en")
+    assert.strictEqual(said(1), "1 run waits for my go-ahead")
+    assert.strictEqual(said(3), "3 runs wait for my go-ahead")
   })
 })

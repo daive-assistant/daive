@@ -10,7 +10,6 @@ import {
   type Firing,
   type FiringEvent,
   firingIdOf,
-  isFiringWaiting,
   type LaunchRefused,
   type LaunchRequest,
   launchableIn,
@@ -21,6 +20,7 @@ import {
   NO_CHOICES,
   type PlannedPlacement,
   plan,
+  QueueRpcs,
   Refused,
   type Run,
   RunRpcs,
@@ -410,16 +410,18 @@ export interface Fired {
 }
 
 /**
- * What came of `firing`; `null` while it is launching. It waits for my go-ahead: held. Otherwise a
- * firing that was skipped always says why, and one that launched names its run and says nothing.
+ * What came of `firing`; `null` while it is launching. Skipped: it says why. Launched: its run is
+ * in the queue, `held` while the gate holds it there (for my go-ahead, for a place, the pause),
+ * `started` otherwise (`held` says which, `heldNow`).
  */
-export const firedOf = (firing: Firing): Fired | null => {
-  const outcome = isFiringWaiting(firing)
-    ? "held"
-    : firing.note !== null
+export const firedOf = (firing: Firing, held: boolean): Fired | null => {
+  const outcome =
+    firing.status === "skipped"
       ? "skipped"
-      : firing.run !== null
-        ? "started"
+      : firing.status === "launched"
+        ? held
+          ? "held"
+          : "started"
         : null
   if (outcome === null) return null
   return {
@@ -439,24 +441,41 @@ export const firedOf = (firing: Firing): Fired | null => {
 
 /**
  * What came of `event` for the rule `rule` of `owner`, once it settled (10 seconds at most), read
- * from `firings` (every firing kept, at once and on every change).
+ * from `firings` (every firing kept, at once and on every change), and its run from the queue
+ * (`held`: whether the gate holds a run now, `heldNow` by default).
  */
-export const fire = <E, R>(
+export const fire = <E, R, E2 = never, R2 = Gate>(
   firings: Stream.Stream<ReadonlyArray<Firing>, E, R>,
   event: string,
   rule = "r-1",
   owner = "acme",
+  held: (run: string) => Effect.Effect<boolean, E2, R2> = heldNow as never,
 ) =>
   firings.pipe(
-    Stream.map((all) => {
-      const found = all.find((one) => one.id === firingIdOf({ owner, id: rule }, event))
-      return found === undefined ? null : firedOf(found)
-    }),
+    Stream.map((all) => all.find((one) => one.id === firingIdOf({ owner, id: rule }, event))),
+    Stream.filter((found): found is Firing => found !== undefined && found.status !== "launching"),
+    Stream.mapEffect((found) =>
+      Effect.map(
+        found.status === "launched" && found.run !== null ? held(found.run) : Effect.succeed(false),
+        (held) => firedOf(found, held),
+      ),
+    ),
     Stream.filter((fired): fired is Fired => fired !== null),
     Stream.runHead,
     Effect.map(Option.getOrThrow),
     Effect.timeout("10 seconds"),
   )
+
+/**
+ * My go-ahead to the run `id`, which waits for it, on the plan it has now (`ApproveRuns`): the ids
+ * whose plan changed come back.
+ */
+export const approve = (id: string) =>
+  Effect.gen(function* () {
+    const run = yield* (yield* Runs).get(id)
+    const queue = yield* RpcTest.makeClient(QueueRpcs)
+    return (yield* queue.ApproveRuns({ runs: [{ id, seen: run.request.seen }] })).changed
+  })
 
 /** The run `id` as its file of `home` keeps it, once `when` holds of it (two seconds at most). */
 export const onDisk = (home: string, id: string, when: (run: Run) => boolean) =>

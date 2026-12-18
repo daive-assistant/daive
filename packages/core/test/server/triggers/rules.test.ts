@@ -1,40 +1,36 @@
 import {
   type Firing,
-  type Grant,
+  type Hold,
   isTextKey,
+  type LaunchedBy,
   literal,
-  ME_GRANT,
   type Need,
   type Rule,
   type RuleSpec,
+  type RunStatus,
   type Text,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { startedAlone } from "../../../src/server/runs/index.ts"
 import {
   AUTOMATION_CHANGED_KIND,
-  automationNoticeKey,
   changedNoticeKey,
   changedNoticeOf,
   standingChanges,
-  waitingByRule,
-  waitingChanges,
-  waitingNoticeOf,
 } from "../../../src/server/triggers/domain/notices.ts"
 import {
   allowedRule,
-  dismissedFirings,
   heldBackOf,
-  launchedAlone,
+  isQueuedOfOwner,
   launchedFor,
   launchedOn,
-  orphanedFirings,
+  orphanedRuns,
   prunedFirings,
-  recoveredFirings,
   replacedRules,
   savedRuleOf,
   settledAfter,
   stampedFirings,
+  triggeredOn,
+  waitingOfRule,
   withEditorChecked,
 } from "../../../src/server/triggers/domain/rules.ts"
 
@@ -160,34 +156,104 @@ describe("a rule saved", () => {
   })
 })
 
+/** A run as the guardrails read it. */
+const run = (
+  id: string,
+  by: LaunchedBy,
+  status: RunStatus,
+  patch: {
+    readonly startedAt?: number | null
+    readonly hold?: Hold | null
+    readonly behind?: string
+    readonly createdAt?: number
+  } = {},
+) => ({
+  id,
+  launchedBy: by,
+  status,
+  createdAt: patch.createdAt ?? NOW,
+  startedAt: patch.startedAt === undefined ? null : patch.startedAt,
+  hold: patch.hold ?? null,
+  grant: { behind: patch.behind ?? "nobody" },
+})
+
+const HOLD: Hold = {
+  since: NOW,
+  rank: NOW,
+  notBefore: null,
+  approval: false,
+  tries: 0,
+  note: null,
+  changes: [],
+}
+
 describe("the caps of a rule", () => {
-  it("count what it started alone, never what I ran at my go-ahead", () => {
-    const firings = [firing(1), firing(2, { released: true }), firing(3, { status: "queued" })]
+  it("count what it started alone, never what waits for my go-ahead nor what I ran at it", () => {
+    const firings = [
+      firing(1),
+      firing(2, { released: true }),
+      firing(3, { mode: "ask" }),
+      firing(4, { status: "skipped" }),
+    ]
     assert.strictEqual(launchedOn(firings, rule, dayOf(NOW), dayOf), 1)
     assert.strictEqual(launchedFor(firings, rule, "run-1"), 1)
   })
 
-  it("of the runs at once count the runs started alone, under way, never a step nor mine", () => {
-    const grant = (behind: Grant["behind"]): Grant => ({ ...ME_GRANT, behind, gesture: false })
+  it("of a trigger's day count what it started alone or will, never what waits for me", () => {
+    const trigger: LaunchedBy = { _tag: "Trigger", trigger: "acme/nightly" }
     const runs = [
-      { status: "running" as const, parent: null, grant: grant("rule") },
-      { status: "waiting" as const, parent: null, grant: grant("nobody") },
-      { status: "succeeded" as const, parent: null, grant: grant("rule") },
-      { status: "running" as const, parent: "run-1", grant: grant("rule") },
-      { status: "running" as const, parent: null, grant: ME_GRANT },
+      run("a", trigger, "succeeded", { startedAt: NOW }),
+      run("b", trigger, "queued", { hold: HOLD }),
+      run("c", trigger, "queued", { hold: { ...HOLD, approval: true } }),
+      // Removed before it started; approved by me; another trigger's; yesterday's.
+      run("d", trigger, "cancelled"),
+      run("e", trigger, "running", { startedAt: NOW, behind: "me" }),
+      run("f", { _tag: "Trigger", trigger: "acme/weekly" }, "running", { startedAt: NOW }),
+      run("g", trigger, "succeeded", { startedAt: NOW - DAY, createdAt: NOW - DAY }),
     ]
-    assert.strictEqual(launchedAlone(runs, startedAlone), 2)
+    assert.strictEqual(triggeredOn(runs, "acme/nightly", dayOf(NOW), dayOf), 2)
+  })
+
+  it("of the runs that wait count a rule's in the queue only", () => {
+    const of = (rule: string): LaunchedBy => ({ _tag: "Rule", rule, event: "e", depth: 1 })
+    const runs = [
+      run("a", of("acme/m1"), "queued"),
+      run("b", of("acme/m1"), "queued", { hold: { ...HOLD, approval: true } }),
+      run("c", of("acme/m1"), "running"),
+      run("d", of("acme/m2"), "queued"),
+    ]
+    assert.strictEqual(waitingOfRule(runs, "acme/m1"), 2)
+  })
+})
+
+describe("the runs a rule left in the queue", () => {
+  const of = (rule: string): LaunchedBy => ({ _tag: "Rule", rule, event: "e", depth: 1 })
+  const runs = [
+    run("gone", of("acme/gone"), "queued"),
+    run("kept", of("acme/m1"), "queued"),
+    run("ran", of("acme/gone"), "succeeded"),
+    run("theirs", of("loops/gone"), "queued"),
+    run("mine", { _tag: "Me" }, "queued"),
+  ]
+
+  it("are found when their rule is gone, its owner's only", () => {
+    assert.deepStrictEqual(orphanedRuns(runs, "acme", [rule]), ["gone"])
+  })
+
+  it("are its owner's to withdraw while they wait", () => {
+    assert.deepStrictEqual(
+      runs.map((one) => isQueuedOfOwner(one, "acme")),
+      [true, true, false, false, false],
+    )
   })
 })
 
 describe("the firings kept", () => {
-  it("keep every firing that waits for me within the days kept, past the count", () => {
+  it("keep the newest within the days kept, past the count", () => {
     const many = Array.from({ length: 1005 }, (_, n) => firing(n + 1, { status: "skipped" }))
-    const waiting = firing(2000, { status: "queued" })
-    const old = firing(31 * DAY, { status: "queued" })
-    const kept = prunedFirings([...many, waiting, old], NOW)
+    const old = firing(31 * DAY, { status: "skipped" })
+    const kept = prunedFirings([...many, old], NOW)
     assert.strictEqual(kept.filter((one) => one.status === "skipped").length, 1000)
-    assert.isTrue(kept.some((one) => one.id === waiting.id))
     assert.isFalse(kept.some((one) => one.id === old.id))
   })
 })
@@ -209,7 +275,7 @@ describe("the caps, past a flood of other firings", () => {
 
 describe("a firing settling", () => {
   it("gets its own moment, after the last one's, so that its owner misses none", () => {
-    const before = [firing(1, { status: "queued", settledAt: NOW })]
+    const before = [firing(1, { status: "skipped", settledAt: NOW })]
     const next = [
       firing(2, { status: "skipped", settledAt: NOW }),
       firing(3, { status: "launched", settledAt: NOW }),
@@ -230,54 +296,9 @@ describe("a firing settling", () => {
     const launching = firing(4, { status: "launching", settledAt: NOW })
     assert.strictEqual(stampedFirings(stamped, [launching, ...stamped], NOW)[0], launching)
   })
-
-  it("is dismissed only while it waits, and only its owner's", () => {
-    const waiting = firing(1, { status: "queued" })
-    const other = firing(2, { status: "queued", owner: "loops" })
-    const launched = firing(3)
-    const after = dismissedFirings(
-      [waiting, other, launched],
-      "acme",
-      [waiting.id, other.id, launched.id],
-      NOW,
-    )
-    assert.strictEqual(after[0]?.status, "skipped")
-    assert.strictEqual(keyOf(after[0]?.note), "core.triggers.note.dismissed")
-    assert.strictEqual(after[1], other)
-    assert.strictEqual(after[2], launched)
-  })
-
-  it("that waits for a rule gone is found, its owner's only", () => {
-    const gone = firing(1, { status: "queued", rule: "gone" })
-    const kept = firing(2, { status: "queued" })
-    const theirs = firing(3, { status: "queued", owner: "loops", rule: "gone" })
-    assert.deepStrictEqual(orphanedFirings([gone, kept, theirs], "acme", [rule]), [gone.id])
-  })
 })
 
-describe("a launch a stop of Daive cut", () => {
-  it("is launched when its run was made, else waits for me, the core's rules too", () => {
-    const made = firing(1, { status: "launching", run: null })
-    const lost = firing(2, { status: "launching", run: null, released: true })
-    const core = firing(3, { status: "launching", run: null, owner: "core" })
-    const after = recoveredFirings(
-      [made, lost, core],
-      new Map([
-        [made.id, "run-made"],
-        [lost.id, null],
-      ]),
-      NOW,
-    )
-    assert.strictEqual(after[0]?.status, "launched")
-    assert.strictEqual(after[0]?.run, "run-made")
-    assert.strictEqual(after[1]?.status, "queued")
-    assert.isUndefined(after[1]?.released)
-    assert.strictEqual(keyOf(after[1]?.note), "core.triggers.note.interrupted")
-    assert.strictEqual(after[2]?.status, "queued")
-  })
-})
-
-describe("why a launch alone did not start", () => {
+describe("why a rule's launch was skipped", () => {
   it("says what its plan needs, else the launch's own sentence", () => {
     const of = (needs: ReadonlyArray<Need>) => keyOf(heldBackOf({ needs, message: literal("no") }))
     assert.strictEqual(
@@ -298,38 +319,6 @@ describe("why a launch alone did not start", () => {
     assert.deepStrictEqual(
       heldBackOf({ needs: [{ _tag: "Changed" }], message: literal("no") }),
       literal("no"),
-    )
-  })
-})
-
-describe("the notice that an automation waits", () => {
-  it("is one per rule, told again when more wait, read once none does", () => {
-    const waiting = [
-      firing(1, { status: "queued", ruleName: "Newest name" }),
-      firing(2, { status: "queued" }),
-      firing(3, { status: "queued", owner: "core", rule: "c1", ruleName: "Mine" }),
-      firing(4),
-    ]
-    const by = waitingByRule(waiting)
-    assert.deepStrictEqual(Object.fromEntries(by), {
-      "acme/m1": { count: 2, name: "Newest name" },
-      "core/c1": { count: 1, name: "Mine" },
-    })
-    const fewer = waitingByRule(waiting.slice(1, 2))
-    assert.deepStrictEqual(waitingChanges(by, fewer), { grew: [], emptied: ["core/c1"] })
-    assert.deepStrictEqual(
-      waitingChanges(fewer, by).grew.map(([key]) => key),
-      ["acme/m1", "core/c1"],
-    )
-    const notice = waitingNoticeOf("acme/m1", { count: 2, name: "Newest name" })
-    assert.deepStrictEqual(
-      [notice.kind, notice.key, notice.href, keyOf(notice.title)],
-      [
-        "automation.waiting",
-        automationNoticeKey("acme/m1"),
-        "/automations",
-        "core.triggers.notice.waiting",
-      ],
     )
   })
 })

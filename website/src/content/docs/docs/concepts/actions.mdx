@@ -54,9 +54,12 @@ approved it with the script.
 
 An **automation** is a rule you write on the **Automations** page: when an
 [event](/daive/docs/concepts/events/) happens, it launches an action on what the event happened to.
-A new one waits for your go-ahead before each launch; you may let it launch **Alone**. Either way
-it keeps to the limits of **Settings › Automations** (a pause, runs a day, depth, the same target,
-how many at once), and a launch held by them waits, which a notification tells.
+A new one makes a run that waits for your go-ahead in the queue before each launch, which a
+notification tells; you may let it launch **Alone**. Either way it keeps to the limits of
+**Settings › Automations**: during the pause, or with its places of the queue taken, its run waits
+in the queue; past its runs of the day, it waits for your go-ahead; too deep a chain, the same
+action already on the same target, or a plan that needs you (with **Open launch**) skips it, saying
+why. Deleting an automation removes from the queue the runs it left there.
 
 A plugin may save rules of its own (`Rules`), for what you set up in the plugin; each launch of
 one asks you first.

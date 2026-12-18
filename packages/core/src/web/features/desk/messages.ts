@@ -48,8 +48,8 @@ export const DeskWebMessages = defineMessages("web.desk", {
       "What needs my answer, my go-ahead or my eyes shows here, the most urgent first.",
     automationsWaiting: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
-        one: "1 automation waits for my go-ahead",
-        other: `${p.count} automations wait for my go-ahead`,
+        one: "1 run of an automation waits for my go-ahead",
+        other: `${p.count} runs of automations wait for my go-ahead`,
       }),
     "tier.expiring": "About to stop",
     "tier.blocking": "Blocking work",

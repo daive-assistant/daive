@@ -26,12 +26,12 @@ export interface TriggerLaunch {
  * (`LaunchRefused`): the plugin then asks the person, who launches through the launch dialog, as
  * any launch of theirs.
  *
- * It keeps to the guardrails of Settings › Automations, as a rule that starts alone does: while
- * automations are paused, once this trigger launched as many runs today as one automation may, or
- * while as many runs launched alone (the rules' and every plugin's triggers') are under way as may
- * be at once, it fails with no needs and the reason (`LaunchRefused.message`). Nothing is kept for
- * later: the plugin tries again, or tells the person. A plugin's Resume of such a run
- * (`Runs.resume`) keeps to the pause and the cap at once too.
+ * Its run goes in the queue and keeps to the guardrails of Settings › Automations there, as a
+ * rule's run that starts alone does: while automations are paused, or while what starts alone (the
+ * rules' and every plugin's triggers') takes as many places as it may at once, it waits there,
+ * never refused for it. Once this trigger launched as many runs today as one automation may, its
+ * run waits for my go-ahead. A plugin's Resume of such a run (`Runs.resume`) is refused while
+ * automations are paused or past the cap at once, with the reason.
  *
  * What the person asked to happen on an event is a rule (`Rules`), not this: a firing they gave
  * their go-ahead to launches as their own launch does.

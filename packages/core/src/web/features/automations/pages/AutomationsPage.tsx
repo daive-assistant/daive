@@ -1,5 +1,5 @@
 import { type AutomationsView, type Firing, pageField } from "@daive/sdk/contracts"
-import { TextView, useT } from "@daive/sdk/i18n/react"
+import { useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
   Banner,
@@ -12,11 +12,8 @@ import {
   PageHeader,
   Section,
   Select,
-  TwoStepButton,
-  toast,
 } from "@daive/sdk/ui"
 import {
-  causeTextOf,
   hrefOf,
   loadableOf,
   navigate,
@@ -25,10 +22,9 @@ import {
   usePath,
   useQuery,
 } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Exit } from "effect"
+import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Hand, History, Pause, Play, Plus, Settings, X, Zap } from "lucide-react"
+import { ArrowRight, Hand, History, Pause, Play, Plus, Settings, X, Zap } from "lucide-react"
 import type { ReactNode } from "react"
 import { preferencesAtom } from "../../settings/index.ts"
 import { usePause } from "../components/AutomationLimits.tsx"
@@ -36,19 +32,16 @@ import { FiringRow } from "../components/FiringRow.tsx"
 import { RuleItem, ruleRoute } from "../components/RuleItem.tsx"
 import { type AutomationWords, useAutomationWords } from "../components/useAutomationWords.ts"
 import { useTargetLabels } from "../components/useTargetLabels.ts"
-import { automationsAtom, dismissFiringsAtom } from "../data/automations.ts"
+import { approvalCountAtom, automationsAtom } from "../data/automations.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import { NEW_RULE_ID } from "../model/editor.ts"
 import {
   firingRulesOf,
   firingsOfRule,
   historyOf,
-  isDismissable,
   isUnknownRule,
   lastFiringsOf,
   rulesByOwner,
-  waitingCountOf,
-  waitingOf,
 } from "../model/rules.ts"
 
 /** How many firings of the history are shown. */
@@ -57,6 +50,9 @@ const HISTORY_SHOWN = 50
 const ALL = "*"
 
 const SETTINGS = "/settings/automations"
+
+/** The queue, where the runs of the automations wait. */
+const RUNS = "/runs"
 
 /** Firings as a list in a card, named by `label`. */
 const FiringList = ({
@@ -81,49 +77,26 @@ const FiringList = ({
   </Card>
 )
 
-/** What waits for my go-ahead, the oldest first; "Dismiss all" drops those of my rules. */
-const WaitingSection = ({
-  firings,
-  words,
-  labels,
-}: {
-  readonly firings: ReadonlyArray<Firing>
-  readonly words: AutomationWords
-  readonly labels: ReadonlyMap<string, string>
-}) => {
+/**
+ * How many runs of the automations wait for my go-ahead, and a link to the queue where they wait;
+ * nothing when none does.
+ */
+const WaitingLine = () => {
   const t = useT(AutomationsWebMessages)
-  const dismiss = useAtomSet(dismissFiringsAtom, { mode: "promiseExit" })
-  const waiting = waitingOf(firings)
-  const dismissable = waiting.filter(isDismissable)
-  const onDismissAll = async () => {
-    const exit = await dismiss({ payload: { ids: dismissable.map((firing) => firing.id) } })
-    if (Exit.isFailure(exit))
-      toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
-  }
+  const count = useAtomValue(approvalCountAtom)
+  if (count === null || count === 0) return null
   return (
-    <Section
-      title={t("waiting.title")}
-      count={waiting.length}
-      description={t("waiting.help")}
+    <Banner
+      tone="waiting"
+      icon={Hand}
       actions={
-        dismissable.length > 1 ? (
-          <TwoStepButton
-            label={t("waiting.dismissAll")}
-            confirmLabel={t("waiting.confirmDismissAll", { count: dismissable.length })}
-            icon={X}
-            size="sm"
-            windowMs={6000}
-            onConfirm={() => void onDismissAll()}
-          />
-        ) : undefined
+        <Button variant="secondary" size="sm" icon={ArrowRight} href={hrefOf(RUNS)}>
+          {t("waiting.open")}
+        </Button>
       }
     >
-      {waiting.length === 0 ? (
-        <EmptyState icon={Hand} title={t("waiting.empty")} size="inline" />
-      ) : (
-        <FiringList label={t("waiting.title")} firings={waiting} words={words} labels={labels} />
-      )}
-    </Section>
+      {t("waiting.count", { count })} {t("waiting.help")}
+    </Banner>
   )
 }
 
@@ -236,7 +209,7 @@ const HistorySection = ({
 }
 
 /**
- * What the page shows once the automations are read: what waits, the rules, the history; or that
+ * What the page shows once the automations are read: the rules and the history; or that
  * the rule `?rule=` names is not known. The labels of the targets shown are read here, once for
  * all the rows.
  */
@@ -255,9 +228,8 @@ const AutomationsBody = ({
 }) => {
   const t = useT(AutomationsWebMessages)
   const firings = firingsOfRule(view.firings, rule)
-  const waiting = waitingOf(firings)
   const history = historyOf(firings)
-  const labels = useTargetLabels([...waiting, ...history.slice(0, HISTORY_SHOWN)])
+  const labels = useTargetLabels(history.slice(0, HISTORY_SHOWN))
   if (rule !== null && isUnknownRule(rule, view.rules, view.firings)) {
     return (
       <EmptyState
@@ -275,7 +247,6 @@ const AutomationsBody = ({
   }
   return (
     <div className="flex flex-col gap-10">
-      <WaitingSection firings={firings} words={words} labels={labels} />
       <RulesSections view={view} words={words} />
       <HistorySection history={history} words={words} labels={labels} filter={filter} />
     </div>
@@ -283,9 +254,10 @@ const AutomationsBody = ({
 }
 
 /**
- * `#/automations`: what waits for my go-ahead (Run, Dismiss), my automations (on or off, how they
- * start, their events, what they launch, their last firing), the rules plugins saved, and the
- * history with why each firing did not launch; `?rule=<owner>/<id>` shows one rule's firings.
+ * `#/automations`: how many of their runs wait for my go-ahead (a link to the queue, where they
+ * wait), my automations (on or off, how they start, their events, what they launch, their last
+ * firing), the rules plugins saved, and the history with why each firing did not launch;
+ * `?rule=<owner>/<id>` shows one rule's firings.
  * The pause is in the header; the limits are in Settings › Automations.
  */
 const AutomationsPage = () => {
@@ -298,13 +270,14 @@ const AutomationsPage = () => {
   const pause = usePause(AsyncResult.isSuccess(preferences) ? preferences.value : null)
   const rule = query.get("rule")
   const view = AsyncResult.isSuccess(automations) ? automations.value : null
+  const approvals = useAtomValue(approvalCountAtom)
   usePageContext({
     owner: "core",
     kind: "page",
     fields: {
       page: pageField.technical("automations"),
       rules: pageField.technical(view?.rules.length ?? null),
-      waiting: pageField.technical(view === null ? null : waitingCountOf(view.firings)),
+      waiting: pageField.technical(approvals),
       rule: pageField.technical(rule),
       paused: pageField.technical(
         AsyncResult.isSuccess(preferences) ? preferences.value.automations.paused : null,
@@ -388,6 +361,7 @@ const AutomationsPage = () => {
             {t("page.paused")}
           </Banner>
         ) : null}
+        <WaitingLine />
         <AsyncContent
           state={loadableOf(automations)}
           skeleton={<ListSkeleton rows={4} />}

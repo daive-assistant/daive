@@ -7,7 +7,7 @@ import {
   type Firing,
   firingIdOf,
   isRunUnderWay,
-  LaunchRefused,
+  type LaunchRefused,
   Refused,
   type Rule,
   type Run,
@@ -18,6 +18,7 @@ import {
   subjectKey,
   type Text,
   TriggersMessages,
+  workingOf,
 } from "@daive/sdk/contracts"
 import { calendarDayOf } from "@daive/sdk/i18n"
 import type { TriggerLaunch } from "@daive/sdk/server"
@@ -29,21 +30,33 @@ import {
   Exit,
   Layer,
   Option,
+  Schedule,
   Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect"
 import { Events } from "../../events/index.ts"
 import { Redactor } from "../../platform/index.ts"
-import { Launcher, RunStore, Runs, startedAlone, triggerKeyOf } from "../../runs/index.ts"
+import {
+  gateStateOf,
+  Launcher,
+  READY_WITHIN_MS,
+  RunStore,
+  Runs,
+  triggerKeyOf,
+} from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
   heldBackOf,
-  launchedAlone,
+  isQueuedOfOwner,
   launchedFor,
   launchedOn,
+  orphanedRuns,
+  RULE_RUNS_WAITING,
+  ruleIn,
   settledFiring,
   triggeredOn,
+  waitingOfRule,
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
 import { Rules } from "./Rules.ts"
@@ -54,42 +67,50 @@ const dayOf = (at: number): string => calendarDayOf(at)
 /**
  * The one firing engine, for as long as the core runs. It reads every event from where it stopped
  * and, for each rule that fires on it (`ruleMatches`: never on what Daive itself made happen), keeps
- * a firing once (a rule fires once per event, across restarts):
- * - a rule that asks first (what a new rule does) waits for my go-ahead;
+ * a firing once (a rule fires once per event, across restarts) and launches its action on the
+ * event's entity: its run goes in the queue, where the gate starts it.
+ * - a rule that asks first (what a new rule does) makes a run that waits for my go-ahead there;
  * - a rule I let start alone, whoever owns it, is judged on what it would start alone now (its
- *   action of this moment, `ActionsNow`): changed since my yes, or its action unknown, it waits
- *   for me, saying why; as I saw it, it launches its action alone on
- *   the event's entity (the rule behind it), unless a guardrail of Settings › Automations
- *   holds it: the pause, the cap of the day and the cap of the runs launched alone at once let it
- *   wait for me; the depth of the chain, the cap of its run's tree and the same action already
- *   there on the target (checked again with the launch) skip it. A launch whose plan needs me
- *   waits for me, and so does one that failed on a defect.
- * The core's own rules wait in the same queue as a plugin's: the Automations page drains both.
+ *   action of this moment, `ActionsNow`): changed since my yes, its run waits for my go-ahead,
+ *   saying why; its action unknown, it is skipped; as I saw it, its run starts alone (the rule
+ *   behind it), unless a guardrail of Settings › Automations holds it: the depth of the chain, the
+ *   cap of its run's tree and the same action already there on the target skip it, the cap of its
+ *   day lets its run wait for my go-ahead. The pause and the places what starts alone may take at
+ *   once are the queue's (`admit`): its run waits there.
+ * Every firing is skipped when `RULE_RUNS_WAITING` runs of its rule already wait, and when its plan
+ * needs me (a workspace, an input): a run needs a whole plan. A launch is kept before it is made:
+ * a restart launches it again, and the run's id, of the rule and the event, makes it once.
  *
- * `launchFor` is what a plugin launches alone, with no rule (its `Triggers` facet): held to the
- * same pause and to the same caps of the day (its trigger's, counted as a rule's) and at once,
- * which counts the rules' runs and the triggers' together. Nothing waits for me there: what they
- * hold back is refused to the plugin, with why.
+ * `launchFor` is what a plugin launches alone, with no rule (its `Triggers` facet): its run goes in
+ * the queue as a rule's that starts alone; past the cap of its trigger's day, it waits for my
+ * go-ahead. The pause and the places at once hold it in the queue, never refused.
  *
  * `resumeFor` is the core's Resume a plugin asks for (its `Runs` facet): a run I am not behind
- * (`Grant.behind`), a step of one too, goes on only within the same pause and cap at once, refused
- * with why otherwise.
- * Whoever launched it, its body is entered with nobody behind it: the plugin's gesture is not mine.
- * My own Resume (`ResumeRun`) is not held.
+ * (`Grant.behind`), a step of one too, goes on only outside the pause and within the places what
+ * starts alone may take (counted as the gate counts them), refused with why otherwise. Whoever
+ * launched it, its body is entered with nobody behind it: the plugin's gesture is not mine. My own
+ * Resume (`ResumeRun`) is not held.
  *
- * `release` is my go-ahead to a firing that waits (`RunQueuedFiring`): its rule, as it is now,
- * launches on its event as a launch of mine, released by me; the guardrails that held it back do not
- * hold me, but a rule I turned off launches nothing.
+ * `forget` cancels the runs a removed rule left in the queue; `withdraw`, those a plugin's rules
+ * launched that it no longer wants.
  */
 export class TriggerEngine extends Context.Service<
   TriggerEngine,
   {
-    /** Launches the firing `id` that waits, on my go-ahead; refused with why it cannot. */
-    readonly release: (id: string) => Effect.Effect<{ readonly run: string }, Refused>
-    /** Launches `launch` of the plugin `plugin` alone; refused with the guardrail that holds it. */
+    /** Launches `launch` of the plugin `plugin` alone: its run, in the queue. */
     readonly launchFor: (plugin: string, launch: TriggerLaunch) => Effect.Effect<Run, LaunchRefused>
     /** The core's Resume of the run `id`, asked by a plugin; refused with the guardrail that holds it. */
     readonly resumeFor: (id: string) => Effect.Effect<RunSummary, Refused>
+    /**
+     * The runs the rules of `owner` that are gone left in the queue are cancelled, saying their
+     * automation was deleted: after a rule is removed or replaced.
+     */
+    readonly forget: (owner: string) => Effect.Effect<void>
+    /**
+     * The runs `ids`, launched by rules of `owner` and still in the queue, are cancelled, saying
+     * their automation withdrew them. Refused, nothing cancelled, when one is not such a run.
+     */
+    readonly withdraw: (owner: string, ids: ReadonlyArray<string>) => Effect.Effect<void, Refused>
   }
 >()("@daive/core/server/triggers/TriggerEngine") {
   static readonly layer = Layer.effect(
@@ -97,6 +118,16 @@ export class TriggerEngine extends Context.Service<
     Effect.suspend(() => make),
   )
 }
+
+/** The name of a rule as its notes say it: the person's own, else its id. */
+const nameOf = (rule: Rule) => (rule.name.trim() === "" ? rule.id : rule.name)
+
+/** The keys of the notes a firing of an older home may keep as the reason its run waits for me. */
+const KEPT_NOTES = new Set(
+  ["note.changed", "note.capReached", "note.paused", "note.atOnce"].map(
+    (key) => `core.triggers.${key}`,
+  ),
+)
 
 const make = Effect.gen(function* () {
   const rules = yield* Rules
@@ -107,27 +138,16 @@ const make = Effect.gen(function* () {
   const store = yield* RunStore
   const redactor = yield* Redactor
   const actionsNow = yield* ActionsNow
+  const openedAt = yield* Clock.currentTimeMillis
 
   /** A cause as the log may keep it: scrubbed of the vault's secrets. */
   const loggable = (cause: Cause.Cause<unknown>) =>
     Effect.map(redactor.scrubber, (scrub) => scrub(Cause.pretty(cause)))
 
-  // A launch a stop cut: settled launched when its run was made (it is the run launched for its
-  // rule and event), else it waits for me. Never launched twice.
-  yield* rules.recover((firing) =>
-    Effect.map(SubscriptionRef.get(store.runs), (all) => {
-      const rule = ruleKeyOf({ owner: firing.owner, id: firing.rule })
-      for (const run of all.values()) {
-        const by = run.launchedBy
-        if (by._tag === "Rule" && by.rule === rule && by.event === firing.event.id) return run.id
-      }
-      return null
-    }),
-  )
   // Where the reading starts: where it stopped, or now on the very first start.
   const from = (yield* rules.readUpTo) ?? { at: yield* Clock.currentTimeMillis, id: "" }
 
-  /** A run of `rule`'s action on `target` that is not over, if one is. */
+  /** A run of `rule`'s action on `target` that is not over (one in the queue included), if one is. */
   const liveOn = (rule: Rule, target: EntityRef) =>
     Stream.runHead(runs.changes({ subject: subjectKey(rule.subject), target, limit: 20 })).pipe(
       Effect.map((found) =>
@@ -138,14 +158,12 @@ const make = Effect.gen(function* () {
       ),
     )
 
-  /** How many runs launched alone are under way now. */
-  const aloneUnderWay = Effect.map(SubscriptionRef.get(store.runs), (all) =>
-    launchedAlone(all.values(), startedAlone),
-  )
+  /** The runs kept now. */
+  const runsNow = SubscriptionRef.get(store.runs)
 
   /**
    * Where a firing on no target runs: the workspace of the run its event happened in, else the
-   * rule's own (`RuleSpec.workspace`), else none (it waits for me).
+   * rule's own (`RuleSpec.workspace`), else none (its plan needs one: it is skipped).
    */
   const workspaceOf = (rule: Rule, event: DaiveEvent, target: EntityRef | null) =>
     target !== null
@@ -160,9 +178,69 @@ const make = Effect.gen(function* () {
 
   /**
    * One launch alone at a time, from its guardrails to its run kept: a rule and a plugin's trigger
-   * at the same moment never both take the last place under a cap.
+   * at the same moment never both take the last start of a day.
    */
   const oneAlone = (yield* Semaphore.make(1)).withPermits(1)
+
+  /**
+   * `firing` of `rule` on `event` launched: kept `launching` first, launched and settled in one
+   * go (nothing stops it in between; a stop of Daive in between finds it launching, and launches it
+   * again). `asks`: its run waits for my go-ahead, saying why. Settled `launched` with its run, or
+   * `skipped` with why: a plan that needs me, the same action there meanwhile, a launch that died.
+   * `again`: launched a second time, after a stop; the run the first made is given back as it is.
+   */
+  const launchFiring = (
+    firing: Firing,
+    rule: Rule,
+    event: DaiveEvent,
+    workspace: string | null,
+    asks: Text | null,
+    again = false,
+  ) =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const mode = asks === null ? "alone" : "ask"
+        yield* rules.keep({ ...firing, mode, status: "launching", run: null, note: asks })
+        const launched = yield* Effect.exit(
+          launcher.launchByRule(rule, {
+            event: event.id,
+            depth: firing.depth,
+            target: firing.target,
+            workspace,
+            outside: event.trust === "outside",
+            // Checked again with the launch: a run of mine started meanwhile is not doubled.
+            notTwice: asks === null && !again,
+            approval: asks,
+          }),
+        )
+        const at = yield* Clock.currentTimeMillis
+        if (Exit.isSuccess(launched)) {
+          return yield* rules.settle(firing.id, (one) =>
+            settledFiring(one, "launched", at, { run: launched.value.id, note: asks }),
+          )
+        }
+        const failure = Option.getOrUndefined(Exit.findErrorOption(launched))
+        if (failure === undefined) {
+          // A defect of the launch: skipped, with why, rather than launching until a restart.
+          yield* Effect.logError("A rule could not be launched", yield* loggable(launched.cause))
+          return yield* rules.settle(firing.id, (one) =>
+            settledFiring(one, "skipped", at, {
+              note: TriggersMessages.text("note.launchFailed"),
+            }),
+          )
+        }
+        // The same action there meanwhile: skipped, naming its run, as the check before does.
+        const busy = firing.target === null ? undefined : yield* liveOn(rule, firing.target)
+        yield* rules.settle(firing.id, (one) =>
+          busy !== undefined && failure.needs.some((need) => need._tag === "Busy")
+            ? settledFiring(one, "skipped", at, {
+                run: busy.id,
+                note: TriggersMessages.text("note.busy"),
+              })
+            : settledFiring(one, "skipped", at, { note: heldBackOf(failure) }),
+        )
+      }),
+    )
 
   const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (given: Rule, event: DaiveEvent) {
     const id = firingIdOf(given, event.id)
@@ -194,92 +272,47 @@ const make = Effect.gen(function* () {
       at: now,
       settledAt: now,
     }
-    const kept = (status: "queued" | "skipped", more: Parameters<typeof settledFiring>[3] = {}) =>
-      rules.keep(settledFiring(firing, status, now, more))
-    if (standing === "ask") return yield* kept("queued")
-    if (standing === "unknown") {
-      return yield* kept("queued", { note: TriggersMessages.text("note.actionUnknown") })
-    }
-    if (standing === "changed") {
-      return yield* kept("queued", { note: TriggersMessages.text("note.changed") })
-    }
-    // Allowed before Daive kept what I saw: what it sees now is adopted as what I saw.
-    if (rule.allowed?.saw === null && sight !== null) {
-      yield* rules.adopt(rule.owner, rule.id, sight)
-    }
-    const guard = (yield* preferences.get).automations
-    if (guard.paused) return yield* kept("queued", { note: TriggersMessages.text("note.paused") })
-    if (firing.depth > guard.depth) {
-      return yield* kept("skipped", {
-        note: TriggersMessages.text("note.depth", { depth: guard.depth }),
-      })
-    }
-    if (root !== null) {
-      const count = launchedFor(held, rule, root)
-      if (count >= guard.perRun) {
-        return yield* kept("skipped", { note: TriggersMessages.text("note.perRun", { count }) })
+    const skipped = (note: Text, run: string | null = null) =>
+      rules.keep(settledFiring(firing, "skipped", now, { note, run }))
+    // Its action is not known now: nothing can be planned.
+    if (standing === "unknown") return yield* skipped(TriggersMessages.text("note.actionUnknown"))
+    let asks: Text | null =
+      standing === "ask"
+        ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
+        : standing === "changed"
+          ? TriggersMessages.text("note.changed")
+          : null
+    if (asks === null) {
+      // Allowed before Daive kept what I saw: what it sees now is adopted as what I saw.
+      if (rule.allowed?.saw === null && sight !== null) {
+        yield* rules.adopt(rule.owner, rule.id, sight)
+      }
+      const guard = (yield* preferences.get).automations
+      if (firing.depth > guard.depth) {
+        return yield* skipped(TriggersMessages.text("note.depth", { depth: guard.depth }))
+      }
+      if (root !== null) {
+        const count = launchedFor(held, rule, root)
+        if (count >= guard.perRun) {
+          return yield* skipped(TriggersMessages.text("note.perRun", { count }))
+        }
+      }
+      if (target !== null) {
+        const live = yield* liveOn(rule, target)
+        if (live !== undefined) return yield* skipped(TriggersMessages.text("note.busy"), live.id)
+      }
+      const today = launchedOn(held, rule, dayOf(now), dayOf)
+      if (today >= guard.perRuleDay) {
+        asks = TriggersMessages.text("note.capReached", { count: today })
       }
     }
-    if (target !== null) {
-      const live = yield* liveOn(rule, target)
-      if (live !== undefined) {
-        return yield* kept("skipped", { run: live.id, note: TriggersMessages.text("note.busy") })
-      }
-    }
-    const today = launchedOn(held, rule, dayOf(now), dayOf)
-    if (today >= guard.perRuleDay) {
-      return yield* kept("queued", {
-        note: TriggersMessages.text("note.capReached", { count: today }),
-      })
-    }
-    const alone = yield* aloneUnderWay
-    if (alone >= guard.atOnce) {
-      return yield* kept("queued", { note: TriggersMessages.text("note.atOnce", { count: alone }) })
+    const waiting = waitingOfRule((yield* runsNow).values(), ruleKeyOf(rule))
+    if (waiting >= RULE_RUNS_WAITING) {
+      return yield* skipped(TriggersMessages.text("note.crowded", { count: waiting }))
     }
     // An event with no target happened in a run, perhaps: what it launches goes in its workspace.
     const workspace = yield* workspaceOf(rule, event, target)
-    // Kept before it launches, launched and settled in one go: nothing stops it in between, and a
-    // stop of Daive in between finds it launching, and its run when there is one (`recover`).
-    yield* Effect.uninterruptible(
-      Effect.gen(function* () {
-        yield* rules.keep(firing)
-        const launched = yield* Effect.exit(
-          launcher.launchByRule(rule, {
-            event: event.id,
-            depth: firing.depth,
-            target,
-            workspace,
-            outside: event.trust === "outside",
-            // Checked again with the launch: a run of mine started meanwhile is not doubled.
-            notTwice: true,
-          }),
-        )
-        const at = yield* Clock.currentTimeMillis
-        if (Exit.isSuccess(launched)) {
-          return yield* rules.settle(id, (one) =>
-            settledFiring(one, "launched", at, { run: launched.value.id }),
-          )
-        }
-        const failure = Option.getOrUndefined(Exit.findErrorOption(launched))
-        if (failure === undefined) {
-          // A defect of the launch: it waits for me, with why, rather than launching until a restart.
-          yield* Effect.logError("A rule could not be launched", yield* loggable(launched.cause))
-          return yield* rules.settle(id, (one) =>
-            settledFiring(one, "queued", at, { note: TriggersMessages.text("note.launchFailed") }),
-          )
-        }
-        // The same action started there meanwhile: skipped, as the check above does.
-        const busy = target === null ? undefined : yield* liveOn(rule, target)
-        yield* rules.settle(id, (one) =>
-          busy !== undefined && failure.needs.some((need) => need._tag === "Busy")
-            ? settledFiring(one, "skipped", at, {
-                run: busy.id,
-                note: TriggersMessages.text("note.busy"),
-              })
-            : settledFiring(one, "queued", at, { note: heldBackOf(failure) }),
-        )
-      }),
-    )
+    yield* launchFiring(firing, rule, event, workspace, asks)
   })
 
   /** One event: a firing for each rule that fires on it, then the reading goes past it. */
@@ -296,80 +329,76 @@ const make = Effect.gen(function* () {
       ),
     )
 
+  /**
+   * Waits until the action `subject` is known to the catalog, as the queue's gate waits for the
+   * kinds: `READY_WITHIN_MS` from the start at most.
+   */
+  const untilKnown = (subject: Rule["subject"]) =>
+    Effect.gen(function* () {
+      const left = openedAt + READY_WITHIN_MS - (yield* Clock.currentTimeMillis)
+      if (left <= 0) return
+      yield* actionsNow.get(subject).pipe(
+        Effect.flatMap((found) => (found === null ? Effect.fail("unknown" as const) : Effect.void)),
+        Effect.retry(Schedule.spaced("250 millis")),
+        Effect.timeoutOption(left),
+        Effect.ignore,
+      )
+    })
+
+  /**
+   * A firing kept before its launch whose launch a stop cut (`launching`), or one of an older home
+   * that waited for my go-ahead (`setAside`), launched now, once its action is known: its run waits
+   * for my go-ahead when it did (`asks`). Skipped when its rule or its event is gone.
+   */
+  const relaunch = (firing: Firing, asks: (rule: Rule) => Text | null) =>
+    Effect.gen(function* () {
+      const rule = ruleIn(yield* rules.list, firing.owner, firing.rule)
+      if (rule !== undefined) yield* untilKnown(rule.subject)
+      const event = yield* events.get(firing.event.id)
+      yield* oneAlone(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const skipped = (key: "note.ruleGone" | "note.eventGone") =>
+            rules.keep(settledFiring(firing, "skipped", now, { note: TriggersMessages.text(key) }))
+          if (rule === undefined) return yield* skipped("note.ruleGone")
+          if (event === undefined) return yield* skipped("note.eventGone")
+          const workspace = yield* workspaceOf(rule, event, firing.target)
+          yield* launchFiring(firing, rule, event, workspace, asks(rule), true)
+        }),
+      )
+    })
+
+  const asksFirst = (rule: Rule) => TriggersMessages.text("note.asks", { rule: nameOf(rule) })
+
+  // What a stop cut, launched again (its run, if it was made, is given back: one run); then what
+  // an older home left waiting for my go-ahead, as runs that wait for it.
+  yield* Effect.gen(function* () {
+    const cut = (yield* rules.firings).filter((one) => one.status === "launching")
+    for (const firing of cut) {
+      yield* relaunch(firing, (rule) =>
+        firing.mode === "alone" ? null : (firing.note ?? asksFirst(rule)),
+      )
+    }
+    for (const firing of yield* rules.setAside) {
+      yield* relaunch(firing, (rule) =>
+        firing.mode === "alone" &&
+        firing.note !== null &&
+        "key" in firing.note &&
+        KEPT_NOTES.has(firing.note.key)
+          ? firing.note
+          : asksFirst(rule),
+      )
+    }
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.flatMap(loggable(cause), (scrubbed) =>
+        Effect.logError("A firing kept from before could not be launched", scrubbed),
+      ),
+    ),
+    Effect.forkScoped,
+  )
+
   yield* events.follow(from).pipe(Stream.runForEach(read), Effect.forkScoped)
-
-  const refused = (
-    key:
-      | "release.gone"
-      | "release.notWaiting"
-      | "release.ruleGone"
-      | "release.ruleOff"
-      | "release.eventGone",
-  ) => new Refused({ message: TriggersMessages.text(key) })
-
-  // One go-ahead at a time: two clicks never launch a firing twice.
-  const releasing = yield* Semaphore.make(1)
-  const release = Effect.fn("triggers.TriggerEngine.release")(function* (id: string) {
-    return yield* releasing.withPermits(1)(
-      Effect.gen(function* () {
-        const firing = (yield* rules.firings).find((one) => one.id === id)
-        if (firing === undefined) return yield* refused("release.gone")
-        if (firing.status !== "queued") return yield* refused("release.notWaiting")
-        const rule = (yield* rules.list).find(
-          (one) => one.owner === firing.owner && one.id === firing.rule,
-        )
-        if (rule === undefined) return yield* refused("release.ruleGone")
-        // A rule I turned off since launches nothing, not even what it left waiting.
-        if (!rule.enabled) return yield* refused("release.ruleOff")
-        // What it launches receives the event: one no longer kept would reach it empty.
-        const event = yield* events.get(firing.event.id)
-        if (event === undefined) return yield* refused("release.eventGone")
-        const workspace = yield* workspaceOf(rule, event, firing.target)
-        // Kept as launching first, as the engine does: a stop in between leaves it waiting for me
-        // again (`recover`), and a lost connection does not cut the launch from its settling.
-        return yield* Effect.uninterruptible(
-          Effect.gen(function* () {
-            // `released` from now on: a restart that finds its run knows it was my go-ahead.
-            yield* rules.settle(id, (one) => ({ ...one, status: "launching", released: true }))
-            const launched = yield* Effect.exit(
-              launcher.launchByRule(rule, {
-                event: firing.event.id,
-                depth: firing.depth,
-                target: firing.target,
-                workspace,
-                outside: event.trust === "outside",
-                released: true,
-              }),
-            )
-            if (Exit.isFailure(launched)) {
-              const failure = Option.getOrUndefined(Exit.findErrorOption(launched))
-              // A defect: it waits for me again, with why, rather than launching until a restart.
-              if (failure === undefined) {
-                yield* Effect.logError(
-                  "A firing could not be launched",
-                  yield* loggable(launched.cause),
-                )
-              }
-              const failed = TriggersMessages.text("note.launchFailed")
-              yield* rules.settle(id, ({ released: _, ...one }) => ({
-                ...one,
-                status: "queued",
-                ...(failure === undefined ? { note: failed } : {}),
-              }))
-              return yield* new Refused({ message: failure?.message ?? failed })
-            }
-            const at = yield* Clock.currentTimeMillis
-            yield* rules.settle(id, (one) => ({
-              ...settledFiring(one, "launched", at, { run: launched.value.id, note: null }),
-              subject: rule.subject,
-              released: true,
-            }))
-            return { run: launched.value.id }
-          }),
-        )
-      }),
-    )
-  })
 
   const launchFor = Effect.fn("triggers.TriggerEngine.launchFor")(function* (
     plugin: string,
@@ -377,26 +406,29 @@ const make = Effect.gen(function* () {
   ) {
     return yield* oneAlone(
       Effect.gen(function* () {
-        const held = (message: Text) => new LaunchRefused({ needs: [], message })
         const guard = (yield* preferences.get).automations
-        if (guard.paused) return yield* held(TriggersMessages.text("note.paused"))
         const now = yield* Clock.currentTimeMillis
         const today = triggeredOn(
-          (yield* SubscriptionRef.get(store.runs)).values(),
+          (yield* runsNow).values(),
           triggerKeyOf(plugin, launch.trigger),
           dayOf(now),
           dayOf,
         )
-        if (today >= guard.perRuleDay) {
-          return yield* held(TriggersMessages.text("note.capReached", { count: today }))
-        }
-        const alone = yield* aloneUnderWay
-        if (alone >= guard.atOnce) {
-          return yield* held(TriggersMessages.text("note.atOnce", { count: alone }))
-        }
-        return yield* launcher.launchByTrigger(plugin, launch)
+        // Past the cap of its day, it waits for my go-ahead, as a rule's run does.
+        const asks =
+          today >= guard.perRuleDay
+            ? TriggersMessages.text("note.capReached", { count: today })
+            : null
+        return yield* launcher.launchByTrigger(plugin, launch, asks)
       }),
     )
+  })
+
+  /** How many places what started alone takes now, as the gate counts them. */
+  const aloneWorking = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const state = gateStateOf(yield* runsNow, new Set(), [], yield* preferences.get, now)
+    return workingOf(state.runs).alone
   })
 
   const resumeFor = Effect.fn("triggers.TriggerEngine.resumeFor")(function* (id: string) {
@@ -409,7 +441,7 @@ const make = Effect.gen(function* () {
           if (aloneHeldUntil(guard, yield* Clock.currentTimeMillis) !== null) {
             return yield* held(TriggersMessages.text("note.paused"))
           }
-          const alone = yield* aloneUnderWay
+          const alone = yield* aloneWorking
           if (alone >= guard.atOnce) {
             return yield* held(TriggersMessages.text("note.atOnce", { count: alone }))
           }
@@ -419,5 +451,28 @@ const make = Effect.gen(function* () {
     )
   })
 
-  return TriggerEngine.of({ release, launchFor, resumeFor })
+  const forget = Effect.fn("triggers.TriggerEngine.forget")(function* (owner: string) {
+    const left = yield* rules.list
+    const ids = orphanedRuns((yield* runsNow).values(), owner, left)
+    const why = TriggersMessages.text("note.ruleDeleted")
+    yield* Effect.forEach(ids, (one) => launcher.cancelQueued(one, why), { discard: true })
+  })
+
+  const withdraw = Effect.fn("triggers.TriggerEngine.withdraw")(function* (
+    owner: string,
+    ids: ReadonlyArray<string>,
+  ) {
+    const all = yield* runsNow
+    const theirs = (one: string) => {
+      const run = all.get(one)
+      return run !== undefined && isQueuedOfOwner(run, owner)
+    }
+    if (!ids.every(theirs)) {
+      return yield* new Refused({ message: TriggersMessages.text("refused.notTheirs") })
+    }
+    const why = TriggersMessages.text("note.withdrawn")
+    yield* Effect.forEach(ids, (one) => launcher.cancelQueued(one, why), { discard: true })
+  })
+
+  return TriggerEngine.of({ launchFor, resumeFor, forget, withdraw })
 })

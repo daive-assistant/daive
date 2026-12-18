@@ -9,7 +9,6 @@ import {
   DEFAULT_RULE_MODE,
   Firing,
   firingIdOf,
-  isFiringWaiting,
   type Rule,
   RuleSpec,
   ruleKeyOf,
@@ -104,7 +103,7 @@ describe("rules and firings", () => {
     assert.isFalse(decodes({ ...spec, enabled: "always" }))
   })
 
-  it("says which firings wait for my go-ahead", () => {
+  it("keeps a firing launched or skipped, never one that waits: its run waits in the queue", () => {
     const firing = (status: Firing["status"]): Firing => ({
       id: firingIdOf(rule(), "e1"),
       owner: CORE_RULES_OWNER,
@@ -122,27 +121,16 @@ describe("rules and firings", () => {
       at: 200,
       settledAt: 200,
     })
-    assert.isTrue(Schema.is(Firing)(firing("queued")))
-    assert.deepStrictEqual(
-      (["launching", "launched", "queued", "skipped"] as const).map((status) =>
-        isFiringWaiting(firing(status)),
-      ),
-      [false, false, true, false],
-    )
+    for (const status of ["launching", "launched", "skipped"] as const) {
+      assert.isTrue(Schema.is(Firing)(firing(status)), status)
+    }
+    assert.isFalse(Schema.is(Firing)({ ...firing("launched"), status: "queued" }))
   })
 
   it("serves the rules of the core beside the firings", () => {
     assert.deepStrictEqual(
       [...TriggerRpcs.requests.keys()],
-      [
-        "WatchAutomations",
-        "RunQueuedFiring",
-        "SaveRule",
-        "AllowAlone",
-        "AskFirst",
-        "DeleteRule",
-        "DismissFirings",
-      ],
+      ["WatchAutomations", "SaveRule", "AllowAlone", "AskFirst", "DeleteRule"],
     )
   })
 })
@@ -162,8 +150,12 @@ describe("the catalog of the firing engine", () => {
     assert.include(said(1), "1 run launched alone is")
     assert.include(said(3), "3 runs launched alone are")
     assert.include(
-      registry.render(TriggersMessages.text("notice.waiting", { rule: "Fix CI", count: 2 }), "en"),
-      "Fix CI: 2 launches wait",
+      registry.render(TriggersMessages.text("note.capReached", { count: 10 }), "en"),
+      "started 10 runs today",
+    )
+    assert.include(
+      registry.render(TriggersMessages.text("note.asks", { rule: "Fix CI" }), "en"),
+      "The automation “Fix CI” asks first.",
     )
     assert.deepStrictEqual(unknown, [])
   })

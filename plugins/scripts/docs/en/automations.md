@@ -45,7 +45,7 @@ The log of the run keeps each write, with whether I confirmed it or approved it 
 
 A write the script does not declare asks me, as everywhere: the run waits, a notification tells me, and the card shows exactly what will leave. An agent the script launches gets what the script's run may do, never more (who answers for it, the widest mode, how deep and how many more runs its tree may start), and its session runs in my default permission mode at most.
 
-The caps of automations hold: starts per day and per rule, depth, the same target, at once, and the global pause (Settings › Automations). A plugin's trigger holds to the pause, to its own starts per day and to the runs at once: past them, its launch is refused to the plugin, which tells me or tries later.
+The caps of automations hold: starts per day and per rule, depth, the same target, the places of the queue for what starts alone, and the global pause (Settings › Automations). A plugin's trigger holds to them too: during the pause or with every place taken, its run waits in the queue; past its own starts of the day, it waits there for my go-ahead. It is never refused for them.
 
 ## A loop through a script
 

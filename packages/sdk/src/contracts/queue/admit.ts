@@ -40,6 +40,25 @@ export const isStepIn =
     run.parent !== null && isLive(byId.get(run.parent))
 
 /**
+ * The places taken now among `runs`: every busy leaf (`placesOf`), and those of the families that
+ * started alone (their root's `alone`), what `automations.atOnce` holds. What `admit` counts, and
+ * what holds a plugin's Resume of a run launched alone.
+ */
+export const workingOf = (
+  runs: ReadonlyArray<GateRun>,
+): { readonly working: number; readonly alone: number } => {
+  const byId = new Map(runs.map((run) => [run.id, run]))
+  const { ancestorsOf, leaves } = placesOf(
+    runs.map((run) => ({ id: run.id, parent: run.parent, busy: isBusy(run) })),
+  )
+  const familyOf = (run: { readonly id: string }) => ancestorsOf(run.id).at(-1)?.id ?? run.id
+  return {
+    working: leaves.length,
+    alone: leaves.filter((leaf) => byId.get(familyOf(leaf))?.alone === true).length,
+  }
+}
+
+/**
  * The gate, a pure function: which queued run starts now, in what order they are considered, and
  * why each other one waits. The server, the page and the pill call it on the same `GateState`.
  *
@@ -66,8 +85,7 @@ export const admit = (
   for (const leaf of leaves) places.set(familyOf(leaf), (places.get(familyOf(leaf)) ?? 0) + 1)
   const placesHeld = (run: GateRun) => places.get(familyOf(run)) ?? 0
   const aloneOf = (run: GateRun) => byId.get(familyOf(run))?.alone ?? run.alone
-  const working = leaves.length
-  const aloneWorking = leaves.filter((leaf) => byId.get(familyOf(leaf))?.alone === true).length
+  const { working, alone: aloneWorking } = workingOf(runs)
   /** A started tree always has a place: no step waits for its first one. */
   const isFree = (run: GateRun) => isStep(run) && (lent(run.id) || placesHeld(run) === 0)
   // --- order: finish what started, then the roots as I ranked them, then the extra steps.

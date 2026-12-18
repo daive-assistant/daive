@@ -84,12 +84,6 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     level: "info",
   },
   {
-    kind: "automation.waiting",
-    label: TriggersMessages.text("notice.waitingLabel"),
-    help: TriggersMessages.text("notice.waitingHelp"),
-    level: "attention",
-  },
-  {
     kind: "automation.changed",
     label: TriggersMessages.text("notice.changedLabel"),
     help: TriggersMessages.text("notice.changedHelp"),
