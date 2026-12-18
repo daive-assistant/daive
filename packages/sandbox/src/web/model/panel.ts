@@ -3,7 +3,7 @@
  * the tab shown, its size.
  */
 
-export const DEVTOOLS_TABS = ["world", "pageContext", "faults", "sandbox"] as const
+export const DEVTOOLS_TABS = ["world", "pageContext", "faults", "sandbox", "speed"] as const
 export type DevtoolsTab = (typeof DEVTOOLS_TABS)[number]
 
 /** `compact`: a column in the corner; `large`: most of the window's height and a wider column. */

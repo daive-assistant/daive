@@ -11,6 +11,7 @@ import { DEVTOOLS_TABS, type DevtoolsTab } from "../model/panel.ts"
 import { FaultsTab } from "./FaultsTab.tsx"
 import { PageContextTab } from "./PageContextTab.tsx"
 import { SandboxTab } from "./SandboxTab.tsx"
+import { SpeedTab } from "./SpeedTab.tsx"
 import { usePanel } from "./usePanel.ts"
 import { WorldTab } from "./WorldTab.tsx"
 
@@ -18,8 +19,8 @@ import { WorldTab } from "./WorldTab.tsx"
  * The Devtools of the sandbox: a button in the bottom right corner, above the footer bar, that
  * carries a badge while a fault holds (its count and a triangle, not a color alone); and the panel
  * it opens, non-modal (the page stays usable beside it, and a modal dialog of the page leaves both
- * usable: `StaysInteractive`), in two sizes, its tabs "World", "Page context", "Faults" and
- * "Sandbox". Open or not, its tab and its size are remembered in the browser. Its default export
+ * usable: `StaysInteractive`), in two sizes, its tabs "World", "Page context", "Faults",
+ * "Sandbox" and "Speed". Open or not, its tab and its size are remembered in the browser. Its default export
  * is the lazy chunk the web shell loads, with what it hands it (`DevtoolsHost`).
  */
 const Devtools = (host: DevtoolsHost) => {
@@ -37,6 +38,7 @@ const Devtools = (host: DevtoolsHost) => {
     pageContext: t("tabPageContext"),
     faults: t("tabFaults"),
     sandbox: t("tabSandbox"),
+    speed: t("tabSpeed"),
   }
   const large = panel.size === "large"
   return (
@@ -119,6 +121,8 @@ const Devtools = (host: DevtoolsHost) => {
                   <PageContextTab />
                 ) : tab === "faults" ? (
                   <FaultsTab />
+                ) : tab === "speed" ? (
+                  <SpeedTab />
                 ) : (
                   <SandboxTab host={host} />
                 )}
