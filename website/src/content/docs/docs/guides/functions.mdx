@@ -88,14 +88,43 @@ itself. A script runs with your rights; it is not a sandbox.
 ## A tool for every session
 
 A **session tool** is a tool a plugin gives Claude Code, outside the catalog: here, the issues you
-pinned. `everywhere: true` gives it to every session; without it, only to a session that names it.
-Its name for the model is `tracker_pinned`. `trust: "team"` says that what it returns was written
-by others: data, not instructions.
+pinned. The handle declares what the model reads of it, its description and its parameters, under
+its name; its name for the model is `tracker_pinned`.
+
+```ts title="plugins/tracker/src/shared/tools.ts"
+import { tool } from "@daive/sdk/plugin"
+import { Schema } from "effect"
+
+/** The tools the tracker gives Claude Code's sessions, by name. */
+export const TOOLS = {
+  pinned: tool({
+    description: "Lists the open issues of the tracker that I pinned: id, title, assignee.",
+    parameters: Schema.Struct({}),
+  }),
+}
+```
+
+The handle takes them, in `src/shared/plugin.ts`: an import, and one line after `events`:
+
+```ts title="plugins/tracker/src/shared/plugin.ts"
+import { TOOLS } from "./tools.ts"
+```
+
+```ts title="plugins/tracker/src/shared/plugin.ts"
+  tools: TOOLS,
+```
+
+The server side says what a call does, registered by the handle's reference
+(`TrackerPlugin.tools.pinned`): its handler takes the parameters as they decode, typed.
+`everywhere: true` gives it to every session; without it, only to a session that names it.
+`trust: "team"` says that what it returns was written by others: data, not instructions. A tool
+that `writes` declares `confirm`, with the preview of what each call writes: every call asks you.
 
 ```ts title="plugins/tracker/src/server/tools.ts"
-import { SessionTools, sessionTool } from "@daive/sdk/server"
-import { Effect, Option, Schema, Stream } from "effect"
+import { SessionTools } from "@daive/sdk/server"
+import { Effect, Option, Stream } from "effect"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import type { RemoteIssue } from "../shared/remote.ts"
 import { Pins } from "./pins.ts"
 
@@ -104,25 +133,20 @@ export const registerTools = (open: Stream.Stream<ReadonlyArray<RemoteIssue>>) =
   Effect.gen(function* () {
     const tools = yield* SessionTools
     const pins = yield* Pins
-    yield* tools.register(
-      sessionTool({
-        name: "pinned",
-        description: "Lists the open issues of the tracker that I pinned: id, title, assignee.",
-        parameters: Schema.Struct({}),
-        everywhere: true,
-        // Titles are written by the team.
-        trust: "team",
-        label: TrackerMessages.text("pinnedTool"),
-        handler: () =>
-          Effect.gen(function* () {
-            const pinned = yield* pins.pinned
-            const issues = yield* Stream.runHead(open)
-            return Option.getOrElse(issues, () => [])
-              .filter((issue) => pinned.includes(issue.id))
-              .map(({ id, title, assignee }) => ({ id, title, assignee }))
-          }),
-      }),
-    )
+    yield* tools.register(TrackerPlugin.tools.pinned, {
+      everywhere: true,
+      // Titles are written by the team.
+      trust: "team",
+      label: TrackerMessages.text("pinnedTool"),
+      handler: () =>
+        Effect.gen(function* () {
+          const pinned = yield* pins.pinned
+          const issues = yield* Stream.runHead(open)
+          return Option.getOrElse(issues, () => [])
+            .filter((issue) => pinned.includes(issue.id))
+            .map(({ id, title, assignee }) => ({ id, title, assignee }))
+        }),
+    })
   })
 ```
 
@@ -159,7 +183,8 @@ Its label, in `src/messages.ts`:
     pinnedTool: "Reads my pinned issues",
 ```
 
-And the conversation of the sandbox calls it before it comments:
+And the conversation of the sandbox calls it before it comments, by the same reference: a name or
+an argument mistyped is an error of `pnpm typecheck`.
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
   conversations: [
@@ -167,8 +192,11 @@ And the conversation of the sandbox calls it before it comments:
       turns: [
         [
           step.say("I will read the issues you pinned, then comment on #2."),
-          step.callDaive("tracker_pinned", {}),
-          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.callDaive(TrackerPlugin.tools.pinned, {}),
+          step.callDaive(toolOf("tracker", "comment"), {
+            target: "#2",
+            body: "The export misses the dates.",
+          }),
           step.say("Done."),
         ],
       ],

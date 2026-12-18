@@ -429,9 +429,11 @@ The words, in `src/messages.ts`:
 The fake tracker takes a comment, and records it among the **fake writes** that the Devtools show.
 A **conversation** is what the scripted Claude Code says and calls, turn by turn: this one calls
 `tracker_comment` on issue #2. Four changes to the sandbox entry. Its imports gain
-`conversation`, `FakeWrites` and `step`:
+`conversation`, `FakeWrites` and `step`, and `toolOf`, which names the tool the core makes of an
+operation (`toolOf("tracker", "comment")` is `tracker_comment`):
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
+import { toolOf } from "@daive/sdk/plugin"
 import {
   conversation,
   defineCue,
@@ -488,7 +490,10 @@ And `defineSandboxPlugin` gets the conversation, after `cues`:
       turns: [
         [
           step.say("I will say on issue #2 what I found."),
-          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.callDaive(toolOf("tracker", "comment"), {
+            target: "#2",
+            body: "The export misses the dates.",
+          }),
           step.say("Done."),
         ],
       ],

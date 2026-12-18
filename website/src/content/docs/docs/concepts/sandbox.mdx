@@ -17,16 +17,19 @@ import { conversation, defineCue, defineSandboxPlugin, step } from "@daive/sdk/s
 import { Effect } from "effect"
 import { Hello } from "../shared/plugin.ts"
 
+/** Someone waves back: what the conversation `greets` waits for. */
+const wave = defineCue({ name: "wave", description: "Someone waves back", run: () => Effect.void })
+
 export default defineSandboxPlugin(Hello, {
   seed: (seed) => Effect.void,
-  cues: [defineCue({ name: "wave", description: "Someone waves back", run: () => Effect.void })],
+  cues: [wave],
   conversations: [
     conversation("greets", {
       turns: [
         [
           step.say("I will greet Ada."),
-          step.callDaive("hello_greet", { name: "Ada" }),
-          step.waitCue("wave"),
+          step.callDaive(Hello.tools.greet, { name: "Ada" }),
+          step.waitCue(wave),
           step.say("Ada waved back."),
         ],
       ],
@@ -66,12 +69,15 @@ the Devtools.
 ## Cues and conversations
 
 A **cue** is something that happens in the fake world: `daive happen hello/wave`, or a button in the
-Devtools. A scripted session waiting on `step.waitCue("wave")` goes on once the cue ran.
+Devtools. A scripted session waiting on `step.waitCue(wave)`, the cue itself, goes on once the cue
+ran.
 
 A **conversation** is what the scripted Claude Code says, turn by turn: text, tools, permission
 requests, questions, a plan, a failure. The Devtools make the next session play one, and a
 conversation may name the action or origin it answers. `step.callDaive` calls a tool a plugin gave
-the session, for real.
+the session, for real, by the handle's reference (`Hello.tools.greet`), its input typed by the
+tool's parameters; `toolOf("gitlab", "post_review")` names one no handle at hand declares, another
+plugin's or an operation's.
 
 ## Testing
 

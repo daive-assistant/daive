@@ -23,35 +23,48 @@ commits.
 ## What a session can be given
 
 - A **permission mode** and a model, from Settings › Sessions, per session if you want.
-- **Tools**, which plugins give it. A tool is registered by the plugin's server side and reaches
-  Claude Code as `mcp__daive__<plugin>_<name>`.
+- **Tools**, which plugins give it. A tool is declared in the plugin's handle (`tool` of
+  `@daive/sdk/plugin`), registered by its server side, and reaches Claude Code as
+  `mcp__daive__<plugin>_<name>`.
 - **Session rules** (`SessionRules`), Claude Code permission rules a plugin adds to every session to
   keep it from touching something. They are not the rules of the Automations page: see
   [Targets, actions and runs](/daive/docs/concepts/actions/).
 
+```ts title="src/shared/plugin.ts"
+import { definePlugin, tool } from "@daive/sdk/plugin"
+import { Schema } from "effect"
+
+export const Hello = definePlugin("hello", {
+  tools: {
+    greet: tool({
+      description: "Greets someone by name.",
+      parameters: Schema.Struct({ name: Schema.String }),
+    }),
+  },
+})
+```
+
 ```ts title="src/server/index.ts"
-import { SessionTools, sessionTool } from "@daive/sdk/server"
-import { Effect, Layer, Schema } from "effect"
+import { SessionTools } from "@daive/sdk/server"
+import { Effect, Layer } from "effect"
+import { Hello } from "../shared/plugin.ts"
 
 const Tool = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* SessionTools
-    yield* tools.register(
-      sessionTool({
-        name: "greet",
-        description: "Greets someone by name.",
-        parameters: Schema.Struct({ name: Schema.String }),
-        everywhere: true,
-        handler: ({ name }) => Effect.succeed({ greeting: `Hello, ${name}` }),
-      }),
-    )
+    yield* tools.register(Hello.tools.greet, {
+      everywhere: true,
+      handler: ({ name }) => Effect.succeed({ greeting: `Hello, ${name}` }),
+    })
   }),
 )
 ```
 
 Without `everywhere`, only a session that names the tool gets it, such as a session the plugin opens
 itself. What a handler answers is what Claude Code reads, so answer with data and not with
-sentences for a person.
+sentences for a person. A tool that `writes` declares `confirm`, with the preview of what each call
+writes: every call asks you, whatever the session's mode, and a plugin that registers one without
+it does not load.
 
 ## Secrets never reach a session
 
