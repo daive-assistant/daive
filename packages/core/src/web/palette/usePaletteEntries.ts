@@ -1,10 +1,14 @@
+import { isSleeping } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import {
   catalogAtom,
   heldSessionsAtom,
+  matchPath,
   navigate,
   pluginsAtom,
+  routeOf,
   useCoreRoutes,
+  usePath,
   workspacesAtom,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -18,12 +22,14 @@ import {
   MessagesSquare,
   Monitor,
   Moon,
+  MoonStar,
   PanelLeft,
   Plus,
   Power,
   RefreshCw,
   Settings,
   Sun,
+  SunMedium,
   TriangleExclamationPoint,
   Zap,
 } from "lucide-react"
@@ -40,6 +46,7 @@ import {
   NotificationsWebMessages,
   unreadCountAtom,
 } from "../features/notifications/index.ts"
+import { cancelSleepAtom, wakeSessionAtom } from "../features/sessions/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { coreNav } from "../nav/sections.ts"
 import { SIDEBAR_PLACES, sidebarSections } from "../nav/sidebar.ts"
@@ -94,6 +101,13 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
   const info = useAtomValue(appInfoAtom)
   const reloadPlugin = useAtomSet(reloadPluginAtom)
   const openRestart = useAtomSet(restartDialogAtom)
+  const wakeSession = useAtomSet(wakeSessionAtom)
+  const cancelSleep = useAtomSet(cancelSleepAtom)
+  // The session whose page is open, for what only it offers (its sleep).
+  const path = usePath()
+  const route = routeOf(path)
+  const shownId =
+    (matchPath("/sessions/:id", route) ?? matchPath("/sessions/:id/changes", route))?.id ?? null
 
   return useMemo((): PaletteEntries => {
     const go = (to: string) => () => {
@@ -197,7 +211,29 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
         [label, launchable.subject.name],
       )
     })
+    // On the page of a session Claude put to sleep: wake it now, or cancel its wake-up.
+    const shown =
+      shownId === null || !AsyncResult.isSuccess(sessions)
+        ? undefined
+        : sessions.value.find((one) => one.id === shownId)
+    const sleep = shown?.sleep ?? null
+    const sleepCommands =
+      shown === undefined || sleep === null
+        ? []
+        : [
+            ...(isSleeping(sleep)
+              ? [
+                  command("wakeSession", t("cmdWakeSession"), SunMedium, () =>
+                    wakeSession({ payload: { id: shown.id } }),
+                  ),
+                ]
+              : []),
+            command("cancelWake", t("cmdCancelWake"), MoonStar, () =>
+              cancelSleep({ payload: { id: shown.id } }),
+            ),
+          ]
     const commands = [
+      ...sleepCommands,
       newSession,
       addWorkspace,
       newAutomation,
@@ -260,5 +296,8 @@ export const usePaletteEntries = (close: () => void): PaletteEntries => {
     info,
     reloadPlugin,
     openRestart,
+    shownId,
+    wakeSession,
+    cancelSleep,
   ])
 }

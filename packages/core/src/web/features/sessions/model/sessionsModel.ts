@@ -2,6 +2,7 @@ import {
   type Awaited,
   type Effort,
   isPaused,
+  isSleeping,
   isUnderWay,
   type PermissionMode,
   type QueuedMessage,
@@ -35,19 +36,26 @@ export const parkedSinceOf = (session: Pick<Session, "pending">): number | null 
 export const waitingCount = (sessions: ReadonlyArray<Session>): number =>
   sessions.filter((session) => sessionActivityOf(session) === "waiting").length
 
-/** Waiting for me first, then working, then the rest. */
+/** Waiting for me first, then working, then asleep (they still work, after those that do), then the rest. */
 const rankOf = (session: Session) => {
   const activity = sessionActivityOf(session)
-  return activity === "waiting" ? 0 : activity === "working" ? 1 : 2
+  return activity === "waiting" ? 0 : activity === "working" ? 1 : activity === "asleep" ? 2 : 3
 }
 
 /**
- * The sessions the sidebar lists under Sessions: those under way, waiting for me or
- * with a live process; waiting for me first, then working, then idle; by title within a group.
+ * The sessions the sidebar lists under Sessions: those under way, waiting for me, asleep or
+ * with a live process; waiting for me first, then working, then asleep, then idle; by title
+ * within a group.
  */
 export const openSessions = (sessions: ReadonlyArray<Session>): ReadonlyArray<Session> =>
   sessions
-    .filter((session) => isUnderWay(session.status) || session.live || session.pending.length > 0)
+    .filter(
+      (session) =>
+        isUnderWay(session.status) ||
+        session.live ||
+        session.pending.length > 0 ||
+        isSleeping(session.sleep),
+    )
     .toSorted((a, b) => rankOf(a) - rankOf(b) || a.title.localeCompare(b.title))
 
 /** The filters of the sessions list, as `?state=` names them. */
@@ -65,10 +73,13 @@ const inTab = (session: Session, tab: ListTab): boolean => {
     case "waiting":
       return activity === "waiting"
     case "working":
-      return activity === "working"
+      // A session asleep is still at work: it stays in « Working », after those that work now.
+      return activity === "working" || activity === "asleep"
     case "done":
       // A session that never had a message did not end: it is in "All" only.
-      return activity !== "waiting" && activity !== "working" && session.started
+      return (
+        activity !== "waiting" && activity !== "working" && activity !== "asleep" && session.started
+      )
   }
 }
 
@@ -203,7 +214,11 @@ export interface ComposerState {
 }
 
 export const composerStateOf = (view: {
-  readonly session: Pick<Session, "status" | "pending" | "started"> | null
+  readonly session:
+    | (Pick<Session, "status" | "pending" | "started"> & {
+        readonly sleep?: Session["sleep"]
+      })
+    | null
   readonly connected: boolean
 }): ComposerState => {
   const { session, connected } = view
@@ -223,7 +238,9 @@ export const composerStateOf = (view: {
       ? "placeholderFirst"
       : working
         ? "placeholderQueue"
-        : "placeholderIdle",
+        : isSleeping(session.sleep)
+          ? "placeholderAsleep"
+          : "placeholderIdle",
     send: working ? "queue" : "send",
     reason: connected ? null : "disconnected",
     stoppable: working,
@@ -310,6 +327,8 @@ export type RowDetail =
   | { readonly kind: "parked"; readonly awaited: Awaited; readonly since: number }
   | { readonly kind: "working" }
   | { readonly kind: "paused"; readonly until: number }
+  /** Claude put it to sleep: it wakes at `until` at the latest, `null` once due. */
+  | { readonly kind: "asleep"; readonly until: number | null }
   | { readonly kind: "failed" }
   | { readonly kind: "interrupted" }
   | { readonly kind: "stopped"; readonly at: number }
@@ -362,6 +381,10 @@ export const rowDetailOf = (session: Session): RowDetail | null => {
       return { kind: "parked", awaited: awaitedOf(first), since }
     }
     return { kind: "waiting", awaited: awaitedOf(first) }
+  }
+  if (isSleeping(session.sleep)) {
+    const sleep = session.sleep
+    return { kind: "asleep", until: sleep?.state === "asleep" ? sleep.deadline : null }
   }
   // Its turn over, tasks still run in its background: it works.
   if (session.status === "idle" && worksInBackground(session)) return { kind: "working" }

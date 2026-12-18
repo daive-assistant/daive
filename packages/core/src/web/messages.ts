@@ -100,6 +100,9 @@ export const ShellMessages = defineMessages("core.shell", {
     cmdNewSession: "New session",
     cmdAddWorkspace: "Add a workspace",
     cmdNewAutomation: "New automation",
+    /** On the page of a session Claude put to sleep. */
+    cmdWakeSession: "Wake this session now",
+    cmdCancelWake: "Cancel the wake-up",
     cmdLaunch: (p: { action: string }) => `Launch “${p.action}”`,
     referenceActions: "No page: I pick what to do with it.",
     cmdThemeSystem: "Theme: system",

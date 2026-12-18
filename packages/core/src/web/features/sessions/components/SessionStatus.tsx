@@ -1,8 +1,9 @@
 import { type Awaited, type Session, sessionStatusLookOf } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { StateMark, sessionMarkOf } from "@daive/sdk/web"
+import { Countdown, StateMark, sessionMarkOf } from "@daive/sdk/web"
 import { SessionsWebMessages } from "../messages.ts"
 import { awaitedOf, parkedSinceOf, pausedUntilOf } from "../model/sessionsModel.ts"
+import { wakesAtOf } from "../model/sleepModel.ts"
 
 const DAY_MS = 24 * 3_600_000
 
@@ -40,15 +41,19 @@ export const AwaitedWords = ({ awaited }: { readonly awaited: Awaited }) => {
 /**
  * A session's status (`StateMark`): its icon in its state's tone and its word, no pill.
  * `iconOnly`, the icon alone, its word as its accessible name and its tooltip. A request waiting
- * for me wins, by what it waits on; parked, it says since when; paused, until when. `still`: it
- * does not turn, the line « Now » of the same page does.
+ * for me wins, by what it waits on; parked, it says since when; paused, until when; asleep, in how
+ * long it wakes at the latest (`Countdown`). `still`: it does not turn, the line « Now » of the
+ * same page does.
  */
 export const SessionStatus = ({
   session,
   iconOnly = false,
   still = false,
 }: {
-  readonly session: Pick<Session, "status" | "pending" | "started" | "stoppedAt" | "pause">
+  readonly session: Pick<
+    Session,
+    "status" | "pending" | "started" | "stoppedAt" | "pause" | "sleep"
+  >
   readonly iconOnly?: boolean
   readonly still?: boolean
 }) => {
@@ -71,5 +76,14 @@ export const SessionStatus = ({
       : resumes !== null
         ? SessionsWebMessages.text("statusPausedUntil", { time: resumes })
         : mark.word
-  return <StateMark {...mark} word={word} iconOnly={iconOnly} still={still} />
+  const wakes = look === "asleep" ? wakesAtOf(session) : null
+  const state = <StateMark {...mark} word={word} iconOnly={iconOnly} still={still} />
+  return wakes === null || iconOnly ? (
+    state
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1.5">
+      {state}
+      <Countdown at={wakes} className="text-small text-tertiary" />
+    </span>
+  )
 }

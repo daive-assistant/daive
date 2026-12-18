@@ -1,4 +1,4 @@
-import type { ReloadNote } from "@daive/sdk/contracts"
+import { type ReloadNote, SLEEP_ARMED_ANSWER } from "@daive/sdk/contracts"
 
 /**
  * What a model reads in a session, not the person: denial reasons and sentences told to Claude, in
@@ -69,7 +69,7 @@ export const SLEEP_TEXTS = {
       input.event === null
         ? `for ${wordsOf(input.inMs)}`
         : `until ${input.event}${input.about === null ? "" : ` on ${input.about}`} or in ${wordsOf(input.inMs)}`
-    return `You will fall asleep when this turn ends, ${what}. End your turn now.`
+    return `${SLEEP_ARMED_ANSWER}, ${what}. End your turn now.`
   },
   /** Armed, on something Daive does not follow now: only the deadline may wake it. */
   notFollowed: (about: string) =>

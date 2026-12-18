@@ -41,6 +41,7 @@ import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { NowDock, type NowKeys } from "./now/NowDock.tsx"
 import { OptionsControls } from "./session/OptionsButton.tsx"
 import { PluginStrips } from "./session/PluginStrips.tsx"
+import { SleepStrip } from "./session/Strips.tsx"
 import { reveal, type SessionReading, useSessionReading } from "./session/useSessionReading.ts"
 
 /** Where a session held by Daive is drawn: its page, a tile among others, a plugin's panel. */
@@ -155,7 +156,7 @@ const typingIn = (target: EventTarget | null) =>
 
 /**
  * A session Daive holds, drawn the same on its page, in a tile and in a plugin's panel: its
- * conversation, the plugins' strips, the line « Now » and its tasks, and the composer. It tells that the session shows
+ * conversation, the plugins' strips, the line « Now » and its tasks, Claude's sleep, and the composer. It tells that the session shows
  * (`shownSessionsAtom`) wherever it is drawn. The surface around it (a header, a frame) is the
  * caller's.
  */
@@ -401,6 +402,7 @@ const Body = ({
             keys={keys}
           />
         </Seen>
+        <SleepStrip session={session} onRefused={setRefused} />
         <Composer
           session={session}
           connected={!lost}

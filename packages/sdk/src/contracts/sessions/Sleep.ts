@@ -27,6 +27,12 @@ export const SLEEP_LIMITS = {
 export const SLEEP_TOOL_NAME = "core_sleep_until"
 
 /**
+ * How the answer of `sleep_until` starts when the session will fall asleep: anything else (it
+ * already happened, a refusal) leaves it awake. The card of the call reads it.
+ */
+export const SLEEP_ARMED_ANSWER = "You will fall asleep when this turn ends"
+
+/**
  * One event to wait for: its name, what it is about (`null`: any), a filter on its fields in the
  * text of `contracts/filters/filter.ts` (`pipeline:failed`; `""` lets every one through).
  */

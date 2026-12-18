@@ -307,6 +307,10 @@ export const editQueuedMessageAtom = DaiveClient.mutation("EditQueuedMessage")
 export const moveQueuedMessageAtom = DaiveClient.mutation("MoveQueuedMessage")
 export const sendQueuedNowAtom = DaiveClient.mutation("SendQueuedNow")
 export const releaseQueueAtom = DaiveClient.mutation("ReleaseQueue")
+/** "Wake now": a session Claude put to sleep starts its turn now, my place, its mode. */
+export const wakeSessionAtom = DaiveClient.mutation("WakeSession")
+/** "Cancel the wake-up" and "Discard": the session no longer waits; Claude is not told. */
+export const cancelSleepAtom = DaiveClient.mutation("CancelSleep")
 export const closeSessionAtom = DaiveClient.mutation("CloseSession")
 export const resumeSessionAtom = DaiveClient.mutation("ResumeSession")
 export const listPastSessionsAtom = DaiveClient.mutation("ListPastSessions")

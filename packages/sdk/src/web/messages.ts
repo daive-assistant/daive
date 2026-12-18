@@ -228,6 +228,16 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "outputEditor.type.list": "List of lines",
     "outputEditor.type.other": "Set in the file",
     "outputEditor.preview": "Preview, with sample values",
+    /** A countdown (`Countdown`), under two minutes. */
+    "countdown.seconds": (p: { seconds: number }) => `in ${p.seconds} s`,
+    "countdown.minutes": (p: { minutes: number }) => `in ${p.minutes} min`,
+    "countdown.hours": (p: { hours: number; minutes: number }) =>
+      p.minutes === 0 ? `in ${p.hours} h` : `in ${p.hours} h ${p.minutes} min`,
+    "countdown.days": (p: { days: number }) => (p.days === 1 ? "in 1 day" : `in ${p.days} days`),
+    /** A countdown whose moment came. */
+    "countdown.now": "now",
+    /** What a screen reader reads of a countdown: the fixed time, never the distance. */
+    "countdown.at": (p: { at: number }, f: Formatters) => `at ${f.dateTime(p.at)}`,
   },
 })
 

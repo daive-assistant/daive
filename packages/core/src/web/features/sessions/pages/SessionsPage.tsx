@@ -5,6 +5,7 @@ import {
   sessionActivityOf,
   sessionStatusLookOf,
   type Text,
+  WorkMessages,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
@@ -25,6 +26,7 @@ import {
   SectionHeader,
 } from "@daive/sdk/ui"
 import {
+  Countdown,
   failureTextOf,
   hrefOf,
   loadableOf,
@@ -90,6 +92,7 @@ const FailureBanner = ({ error }: { readonly error: Text | null }) =>
 /** The line of a row that says what the session does now, when it matters. */
 const Detail = ({ detail }: { readonly detail: RowDetail }) => {
   const t = useT(SessionsWebMessages)
+  const tw = useT(WorkMessages)
   const f = useFormatters()
   switch (detail.kind) {
     case "waiting":
@@ -108,6 +111,13 @@ const Detail = ({ detail }: { readonly detail: RowDetail }) => {
     case "paused":
       return (
         <span className="text-secondary">{t("rowPaused", { time: f.time(detail.until) })}</span>
+      )
+    case "asleep":
+      return (
+        <span className="inline-flex items-center gap-1.5 text-secondary">
+          {tw("session.asleep")}
+          {detail.until === null ? null : <Countdown at={detail.until} />}
+        </span>
       )
     case "failed":
       return <span className="text-danger">{t("rowFailed")}</span>

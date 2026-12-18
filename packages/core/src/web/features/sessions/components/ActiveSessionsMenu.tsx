@@ -7,6 +7,7 @@ import {
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { IconButton, Popover, toast } from "@daive/sdk/ui"
 import {
+  Countdown,
   failureTextOf,
   hrefOf,
   markWordOf,
@@ -26,6 +27,7 @@ import { useState } from "react"
 import { closeSessionAtom, openSessionsAtom } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { activeSummaryOf, awaitedOf, closeChoiceOf, placeOf } from "../model/sessionsModel.ts"
+import { wakesAtOf } from "../model/sleepModel.ts"
 import { CloseSessionDialog } from "./CloseSessionDialog.tsx"
 
 /** One active session in the menu: a link to its page, and "Close" while it does not work. */
@@ -50,6 +52,8 @@ const Row = ({
   // What it waits on, by its icon: a question, a plan, my approval.
   const mark = sessionMarkOf(look, first === undefined ? null : awaitedOf(first))
   const status = text(markWordOf(mark))
+  // Asleep: in how long it wakes at the latest.
+  const wakes = look === "asleep" ? wakesAtOf(session) : null
   return (
     <li
       className={`flex items-center gap-1 rounded-md pr-1 transition-colors ${
@@ -74,6 +78,9 @@ const Row = ({
           working={sessionActivityOf(session) === "working"}
           iconOnly
         />
+        {wakes === null ? null : (
+          <Countdown at={wakes} className="shrink-0 text-small text-tertiary" />
+        )}
         {/* The name truncates, never where it works: "fix-the-rounding… api". */}
         {place === null ? null : (
           <span
