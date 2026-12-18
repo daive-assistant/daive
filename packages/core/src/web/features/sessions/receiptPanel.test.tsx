@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Receipt } from "@daive/sdk/contracts"
-import { afterEach, assert, describe, it } from "@effect/vitest"
 import type { SideOpen } from "@daive/sdk/web"
+import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Code } from "lucide-react"
 import { act } from "react"
 import { ReceiptPanel } from "./components/conversation/ReceiptPanel.tsx"

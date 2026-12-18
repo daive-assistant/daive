@@ -96,8 +96,6 @@ describe("a run's detail", () => {
       }),
       literal("a form"),
     )
-    assert.isNull(
-      waitDetailOf({ _tag: "Session", id: "w", since: 0, session: "s", request: "r" }),
-    )
+    assert.isNull(waitDetailOf({ _tag: "Session", id: "w", since: 0, session: "s", request: "r" }))
   })
 })

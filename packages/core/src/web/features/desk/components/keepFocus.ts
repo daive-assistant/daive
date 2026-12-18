@@ -40,7 +40,8 @@ export const keepFocus = (): KeptFocus | null => {
   const selection = window.getSelection()
   const ranges: Array<Range> = []
   if (selection !== null && !isField(element)) {
-    for (let at = 0; at < selection.rangeCount; at++) ranges.push(selection.getRangeAt(at).cloneRange())
+    for (let at = 0; at < selection.rangeCount; at++)
+      ranges.push(selection.getRangeAt(at).cloneRange())
   }
   return { element, field: isField(element) ? caretOf(element) : null, ranges }
 }

@@ -355,7 +355,10 @@ describe("eventsOf: the tasks", () => {
     const future = system("task_teleported", { task_id: "a1" })
     assert.deepStrictEqual(eventsOf(future), [])
     assert.strictEqual(unreadOf(future), "system/task_teleported")
-    assert.strictEqual(unreadOf(sent({ type: "tool_use_summary", summary: "x" })), "tool_use_summary")
+    assert.strictEqual(
+      unreadOf(sent({ type: "tool_use_summary", summary: "x" })),
+      "tool_use_summary",
+    )
     assert.isNull(unreadOf(system("task_started", { task_id: "a1" })))
     assert.isNull(unreadOf(sent({ type: "assistant", parent_tool_use_id: null, message: {} })))
   })
@@ -364,9 +367,18 @@ describe("eventsOf: the tasks", () => {
 describe("settledOf", () => {
   it("reads each form of a call that answered", () => {
     assert.strictEqual(settledOf({ status: "async_launched", agentId: "a1" }), "background")
-    assert.strictEqual(settledOf({ stdout: "", interrupted: false, backgroundTaskId: "b1" }), "background")
-    assert.strictEqual(settledOf({ stdout: "", interrupted: false, backgroundedByUser: true }), "background")
-    assert.strictEqual(settledOf({ stdout: "", interrupted: true, timedOutAfterMs: 120_000 }), "background")
+    assert.strictEqual(
+      settledOf({ stdout: "", interrupted: false, backgroundTaskId: "b1" }),
+      "background",
+    )
+    assert.strictEqual(
+      settledOf({ stdout: "", interrupted: false, backgroundedByUser: true }),
+      "background",
+    )
+    assert.strictEqual(
+      settledOf({ stdout: "", interrupted: true, timedOutAfterMs: 120_000 }),
+      "background",
+    )
     assert.strictEqual(settledOf({ stdout: "ok", stderr: "", interrupted: false }), "ended")
     assert.strictEqual(settledOf({ status: "completed", content: [] }), "ended")
     assert.isNull(settledOf({ detachedToolCall: true }))

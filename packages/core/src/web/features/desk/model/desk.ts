@@ -1,10 +1,4 @@
-import type {
-  AttentionItem,
-  AttentionTier,
-  AttentionView,
-  Text,
-  Wait,
-} from "@daive/sdk/contracts"
+import type { AttentionItem, AttentionTier, AttentionView, Text, Wait } from "@daive/sdk/contracts"
 
 /** The lines of one place of the order, in order. */
 export interface TierGroup {

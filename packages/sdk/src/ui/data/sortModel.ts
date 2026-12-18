@@ -56,7 +56,10 @@ export const movedDown = (ids: ReadonlyArray<string>, moving: ReadonlyArray<stri
  * Where `moving` sits in `ids` (an order where they are together, as `movedTo` gives it): the place
  * of the first and the rows around them. `index` is -1 when none of them is there.
  */
-export const neighboursOf = (ids: ReadonlyArray<string>, moving: ReadonlyArray<string>): MovedTo => {
+export const neighboursOf = (
+  ids: ReadonlyArray<string>,
+  moving: ReadonlyArray<string>,
+): MovedTo => {
   const set = new Set(moving)
   const index = ids.findIndex((id) => set.has(id))
   if (index === -1) return { index: -1, before: null, after: null }

@@ -175,12 +175,12 @@ export const SplitPane = ({
                 covers
                   ? undefined
                   : fill
-                  ? horizontal
-                    ? { minWidth: pane.min }
-                    : { minHeight: pane.min }
-                  : horizontal
-                    ? { width: size }
-                    : { height: size }
+                    ? horizontal
+                      ? { minWidth: pane.min }
+                      : { minHeight: pane.min }
+                    : horizontal
+                      ? { width: size }
+                      : { height: size }
               }
             >
               {pane.children}

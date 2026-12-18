@@ -23,8 +23,8 @@ import { useReducedMotion } from "../internal/useReducedMotion.ts"
 import { ComponentsMessages } from "../messages.ts"
 import { Dialog } from "../overlay/Dialog.tsx"
 import type { MenuEntry } from "../overlay/Menu.tsx"
-import { toast } from "../overlay/toastStore.ts"
 import { Tooltip } from "../overlay/Tooltip.tsx"
+import { toast } from "../overlay/toastStore.ts"
 import { Button } from "../primitives/Button.tsx"
 import { Checkbox } from "../primitives/Checkbox.tsx"
 import { Input } from "../primitives/Input.tsx"
@@ -441,7 +441,9 @@ export const List = <T,>({
     sortable.onPreview?.(order)
     say(t("sortLifted", { name, position: from + 1, total: order.length }))
   }
-  const overOrder = (event: Pick<DragEndEvent, "active" | "over">): ReadonlyArray<string> | null => {
+  const overOrder = (
+    event: Pick<DragEndEvent, "active" | "over">,
+  ): ReadonlyArray<string> | null => {
     const key = String(event.active.id)
     if (event.over === null || !order.includes(key)) return null
     const to = order.indexOf(String(event.over.id))
@@ -584,8 +586,7 @@ export const List = <T,>({
       {
         key: "sort-bottom",
         label: t("moveBottom"),
-        onSelect: () =>
-          moveNow(key, (within, moving) => movedTo(within, moving, within.length)),
+        onSelect: () => moveNow(key, (within, moving) => movedTo(within, moving, within.length)),
         ...blocked(index === last),
       },
       {

@@ -60,7 +60,11 @@ describe("taskEmitter", () => {
   it("holds a progress back, and never sends a state older than the book's", () => {
     const first = at(null, 0, shown([task()]))
     // A progress 100 ms later waits for its turn.
-    const progress = at(first.sent, 100, shown([task({ usage: { tokens: 10, tools: 1, durationMs: 100 } })]))
+    const progress = at(
+      first.sent,
+      100,
+      shown([task({ usage: { tokens: 10, tools: 1, durationMs: 100 } })]),
+    )
     assert.isNull(progress.change)
     assert.strictEqual(progress.wakeAt, PROGRESS_EVERY_MS)
     // The task ends before the wake: its end leaves at once, with the counters it reached.
@@ -87,7 +91,11 @@ describe("taskEmitter", () => {
 
   it("keeps the object of a task that did not change", () => {
     const first = at(null, 0, shown([task(), task({ id: "t-2" })]))
-    const next = at(first.sent, 10, shown([task(), task({ id: "t-2", state: "done", endedAt: 10 })]))
+    const next = at(
+      first.sent,
+      10,
+      shown([task(), task({ id: "t-2", state: "done", endedAt: 10 })]),
+    )
     assert.deepStrictEqual(
       next.change?.put.map((one) => one.id),
       ["t-2"],

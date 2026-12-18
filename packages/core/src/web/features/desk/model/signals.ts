@@ -105,9 +105,8 @@ export const noticeHasLine = (
   lookup: ThingLookup,
 ): boolean => {
   if (notification.source !== "core") return false
-  const run = notification.key?.startsWith(RUN_KEY) === true
-    ? notification.key.slice(RUN_KEY.length)
-    : null
+  const run =
+    notification.key?.startsWith(RUN_KEY) === true ? notification.key.slice(RUN_KEY.length) : null
   return items.some(
     (item) =>
       item.id === `notice:${notification.id}` ||

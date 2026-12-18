@@ -15,10 +15,7 @@ import {
   type TaskReport,
   type TaskSignal,
 } from "../../../../src/server/sessions/domain/taskBook.ts"
-import type {
-  RunningTask,
-  TaskStarted,
-} from "../../../../src/server/sessions/domain/taskEvents.ts"
+import type { RunningTask, TaskStarted } from "../../../../src/server/sessions/domain/taskEvents.ts"
 
 /*
  * The book of a session's tasks: the seven invariants of spec 04, one `describe` each, then the
@@ -317,7 +314,11 @@ describe("6. a stop I asked is noted before it is sent", () => {
       assert.strictEqual(task?.cause, "me", end._tag)
       if (end._tag === "TaskReported") assert.strictEqual(reports[0]?.cause, "me")
     }
-    const closed = closeTasks(fold([started("a"), { _tag: "StopAsked", task: "a" }]).book, "closed", 0)
+    const closed = closeTasks(
+      fold([started("a"), { _tag: "StopAsked", task: "a" }]).book,
+      "closed",
+      0,
+    )
     assert.strictEqual(taskOf(closed.book, "a")?.cause, "me")
   })
 
