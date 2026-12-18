@@ -20,9 +20,10 @@ const unknownSession = (id: string) =>
 
 /**
  * The session `id` as its holder sees it, each call checked again by `check` (still held, still
- * its own) before it reaches the core's service. Never `answer`, never a mode: `setOptions` drops
- * one a caller would slip in. `close("keep")` stops holding it at once; `close("remove")` takes its
- * worktree too, refused while it works.
+ * its own) before it reaches the core's service. What it sends waits for a place as a plugin's
+ * message, unless the body of a live run sends it (`RunBody`). Never `answer`, never a mode:
+ * `setOptions` drops one a caller would slip in. `close("keep")` stops holding it at once;
+ * `close("remove")` takes its worktree too, refused while it works.
  */
 export const ownSessionOf = (
   held: HeldSessions["Service"],
@@ -31,7 +32,15 @@ export const ownSessionOf = (
 ): Sdk.OwnSession => ({
   id,
   summary: Effect.map(check, sessionSummaryOf),
-  send: (text) => Effect.andThen(check, held.send(id, text)),
+  // The body of a live run sends without waiting for a place: the run already has its own. A
+  // plugin outside of any run waits behind my messages.
+  send: (text) =>
+    Effect.andThen(
+      check,
+      Effect.flatMap(RunBody, (body) =>
+        held.send(id, text, body === null ? { by: "plugin" } : { by: "plugin", now: true }),
+      ),
+    ),
   watch: Stream.unwrap(Effect.as(check, held.watch(id))),
   drafts: Stream.unwrap(Effect.as(check, held.drafts(id))),
   interrupt: Effect.andThen(check, held.interrupt(id)),

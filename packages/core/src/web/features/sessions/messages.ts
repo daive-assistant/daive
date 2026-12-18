@@ -256,6 +256,12 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     pauseTryNow: "Try now",
     pauseStop: "Stop",
     queuedResumes: "Queued · Resumes the turn",
+    awaitsPlace: (p: { working: number }, f: Formatters) =>
+      f.plural(p.working, {
+        one: `Waiting for a place: ${p.working} session is working.`,
+        other: `Waiting for a place: ${p.working} sessions are working.`,
+      }),
+    awaitsPlaceStart: "Start now",
     quotaReached: (p: { time: string }) => `Limit reached · back at ${p.time}`,
     quotaReachedLong: (p: { time: string; count: number }, f: Formatters) =>
       f.plural(p.count, {

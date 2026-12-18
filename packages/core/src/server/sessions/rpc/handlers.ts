@@ -43,6 +43,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
       SetSessionOptions: ({ id, options }) => sessions.setOptions(id, options),
       EditQueuedMessage: ({ id, message, text }) => sessions.editQueued(id, message, text),
       RemoveQueuedMessage: ({ id, message }) => sessions.removeQueued(id, message),
+      ReleaseQueue: ({ id, start }) => sessions.releaseQueue(id, start),
       CloseSession: ({ id, worktree }) => sessions.close(id, worktree),
       WatchQuota: () => quota.watch,
       ListSessionPaths: ({ id, query }) => paths.list(id, query),

@@ -9,6 +9,7 @@ import {
   reapable,
   restingStatus,
   statusAfterRestart,
+  takesPlace,
 } from "../../../../src/server/sessions/domain/activity.ts"
 
 const request = (parkedAt?: number) =>
@@ -75,5 +76,15 @@ describe("the pool of processes", () => {
     expect(reapable({ turn: true, background: 0, idleSince: 0 }, IDLE_MS + 1)).toBe(false)
     expect(reapable({ turn: false, background: 0, idleSince: 0 }, IDLE_MS + 1)).toBe(true)
     expect(reapable({ turn: false, background: 0, idleSince: 0 }, IDLE_MS)).toBe(false)
+  })
+
+  it("counts a place for what works, never a turn paused for the usage limit", () => {
+    const at = { turn: false, paused: false, resuming: false, background: 0 }
+    expect(takesPlace(at)).toBe(false)
+    expect(takesPlace({ ...at, turn: true })).toBe(true)
+    expect(takesPlace({ ...at, turn: true, paused: true })).toBe(false)
+    expect(takesPlace({ ...at, turn: true, paused: true, resuming: true })).toBe(true)
+    expect(takesPlace({ ...at, turn: true, paused: true, background: 1 })).toBe(true)
+    expect(takesPlace({ ...at, background: 2 })).toBe(true)
   })
 })

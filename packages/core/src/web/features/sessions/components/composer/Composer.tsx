@@ -34,6 +34,7 @@ import { composerStateOf, firstLine, putBack, takeQueued } from "../../model/ses
 import { composerCommandOf } from "../../model/shellModel.ts"
 import { useSessionCommands } from "../conversation/Commands.tsx"
 import { ERROR_MILLIS } from "../session/Strips.tsx"
+import { AwaitsPlaceBanner, useStartNow } from "./AwaitsPlaceBanner.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
 import { PauseBanner, useRetryPausedTurn } from "./PauseBanner.tsx"
@@ -167,6 +168,7 @@ export const Composer = ({
   const queued = session?.queued ?? []
   const paused = session !== null && isPaused(session)
   const retry = useRetryPausedTurn(session?.id)
+  const startNow = useStartNow(session?.id)
   const empty = text.trim() === ""
   const { mentions, completions, plugins } = useSlots()
   const say = useText()
@@ -360,6 +362,9 @@ export const Composer = ({
           onStop={() => void stop()}
           busy={pending !== null}
         />
+      ) : null}
+      {session !== null && (session.awaitsPlace ?? null) !== null ? (
+        <AwaitsPlaceBanner session={session} onStartNow={startNow} />
       ) : null}
       {queued.length === 0 ? null : (
         <QueueRows

@@ -30,16 +30,40 @@ describe("Settings › Sessions", () => {
   it("sends sessions whole, Claude Code's model as none", () => {
     const opus = {
       ...DEFAULT_PREFERENCES,
-      sessions: { permissionMode: "plan", model: "opus", effort: null, parkAfterMinutes: 10 },
+      sessions: {
+        permissionMode: "plan",
+        model: "opus",
+        effort: null,
+        parkAfterMinutes: 10,
+        atOnce: 6,
+      },
     } as const
     assert.deepStrictEqual(sessionsPatch(opus, { model: CLAUDE_CODE_MODEL }), {
-      sessions: { permissionMode: "plan", model: null, effort: null, parkAfterMinutes: 10 },
+      sessions: {
+        permissionMode: "plan",
+        model: null,
+        effort: null,
+        parkAfterMinutes: 10,
+        atOnce: 6,
+      },
     })
     assert.deepStrictEqual(sessionsPatch(DEFAULT_PREFERENCES, { model: "sonnet" }), {
-      sessions: { permissionMode: "default", model: "sonnet", effort: null, parkAfterMinutes: 10 },
+      sessions: {
+        permissionMode: "default",
+        model: "sonnet",
+        effort: null,
+        parkAfterMinutes: 10,
+        atOnce: 6,
+      },
     })
     assert.deepStrictEqual(sessionsPatch(opus, { permissionMode: "auto" }), {
-      sessions: { permissionMode: "auto", model: "opus", effort: null, parkAfterMinutes: 10 },
+      sessions: {
+        permissionMode: "auto",
+        model: "opus",
+        effort: null,
+        parkAfterMinutes: 10,
+        atOnce: 6,
+      },
     })
   })
 
