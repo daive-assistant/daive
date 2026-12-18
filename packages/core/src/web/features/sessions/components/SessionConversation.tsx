@@ -6,11 +6,11 @@ import {
   type SessionConversationProps,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { sendToSessionAtom } from "../data/sessions.ts"
 import { Composer } from "./composer/Composer.tsx"
+import { RefusedLine } from "./now/NowDock.tsx"
 import { SessionBody, usePrefill, Welcome } from "./SessionBody.tsx"
-import { ErrorStrip } from "./session/Strips.tsx"
 
 /**
  * A session's conversation and its composer, without the page around them (`Host.
@@ -41,6 +41,7 @@ const NewConversation = ({
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
   const lost = useAtomValue(connectionLostAtom)
   const [error, setError] = useState<Text | null>(null)
+  const clearError = useCallback(() => setError(null), [])
   const [sending, setSending] = useState(false)
   const made = useRef<Promise<{ readonly session: string } | { readonly failure: Text }> | null>(
     null,
@@ -87,7 +88,8 @@ const NewConversation = ({
           </div>
         </div>
       </div>
-      <ErrorStrip error={error} onDone={() => setError(null)} />
+      {/* Its refusal on the same line « Now » as a session's, for a few seconds. */}
+      <RefusedLine refused={error} onDone={clearError} />
       <Composer
         session={null}
         textKey={textKey}

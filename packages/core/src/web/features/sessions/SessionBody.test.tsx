@@ -5,6 +5,8 @@ import {
   Session,
   SessionEntry,
   type SessionEvent,
+  SessionTask,
+  ToolUse,
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
@@ -46,6 +48,24 @@ const session = (id: string, patch: Partial<Session> = {}) =>
     receipt: null,
     ...patch,
   })
+
+const watching = new SessionTask({
+  id: "t1",
+  parent: null,
+  toolUse: "t1",
+  kind: "shell",
+  label: "Watch the tests",
+  detail: "pnpm test --watch",
+  state: "working",
+  background: true,
+  cause: null,
+  startedAt: 0,
+  endedAt: null,
+  usage: null,
+  lastTool: null,
+  summary: null,
+  retry: null,
+})
 
 const numbered = (events: ReadonlyArray<SessionEvent>) =>
   events.map((event, index) => new SessionEntry({ seq: index + 1, at: index, event }))
@@ -98,6 +118,42 @@ describe("a session's body", () => {
         "",
         "it tells nothing once it is gone",
       )
+    })
+  }
+
+  for (const [surface, ui] of SURFACES) {
+    it(`draws the line « Now » and the tasks under way on the ${surface}`, async () => {
+      const fake = makeFakeDaive()
+      await fake.setSessions([session("s1", { background: 1 })])
+      await fake.addEntries(
+        "s1",
+        numbered([
+          new UserMessage({ text: "Run the tests in the background" }),
+          new ToolUse({
+            id: "t1",
+            tool: "Bash",
+            input: { command: "pnpm test --watch", run_in_background: true },
+          }),
+          new TurnFinished({ error: null, costUsd: 0.1, durationMs: 1_000 }),
+        ]),
+      )
+      await fake.changeTasks("s1", {
+        reset: true,
+        put: [watching],
+        gone: [],
+        holdup: null,
+      })
+      const mounted = await mountOn(fake, ui)
+      const body = mounted.container.querySelector(`[data-surface="${surface}"]`)
+      const line = body?.querySelector('[data-now="Background"]')
+      assert.isNotNull(line, "one line, which says the session works in the background")
+      assert.include(line?.textContent ?? "", "1")
+      // Its call is the task's line in the conversation, never folded into a group.
+      assert.isNotNull(body?.querySelector('[data-task-call="t1"]'))
+      // The task itself is a row under the line, which stops it in two presses.
+      const rows = body?.querySelector('[data-testid="now-dock"] ul')
+      assert.include(rows?.textContent ?? "", "Watch the tests")
+      assert.isNotNull(rows?.querySelector('button[aria-label="Stop"]'))
     })
   }
 

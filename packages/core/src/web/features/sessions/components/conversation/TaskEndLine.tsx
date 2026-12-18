@@ -1,4 +1,5 @@
 import {
+  plainLine,
   SessionsMessages,
   type SessionTask,
   type SessionTaskCause,
@@ -48,10 +49,18 @@ const shownOf = (event: TaskEnded, tasks: ReadonlyMap<string, SessionTask> | nul
   }
 }
 
+/** A summary from outside, as plain text: each of its lines on one line, nothing that moves the cursor. */
+const plainLines = (text: string): string =>
+  text
+    .split(/\r?\n/)
+    .map((line) => plainLine(line))
+    .join("\n")
+    .trim()
+
 /**
  * The line a report of a task of the background writes in the conversation, right before Claude
  * goes on by itself: its state as an icon and in words, how long it took, why it ended when it did
- * not by itself, and its summary.
+ * not by itself, and its summary under it, plain text folded to four lines.
  */
 export const TaskEndLine = ({ event }: { readonly event: TaskEnded }) => {
   const t = useT(SessionsMessages)
@@ -81,18 +90,24 @@ export const TaskEndLine = ({ event }: { readonly event: TaskEnded }) => {
           )
   const parts = [title, shown.durationMs === null ? null : f.duration(shown.durationMs), cause]
   return (
-    <div className="flex flex-col gap-1" data-task={event.task}>
+    <div className="flex flex-col gap-1" data-task={event.task} data-task-end={event.toolUse ?? ""}>
       <p className="flex items-center gap-2 text-small text-secondary">
         <span aria-hidden className="h-px flex-1 bg-border" />
         <StateMark state={shown.state} size="sm" iconOnly word={{ literal: title }} />
         <span className="min-w-0 truncate tabular-nums">
-          {parts.filter((part) => part !== null).join(" · ")}
+          {parts
+            .filter((part) => part !== null)
+            .map((part) => plainLine(part))
+            .join(" · ")}
         </span>
         <span aria-hidden className="h-px flex-1 bg-border" />
       </p>
       {shown.summary === null ? null : (
-        <p className="text-center text-small text-tertiary break-words whitespace-pre-wrap">
-          {shown.summary}
+        <p
+          title={plainLines(shown.summary)}
+          className="line-clamp-4 text-small text-secondary break-words whitespace-pre-wrap"
+        >
+          {plainLines(shown.summary)}
         </p>
       )}
     </div>

@@ -3,6 +3,14 @@
  * the tile that has the focus. Pure.
  */
 
+/** The keys of the line « Now », as on the session's page. */
+const LINE_KEYS: Readonly<Record<string, TileKeyAction>> = {
+  i: "composer",
+  ".": "needsMe",
+  b: "background",
+  w: "work",
+}
+
 /** A key pressed inside a tile, as the tile reads it. */
 export interface TileKey {
   readonly key: string
@@ -20,15 +28,27 @@ export interface TileKey {
   readonly rerun?: boolean
 }
 
+/** What a key does in a tile. */
+export type TileKeyAction =
+  | "search"
+  | "previous"
+  | "next"
+  | "receipt"
+  | "rerun"
+  | "composer"
+  | "needsMe"
+  | "background"
+  | "work"
+
 /**
  * `search` for `mod+f` (once there are turns), `previous` and `next` for `[` and `]` outside a
  * field (with Option too: a French Mac keyboard types them so), `receipt` for `r` outside a field
  * (once the last answer has its line), `rerun` for `Shift+R` outside a field (once that receipt is
- * open on a check to run again); `null` for any other key, left to the field or the page.
+ * open on a check to run again); the keys of the line « Now » outside a field: `composer` for `i`,
+ * `needsMe` for `.`, `background` for `b`, `work` for `w`; `null` for any other key, left to the
+ * field or the page.
  */
-export const tileKeyAction = (
-  press: TileKey,
-): "search" | "previous" | "next" | "receipt" | "rerun" | null => {
+export const tileKeyAction = (press: TileKey): TileKeyAction | null => {
   if (press.mod && !press.alt && !press.shift && press.key.toLowerCase() === "f") {
     return press.searchable ? "search" : null
   }
@@ -37,5 +57,6 @@ export const tileKeyAction = (
   if (press.key === "]") return "next"
   if (press.key === "r" && !press.alt && !press.shift && press.receipt === true) return "receipt"
   if (press.key === "R" && !press.alt && press.shift && press.rerun === true) return "rerun"
-  return null
+  if (press.alt || press.shift) return null
+  return LINE_KEYS[press.key] ?? null
 }

@@ -40,14 +40,17 @@ export const AwaitedWords = ({ awaited }: { readonly awaited: Awaited }) => {
 /**
  * A session's status (`StateMark`): its icon in its state's tone and its word, no pill.
  * `iconOnly`, the icon alone, its word as its accessible name and its tooltip. A request waiting
- * for me wins, by what it waits on; parked, it says since when; paused, until when.
+ * for me wins, by what it waits on; parked, it says since when; paused, until when. `still`: it
+ * does not turn, the line « Now » of the same page does.
  */
 export const SessionStatus = ({
   session,
   iconOnly = false,
+  still = false,
 }: {
   readonly session: Pick<Session, "status" | "pending" | "started" | "stoppedAt" | "pause">
   readonly iconOnly?: boolean
+  readonly still?: boolean
 }) => {
   const f = useFormatters()
   const look = sessionStatusLookOf(session)
@@ -68,5 +71,5 @@ export const SessionStatus = ({
       : resumes !== null
         ? SessionsWebMessages.text("statusPausedUntil", { time: resumes })
         : mark.word
-  return <StateMark {...mark} word={word} iconOnly={iconOnly} />
+  return <StateMark {...mark} word={word} iconOnly={iconOnly} still={still} />
 }

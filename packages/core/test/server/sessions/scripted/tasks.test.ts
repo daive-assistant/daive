@@ -1,10 +1,16 @@
-import type { PermissionDecision, PermissionRequest } from "@daive/sdk/contracts"
+import { Allow, type PermissionDecision, type PermissionRequest } from "@daive/sdk/contracts"
 import { conversation, type ScriptedConversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Queue, type Scope, Stream } from "effect"
 import { Home } from "../../../../src/server/platform/index.ts"
-import { workUnderWay } from "../../../../src/server/sessions/adapters/scripted/conversations/index.ts"
+import {
+  WORK_MANY,
+  WORK_MANY_TASKS,
+  WORK_RECEIVERS_ASK,
+  WORK_SENDERS_END,
+  workUnderWay,
+} from "../../../../src/server/sessions/adapters/scripted/conversations/index.ts"
 import {
   ClaudeCode,
   type ConversationEvent,
@@ -113,7 +119,7 @@ const opened = (options: { readonly id: string; readonly perTaskStopAffordance?:
     /** The lines about the task `task` (its start, its calls, its end), in order. */
     const about = (task: string) =>
       lines().filter((one) => one.split(" ")[1] === task || one.includes(`${task} `))
-    return { chat, events, lines, seen, idOf, callOf, about }
+    return { chat, events, lines, seen, idOf, callOf, about, asks, answers }
   })
 
 /** The lines of the conversation itself: what it says and calls, and its turns' ends. */
@@ -441,7 +447,8 @@ describe("the tasks of the scripted Claude Code", () => {
         const { chat, lines, seen, idOf } = yield* opened({ id: "s6", perTaskStopAffordance: true })
         assert.strictEqual(workUnderWay.id, "work-under-way")
         yield* chat.send("/conversation work-under-way")
-        yield* seen(/^TaskStarted .* pnpm test /)
+        // The tests in the foreground, the last task the turn starts.
+        yield* seen(/^TaskStarted .* pnpm test by .*foreground$/)
         yield* seen(`TaskRetrying ${idOf("Find flaky tests")} 3 of 10 (529)`)
         yield* happen(hub, "work-checks-end")
         yield* seen(`TaskReported ${idOf("Watch the checks")} completed: The checks passed.`)
@@ -453,5 +460,44 @@ describe("the tasks of the scripted Claude Code", () => {
         assert.include(lines(), "Compacted 162000 → 24000")
       }),
     ),
+  )
+
+  it.live(
+    "plays what the line « Now » is tried on: a request, a watch I stop, a resume, 200 tasks",
+    () =>
+      onClaude([], (hub) =>
+        Effect.gen(function* () {
+          const { chat, seen, idOf, asks, answers } = yield* opened({
+            id: "s7",
+            perTaskStopAffordance: true,
+          })
+          yield* chat.send("/conversation work-under-way")
+          yield* seen(/^TaskStarted .* pnpm test --watch by .*, background$/)
+          // The agent that checks the receivers asks, as its own: I allow it.
+          yield* happen(hub, WORK_RECEIVERS_ASK)
+          const asked = yield* Queue.take(asks)
+          assert.deepStrictEqual(asked.input, { command: "pnpm vitest run receivers" })
+          yield* Queue.offer(answers, new Allow())
+          yield* seen(
+            `TaskReported ${idOf("Check the receivers")} completed: The receivers check the signature.`,
+          )
+          // The tests that watch never end by themselves: I stop them.
+          const watching = idOf("pnpm test --watch")
+          yield* chat.stopTask(watching)
+          yield* seen(new RegExp(`^TaskReported ${watching} stopped`))
+          yield* happen(hub, WORK_SENDERS_END)
+          yield* seen(
+            `TaskReported ${idOf("Find the senders")} completed: One sender, in src/webhooks.ts.`,
+          )
+          yield* happen(hub, "work-checks-end")
+          yield* happen(hub, "work-agent-fails")
+          yield* happen(hub, "work-tests-end")
+          // Claude resumes by itself once the agent ended.
+          yield* seen("Text: The senders are found: one, in src/webhooks.ts. I sign its body.")
+          yield* happen(hub, WORK_MANY)
+          yield* seen("Text: 200 jobs arrived: I run each of them in the background.")
+          yield* seen(/^TaskReported .* completed: Done$/, WORK_MANY_TASKS)
+        }),
+      ),
   )
 })

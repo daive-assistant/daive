@@ -10,6 +10,7 @@ import {
   type Session,
   type SessionDraft,
   type SessionEntry,
+  type SessionTasksChange,
 } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
@@ -60,6 +61,8 @@ export interface FakeDaive {
   readonly setDraft: (id: string, draft: SessionDraft | null) => Promise<void>
   /** The command I run in the session `id`, with what it printed (`WatchSessionCommand`). */
   readonly setCommand: (id: string, command: RunningCommand | null) => Promise<void>
+  /** A change of the tasks of the session `id` and what Claude waits on (`WatchSessionTasks`). */
+  readonly changeTasks: (id: string, change: SessionTasksChange) => Promise<void>
   /** How many times the stream `tag` (with that payload's `id`, if given) was subscribed. */
   readonly subscriptions: (tag: string, id?: string) => number
 }
@@ -116,6 +119,7 @@ export const makeFakeDaive = (): FakeDaive => {
     addEntries: (id, entries) => publish(`WatchSession:${id}`, entries, false),
     setDraft: (id, draft) => publish(`WatchSessionDraft:${id}`, [draft], true),
     setCommand: (id, command) => publish(`WatchSessionCommand:${id}`, [command], true),
+    changeTasks: (id, change) => publish(`WatchSessionTasks:${id}`, [change], false),
     subscriptions: (tag, id) => counts.get(id === undefined ? tag : `${tag}:${id}`) ?? 0,
   }
 }

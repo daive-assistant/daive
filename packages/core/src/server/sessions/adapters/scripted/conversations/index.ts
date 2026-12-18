@@ -19,6 +19,10 @@ export { checkPiped, editAfterCheck, lintAfterEdit, subagentAfter } from "./rece
 export {
   WORK_AGENT_FAILS,
   WORK_CHECKS_END,
+  WORK_MANY,
+  WORK_MANY_TASKS,
+  WORK_RECEIVERS_ASK,
+  WORK_SENDERS_END,
   WORK_TESTS_END,
   workUnderWay,
 } from "./workUnderWay.ts"

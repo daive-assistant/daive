@@ -4,13 +4,14 @@ import { Banner, SkeletonText } from "@daive/sdk/ui"
 import {
   connectionLostAtom,
   failureTextOf,
+  navigate,
   Seen,
   type SessionConversationProps,
   usePageContext,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useRef } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react"
 import {
   composerTextAtom,
   interruptSessionAtom,
@@ -23,23 +24,18 @@ import {
   shownSessionsAtom,
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
-import { lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
 import { sessionPartOf } from "../model/pageContextModel.ts"
-import { MODES } from "../model/sessionsModel.ts"
+import { lastReceiptKeyOf } from "../model/receiptModel.ts"
+import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
+import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
-import { ConversationSession } from "./conversation/folds.tsx"
-import { requestAnchor } from "./conversation/RequestCard.tsx"
+import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
+import { NowDock, type NowKeys } from "./now/NowDock.tsx"
 import { OptionsControls } from "./session/OptionsButton.tsx"
-import {
-  ErrorStrip,
-  PlanStrip,
-  PluginStrips,
-  StatusStrip,
-  WaitingStrip,
-} from "./session/Strips.tsx"
+import { PluginStrips } from "./session/PluginStrips.tsx"
 import { reveal, type SessionReading, useSessionReading } from "./session/useSessionReading.ts"
 
 /** Where a session held by Daive is drawn: its page, a tile among others, a plugin's panel. */
@@ -60,13 +56,15 @@ export interface SessionBodyProps extends Omit<SessionConversationProps, "sessio
   readonly seen?: boolean
   /** The `seq` of the entry the page was sent to (`?request=`, `?at=`): its slice is drawn. */
   readonly wanted?: number | null
+  /**
+   * Opens every piece of work of the session (`+ N more`): the overview on its page; absent (a
+   * tile, a panel), the session's page opens.
+   */
+  readonly onOverview?: (() => void) | undefined
 }
 
 /** What a new session suggests to start with on its page: a click sends it. */
 const SUGGESTIONS = ["suggestExplain", "suggestTests", "suggestBranch"] as const
-
-/** The message that picks up a cut answer, as the server sends it after a parked answer. */
-const RESUME = "continue"
 
 /** Before the first message: what the session is for, and messages sent in one click. */
 export const Welcome = ({
@@ -140,9 +138,14 @@ const useShown = (id: string) => {
   }, [id, setShown])
 }
 
+/** Whether `target` is where the person types: the keys of the line are theirs there. */
+const typingIn = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+
 /**
  * A session Daive holds, drawn the same on its page, in a tile and in a plugin's panel: its
- * conversation, the strips above its composer, and the composer. It tells that the session shows
+ * conversation, the plugins' strips, the line « Now » and its tasks, and the composer. It tells that the session shows
  * (`shownSessionsAtom`) wherever it is drawn. The surface around it (a header, a frame) is the
  * caller's.
  */
@@ -191,6 +194,7 @@ const Body = ({
   onTurnEnded,
   options = false,
   placeholder,
+  onOverview,
 }: BodyProps & { readonly reading: SessionReading }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -200,9 +204,10 @@ const Body = ({
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
   const lost = useAtomValue(connectionLostAtom)
   const [refused, setRefused] = useAtom(sessionRefusedAtom(id))
-  const clearRefused = useCallback(() => setRefused(null), [setRefused])
   const input = useRef<HTMLTextAreaElement>(null)
-  const { entries, items, turns, waiting, waitingAway, plan, scroller } = reading
+  const keys = useRef<NowKeys | null>(null)
+  const toggleLine = useToggleLine()
+  const { entries, items, turns, scroller } = reading
   // A plugin's panel tells the page what it shows; the page and a tile leave that to the page.
   usePageContext(surface === "panel" ? sessionPartOf(session, turns) : null)
   usePrefill(id, prefill, input)
@@ -221,7 +226,39 @@ const Body = ({
     setRefused(failureTextOf(await setOptions({ payload: { id, options: next } })))
   const answering = useRequestAnswer(id, { onFailure: setRefused })
   const actions = useStableActions({ ...answering, openTurn: reading.showTurn })
-  const lastMessage = lastMessageOf(items)
+  // `r` and a click on the line « Ready »: the receipt of the last answer, opened where it is.
+  const lastReceipt = lastReceiptKeyOf(turns, reading.receipts, working)
+  const openReceipt =
+    lastReceipt === null
+      ? null
+      : () => {
+          toggleLine(id, lastReceipt)
+          requestAnimationFrame(() =>
+            reveal(
+              reading.scroller.current?.querySelector(`[data-receipt="${lastReceipt}"]`) ?? null,
+            ),
+          )
+        }
+  const overview = onOverview ?? (() => navigate(sessionTabRoute(id, "conversation")))
+  // In a tile, the keys of the line act only while it has the focus.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (surface !== "tile" || event.defaultPrevented) return
+    const action = tileKeyAction({
+      key: event.key,
+      mod: event.metaKey || event.ctrlKey,
+      alt: event.altKey,
+      shift: event.shiftKey,
+      typing: typingIn(event.target),
+      searchable: false,
+    })
+    const run =
+      action === "composer" || action === "needsMe" || action === "background" || action === "work"
+        ? keys.current?.[action]
+        : undefined
+    if (run === undefined) return
+    event.preventDefault()
+    run()
+  }
 
   const modeWords = t(
     MODES.find((mode) => mode.value === session.permissionMode)?.label ?? "modeDefault",
@@ -250,7 +287,12 @@ const Body = ({
 
   return (
     <ConversationSession value={id}>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-surface={surface}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: in a tile, the keys of its line, scoped to it; each has its own control too. */}
+      <div
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        data-surface={surface}
+        onKeyDown={onKeyDown}
+      >
         {options ? (
           <div className="flex justify-end border-b border-subtle px-4 py-2.5">
             <OptionsControls
@@ -285,21 +327,21 @@ const Body = ({
             />
           </Seen>
         )}
-        <StatusStrip
-          session={session}
-          lastError={lastEndOf(items)?.error ?? null}
-          onResume={() => void sendText(RESUME).then(setRefused)}
-          onRetry={lastMessage === null ? null : () => void sendText(lastMessage).then(setRefused)}
-        />
-        {waiting === null || !waitingAway ? null : (
-          <WaitingStrip
-            count={session.pending.length}
-            onGo={() => reveal(document.getElementById(requestAnchor(waiting.id)))}
-          />
-        )}
-        {plan === null ? null : <PlanStrip plan={plan} />}
-        <ErrorStrip error={refused} onDone={clearRefused} />
         <PluginStrips session={session} />
+        <Seen when={seen}>
+          <NowDock
+            session={session}
+            surface={surface}
+            reading={reading}
+            composer={input}
+            refused={refused}
+            onRefused={setRefused}
+            send={sendText}
+            onMore={overview}
+            onReceipt={openReceipt}
+            keys={keys}
+          />
+        </Seen>
         <Composer
           session={session}
           connected={!lost}

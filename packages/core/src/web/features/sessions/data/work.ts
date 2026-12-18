@@ -1,0 +1,199 @@
+import type { SessionHoldup, SessionTask, SessionTaskKind, Text } from "@daive/sdk/contracts"
+import { connectionLostAtom, sessionAtom } from "@daive/sdk/web"
+import { Option } from "effect"
+import { AsyncResult, Atom } from "effect/reactivity"
+import { sameValue } from "../model/conversationModel.ts"
+import { HOLDUP_AFTER_MS, isLive, nowOf, nowTitleOf } from "../model/nowModel.ts"
+import { draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
+
+/**
+ * The work of a session as the page draws it: its tasks as the conversation and the line « Now »
+ * read them, each atom changing only when what it gives does, so that a task's progress draws
+ * again the line and its rows, nothing else.
+ */
+
+/** `<session>\u0000<task>`, as `sessionPathsKey`: one task (or one call) of a session. */
+export const taskKey = (session: string, task: string): string => `${session}\u0000${task}`
+
+const splitKey = (key: string): readonly [string, string] => {
+  const cut = key.indexOf("\u0000")
+  return [key.slice(0, cut), key.slice(cut + 1)]
+}
+
+const NO_TASKS: ReadonlyMap<string, SessionTask> = new Map()
+
+/** The tasks of the session `id` as far as they are read; none while they cannot be. */
+const heldTasksOf = (held: AsyncResult.AsyncResult<HeldTasks, unknown>) =>
+  AsyncResult.isSuccess(held) ? held.value : null
+
+/** `next`, or what `self` held when it holds the same, field by field. */
+const kept = <A>(self: Option.Option<A>, next: A): A =>
+  Option.isSome(self) && sameValue(self.value, next) ? self.value : next
+
+const NO_LIVE: ReadonlyArray<SessionTask> = []
+
+/** The tasks of the session `id` that still go on, in the order of their birth. */
+export const liveTasksAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlyArray<SessionTask> => {
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    const live = [...tasks.values()].filter(isLive)
+    return live.length === 0
+      ? NO_LIVE
+      : kept(
+          get.self<ReadonlyArray<SessionTask>>(),
+          live.toSorted((a, b) => a.startedAt - b.startedAt),
+        )
+  }),
+)
+
+const NO_CALLS: ReadonlySet<string> = new Set()
+
+/**
+ * The calls of the session `id` that started a task it knows: they stand alone in every density,
+ * and draw the task's line. The same set while none comes or goes.
+ */
+export const taskCallsAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlySet<string> => {
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    const calls = new Set<string>()
+    for (const task of tasks.values()) {
+      if (task.parent === null && task.toolUse !== null) calls.add(task.toolUse)
+    }
+    if (calls.size === 0) return NO_CALLS
+    const before = get.self<ReadonlySet<string>>()
+    return Option.isSome(before) &&
+      before.value.size === calls.size &&
+      [...calls].every((call) => before.value.has(call))
+      ? before.value
+      : calls
+  }),
+)
+
+/** What the line of the call that started a task tells of it: never its progress. */
+export interface TaskLook {
+  readonly id: string
+  readonly kind: SessionTaskKind
+  readonly label: string
+  /** The command, the agent's type. */
+  readonly detail: string | null
+  readonly state: SessionTask["state"]
+  readonly background: boolean
+  /** How long it took, once it ended; `null` while it goes on or when it is not known. */
+  readonly durationMs: number | null
+  /** How many tasks it started still go on (`2 inside`). */
+  readonly inside: number
+}
+
+/** The task started by the call of `key` (`taskKey(session, toolUse)`), as its line tells it. */
+export const taskOfCallAtom = Atom.family((key: string) => {
+  const [id, toolUse] = splitKey(key)
+  return Atom.make((get): TaskLook | null => {
+    const tasks = heldTasksOf(get(sessionTasksAtom(id)))?.tasks ?? NO_TASKS
+    let found: SessionTask | null = null
+    for (const task of tasks.values()) {
+      if (task.toolUse === toolUse && task.parent === null) found = task
+    }
+    if (found === null) return null
+    const task = found
+    let inside = 0
+    for (const other of tasks.values()) if (other.parent === task.id && isLive(other)) inside++
+    return kept(get.self<TaskLook | null>(), {
+      id: task.id,
+      kind: task.kind,
+      label: task.label,
+      detail: task.detail,
+      state: task.state,
+      background: task.background,
+      durationMs: isLive(task)
+        ? null
+        : (task.usage?.durationMs ??
+          (task.endedAt === null ? null : task.endedAt - task.startedAt)),
+      inside,
+    })
+  })
+})
+
+/**
+ * What Claude waits on in the session `id`, once it waited `HOLDUP_AFTER_MS`: a call that answers
+ * at once never shows. The same object while it stays.
+ */
+export const holdupAtom = Atom.family((id: string) =>
+  Atom.make((get): SessionHoldup | null => {
+    const holdup = heldTasksOf(get(sessionTasksAtom(id)))?.holdup ?? null
+    if (holdup === null) return null
+    const left = holdup.since + HOLDUP_AFTER_MS - Date.now()
+    if (left > 0) {
+      const timer = setTimeout(() => get.refreshSelf(), left)
+      get.addFinalizer(() => clearTimeout(timer))
+      return null
+    }
+    return kept(get.self<SessionHoldup | null>(), holdup)
+  }),
+)
+
+/** Only what the line needs of the draft: `text`, `thinking` or `null`, so it redraws on a change of kind. */
+export const writingKindAtom = Atom.family((id: string) =>
+  Atom.make((get): "text" | "thinking" | null => {
+    const draft = get(draftAtom(id))
+    return AsyncResult.isSuccess(draft) && draft.value !== null ? draft.value.block : null
+  }),
+)
+
+/**
+ * The word the tab's title of the session `id` starts with (`nowTitleOf`): `Needs me`, `Working`,
+ * `Ready`, `Failed`, `Stopped`. It changes only when the word does, never with a task's progress.
+ * The word needs the session and its tasks alone: what Claude writes or waits on and the
+ * conversation change the line's words, never the title's, and the header that reads it stays on
+ * the Changes tab, where no draft is listened to.
+ */
+export const nowTitleAtom = Atom.family((id: string) =>
+  Atom.make((get): Text | null => {
+    const session = get(sessionAtom(id))
+    if (session == null) return null
+    const word = nowTitleOf(
+      nowOf({
+        session,
+        items: [],
+        tasks: get(liveTasksAtom(id)),
+        holdup: null,
+        writing: null,
+        lostSince: null,
+        refused: null,
+        requestOutOfView: false,
+        receipt: null,
+      }),
+    )
+    return kept(get.self<Text | null>(), word)
+  }),
+)
+
+/** Since when the server is out of reach, epoch ms; `null` while it is reached. */
+export const lostSinceAtom = Atom.make((get): number | null => {
+  if (!get(connectionLostAtom)) return null
+  const before = get.self<number | null>()
+  return Option.isSome(before) && before.value !== null ? before.value : Date.now()
+}).pipe(Atom.keepAlive)
+
+/** Where the choice of showing the rows under the line is kept, for every session. */
+const ROWS_KEY = "daive.session.nowRows"
+
+const readRowsShown = (): boolean => {
+  try {
+    return globalThis.localStorage?.getItem(ROWS_KEY) !== "hidden"
+  } catch {
+    return true
+  }
+}
+
+/** Whether the rows of the tasks under way show under the line: my choice, kept. */
+export const nowRowsShownAtom = Atom.writable(
+  () => readRowsShown(),
+  (ctx, shown: boolean) => {
+    try {
+      globalThis.localStorage?.setItem(ROWS_KEY, shown ? "shown" : "hidden")
+    } catch {
+      // Kept for this visit only.
+    }
+    ctx.setSelf(shown)
+  },
+).pipe(Atom.keepAlive)
