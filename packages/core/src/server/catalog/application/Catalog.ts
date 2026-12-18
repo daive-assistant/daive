@@ -285,6 +285,7 @@ const snapshotOfRegistry = (
         ...(kind.resume === undefined ? {} : { resumes: true }),
         ...(kind.cancel === undefined ? {} : { cancels: true }),
         ...(kind.opensPage === true ? { opensPage: true } : {}),
+        ...(kind.alwaysOpensSession === true ? { alwaysOpensSession: true } : {}),
       }),
     ),
     operations: [...registry.operations.values()].map(({ owner, operation }) =>

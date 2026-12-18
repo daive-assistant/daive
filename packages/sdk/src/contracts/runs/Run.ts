@@ -170,13 +170,14 @@ export const folderKeyOf = (placement: Pick<PlannedPlacement, "workspace" | "che
 /**
  * What a run of `launchable` placed at `placement` on `targets` takes while its family lives: its
  * folder unless it only reads (`effects: "read"`), its target when the action is `exclusive`
- * (`<subjectKey>@<targetKey>`). `claude` stays `false` until a kind can say it always opens a
- * session.
+ * (`<subjectKey>@<targetKey>`), Claude when its kind always opens a session (`opensSession`,
+ * `ActionKindInfo.alwaysOpensSession`).
  */
 export const claimsOf = (
   launchable: Pick<Launchable, "subject" | "effects" | "exclusive">,
   placement: Pick<PlannedPlacement, "workspace" | "checkout">,
   targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>,
+  opensSession: boolean,
 ): Claims => {
   const first = Object.values(targets).flat()[0]
   return {
@@ -185,7 +186,7 @@ export const claimsOf = (
       launchable.exclusive === true && first !== undefined
         ? `${subjectKey(launchable.subject)}@${targetKey(first)}`
         : null,
-    claude: false,
+    claude: opensSession,
   }
 }
 

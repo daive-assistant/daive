@@ -198,6 +198,8 @@ export const makeAgentKind = Effect.gen(function* () {
     kind: AGENT_KIND,
     label: AgentMessages.text("kind"),
     plural: AgentMessages.text("kindPlural"),
+    // Each run is one session of Claude Code: held while Claude's limit is reached.
+    alwaysOpensSession: true,
     editorOf: (def) => agentRoute(def.name),
     definitions: store.entries.pipe(
       Stream.map((entries) => entries.flatMap((entry) => actionDefOf(entry) ?? [])),

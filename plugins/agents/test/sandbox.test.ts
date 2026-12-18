@@ -27,6 +27,7 @@ import {
   type SessionEntry,
   subjectKey,
   type TargetLookup,
+  WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -112,6 +113,36 @@ const launchFix = Effect.gen(function* () {
   if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
   return (yield* core.Launch({ request: planned.request })).run
 })
+
+/** « List the kinds of targets », a script of the team's sandbox: it opens no session. */
+const LIST_TARGETS = { kind: "script", name: "list-targets" } as const
+
+/** Launches the action `subject` on the first workspace, as the launch dialog does: its run's id. */
+const launchOnWorkspace = (subject: { readonly kind: string; readonly name: string }) =>
+  Effect.gen(function* () {
+    const core = yield* coreClient
+    const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+    )
+    const launchable = snapshot.launchables.find(
+      (one) => subjectKey(one.subject) === subjectKey(subject),
+    )
+    if (launchable === undefined) return yield* Effect.die(`${subjectKey(subject)} is not offered`)
+    const workspaces = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+    const found = yield* core.ListTargets({
+      refs: [{ kind: WORKSPACE_KIND, id: workspaces[0]?.id ?? "" }],
+    })
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((one) => (one._tag === "Found" ? [one.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces,
+      reads: {},
+      choices: NO_CHOICES,
+    })
+    if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+    return (yield* core.Launch({ request: planned.request })).run.id
+  })
 
 /**
  * Follows the run `id` to its session's ask to post, answers it with `decision`, then waits for
@@ -364,6 +395,29 @@ describe("the agents plugin in the sandbox", () => {
           )
           const session = windows.find((one) => one.kind === "session")
           assert.isAbove(session?.resetsAt ?? 0, now + 50 * 60_000)
+
+          // The queue holds what opens a session until then: the agent, never a script.
+          const reached = yield* until(
+            core.WatchQueue(),
+            (it: QueueView) => it.state.limits.quotaUntil !== null,
+          )
+          const [agent] = rootsIn(reached, "queued")
+          assert.isTrue(agent?.claims.claude)
+          const heldNow = admit(reached.state, Date.now()).held
+          assert.include(
+            (heldNow.get(agent?.id ?? "") ?? []).map((reason) => reason._tag),
+            "Quota",
+          )
+          const script = yield* launchOnWorkspace(LIST_TARGETS)
+          const withScript = yield* until(core.WatchQueue(), (it: QueueView) =>
+            it.state.runs.some((run) => run.id === script),
+          )
+          const ofScript = withScript.state.runs.find((run) => run.id === script)
+          assert.isFalse(ofScript?.claims.claude)
+          assert.notInclude(
+            (admit(withScript.state, Date.now()).held.get(script) ?? []).map((one) => one._tag),
+            "Quota",
+          )
         }),
       ),
     120_000,

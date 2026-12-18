@@ -23,8 +23,15 @@ import {
 import { Catalog } from "../../catalog/index.ts"
 import { PluginGate } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
-import { folderLabelOf, gateStateOf, queuedRootsOf, typicalMsOf } from "../domain/gate.ts"
+import {
+  folderLabelOf,
+  gateStateOf,
+  queuedRootsOf,
+  quotaUntilOf,
+  typicalMsOf,
+} from "../domain/gate.ts"
 import { withHold } from "../domain/runRecord.ts"
+import { ClaudeLimit } from "../ports/ClaudeLimit.ts"
 import { Launcher } from "./Launcher.ts"
 import { RunStore } from "./RunStore.ts"
 
@@ -36,9 +43,11 @@ export const READY_WITHIN_MS = 60_000
 
 /**
  * The one gate between a run that is wanted (`queued`) and a run that starts: a fiber that wakes
- * when the runs, my preferences or the registered kinds change, and every `GATE_EVERY`; it calls
- * the pure `admit` on what the runs are now (`GateState`, those it elected `preparing`) and starts
- * the one it names through `Launcher.startAdmitted`, again until none can start. Two wakes make one.
+ * when the runs, my preferences, the registered kinds or what is known of Claude's limit
+ * (`ClaudeLimit`: a run whose kind opens a session waits while it is reached) change, and every
+ * `GATE_EVERY`; it calls the pure `admit` on what the runs are now (`GateState`, those it elected
+ * `preparing`) and starts the one it names through `Launcher.startAdmitted`, again until none can
+ * start. Two wakes make one.
  * The gate depends on the launcher, never the reverse. What I do to the queue (move, start, approve)
  * goes through the same lock.
  */
@@ -72,6 +81,7 @@ export class Gate extends Context.Service<
       const catalog = yield* Catalog
       const preferences = yield* Preferences
       const plugins = yield* PluginGate
+      const limit = yield* ClaudeLimit
       const layerScope = yield* Effect.scope
       const openedAt = yield* Clock.currentTimeMillis
 
@@ -91,9 +101,21 @@ export class Gate extends Context.Service<
         Option.getOrElse(closed, (): ReadonlySet<string> => new Set()),
       )
 
+      /** Until when Claude's limit is reached, as last read: what opens a session waits. */
+      const quotaUntilNow = Effect.gen(function* () {
+        const windows = Option.getOrNull(yield* Stream.runHead(limit.windows))
+        return quotaUntilOf(windows, yield* Clock.currentTimeMillis)
+      })
+
       const stateNow: Effect.Effect<GateState> = Effect.gen(function* () {
         const runs = yield* SubscriptionRef.get(store.runs)
-        const state = gateStateOf(runs, leaving, yield* kindsNow, yield* preferences.get)
+        const state = gateStateOf(
+          runs,
+          leaving,
+          yield* kindsNow,
+          yield* preferences.get,
+          yield* quotaUntilNow,
+        )
         const closed = yield* closedNow
         if (closed.size === 0) return state
         const reloading: Record<string, string> = {}
@@ -134,12 +156,13 @@ export class Gate extends Context.Service<
         Effect.catchCause((cause) => Effect.logError("The queue's gate failed to admit", cause)),
       )
 
-      // What wakes the gate: the runs, my preferences, the kinds, a swap, the time.
+      // What wakes the gate: the runs, my preferences, the kinds, a swap, Claude's limit, the time.
       for (const changes of [
         SubscriptionRef.changes(store.runs),
         preferences.changes,
         catalog.snapshot,
         plugins.closed,
+        limit.windows,
         Stream.tick(GATE_EVERY),
       ] as ReadonlyArray<Stream.Stream<unknown>>) {
         yield* Effect.forkIn(
@@ -169,6 +192,9 @@ export class Gate extends Context.Service<
           preferences.changes,
           catalog.snapshot,
           plugins.closed,
+          limit.windows,
+          // Claude's limit reset: what it held shows no reason of it any more.
+          Stream.tick(GATE_EVERY),
           // Ready at the latest once the kinds had their time.
           Stream.fromEffect(
             Effect.flatMap(Clock.currentTimeMillis, (now) =>

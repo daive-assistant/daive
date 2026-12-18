@@ -3,6 +3,7 @@ import {
   type Choices,
   type Launchable,
   type MenuContext,
+  opensSessionOf,
   plan as planLaunch,
   type ReadRequest,
   type ReadState,
@@ -290,9 +291,10 @@ export const LaunchTargets = ({
                 : [{ placement: plan.placement, targets: request.targets }],
             ),
             serverNow(),
+            opensSessionOf(catalog.actionKinds, launchable.subject.kind),
           ),
     // `requests` follows the plans.
-    [queueView, launchable, plans],
+    [queueView, launchable, plans, catalog],
   )
 
   const fieldLabel = (of: string, field: string) =>

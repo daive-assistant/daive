@@ -44,6 +44,7 @@ import {
   ruleKeyOf,
   SessionOrigin,
   SessionSpec,
+  type Subject,
   subjectKey,
   type TargetRef,
   type TargetSnapshot,
@@ -362,6 +363,13 @@ export class Launcher extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const { halt, stop: stopNow } = stopRunWith(store, sessions)
       const layerScope = yield* Effect.scope
+
+      /** Whether every run of the kind of `subject` opens a session of Claude (`Claims.claude`). */
+      const opensSession = (subject: Subject) =>
+        Effect.map(
+          Effect.option(catalog.kindOf(subject)),
+          (kind) => Option.isSome(kind) && kind.value.alwaysOpensSession === true,
+        )
 
       const update = (id: string, f: (run: Run, now: number) => Run) =>
         Effect.orDie(store.update(id, f))
@@ -1176,7 +1184,12 @@ export class Launcher extends Context.Service<
               label: target.label,
             })),
           }
-          const claims = claimsOf(launchable, made.placement, targets)
+          const claims = claimsOf(
+            launchable,
+            made.placement,
+            targets,
+            yield* opensSession(launchable.subject),
+          )
           if (claims.target !== null) {
             const twin = [...held.values()].find(
               (run) => run.status === "queued" && run.claims.target === claims.target,
@@ -1921,7 +1934,12 @@ export class Launcher extends Context.Service<
             trust,
           }))
           const startsAlone = startedAlone(run)
-          const claims = claimsOf(launchable, placement, targets)
+          const claims = claimsOf(
+            launchable,
+            placement,
+            targets,
+            yield* opensSession(launchable.subject),
+          )
           let starts = false
           yield* whileQueued(run.id, (current, now) => {
             const next: Run = {
