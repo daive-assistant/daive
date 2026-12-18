@@ -3,9 +3,11 @@ import {
   AssistantText,
   AssistantThinking,
   commandMessageOf,
+  lettersMessageOf,
   PermissionAnswered,
   PermissionAsked,
   ResultDeclared,
+  runReportMessageOf,
   SessionEntry,
   TaskEnded,
   ToolResult,
@@ -414,5 +416,44 @@ describe("sameValue", () => {
     assert.isTrue(sameValue({ list: [1, { x: null }] }, { list: [1, { x: null }] }))
     assert.isFalse(sameValue({ list: [1] }, { list: [1, 2] }))
     assert.isFalse(sameValue({ a: undefined }, { b: undefined }))
+  })
+})
+
+describe("the letters before a message", () => {
+  const report = runReportMessageOf([
+    {
+      id: "run-1",
+      action: "script:summarize",
+      label: "Summarize",
+      status: "succeeded",
+      data: {},
+      outside: false,
+    },
+  ])
+  const events = '<daive-events version="1">\n</daive-events>\nAn event you listen to happened.'
+
+  it("never draws a letter as a message of mine", () => {
+    const [item] = itemsOf(entries(new UserMessage({ text: report })))
+    assert.strictEqual(item?.kind, "user")
+    assert.strictEqual(item?.kind === "user" ? item.text : null, "")
+    assert.deepStrictEqual(item?.kind === "user" ? item.letters : null, [
+      { from: "runs", text: report },
+    ])
+  })
+
+  it("keeps my text after the letters, one line per letter before it", () => {
+    const [item] = itemsOf(
+      entries(new UserMessage({ text: lettersMessageOf([report, events], "And now?") })),
+    )
+    assert.strictEqual(item?.kind === "user" ? item.text : null, "And now?")
+    assert.deepStrictEqual(
+      item?.kind === "user" ? item.letters?.map((letter) => letter.from) : null,
+      ["runs", "events"],
+    )
+  })
+
+  it("leaves an ordinary message as it is", () => {
+    const [item] = itemsOf(entries(new UserMessage({ text: "hi" })))
+    assert.isUndefined(item?.kind === "user" ? item.letters : "not a user item")
   })
 })

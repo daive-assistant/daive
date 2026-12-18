@@ -49,6 +49,7 @@ import { useSessionCommands } from "../conversation/Commands.tsx"
 import { useRetryPausedTurn } from "../now/NowDock.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
+import { ResultsChip } from "./ResultsChip.tsx"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
 export interface ComposerActions {
@@ -472,6 +473,7 @@ export const Composer = ({
         void send()
       }}
     >
+      {session === null ? null : <ResultsChip session={session} />}
       {queued.length === 0 ? null : (
         <QueueRows
           queued={queued}

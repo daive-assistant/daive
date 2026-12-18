@@ -79,6 +79,7 @@ import { ActionPrompt, EndLine, Notice, ResultCard, UserMessage } from "./Messag
 import { ReceiptLine } from "./ReceiptLine.tsx"
 import { RequestCard } from "./RequestCard.tsx"
 import { Row as GutterRow } from "./Row.tsx"
+import { RunReportLine } from "./RunReportLine.tsx"
 import {
   type SessionActions,
   SessionActionsContext,
@@ -414,10 +415,22 @@ const ItemRow = ({
       const wake = item.command === undefined ? parseWakeMessage(item.text) : null
       return (
         <Marked seq={item.seq}>
+          {item.letters === undefined ? null : (
+            <div className={item.text === "" ? "flex flex-col gap-2" : "mb-3 flex flex-col gap-2"}>
+              {item.letters.map((letter, at) =>
+                // The events' letters are drawn by what sends them (26).
+                letter.from === "runs" ? (
+                  <RunReportLine key={`${letter.from}-${at}`} text={letter.text} />
+                ) : null,
+              )}
+            </div>
+          )}
           {item.command !== undefined ? (
             <RanCommandCard command={item.command} />
           ) : wake === null ? (
-            <UserMessage text={item.text} />
+            item.letters !== undefined && item.text === "" ? null : (
+              <UserMessage text={item.text} />
+            )
           ) : wake.cancelled ? (
             <div className="flex flex-col gap-1">
               <CancelledWakeLine />

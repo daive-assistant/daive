@@ -1,12 +1,14 @@
 import {
   commandInputOf,
   commandOutputOf,
+  lettersOf,
   type PermissionDecision,
   type PermissionRequest,
   parseWakeMessage,
   type RanCommand,
   type RunResult,
   ranCommandOf,
+  type SentLetter,
   type SessionEntry,
   SLEEP_TOOL_NAME,
   type TaskEnded,
@@ -40,6 +42,12 @@ export type Item =
       readonly command?: RanCommand | undefined
       /** A wake-up message (`parseWakeMessage`): when it came, for its card. */
       readonly at?: number | undefined
+      /**
+       * The letters Daive put before it (`lettersOf`): what it owed Claude (a run's end, an
+       * event), drawn as lines, never as mine. `text` is then what I wrote after them, maybe "":
+       * a turn the letters took alone.
+       */
+      readonly letters?: ReadonlyArray<SentLetter> | undefined
     }
   /** The first message of a session an action opened: what the action sent, never mine. */
   | { readonly kind: "prompt"; readonly seq: number; readonly text: string }
@@ -227,6 +235,11 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
             items.push({ kind: "user", seq, text, command })
             break
           }
+        }
+        const read = promptPending ? null : lettersOf(text)
+        if (read !== null) {
+          items.push({ kind: "user", seq, text: read.rest, letters: read.letters })
+          break
         }
         items.push(
           !promptPending && parseWakeMessage(text) !== null
