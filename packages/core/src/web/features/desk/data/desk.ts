@@ -1,8 +1,12 @@
 import type { AttentionItem } from "@daive/sdk/contracts"
+import { serverNow } from "@daive/sdk/ui"
 import type { NavBadge } from "@daive/sdk/web"
 import { attentionAtom, DaiveClient, heldSessionsAtom } from "@daive/sdk/web"
+import { useAtomSet } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { useCallback } from "react"
 import { runsAtom } from "../../runs/index.ts"
+import { answeredHowOf, type Cleared, doneHowOf, withCleared } from "../model/cleared.ts"
 import { waitingCountOf } from "../model/desk.ts"
 import type { DeskReturn } from "../model/deskReturn.ts"
 import type { ThingLookup } from "../model/signals.ts"
@@ -63,3 +67,33 @@ export const deskOverlayAtom = Atom.make(false).pipe(Atom.keepAlive)
  * it, and the desk takes its place back when it is shown again.
  */
 export const deskReturnAtom = Atom.make<DeskReturn | null>(null).pipe(Atom.keepAlive)
+
+/**
+ * What I settled from the desk lately, the newest first, five at most: "Just cleared" on the
+ * screen where nothing waits. Kept for the session of the page, never written.
+ */
+export const clearedAtom = Atom.make<ReadonlyArray<Cleared>>([]).pipe(Atom.keepAlive)
+
+/**
+ * Remembers that I settled `item` from the desk: by my answer (`answer`), or by its "done"
+ * (`done`; a line without one says nothing). Never what it was about, only its title and where it is.
+ */
+export const useRecordCleared = (): ((item: AttentionItem, via: "answer" | "done") => void) => {
+  const set = useAtomSet(clearedAtom)
+  return useCallback(
+    (item, via) => {
+      const how = via === "answer" ? answeredHowOf(item) : doneHowOf(item)
+      if (how === null) return
+      set((before) =>
+        withCleared(before, {
+          id: item.id,
+          title: item.title,
+          how,
+          at: serverNow(),
+          href: item.href,
+        }),
+      )
+    },
+    [set],
+  )
+}

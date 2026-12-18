@@ -1,6 +1,7 @@
 import type { QueueView, Run } from "@daive/sdk/contracts"
 import { serverNow } from "@daive/sdk/ui"
 import { DaiveClient, runAtom, watchAtom } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { useEffect, useMemo, useState } from "react"
 import { type QueueSections, sectionsOf } from "../model/queueModel.ts"
@@ -79,4 +80,15 @@ export const useQueueSections = (view: QueueView | null): QueueSections | null =
     () => (view === null ? null : sectionsOf(view, Math.max(now, serverNow()))),
     [view, now],
   )
+}
+
+/**
+ * What waits in Up next, for a page that sums it up: how many, and around when they are done
+ * (`null` when some has no time); `null` when Up next is empty, or until the queue is read.
+ */
+export const useUpNext = (): { readonly count: number; readonly doneAt: number | null } | null => {
+  const sections = useQueueSections(useAtomValue(queueViewAtom))
+  return sections === null || sections.upNext.length === 0
+    ? null
+    : { count: sections.upNext.length, doneAt: sections.doneAt }
 }

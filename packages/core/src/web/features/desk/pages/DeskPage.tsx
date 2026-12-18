@@ -4,7 +4,6 @@ import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
   Button,
-  EmptyState,
   GroupLabel,
   KeyCombo,
   List,
@@ -26,13 +25,18 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUp, Bot, Inbox } from "lucide-react"
+import { ArrowUp, Bot } from "lucide-react"
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { waitingBadgeAtom } from "../../automations/index.ts"
 import { answerSentWithin, answerSettling } from "../../sessions/index.ts"
 import { DeskRow, TIER_LOOKS } from "../components/DeskRow.tsx"
 import { DeskSnoozed, DeskZero } from "../components/DeskZero.tsx"
-import { deskReturnAtom, doneAttentionAtom, snoozeAttentionAtom } from "../data/desk.ts"
+import {
+  deskReturnAtom,
+  doneAttentionAtom,
+  snoozeAttentionAtom,
+  useRecordCleared,
+} from "../data/desk.ts"
 import { DeskWebMessages } from "../messages.ts"
 import { afterAnswer, type DeskKind } from "../model/afterAnswer.ts"
 import { shownLinesOf } from "../model/desk.ts"
@@ -164,6 +168,7 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
   const lost = useAtomValue(connectionLostAtom)
   const done = useAtomSet(doneAttentionAtom, { mode: "promiseExit" })
   const snooze = useAtomSet(snoozeAttentionAtom, { mode: "promiseExit" })
+  const recordCleared = useRecordCleared()
   // Back from the page `Shift+Enter` opened (the pill, the browser's Back): where the desk was.
   const [kept, setKept] = useAtom(deskReturnAtom)
   const [restored] = useState(() =>
@@ -286,9 +291,22 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
     else focusLine(next.next)
   }
 
+  /** I answered `id` here: it is cleared, and the desk moves on. */
+  const onAnswered = (id: string) => {
+    const item = known.current.get(id)
+    if (item !== undefined) recordCleared(item, "answer")
+    moveOn(id)
+  }
+
   const doneOf = async (ids: ReadonlyArray<string>) => {
     const failure = failureTextOf(await done({ payload: { ids } }))
     setError(failure)
+    if (failure === null) {
+      for (const id of ids) {
+        const item = known.current.get(id)
+        if (item !== undefined) recordCleared(item, "done")
+      }
+    }
     return failure === null
   }
   const onDone = (id: string) => {
@@ -521,7 +539,7 @@ const DeskList = ({ view }: { readonly view: AttentionView }) => {
             open={item.id === open}
             gone={item.id === gone}
             onToggle={() => setOpen((current) => (current === item.id ? null : item.id))}
-            onAnswered={moveOn}
+            onAnswered={onAnswered}
             onDone={onDone}
             snoozing={item.id === snoozing}
             onSnoozing={(on) => setSnoozing(on ? item.id : null)}
@@ -577,15 +595,6 @@ const DeskPage = () => {
           state={loadableOf(view)}
           skeleton={<ListSkeleton rows={5} />}
           errorTitle={t("readFailed")}
-          isEmpty={(value) => value.items.length === 0 && value.snoozed.length === 0}
-          empty={
-            <EmptyState
-              icon={Inbox}
-              size="hero"
-              title={t("emptyTitle")}
-              description={t("emptyDescription")}
-            />
-          }
         >
           {(value) =>
             value.items.length === 0 ? (

@@ -121,6 +121,11 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "queue.alonePaused": "Automations are paused. What I launch still starts.",
     "queue.notReady": "Starting the plugins. The queue goes on in a moment.",
     "queue.approve": "Approve",
+    "approval.start": "Start it",
+    "approval.label": (p: { action: string }) => `Go-ahead for ${p.action}`,
+    "approval.on": (p: { targets: string }) => `On ${p.targets}`,
+    "approval.folder": (p: { folder: string }) => `Writes in ${p.folder}`,
+    "approval.noFolder": "It changes no file",
     "queue.approveAll": "Approve all",
     "queue.approved": (p: { n: number }, f: Formatters) =>
       f.plural(p.n, {
