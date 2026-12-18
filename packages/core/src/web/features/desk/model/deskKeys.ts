@@ -26,6 +26,7 @@ export interface DeskPress {
  * - `toggle`: `Enter` on a line (elsewhere it presses its button);
  * - `openPage`: `Shift+Enter`, the page of the thing;
  * - `done`: `d` (dismiss, mark read or hide; nothing on an answer);
+ * - `snooze`: `s`, then `1` `2` `3` in its menu (`snooze.ts`);
  * - `admit`: `u`, the lines held above come in;
  * - `toCard`: `Escape` in a field, back to its card; `close`: `Escape` elsewhere.
  */
@@ -35,6 +36,7 @@ export type DeskKeyAction =
   | "toggle"
   | "openPage"
   | "done"
+  | "snooze"
   | "admit"
   | "toCard"
   | "close"
@@ -56,6 +58,8 @@ export const deskKeyAction = (press: DeskPress): DeskKeyAction | null => {
       return press.onRow ? "previous" : null
     case "d":
       return press.settling ? null : "done"
+    case "s":
+      return press.settling ? null : "snooze"
     case "u":
       return "admit"
     default:

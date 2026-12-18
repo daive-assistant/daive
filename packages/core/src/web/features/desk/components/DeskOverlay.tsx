@@ -7,7 +7,12 @@ import { AsyncResult } from "effect/reactivity"
 import { ArrowRight, Inbox } from "lucide-react"
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { answerSentWithin, answerSettling } from "../../sessions/index.ts"
-import { deskItemsAtom, deskOverlayAtom, doneAttentionAtom } from "../data/desk.ts"
+import {
+  deskItemsAtom,
+  deskOverlayAtom,
+  doneAttentionAtom,
+  snoozeAttentionAtom,
+} from "../data/desk.ts"
 import { DeskWebMessages } from "../messages.ts"
 import { afterAnswer, opensAlone } from "../model/afterAnswer.ts"
 import { type DeskPress, deskKeyAction } from "../model/deskKeys.ts"
@@ -86,6 +91,7 @@ export const DeskOverlay = () => {
   const items = useAtomValue(deskItemsAtom)
   const sessions = useAtomValue(heldSessionsAtom)
   const done = useAtomSet(doneAttentionAtom, { mode: "promiseExit" })
+  const snooze = useAtomSet(snoozeAttentionAtom, { mode: "promiseExit" })
   const path = usePath()
 
   // Where the focus was on the page, kept before the dialog takes it (its own effects come after).
@@ -101,6 +107,8 @@ export const DeskOverlay = () => {
   // Its card shows: a permission or a question by itself, the rest once I ask.
   const [shown, setShown] = useState(false)
   const [ghost, setGhost] = useState<string | null>(null)
+  // Its menu of snoozes shows.
+  const [snoozing, setSnoozing] = useState(false)
 
   const kindOf = (id: string) =>
     deskKindOf(known.current.get(id), (session, request) =>
@@ -114,6 +122,7 @@ export const DeskOverlay = () => {
   /** Shows `id`, its card open when it may open by itself. */
   const show = (id: string | null, cardOpen?: boolean) => {
     setCurrent(id)
+    setSnoozing(false)
     setShown(id !== null && (cardOpen ?? opensAlone(kindOf(id))))
   }
 
@@ -178,6 +187,11 @@ export const DeskOverlay = () => {
       if (exit._tag === "Success") onAnswered(id)
     })
   }
+  const onSnooze = (id: string, until: number) => {
+    void snooze({ payload: { id, until } }).then((exit) => {
+      if (exit._tag === "Success") onAnswered(id)
+    })
+  }
   const close = () => setOpen(false)
   const openPage = (target: AttentionItem) => {
     kept.current = null
@@ -198,12 +212,20 @@ export const DeskOverlay = () => {
     if (action === "next" || action === "previous") move(action === "next" ? 1 : -1)
     else if (action === "openPage" && item !== undefined) openPage(item)
     else if (action === "done" && item !== undefined && item.done !== null) onDone(item.id)
-    else return
+    else if (action === "snooze" && item !== undefined && !gone) {
+      setShown(true)
+      setSnoozing((on) => !on)
+    } else return
     event.preventDefault()
   }
 
   /** Esc in a field goes back to its card; elsewhere it closes the overlay, back to my page. */
   const onEscape = (event: globalThis.KeyboardEvent): boolean => {
+    // In the menu of snoozes: back to the card, the overlay stays.
+    if (event.target instanceof Element && event.target.closest("[data-snooze-menu]") !== null) {
+      setSnoozing(false)
+      return true
+    }
     if (deskKeyAction(pressOf(event)) !== "toCard") return false
     const card = (event.target instanceof Element ? event.target : null)?.closest(
       "[data-desk-card]",
@@ -271,6 +293,9 @@ export const DeskOverlay = () => {
                 item={item}
                 onAnswered={onAnswered}
                 onDone={onDone}
+                snoozing={snoozing}
+                onSnoozing={setSnoozing}
+                onSnooze={onSnooze}
                 onOpenPage={openPage}
               />
             ) : (

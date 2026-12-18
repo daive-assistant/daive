@@ -4,7 +4,7 @@ import { Button, Textarea, toast } from "@daive/sdk/ui"
 import { connectionLostAtom, failureTextOf, hrefOf, runAtom, sessionAtom } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUpRight, Play, Send } from "lucide-react"
+import { ArrowUpRight, Clock, Play, Send } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { movesOf, resumeRunAtom, WaitView } from "../../runs/index.ts"
 import {
@@ -15,6 +15,7 @@ import {
   sendToSessionAtom,
 } from "../../sessions/index.ts"
 import { DeskWebMessages } from "../messages.ts"
+import { type SnoozeChoice, snoozeChoiceOf, snoozeChoices } from "../model/snooze.ts"
 
 /** What a card does to its line: it was answered, or its "done" is asked. */
 export interface DeskCardActions {
@@ -22,6 +23,12 @@ export interface DeskCardActions {
   readonly onAnswered: (id: string) => void
   /** Dismiss, mark read or hide (`DoneAttention`). */
   readonly onDone: (id: string) => void
+  /** Its menu of snoozes shows (`s`). */
+  readonly snoozing: boolean
+  /** Shows or hides that menu. */
+  readonly onSnoozing: (on: boolean) => void
+  /** I chose when it comes back (`SnoozeAttention`): the desk moves on once it went through. */
+  readonly onSnooze: (id: string, until: number) => void
   /** Its page is about to open: the desk keeps its way back, the overlay closes. */
   readonly onOpenPage?: ((item: AttentionItem) => void) | undefined
 }
@@ -227,6 +234,85 @@ const Actions = ({
   </div>
 )
 
+/** The words of a way to snooze. */
+const SnoozeWords = ({ choice }: { readonly choice: SnoozeChoice }) => {
+  const t = useT(DeskWebMessages)
+  return choice.id === "hour"
+    ? t("snooze.hour")
+    : choice.id === "evening"
+      ? t("snooze.evening", { at: choice.until })
+      : t("snooze.tomorrow", { at: choice.until })
+}
+
+/**
+ * "For an hour", "Until 6:00 PM", "Until tomorrow, 9:00 AM": `1` `2` `3` choose, `Escape` goes back
+ * to the card. A request that is about to expire still does: it says so. After a choice the keys
+ * rest a moment (`markAnswerSent`), so that the next line does not take a digit pressed twice.
+ */
+const SnoozeMenu = ({
+  item,
+  onPick,
+  onClose,
+}: {
+  readonly item: AttentionItem
+  readonly onPick: (until: number) => void
+  readonly onClose: () => void
+}) => {
+  const t = useT(DeskWebMessages)
+  const [choices] = useState(() => snoozeChoices(Date.now()))
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => menu.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  const pick = (choice: SnoozeChoice) => {
+    markAnswerSent()
+    onPick(choice.until)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+    const choice = snoozeChoiceOf(choices, event.key)
+    if (choice === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!answerSettling()) pick(choice)
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable group, not a form's fieldset; it reads the digits of its buttons.
+    <div
+      ref={menu}
+      role="group"
+      aria-label={t("snoozeLabel")}
+      data-snooze-menu=""
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className="flex flex-wrap items-center gap-2 outline-hidden"
+    >
+      {choices.map((choice) => (
+        <Button
+          key={choice.id}
+          variant="secondary"
+          size="sm"
+          shortcut={choice.key}
+          showShortcut
+          onClick={() => pick(choice)}
+        >
+          <SnoozeWords choice={choice} />
+        </Button>
+      ))}
+      {item.expiresAt === null ? null : (
+        <span className="text-small text-secondary">{t("stillStops", { at: item.expiresAt })}</span>
+      )}
+    </div>
+  )
+}
+
 /**
  * The line open on the desk, answered in place with the cards that exist: a request's
  * `RequestCard`, a run's `WaitView`, "Resume" on what is broken, my reply to what is done; then
@@ -236,6 +322,9 @@ export const DeskCard = ({
   item,
   onAnswered,
   onDone,
+  snoozing,
+  onSnoozing,
+  onSnooze,
   onOpenPage,
 }: { readonly item: AttentionItem } & DeskCardActions) => {
   const t = useT(DeskWebMessages)
@@ -282,6 +371,16 @@ export const DeskCard = ({
           </Button>
         )}
         <Button
+          variant="secondary"
+          size="sm"
+          icon={Clock}
+          shortcut="S"
+          disabledReason={lost ? t("reconnecting") : undefined}
+          onClick={() => onSnoozing(!snoozing)}
+        >
+          {t("snooze")}
+        </Button>
+        <Button
           variant="ghost"
           size="sm"
           icon={ArrowUpRight}
@@ -293,6 +392,16 @@ export const DeskCard = ({
         </Button>
         {lost ? <span className="text-small text-tertiary">{t("reconnecting")}</span> : null}
       </footer>
+      {snoozing && !lost ? (
+        <SnoozeMenu
+          item={item}
+          onPick={(until) => onSnooze(item.id, until)}
+          onClose={() => {
+            onSnoozing(false)
+            requestAnimationFrame(() => focusInto(body.current))
+          }}
+        />
+      ) : null}
     </div>
   )
 }

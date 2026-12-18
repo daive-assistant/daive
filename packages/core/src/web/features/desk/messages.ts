@@ -50,6 +50,21 @@ export const DeskWebMessages = defineMessages("web.desk", {
     "done.dismiss": "Dismiss",
     "done.read": "Mark read",
     "done.hide": "Hide",
+    snooze: "Snooze",
+    snoozeLabel: "Snooze until",
+    "snooze.hour": "For an hour",
+    "snooze.evening": (p: { at: number }, f: Formatters) => `Until ${f.time(p.at)}`,
+    "snooze.tomorrow": (p: { at: number }, f: Formatters) => `Until tomorrow, ${f.time(p.at)}`,
+    stillStops: (p: { at: number }, f: Formatters) => `Claude still stops at ${f.time(p.at)}`,
+    snoozed: "Snoozed",
+    snoozedRule: "They come back by themselves, at their time",
+    snoozedList: "What I snoozed",
+    backAt: (p: { at: number; now: number }, f: Formatters) =>
+      new Date(p.at).toDateString() === new Date(p.now).toDateString()
+        ? `back at ${f.time(p.at)}`
+        : `back ${f.date(p.at, p.now)}, ${f.time(p.at)}`,
+    bringBack: "Bring back",
+    bringBackLabel: (p: { title: string }) => `Bring ${p.title} back`,
     openSession: "Open session",
     openRun: "Open run",
     openLine: (p: { title: string }) => `Open ${p.title} here`,
@@ -68,6 +83,7 @@ export const DeskWebMessages = defineMessages("web.desk", {
     "keys.answer": "answer",
     "keys.done": "done",
     "keys.page": "open its page",
+    "keys.snooze": "snooze",
     "keys.admit": "show the new above",
     "keys.overlay": "from anywhere",
     overlayLabel: "What waits for me, over the page",
@@ -83,6 +99,7 @@ export const DeskWebMessages = defineMessages("web.desk", {
     "shortcut.next": "Next line",
     "shortcut.previous": "Previous line",
     "shortcut.done": "Done: dismiss, mark read or hide",
+    "shortcut.snooze": "Snooze the line",
     "shortcut.admit": "Show the new lines above",
   },
 })
