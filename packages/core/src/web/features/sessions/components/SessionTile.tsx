@@ -1,4 +1,4 @@
-import type { PermissionDecision, Session, SessionOptions, Text } from "@daive/sdk/contracts"
+import type { Session, SessionOptions, Text } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import { connectionLostAtom, failureTextOf, Seen, type SessionTileProps } from "@daive/sdk/web"
@@ -14,7 +14,6 @@ import {
   useState,
 } from "react"
 import {
-  answerPermissionAtom,
   interruptSessionAtom,
   removeQueuedMessageAtom,
   sendToSessionAtom,
@@ -32,6 +31,7 @@ import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
 import { requestAnchor } from "./conversation/RequestCard.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
+import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { SessionStatus } from "./SessionStatus.tsx"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "./session/Strips.tsx"
@@ -175,7 +175,6 @@ const LiveTile = ({
   const id = session.id
   const t = useT(SessionsWebMessages)
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
-  const answer = useAtomSet(answerPermissionAtom, { mode: "promiseExit" })
   const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
   const removeQueued = useAtomSet(removeQueuedMessageAtom, { mode: "promiseExit" })
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
@@ -217,15 +216,10 @@ const LiveTile = ({
 
   const sendText = async (message: string) =>
     failureTextOf(await send({ payload: { id, text: message } }))
-  const onAnswer = async (requestId: string, decision: PermissionDecision) =>
-    failureTextOf(await answer({ payload: { id, requestId, decision } }))
   const onOptions = async (options: SessionOptions) =>
     setError(failureTextOf(await setOptions({ payload: { id, options } })))
-  const conversationActions = useStableActions({
-    answer: onAnswer,
-    planApproved: () => void onOptions({ permissionMode: "auto" }),
-    openTurn: reading.showTurn,
-  })
+  const answering = useRequestAnswer(id, { onFailure: setError })
+  const conversationActions = useStableActions({ ...answering, openTurn: reading.showTurn })
   const lastMessage = lastMessageOf(items)
   const modeWords = t(
     MODES.find((mode) => mode.value === session.permissionMode)?.label ?? "modeDefault",

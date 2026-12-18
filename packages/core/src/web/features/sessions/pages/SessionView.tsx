@@ -1,5 +1,4 @@
 import {
-  type PermissionDecision,
   ReceiptsMessages,
   type Session,
   type SessionOptions,
@@ -27,6 +26,7 @@ import { Conversation } from "../components/conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { useStableActions } from "../components/conversation/SessionActions.tsx"
+import { useRequestAnswer } from "../components/conversation/useRequestAnswer.ts"
 import { ActivityPanel } from "../components/session/ActivityPanel.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
 import { type SessionTab, SessionTop } from "../components/session/SessionTop.tsx"
@@ -34,7 +34,6 @@ import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "../components/
 import { TurnsBar } from "../components/session/TurnsBar.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import {
-  answerPermissionAtom,
   closeSessionAtom,
   interruptSessionAtom,
   removeQueuedMessageAtom,
@@ -122,7 +121,6 @@ export const SessionView = ({
   const id = session.id
   const t = useT(SessionsWebMessages)
   const text = useText()
-  const answer = useAtomSet(answerPermissionAtom, { mode: "promiseExit" })
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
   const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
   const removeQueued = useAtomSet(removeQueuedMessageAtom, { mode: "promiseExit" })
@@ -298,15 +296,10 @@ export const SessionView = ({
   const failureOf = (exit: Exit.Exit<unknown, unknown>) => failureTextOf(exit)
   const sendText = async (message: string) =>
     failureOf(await send({ payload: { id, text: message } }))
-  const onAnswer = async (requestId: string, decision: PermissionDecision) =>
-    failureOf(await answer({ payload: { id, requestId, decision } }))
   const onOptions = async (options: SessionOptions) =>
     setError(failureOf(await setOptions({ payload: { id, options } })))
-  const actions = useStableActions({
-    answer: onAnswer,
-    planApproved: () => void onOptions({ permissionMode: "auto" }),
-    openTurn: showTurn,
-  })
+  const answering = useRequestAnswer(id, { onFailure: setError })
+  const actions = useStableActions({ ...answering, openTurn: showTurn })
   const onClose = async (worktree: "keep" | "remove") => {
     const exit = await close({ payload: { id, worktree } })
     if (Exit.isSuccess(exit)) navigate("/sessions")

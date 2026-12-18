@@ -1,5 +1,5 @@
 import type { NavBadge } from "@daive/sdk/web"
-import { attentionAtom } from "@daive/sdk/web"
+import { attentionAtom, DaiveClient } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { waitingCountOf } from "../model/desk.ts"
 
@@ -14,3 +14,6 @@ export const deskBadgeAtom = Atom.make((get): NavBadge | null => {
   const count = get(waitingCountAtom)
   return count === null ? null : { count, tone: "waiting" }
 })
+
+/** "Done" on lines of the desk: dismiss, mark read or hide (`DoneAttention`). */
+export const doneAttentionAtom = DaiveClient.mutation("DoneAttention")

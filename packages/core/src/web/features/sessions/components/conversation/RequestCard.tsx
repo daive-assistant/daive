@@ -50,6 +50,7 @@ import {
   setRequestedSecretAtom,
 } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
+import { answerSettling } from "../../model/answerPace.ts"
 import { inputSummary, type RequestItem, statedPurpose } from "../../model/conversationModel.ts"
 import {
   answersOf,
@@ -92,7 +93,8 @@ const useAnswer = (onAnswer: OnAnswer) => {
 /**
  * The frame every request card shares: a white card with a waiting line,
  * its header (the icon, the heading in bold, the tool in grey, when it parks on the right), the
- * body, the actions. `Mod+Enter` anywhere inside presses the primary action.
+ * body, the actions. `Mod+Enter` anywhere inside presses the primary action, but not held down nor
+ * right after an answer (`answerPace.ts`).
  */
 const Frame = ({
   icon: Icon,
@@ -127,6 +129,8 @@ const Frame = ({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && onPrimary !== null) {
       event.preventDefault()
+      // A key held down, or pressed again right after an answer, answers nothing.
+      if (event.repeat || answerSettling()) return
       onPrimary()
     }
   }
@@ -134,8 +138,10 @@ const Frame = ({
     <section
       id={id}
       aria-label={label}
+      // The desk puts the focus here when it opens the card: `Mod+Enter` works from inside it.
+      tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="flex flex-col gap-2.5 rounded-xl border border-waiting-line bg-raised p-3 text-small shadow-xs"
+      className="flex flex-col gap-2.5 rounded-xl border border-waiting-line bg-raised p-3 text-small shadow-xs outline-hidden"
     >
       <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <Icon aria-hidden className="size-4 shrink-0 text-waiting-dot" />
