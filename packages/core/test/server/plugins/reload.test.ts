@@ -1,9 +1,35 @@
-import { literal, ME_GRANT, PluginManifest } from "@daive/sdk/contracts"
-import { definePlugin, defineStore, tool } from "@daive/sdk/plugin"
+import {
+  type ActionDef,
+  literal,
+  ME_GRANT,
+  PluginManifest,
+  type TargetRef,
+  WORKSPACE_KIND,
+} from "@daive/sdk/contracts"
+import { definePlugin, defineStore, event, tool } from "@daive/sdk/plugin"
 import { conversation, step } from "@daive/sdk/sandbox"
-import { defineServerPlugin, PluginFiles, SessionTools, Store } from "@daive/sdk/server"
+import {
+  Catalog,
+  defineServerPlugin,
+  Events,
+  PluginFiles,
+  SessionTools,
+  Store,
+} from "@daive/sdk/server"
+import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Queue, Ref, Schedule, Schema, Stream } from "effect"
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Queue,
+  Ref,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import type {
   PluginSource,
@@ -11,7 +37,9 @@ import type {
   Reloaded,
   RestartAsked,
 } from "../../../src/project/index.ts"
+import { Events as CoreEvents } from "../../../src/server/events/index.ts"
 import { PluginGate } from "../../../src/server/platform/index.ts"
+import { Launcher } from "../../../src/server/runs/index.ts"
 import { StoreReads } from "../../../src/server/store/index.ts"
 import {
   coreClient,
@@ -23,6 +51,8 @@ import {
   TestApp,
 } from "../../../src/testing/index.ts"
 import { conversation as conversationOf, eventually, FIXTURE_PLUGINS } from "../../helpers.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
+import { makeRepo } from "../workspaces/repos.ts"
 
 /** A plugin of the test, held in memory: its code is what the test sets for its entry. */
 const ID = "relo"
@@ -40,6 +70,7 @@ const SOURCE: PluginSource = {
     name: "Relo",
     description: "A plugin of the test, swapped for a new version as it runs.",
     category: "tooling",
+    actionKinds: [ID],
   }),
   entries: { server: ENTRY },
   options: {},
@@ -63,8 +94,13 @@ const TOOLS = {
   hold: tool({ description: "Waits for the test.", parameters: Schema.Struct({}) }),
 }
 
+/** Its events: what its source tells once a read is written. */
+const EVENTS = {
+  read: event({ label: literal("Read"), description: "Its source wrote a read." }),
+}
+
 /** The plugin, declared once. */
-const Relo = definePlugin(ID, { rpcs: ReloRpcs, tools: TOOLS })
+const Relo = definePlugin(ID, { rpcs: ReloRpcs, tools: TOOLS, events: EVENTS })
 
 const CounterV1 = Schema.Struct({ version: Schema.Literal(1), count: Schema.Number })
 const CounterV2 = Schema.Struct({
@@ -79,6 +115,29 @@ const held = { release: Deferred.makeUnsafe<void>(), entered: Deferred.makeUnsaf
 /** The rows its data source reads, as the outside service holds them. */
 const world = { items: ["a", "b"] }
 
+/** `ReadContext.first` of each read of its source, in their order. */
+const firsts: Array<boolean> = []
+
+/** What the `applied` of its source waits for once armed, and what a run of its kind waits for. */
+const gates = {
+  applied: null as { release: Deferred.Deferred<void>; entered: Deferred.Deferred<void> } | null,
+  run: { release: Deferred.makeUnsafe<void>(), entered: Deferred.makeUnsafe<void>() },
+  /** What the build of its layer waits for, once armed: the swap's hole held open. */
+  build: null as { release: Deferred.Deferred<void>; entered: Deferred.Deferred<void> } | null,
+}
+
+/** Its one action, `relo:wait`: on nothing, it waits for the test. */
+const WAIT: ActionDef = {
+  name: "wait",
+  label: literal("Wait"),
+  description: literal("Waits for the test."),
+  inputs: [],
+  outputs: [],
+  bindings: [],
+  effects: "read",
+  issues: [],
+}
+
 interface Version {
   /** What its tool and its RPCs say they are. */
   readonly name: string
@@ -90,6 +149,8 @@ interface Version {
   readonly breaks?: boolean
   /** Its layer fails as it is built after its first time. */
   readonly breaksAgain?: boolean
+  /** Its layer waits for `gates.build` as it is built, when armed. */
+  readonly buildWaits?: boolean
 }
 
 /** The server side of the plugin at `version`, as `defineServerPlugin` exports it. */
@@ -170,19 +231,55 @@ const reloOf = (version: Version) => {
   )
   const Source = Layer.effectDiscard(
     Effect.gen(function* () {
+      const events = yield* Events
       const source = yield* (yield* Store).source<Record<string, never>>("items", {
-        read: () =>
-          Effect.sync(() => ({
-            full: true,
-            rows: { item: world.items.map((id) => ({ id, data: { [field]: id } })) },
-          })),
+        read: (_params, context) =>
+          Effect.sync(() => {
+            firsts.push(context.first)
+            return {
+              full: true,
+              rows: { item: world.items.map((id) => ({ id, data: { [field]: id } })) },
+            }
+          }),
+        // Once armed, it waits for the test before it tells the read.
+        applied: () =>
+          Effect.gen(function* () {
+            const waits = gates.applied
+            if (waits === null) return
+            gates.applied = null
+            yield* Deferred.succeed(waits.entered, undefined)
+            yield* Deferred.await(waits.release)
+            yield* Effect.orDie(events.dispatch(Relo.events.read, { data: {} }))
+          }),
       })
       yield* source.open("all", {})
+    }),
+  )
+  const Kind = Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* (yield* Catalog).registerActionKind({
+        kind: ID,
+        label: literal("Relo"),
+        definitions: Stream.concat(Stream.make([WAIT]), Stream.never),
+        start: () =>
+          Effect.andThen(
+            Deferred.succeed(gates.run.entered, undefined),
+            Deferred.await(gates.run.release),
+          ),
+      })
     }),
   )
   let built = 0
   const Breaks = Layer.effectDiscard(
     Effect.suspend(() => {
+      const waits = version.buildWaits === true ? gates.build : null
+      if (waits !== null) {
+        gates.build = null
+        return Effect.andThen(
+          Deferred.succeed(waits.entered, undefined),
+          Deferred.await(waits.release),
+        )
+      }
       built += 1
       return version.breaks === true || (version.breaksAgain === true && built > 1)
         ? Effect.die(new Error(`The layer of ${version.name} breaks.`))
@@ -190,9 +287,10 @@ const reloOf = (version: Version) => {
     }),
   )
   // Its store is this version's: the handle is declared again with it.
-  return defineServerPlugin(definePlugin(ID, { rpcs: ReloRpcs, store, tools: TOOLS }), {
-    layer: Layer.mergeAll(Handlers, Tools, Source, Breaks),
-  })
+  return defineServerPlugin(
+    definePlugin(ID, { rpcs: ReloRpcs, store, tools: TOOLS, events: EVENTS }),
+    { layer: Layer.mergeAll(Handlers, Tools, Source, Kind, Breaks) },
+  )
 }
 
 /** Greets Ada, then waits for the next message. */
@@ -209,12 +307,17 @@ const HOLDS = conversation("holds", {
 })
 
 /** The app with the plugin at `first`, its code held in `modules`, and the channel given. */
-const appWith = (modules: Ref.Ref<ReadonlyMap<string, unknown>>, dev?: Layer.Layer<DevChannel>) =>
+const appWith = (
+  modules: Ref.Ref<ReadonlyMap<string, unknown>>,
+  dev?: Layer.Layer<DevChannel>,
+  home?: string,
+) =>
   TestApp({
     plugins: [SOURCE],
     conversations: [GREETS, HOLDS],
     loader: MemoryPluginLoader.layer(modules),
     ...(dev === undefined ? {} : { dev }),
+    ...(home === undefined ? {} : { home }),
   })
 
 /** Runs `body` on a fresh app whose plugin runs `first`; `set` changes its code. */
@@ -227,6 +330,30 @@ const withApp = <A, E, R>(
     Ref.set(modules, new Map([[ENTRY, next instanceof Error ? next : reloOf(next)]]))
   return body(set).pipe(Effect.provide(appWith(modules)), Effect.scoped)
 }
+
+/**
+ * As `withApp`, on a home whose person's folder holds the repository `api`, added as a workspace:
+ * what a run of the plugin's kind is launched on.
+ */
+const withWorkspace = <A, E, R>(
+  first: Version,
+  body: (
+    set: (next: Version) => Effect.Effect<void>,
+    workspace: TargetRef,
+  ) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-relo-" }))
+    yield* fs.makeDirectory(`${root}/home/user-home`, { recursive: true })
+    yield* makeRepo(`${root}/home/user-home`, "api").pipe(Effect.provide(WorkspacePortsAt(root)))
+    const modules = Ref.makeUnsafe<ReadonlyMap<string, unknown>>(new Map([[ENTRY, reloOf(first)]]))
+    const set = (next: Version) => Ref.set(modules, new Map([[ENTRY, reloOf(next)]]))
+    return yield* Effect.gen(function* () {
+      const { id } = yield* (yield* coreClient).AddWorkspace({ path: "~/api" })
+      return yield* body(set, { kind: WORKSPACE_KIND, id })
+    }).pipe(Effect.provide(appWith(modules, undefined, `${root}/home`)))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const stateOf = Effect.gen(function* () {
   const all = yield* (yield* Plugins).list
@@ -362,31 +489,68 @@ describe("a plugin reloaded", () => {
   )
 
   it.live("keeps its rows when its store is the same, and says when it changed", () =>
-    withApp({ name: "one" }, (set) =>
-      Effect.gen(function* () {
-        const reads = yield* StoreReads
-        const rows = eventually(
-          Effect.orDie(reads.rows({ kind: `${ID}.item` })),
-          (found) => found.length === 2,
-        )
-        assert.strictEqual((yield* rows).length, 2)
-        yield* set({ name: "two" })
-        const [same] = yield* (yield* Plugins).reload([{ id: ID, files: ["src/server/index.ts"] }])
-        assert.isFalse(same?.storeChanged)
-        // Nothing was emptied: the rows are there before any read.
-        assert.strictEqual((yield* Effect.orDie(reads.rows({ kind: `${ID}.item` }))).length, 2)
-        yield* set({ name: "three", field: "title" })
-        const [changed] = yield* (yield* Plugins).reload([
-          { id: ID, files: ["src/server/index.ts"] },
-        ])
-        assert.isTrue(changed?.storeChanged)
-        const reread = yield* eventually(
-          Effect.orDie(reads.rows({ kind: `${ID}.item` })),
-          (found) => found.length === 2 && found.every((row) => "title" in row.data),
-        )
-        assert.isTrue(reread.every((row) => "title" in row.data))
-      }),
-    ),
+    Effect.suspend(() => {
+      firsts.length = 0
+      return withApp({ name: "one" }, (set) =>
+        Effect.gen(function* () {
+          const reads = yield* StoreReads
+          const rows = eventually(
+            Effect.orDie(reads.rows({ kind: `${ID}.item` })),
+            (found) => found.length === 2,
+          )
+          assert.strictEqual((yield* rows).length, 2)
+          assert.deepStrictEqual(firsts, [true])
+          yield* set({ name: "two" })
+          const [same] = yield* (yield* Plugins).reload([
+            { id: ID, files: ["src/server/index.ts"] },
+          ])
+          assert.isFalse(same?.storeChanged)
+          // Nothing was emptied: the rows are there before any read.
+          assert.strictEqual((yield* Effect.orDie(reads.rows({ kind: `${ID}.item` }))).length, 2)
+          // The new version's read of the same instance is not its first: it tells what changed.
+          yield* eventually(
+            Effect.sync(() => firsts.length),
+            (count) => count >= 2,
+          )
+          assert.deepStrictEqual(firsts.slice(0, 2), [true, false])
+          yield* set({ name: "three", field: "title" })
+          const [changed] = yield* (yield* Plugins).reload([
+            { id: ID, files: ["src/server/index.ts"] },
+          ])
+          assert.isTrue(changed?.storeChanged)
+          const reread = yield* eventually(
+            Effect.orDie(reads.rows({ kind: `${ID}.item` })),
+            (found) => found.length === 2 && found.every((row) => "title" in row.data),
+          )
+          assert.isTrue(reread.every((row) => "title" in row.data))
+        }),
+      )
+    }),
+  )
+
+  it.live("tells what its source wrote before the swap, once it is swapped", () =>
+    Effect.gen(function* () {
+      const waits = { release: yield* Deferred.make<void>(), entered: yield* Deferred.make<void>() }
+      gates.applied = waits
+      return yield* withApp({ name: "one" }, (set) =>
+        Effect.gen(function* () {
+          // Its first read is written, and its telling waits.
+          yield* Deferred.await(waits.entered)
+          yield* set({ name: "two" })
+          const swapping = yield* (yield* Plugins)
+            .reload([{ id: ID, files: ["src/server/index.ts"] }])
+            .pipe(Effect.forkChild)
+          yield* Effect.sleep("50 millis")
+          // The swap waits for the telling to end before it stops the source.
+          assert.isUndefined(swapping.pollUnsafe())
+          yield* Deferred.succeed(waits.release, undefined)
+          const [swap] = yield* Fiber.join(swapping)
+          assert.strictEqual(swap?.outcome, "reloaded")
+          const told = yield* (yield* CoreEvents).view({ names: [`${ID}.read`] })
+          assert.strictEqual(told.events.length, 1)
+        }),
+      )
+    }),
   )
 
   it.live("holds its swap while a call of its tool runs, and makes it once the call ended", () =>
@@ -431,6 +595,80 @@ describe("a plugin reloaded", () => {
         assert.strictEqual((yield* stateOf)?.reload?.outcome, "reloaded")
         const plugin = yield* pluginClient(Relo)
         assert.strictEqual((yield* plugin.Count()).version, "two")
+      }),
+    ),
+  )
+
+  it.live("holds its swap while a run of its kind is under way, and makes it once it ended", () =>
+    withWorkspace({ name: "one" }, (set, workspace) =>
+      Effect.gen(function* () {
+        gates.run = { release: yield* Deferred.make<void>(), entered: yield* Deferred.make<void>() }
+        const run = yield* (yield* Launcher).launchByTrigger(ID, {
+          trigger: "test",
+          subject: { kind: ID, name: "wait" },
+          targets: [workspace],
+        })
+        yield* Deferred.await(gates.run.entered)
+        yield* set({ name: "two" })
+        const plugins = yield* Plugins
+        const later = yield* plugins.swaps.pipe(
+          Stream.filter((swap) => swap.by === "held"),
+          Stream.runHead,
+          Effect.forkChild,
+        )
+        yield* Effect.sleep("10 millis")
+        const [swap] = yield* plugins.reload([{ id: ID, files: ["src/server/index.ts"] }])
+        assert.strictEqual(swap?.outcome, "held")
+        assert.deepStrictEqual(
+          swap?.busy.map((busy) => [busy.kind, busy.href]),
+          [["run", `/runs/${run.id}`]],
+        )
+        // Its body ends, then the swap goes by itself.
+        yield* Deferred.succeed(gates.run.release, undefined)
+        const done = yield* Fiber.join(later)
+        assert.strictEqual(done._tag, "Some")
+        if (done._tag !== "Some") return
+        assert.strictEqual(done.value.outcome, "reloaded")
+        const plugin = yield* pluginClient(Relo)
+        assert.strictEqual((yield* plugin.Count()).version, "two")
+      }),
+    ),
+  )
+
+  it.live("launches what a plugin's trigger fires while its kind is swapped, once it is back", () =>
+    withWorkspace({ name: "one" }, (set, workspace) =>
+      Effect.gen(function* () {
+        const build = {
+          release: yield* Deferred.make<void>(),
+          entered: yield* Deferred.make<void>(),
+        }
+        gates.build = build
+        gates.run = { release: yield* Deferred.make<void>(), entered: yield* Deferred.make<void>() }
+        yield* set({ name: "two", buildWaits: true })
+        const swapping = yield* (yield* Plugins)
+          .reload([{ id: ID, files: ["src/server/index.ts"] }])
+          .pipe(Effect.forkChild)
+        // The old version is closed, and the new one is not built yet.
+        yield* Deferred.await(build.entered)
+        const launching = yield* (yield* Launcher)
+          .launchByTrigger(ID, {
+            trigger: "test",
+            subject: { kind: ID, name: "wait" },
+            targets: [workspace],
+          })
+          .pipe(Effect.forkChild)
+        // Longer than a launch takes to plan (its workspace looked at again), shorter than the 5 s
+        // it waits for a swap: a launch that did not wait would be under way by now.
+        yield* Effect.sleep("1 second")
+        assert.isUndefined(launching.pollUnsafe())
+        yield* Deferred.succeed(build.release, undefined)
+        const [swap] = yield* Fiber.join(swapping)
+        assert.strictEqual(swap?.outcome, "reloaded")
+        // Launched on the kind of the new version, not refused for a kind it did not find.
+        const run = yield* Fiber.join(launching)
+        assert.strictEqual(run.subject.kind, ID)
+        yield* Deferred.await(gates.run.entered)
+        yield* Deferred.succeed(gates.run.release, undefined)
       }),
     ),
   )
