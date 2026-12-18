@@ -1,5 +1,5 @@
-import { isRunUnderWay, TargetRef } from "@daive/sdk/contracts"
-import { DaiveClient, reconnecting, watchAtom } from "@daive/sdk/web"
+import { isRunUnderWay, RunSummary, TargetRef } from "@daive/sdk/contracts"
+import { DaiveClient, keepById, reconnecting, watchAtom } from "@daive/sdk/web"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Atom } from "effect/reactivity"
 
@@ -54,10 +54,12 @@ export const linksAtom = Atom.family((key: string) =>
  * The runs not ended, for an `exclusive` action's `Need.Busy` in the launch dialog: followed only
  * while a dialog reads it.
  */
-export const liveRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
-  status: ["queued", "preparing", "running", "waiting", "interrupted"],
-  limit: 500,
-})
+export const liveRunsAtom = watchAtom(
+  DaiveClient,
+  "WatchRuns",
+  { status: ["queued", "preparing", "running", "waiting", "interrupted"], limit: 500 },
+  { keep: keepById(RunSummary) },
+)
 
 export const launchAtom = DaiveClient.mutation("Launch")
 export const launchReadsAtom = DaiveClient.mutation("ListLaunchReads")

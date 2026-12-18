@@ -82,30 +82,110 @@ export type Item =
 export type ToolItem = Extract<Item, { readonly kind: "tool" }>
 
 /**
- * The items of the conversation `entries` holds. What a tool returned and the request a call made
- * go with the call, wherever they come in the entries; a call shown twice (Claude asked it again
- * after a resume) stays in its first place.
+ * A conversation folded into its items, as far as `entries` goes: what `foldOnto` continues from.
+ * Never changed once made: a fold that adds gives a new one.
  */
-export const itemsOf = (
-  entries: ReadonlyArray<SessionEntry>,
-  options: {
-    /** The session was opened by an action: its first message is what the action sent. */
-    readonly promptFromAction?: boolean
-  } = {},
-): ReadonlyArray<Item> => {
-  const items: Array<Item> = []
-  let promptPending = options.promptFromAction === true
-  const tools = new Map<string, number>()
-  const requests = new Map<string, number>()
+export interface Folded {
+  /** The array folded, as given. */
+  readonly entries: ReadonlyArray<SessionEntry>
+  readonly items: ReadonlyArray<Item>
+  /** A call's place in `items`, by its id, for its result and its request; copied once per batch. */
+  readonly byToolUse: ReadonlyMap<string, number>
+  /** The running cost at the last `end`, for the next one's share; `null` once one was unknown. */
+  readonly lastTotal: number | null
+  /** The session was opened by an action: its first message is what the action sent. */
+  readonly promptFromAction: boolean
+  /** That first message has not come yet. */
+  readonly promptPending: boolean
+  /** A request's place in `items`, by its id: its call's, or its own. */
+  readonly byRequest: ReadonlyMap<string, number>
+  /** The calls of the answer under way, for its end. */
+  readonly toolsInAnswer: number
+}
+
+/** Nothing folded yet. */
+export const emptyFold = (options: { readonly promptFromAction: boolean }): Folded => ({
+  entries: [],
+  items: [],
+  byToolUse: new Map(),
+  lastTotal: 0,
+  promptFromAction: options.promptFromAction,
+  promptPending: options.promptFromAction,
+  byRequest: new Map(),
+  toolsInAnswer: 0,
+})
+
+/** Whether `next` holds what `before` held, the same objects in the same places, and maybe more. */
+const extendsEntries = (
+  before: ReadonlyArray<SessionEntry>,
+  next: ReadonlyArray<SessionEntry>,
+): boolean => {
+  if (next.length < before.length) return false
+  const last = before.length - 1
+  return last < 0 || (next[last] === before[last] && next[0] === before[0])
+}
+
+/** Whether `a` and `b` hold the same, field by field: two decodings of one entry are. */
+export const sameValue = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((value, index) => sameValue(value, b[index]))
+  }
+  const left = a as Readonly<Record<string, unknown>>
+  const right = b as Readonly<Record<string, unknown>>
+  const keys = Object.keys(left)
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]))
+  )
+}
+
+/**
+ * `before`, and the entries of `entries` it has not folded. When `entries` does not extend
+ * `before.entries` (the same objects at their places), as after a replay, all of it again, and
+ * each item equal to `before`'s of the same `seq` is that very object. An item the new entries did
+ * not touch stays the object it was. What a tool returned and the request a call made go with the
+ * call, wherever they come in the entries; a call shown twice (Claude asked it again after a
+ * resume) stays in its first place.
+ */
+export const foldOnto = (before: Folded, entries: ReadonlyArray<SessionEntry>): Folded => {
+  if (entries === before.entries) return before
+  if (!extendsEntries(before.entries, entries)) {
+    const again = foldFrom(emptyFold({ promptFromAction: before.promptFromAction }), entries, 0)
+    const known = new Map(before.items.map((item) => [item.seq, item]))
+    let kept = 0
+    const items = again.items.map((item) => {
+      const old = known.get(item.seq)
+      if (old === undefined || !sameValue(old, item)) return item
+      kept++
+      return old
+    })
+    return kept === 0 ? again : { ...again, items }
+  }
+  if (entries.length === before.entries.length) return before
+  return foldFrom(before, entries, before.entries.length)
+}
+
+/** `before` with the entries of `entries` from `from` on. */
+const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: number): Folded => {
+  const items: Array<Item> = [...before.items]
+  const tools = new Map(before.byToolUse)
+  const requests = new Map(before.byRequest)
+  let promptPending = before.promptPending
   /** Cumulated cost at the end of the previous answer, as the server counts it. */
-  let costBefore: number | null = 0
-  let toolsInAnswer = 0
+  let costBefore = before.lastTotal
+  let toolsInAnswer = before.toolsInAnswer
 
   const setAt = (at: number, item: Item) => {
     items[at] = item
   }
 
-  for (const { seq, at: when, event } of entries) {
+  for (let index = from; index < entries.length; index++) {
+    const entry = entries[index]
+    if (entry === undefined) continue
+    const { seq, at: when, event } = entry
     switch (event._tag) {
       case "UserMessage": {
         const { text } = event
@@ -150,9 +230,9 @@ export const itemsOf = (
       case "ToolUse": {
         toolsInAnswer++
         const at = tools.get(event.id)
-        const before = at === undefined ? undefined : items[at]
-        if (at !== undefined && before?.kind === "tool") {
-          setAt(at, { ...before, use: event, result: null })
+        const known = at === undefined ? undefined : items[at]
+        if (at !== undefined && known?.kind === "tool") {
+          setAt(at, { ...known, use: event, result: null })
           break
         }
         tools.set(event.id, items.length)
@@ -167,8 +247,7 @@ export const itemsOf = (
       }
       case "PermissionAsked": {
         const { request } = event
-        const known = requests.get(request.id)
-        if (known !== undefined) break
+        if (requests.has(request.id)) break
         const at = tools.get(request.id)
         const call = at === undefined ? undefined : items[at]
         if (at !== undefined && call?.kind === "tool") {
@@ -218,8 +297,27 @@ export const itemsOf = (
         break
     }
   }
-  return items
+  return {
+    entries,
+    items,
+    byToolUse: tools,
+    lastTotal: costBefore,
+    promptFromAction: before.promptFromAction,
+    promptPending,
+    byRequest: requests,
+    toolsInAnswer,
+  }
 }
+
+/** The items of the conversation `entries` holds, folded at once (`foldOnto`). */
+export const itemsOf = (
+  entries: ReadonlyArray<SessionEntry>,
+  options: {
+    /** The session was opened by an action: its first message is what the action sent. */
+    readonly promptFromAction?: boolean
+  } = {},
+): ReadonlyArray<Item> =>
+  foldOnto(emptyFold({ promptFromAction: options.promptFromAction === true }), entries).items
 
 /** How many consecutive calls show as lines before they fold under "N tools". */
 export const GROUP_FROM = 3

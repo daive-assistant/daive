@@ -1,11 +1,25 @@
-import type { RunningCommand, Session, SessionDraft, SessionEntry } from "@daive/sdk/contracts"
-import { DaiveClient, heldSessionsAtom, type NavBadge, reconnecting } from "@daive/sdk/web"
-import { Effect, Stream } from "effect"
+import type { RunningCommand, Session, SessionDraft } from "@daive/sdk/contracts"
+import {
+  DaiveClient,
+  heldSessionsAtom,
+  type NavBadge,
+  reconnecting,
+  sessionAtom,
+  sessionEntriesAtom,
+} from "@daive/sdk/web"
+import { Effect, Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { emptyFold, type Folded, foldOnto } from "../model/conversationModel.ts"
 import { openSessions, waitingCount } from "../model/sessionsModel.ts"
 
 /** The sessions Daive holds, the latest first: the SDK's, shared with the plugins. */
 export const sessionsAtom = heldSessionsAtom
+
+/** One session, as the SDK gives it: it changes only when that session does. */
+export { sessionAtom }
+
+/** Whether the sessions could not be read: a page that reads one session says it. */
+export const sessionsFailedAtom = Atom.make((get) => AsyncResult.isFailure(get(sessionsAtom)))
 
 /**
  * The open sessions, as the sidebar lists them: under way, waiting for me or with a
@@ -17,43 +31,43 @@ export const openSessionsAtom = Atom.make((get): ReadonlyArray<Session> => {
 })
 
 /**
- * The entries `watch` gives, folded, subscribed again once the connection is back. The server
- * replays the whole conversation on every subscription, so each one folds from nothing; but only
- * the first shows that nothing: a later one keeps what is shown until its replay comes, so that a
- * lost connection never empties the conversation.
+ * Whether the session `id` was opened by an action (it has a run and an origin; "New session"
+ * has none): its first message is what that action sent, never mine.
  */
-export const foldedConversation = <E, R>(
-  watch: Stream.Stream<SessionEntry, E, R>,
-): Stream.Stream<ReadonlyArray<SessionEntry>, E, R> =>
-  Stream.suspend(() => {
-    let subscriptions = 0
-    return reconnecting(
-      Stream.suspend(() => {
-        const folded = watch.pipe(
-          // By chunk: a replay of a long conversation is one render, not one per entry.
-          Stream.chunks,
-          Stream.scan(
-            (): ReadonlyArray<SessionEntry> => [],
-            (entries, chunk: ReadonlyArray<SessionEntry>) => [...entries, ...chunk],
-          ),
-        )
-        return subscriptions++ === 0 ? folded : Stream.drop(folded, 1)
-      }),
-    )
-  })
+const promptFromActionAtom = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const session = get(sessionAtom(id))
+    return session != null && session.run !== null && session.origin !== null
+  }),
+)
 
-/** The conversation of the session `id`, as far as the server sent it. */
+/** How long a folded conversation stays without a reader: going away and back reads nothing. */
+const CONVERSATION_IDLE = "1 minute"
+
+/**
+ * The conversation of the session `id`, folded into its items as far as the server sent it:
+ * each batch folds onto the last (`foldOnto`), so that an item nothing touched stays the object it
+ * was, and a replay keeps the items it did not change. Alive a minute without a reader.
+ */
 export const conversationAtom = Atom.family((id: string) =>
-  DaiveClient.runtime.atom(
-    foldedConversation(
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const client = yield* DaiveClient
-          return client("WatchSession", { id })
-        }),
-      ),
-    ),
-  ),
+  Atom.make((get) => {
+    const entries = get(sessionEntriesAtom(id))
+    const promptFromAction = get(promptFromActionAtom(id))
+    if (!AsyncResult.isSuccess(entries)) {
+      return AsyncResult.map(entries, (all) => foldOnto(emptyFold({ promptFromAction }), all))
+    }
+    const self = get.self<AsyncResult.AsyncResult<Folded, unknown>>()
+    const shown =
+      Option.isSome(self) &&
+      AsyncResult.isSuccess(self.value) &&
+      self.value.value.promptFromAction === promptFromAction
+        ? self.value
+        : null
+    const folded = foldOnto(shown?.value ?? emptyFold({ promptFromAction }), entries.value)
+    return shown !== null && folded === shown.value && shown.waiting === entries.waiting
+      ? shown
+      : AsyncResult.success(folded, { waiting: entries.waiting })
+  }).pipe(Atom.setIdleTTL(CONVERSATION_IDLE)),
 )
 
 const NO_DRAFT: SessionDraft | null = null

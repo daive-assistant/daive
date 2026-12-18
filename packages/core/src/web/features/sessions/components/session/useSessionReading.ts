@@ -1,9 +1,9 @@
 import { isPaused, type Session, type SessionDraft, type SessionEntry } from "@daive/sdk/contracts"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { type RefObject, useCallback, useEffect, useMemo, useState } from "react"
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { conversationAtom, draftAtom } from "../../data/sessions.ts"
-import { callsOf, type Item, itemsOf } from "../../model/conversationModel.ts"
+import { callsOf, type Item } from "../../model/conversationModel.ts"
 import { firstWaiting } from "../../model/requests.ts"
 import { planOf } from "../../model/toolLooks.ts"
 import {
@@ -54,27 +54,44 @@ export interface SessionReading {
   readonly jump: (direction: 1 | -1) => void
 }
 
+const NO_ITEMS: ReadonlyArray<Item> = []
+
+/**
+ * The turns of `items`, each turn whose items did not change the very object it was at the last
+ * render (`turnsOf(…, before)`): a turn drawn with `memo` is not drawn again.
+ */
+export const useTurns = (
+  items: ReadonlyArray<Item>,
+  last: { readonly underWay: boolean; readonly paused: boolean; readonly cut: boolean },
+): ReadonlyArray<Turn> => {
+  const shown = useRef<ReadonlyArray<Turn>>([])
+  const { underWay, paused, cut } = last
+  return useMemo(() => {
+    const turns = turnsOf(items, { underWay, paused, cut }, shown.current)
+    shown.current = turns
+    return turns
+  }, [items, underWay, paused, cut])
+}
+
+/**
+ * What a reader of a session's conversation needs, from the conversation folded once for every
+ * reader (`conversationAtom`): a session opened by an action shows its first message as the
+ * action's.
+ */
 export const useSessionReading = (
   session: Session,
   scroller: RefObject<HTMLDivElement | null>,
-  options: { readonly promptFromAction: boolean },
 ): SessionReading => {
   const id = session.id
   const conversation = useAtomValue(conversationAtom(id))
   const drafted = useAtomValue(draftAtom(id))
   const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
-  const entries = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
-  const { promptFromAction } = options
-  const items = useMemo(
-    () => itemsOf(entries ?? [], { promptFromAction }),
-    [entries, promptFromAction],
-  )
+  const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
+  const entries = folded?.entries
+  const items = folded?.items ?? NO_ITEMS
   const underWay = session.status === "running" || session.status === "waiting"
   const paused = isPaused(session)
-  const turns = useMemo(
-    () => turnsOf(items, { underWay, paused, cut: session.status === "interrupted" }),
-    [items, underWay, paused, session.status],
-  )
+  const turns = useTurns(items, { underWay, paused, cut: session.status === "interrupted" })
   const plan = useMemo(() => planOf(callsOf(items)), [items])
   const waiting = firstWaiting(session)
   const waitingAway = useCardOutOfView(waiting?.id ?? null, items.length)

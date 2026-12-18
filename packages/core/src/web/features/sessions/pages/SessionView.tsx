@@ -193,11 +193,7 @@ export const SessionView = ({
     }
   }
 
-  // A session an action opened (it has a run and an origin; "New session" has none) got
-  // its first message from that action: never shown as mine.
-  const reading = useSessionReading(session, scroller, {
-    promptFromAction: session.run !== null && session.origin !== null,
-  })
+  const reading = useSessionReading(session, scroller)
   const { entries, items, turns, full, plan, waiting, waitingAway, search, jump, scrollToSeq } =
     reading
   const showTurn = reading.showTurn

@@ -1,12 +1,19 @@
 import {
   activityOf,
   type LogChunk,
-  type RunSummary,
+  RunSummary,
   type TargetActivity,
   type TargetRef,
   targetKey,
 } from "@daive/sdk/contracts"
-import { DaiveClient, type NavBadge, reconnecting, watchAtom, watchStream } from "@daive/sdk/web"
+import {
+  DaiveClient,
+  keepById,
+  type NavBadge,
+  reconnecting,
+  watchAtom,
+  watchStream,
+} from "@daive/sdk/web"
 import { Effect, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { badgeOf } from "../model/runsModel.ts"
@@ -14,10 +21,16 @@ import { badgeOf } from "../model/runsModel.ts"
 /** How many runs the lists follow. */
 export const RUNS_FOLLOWED = 500
 
+/** A list of runs, each run that did not change kept as the very object it was. */
+const keepRuns = keepById(RunSummary)
+
 /** The runs of the list page, the newest first: one subscription across pages. */
-export const runsAtom = watchAtom(DaiveClient, "WatchRuns", { limit: RUNS_FOLLOWED }).pipe(
-  Atom.keepAlive,
-)
+export const runsAtom = watchAtom(
+  DaiveClient,
+  "WatchRuns",
+  { limit: RUNS_FOLLOWED },
+  { keep: keepRuns },
+).pipe(Atom.keepAlive)
 
 /** The runs, once read; empty before. */
 const knownRunsAtom = Atom.make((get): ReadonlyArray<RunSummary> => {
@@ -37,17 +50,24 @@ export const runsBadgeAtom = Atom.make((get): NavBadge | null => {
 })
 
 /** The runs under way that ask nothing of me: a `waiting` run on the world is busy. */
-const busyRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
-  status: ["queued", "preparing", "running", "waiting"],
-  waitingForMe: false,
-  limit: RUNS_FOLLOWED,
-}).pipe(Atom.keepAlive)
+const busyRunsAtom = watchAtom(
+  DaiveClient,
+  "WatchRuns",
+  {
+    status: ["queued", "preparing", "running", "waiting"],
+    waitingForMe: false,
+    limit: RUNS_FOLLOWED,
+  },
+  { keep: keepRuns },
+).pipe(Atom.keepAlive)
 
 /** The runs that wait for me. */
-export const waitingRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
-  waitingForMe: true,
-  limit: RUNS_FOLLOWED,
-}).pipe(Atom.keepAlive)
+export const waitingRunsAtom = watchAtom(
+  DaiveClient,
+  "WatchRuns",
+  { waitingForMe: true, limit: RUNS_FOLLOWED },
+  { keep: keepRuns },
+).pipe(Atom.keepAlive)
 
 /** What Daive does on each target now, by `targetKey`: the two subscriptions above, merged. */
 export const activityAtom = Atom.make((get): ReadonlyMap<string, TargetActivity> => {
@@ -67,9 +87,6 @@ export const targetActivityAtom = Atom.family((key: string) =>
 
 /** The key of `targetActivityAtom` for a target. */
 export const activityKey = (target: TargetRef): string => targetKey(target)
-
-/** One run, as it changes. */
-export const runAtom = Atom.family((id: string) => watchAtom(DaiveClient, "WatchRun", { id }))
 
 /** The runs a run launched as its steps (`RunFilter.parent`). */
 export const childRunsAtom = Atom.family((parent: string) =>

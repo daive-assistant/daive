@@ -3,7 +3,6 @@ import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import { connectionLostAtom, failureTextOf, type SessionTileProps } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { AsyncResult } from "effect/reactivity"
 import { Sparkles } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from "react"
 import {
@@ -11,7 +10,8 @@ import {
   interruptSessionAtom,
   removeQueuedMessageAtom,
   sendToSessionAtom,
-  sessionsAtom,
+  sessionAtom,
+  sessionsFailedAtom,
   setSessionOptionsAtom,
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
@@ -103,11 +103,9 @@ export const SessionTile = ({
   composerId,
 }: SessionTileProps) => {
   const t = useT(SessionsWebMessages)
-  const sessions = useAtomValue(sessionsAtom)
-  const session = AsyncResult.isSuccess(sessions)
-    ? sessions.value.find((one) => one.id === id)
-    : undefined
-  if (session !== undefined) {
+  const session = useAtomValue(sessionAtom(id))
+  const failed = useAtomValue(sessionsFailedAtom)
+  if (session != null) {
     // Another session in the same tile starts afresh: its reading, its search, its errors.
     return (
       <LiveTile
@@ -123,9 +121,9 @@ export const SessionTile = ({
     <Frame fills={fills}>
       <CompactHeader title={t("tileTitle")} status={null} actions={actions} />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-        {AsyncResult.isSuccess(sessions) ? (
+        {session === null ? (
           <p className="text-small text-secondary">{t("tileNotHeld")}</p>
-        ) : AsyncResult.isFailure(sessions) ? (
+        ) : failed ? (
           <Banner tone="danger">{t("conversationFailed")}</Banner>
         ) : (
           <SkeletonText lines={3} />
@@ -158,9 +156,7 @@ const LiveTile = ({
   const clearError = useCallback(() => setError(null), [])
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const reading = useSessionReading(session, scroller, {
-    promptFromAction: session.run !== null && session.origin !== null,
-  })
+  const reading = useSessionReading(session, scroller)
   const { items, turns, search, waiting, waitingAway, plan } = reading
 
   // `[`, `]` and `mod+f` of the session's page, here only while the focus is in this tile.
