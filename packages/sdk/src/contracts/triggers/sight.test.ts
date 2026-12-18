@@ -1,0 +1,113 @@
+import { assert, describe, it } from "@effect/vitest"
+import type { Allowed, AloneSight, RuleSpec } from "./Rule.ts"
+import { aloneSightOf, seenOf, sightChanges, standingOf } from "./sight.ts"
+
+const FAILED = "forge.merge_request.pipelineFailed"
+const CLOSED = "forge.merge_request.closed"
+
+const spec = (more: Partial<RuleSpec> = {}): RuleSpec => ({
+  id: "fix-ci",
+  name: "Fix the pipeline",
+  enabled: true,
+  on: [FAILED],
+  where: { status: "failed" },
+  subject: { kind: "agent", name: "fix-ci" },
+  inputs: { tone: "short", turns: 40 },
+  ...more,
+})
+
+const ACTION = { digest: "d-1" }
+
+const sightOf = (more: Partial<RuleSpec> = {}, action = ACTION): AloneSight => {
+  const sight = aloneSightOf(spec(more), action)
+  if (sight === null) throw new Error("no sight")
+  return sight
+}
+
+const seen = (more: Partial<RuleSpec> = {}, action = ACTION) => seenOf(sightOf(more, action))
+
+describe("what I see when I let a rule start alone", () => {
+  it("is nothing while its action is not known", () => {
+    assert.isNull(aloneSightOf(spec(), null))
+  })
+
+  it("changes its fingerprint with each field it holds", () => {
+    const base = seen()
+    const others = [
+      seen({}, { digest: "d-2" }),
+      seen({ subject: { kind: "agent", name: "other" } }),
+      seen({ subject: { kind: "script", name: "fix-ci" } }),
+      seen({ inputs: { tone: "detailed", turns: 40 } }),
+      seen({ inputs: { tone: "short" } }),
+      seen({ on: [FAILED, CLOSED] }),
+      seen({ where: { status: "canceled" } }),
+      seen({ whereOn: { [FAILED]: { mine: true } } }),
+      seen({ workspace: "api" }),
+    ]
+    for (const other of others) assert.notStrictEqual(other, base)
+    assert.strictEqual(new Set(others).size, others.length)
+  })
+
+  it("keeps its fingerprint whatever the order of keys and events, the name, enabled or editor", () => {
+    const base = seen({ on: [FAILED, CLOSED] })
+    assert.strictEqual(seen({ on: [CLOSED, FAILED, CLOSED] }), base)
+    assert.strictEqual(seen({ on: [FAILED, CLOSED], inputs: { turns: 40, tone: "short" } }), base)
+    assert.strictEqual(
+      seen({ on: [FAILED, CLOSED], name: "Renamed", enabled: false, editor: "/p/x" }),
+      base,
+    )
+  })
+
+  it("gives the same fingerprint back once a change is undone", () => {
+    const before = seen()
+    assert.notStrictEqual(seen({ inputs: { tone: "detailed", turns: 40 } }), before)
+    assert.strictEqual(seen({ inputs: { tone: "short", turns: 40 } }), before)
+  })
+})
+
+describe("where a rule stands", () => {
+  const yes = (saw: AloneSight | null): Allowed => ({ at: 1, saw })
+
+  it("asks without my yes, even with its action unknown", () => {
+    assert.strictEqual(standingOf(null, sightOf()), "ask")
+    assert.strictEqual(standingOf(null, null), "ask")
+  })
+
+  it("is unknown when its action is, even with a yes given before Daive kept what I saw", () => {
+    assert.strictEqual(standingOf(yes(sightOf()), null), "unknown")
+    assert.strictEqual(standingOf(yes(null), null), "unknown")
+  })
+
+  it("starts alone on a yes that kept nothing, or on what I saw; changed otherwise", () => {
+    assert.strictEqual(standingOf(yes(null), sightOf()), "alone")
+    assert.strictEqual(standingOf(yes(sightOf()), sightOf({ name: "Renamed" })), "alone")
+    assert.strictEqual(standingOf(yes(sightOf()), sightOf({}, { digest: "d-2" })), "changed")
+  })
+})
+
+describe("what changed since my yes", () => {
+  it("says the action, each input, when and where", () => {
+    assert.deepStrictEqual(sightChanges(sightOf(), sightOf()), [])
+    assert.deepStrictEqual(
+      sightChanges(
+        sightOf(),
+        sightOf(
+          {
+            inputs: { tone: "detailed", model: "opus" },
+            on: [CLOSED],
+            workspace: "api",
+          },
+          { digest: "d-2" },
+        ),
+      ),
+      [
+        { _tag: "Action" },
+        { _tag: "Input", name: "model", before: null, after: "opus" },
+        { _tag: "Input", name: "tone", before: "short", after: "detailed" },
+        { _tag: "Input", name: "turns", before: 40, after: null },
+        { _tag: "Other", part: "when" },
+        { _tag: "Other", part: "where" },
+      ],
+    )
+  })
+})

@@ -1,4 +1,4 @@
-import type { EventKind, Launchable, Text, Workspace } from "@daive/sdk/contracts"
+import type { EventKind, Launchable, RuleMode, Text, Workspace } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Banner,
@@ -174,7 +174,7 @@ const Summary = ({
             : null}
         </Step>
         <Step number={3} title={t("summary.how")}>
-          {editing.mode === "auto" ? t("summary.auto") : t("summary.queue")}
+          {editing.start === "alone" ? t("summary.alone") : t("summary.ask")}
           {editing.enabled ? null : ` ${t("summary.disabled")}`}
         </Step>
       </Steps>
@@ -320,24 +320,24 @@ export const RuleForm = ({
         )
       case "mode":
         return (
-          <RadioGroup<"queue" | "auto">
+          <RadioGroup<RuleMode>
             aria-label={t("editor.mode")}
             variant="cards"
             columns={2}
-            value={editing.mode}
-            onChange={(mode) => setEditing({ ...editing, mode })}
+            value={editing.start}
+            onChange={(start) => setEditing({ ...editing, start })}
             options={[
               {
-                value: "queue",
-                label: t("mode.queue"),
-                description: t("mode.queueHelp"),
-                icon: MODE_ICONS.queue,
+                value: "ask",
+                label: t("mode.ask"),
+                description: t("mode.askHelp"),
+                icon: MODE_ICONS.ask,
               },
               {
-                value: "auto",
-                label: t("mode.auto"),
-                description: t("mode.autoHelp"),
-                icon: MODE_ICONS.auto,
+                value: "alone",
+                label: t("mode.alone"),
+                description: t("mode.aloneHelp"),
+                icon: MODE_ICONS.alone,
               },
             ]}
           />

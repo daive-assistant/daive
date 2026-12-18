@@ -27,11 +27,11 @@ const rule = (more: Partial<Rule> = {}): Rule => ({
   where: {},
   subject: { kind: "agent", name: "fix-ci" },
   inputs: {},
-  mode: DEFAULT_RULE_MODE,
   owner: CORE_RULES_OWNER,
   since: 100,
   createdAt: 100,
   updatedAt: 100,
+  allowed: null,
   ...more,
 })
 
@@ -90,18 +90,18 @@ describe("rules and firings", () => {
   })
 
   it("asks first by default", () => {
-    assert.strictEqual(DEFAULT_RULE_MODE, "queue")
+    assert.strictEqual(DEFAULT_RULE_MODE, "ask")
   })
 
   it("takes a rule's id of words and dashes only, and events that are names", () => {
-    const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, ...spec } = rule()
+    const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, allowed: _a, ...spec } = rule()
     const decodes = Schema.is(RuleSpec)
     assert.isTrue(decodes(spec))
     for (const id of ["", "../x", "a b", "-a", "a".repeat(65)]) {
       assert.isFalse(decodes({ ...spec, id }), id)
     }
     assert.isFalse(decodes({ ...spec, on: ["Not a name"] }))
-    assert.isFalse(decodes({ ...spec, mode: "always" }))
+    assert.isFalse(decodes({ ...spec, enabled: "always" }))
   })
 
   it("says which firings wait for my go-ahead", () => {
@@ -115,7 +115,7 @@ describe("rules and firings", () => {
       root: null,
       depth: 1,
       subject: { kind: "agent", name: "fix-ci" },
-      mode: "queue",
+      mode: "ask",
       status,
       run: null,
       note: null,
@@ -134,7 +134,15 @@ describe("rules and firings", () => {
   it("serves the rules of the core beside the firings", () => {
     assert.deepStrictEqual(
       [...TriggerRpcs.requests.keys()],
-      ["WatchAutomations", "RunQueuedFiring", "SaveRule", "DeleteRule", "DismissFirings"],
+      [
+        "WatchAutomations",
+        "RunQueuedFiring",
+        "SaveRule",
+        "AllowAlone",
+        "AskFirst",
+        "DeleteRule",
+        "DismissFirings",
+      ],
     )
   })
 })

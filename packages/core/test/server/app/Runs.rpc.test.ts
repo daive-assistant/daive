@@ -897,11 +897,11 @@ const ruleOn = (subject: Subject): Rule => ({
   where: {},
   subject,
   inputs: {},
-  mode: "auto",
   owner: "core",
   since: 0,
   createdAt: 0,
   updatedAt: 0,
+  allowed: { at: 0, saw: null },
 })
 
 describe("child runs, the steps of a run", () => {

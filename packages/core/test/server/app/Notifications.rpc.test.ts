@@ -116,6 +116,12 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
                 level: "attention",
                 defaultOn: undefined,
               },
+              {
+                source: "core",
+                kind: "automation.changed",
+                level: "attention",
+                defaultOn: undefined,
+              },
               { source: "tally", kind: "added", level: "info", defaultOn: undefined },
               { source: "tally", kind: "digest", level: "info", defaultOn: false },
             ],

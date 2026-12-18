@@ -1,4 +1,5 @@
 import {
+  aloneSightOf,
   cursorOf,
   type DaiveEvent,
   type EntityRef,
@@ -12,6 +13,7 @@ import {
   type RunSummary,
   ruleKeyOf,
   ruleMatches,
+  standingOf,
   subjectKey,
   type Text,
   TriggersMessages,
@@ -42,6 +44,7 @@ import {
   settledFiring,
   triggeredOn,
 } from "../domain/rules.ts"
+import { ActionsNow } from "../ports/ActionsNow.ts"
 import { Rules } from "./Rules.ts"
 
 /** The calendar day of a moment, in the machine's time zone: the cap of a day counts by it. */
@@ -51,8 +54,10 @@ const dayOf = (at: number): string => calendarDayOf(at)
  * The one firing engine, for as long as the core runs. It reads every event from where it stopped
  * and, for each rule that fires on it (`ruleMatches`: never on what Daive itself made happen), keeps
  * a firing once (a rule fires once per event, across restarts):
- * - a rule in `queue` (what a new rule does) waits for my go-ahead;
- * - a rule in `auto` (only one of mine: a plugin's always asks first) launches its action alone on
+ * - a rule that asks first (what a new rule does) waits for my go-ahead;
+ * - a rule I let start alone, whoever owns it, is judged on what it would start alone now (its
+ *   action of this moment, `ActionsNow`): changed since my yes, or its action unknown, it waits
+ *   for me, saying why; as I saw it, it launches its action alone on
  *   the event's entity (the rule behind it), unless a guardrail of Settings › Automations
  *   holds it: the pause, the cap of the day and the cap of the runs launched alone at once let it
  *   wait for me; the depth of the chain, the cap of its run's tree and the same action already
@@ -100,6 +105,7 @@ const make = Effect.gen(function* () {
   const preferences = yield* Preferences
   const store = yield* RunStore
   const redactor = yield* Redactor
+  const actionsNow = yield* ActionsNow
 
   /** A cause as the log may keep it: scrubbed of the vault's secrets. */
   const loggable = (cause: Cause.Cause<unknown>) =>
@@ -157,11 +163,16 @@ const make = Effect.gen(function* () {
    */
   const oneAlone = (yield* Semaphore.make(1)).withPermits(1)
 
-  const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (rule: Rule, event: DaiveEvent) {
-    const id = firingIdOf(rule, event.id)
+  const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (given: Rule, event: DaiveEvent) {
+    const id = firingIdOf(given, event.id)
     const held = yield* rules.firings
     // Fired already: read again after a restart.
     if (held.some((one) => one.id === id)) return
+    // Read again under the lock: "Asks me first" chosen meanwhile holds what has not left yet.
+    const rule =
+      (yield* rules.list).find((one) => one.owner === given.owner && one.id === given.id) ?? given
+    const sight = aloneSightOf(rule, yield* actionsNow.get(rule.subject))
+    const standing = standingOf(rule.allowed, sight)
     const now = yield* Clock.currentTimeMillis
     const target = event.entity ?? null
     const root = event.scope?.root ?? null
@@ -175,7 +186,7 @@ const make = Effect.gen(function* () {
       root,
       depth: (event.scope?.depth ?? 0) + 1,
       subject: rule.subject,
-      mode: rule.mode,
+      mode: standing === "alone" ? "alone" : "ask",
       status: "launching",
       run: null,
       note: null,
@@ -184,7 +195,17 @@ const make = Effect.gen(function* () {
     }
     const kept = (status: "queued" | "skipped", more: Parameters<typeof settledFiring>[3] = {}) =>
       rules.keep(settledFiring(firing, status, now, more))
-    if (rule.mode === "queue") return yield* kept("queued")
+    if (standing === "ask") return yield* kept("queued")
+    if (standing === "unknown") {
+      return yield* kept("queued", { note: TriggersMessages.text("note.actionUnknown") })
+    }
+    if (standing === "changed") {
+      return yield* kept("queued", { note: TriggersMessages.text("note.changed") })
+    }
+    // Allowed before Daive kept what I saw: what it sees now is adopted as what I saw.
+    if (rule.allowed?.saw === null && sight !== null) {
+      yield* rules.adopt(rule.owner, rule.id, sight)
+    }
     const guard = (yield* preferences.get).automations
     if (guard.paused) return yield* kept("queued", { note: TriggersMessages.text("note.paused") })
     if (firing.depth > guard.depth) {

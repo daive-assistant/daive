@@ -15,20 +15,23 @@ import {
   type RuleSpec,
   type Run,
   type Session,
+  seenOf,
   TriggerRpcs,
 } from "@daive/sdk/contracts"
 import type { ActionKind, OperationSpec, TargetKind } from "@daive/sdk/server"
 import { NodeServices, NodeSocket } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Stream } from "effect"
+import { Effect, FileSystem, Layer, Stream, SubscriptionRef } from "effect"
 import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import {
+  AUTOMATION_CHANGED_KIND,
   AUTOMATION_WAITING_KIND,
   AUTOMATIONS_PAGE,
   automationNoticeKey,
+  changedNoticeKey,
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
 } from "../../../src/server/triggers/index.ts"
@@ -173,9 +176,24 @@ const rule = (name: string, patch: Partial<RuleSpec> = {}): RuleSpec => ({
   where: {},
   subject: { kind: "probe", name },
   inputs: {},
-  mode: "auto",
   ...patch,
 })
+
+/**
+ * Saves `spec`, then lets it start alone on what the page shows of it, as I do: its sight once its
+ * action is known, sent back as what I saw.
+ */
+const saveAlone = (spec: RuleSpec) =>
+  Effect.gen(function* () {
+    const client = yield* triggersClient
+    yield* client.SaveRule({ rule: spec, alone: null })
+    const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
+      it.rules.some((one) => one.id === spec.id && one.sight !== null),
+    )
+    const sight = view.rules.find((one) => one.id === spec.id)?.sight
+    if (sight == null) return yield* Effect.die(new Error("no sight"))
+    yield* client.AllowAlone({ owner: "core", rule: spec.id, seen: seenOf(sight) })
+  })
 
 /** Records `custom.ping` about `entity` (none: `null`), with `scope`; its id. */
 const ping = (entity: EntityRef | null = THING, scope?: EventScope) =>
@@ -237,9 +255,9 @@ describe("automations over WebSocket", () => {
       onApp(home, () =>
         Effect.gen(function* () {
           const client = yield* triggersClient
-          assert.strictEqual(DEFAULT_RULE_MODE, "queue")
-          const saved = yield* client.SaveRule({ rule: rule("open", { mode: DEFAULT_RULE_MODE }) })
-          assert.deepStrictEqual([saved.owner, saved.mode], ["core", "queue"])
+          assert.strictEqual(DEFAULT_RULE_MODE, "ask")
+          const saved = yield* client.SaveRule({ rule: rule("open"), alone: null })
+          assert.deepStrictEqual([saved.owner, saved.allowed], ["core", null])
 
           const event = yield* ping()
           const waits = yield* firingOf(event)
@@ -282,8 +300,7 @@ describe("automations over WebSocket", () => {
       withApp((home) =>
         onApp(home, () =>
           Effect.gen(function* () {
-            const client = yield* triggersClient
-            yield* client.SaveRule({ rule: rule("open") })
+            yield* saveAlone(rule("open"))
             const event = yield* ping()
             const fired = yield* firingOf(event)
             assert.strictEqual(fired.outcome, "started")
@@ -312,7 +329,7 @@ describe("automations over WebSocket", () => {
         Effect.gen(function* () {
           const client = yield* triggersClient
           const before = yield* ping()
-          yield* client.SaveRule({ rule: rule("quick", { mode: "queue" }) })
+          yield* client.SaveRule({ rule: rule("quick"), alone: null })
           const own = yield* ping(THING, { byDaive: true })
           const after = yield* ping()
           // Read in order: once the last one fired, the others were read.
@@ -332,8 +349,7 @@ describe("automations over WebSocket", () => {
     withApp((home) =>
       onApp(home, () =>
         Effect.gen(function* () {
-          const client = yield* triggersClient
-          yield* client.SaveRule({ rule: rule("quick") })
+          yield* saveAlone(rule("quick"))
           const ended = (run: Run) => run.status === "succeeded"
 
           yield* setGuardrails({ paused: true })
@@ -379,8 +395,7 @@ describe("automations over WebSocket", () => {
     withApp((home) =>
       onApp(home, () =>
         Effect.gen(function* () {
-          const client = yield* triggersClient
-          yield* client.SaveRule({ rule: rule("hold") })
+          yield* saveAlone(rule("hold"))
           const held = yield* firingOf(yield* ping())
           assert.strictEqual(held.outcome, "started")
           yield* runWhen(held.run ?? "", running)
@@ -405,8 +420,7 @@ describe("automations over WebSocket", () => {
     withApp((home) =>
       onApp(home, () =>
         Effect.gen(function* () {
-          const client = yield* triggersClient
-          yield* client.SaveRule({ rule: rule("post") })
+          yield* saveAlone(rule("post"))
           // About no thing, and no workspace of its own: nothing to plan it on.
           const nowhere = yield* firingOf(yield* ping(null))
           assert.deepStrictEqual([nowhere.outcome, nowhere.run], ["held", null])
@@ -428,7 +442,7 @@ describe("automations over WebSocket", () => {
       onApp(home, () =>
         Effect.gen(function* () {
           const client = yield* triggersClient
-          yield* client.SaveRule({ rule: rule("quick", { mode: "queue" }) })
+          yield* client.SaveRule({ rule: rule("quick"), alone: null })
           const dismissed = yield* firingOf(yield* ping())
           yield* client.DismissFirings({ ids: [dismissed.id] })
           const skipped = yield* firingOf(dismissed.event.id)
@@ -462,8 +476,7 @@ describe("automations over WebSocket", () => {
         Effect.gen(function* () {
           const firstRun = yield* onApp(home, () =>
             Effect.gen(function* () {
-              const client = yield* triggersClient
-              yield* client.SaveRule({ rule: rule("quick") })
+              yield* saveAlone(rule("quick"))
               const event = yield* ping()
               const fired = yield* firingOf(event)
               yield* runWhen(fired.run ?? "", (run) => run.status === "succeeded")
@@ -514,5 +527,69 @@ describe("automations over WebSocket", () => {
       ),
     // Two Daives start one after the other.
     90_000,
+  )
+
+  it.live(
+    "a rule changed since my yes asks again, tells me at once, and starts alone once undone",
+    () =>
+      withApp((home) =>
+        onApp(home, () =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            // The action `edited` of a kind whose definition a teammate changes (its digest).
+            const edited = { ...definition("edited"), digest: "v1" }
+            const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([edited])
+            yield* (yield* Catalog).registerActionKind("probe", {
+              kind: "beta",
+              label: literal("Beta"),
+              definitions: SubscriptionRef.changes(definitions),
+              start: () => Effect.void,
+            })
+            const spec: RuleSpec = { ...rule("edited"), subject: { kind: "beta", name: "edited" } }
+            yield* saveAlone(spec)
+            const started = yield* firingOf(yield* ping())
+            assert.strictEqual(started.outcome, "started")
+
+            const key = changedNoticeKey("core/r-1")
+            const changedNotice = (when: (notice: Notification) => boolean) =>
+              Effect.map(
+                first(client.WatchNotifications(), (all: ReadonlyArray<Notification>) =>
+                  all.some((one) => one.key === key && when(one)),
+                ),
+                (all) => all.find((one) => one.key === key && when(one)) as Notification,
+              )
+
+            yield* SubscriptionRef.set(definitions, [{ ...edited, digest: "v2" }])
+            const told = yield* changedNotice((one) => one.readAt === null)
+            assert.deepStrictEqual(
+              [told.source, told.kind, told.href, keyOf(told.title)],
+              [
+                "core",
+                AUTOMATION_CHANGED_KIND,
+                "/automations?rule=core%2Fr-1",
+                "core.notifications.notice.changed.title",
+              ],
+            )
+            const triggers = yield* triggersClient
+            const view = yield* first(triggers.WatchAutomations(), (it: AutomationsView) =>
+              it.rules.some((one) => one.standing === "changed"),
+            )
+            // My yes is kept, with what I saw: undoing the change gives it back.
+            assert.isNotNull(view.rules[0]?.allowed?.saw)
+            const waits = yield* firingOf(yield* ping(thing("2")))
+            assert.deepStrictEqual(
+              [waits.outcome, keyOf(waits.note)],
+              ["held", "core.triggers.note.changed"],
+            )
+
+            // Undone: my yes holds again, and what told me is read.
+            yield* SubscriptionRef.set(definitions, [edited])
+            const read = yield* changedNotice((one) => one.readAt !== null)
+            assert.isNotNull(read.readAt)
+            const again = yield* firingOf(yield* ping(thing("3")))
+            assert.strictEqual(again.outcome, "started")
+          }),
+        ),
+      ),
   )
 })

@@ -263,8 +263,8 @@ describe("the agents plugin in the sandbox", () => {
               where: {},
               subject: FIX,
               inputs: {},
-              mode: "queue",
             },
+            alone: null,
           })
           assert.strictEqual(rule.owner, CORE_SOURCE)
 

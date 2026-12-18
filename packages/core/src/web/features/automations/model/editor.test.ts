@@ -1,9 +1,13 @@
 import {
+  type AloneSight,
+  aloneSightOf,
   type EventKind,
   type InputSpec,
   type Launchable,
   literal,
   type Rule,
+  type RuleView,
+  seenOf,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
@@ -21,6 +25,7 @@ import {
   offeredLaunchables,
   specOf,
   specOfRule,
+  startOf,
   startValueOf,
   watchesUntargeted,
   withEventNames,
@@ -87,17 +92,17 @@ const rule = (more: Partial<Rule> = {}): Rule => ({
   whereOn: { [FAILED]: { pipeline: "failed" } },
   subject: fixCi.subject,
   inputs: {},
-  mode: "queue",
   owner: "core",
   since: 1,
   createdAt: 1,
   updatedAt: 1,
+  allowed: null,
   ...more,
 })
 
 describe("the editor of an automation", () => {
   it("starts a new one enabled, asking me first, with nothing picked", () => {
-    expect(newEditing()).toMatchObject({ enabled: true, mode: "queue", subject: null, events: [] })
+    expect(newEditing()).toMatchObject({ enabled: true, start: "ask", subject: null, events: [] })
   })
 
   it("joins a rule's conditions on every event to each event's own, and saves them per event", () => {
@@ -113,7 +118,6 @@ describe("the editor of an automation", () => {
       whereOn: { [FAILED]: { mine: true, pipeline: "failed" } },
       subject: fixCi.subject,
       inputs: {},
-      mode: "queue",
     })
   })
 
@@ -129,15 +133,37 @@ describe("the editor of an automation", () => {
     expect(specOf("a", { ...editing, workspace: "api" }, onWorkspace.subject).workspace).toBe("api")
   })
 
-  it("gives a saved rule back as what SaveRule takes", () => {
-    const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, ...spec } = rule()
+  it("gives a saved rule back as what SaveRule takes, without my yes nor where it stands", () => {
+    const { owner: _o, since: _s, createdAt: _c, updatedAt: _u, allowed: _a, ...spec } = rule()
     expect(specOfRule(rule())).toEqual(spec)
+    const view = { ...rule({ allowed: { at: 1, saw: null } }), standing: "alone", sight: null }
+    expect(specOfRule(view as RuleView)).toEqual(spec)
+  })
+
+  it("starts alone only when the rule does now, else asks me first", () => {
+    const allowed = rule({ allowed: { at: 1, saw: null } })
+    expect(editingOf({ ...allowed, standing: "alone" }).start).toBe("alone")
+    expect(editingOf({ ...allowed, standing: "changed" }).start).toBe("ask")
+    expect(editingOf({ ...allowed, standing: "unknown" }).start).toBe("ask")
+    // As `SaveRule` gives it back: by my yes.
+    expect(editingOf(allowed).start).toBe("alone")
+    expect(editingOf(rule()).start).toBe("ask")
+  })
+
+  it("sends what I see when it starts alone, nothing to see when its action is unknown", () => {
+    const editing = { ...editingOf(rule()), start: "alone" as const }
+    const spec = specOf("fix-ci", editing, fixCi.subject)
+    const sight = aloneSightOf(spec, fixCi)
+    expect(sight).not.toBeNull()
+    expect(startOf(editing, spec, fixCi)).toEqual({ seen: seenOf(sight as AloneSight) })
+    expect(startOf(editing, spec, undefined)).toBeUndefined()
+    expect(startOf({ ...editing, start: "ask" }, spec, undefined)).toBeNull()
   })
 
   it("tells a change from what it started with", () => {
     const start = editingOf(rule())
     expect(isDirty(start, start)).toBe(false)
-    expect(isDirty({ ...start, mode: "auto" }, start)).toBe(true)
+    expect(isDirty({ ...start, start: "alone" }, start)).toBe(true)
   })
 
   it("makes a new id of the name, never one taken nor the editor's route", () => {

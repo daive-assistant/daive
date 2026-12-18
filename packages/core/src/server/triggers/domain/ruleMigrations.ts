@@ -1,0 +1,48 @@
+/**
+ * `rules.json` and `firings.json` of version 1 as version 2 keeps them: a rule no longer says its
+ * mode, my yes to its starting alone does (`Rule.allowed`); a firing says `alone` or `ask`.
+ */
+import { CORE_RULES_OWNER } from "@daive/sdk/contracts"
+
+const isRecord = (raw: unknown): raw is Record<string, unknown> =>
+  typeof raw === "object" && raw !== null && !Array.isArray(raw)
+
+/**
+ * One rule of version 1: `mode: "auto"` on a rule of mine (owner `core`) was my yes, given before
+ * Daive kept what I saw (`saw: null`, adopted at its first start); anything else asks first, a
+ * plugin's rule included (it was held to `queue` whatever it said). `mode` goes.
+ */
+export const ruleV1toV2 = (rule: unknown): unknown => {
+  if (!isRecord(rule)) return rule
+  const { mode, ...rest } = rule
+  const at = typeof rule.updatedAt === "number" ? rule.updatedAt : 0
+  if (mode === "auto" && rule.owner === CORE_RULES_OWNER) {
+    return { ...rest, allowed: { at, saw: null } }
+  }
+  return { ...rest, allowed: null }
+}
+
+/** `rules.json`, 1 → 2. */
+export const rulesFileV1toV2 = (raw: unknown): unknown => {
+  if (!isRecord(raw)) return raw
+  const rules = Array.isArray(raw.rules) ? raw.rules.map(ruleV1toV2) : raw.rules
+  return { ...raw, version: 2, rules }
+}
+
+/** The mode a firing of version 1 says, in the words of version 2. */
+const MODES: Readonly<Record<string, string>> = { auto: "alone", queue: "ask" }
+
+/** One firing of version 1: `auto` becomes `alone`, `queue` becomes `ask`. */
+export const firingV1toV2 = (firing: unknown): unknown => {
+  if (!isRecord(firing)) return firing
+  const mode = typeof firing.mode === "string" ? MODES[firing.mode] : undefined
+  if (mode === undefined) return firing
+  return { ...firing, mode }
+}
+
+/** `firings.json`, 1 → 2. */
+export const firingsFileV1toV2 = (raw: unknown): unknown => {
+  if (!isRecord(raw)) return raw
+  const firings = Array.isArray(raw.firings) ? raw.firings.map(firingV1toV2) : raw.firings
+  return { ...raw, version: 2, firings }
+}

@@ -4,23 +4,26 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
 /**
  * The plugin's standing rules, fired by the core's one engine: each launches an action when an
  * event happens, after my go-ahead. The core keeps them, fires each once per event and holds the
- * guardrails of Settings › Automations. A plugin's rule always asks first: it is saved in `queue`
- * whatever mode it gives, since "alone" is chosen by the person on a rule of their own, never by a
- * plugin. Each firing waits for my go-ahead, which launches it as a launch of mine. So
- * save a rule only for what the person saved themself in an editor of the plugin, never for what a
- * model proposes: a proposal stays the plugin's until they save it.
+ * guardrails of Settings › Automations. A plugin's rule asks first: "alone" is never the plugin's
+ * to say. Only I let a rule start alone, through the core (`AllowAlone`, the `<AloneSwitch>` of
+ * `@daive/sdk/web` a plugin may put in its page), and my yes holds for what I saw: when the plugin
+ * saves the rule again with another action, inputs, events, conditions or workspace, it asks me
+ * again by itself. Saving it again as it was keeps my yes; removing it loses it. Each firing that
+ * waits for my go-ahead launches, on it, as a launch of mine. So save a rule only for what the
+ * person saved themself in an editor of the plugin, never for what a model proposes: a proposal
+ * stays the plugin's until they save it.
  *
- * What fires keeps a `Firing`: `launched` (its run), `queued` (a rule in `queue`, or one that could
- * not start alone: its `note` says why) or `skipped` (a guardrail, or the same action already on
- * the target). The Automations page shows every rule and what waits for me, the plugin's too; my
+ * What fires keeps a `Firing`: `launched` (its run), `queued` (a rule that asks first, or one that
+ * could not start alone: its `note` says why) or `skipped` (a guardrail, or the same action already
+ * on the target). The Automations page shows every rule and what waits for me, the plugin's too; my
  * go-ahead launches the firing, as a launch of mine.
  */
 export class Rules extends Context.Service<
   Rules,
   {
-    /** Saves a rule: new, or over the one of the same id; in `queue`, whatever its `mode`. */
+    /** Saves a rule: new, or over the one of the same id; my yes to its starting alone is kept. */
     readonly save: (rule: RuleSpec) => Effect.Effect<Rule, Refused>
-    /** The plugin's rules become `rules` (each in `queue`): those not given are removed. */
+    /** The plugin's rules become `rules`, my yes kept on each: those not given are removed. */
     readonly replace: (
       rules: ReadonlyArray<RuleSpec>,
     ) => Effect.Effect<ReadonlyArray<Rule>, Refused>

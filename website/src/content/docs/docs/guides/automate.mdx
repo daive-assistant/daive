@@ -38,8 +38,12 @@ Two services of `@daive/sdk/server` let a plugin launch actions without you writ
 only for what the person set up in the plugin itself.
 
 - `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of
-  its own: it always asks first, whatever mode it is given. Save one only for what the person saved
-  in an editor of the plugin, never for what a model proposed.
+  its own: it asks first, and the plugin has no way to say otherwise. Only the person lets it start
+  **Alone**, through Daive (the `<AloneSwitch>` of `@daive/sdk/web` in the plugin's page, or the
+  Automations page), and that yes holds for what they saw: the action and its inputs, the events,
+  the conditions and the workspace. Save the rule again with one of them changed, or change the
+  action it launches, and it asks again by itself; save it as it was, and the yes stays. Save one
+  only for what the person saved in an editor of the plugin, never for what a model proposed.
 - `Triggers.launch` launches an action on targets, with no dialog and no go-ahead. Nobody is behind
   such a run: every write of its sessions toward the outside is refused, its sessions run in
   your default permission mode at most, and a write of its own body asks you, unless you approved it

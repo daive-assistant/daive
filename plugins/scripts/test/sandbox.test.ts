@@ -21,6 +21,7 @@ import {
   type Run,
   type Session,
   type SessionEntry,
+  seenOf,
   subjectKey,
   type TargetLookup,
   type Value,
@@ -381,9 +382,16 @@ describe("the scripts plugin in the sandbox", () => {
               where: {},
               subject: { kind: "script", name: SUMMARIZE.name },
               inputs: {},
-              mode: "auto",
             },
+            alone: null,
           })
+          // I let it start alone, on what the Automations page shows of it.
+          const shown = yield* until(core.WatchAutomations(), (it: AutomationsView) =>
+            it.rules.some((one) => one.id === rule.id && one.sight !== null),
+          )
+          const sight = shown.rules.find((one) => one.id === rule.id)?.sight
+          if (sight == null) return yield* Effect.die(new Error("no sight"))
+          yield* core.AllowAlone({ owner: rule.owner, rule: rule.id, seen: seenOf(sight) })
           yield* sandbox.Happen({ cue: "pipeline-fails" })
           const isOurs = (one: Firing) => one.owner === CORE_SOURCE && one.rule === rule.id
           const view = yield* until(core.WatchAutomations(), (it: AutomationsView) =>

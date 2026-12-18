@@ -1,0 +1,81 @@
+/**
+ * What I see when I let a rule start alone, and whether it is still what I saw: pure, shared by the
+ * core's engine, its `AllowAlone` and the web, so that the fingerprint I send is the one it checks.
+ */
+import { Schema } from "effect"
+import type { Launchable } from "../actions/Action.ts"
+import { canonicalJson, fingerprint } from "../values/fingerprint.ts"
+import { Value } from "../values/Value.ts"
+import type { Allowed, AloneSight, RuleSpec, RuleStanding } from "./Rule.ts"
+
+/**
+ * What would start alone of `rule`, its action being `action` now: `null` when the action is not
+ * known to Daive now (its plugin not loaded yet, or gone).
+ */
+export const aloneSightOf = (
+  rule: Pick<RuleSpec, "subject" | "inputs" | "on" | "where" | "whereOn" | "workspace">,
+  action: Pick<Launchable, "digest"> | null,
+): AloneSight | null =>
+  action === null
+    ? null
+    : {
+        subject: { kind: rule.subject.kind, name: rule.subject.name },
+        digest: action.digest,
+        inputs: rule.inputs,
+        on: [...new Set(rule.on)].toSorted(),
+        where: rule.where,
+        whereOn: rule.whereOn ?? {},
+        workspace: rule.workspace ?? null,
+      }
+
+/** The fingerprint of `sight`: what `AllowAlone` takes as `seen`. The order of keys counts for nothing. */
+export const seenOf = (sight: AloneSight): string => fingerprint(sight as unknown as Value)
+
+/**
+ * Where a rule stands, given my yes (`allowed`) and what it would start alone now (`sight`), in this
+ * order: no yes, it asks; its action unknown, `unknown`; a yes given before Daive kept what I saw,
+ * alone; else alone when what I saw is what it is now, `changed` otherwise.
+ */
+export const standingOf = (allowed: Allowed | null, sight: AloneSight | null): RuleStanding => {
+  if (allowed === null) return "ask"
+  if (sight === null) return "unknown"
+  if (allowed.saw === null) return "alone"
+  return seenOf(allowed.saw) === seenOf(sight) ? "alone" : "changed"
+}
+
+/** One thing that changed between what I saw and what a rule would start alone now. */
+export const SightChange = Schema.TaggedUnion({
+  /** The action itself: another one, or its definition edited (its digest). */
+  Action: {},
+  /** An input the rule fixes: `null` on the side where it is not fixed. */
+  Input: { name: Schema.String, before: Schema.NullOr(Value), after: Schema.NullOr(Value) },
+  /** When it fires (`on`), or where (`where`, `whereOn`, `workspace`). */
+  Other: { part: Schema.Literals(["when", "where"]) },
+})
+export type SightChange = typeof SightChange.Type
+
+const same = (a: unknown, b: unknown) =>
+  canonicalJson((a ?? null) as Value) === canonicalJson((b ?? null) as Value)
+
+/** What changed from `saw` to `now`: the action, then each input by name, then when and where. */
+export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<SightChange> => {
+  const changes: Array<SightChange> = []
+  if (!same(saw.subject, now.subject) || saw.digest !== now.digest) {
+    changes.push({ _tag: "Action" })
+  }
+  const names = [...new Set([...Object.keys(saw.inputs), ...Object.keys(now.inputs)])].toSorted()
+  for (const name of names) {
+    const before = saw.inputs[name] ?? null
+    const after = now.inputs[name] ?? null
+    if (!same(before, after)) changes.push({ _tag: "Input", name, before, after })
+  }
+  if (!same(saw.on, now.on)) changes.push({ _tag: "Other", part: "when" })
+  if (
+    !same(saw.where, now.where) ||
+    !same(saw.whereOn, now.whereOn) ||
+    saw.workspace !== now.workspace
+  ) {
+    changes.push({ _tag: "Other", part: "where" })
+  }
+  return changes
+}

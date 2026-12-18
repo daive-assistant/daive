@@ -160,11 +160,11 @@ const ruleOn = (name: string): Rule => ({
   where: {},
   subject: { kind: "acme", name },
   inputs: {},
-  mode: "auto",
   owner: "core",
   since: 0,
   createdAt: 0,
   updatedAt: 0,
+  allowed: { at: 0, saw: null },
 })
 
 /** The events of the tree of `root`, oldest first, once `name` was recorded about `about`. */

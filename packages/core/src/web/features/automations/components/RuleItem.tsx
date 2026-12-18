@@ -1,4 +1,4 @@
-import type { Firing, Rule } from "@daive/sdk/contracts"
+import type { Firing, Rule, RuleView } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   Badge,
@@ -24,11 +24,11 @@ import {
   isMine,
   pluginEditorOf,
   ruleConditionsOf,
-  ruleModeKey,
   ruleNameOf,
+  standingKey,
 } from "../model/rules.ts"
 import { runRoute } from "./FiringRow.tsx"
-import { FIRING_LOOKS, MODE_ICONS } from "./looks.ts"
+import { FIRING_LOOKS, STANDING_ICONS } from "./looks.ts"
 import type { AutomationWords } from "./useAutomationWords.ts"
 
 /** The page where a rule of mine is edited. */
@@ -121,7 +121,10 @@ const LastFiring = ({ last }: { readonly last: Firing | undefined }) => {
   )
 }
 
-/** On or off, at once: a rule of mine saved again with `enabled` flipped. */
+/**
+ * On or off, at once: a rule of mine saved again with `enabled` flipped, my yes to its starting
+ * alone kept as it was (`enabled` is not part of what I saw).
+ */
 const EnabledSwitch = ({ rule }: { readonly rule: Rule }) => {
   const t = useT(AutomationsWebMessages)
   const save = useAtomSet(saveRuleAtom, { mode: "promiseExit" })
@@ -180,7 +183,7 @@ export const RuleItem = ({
   last,
   words,
 }: {
-  readonly rule: Rule
+  readonly rule: RuleView
   readonly last: Firing | undefined
   readonly words: AutomationWords
 }) => {
@@ -191,7 +194,7 @@ export const RuleItem = ({
   const conditions = conditionLinesOf(ruleConditionsOf(rule), words.conditions)
   const editor = mine ? ruleRoute(rule.id) : pluginEditorOf(rule, words.activePlugins)
   const Icon = rule.enabled ? Zap : ZapOff
-  const ModeIcon = MODE_ICONS[rule.mode]
+  const StandingIcon = STANDING_ICONS[rule.standing]
   return (
     <li
       data-testid="automation-rule"
@@ -215,7 +218,7 @@ export const RuleItem = ({
             icon={rule.enabled ? CircleCheck : CircleOff}
             label={t(rule.enabled ? "rule.enabled" : "rule.disabled")}
           />
-          <Badge icon={ModeIcon}>{t(ruleModeKey(rule.mode))}</Badge>
+          <Badge icon={StandingIcon}>{t(standingKey(rule.standing))}</Badge>
           {mine ? null : <Badge>{t("rule.ofPlugin", { owner: words.owner(rule.owner) })}</Badge>}
         </div>
         <Facts>

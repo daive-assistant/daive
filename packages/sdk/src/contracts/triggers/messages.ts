@@ -9,6 +9,10 @@ export const TriggersMessages = defineMessages("core.triggers", {
   en: {
     "refused.id": (p: { id: string }) => `“${p.id}” is not a rule id: letters, digits and dashes.`,
     "refused.twice": (p: { id: string }) => `The rule “${p.id}” is given twice.`,
+    "refused.seenChanged": "It changed while I was looking. I read it again, then decide.",
+    "refused.actionUnknown": "Its action is not known to Daive now: it cannot start alone.",
+    "note.changed": "Did not start alone: it changed since my yes.",
+    "note.actionUnknown": "Did not start alone: its action was not known to Daive at that moment.",
     "note.paused": "Did not start alone: automations are paused.",
     "note.capReached": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {
@@ -43,6 +47,10 @@ export const TriggersMessages = defineMessages("core.triggers", {
     /** The notice kind `automation.waiting`, in Settings › Notifications. */
     "notice.waitingLabel": "Automation waiting",
     "notice.waitingHelp": "An automation waits for my go-ahead before it launches.",
+    /** The notice kind `automation.changed`, in Settings › Notifications. */
+    "notice.changedLabel": "Automation no longer alone",
+    "notice.changedHelp":
+      "An automation I let start alone changed since my yes, and asks me again.",
     /** One notice per rule while it has firings that wait: the rule's name is the person's own. */
     "notice.waiting": (p: { rule: string; count: number }, f: Formatters) =>
       f.plural(p.count, {

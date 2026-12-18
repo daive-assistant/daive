@@ -32,11 +32,11 @@ const rule = (id: string, more: Partial<Rule> = {}): Rule => ({
   where: {},
   subject: { kind: "agent", name: "fix-ci" },
   inputs: {},
-  mode: "queue",
   owner: "core",
   since: 1,
   createdAt: 1,
   updatedAt: 1,
+  allowed: null,
   ...more,
 })
 
@@ -55,7 +55,7 @@ const firing = (
   root: null,
   depth: 1,
   subject: { kind: "agent", name: "fix-ci" },
-  mode: "queue",
+  mode: "ask",
   status,
   run: null,
   note: status === "skipped" ? literal("why") : null,

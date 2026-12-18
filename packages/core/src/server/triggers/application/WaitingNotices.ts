@@ -1,5 +1,6 @@
 import { Effect, Layer, Stream } from "effect"
 import {
+  AUTOMATION_WAITING_KIND,
   automationNoticeKey,
   type Waiting,
   waitingByRule,
@@ -31,9 +32,11 @@ export const WaitingNoticesLive = Layer.effectDiscard(
             ([rule, waiting]) => notices.notify(waitingNoticeOf(rule, waiting)),
             { discard: true },
           )
-          yield* Effect.forEach(emptied, (rule) => notices.ended(automationNoticeKey(rule)), {
-            discard: true,
-          })
+          yield* Effect.forEach(
+            emptied,
+            (rule) => notices.ended(automationNoticeKey(rule), AUTOMATION_WAITING_KIND),
+            { discard: true },
+          )
         }),
       ),
     )

@@ -1,18 +1,26 @@
 import {
+  type AloneSight,
   type AutomationsView,
+  aloneSightOf,
   type EventCursor,
   EventsMessages,
   type Firing,
   isEventName,
+  type Launchable,
   Refused,
   RULE_ID_PATTERN,
   type Rule,
   type RuleSpec,
+  type RuleView,
+  seenOf,
+  standingOf,
+  subjectKey,
   TriggersMessages,
 } from "@daive/sdk/contracts"
 import { Clock, Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
 import {
+  allowedRule,
   dismissedFirings,
   FIRINGS_FILE_NAME,
   FIRINGS_FILE_SPEC,
@@ -22,12 +30,30 @@ import {
   RULES_FILE_SPEC,
   recoveredFirings,
   replacedRules,
+  ruleIn,
   settledAfter,
   stampedFirings,
   twiceIn,
   withEditorChecked,
   withRule,
 } from "../domain/rules.ts"
+import { ActionsNow } from "../ports/ActionsNow.ts"
+
+/**
+ * How a rule I save starts (`SaveRule`): alone, `seen` the fingerprint of what I saw; `null`, it
+ * asks me first; `undefined`, my yes stays as it was.
+ */
+export type StartChoice = { readonly seen: string } | null | undefined
+
+/** Each rule, where it stands now and what it would start alone, with the actions of `actions`. */
+export const ruleViewsOf = (
+  rules: ReadonlyArray<Rule>,
+  actions: ReadonlyMap<string, Launchable>,
+): ReadonlyArray<RuleView> =>
+  rules.map((rule) => {
+    const sight = aloneSightOf(rule, actions.get(subjectKey(rule.subject)) ?? null)
+    return { ...rule, standing: standingOf(rule.allowed, sight), sight }
+  })
 
 /** How many firings the Automations page shows: the newest. */
 const FIRINGS_SHOWN = 200
@@ -46,9 +72,28 @@ export class Rules extends Context.Service<
   {
     /**
      * Saves the rule `spec` of `owner`: new, or over the one of the same id. Its `editor` is kept
-     * only when it is a page of Daive.
+     * only when it is a page of Daive; my yes to its starting alone is kept as it was, unless
+     * `start` says how it starts (`SaveRule`, my gesture): then it is saved and allowed, or asks
+     * first, in one go, nothing saved when `allow` would refuse.
      */
-    readonly save: (owner: string, spec: RuleSpec) => Effect.Effect<Rule, Refused>
+    readonly save: (
+      owner: string,
+      spec: RuleSpec,
+      start?: StartChoice,
+    ) => Effect.Effect<Rule, Refused>
+    /**
+     * The rule `id` of `owner` starts alone, on my gesture: `seen` must be the fingerprint of what
+     * it would start alone at this very moment (`seenOf`), else refused (`refused.seenChanged`);
+     * refused too when it is gone or its action unknown.
+     */
+    readonly allow: (owner: string, id: string, seen: string) => Effect.Effect<void, Refused>
+    /** The rule `id` of `owner` asks me first again; refused when it is gone. */
+    readonly askFirst: (owner: string, id: string) => Effect.Effect<void, Refused>
+    /**
+     * A rule allowed before Daive kept what I saw (`saw: null`) adopts `saw`, what the engine sees
+     * at its first start alone; any other rule is left as it is.
+     */
+    readonly adopt: (owner: string, id: string, saw: AloneSight) => Effect.Effect<void>
     /**
      * The rules of `owner` become `specs`: those not given are removed, and their firings that
      * wait for my go-ahead are dismissed with them.
@@ -74,7 +119,10 @@ export class Rules extends Context.Service<
      * first, then each one as it settles: what its owner reads from where it stopped.
      */
     readonly follow: (owner: string, after: number | null) => Stream.Stream<Firing>
-    /** What the Automations page shows, at once and on every change. */
+    /**
+     * What the Automations page shows, at once and on every change: each rule with where it stands
+     * now (its action of now, `ActionsNow`), and the latest firings.
+     */
     readonly view: Stream.Stream<AutomationsView>
     /** Where the engine stopped reading the events; `null` before its first start. */
     readonly readUpTo: Effect.Effect<EventCursor | null>
@@ -103,6 +151,7 @@ export class Rules extends Context.Service<
     Rules,
     Effect.gen(function* () {
       const home = yield* Home
+      const actionsNow = yield* ActionsNow
       const rulesFile = yield* home.file(RULES_FILE_NAME, RULES_FILE_SPEC)
       const firingsFile = yield* home.file(FIRINGS_FILE_NAME, FIRINGS_FILE_SPEC)
       const rules = yield* SubscriptionRef.make((yield* rulesFile.read).rules)
@@ -126,25 +175,54 @@ export class Rules extends Context.Service<
         })
 
       /**
-       * Writes the rules with `f`, and the cursor as it is now. The rules in memory change with
-       * the file, under one lock (the rules' own): two changes never leave the older one in memory.
+       * Writes the rules with `f`, and the cursor as it is now; nothing when `f` gives no rules
+       * (a refusal). The rules in memory change with the file, under one lock (the rules' own): two
+       * changes never leave the older one in memory.
        */
       const changeRules = <A>(
-        f: (held: ReadonlyArray<Rule>, now: number) => readonly [A, ReadonlyArray<Rule>],
+        f: (held: ReadonlyArray<Rule>, now: number) => readonly [A, ReadonlyArray<Rule> | null],
       ) =>
-        SubscriptionRef.modifyEffect(rules, () =>
+        SubscriptionRef.modifyEffect(rules, (current) =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            let result: A | undefined
-            const written = yield* rulesFile.update((content) => {
-              const [a, next] = f(content.rules, now)
-              result = a
-              return { ...content, rules: next, readUpTo: cursor }
-            })
+            const [result, next] = f(current, now)
+            if (next === null) return [result, current] as const
+            const written = yield* rulesFile.update((content) => ({
+              ...content,
+              rules: next,
+              readUpTo: cursor,
+            }))
             cursorWrittenAt = now
-            return [result as A, written.rules] as const
+            return [result, written.rules] as const
           }),
         )
+
+      /** Why my yes to `rule` starting alone, given on `seen`, is refused now; `null`: it holds. */
+      const refusedAlone = (
+        rule: Rule | undefined,
+        action: Launchable | null,
+        subject: string,
+        seen: string,
+      ): Refused | null => {
+        if (rule === undefined) {
+          return new Refused({ message: TriggersMessages.text("release.ruleGone") })
+        }
+        // The action read is that of another subject: the rule moved meanwhile.
+        if (subjectKey(rule.subject) !== subject) {
+          return new Refused({ message: TriggersMessages.text("refused.seenChanged") })
+        }
+        const sight = aloneSightOf(rule, action)
+        if (sight === null) {
+          return new Refused({ message: TriggersMessages.text("refused.actionUnknown") })
+        }
+        if (seenOf(sight) !== seen) {
+          return new Refused({ message: TriggersMessages.text("refused.seenChanged") })
+        }
+        return null
+      }
+
+      const sightNow = (rule: Rule, action: Launchable | null): AloneSight | null =>
+        aloneSightOf(rule, action)
 
       /**
        * Writes the firings with `f`, pruned, each one that moved given its own moment of settling
@@ -188,14 +266,93 @@ export class Rules extends Context.Service<
           yield* dismissed(owner, orphanedFirings(held, owner, left))
         })
 
-      const save = Effect.fn("triggers.Rules.save")(function* (owner: string, given: RuleSpec) {
+      const save = Effect.fn("triggers.Rules.save")(function* (
+        owner: string,
+        given: RuleSpec,
+        start?: StartChoice,
+      ) {
         yield* checked(given)
         const spec = withEditorChecked(given)
-        return yield* changeRules((held, now) => {
-          const { rule, rules: next } = withRule(held, owner, spec, now)
-          return [rule, next] as const
+        const action = start == null ? null : yield* actionsNow.get(spec.subject)
+        const [saved, refused] = yield* changeRules<readonly [Rule, Refused | null]>(
+          (held, now) => {
+            const { rule, rules: next } = withRule(held, owner, spec, now)
+            if (start === undefined) return [[rule, null] as const, next]
+            if (start === null) {
+              const asking = { ...rule, allowed: null }
+              return [[asking, null] as const, allowedRule(next, owner, spec.id, null)]
+            }
+            const refusal = refusedAlone(rule, action, subjectKey(spec.subject), start.seen)
+            if (refusal !== null) return [[rule, refusal] as const, null]
+            const allowed = { at: now, saw: sightNow(rule, action) }
+            return [
+              [{ ...rule, allowed }, null] as const,
+              allowedRule(next, owner, spec.id, allowed),
+            ]
+          },
+        )
+        if (refused !== null) return yield* refused
+        return saved
+      })
+
+      const allow = Effect.fn("triggers.Rules.allow")(function* (
+        owner: string,
+        id: string,
+        seen: string,
+      ) {
+        const found = ruleIn(yield* SubscriptionRef.get(rules), owner, id)
+        if (found === undefined) {
+          return yield* new Refused({ message: TriggersMessages.text("release.ruleGone") })
+        }
+        const subject = subjectKey(found.subject)
+        const action = yield* actionsNow.get(found.subject)
+        const refused = yield* changeRules<Refused | null>((held, now) => {
+          const rule = ruleIn(held, owner, id)
+          const refusal = refusedAlone(rule, action, subject, seen)
+          if (refusal !== null || rule === undefined) return [refusal, null]
+          return [null, allowedRule(held, owner, id, { at: now, saw: sightNow(rule, action) })]
+        })
+        if (refused !== null) return yield* refused
+      })
+
+      const askFirst = Effect.fn("triggers.Rules.askFirst")(function* (owner: string, id: string) {
+        const gone = yield* changeRules<boolean>((held) => {
+          const rule = ruleIn(held, owner, id)
+          if (rule === undefined) return [true, null]
+          if (rule.allowed === null) return [false, null]
+          return [false, allowedRule(held, owner, id, null)]
+        })
+        if (gone) {
+          return yield* new Refused({ message: TriggersMessages.text("release.ruleGone") })
+        }
+      })
+
+      const adopt = Effect.fn("triggers.Rules.adopt")(function* (
+        owner: string,
+        id: string,
+        saw: AloneSight,
+      ) {
+        yield* changeRules((held) => {
+          const rule = ruleIn(held, owner, id)
+          if (rule?.allowed == null || rule.allowed.saw !== null) return [undefined, null]
+          return [undefined, allowedRule(held, owner, id, { at: rule.allowed.at, saw })]
         })
       })
+
+      /** The actions of the catalog by subject, each time what a rule's sight reads of them moves. */
+      const actionsByKey = actionsNow.changes.pipe(
+        Stream.map((snapshot) => {
+          const byKey = new Map<string, Launchable>()
+          for (const one of [...snapshot.launchables, ...snapshot.unlisted]) {
+            byKey.set(subjectKey(one.subject), one)
+          }
+          return byKey
+        }),
+        Stream.changesWith(
+          (a, b) =>
+            a.size === b.size && [...a].every(([key, one]) => b.get(key)?.digest === one.digest),
+        ),
+      )
 
       const replace = Effect.fn("triggers.Rules.replace")(function* (
         owner: string,
@@ -258,6 +415,9 @@ export class Rules extends Context.Service<
 
       return Rules.of({
         save,
+        allow,
+        askFirst,
+        adopt,
         replace,
         remove,
         list: SubscriptionRef.get(rules),
@@ -265,11 +425,15 @@ export class Rules extends Context.Service<
         firings: SubscriptionRef.get(firings),
         firingsChanges: SubscriptionRef.changes(firings),
         follow,
-        view: Stream.zipLatest(
+        view: Stream.zipLatestAll(
           SubscriptionRef.changes(rules),
           SubscriptionRef.changes(firings),
+          actionsByKey,
         ).pipe(
-          Stream.map(([all, fired]) => ({ rules: all, firings: fired.slice(0, FIRINGS_SHOWN) })),
+          Stream.map(([all, fired, actions]) => ({
+            rules: ruleViewsOf(all, actions),
+            firings: fired.slice(0, FIRINGS_SHOWN),
+          })),
         ),
         readUpTo: Effect.sync(() => cursor),
         advance,

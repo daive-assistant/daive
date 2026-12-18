@@ -22,15 +22,16 @@ export const CORE_RULES_OWNER = CORE_SOURCE
 export const RULE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 
 /**
- * How a rule acts on an event: `queue`, the firing waits for my go-ahead (what a new rule does);
- * `auto`, it launches alone, a choice made per rule. A run a rule launched alone has the rule
- * behind it (`Grant.behind: "rule"`), and still asks me before any write toward the outside.
+ * How a firing acted on its event: `ask`, it waited for my go-ahead (what a new rule does);
+ * `alone`, it went toward its launch by itself, as I allowed (`Rule.allowed`). A run a rule
+ * launched alone has the rule behind it (`Grant.behind: "rule"`), and still asks me before any
+ * write toward the outside.
  */
-export const RuleMode = Schema.Literals(["auto", "queue"])
+export const RuleMode = Schema.Literals(["alone", "ask"])
 export type RuleMode = typeof RuleMode.Type
 
-/** The mode of a rule that says none yet: it asks first. */
-export const DEFAULT_RULE_MODE: RuleMode = "queue"
+/** How a rule starts until I let it start alone: it asks first. */
+export const DEFAULT_RULE_MODE: RuleMode = "ask"
 
 /** A scalar an event's field is compared with: equal, or the rule does not fire. */
 export const RuleScalar = Schema.Union([Schema.String, Schema.Number, Schema.Boolean])
@@ -57,7 +58,6 @@ export const RuleSpec = Schema.Struct({
   subject: Subject,
   /** Values by input name; the others come from the target and the defaults, as in a dialog. */
   inputs: Schema.Record(Schema.String, Value),
-  mode: RuleMode,
   /**
    * Where it runs when its event happens to no entity and in no run: a workspace's id. Without
    * it, such a firing waits for me, its plan needing a place.
@@ -71,6 +71,41 @@ export const RuleSpec = Schema.Struct({
 })
 export type RuleSpec = typeof RuleSpec.Type
 
+/**
+ * What I look at when I let a rule start alone, what `SightView` draws: the action and its digest,
+ * the inputs the rule fixes, when (`on`, sorted) and where (`where`, `whereOn`, `workspace`). Its
+ * fingerprint (`seenOf`) is my yes: when one of these changes, the rule asks me again. Neither its
+ * name, nor `enabled`, nor `editor` are part of it, nor the caps of Settings › Automations, which
+ * apply live.
+ */
+export const AloneSight = Schema.Struct({
+  subject: Subject,
+  /** `Launchable.digest`: the action as it was when I looked. */
+  digest: Schema.String,
+  inputs: Schema.Record(Schema.String, Value),
+  /** Sorted, each once. */
+  on: Schema.Array(EventName),
+  where: Schema.Record(Schema.String, RuleScalar),
+  whereOn: Schema.Record(Schema.String, Schema.Record(Schema.String, RuleScalar)),
+  workspace: Schema.NullOr(Schema.String),
+})
+export type AloneSight = typeof AloneSight.Type
+
+/**
+ * My yes to a rule starting alone: what I saw, whole, and when. `saw: null`: given before Daive
+ * kept what I saw (a rule of an older home); the engine adopts what it sees at its first start.
+ */
+export const Allowed = Schema.Struct({ at: Schema.Number, saw: Schema.NullOr(AloneSight) })
+export type Allowed = typeof Allowed.Type
+
+/**
+ * Where a rule stands now (`standingOf`): `ask`, it asks me first; `alone`, it starts alone as I
+ * allowed; `changed`, I allowed it, but what I saw changed since, so it asks me again; `unknown`,
+ * I allowed it, but its action is not known to Daive now.
+ */
+export const RuleStanding = Schema.Literals(["alone", "ask", "changed", "unknown"])
+export type RuleStanding = typeof RuleStanding.Type
+
 /** A rule as the core keeps it. */
 export const Rule = Schema.Struct({
   ...RuleSpec.fields,
@@ -83,8 +118,19 @@ export const Rule = Schema.Struct({
   since: Schema.Number,
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  /** My yes to its starting alone; `null`: it asks me first. Only the core writes it, on my gesture. */
+  allowed: Schema.NullOr(Allowed),
 })
 export type Rule = typeof Rule.Type
+
+/** A rule as the Automations page shows it: where it stands now, and what it would start alone. */
+export const RuleView = Schema.Struct({
+  ...Rule.fields,
+  standing: RuleStanding,
+  /** `null`: its action is not known to Daive now. */
+  sight: Schema.NullOr(AloneSight),
+})
+export type RuleView = typeof RuleView.Type
 
 /** The id of a rule across owners, as `LaunchedBy.Rule.rule` says it: `<owner>/<id>`. */
 export const ruleKeyOf = (rule: { readonly owner: string; readonly id: string }): string =>
@@ -123,6 +169,7 @@ export const Firing = Schema.Struct({
   /** How many rules led to it, this one included: 1 for an event no rule's run recorded. */
   depth: Schema.Number,
   subject: Subject,
+  /** `alone` when it went toward its launch by itself, `ask` when it waited for me from the start. */
   mode: RuleMode,
   status: FiringStatus,
   /** The run it launched, or the run already there that made it skip. */
@@ -166,7 +213,7 @@ export const ruleMatches = (rule: Rule, event: EventOfRule): boolean =>
 
 /** What the Automations page shows: every rule, and the latest firings, the newest first. */
 export const AutomationsView = Schema.Struct({
-  rules: Schema.Array(Rule),
+  rules: Schema.Array(RuleView),
   firings: Schema.Array(Firing),
 })
 export type AutomationsView = typeof AutomationsView.Type
