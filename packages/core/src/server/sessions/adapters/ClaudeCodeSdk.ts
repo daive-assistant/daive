@@ -26,6 +26,7 @@ import {
   optionsOf,
   quotaOf,
   RefusalSignals,
+  refusalLineOf,
   slashCommandsOf,
   TOOLS_SERVER,
   toolAnswerOf,
@@ -139,9 +140,21 @@ export const ClaudeCodeSdk = {
             events: Stream.fromAsyncIterable(claude, claudeCodeErrorOf).pipe(
               Stream.mapEffect((sent) => {
                 const events = eventsOf(sent, drafts, refusals)
-                return sent.type === "system" && sent.subtype === "init"
-                  ? Effect.map(commands, (more) => [...events, ...more])
-                  : Effect.succeed(events)
+                const refusal = refusalLineOf(sent, refusals, events)
+                // One line per refusal: what tells what the real Claude Code sends then.
+                const told =
+                  refusal === null
+                    ? Effect.void
+                    : Effect.annotateLogs(
+                        Effect.logInfo("Claude Code refused a turn for want of quota"),
+                        refusal,
+                      )
+                return Effect.andThen(
+                  told,
+                  sent.type === "system" && sent.subtype === "init"
+                    ? Effect.map(commands, (more) => [...events, ...more])
+                    : Effect.succeed(events),
+                )
               }),
               Stream.flattenIterable,
             ),

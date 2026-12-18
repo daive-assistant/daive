@@ -74,6 +74,8 @@ export class ScriptedHub {
    * the quota (a fault of the sandbox). A turn a restart cut goes on as it was.
    */
   turnFault: "fail" | "quota" | null = null
+  /** While set, every conversation opened waits for it before it starts (a test's latch). */
+  holdOpen: Deferred.Deferred<void> | null = null
   /** The ids of the conversations it can play: the layer says them once it is built. */
   conversations: ReadonlySet<string> = new Set()
   /** What the next session opened plays (`PlayConversation`), until one takes it. */
@@ -300,6 +302,7 @@ export const ScriptedClaudeCode = {
           request: ConversationRequest,
         ) {
           hub.opened.push(request)
+          if (hub.holdOpen !== null) yield* Deferred.await(hub.holdOpen)
           const id = request.sessionId
           const scope = yield* Effect.scope
           const events = yield* Queue.unbounded<ConversationEvent, Cause.Done>()

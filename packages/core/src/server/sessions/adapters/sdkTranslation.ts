@@ -187,6 +187,8 @@ type RateLimitInfo = Extract<SDKMessage, { readonly type: "rate_limit_event" }>[
 export class RefusalSignals {
   #rejected: RateLimitInfo | null = null
   #limited = false
+  /** What the last end that was a refusal was told: the rate limit's status and type. */
+  told: { readonly status: string | null; readonly rateLimitType: string | null } | null = null
 
   rejected(info: RateLimitInfo): void {
     if (info.status === "rejected") this.#rejected = info
@@ -202,7 +204,9 @@ export class RefusalSignals {
     const limited = this.#limited
     this.#rejected = null
     this.#limited = false
+    this.told = null
     if (!failed || (rejected === null && !limited)) return null
+    this.told = { status: rejected?.status ?? null, rateLimitType: rejected?.rateLimitType ?? null }
     if (rejected === null)
       return { _tag: "TurnRefused", window: "session", model: null, resetsAt: null }
     const type = rejected.rateLimitType
@@ -219,6 +223,28 @@ export class RefusalSignals {
       model: type === "seven_day_opus" ? "Opus" : type === "seven_day_sonnet" ? "Sonnet" : null,
       resetsAt: ignored ? null : resetTimeOf(rejected.resetsAt),
     }
+  }
+}
+
+/**
+ * The journal's line of a refusal, read once when the first real limit is hit: the type, status,
+ * time and subtype of what Claude Code sent, never a text.
+ */
+export const refusalLineOf = (
+  sent: SDKMessage,
+  refusals: RefusalSignals,
+  events: ReadonlyArray<ConversationEvent>,
+): Readonly<Record<string, string | number | null>> | null => {
+  if (sent.type !== "result") return null
+  const refused = events.find((event) => event._tag === "TurnRefused")
+  if (refused?._tag !== "TurnRefused") return null
+  return {
+    window: refused.window,
+    model: refused.model,
+    resetsAt: refused.resetsAt,
+    subtype: sent.subtype,
+    status: refusals.told?.status ?? null,
+    rateLimitType: refusals.told?.rateLimitType ?? null,
   }
 }
 

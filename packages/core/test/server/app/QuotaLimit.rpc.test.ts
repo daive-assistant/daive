@@ -12,9 +12,15 @@ const FOLDER = FIXTURE_PLUGINS
 const REFUSED_THEN_FINE = conversation("limitThenFine", {
   turns: [[step.say("working"), step.quota(3_600_000)], [step.say("back")]],
 })
-/** Refused for an hour, and refused again when sent early. */
+/** Refused for an hour, and refused again each of the three times it is sent early. */
 const REFUSED_TWICE = conversation("limitTwice", {
-  turns: [[step.quota(3_600_000)], [step.quota(3_600_000)], [step.say("back")]],
+  turns: [
+    [step.quota(3_600_000)],
+    [step.quota(3_600_000)],
+    [step.quota(3_600_000)],
+    [step.quota(3_600_000)],
+    [step.say("back")],
+  ],
 })
 const sessionWhen = (id: string, when: (session: Session) => boolean) =>
   Effect.gen(function* () {
@@ -79,26 +85,43 @@ layer(TestApp({ conversations: [REFUSED_THEN_FINE, REFUSED_TWICE] }), {
   )
 
   it.effect(
-    '"Try now" refused again by Claude leaves the turn paused, its refusals untouched',
+    'three "Try now" refused again by Claude leave the turn paused, its refusals untouched',
     () =>
       Effect.gen(function* () {
         const client = yield* coreClient
         const id = yield* pausedBy("limitTwice")
         const before = yield* sessionWhen(id, isPausedNow)
-        yield* client.RetryPausedTurn({ id })
-        // The refusal is told, and the turn is still paused for the same reset.
-        yield* client.WatchSession({ id }).pipe(
-          Stream.takeUntil(
-            ({ event }) =>
-              event._tag === "SessionNotice" &&
-              keyOf(event.text) === "core.sessions.quotaStillRefused",
-          ),
-          Stream.runDrain,
+        // What the conversation told so far: it is watched for 50 ms, then left.
+        const notices = Effect.map(
+          client
+            .WatchSession({ id })
+            .pipe(Stream.interruptWhen(Effect.sleep("50 millis")), Stream.runCollect),
+          (entries) =>
+            [...entries].flatMap(({ event }) =>
+              event._tag === "SessionNotice" ? [keyOf(event.text)] : [],
+            ),
         )
+        // As many tries as the refusals that would end the turn after the reset.
+        for (let tries = 1; tries <= 3; tries++) {
+          yield* client.RetryPausedTurn({ id })
+          // The refusal is told, and the turn is still paused for the same reset.
+          yield* client.WatchSession({ id }).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event._tag === "SessionNotice" &&
+                keyOf(event.text) === "core.sessions.quotaStillRefused",
+            ),
+            Stream.take(tries),
+            Stream.runDrain,
+          )
+          yield* sessionWhen(id, (one) => isPausedNow(one) && !one.live)
+        }
         const after = yield* sessionWhen(id, isPausedNow)
         assert.strictEqual(after.status, "running")
+        assert.strictEqual(after.pause?.refusals, 1)
         assert.strictEqual(after.pause?.refusals, before.pause?.refusals)
         assert.strictEqual(sessionStatusLookOf(after), "paused")
+        assert.notInclude(yield* notices, "core.sessions.quotaGaveUp")
         // Stopped, so that it does not hold the limit for the next test.
         yield* client.InterruptSession({ id })
         yield* sessionWhen(id, (one) => !isPausedNow(one))
