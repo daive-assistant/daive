@@ -1,5 +1,11 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  SandboxTestApp,
+  sandboxClient,
+  until,
+} from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
   Deny,
@@ -42,15 +48,6 @@ const poster = (name: string, tools: ReadonlyArray<string>): AgentDocument => ({
   bindings: [{ kind: MERGE_REQUEST.kind }],
   tools: [...tools],
 })
-
-/** The first element of `stream` that `test` accepts, within 20 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("20 seconds"),
-  )
 
 /** The test `body` on the sandbox of the project, seeded `ready`, on a home of its own. */
 const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>

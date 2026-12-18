@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
 import {
   Allow,
   type CatalogSnapshot,
@@ -58,18 +58,6 @@ const PREVIEW =
 
 const callReview = (comments: unknown) =>
   `call gitlab_post_review ${JSON.stringify({ target: "team/api!42", comments })}`
-
-const keyOf = (text: Text | null | undefined) =>
-  text !== null && text !== undefined && isTextKey(text) ? text.key : null
-
-/** The first element of `stream` that `test` accepts, within 10 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("10 seconds"),
-  )
 
 const mineOf = (state: GitLabState) =>
   state._tag === "Ready" ? (state.views.find((one) => one.view.id === "mine")?.items ?? []) : []
@@ -217,7 +205,7 @@ describe("the merge request kind of the catalog", () => {
       assert.deepStrictEqual(yield* core.ListParsedTargets({ text: "team/api!999" }), [])
       // GitLab reads no merge request by its global id: one never met is gone.
       const [gone] = yield* core.ListTargets({ refs: [{ kind: KIND, id: "9999" }] })
-      assert.strictEqual(gone?._tag === "Gone" && keyOf(gone.reason), "gitlab.kind.missing")
+      assert.strictEqual(gone?._tag === "Gone" && textKeyOf(gone.reason), "gitlab.kind.missing")
     }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
   )
 })
@@ -282,7 +270,7 @@ describe("gitlab_post_review, called by a session", () => {
         assert.deepStrictEqual(request.preview?.target, { ...MR_42, label: "team/api!42" })
         assert.strictEqual(request.preview?.text, PREVIEW)
         assert.deepStrictEqual(
-          request.preview?.facts.map((fact) => [keyOf(fact.label), fact.value]),
+          request.preview?.facts.map((fact) => [textKeyOf(fact.label), fact.value]),
           [
             ["gitlab.review.fact.count", "2"],
             ["gitlab.review.fact.alreadyPosted", "1"],
@@ -364,11 +352,11 @@ describe("gitlab_post_review, called by a session", () => {
       const core = yield* coreClient
       // The connection test says whether a review can be posted.
       const can = yield* core.CheckPluginSettings({ plugin: "gitlab" })
-      assert.strictEqual(keyOf(can.summary), "gitlab.check.canWrite")
+      assert.strictEqual(textKeyOf(can.summary), "gitlab.check.canWrite")
       // The token may read only: GitLab answers 403 to a post.
       yield* fake.change((world) => ({ ...world, scopes: ["read_api"] }))
       const cannot = yield* core.CheckPluginSettings({ plugin: "gitlab" })
-      assert.strictEqual(keyOf(cannot.summary), "gitlab.check.readOnlyWrites")
+      assert.strictEqual(textKeyOf(cannot.summary), "gitlab.check.readOnlyWrites")
       const id = yield* session
       yield* core.SendToSession({ id, text: callReview([{ id: "1", body: "One." }]) })
       const request = yield* waitingOn(id)
@@ -513,7 +501,7 @@ const call = (
 ) => Effect.flatMap(launch(ctx, "approved", name, inputs, target), (id) => resultOf(ctx, id))
 
 /** The key of the sentence a call failed with; `null` when it did not. */
-const failedWith = (result: Result) => keyOf(result.failed?.message)
+const failedWith = (result: Result) => textKeyOf(result.failed?.message)
 
 /** What the fake took, by kind. */
 const kindsOf = (fake: Fake) => fake.writes.map((one) => one.kind)
@@ -684,7 +672,7 @@ describe("the functions of the merge request kind, called by an action", () => {
         const labels = confirmOf(yield* cardOrEnd(ctx, allowed))
         if (labels === undefined) return yield* Effect.die("no card")
         assert.deepStrictEqual(
-          labels.preview.facts.map((one) => [keyOf(one.label), one.value]),
+          labels.preview.facts.map((one) => [textKeyOf(one.label), one.value]),
           [["gitlab.labels.fact.add", "docs, backend"]],
         )
         yield* ctx.core.AnswerWait({ run: allowed, wait: labels.id, allow: true })
@@ -924,7 +912,7 @@ describe("the functions of the merge request kind, called by an action", () => {
         const card = confirmOf(yield* cardOrEnd(ctx, asked))
         if (card === undefined) return yield* Effect.die("no card")
         assert.deepStrictEqual(
-          card.preview.facts.map((one) => [keyOf(one.label), one.value]),
+          card.preview.facts.map((one) => [textKeyOf(one.label), one.value]),
           [
             ["gitlab.job.fact.job", "deploy-review (#6203)"],
             ["gitlab.job.fact.stage", "deploy"],

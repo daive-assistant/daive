@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, SandboxTestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, SandboxTestApp, until } from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
   NO_CHOICES,
@@ -31,15 +31,6 @@ const reviewer: AgentDocument = {
   inputs: [],
   bindings: [{ kind: MERGE_REQUEST.kind }],
 }
-
-/** The first element of `stream` that `test` accepts, within 20 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("20 seconds"),
-  )
 
 describe("an agent launched on a merge request", () => {
   it.live(

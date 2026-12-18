@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  SandboxTestApp,
+  sandboxClient,
+  textKeyOf,
+  until,
+} from "@daive/sandbox/testing"
 import {
   Allow,
   type DataSourceStatus,
@@ -23,18 +30,6 @@ import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.t
 const PROJECT = fileURLToPath(new URL("../../../examples/gitlab", import.meta.url))
 
 const SYNCED = dataSourceId("gitlab", "synced", "all")
-
-const keyOf = (text: Text | null | undefined) =>
-  text !== null && text !== undefined && isTextKey(text) ? text.key : null
-
-/** The first element of `stream` that `test` accepts, within 10 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("10 seconds"),
-  )
 
 const itemsOf = (state: GitLabState, view: string) =>
   state._tag === "Ready" ? (state.views.find((one) => one.view.id === view)?.items ?? []) : []
@@ -185,7 +180,7 @@ describe("the sandbox of the GitLab plugin", () => {
               all.some((one) => one.id === SYNCED && test(one)),
             ).pipe(Effect.map((all) => all.find((one) => one.id === SYNCED)))
           const failing = yield* statuses((one) => one.state === "failing")
-          assert.strictEqual(keyOf(failing?.message), "core.connections.read.unreachable")
+          assert.strictEqual(textKeyOf(failing?.message), "core.connections.read.unreachable")
           assert.isAbove(failing?.rows ?? 0, 0)
           assert.isAbove(itemsOf(yield* view(() => true), "mine").length, 0)
           yield* sandbox.Happen({ cue: "gitlab-up" })

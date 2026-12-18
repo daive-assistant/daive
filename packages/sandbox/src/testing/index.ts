@@ -12,9 +12,18 @@ import {
   type ScriptedHub,
 } from "@daive/core/composition"
 import { type AccessToken, accessHeaders } from "@daive/core/testing"
-import { SANDBOX_RPC_PATH, SandboxRpcs } from "@daive/sdk/contracts"
+import { isTextKey, SANDBOX_RPC_PATH, SandboxRpcs, type Text } from "@daive/sdk/contracts"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
-import { Context, Effect, FileSystem, Layer, type Scope } from "effect"
+import {
+  Context,
+  type Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  type Scope,
+  Stream,
+} from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc"
 import {
@@ -113,3 +122,33 @@ export const sandboxClient: Effect.Effect<
   )
   return yield* RpcClient.make(SandboxRpcs).pipe(Effect.provide(protocol))
 })
+
+/**
+ * The first element of `stream` that `test` accepts: what a test waits for on a `Watch…` stream.
+ * It fails when none comes within `within` (30 seconds, the tests' own limit, by default).
+ */
+export const until = <A, E, R>(
+  stream: Stream.Stream<A, E, R>,
+  test: (a: A) => boolean,
+  within: Duration.Input = "30 seconds",
+) =>
+  stream.pipe(
+    Stream.filter(test),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.timeout(within),
+  )
+
+/**
+ * The key of a `Text`, or of the `Refused` whose message it is; `null` for a literal, for anything
+ * else and for nothing: a test compares keys, never a sentence.
+ */
+export const textKeyOf = (
+  given: Text | { readonly _tag: string } | null | undefined,
+): string | null => {
+  if (given === null || given === undefined) return null
+  if ("_tag" in given) {
+    return given._tag === "Refused" && "message" in given ? textKeyOf(given.message as Text) : null
+  }
+  return isTextKey(given) ? given.key : null
+}

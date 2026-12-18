@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
 import { type DataSourceStatus, dataSourceId, isTextKey, type Text } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Redacted, Stream } from "effect"
@@ -18,24 +18,6 @@ const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
 /** The instance of `synced`, as the core names it. */
 const SYNCED = dataSourceId("gitlab", "synced", "all")
-
-/** The key of a `Text`, or of a refusal's message; `null` otherwise: tests never read a sentence. */
-const keyOf = (given: Text | { readonly _tag: string } | null | undefined): string | null => {
-  if (given === null || given === undefined) return null
-  if ("_tag" in given) {
-    return given._tag === "Refused" && "message" in given ? keyOf(given.message as Text) : null
-  }
-  return isTextKey(given) ? given.key : null
-}
-
-/** The first element of `stream` that `test` accepts, within 10 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("10 seconds"),
-  )
 
 type Ready = Extract<GitLabState, { readonly _tag: "Ready" }>
 
@@ -85,7 +67,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         const ready = yield* connect(fake.url)
         const check = yield* core.CheckPluginSettings({ plugin: "gitlab" })
         assert.isTrue(check.ok)
-        assert.strictEqual(keyOf(check.summary), "core.connections.check.ok")
+        assert.strictEqual(textKeyOf(check.summary), "core.connections.check.ok")
         assert.include(
           check.facts.map((fact) => fact.value),
           "@camille",
@@ -208,7 +190,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
           (all) => statusOf(all, SYNCED)?.state === "failing",
         )
         const status = statusOf(failing, SYNCED)
-        assert.strictEqual(keyOf(status?.message), "core.connections.read.unreachable")
+        assert.strictEqual(textKeyOf(status?.message), "core.connections.read.unreachable")
         assert.isNotNull(status?.failingSince)
         assert.isAbove(status?.rows ?? 0, 0)
         const kept = yield* until(gitlab.WatchMergeRequestViews(), () => true)
@@ -222,12 +204,12 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         yield* core.RefreshDataSource({ id: SYNCED })
         const refused = yield* until(
           core.WatchDataSources(),
-          (all) => keyOf(statusOf(all, SYNCED)?.message) === "core.connections.read.refused",
+          (all) => textKeyOf(statusOf(all, SYNCED)?.message) === "core.connections.read.refused",
         )
         assert.notInclude(JSON.stringify(refused), FAKE_TOKEN)
         const refusedCheck = yield* core.CheckPluginSettings({ plugin: "gitlab" })
         assert.isFalse(refusedCheck.ok)
-        assert.strictEqual(keyOf(refusedCheck.summary), "core.connections.check.refused")
+        assert.strictEqual(textKeyOf(refusedCheck.summary), "core.connections.check.refused")
 
         // The token went in a header, and in nothing GitLab could log as a URL; only reads went.
         assert.isTrue(fake.requests.every((request) => !request.url.includes(FAKE_TOKEN)))
@@ -252,11 +234,11 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         const badFilter = yield* Effect.flip(
           gitlab.SaveMergeRequestView({ id: null, name: "Backend", filter: "label:backend AND" }),
         )
-        assert.strictEqual(keyOf(badFilter), "core.filters.error.end")
+        assert.strictEqual(textKeyOf(badFilter), "core.filters.error.end")
         const noName = yield* Effect.flip(
           gitlab.SaveMergeRequestView({ id: null, name: "  ", filter: "" }),
         )
-        assert.strictEqual(keyOf(noName), "gitlab.views.refused.name")
+        assert.strictEqual(textKeyOf(noName), "gitlab.views.refused.name")
 
         const asked = fake.requests.length
         const view = yield* gitlab.SaveMergeRequestView({
@@ -339,7 +321,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         // The synced rows stay: the view only filtered them.
         assert.include(readyOf(gone)?.synced.map(labelOf) ?? [], "team/api!51")
         const missing = yield* Effect.flip(gitlab.DeleteMergeRequestView({ id: "v1" }))
-        assert.strictEqual(keyOf(missing), "gitlab.views.refused.missing")
+        assert.strictEqual(textKeyOf(missing), "gitlab.views.refused.missing")
       }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
     60_000,
   )
@@ -431,11 +413,11 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         const noName = yield* Effect.flip(
           gitlab.SaveMergeRequestFilter({ id: null, name: " ", filter: "label:backend" }),
         )
-        assert.strictEqual(keyOf(noName), "gitlab.filters.refused.name")
+        assert.strictEqual(textKeyOf(noName), "gitlab.filters.refused.name")
         const badFilter = yield* Effect.flip(
           gitlab.SaveMergeRequestFilter({ id: null, name: "Backend", filter: "(label:backend" }),
         )
-        assert.strictEqual(keyOf(badFilter), "core.filters.error.unclosed")
+        assert.strictEqual(textKeyOf(badFilter), "core.filters.error.unclosed")
 
         const filter = yield* gitlab.SaveMergeRequestFilter({
           id: null,
@@ -474,7 +456,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
         )
         assert.deepStrictEqual(readyOf(gone)?.customViews, [])
         const missing = yield* Effect.flip(gitlab.DeleteMergeRequestFilter({ id: "f1" }))
-        assert.strictEqual(keyOf(missing), "gitlab.filters.refused.missing")
+        assert.strictEqual(textKeyOf(missing), "gitlab.filters.refused.missing")
         const again = yield* gitlab.SaveMergeRequestFilter({
           id: null,
           name: "Again",

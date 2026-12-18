@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, TestApp, textKeyOf, until } from "@daive/sandbox/testing"
 import {
   type DaiveEvent,
   type DataSourceStatus,
@@ -21,18 +21,6 @@ import { fakeGitLab } from "./fakeGitLab.ts"
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
 const SYNCED = dataSourceId("gitlab", "synced", "all")
-
-const keyOf = (text: Text | null | undefined) =>
-  text !== null && text !== undefined && isTextKey(text) ? text.key : null
-
-/** The first element of `stream` that `test` accepts, within 10 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("10 seconds"),
-  )
 
 /** Every line the app logs, as it would be written. */
 const logged: Array<string> = []
@@ -264,7 +252,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         yield* fake.change(down)
         yield* core.RefreshDataSource({ id: SYNCED })
         const failing = yield* statusWhen(SYNCED, (one) => one.state === "failing")
-        assert.strictEqual(keyOf(failing.message), "core.connections.read.unreachable")
+        assert.strictEqual(textKeyOf(failing.message), "core.connections.read.unreachable")
         assert.strictEqual(failing.rows, held)
         const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
         assert.strictEqual(listedOf(state), listed)
@@ -280,7 +268,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         yield* core.RefreshDataSource({ id: SYNCED })
         const refused = yield* statusWhen(
           SYNCED,
-          (one) => keyOf(one.message) === "core.connections.read.refused",
+          (one) => textKeyOf(one.message) === "core.connections.read.refused",
         )
         assert.strictEqual(refused.rows, held)
         const check = yield* core.CheckPluginSettings({ plugin: "gitlab" })

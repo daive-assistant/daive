@@ -1,7 +1,13 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  SandboxTestApp,
+  sandboxClient,
+  until,
+} from "@daive/sandbox/testing"
 import {
   type AutomationsView,
   type CatalogSnapshot,
@@ -56,15 +62,6 @@ const WITH_PROBE = fileURLToPath(new URL("./fixtures/team", import.meta.url))
 
 /** `team/api!42` of the GitLab sandbox's fake, as the catalog names it. */
 const MERGE_REQUEST = { kind: "gitlab.merge_request", id: "1042" } as const
-
-/** The first element of `stream` that `test` accepts, within 30 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("30 seconds"),
-  )
 
 /** The test `body` on the sandbox of `project`, seeded `ready`, on a home of its own. */
 const onReady = <A, E, R>(body: Effect.Effect<A, E, R>, project = PROJECT) =>
