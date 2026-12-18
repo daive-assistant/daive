@@ -14,7 +14,7 @@ import type {
   PluginManifest,
   SettingsField,
 } from "../contracts/index.ts"
-import type { AnyPluginHandle } from "../plugin/index.ts"
+import type { AnyPluginHandle, StoreSpec } from "../plugin/index.ts"
 import type { Catalog } from "./Catalog.ts"
 import type { ChildEnv } from "./ChildEnv.ts"
 import type { Events } from "./Events.ts"
@@ -28,7 +28,7 @@ import type { Rules } from "./Rules.ts"
 import type { Runs } from "./Runs.ts"
 import type { Sessions } from "./Sessions.ts"
 import type { SessionRules, SessionTools } from "./SessionTools.ts"
-import type { Store, StoreSpec } from "./Store.ts"
+import type { Store } from "./Store.ts"
 import type { Triggers } from "./Triggers.ts"
 import type { Workspaces } from "./Workspaces.ts"
 
@@ -143,13 +143,10 @@ type HandledRpcs<H extends AnyPluginHandle> =
  *   It must give the handlers of the handle's `rpcs` (`rpcs.toLayer(...)`); what else it gives,
  *   the plugins that depend on this one find in their own layer. It may need `PluginEnv` and what
  *   the plugins it depends on give (`Deps`).
- * - `notices`: the kinds of notification it sends (`Notifications.notify`), each by a name of its
- *   own (`pipelineFailed`); the person mutes them one by one in Settings › Notifications.
- * - `events`: the kinds of event it records (`Events.dispatch`, `Journal.append`), each by a name
- *   local to the plugin (`merge_request.pipelineFailed`); one about a row of its store names the
- *   row's kind (`entity`), which `store` declares.
- * - `store`: what it keeps of an outside service (`defineStore`): its kinds of rows and its data
- *   sources. The reading is code: the layer gives each source its reader (`Store.source`).
+ * - The handle's `events` and `notices` (`Events.dispatch`, `Journal.append`,
+ *   `Notifications.notify`) and its `store` (`defineStore`): what it records, tells and keeps of
+ *   an outside service, as data. The reading is code: the layer gives each source its reader
+ *   (`Store.source`).
  *
  * What is declared is data, checked when the plugin is loaded: a declaration that is not one fails
  * the load, with why; so does a handle whose id is not its manifest's.
@@ -163,13 +160,13 @@ export const defineServerPlugin = <
   plugin: H,
   side: {
     readonly layer: Layer.Layer<Rpc.ToHandler<HandledRpcs<H>> | Provides, E, PluginEnv | Deps>
-    readonly notices?: ReadonlyArray<NoticeKind>
-    readonly events?: ReadonlyArray<EventDeclaration>
-    readonly store?: StoreSpec
   },
 ): ServerPlugin => ({
-  ...side,
   id: plugin.id,
   rpcs: plugin.rpcs as ServerPlugin["rpcs"],
+  layer: side.layer,
   settings: plugin.declared.settings,
+  notices: plugin.declared.notices,
+  events: plugin.declared.events,
+  ...(plugin.declared.store === undefined ? {} : { store: plugin.declared.store }),
 })

@@ -29,12 +29,12 @@ import {
   parseReference,
   referenceOf,
 } from "../../shared/reference.ts"
+import { SYNCED_KEY } from "../../shared/store.ts"
 import { failedJobsMarkdown, threadMarkdown } from "../domain/markdown.ts"
 import { type MergeRequestRow, mergeRequestRowOf } from "../domain/rows.ts"
 import { type StageSettings, stageInfos, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { diffRefsValueOf, threadValuesOf } from "../domain/values.ts"
 import { workspaceFor } from "../domain/workspace.ts"
-import { SYNCED_KEY } from "../store.ts"
 import { functionsOf, readFailedOf } from "./functions.ts"
 import { GitLab } from "./gitlab.ts"
 import { draftReview, postReview } from "./review.ts"

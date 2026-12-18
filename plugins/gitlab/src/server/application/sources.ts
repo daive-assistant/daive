@@ -1,4 +1,4 @@
-import { entityRefOf, NewNotification, type RemoteFailed } from "@daive/sdk/contracts"
+import type { RemoteFailed } from "@daive/sdk/contracts"
 import {
   type Applied,
   type Connection,
@@ -25,10 +25,11 @@ import {
   SubscriptionRef,
 } from "effect"
 import { GitLabMessages } from "../../messages.ts"
-import { eventNameOf, isNoticeName, type NoticeName } from "../../shared/events.ts"
 import { filterMatches, listScopeOf, parseFilter, subjectOf } from "../../shared/filter.ts"
-import { type Discussion, type MergeRequest, PLUGIN_ID, type SyncCut } from "../../shared/model.ts"
+import type { Discussion, MergeRequest, SyncCut } from "../../shared/model.ts"
+import { GitLabPlugin } from "../../shared/plugin.ts"
 import { mergeRequestRouteOf, originOf } from "../../shared/reference.ts"
+import { SYNCED_KEY } from "../../shared/store.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
 import { type Activity, activityOf } from "../domain/activity.ts"
 import {
@@ -48,7 +49,6 @@ import {
   type ReadEntry,
 } from "../domain/rows.ts"
 import { stagesOf } from "../domain/stages.ts"
-import { SYNCED_KEY } from "../store.ts"
 import type { FullRead, Kept, Reader } from "./reader.ts"
 import { readSettings } from "./settings.ts"
 
@@ -295,7 +295,9 @@ export const makeSources = (input: {
 
     // ——— What a read tells ———
 
-    const titleOf = (change: Change & { readonly name: NoticeName }) => {
+    const titleOf = (
+      change: Change & { readonly name: Exclude<Change["name"], "pipelineFinished"> },
+    ) => {
       const reference = change.reference
       const countOf = (field: string) => {
         const value = change.state[field]
@@ -333,26 +335,22 @@ export const makeSources = (input: {
      */
     const tell = (change: Change, occurrence: string, mine: boolean) =>
       Effect.gen(function* () {
-        const entity = entityRefOf(PLUGIN_ID, "merge_request", change.id)
-        const recorded = yield* journal.append({
-          name: eventNameOf(change.name),
-          entity,
+        const event = GitLabPlugin.events.merge_request.byName(change.name)
+        const recorded = yield* journal.append(event, {
+          id: change.id,
           data: change.state,
           key: `${change.id}:${change.name}:${occurrence}`,
         })
-        // An event with no notice kind of its own is recorded only.
+        // `pipelineFinished`, the one event with no notice of its own, is recorded only.
         const name = change.name
-        if (!recorded || mine || !isNoticeName(name)) return
+        if (!recorded || mine || name === "pipelineFinished") return
         yield* notifications
-          .notify(
-            new NewNotification({
-              kind: name,
-              title: titleOf({ ...change, name }),
-              href: mergeRequestRouteOf(change.reference),
-              key: `${change.id}:${change.name}`,
-              entity,
-            }),
-          )
+          .notify(event, {
+            title: titleOf({ ...change, name }),
+            href: mergeRequestRouteOf(change.reference),
+            key: `${change.id}:${change.name}`,
+            id: change.id,
+          })
           .pipe(
             Effect.catch((refused) =>
               Effect.logWarning("gitlab: a notification was refused", refused.message),

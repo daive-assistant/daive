@@ -1,7 +1,6 @@
 import { literal } from "@daive/sdk/i18n"
 import {
   defineServerPlugin,
-  defineStore,
   failOnStatus,
   PluginSettings,
   SourceFailed,
@@ -9,10 +8,9 @@ import {
 } from "@daive/sdk/server"
 import { Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
-import { Relay } from "../shared/plugin.ts"
+import { Relay, SOURCE } from "../shared/plugin.ts"
 
-/** Its one data source, and the one instance its layer opens. */
-export const SOURCE = "items"
+/** The one instance its layer opens, of its one data source. */
 export const INSTANCE = "all"
 
 /** What the outside service answers at `<address>/items`. */
@@ -62,10 +60,4 @@ const Reader = Layer.effectDiscard(
   }),
 )
 
-export default defineServerPlugin(Relay, {
-  layer: Reader,
-  store: defineStore({
-    kinds: { item: { id: "string", fields: { title: "string" } } },
-    sources: { [SOURCE]: { label: literal("Items"), kinds: ["item"] } },
-  }),
-})
+export default defineServerPlugin(Relay, { layer: Reader })

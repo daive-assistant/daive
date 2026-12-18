@@ -4,7 +4,7 @@ import {
   type LaunchRefused,
   literal,
   ME_GRANT,
-  type NewNotification,
+  NewNotification,
   Notification,
   type OperationPreview,
   Refused,
@@ -228,12 +228,15 @@ export const memoryFiles = (seed: Readonly<Record<string, unknown>> = {}) => {
   return { service, held, writes }
 }
 
-/** Notifications that keep what they were given. */
+/** Notifications that keep what they were given, with the kind their notice names. */
 export const recordingNotifications = () => {
   const sent: Array<NewNotification> = []
   const service = Notifications.of({
-    notify: (added) =>
+    notify: (about, notification) =>
       Effect.sync(() => {
+        const { id: _row, ...rest } = notification
+        const kind = about._tag === "NoticeRef" ? about.kind : (about.notice ?? about.name)
+        const added = new NewNotification({ ...rest, kind })
         sent.push(added)
         return new Notification({
           id: `n-${sent.length}`,

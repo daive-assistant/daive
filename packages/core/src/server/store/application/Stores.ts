@@ -7,16 +7,8 @@ import {
   StoreMessages,
   Text,
 } from "@daive/sdk/contracts"
-import {
-  type Batch,
-  type KindChanges,
-  type Row,
-  type RowId,
-  type SourceFailed,
-  STORE_FIELD_PATTERN,
-  STORE_NAME_PATTERN,
-  type StoreSpec,
-} from "@daive/sdk/server"
+import { STORE_FIELD_PATTERN, STORE_NAME_PATTERN, type StoreSpec } from "@daive/sdk/plugin"
+import type { Batch, KindChanges, Row, RowId, SourceFailed } from "@daive/sdk/server"
 import {
   Clock,
   Context,

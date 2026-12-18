@@ -1,7 +1,6 @@
 import type { Refused } from "@daive/sdk/contracts"
 import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
-import { ScriptMessages } from "../messages.ts"
 import { writesIssues } from "../shared/issues.ts"
 import { ScriptsPlugin } from "../shared/plugin.ts"
 import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
@@ -19,7 +18,6 @@ import { Scripts } from "./application/Scripts.ts"
 import { ScriptTests } from "./application/ScriptTests.ts"
 import { registerScriptKind } from "./application/scriptKind.ts"
 import { saveApprovalOf } from "./domain/approvals.ts"
-import { MESSAGE_NOTICE } from "./domain/calls.ts"
 
 /** The scripts' RPCs: a hand over to the scripts' folders, the editors' files and the approvals. */
 const Handlers = ScriptRpcs.toLayer(
@@ -110,12 +108,4 @@ const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
  */
 export default defineServerPlugin(ScriptsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(Layer.provide(Internal)),
-  notices: [
-    {
-      kind: MESSAGE_NOTICE,
-      label: ScriptMessages.text("notice.message"),
-      help: ScriptMessages.text("notice.messageHelp"),
-      level: "info",
-    },
-  ],
 })

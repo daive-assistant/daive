@@ -1,22 +1,11 @@
-import { entityRefOf, literal, NewNotification } from "@daive/sdk/contracts"
-import { defineStore, Events, Journal, Notifications, SourceFailed, Store } from "@daive/sdk/server"
+import { literal } from "@daive/sdk/contracts"
+import { Events, Journal, Notifications, SourceFailed, Store } from "@daive/sdk/server"
 import { Context, Effect, Layer, Stream } from "effect"
 import { TallyMessages } from "../messages.ts"
-
-const ID = "tally"
+import { Tally } from "../shared/plugin.ts"
 
 /** The one instance of its data source. */
 const INSTANCE = "all"
-
-/** What it keeps: the ticks of a counter, each odd or even. */
-export const TALLY_STORE = defineStore({
-  kinds: {
-    tick: { id: "number", fields: { parity: "string" }, indexes: ["parity"] },
-  },
-  sources: {
-    ticks: { label: TallyMessages.text("sourceLabel"), kinds: ["tick"] },
-  },
-})
 
 /**
  * The counter, which stands for an outside service: it goes up when a test says so, and the store
@@ -77,23 +66,18 @@ export class Counter extends Context.Service<
                 kinds.tick?.added ?? [],
                 (row) =>
                   Effect.gen(function* () {
-                    const entity = entityRefOf(ID, "tick", row.id)
-                    yield* journal.append({
-                      name: "tick.added",
-                      entity,
+                    yield* journal.append(Tally.events.tick.added, {
+                      id: row.id,
                       data: { parity: String(row.data.parity) },
                       key: String(row.id),
                     })
                     yield* Effect.ignore(
-                      notifications.notify(
-                        new NewNotification({
-                          kind: "tickAdded",
-                          title: literal(`Tick ${row.id}`),
-                          href: `/p/${ID}`,
-                          key: `tick:${row.id}`,
-                          entity,
-                        }),
-                      ),
+                      notifications.notify(Tally.events.tick.added, {
+                        title: literal(`Tick ${row.id}`),
+                        href: `/p/${Tally.id}`,
+                        key: `tick:${row.id}`,
+                        id: row.id,
+                      }),
                     )
                   }),
                 { discard: true },
@@ -103,9 +87,8 @@ export class Counter extends Context.Service<
                   Effect.forEach(
                     kinds.tick?.changed ?? [],
                     ({ after }) =>
-                      journal.append({
-                        name: "tick.flipped",
-                        entity: entityRefOf(ID, "tick", after.id),
+                      journal.append(Tally.events.tick.flipped, {
+                        id: after.id,
                         data: { parity: String(after.data.parity) },
                       }),
                     { discard: true },

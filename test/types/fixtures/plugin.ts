@@ -1,5 +1,11 @@
 import { literal } from "../../../packages/sdk/src/i18n/index.ts"
-import { definePlugin, setting } from "../../../packages/sdk/src/plugin/index.ts"
+import {
+  definePlugin,
+  defineStore,
+  event,
+  field,
+  setting,
+} from "../../../packages/sdk/src/plugin/index.ts"
 
 const label = literal("A setting")
 
@@ -18,5 +24,20 @@ export const Incidents = definePlugin("incidents", {
       ],
       default: "minor",
     }),
+  },
+  store: defineStore({
+    kinds: { incident: { id: "string", fields: { impact: "string" } } },
+    sources: { open: { label, kinds: ["incident"] } },
+  }),
+  events: {
+    incident: {
+      opened: event({
+        label,
+        description: "An incident was opened on the status page.",
+        fields: { impact: field.choice(["minor", "major", "critical"]) },
+        notice: { level: "attention", label, help: label },
+      }),
+      resolved: event({ label, description: "An incident of the status page was resolved." }),
+    },
   },
 })

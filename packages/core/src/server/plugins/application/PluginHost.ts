@@ -11,7 +11,8 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { isLiteral } from "@daive/sdk/i18n"
-import { Plugins as PluginsFacet, type ServerPlugin, StoreSpec } from "@daive/sdk/server"
+import { StoreSpec } from "@daive/sdk/plugin"
+import { Plugins as PluginsFacet, type ServerPlugin } from "@daive/sdk/server"
 import {
   Cause,
   Clock,

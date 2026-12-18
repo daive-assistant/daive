@@ -1,7 +1,8 @@
 import { existsSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { isTextKey, literal, Refused, type Text } from "@daive/sdk/contracts"
-import { type Batch, defineStore, type Row, ref, type StoreSpec } from "@daive/sdk/server"
+import { defineStore, ref, type StoreSpec } from "@daive/sdk/plugin"
+import type { Batch, Row } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import {

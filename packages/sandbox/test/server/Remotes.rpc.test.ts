@@ -16,7 +16,8 @@ import {
   remoteAddressOf,
 } from "../../src/server/FakeRemotes.ts"
 import { SandboxTestApp, sandboxClient } from "../../src/testing/index.ts"
-import { INSTANCE, Items, SOURCE } from "../fixtures/remote/plugins/relay/src/server/index.ts"
+import { INSTANCE, Items } from "../fixtures/remote/plugins/relay/src/server/index.ts"
+import { SOURCE } from "../fixtures/remote/plugins/relay/src/shared/plugin.ts"
 
 /** The project of these tests: the plugin `relay`, whose sandbox entry fakes the service it reads. */
 const PROJECT = join(import.meta.dirname, "..", "fixtures", "remote")

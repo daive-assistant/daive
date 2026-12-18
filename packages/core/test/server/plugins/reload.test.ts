@@ -1,9 +1,8 @@
 import { literal, ME_GRANT, PluginManifest } from "@daive/sdk/contracts"
-import { definePlugin } from "@daive/sdk/plugin"
+import { definePlugin, defineStore } from "@daive/sdk/plugin"
 import { conversation, step } from "@daive/sdk/sandbox"
 import {
   defineServerPlugin,
-  defineStore,
   PluginFiles,
   SessionTools,
   Store,
@@ -189,8 +188,8 @@ const reloOf = (version: Version) => {
   const Breaks = Layer.effectDiscard(
     version.breaks === true ? Effect.die(new Error("The layer breaks.")) : Effect.void,
   )
-  return defineServerPlugin(Relo, {
-    store,
+  // Its store is this version's: the handle is declared again with it.
+  return defineServerPlugin(definePlugin(ID, { rpcs: ReloRpcs, store }), {
     layer: Layer.mergeAll(Handlers, Tools, Source, Breaks),
   })
 }

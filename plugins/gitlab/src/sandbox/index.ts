@@ -1,4 +1,3 @@
-import { entityRefOf } from "@daive/sdk/contracts"
 import {
   defineCue,
   defineSandboxPlugin,
@@ -10,7 +9,6 @@ import { Clock, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { GitLabMessages } from "../messages.ts"
 import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
-import { PLUGIN_ID } from "../shared/model.ts"
 import { GitLabPlugin } from "../shared/plugin.ts"
 import {
   approved,
@@ -91,10 +89,10 @@ const routes = Layer.unwrap(
         if (written.write !== undefined) {
           yield* writes.record({
             kind: written.write.kind,
-            entity: entityRefOf(PLUGIN_ID, "merge_request", written.write.mr.id),
+            entity: GitLabPlugin.entityOf("merge_request", written.write.mr.id),
             body: written.write.body,
           })
-          yield* Effect.forkDetach(control.refreshSources(PLUGIN_ID))
+          yield* Effect.forkDetach(control.refreshSources(GitLabPlugin.id))
         }
         return respond(written.answer)
       }),

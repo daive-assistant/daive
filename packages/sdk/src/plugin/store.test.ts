@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { literal } from "../contracts/index.ts"
-import { defineStore, ref, STORE_FIELD_PATTERN, STORE_NAME_PATTERN, StoreSpec } from "./Store.ts"
+import { defineStore, ref, STORE_FIELD_PATTERN, STORE_NAME_PATTERN, StoreSpec } from "./store.ts"
 
 const store = defineStore({
   version: 2,
