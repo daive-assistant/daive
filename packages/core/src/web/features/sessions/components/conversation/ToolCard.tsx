@@ -2,7 +2,8 @@ import type { Session, ToolResult, ToolUse } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { CopyButton, Diff, diffHunks, diffStats } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { PluginBoundary, useSlots } from "@daive/sdk/web"
+import { catalogValueAtom, PluginBoundary, useSlots } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
 import {
   Bot,
   ChevronRight,
@@ -32,6 +33,7 @@ import { SessionsWebMessages } from "../../messages.ts"
 import type { ToolItem } from "../../model/conversationModel.ts"
 import { endLookOf } from "../../model/shellModel.ts"
 import {
+  daiveToolLabelOf,
   editOf,
   isFailedResult,
   languageOf,
@@ -347,8 +349,12 @@ export const CallLine = ({
 }) => {
   const t = useT(SessionsWebMessages)
   const look = lookOf(item.use.tool, item.use.input, item.result, session.cwd)
-  // A plugin's own words for its tool, from its card, replace the raw name.
-  const label = useSlots().toolCards.get(item.use.tool)?.value.label
+  // A plugin's own words for its tool replace the raw name: its card's first, then the catalog's.
+  const catalog = useAtomValue(catalogValueAtom)
+  const label =
+    useSlots().toolCards.get(item.use.tool)?.value.label ??
+    daiveToolLabelOf(item.use.tool, catalog) ??
+    undefined
   const state = callStateOf(item, ended)
   const Icon =
     state === "running"

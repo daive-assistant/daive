@@ -4,6 +4,25 @@ import { baseNameOf, TARGET_SIDE } from "./sideModel.ts"
 import type { Turn } from "./turnsModel.ts"
 
 /**
+ * The side beside the conversation, as the page context says it: a plugin's side (it shows the
+ * session's folder) first, else the target the session works on that is drawn there; `null` when
+ * nothing is.
+ */
+export const contextSideOf = (
+  plugin: { readonly id: string } | null,
+  target: { readonly ref: { readonly kind: string; readonly id: string } } | null,
+  folder: string,
+):
+  | { readonly id: string; readonly folder: string }
+  | { readonly kind: string; readonly reference: string }
+  | null =>
+  plugin !== null
+    ? { id: plugin.id, folder }
+    : target === null
+      ? null
+      : { kind: target.ref.kind, reference: target.ref.id }
+
+/**
  * What a session's view shows, as a part of the page context: its state, its current turn, the
  * request that waits for me (its kind and its tool; what Claude asks is written text). Pure.
  */

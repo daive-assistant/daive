@@ -81,6 +81,12 @@ export const ScriptMessages = defineMessages("scripts", {
       `Scripts launch one another ${p.depth} deep at most.`,
 
     // What a script tells me (`notify` of daive:core).
+    // The lines of the Author's calls in a conversation.
+    "tool.listScripts": "Reads my scripts",
+    "tool.readScript": "Reads a script",
+    "tool.readModules": "Reads the modules of a script",
+    "tool.checkScript": "Checks the script",
+
     "notice.message": "Message from a script",
     "notice.messageHelp": "What one of my scripts tells me while it runs.",
     "notice.title": (p: { script: string; title: string }) => `${p.script}: ${p.title}`,

@@ -1,7 +1,11 @@
 import {
   type CommandEnd,
+  type OperationInfo,
+  operationToolName,
   type RanCommand,
   ranCommandOf,
+  type SessionToolInfo,
+  type Text,
   type ToolResult,
 } from "@daive/sdk/contracts"
 import type { SessionsWebMessages } from "../messages.ts"
@@ -50,6 +54,9 @@ export type ToolBadge =
   | { readonly kind: "lines"; readonly count: number }
   | { readonly kind: "results"; readonly count: number }
   | { readonly kind: "todos"; readonly done: number; readonly total: number }
+
+/** What Claude Code puts before the name of a tool Daive gives a session. */
+const DAIVE_TOOL_PREFIX = "mcp__daive__"
 
 type Input = Readonly<Record<string, unknown>>
 
@@ -289,20 +296,110 @@ export const languageOf = (path: string): string | undefined => {
   }
 }
 
+/** A step of the plan; `id` is the number Claude Code gives a task, `null` for a `TodoWrite` one. */
+interface Step extends Todo {
+  readonly id: string | null
+}
+
 /**
- * The plan of the conversation, from its last `TodoWrite`: shown above the composer while a step
- * is not done.
+ * The number Claude Code gave a task it created, as the result of `TaskCreate` tells it (its
+ * object, or its sentence); `null` when the result says none.
+ */
+const createdIdOf = (result: ToolResult | null): string | null => {
+  if (result === null) return null
+  try {
+    const task = recordOf(recordOf(JSON.parse(result.text)).task)
+    const id = task.id
+    if (typeof id === "string" && id !== "") return id
+    if (typeof id === "number") return String(id)
+  } catch {
+    // Not an object: a sentence, read below.
+  }
+  return /\btask\s+#?(\d+)/i.exec(result.text)?.[1] ?? null
+}
+
+const taskIdOf = (value: unknown): string =>
+  typeof value === "string" ? value : typeof value === "number" ? String(value) : ""
+
+/** A call of the conversation, as its plan reads it. */
+export interface PlanCall {
+  readonly tool: string
+  readonly input: unknown
+  /** Its result, when it has one: `TaskCreate` tells the number of the task it made. */
+  readonly result?: ToolResult | null
+}
+
+/**
+ * The plan of the conversation: what its calls of `TodoWrite` (the whole list, each time),
+ * `TaskCreate` (one step more) and `TaskUpdate` (a step's status or words, by its number) leave.
+ * Shown above the composer while a step is not done. A task without a number its result can tell
+ * takes the next one in the order it was created; an update of a task it never saw leaves no plan
+ * to trust, so none.
  */
 export const planOf = (
-  calls: ReadonlyArray<{ readonly tool: string; readonly input: unknown }>,
+  calls: ReadonlyArray<PlanCall>,
 ): {
   readonly todos: ReadonlyArray<Todo>
   readonly done: number
   readonly current: Todo | null
 } | null => {
-  const last = calls.findLast((call) => call.tool === "TodoWrite")
-  if (last === undefined) return null
-  const todos = todosOf(last.input)
+  let steps: ReadonlyArray<Step> = []
+  let created = 0
+  let lost = false
+  for (const call of calls) {
+    const args = recordOf(call.input)
+    const result = call.result ?? null
+    if (call.tool === "TodoWrite") {
+      steps = todosOf(call.input).map((todo) => ({ ...todo, id: null }))
+      created = 0
+      lost = false
+    } else if (call.tool === "TaskCreate") {
+      const subject = stringOf(args, "subject")
+      if (subject === "" || result?.isError) continue
+      created += 1
+      steps = [
+        ...steps,
+        {
+          content: subject,
+          status: "pending",
+          activeForm: stringOf(args, "activeForm") || subject,
+          id: createdIdOf(result) ?? String(created),
+        },
+      ]
+    } else if (call.tool === "TaskUpdate") {
+      if (result?.isError) continue
+      const id = taskIdOf(args.taskId)
+      const at = steps.findIndex((step) => step.id === id)
+      if (at === -1) {
+        lost = true
+        continue
+      }
+      const step = steps[at]
+      if (step === undefined) continue
+      if (args.status === "deleted") {
+        steps = steps.filter((_, index) => index !== at)
+        continue
+      }
+      const status = args.status
+      const subject = stringOf(args, "subject")
+      const next: Step = {
+        ...step,
+        content: subject === "" ? step.content : subject,
+        activeForm: stringOf(args, "activeForm") || (subject === "" ? step.activeForm : subject),
+        status:
+          status === "pending" || status === "in_progress" || status === "completed"
+            ? status
+            : step.status,
+      }
+      steps = steps.map((one, index) => (index === at ? next : one))
+    }
+  }
+  if (lost) return null
+  const todos: ReadonlyArray<Todo> = steps.map(({ content, status, activeForm }) => ({
+    content,
+    status,
+    activeForm,
+  }))
   const done = todos.filter((todo) => todo.status === "completed").length
   if (todos.length === 0 || done === todos.length) return null
   return {
@@ -313,4 +410,24 @@ export const planOf = (
       todos.find((todo) => todo.status === "pending") ??
       null,
   }
+}
+
+/**
+ * A plugin's own words for its tool, as the catalog tells them: the label of the session tool the
+ * plugin gave (`SessionToolInfo`), or of the operation a tool derives from (`OperationInfo`), for
+ * the tool `tool` as Claude Code names it (`mcp__daive__<name>`). `null` for a tool the catalog
+ * has no words for: the line then reads its raw name. A web `toolCards` label wins over it.
+ */
+export const daiveToolLabelOf = (
+  tool: string,
+  catalog: {
+    readonly tools: ReadonlyArray<Pick<SessionToolInfo, "name" | "label">>
+    readonly operations: ReadonlyArray<Pick<OperationInfo, "id" | "label">>
+  } | null,
+): Text | null => {
+  if (catalog === null || !tool.startsWith(DAIVE_TOOL_PREFIX)) return null
+  const name = tool.slice(DAIVE_TOOL_PREFIX.length)
+  const own = catalog.tools.find((one) => one.name === name)?.label
+  if (own !== undefined && own !== null) return own
+  return catalog.operations.find((one) => operationToolName(one.id) === name)?.label ?? null
 }

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { sessionPartOf } from "./pageContextModel.ts"
+import { contextSideOf, sessionPartOf } from "./pageContextModel.ts"
 import { request, session } from "./testing.ts"
 
 describe("sessionPartOf", () => {
@@ -61,5 +61,28 @@ describe("sessionPartOf", () => {
     const part = sessionPartOf(session("s4", "api", "idle"), [])
     assert.strictEqual(part.fields.side?.value, null)
     assert.strictEqual(part.fields.sideFolder?.value, null)
+  })
+})
+
+describe("contextSideOf", () => {
+  const target = { ref: { kind: "gitlab.merge_request", id: "team/api!42" } }
+
+  it("says the target open beside the conversation, which the page used to forget", () => {
+    const side = contextSideOf(null, target, "/work/api")
+    assert.deepStrictEqual(side, { kind: "gitlab.merge_request", reference: "team/api!42" })
+    const part = sessionPartOf(session("s6", "api", "idle"), [], side)
+    assert.strictEqual(part.fields.side?.value, "target:gitlab.merge_request")
+    assert.strictEqual(part.fields.sideTarget?.value, "team/api!42")
+  })
+
+  it("says a plugin's side with the folder it shows, before a target", () => {
+    assert.deepStrictEqual(contextSideOf({ id: "vscode" }, target, "/work/api"), {
+      id: "vscode",
+      folder: "/work/api",
+    })
+  })
+
+  it("says nothing when nothing is open", () => {
+    assert.isNull(contextSideOf(null, null, "/work/api"))
   })
 })

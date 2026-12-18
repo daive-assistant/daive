@@ -424,6 +424,10 @@ export const runningCallOf = (items: ReadonlyArray<Item>, underWay: boolean): To
   return last ?? null
 }
 
-/** The calls of the conversation, for its plan (`planOf`). */
+/** The calls of the conversation with their results, for its plan (`planOf`). */
 export const callsOf = (items: ReadonlyArray<Item>) =>
-  items.flatMap((item) => (item.kind === "tool" ? [item.use] : []))
+  items.flatMap((item) =>
+    item.kind === "tool"
+      ? [{ id: item.use.id, tool: item.use.tool, input: item.use.input, result: item.result }]
+      : [],
+  )
