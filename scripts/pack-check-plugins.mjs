@@ -32,21 +32,32 @@ import { pathToFileURL } from "node:url"
  * followed until its run ended (`WatchRun`); `declared` is the names of the outputs it declares,
  * `log` its run's log. A plan that still needs something is said with its needs, and nothing is
  * launched.
+ *
+ *   … --call <plugin id> <module> <group> <rpc> …   also calls that RPC of that plugin
+ *
+ * With `--call`, the answer also holds `called`: what the RPC `rpc`, which takes no payload,
+ * answered, its group being the export `group` of `module`, the file both sides of the plugin
+ * import (a TypeScript source, for a plugin written in the project).
  */
 const args = process.argv.slice(2)
-const launchAt = args.indexOf("--launch")
-const launchKey = launchAt === -1 ? null : (args[launchAt + 1] ?? "")
-const [url, origin, accessFile, core, ...pluginFolders] =
-  launchAt === -1 ? args : [...args.slice(0, launchAt), ...args.slice(launchAt + 2)]
+/** Takes the option `name` and its `count` values out of `args`: `null` when it is not there. */
+const takeOption = (name, count) => {
+  const at = args.indexOf(name)
+  return at === -1 ? null : args.splice(at, 1 + count).slice(1)
+}
+const launchKey = takeOption("--launch", 1)?.join("") ?? null
+const call = takeOption("--call", 4)
+const [url, origin, accessFile, core, ...pluginFolders] = args
 if (
   url === undefined ||
   origin === undefined ||
   accessFile === undefined ||
   core === undefined ||
-  (launchKey !== null && !/^[^:]+:.+$/.test(launchKey))
+  (launchKey !== null && !/^[^:]+:.+$/.test(launchKey)) ||
+  (call !== null && call.length !== 4)
 ) {
   console.error(
-    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…] [--launch <kind>:<name>]",
+    "Usage: pack-check-plugins.mjs <server url> <origin> <access file> <installed @daive/core folder> [<installed plugin folder>…] [--launch <kind>:<name>] [--call <plugin id> <module> <group> <rpc>]",
   )
   process.exit(2)
 }
@@ -56,10 +67,8 @@ const fromCore = createRequire(resolve(core, "package.json"))
 const fromSdk = createRequire(fromCore.resolve("@daive/sdk/contracts"))
 const load = (require, specifier) => import(pathToFileURL(require.resolve(specifier)).href)
 
-const { CORE_RPC_PATH, CoreRpcs, isEnded, plan, subjectKey, WORKSPACE_KIND } = await load(
-  fromCore,
-  "@daive/sdk/contracts",
-)
+const { CORE_RPC_PATH, CoreRpcs, isEnded, plan, pluginRpcPath, subjectKey, WORKSPACE_KIND } =
+  await load(fromCore, "@daive/sdk/contracts")
 const { NodeSocket } = await load(fromCore, "@effect/platform-node")
 const { Effect, Layer, Option, Stream } = await load(fromSdk, "effect")
 const { RpcClient, RpcSerialization } = await load(fromSdk, "effect/rpc")
@@ -75,14 +84,28 @@ for (const folder of pluginFolders) {
   if (plugin?.store !== undefined) declared.push({ id, kinds: Object.keys(plugin.store.kinds) })
 }
 
-const protocol = RpcClient.layerProtocolSocket().pipe(
-  Layer.provide(
-    NodeSocket.layerWebSocket(`${url.replace(/^http/, "ws")}${CORE_RPC_PATH}`, {
-      headers: { origin, authorization: `Bearer ${token}` },
-    }),
-  ),
-  Layer.provide(RpcSerialization.layerJson),
-)
+const protocolAt = (path) =>
+  RpcClient.layerProtocolSocket().pipe(
+    Layer.provide(
+      NodeSocket.layerWebSocket(`${url.replace(/^http/, "ws")}${path}`, {
+        headers: { origin, authorization: `Bearer ${token}` },
+      }),
+    ),
+    Layer.provide(RpcSerialization.layerJson),
+  )
+const clientAt = (path, group) =>
+  Effect.gen(function* () {
+    return yield* RpcClient.make(group).pipe(Effect.provide(yield* Layer.build(protocolAt(path))))
+  })
+
+/** Calls `--call`'s RPC as the plugin's own page does, on the plugin's own path. */
+const callPlugin = ([id, module, group, rpc]) =>
+  Effect.gen(function* () {
+    const held = yield* Effect.promise(() => import(pathToFileURL(resolve(module)).href))
+    const client = yield* clientAt(pluginRpcPath(id), held[group])
+    return yield* client[rpc]()
+  })
+
 /** The first answer of `stream` that `keep` keeps. */
 const firstKept = (stream, keep) => stream.pipe(Stream.filter(keep), Stream.runHead)
 
@@ -155,7 +178,7 @@ const launch = (client, key) =>
   })
 
 const program = Effect.gen(function* () {
-  const client = yield* RpcClient.make(CoreRpcs).pipe(Effect.provide(yield* Layer.build(protocol)))
+  const client = yield* clientAt(CORE_RPC_PATH, CoreRpcs)
   const first = yield* client.WatchPlugins().pipe(Stream.runHead)
   const plugins = Option.getOrElse(first, () => []).map(({ manifest, state, error }) => ({
     id: manifest.id,
@@ -172,7 +195,15 @@ const program = Effect.gen(function* () {
     }),
   })
   const launched = launchKey === null ? undefined : yield* launch(client, launchKey)
-  return { plugins, stores, declared, catalog, ...(launched === undefined ? {} : { launched }) }
+  const called = call === null ? undefined : yield* callPlugin(call)
+  return {
+    plugins,
+    stores,
+    declared,
+    catalog,
+    ...(launched === undefined ? {} : { launched }),
+    ...(called === undefined ? {} : { called }),
+  }
 }).pipe(Effect.scoped, Effect.timeout(launchKey === null ? "30 seconds" : "150 seconds"))
 
 Effect.runPromise(program).then(
