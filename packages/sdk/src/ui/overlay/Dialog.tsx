@@ -39,6 +39,16 @@ export interface DialogProps {
   readonly initialFocus?: RefObject<HTMLElement | null> | undefined
   /** The trigger, when the dialog opens from a button: it gets the focus back on close. */
   readonly trigger?: ReactNode
+  /**
+   * Opened by no trigger (a shortcut), what puts the focus back where it was once it closed:
+   * without it, the focus is left on the page's body.
+   */
+  readonly returnFocus?: (() => void) | undefined
+  /**
+   * Esc for the body first (a field gives the focus back to its card): `true` when it used it,
+   * and the dialog stays open.
+   */
+  readonly onEscape?: ((event: KeyboardEvent) => boolean) | undefined
   readonly children?: ReactNode
   readonly className?: string | undefined
 }
@@ -62,6 +72,8 @@ export const Dialog = ({
   dirty = false,
   initialFocus,
   trigger,
+  returnFocus,
+  onEscape,
   children,
   className,
 }: DialogProps) => {
@@ -124,7 +136,13 @@ export const Dialog = ({
               initialFocus.current.focus({ preventScroll: true })
             }
           }}
-          onCloseAutoFocus={() => setConfirming(false)}
+          onCloseAutoFocus={(event) => {
+            setConfirming(false)
+            if (returnFocus !== undefined) {
+              event.preventDefault()
+              returnFocus()
+            }
+          }}
           onInteractOutside={(event) => {
             if (isInStaysInteractive(event.target)) event.preventDefault()
           }}
@@ -140,7 +158,9 @@ export const Dialog = ({
             if (confirming) {
               event.preventDefault()
               setConfirming(false)
+              return
             }
+            if (onEscape?.(event) === true) event.preventDefault()
           }}
           className={cx(
             "fixed top-[12vh] left-1/2 z-50 flex max-h-[76vh] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col",
