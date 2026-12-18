@@ -1,6 +1,7 @@
 import {
   type CatalogSnapshot,
   DEFAULT_WORKTREE_POLICY,
+  type GateRun,
   type Launchable,
   LaunchMessages,
   type LaunchPlan,
@@ -8,6 +9,7 @@ import {
   literal,
   type Need,
   NO_CHOICES,
+  type QueueView,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
@@ -16,7 +18,6 @@ import {
   actionableNeeds,
   actionDefOf,
   besidesFooter,
-  busyOf,
   checkoutText,
   choicesOf,
   definitionIssuesOf,
@@ -33,6 +34,7 @@ import {
   paletteLaunchables,
   picksWorkspace,
   placementOf,
+  queueStartOf,
   readinessOf,
   readsToStart,
   routeAfterLaunch,
@@ -399,8 +401,8 @@ describe("sessionNamePlaceholder", () => {
   })
 })
 
-describe("definitionIssuesOf, actionableNeeds and busyOf", () => {
-  it("keeps the issues apart, the needs with something to do, and the runs that hold a target", () => {
+describe("definitionIssuesOf and actionableNeeds", () => {
+  it("keeps the issues apart and the needs with something to do; a busy target is the queue's", () => {
     const issue = { code: "core.binding.fieldUnknown" }
     const busy: Need = { _tag: "Busy", run: "r1", target: { kind: "k", id: "1", label: "one" } }
     const needs: ReadonlyArray<Need> = [
@@ -412,7 +414,72 @@ describe("definitionIssuesOf, actionableNeeds and busyOf", () => {
     ]
     expect(definitionIssuesOf(needs)).toEqual([issue])
     expect(actionableNeeds(needs).map((need) => need._tag)).toEqual(["NoWorkspace"])
-    expect(busyOf(needs)).toEqual([busy])
+  })
+})
+
+describe("queueStartOf", () => {
+  const NOW = 50_000_000
+  const MINUTE = 60_000
+  const here = { workspace: "api", checkout: { _tag: "Main" as const }, path: "/w/api" }
+  const mr = { "forge.merge_request": [{ kind: "forge.merge_request", id: "7" }] }
+  const gate = (id: string, more: Partial<GateRun>): GateRun => ({
+    id,
+    parent: null,
+    kind: "helper",
+    subject: "helper:other",
+    status: "running",
+    createdAt: NOW - 10 * MINUTE,
+    startedAt: NOW - 5 * MINUTE,
+    updatedAt: NOW - 5 * MINUTE,
+    alone: false,
+    claims: { folder: null, target: null, claude: false },
+    hold: null,
+    ...more,
+  })
+  const queueOf = (runs: ReadonlyArray<GateRun>, atOnce = 2): QueueView => ({
+    state: {
+      runs,
+      kinds: ["helper"],
+      limits: {
+        atOnce,
+        aloneAtOnce: 1,
+        paused: false,
+        alonePaused: false,
+        quotaUntil: null,
+      },
+    },
+    typicalMs: { "helper:other": 10 * MINUTE, "helper:fix-ci": 10 * MINUTE },
+    ready: true,
+  })
+
+  it("starts now when a place is free and nothing it takes is held", () => {
+    expect(queueStartOf(queueOf([]), launchable, here, mr, NOW)).toEqual({ _tag: "Now" })
+  })
+
+  it("starts after the run that holds its folder or its target", () => {
+    const folder = gate("w", { claims: { folder: "api", target: null, claude: false } })
+    expect(queueStartOf(queueOf([folder]), launchable, here, mr, NOW)).toEqual({
+      _tag: "After",
+      run: "w",
+      folder: "api",
+    })
+    const target = gate("t", {
+      subject: "helper:fix-ci",
+      claims: { folder: "web", target: "helper:fix-ci@forge.merge_request:7", claude: false },
+    })
+    expect(queueStartOf(queueOf([target]), launchable, here, mr, NOW)).toMatchObject({
+      _tag: "After",
+      run: "t",
+    })
+  })
+
+  it("waits for a place at the end of Up next, around when one frees", () => {
+    const full = [gate("w1", {}), gate("w2", {})]
+    expect(queueStartOf(queueOf(full), launchable, here, mr, NOW)).toEqual({
+      _tag: "Around",
+      at: NOW + 5 * MINUTE,
+      position: 1,
+    })
   })
 })
 

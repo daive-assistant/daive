@@ -75,6 +75,7 @@ import { type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { AnswersLine } from "../components/AnswersLine.tsx"
+import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
 import { StepTree } from "../components/StepTree.tsx"
@@ -344,7 +345,7 @@ const StateBanner = ({ run }: { readonly run: Run }) => {
       )
     }
     case "queued":
-      return <Banner tone="neutral">{t("queuedNote")}</Banner>
+      return <HoldBanner run={run} />
     default:
       return null
   }
