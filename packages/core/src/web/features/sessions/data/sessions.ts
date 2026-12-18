@@ -1,16 +1,27 @@
-import type { RunningCommand, Session, SessionDraft } from "@daive/sdk/contracts"
+import type { PermissionRequest, RunningCommand, Session, SessionDraft } from "@daive/sdk/contracts"
 import {
+  connectionLostAtom,
   DaiveClient,
   heldSessionsAtom,
   type NavBadge,
   reconnecting,
+  type SessionFacts,
   sessionAtom,
   sessionEntriesAtom,
 } from "@daive/sdk/web"
 import { Effect, Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { emptyFold, type Folded, foldOnto } from "../model/conversationModel.ts"
+import { emptyFold, type Folded, foldOnto, sameValue } from "../model/conversationModel.ts"
+import { type PendingState, pendingStateOf } from "../model/requests.ts"
+import {
+  LANDING_MS,
+  placeOf,
+  type Writing,
+  type WritingPlace,
+  writingOf,
+} from "../model/rowsModel.ts"
 import { openSessions, waitingCount } from "../model/sessionsModel.ts"
+import { type Turn, turnsOf } from "../model/turnsModel.ts"
 
 /** The sessions Daive holds, the latest first: the SDK's, shared with the plugins. */
 export const sessionsAtom = heldSessionsAtom
@@ -87,6 +98,104 @@ export const draftAtom = Atom.family((id: string) =>
   ),
 )
 
+/** `next`, or `before` itself when it holds the same, field by field. */
+const keptIf = <A>(before: Option.Option<A>, next: A): A =>
+  Option.isSome(before) && sameValue(before.value, next) ? before.value : next
+
+/**
+ * What a block of the conversation of the session `id` needs of it (`SessionFacts`): the same
+ * object while they stay, whatever else of the session moves; `null` while it is not held.
+ */
+export const sessionFactsAtom = Atom.family((id: string) =>
+  Atom.make((get): SessionFacts | null => {
+    const session = get(sessionAtom(id))
+    if (session == null) return null
+    return keptIf(get.self<SessionFacts | null>(), {
+      id: session.id,
+      cwd: session.cwd,
+      run: session.run,
+      outputForm: session.outputForm ?? null,
+    })
+  }),
+)
+
+/** The key of `requestStateAtom`: a session and one of its requests. */
+export const requestKey = (session: string, request: string) => `${session}\u0000${request}`
+
+/**
+ * Where the request of `key` (`requestKey`) stands while nobody answered it, and the request as
+ * the session holds it now; it changes only when they do.
+ */
+export const requestStateAtom = Atom.family((key: string) => {
+  const cut = key.indexOf("\u0000")
+  const id = key.slice(0, cut)
+  const request = key.slice(cut + 1)
+  return Atom.make((get): PendingState => {
+    const session = get(sessionAtom(id))
+    return keptIf(
+      get.self<PendingState>(),
+      pendingStateOf(request, session ?? { pending: [], status: "idle" }),
+    )
+  })
+})
+
+/** Whether a request of the session `id` is parked: its notice is then said by its card. */
+export const parkedRequestAtom = Atom.family((id: string) =>
+  Atom.make(
+    (get) =>
+      get(sessionAtom(id))?.pending.some(
+        (request: PermissionRequest) => request.parkedAt !== undefined,
+      ) ?? false,
+  ),
+)
+
+/** Whether the session `id` reads outside its folder (a confirm card warns of it). */
+export const readOutsideAtom = Atom.family((id: string) =>
+  Atom.make((get) => get(sessionAtom(id))?.readOutside ?? false),
+)
+
+const NO_TURNS: ReadonlyArray<Turn> = []
+
+/** The turns of the session `id`, as `writingOf` reads them: folded again only when entries come. */
+const writingTurnsAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlyArray<Turn> => {
+    const conversation = get(conversationAtom(id))
+    if (!AsyncResult.isSuccess(conversation)) return NO_TURNS
+    const before = get.self<ReadonlyArray<Turn>>()
+    return turnsOf(
+      conversation.value.items,
+      { underWay: false, cut: false },
+      Option.getOrElse(before, () => NO_TURNS),
+    )
+  }),
+)
+
+/**
+ * What Claude is writing in the session `id` (`writingOf`), and where it lands. A text kept once
+ * its draft went is looked at again when it may have expired.
+ */
+export const writingAtom = Atom.family((id: string) =>
+  Atom.make((get): Writing | null => {
+    const drafted = get(draftAtom(id))
+    const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
+    const turns = get(writingTurnsAtom(id))
+    const now = Date.now()
+    const writing = writingOf(Option.getOrNull(get.self<Writing | null>()), draft, turns, now)
+    if (writing !== null && (draft === null || draft.text.trim() === "")) {
+      const timer = setTimeout(() => get.refreshSelf(), Math.max(0, writing.at + LANDING_MS - now))
+      get.addFinalizer(() => clearTimeout(timer))
+    }
+    return writing
+  }),
+)
+
+/** Where the block Claude writes in the session `id` lands: it changes only when it moves. */
+export const writingPlaceAtom = Atom.family((id: string) =>
+  Atom.make((get): WritingPlace | null =>
+    placeOf(get(writingAtom(id)), Option.getOrNull(get.self<WritingPlace | null>())),
+  ),
+)
+
 const NO_COMMAND: RunningCommand | null = null
 
 /** The command I run myself in the session `id`, with what it printed so far; `null` while none runs. */
@@ -102,6 +211,27 @@ export const sessionCommandAtom = Atom.family((id: string) =>
     ),
     { initialValue: NO_COMMAND },
   ),
+)
+
+/** The run of the command I run myself in the session `id`, while one runs. */
+export const sessionCommandRunAtom = Atom.family((id: string) =>
+  Atom.make((get): string | null => {
+    const command = get(sessionCommandAtom(id))
+    return AsyncResult.isSuccess(command) && command.value !== null ? command.value.run : null
+  }),
+)
+
+/** The request of Claude the command under way in the session `id` answers, if any. */
+export const sessionCommandRequestAtom = Atom.family((id: string) =>
+  Atom.make((get): string | null => {
+    const command = get(sessionCommandAtom(id))
+    return AsyncResult.isSuccess(command) && command.value !== null ? command.value.request : null
+  }),
+)
+
+/** Whether a command of mine can start in the session `id`: none runs, and the server is reached. */
+export const sessionCommandFreeAtom = Atom.family((id: string) =>
+  Atom.make((get) => !get(connectionLostAtom) && get(sessionCommandRunAtom(id)) === null),
 )
 
 /**

@@ -1,4 +1,4 @@
-import type { Session, ToolResult, ToolUse } from "@daive/sdk/contracts"
+import type { ToolResult, ToolUse } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { CopyButton, Diff, diffHunks, diffStats } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useContext, useMemo } from "react"
 import { SessionsWebMessages } from "../../messages.ts"
 import type { ToolItem } from "../../model/conversationModel.ts"
+import type { Row } from "../../model/rowsModel.ts"
 import { endLookOf } from "../../model/shellModel.ts"
 import {
   daiveToolLabelOf,
@@ -46,7 +47,8 @@ import {
 } from "../../model/toolLooks.ts"
 import { OpenFileInSide } from "../session/SessionSides.tsx"
 import { CommandOutput, EndChip } from "./Commands.tsx"
-import { ShownHit, useFold } from "./folds.tsx"
+import { ShownHit } from "./folds.tsx"
+import { useSessionFacts } from "./SessionActions.tsx"
 
 export const TOOL_ICONS: Readonly<Record<ToolKind, LucideIcon>> = {
   shell: SquareTerminal,
@@ -336,19 +338,18 @@ const CallDetails = ({ result }: { readonly result: ToolResult | null }) => {
  */
 export const CallLine = ({
   item,
-  session,
   ended,
   open,
   onToggle,
 }: {
   readonly item: ToolItem
-  readonly session: Session
   readonly ended: boolean
   readonly open: boolean
   readonly onToggle: () => void
 }) => {
   const t = useT(SessionsWebMessages)
-  const look = lookOf(item.use.tool, item.use.input, item.result, session.cwd)
+  const { cwd } = useSessionFacts()
+  const look = lookOf(item.use.tool, item.use.input, item.result, cwd)
   // A plugin's own words for its tool replace the raw name: its card's first, then the catalog's.
   const catalog = useAtomValue(catalogValueAtom)
   const label =
@@ -413,18 +414,11 @@ export const CallLine = ({
  * words, how it stands, and its report once it gave one, folded when long. What it did on the way
  * stays out of the conversation, as Claude Code keeps it.
  */
-const SubagentCard = ({
-  item,
-  session,
-  ended,
-}: {
-  readonly item: ToolItem
-  readonly session: Session
-  readonly ended: boolean
-}) => {
+const SubagentCard = ({ item, ended }: { readonly item: ToolItem; readonly ended: boolean }) => {
   const t = useT(SessionsWebMessages)
   const hit = useContext(ShownHit) === item.seq
-  const look = lookOf(item.use.tool, item.use.input, item.result, session.cwd)
+  const { cwd } = useSessionFacts()
+  const look = lookOf(item.use.tool, item.use.input, item.result, cwd)
   const state = callStateOf(item, ended)
   const Icon =
     state === "running"
@@ -461,50 +455,60 @@ const SubagentCard = ({
 }
 
 /**
- * A call of a tool: its line, and its body once opened. A plugin's `toolCards` draws the body of
- * its tools (and of any tool it chose to draw), under the same line. Its request shows under it.
- * A subagent is a card of its own.
+ * A call of a tool: its line, and its body once opened (`open`, kept by its row). A plugin's
+ * `toolCards` draws the body of its tools (and of any tool it chose to draw), under the same line.
+ * Its request shows under it. A subagent is a card of its own. In a group (`grouped`), the line
+ * sits in the group's box; the same node either way, so that a group that forms keeps it.
  */
 export const ToolCard = ({
   item,
-  session,
   ended,
+  open,
+  onToggle,
+  grouped = null,
+  id,
   children,
 }: {
   readonly item: ToolItem
-  readonly session: Session
   readonly ended: boolean
+  readonly open: boolean
+  readonly onToggle: () => void
+  /** In a group: whether it is the group's last call. */
+  readonly grouped?: { readonly last: boolean } | null
+  /** Its DOM id, for its group's header to name it. */
+  readonly id?: string | undefined
   /** What shows under the call, open or not: its request card. */
   readonly children?: ReactNode
 }) => {
   const custom = useSlots().toolCards.get(item.use.tool)
-  const [open, toggle] = useFold(`call:${item.use.id}`, custom?.value.open === true)
+  const facts = useSessionFacts()
   const hit = useContext(ShownHit) === item.seq
-  const kind = lookOf(item.use.tool, item.use.input, item.result, session.cwd).kind
+  const kind = lookOf(item.use.tool, item.use.input, item.result, facts.cwd).kind
   if (kind === "subagent" && custom === undefined) {
     return (
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <SubagentCard item={item} session={session} ended={ended} />
+      <div id={id} className="flex min-w-0 flex-col gap-1.5">
+        <SubagentCard item={item} ended={ended} />
         {children === undefined || children === null ? null : <div>{children}</div>}
       </div>
     )
   }
   return (
     <div
+      id={id}
       data-seq={item.seq}
-      className={`min-w-0 ${hit ? "rounded-sm ring-2 ring-focus/50 ring-offset-2 ring-offset-raised data-search-marked:ring-0 data-search-marked:ring-offset-0" : ""}`}
+      className={`min-w-0 ${grouped === null ? "" : `-mt-2.5 border-x border-default bg-sunken/40 px-2.5 pt-1 ${grouped.last ? "rounded-b-lg border-b pb-2" : ""}`} ${hit ? "rounded-sm ring-2 ring-focus/50 ring-offset-2 ring-offset-raised data-search-marked:ring-0 data-search-marked:ring-offset-0" : ""}`}
     >
-      <CallLine item={item} session={session} ended={ended} open={open} onToggle={toggle} />
+      <CallLine item={item} ended={ended} open={open} onToggle={onToggle} />
       {open ? (
         <div className="mt-1.5 mb-1 ml-5">
           {custom?.value.card === undefined ? (
             <>
-              <Body use={item.use} result={item.result} kind={kind} cwd={session.cwd} />
+              <Body use={item.use} result={item.result} kind={kind} cwd={facts.cwd} />
               <CallDetails result={item.result} />
             </>
           ) : (
             <PluginBoundary plugin={custom.plugin}>
-              <custom.value.card session={session} use={item.use} result={item.result} />
+              <custom.value.card session={facts} use={item.use} result={item.result} />
             </PluginBoundary>
           )}
         </div>
@@ -517,46 +521,41 @@ export const ToolCard = ({
 }
 
 /**
- * Three calls or more in a row: a bordered grey box whose header shows their tools' icons,
- * "6 tools", how many failed and what runs; open while one runs, unless I closed it, and while
- * the search shows one of its calls.
+ * The header of three calls or more in a row: their tools' icons, "6 tools", how many failed and
+ * what runs; its calls follow it while open (open while one runs, unless I closed it, and while the
+ * search shows one of its calls).
  */
-export const ToolGroup = ({
-  groupKey,
-  tools,
-  failed,
-  running,
-  session,
+export const RunHeader = ({
+  row,
   ended,
+  controls,
+  onToggle,
 }: {
-  readonly groupKey: string
-  readonly tools: ReadonlyArray<ToolItem>
-  readonly failed: number
-  readonly running: ToolItem | null
-  readonly session: Session
+  readonly row: Extract<Row, { readonly kind: "run" }>
   readonly ended: boolean
+  /** The DOM ids of its calls' rows. */
+  readonly controls: string
+  readonly onToggle: () => void
 }) => {
   const t = useT(SessionsWebMessages)
+  const { cwd } = useSessionFacts()
+  const { calls, failed, running, open } = row
   const live = running !== null && !ended
-  const [kept, toggle] = useFold(groupKey, live)
-  const hit = useContext(ShownHit)
-  const open = kept || (hit !== null && tools.some((tool) => tool.seq === hit))
   const kinds = [
-    ...new Set(
-      tools.map((tool) => lookOf(tool.use.tool, tool.use.input, tool.result, session.cwd).kind),
-    ),
+    ...new Set(calls.map((call) => lookOf(call.use.tool, call.use.input, call.result, cwd).kind)),
   ].slice(0, 5)
   const runningLook =
-    running === null ? null : lookOf(running.use.tool, running.use.input, null, session.cwd)
+    running === null ? null : lookOf(running.use.tool, running.use.input, null, cwd)
   return (
     <div
-      data-seqs={tools.map((tool) => tool.seq).join(" ")}
-      className="rounded-lg border border-default bg-sunken/40"
+      data-seqs={calls.map((call) => call.seq).join(" ")}
+      className={`border border-default bg-sunken/40 ${open ? "rounded-t-lg border-b-0" : "rounded-lg"}`}
     >
       <button
         type="button"
         aria-expanded={open}
-        onClick={toggle}
+        aria-controls={open ? controls : undefined}
+        onClick={onToggle}
         title={t("showCalls")}
         className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-small text-secondary focus-visible:outline-2 focus-visible:outline-focus"
       >
@@ -571,7 +570,7 @@ export const ToolGroup = ({
           })}
         </span>
         <span className="shrink-0 font-medium text-primary/80">
-          {t("group", { count: tools.length })}
+          {t("group", { count: calls.length })}
         </span>
         {failed === 0 ? null : (
           <span className="shrink-0 text-danger">· {t("groupFailed", { count: failed })}</span>
@@ -588,13 +587,6 @@ export const ToolGroup = ({
           </span>
         )}
       </button>
-      {open ? (
-        <div className="flex flex-col gap-1 border-t border-default px-2.5 py-2">
-          {tools.map((tool) => (
-            <ToolCard key={tool.seq} item={tool} session={session} ended={ended} />
-          ))}
-        </div>
-      ) : null}
     </div>
   )
 }

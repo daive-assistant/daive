@@ -1,0 +1,319 @@
+/**
+ * What a turn draws, one row each, with keys that never change; and where the block Claude is
+ * writing lands among them. Pure: the conversation draws it, a row at a time.
+ */
+import type { SessionDraft } from "@daive/sdk/contracts"
+import { GROUP_FROM, type Item, isRequestTool, type ToolItem } from "./conversationModel.ts"
+import { isFailedResult } from "./toolLooks.ts"
+import type { Turn } from "./turnsModel.ts"
+
+/** A block of Claude's answer: what it wrote, or what it thought. */
+export type AnswerItem = Extract<Item, { readonly kind: "assistant" | "thinking" }>
+
+/** What is being written, where it lands, and what stays of it once stopped. */
+export interface Writing {
+  /** The key of the turn it lands in: the turn of its first draft. */
+  readonly turn: string
+  /** Its rank among the blocks of text and of thinking of that turn. */
+  readonly rank: number
+  readonly block: "text" | "thinking"
+  readonly text: string
+  /** When its text last grew, epoch milliseconds. */
+  readonly at: number
+  /** I stopped it: what it wrote stays until my next message. */
+  readonly cut: boolean
+}
+
+/** Where a writing lands, without its text: what a turn draws changes only when it moves. */
+export type WritingPlace = Pick<Writing, "turn" | "rank" | "block" | "cut">
+
+/** One row of a turn. */
+export type Row =
+  /** A message, a card, a call that stands on its own line. */
+  | { readonly kind: "item"; readonly key: `${number}`; readonly item: Item }
+  /** The header of `GROUP_FROM` calls or more in a row; its calls follow while it is open. */
+  | {
+      readonly kind: "run"
+      readonly key: `run-${number}`
+      readonly calls: ReadonlyArray<ToolItem>
+      readonly failed: number
+      readonly running: ToolItem | null
+      readonly asks: boolean
+      /** Whether its calls follow: what I chose, else open while one of them runs. */
+      readonly open: boolean
+    }
+  /** A call's line; `run`: the key of its group's header, `null` when alone. */
+  | {
+      readonly kind: "call"
+      readonly key: `call-${number}`
+      readonly item: ToolItem
+      readonly run: string | null
+    }
+  /** A block of the answer: landed, being written, or both while its entry comes. */
+  | {
+      readonly kind: "answer"
+      readonly key: `answer-${string}-${number}`
+      readonly rank: number
+      readonly landed: AnswerItem | null
+      readonly writing: WritingPlace | null
+    }
+
+export interface RowsOptions {
+  /** A tool whose card a plugin shows open: its calls stand on their own line too. */
+  readonly standsAlone: (tool: string) => boolean
+  /** Whether the run `key` is open: what I chose, else `byDefault` (open while one of its calls runs). */
+  readonly isOpen: (key: string, byDefault: boolean) => boolean
+  readonly writing: WritingPlace | null
+  /** From which `seq` calls may still run (`liveFrom`). */
+  readonly from: number
+  /** The `seq` of the search hit shown: the run that holds it opens. */
+  readonly hit: number | null
+}
+
+/** A call whose request the person still has to answer. */
+const asks = (tool: ToolItem) => tool.request !== null && tool.request.answer === null
+
+/** The calls that stand on their own line, never in a group: the plan, a subagent. */
+const STANDS_ALONE: ReadonlySet<string> = new Set(["TodoWrite", "Task", "Agent"])
+
+const isAnswer = (item: Item): item is AnswerItem =>
+  item.kind === "assistant" || item.kind === "thinking"
+
+/** Whether `item` is a call that may join a group. */
+const groupable = (item: Item, standsAlone: (tool: string) => boolean): item is ToolItem =>
+  item.kind === "tool" &&
+  !asks(item) &&
+  !isRequestTool(item.use.tool) &&
+  !STANDS_ALONE.has(item.use.tool) &&
+  !standsAlone(item.use.tool)
+
+/** Whether `a` and `b` hold the very same objects, in the same order. */
+const sameObjects = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) =>
+  a.length === b.length && a.every((one, index) => one === b[index])
+
+const samePlace = (a: WritingPlace | null, b: WritingPlace | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.turn === b.turn &&
+    a.rank === b.rank &&
+    a.block === b.block &&
+    a.cut === b.cut)
+
+/** Whether two rows of the same key draw the same. */
+const sameRow = (a: Row, b: Row): boolean => {
+  switch (a.kind) {
+    case "item":
+      return b.kind === "item" && a.item === b.item
+    case "call":
+      return b.kind === "call" && a.item === b.item && a.run === b.run
+    case "run":
+      return (
+        b.kind === "run" &&
+        a.open === b.open &&
+        a.asks === b.asks &&
+        a.failed === b.failed &&
+        a.running === b.running &&
+        sameObjects(a.calls, b.calls)
+      )
+    case "answer":
+      return (
+        b.kind === "answer" &&
+        a.rank === b.rank &&
+        a.landed === b.landed &&
+        samePlace(a.writing, b.writing)
+      )
+  }
+}
+
+/** The keys of the runs of `answer`, in order: what a turn reads of my folds. */
+export const runKeysOf = (
+  answer: ReadonlyArray<Item>,
+  standsAlone: (tool: string) => boolean,
+): ReadonlyArray<string> => {
+  const keys: Array<string> = []
+  let first: ToolItem | null = null
+  let length = 0
+  const flush = () => {
+    if (first !== null && length >= GROUP_FROM) keys.push(`run-${first.seq}`)
+    first = null
+    length = 0
+  }
+  for (const item of answer) {
+    if (groupable(item, standsAlone)) {
+      if (first === null) first = item
+      length++
+    } else flush()
+  }
+  flush()
+  return keys
+}
+
+/**
+ * What `turn` draws, one row each: its message first, then its answer. From `GROUP_FROM` calls in
+ * a row on, a `run` header comes first, its calls follow while it is open; fewer calls stand alone,
+ * on the same keys (`call-<seq>`), so that a group that forms keeps their nodes. A block of text or
+ * thinking is `answer-<turn>-<rank>`, drawn and written on the same key; the block being written
+ * comes last until it lands. Rows equal to `before`'s are those very objects, and `before` itself
+ * when nothing changed.
+ */
+export const rowsOf = (
+  turn: Turn,
+  options: RowsOptions,
+  before: ReadonlyArray<Row> = [],
+): ReadonlyArray<Row> => {
+  const known = new Map(before.map((row) => [row.key, row]))
+  const rows: Array<Row> = []
+  const add = (row: Row) => {
+    const old = known.get(row.key)
+    rows.push(old !== undefined && sameRow(old, row) ? old : row)
+  }
+  const { writing, hit } = options
+  const writingHere = writing !== null && writing.turn === turn.key ? writing : null
+  if (turn.message !== null) add({ kind: "item", key: `${turn.message.seq}`, item: turn.message })
+
+  let run: Array<ToolItem> = []
+  const flush = () => {
+    const [first] = run
+    if (first !== undefined && run.length >= GROUP_FROM) {
+      const key = `run-${first.seq}` as const
+      const running = run.find((call) => call.result === null) ?? null
+      const live = running !== null && running.seq >= options.from
+      const open =
+        options.isOpen(key, live) || (hit !== null && run.some((call) => call.seq === hit))
+      add({
+        kind: "run",
+        key,
+        calls: run,
+        failed: run.filter((call) => call.result !== null && isFailedResult(call.result)).length,
+        running,
+        asks: run.some(asks),
+        open,
+      })
+      if (open)
+        for (const call of run) add({ kind: "call", key: `call-${call.seq}`, item: call, run: key })
+    } else {
+      for (const call of run) add({ kind: "call", key: `call-${call.seq}`, item: call, run: null })
+    }
+    run = []
+  }
+
+  let rank = 0
+  for (const item of turn.answer) {
+    if (groupable(item, options.standsAlone)) {
+      run.push(item)
+      continue
+    }
+    flush()
+    if (isAnswer(item)) {
+      add({
+        kind: "answer",
+        key: `answer-${turn.key}-${rank}`,
+        rank,
+        landed: item,
+        writing: writingHere?.rank === rank ? writingHere : null,
+      })
+      rank++
+    } else {
+      add({ kind: "item", key: `${item.seq}`, item })
+    }
+  }
+  flush()
+  if (writingHere !== null && writingHere.rank >= rank) {
+    add({
+      kind: "answer",
+      key: `answer-${turn.key}-${writingHere.rank}`,
+      rank: writingHere.rank,
+      landed: null,
+      writing: writingHere,
+    })
+  }
+  return sameObjects(rows, before) ? before : rows
+}
+
+/** The `seq` a row stands at: its item's, its first call's; `Infinity` while written. */
+export const seqOfRow = (row: Row): number => {
+  switch (row.kind) {
+    case "item":
+    case "call":
+      return row.item.seq
+    case "run":
+      return row.calls[0]?.seq ?? Number.POSITIVE_INFINITY
+    case "answer":
+      return row.landed?.seq ?? Number.POSITIVE_INFINITY
+  }
+}
+
+/** How long the last text of a block stays once its draft went, while its entry comes. */
+export const LANDING_MS = 300
+
+/** The blocks of text and of thinking of `turn`, in order. */
+const answersOf = (turn: Turn | undefined): ReadonlyArray<AnswerItem> =>
+  turn === undefined ? [] : turn.answer.filter(isAnswer)
+
+/** Whether the block of `writing` has landed: its turn holds a block at its rank. */
+const landed = (writing: Writing, turns: ReadonlyArray<Turn>) =>
+  answersOf(turns.find((turn) => turn.key === writing.turn)).length > writing.rank
+
+/**
+ * Whether `draft` is of a block that already landed in `turn` (the draft and the entries come by
+ * two streams): its last block of that kind starts with it, and no end came after it.
+ */
+const landedAlready = (draft: SessionDraft, turn: Turn | undefined) => {
+  if (turn === undefined) return false
+  const kind = draft.block === "text" ? "assistant" : "thinking"
+  const at = turn.answer.findLastIndex((item) => item.kind === kind)
+  const item = turn.answer[at]
+  return (
+    item !== undefined &&
+    isAnswer(item) &&
+    item.text.startsWith(draft.text) &&
+    !turn.answer.slice(at + 1).some((after) => after.kind === "end")
+  )
+}
+
+/**
+ * What is being written now, from what was (`last`), the draft the server sends, and the turns:
+ * - a draft of a new block lands in the last turn, at the rank after its blocks; the same block
+ *   growing keeps its turn and its rank, whatever entries come between (a notice, a command, a
+ *   message that opens a turn);
+ * - once its entry landed, nothing: the row reads the entry, on the same key;
+ * - the draft gone before its entry (two streams), its last text, until the entry comes or
+ *   `LANDING_MS` passed (`at`).
+ * `last` itself while nothing changed.
+ */
+export const writingOf = (
+  last: Writing | null,
+  draft: SessionDraft | null,
+  turns: ReadonlyArray<Turn>,
+  now: number,
+): Writing | null => {
+  if (draft === null || draft.text.trim() === "") {
+    if (last === null || landed(last, turns)) return null
+    return now - last.at < LANDING_MS ? last : null
+  }
+  if (last !== null && last.block === draft.block && draft.text.startsWith(last.text)) {
+    if (landed(last, turns)) return null
+    return draft.text === last.text ? last : { ...last, text: draft.text, at: now }
+  }
+  const turn = turns.at(-1)
+  if (landedAlready(draft, turn)) return null
+  const key = turn?.key ?? ""
+  const next = answersOf(turn).length
+  // A block that starts while the one before has not landed yet comes after it.
+  const rank =
+    last !== null && last.turn === key && !landed(last, turns)
+      ? Math.max(next, last.rank + 1)
+      : next
+  return { turn: key, rank, block: draft.block, text: draft.text, at: now, cut: false }
+}
+
+/** Where `writing` lands, as a turn draws it: `before` while it did not move. */
+export const placeOf = (
+  writing: Writing | null,
+  before: WritingPlace | null,
+): WritingPlace | null => {
+  if (writing === null) return null
+  const place = { turn: writing.turn, rank: writing.rank, block: writing.block, cut: writing.cut }
+  return samePlace(before, place) ? before : place
+}

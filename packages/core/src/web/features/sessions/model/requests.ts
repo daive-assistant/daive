@@ -35,17 +35,36 @@ export const requestKindOf = (request: PermissionRequest): RequestKind =>
  */
 export type RequestState = "waiting" | "parked" | "answered" | "closed"
 
+/** Where a request nobody answered stands, and the request as the session holds it now. */
+export interface PendingState {
+  readonly state: Exclude<RequestState, "answered">
+  /** `null` when the session does not hold it (any more, or yet). */
+  readonly request: PermissionRequest | null
+}
+
+/** Where the request `id` stands in `session` while nobody answered it. */
+export const pendingStateOf = (
+  id: string,
+  session: Pick<Session, "pending" | "status">,
+): PendingState => {
+  const pending = session.pending.find((one) => one.id === id)
+  // The conversation and the session come by two streams: a request just asked may not be in
+  // `pending` yet while the answer is still under way.
+  if (pending === undefined) {
+    return { state: session.status === "running" ? "waiting" : "closed", request: null }
+  }
+  return { state: pending.parkedAt === undefined ? "waiting" : "parked", request: pending }
+}
+
+/** Where `item` stands, from its answer, else from what the session holds (`pendingStateOf`). */
 export const requestStateOf = (
   item: RequestItem,
   session: Pick<Session, "pending" | "status">,
-): RequestState => {
-  if (item.answer !== null) return item.answer.decision === null ? "closed" : "answered"
-  const pending = session.pending.find((one) => one.id === item.request.id)
-  // The conversation and the session come by two streams: a request just asked may not be in
-  // `pending` yet while the answer is still under way.
-  if (pending === undefined) return session.status === "running" ? "waiting" : "closed"
-  return pending.parkedAt === undefined ? "waiting" : "parked"
-}
+): RequestState => stateOfItem(item, pendingStateOf(item.request.id, session))
+
+/** Where `item` stands, its answer first, else as `pending` says. */
+export const stateOfItem = (item: RequestItem, pending: PendingState): RequestState =>
+  item.answer !== null ? (item.answer.decision === null ? "closed" : "answered") : pending.state
 
 /**
  * The time on a request card's header: while it waits, when it will park if I
@@ -71,7 +90,8 @@ export const requestTimeOf = (
 }
 
 const PARKED = SessionsMessages.text("parked")
-const PARKED_KEY = "key" in PARKED ? PARKED.key : null
+/** The key of the notice that tells a request parked. */
+export const PARKED_KEY = "key" in PARKED ? PARKED.key : null
 
 /**
  * Whether a notice of the session says again what a card already says: "nobody answered in

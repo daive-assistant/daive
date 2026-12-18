@@ -5,6 +5,7 @@ import {
   connectionLostAtom,
   failureTextOf,
   navigate,
+  Seen,
   usePageContext,
   useShortcut,
   useSlots,
@@ -19,6 +20,7 @@ import { Composer } from "../components/composer/Composer.tsx"
 import { Conversation } from "../components/conversation/Conversation.tsx"
 import { ConversationSession } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
+import { useStableActions } from "../components/conversation/SessionActions.tsx"
 import { ActivityPanel } from "../components/session/ActivityPanel.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
 import { type SessionTab, SessionTop } from "../components/session/SessionTop.tsx"
@@ -270,6 +272,11 @@ export const SessionView = ({
     failureOf(await answer({ payload: { id, requestId, decision } }))
   const onOptions = async (options: SessionOptions) =>
     setError(failureOf(await setOptions({ payload: { id, options } })))
+  const actions = useStableActions({
+    answer: onAnswer,
+    planApproved: () => void onOptions({ permissionMode: "auto" }),
+    openTurn: showTurn,
+  })
   const onClose = async (worktree: "keep" | "remove") => {
     const exit = await close({ payload: { id, worktree } })
     if (Exit.isSuccess(exit)) navigate("/sessions")
@@ -342,19 +349,19 @@ export const SessionView = ({
           )}
         </div>
       ) : (
-        <Conversation
-          session={session}
-          items={items}
-          turns={turns}
-          full={full}
-          draft={reading.draft}
-          onAnswer={onAnswer}
-          onPlanApproved={() => void onOptions({ permissionMode: "auto" })}
-          onOpenTurn={showTurn}
-          empty={empty}
-          scroller={scroller}
-          hit={reading.hit}
-        />
+        // Behind the Changes tab, it listens to nothing: what Claude writes is read on the way back.
+        <Seen when={tab === "conversation"}>
+          <Conversation
+            session={session}
+            items={items}
+            turns={turns}
+            full={full}
+            actions={actions}
+            empty={empty}
+            scroller={scroller}
+            hit={reading.hit}
+          />
+        </Seen>
       )}
       <StatusStrip
         session={session}

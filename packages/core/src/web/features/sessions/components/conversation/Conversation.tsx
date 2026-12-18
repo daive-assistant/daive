@@ -1,59 +1,57 @@
-import {
-  isPaused,
-  type PermissionDecision,
-  type Session,
-  type SessionDraft,
-  type Text,
-  type Value,
-} from "@daive/sdk/contracts"
+import { isPaused, type Session, type Value } from "@daive/sdk/contracts"
 import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { useSlots } from "@daive/sdk/web"
+import { useSeenAtomValue, useSlots } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
 import { ArrowDown, ChevronRight, LoaderCircle } from "lucide-react"
 import {
+  createContext,
+  memo,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
+import {
+  parkedRequestAtom,
+  requestKey,
+  requestStateAtom,
+  sessionCommandRunAtom,
+  sessionFactsAtom,
+  writingPlaceAtom,
+} from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import {
-  type Block,
-  blocksOf,
   type Item,
   isRequestTool,
   liveFrom,
+  type RequestItem,
   runningCallOf,
-  shownDraft,
+  type ToolItem,
 } from "../../model/conversationModel.ts"
-import { requestStateOf, saidByACard } from "../../model/requests.ts"
+import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
+import { type Row, rowsOf, runKeysOf, seqOfRow, type WritingPlace } from "../../model/rowsModel.ts"
 import { lookOf } from "../../model/toolLooks.ts"
 import type { Turn } from "../../model/turnsModel.ts"
-import { LiveCommand, RanCommandCard, runBlockAction, useSessionCommands } from "./Commands.tsx"
-import { ShownHit } from "./folds.tsx"
-import {
-  ActionPrompt,
-  AssistantMessage,
-  ClaudeMark,
-  Draft,
-  EndLine,
-  Notice,
-  ResultCard,
-  Thinking,
-  UserMessage,
-} from "./Messages.tsx"
+import { AnswerBlock } from "./AnswerBlock.tsx"
+import { LiveCommand, RanCommandCard } from "./Commands.tsx"
+import { ConversationSession, foldsAtom, ShownHit, useFold } from "./folds.tsx"
+import { ActionPrompt, ClaudeMark, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
 import { RequestCard } from "./RequestCard.tsx"
-import { ToolCard, ToolGroup } from "./ToolCard.tsx"
+import {
+  type SessionActions,
+  SessionActionsContext,
+  SessionFactsContext,
+  useSessionActions,
+  useSessionFacts,
+} from "./SessionActions.tsx"
+import { RunHeader, ToolCard } from "./ToolCard.tsx"
 import { TurnStatusIcon } from "./TurnLine.tsx"
-
-/** Answers the request `requestId`; gives back why it failed, if it did. */
-export type AnswerRequest = (
-  requestId: string,
-  decision: PermissionDecision,
-) => Promise<Text | null>
 
 /** How close to the bottom still counts as "at the bottom", in pixels. */
 const FOLLOW_SLACK = 48
@@ -142,17 +140,11 @@ export const useFollow = (
 }
 
 /** "Claude is working", and on what when a tool runs (the violet working line). */
-const Working = ({
-  items,
-  session,
-}: {
-  readonly items: ReadonlyArray<Item>
-  readonly session: Session
-}) => {
+const Working = ({ answer }: { readonly answer: ReadonlyArray<Item> }) => {
   const t = useT(SessionsWebMessages)
-  const running = runningCallOf(items, true)
-  const look =
-    running === null ? null : lookOf(running.use.tool, running.use.input, null, session.cwd)
+  const { cwd } = useSessionFacts()
+  const running = runningCallOf(answer, true)
+  const look = running === null ? null : lookOf(running.use.tool, running.use.input, null, cwd)
   return (
     <p role="status" className="flex items-center gap-1.5 text-small text-secondary">
       <LoaderCircle
@@ -186,34 +178,77 @@ const Marked = ({ seq, children }: { readonly seq: number; readonly children: Re
   )
 }
 
-const BlockView = ({
-  block,
-  session,
-  from,
-  onAnswer,
-  onPlanApproved,
+/** The prefix of the DOM ids of the conversation drawn: a call's row, named by its group's header. */
+const RowIds = createContext("")
+
+/** No request: nothing stands. */
+const NO_REQUEST: PendingState = { state: "closed", request: null }
+
+/**
+ * A call that stands on its own line: its request's card while the request waits (a question or a
+ * plan is its card: the call line would say it twice), else its line, its answer under it.
+ */
+const ToolRow = ({
+  item,
+  ended,
+  open,
+  onToggle,
 }: {
-  readonly block: Block
-  readonly session: Session
-  readonly from: number
-  readonly onAnswer: AnswerRequest
-  readonly onPlanApproved: () => void
+  readonly item: ToolItem
+  readonly ended: boolean
+  readonly open: boolean
+  readonly onToggle: () => void
 }) => {
-  if (block.kind === "group") {
+  const session = useContext(ConversationSession)
+  const request = item.request
+  const pending = useRequestState(session, request)
+  const state = request === null ? null : stateOfItem(request, pending)
+  const waits = state !== null && state !== "answered" && state !== "closed"
+  if (
+    request !== null &&
+    ((request.request.tool === item.use.tool && isRequestTool(item.use.tool)) || waits)
+  ) {
     return (
-      <ToolGroup
-        groupKey={block.key}
-        tools={block.tools}
-        failed={block.failed}
-        running={block.running}
-        session={session}
-        ended={(block.tools[0]?.seq ?? 0) < from}
-      />
+      <Marked seq={item.seq}>
+        <RequestCard item={request} />
+      </Marked>
     )
   }
-  const { item } = block
-  const answer = (requestId: string) => (decision: PermissionDecision) =>
-    onAnswer(requestId, decision)
+  return (
+    <ToolCard item={item} ended={ended} open={open} onToggle={onToggle}>
+      {request === null ? null : <RequestCard item={request} />}
+    </ToolCard>
+  )
+}
+
+/** Where `request` stands in `session`, as its own atom tells it. */
+const useRequestState = (session: string, request: RequestItem | null): PendingState => {
+  const pending = useAtomValue(
+    requestStateAtom(requestKey(session, request === null ? "" : request.request.id)),
+  )
+  return request === null ? NO_REQUEST : pending
+}
+
+/** A sentence of Daive, but "nobody answered in time" while a parked card says it. */
+const NoticeRow = ({ item }: { readonly item: Extract<Item, { readonly kind: "notice" }> }) => {
+  const parked = useAtomValue(parkedRequestAtom(useContext(ConversationSession)))
+  const said = parked && "key" in item.text && item.text.key === PARKED_KEY
+  return said ? null : <Notice level={item.level} text={item.text} />
+}
+
+/** An item that stands alone: a message, a card, a call on its own line, the end of an answer. */
+const ItemRow = ({
+  item,
+  ended,
+  open,
+  onToggle,
+}: {
+  readonly item: Item
+  readonly ended: boolean
+  readonly open: boolean
+  readonly onToggle: () => void
+}) => {
+  const facts = useSessionFacts()
   switch (item.kind) {
     case "user":
       return (
@@ -228,66 +263,19 @@ const BlockView = ({
     case "prompt":
       return (
         <Marked seq={item.seq}>
-          <ActionPrompt text={item.text} run={session.run} />
+          <ActionPrompt text={item.text} run={facts.run} />
         </Marked>
       )
     case "assistant":
-      return (
-        <Marked seq={item.seq}>
-          <AssistantMessage text={item.text} codeAction={runBlockAction} />
-        </Marked>
-      )
     case "thinking":
-      return (
-        <Marked seq={item.seq}>
-          <Thinking text={item.text} foldKey={`thinking:${item.seq}`} />
-        </Marked>
-      )
-    case "tool": {
-      const request = item.request
-      // A question or a plan is its card: the call line would say it twice. So is a call that
-      // waits for my yes: its card shows the call; once answered, the line and its answer stay.
-      const waits =
-        request !== null &&
-        requestStateOf(request, session) !== "answered" &&
-        requestStateOf(request, session) !== "closed"
-      if (
-        request !== null &&
-        ((request.request.tool === item.use.tool && isRequestTool(item.use.tool)) || waits)
-      ) {
-        return (
-          <Marked seq={item.seq}>
-            <RequestCard
-              item={request}
-              session={session}
-              onAnswer={answer(request.request.id)}
-              onPlanApproved={onPlanApproved}
-            />
-          </Marked>
-        )
-      }
-      return (
-        <ToolCard item={item} session={session} ended={item.seq < from}>
-          {request === null ? null : (
-            <RequestCard
-              item={request}
-              session={session}
-              onAnswer={answer(request.request.id)}
-              onPlanApproved={onPlanApproved}
-            />
-          )}
-        </ToolCard>
-      )
-    }
+      // Drawn by `AnswerBlock`, on its own key.
+      return null
+    case "tool":
+      return <ToolRow item={item} ended={ended} open={open} onToggle={onToggle} />
     case "request":
       return (
         <Marked seq={item.seq}>
-          <RequestCard
-            item={item}
-            session={session}
-            onAnswer={answer(item.request.id)}
-            onPlanApproved={onPlanApproved}
-          />
+          <RequestCard item={item} />
         </Marked>
       )
     case "result":
@@ -295,11 +283,11 @@ const BlockView = ({
         <ResultCard
           verdict={item.verdict}
           data={item.data as Readonly<Record<string, Value>>}
-          drawn={session.outputForm}
+          drawn={facts.outputForm ?? undefined}
         />
       )
     case "notice":
-      return saidByACard(item.text, session) ? null : <Notice level={item.level} text={item.text} />
+      return <NoticeRow item={item} />
     case "end":
       return (
         <EndLine
@@ -313,73 +301,165 @@ const BlockView = ({
   }
 }
 
+/** The line a row folds and unfolds: a call's body, a group's calls; none for the others. */
+const lineOf = (row: Row): string | null => {
+  switch (row.kind) {
+    case "run":
+      return row.key
+    case "call":
+      return `call:${row.item.use.id}`
+    case "item":
+      return row.item.kind === "tool" ? `call:${row.item.use.id}` : null
+    case "answer":
+      return null
+  }
+}
+
+/**
+ * One row of a turn, drawn again only when it changes (`row`), when its call ends (`ended`), or
+ * when I fold it: its session's facts and actions come by context, never as properties.
+ */
+const RowView = memo(function RowView({
+  row,
+  ended,
+  last,
+}: {
+  readonly row: Row
+  readonly ended: boolean
+  /** A call of a group: the group's last one, which closes its box. */
+  readonly last: boolean
+}) {
+  const ids = useContext(RowIds)
+  const tool = row.kind === "call" || row.kind === "item" ? row.item : null
+  const custom = useSlots().toolCards.get(tool?.kind === "tool" ? tool.use.tool : "")
+  const [open, toggle] = useFold(
+    lineOf(row),
+    row.kind === "run" ? row.open : custom?.value.open === true,
+  )
+  switch (row.kind) {
+    case "run":
+      return (
+        <RunHeader
+          row={row}
+          ended={ended}
+          controls={row.calls.map((call) => `${ids}-call-${call.seq}`).join(" ")}
+          onToggle={toggle}
+        />
+      )
+    case "call":
+      return (
+        <ToolCard
+          id={`${ids}-call-${row.item.seq}`}
+          item={row.item}
+          ended={ended}
+          open={open}
+          onToggle={toggle}
+          grouped={row.run === null ? null : { last }}
+        />
+      )
+    case "item":
+      return <ItemRow item={row.item} ended={ended} open={open} onToggle={toggle} />
+    case "answer":
+      return null
+  }
+})
+
+/** The seq of the last thing a turn holds. */
+const lastSeqOf = (turn: Turn) => (turn.answer.at(-1) ?? turn.message)?.seq ?? -1
+
 /**
  * A turn in full: my message on the right (or the action's card), then the answer beside
- * Claude's mark, its parts 10 px apart; `tail` (the draft, the working line) ends the last one.
+ * Claude's mark, its rows 10 px apart, the working line last. Drawn again only when its turn, where
+ * calls may still run (`from`), what is written in it, the search hit in it or my folds of its
+ * groups change; its rows only when they do.
  */
-const TurnView = ({
+const TurnView = memo(function TurnView({
   turn,
-  session,
   from,
-  tail,
-  onAnswer,
-  onPlanApproved,
+  writing,
+  hit,
+  working,
 }: {
   readonly turn: Turn
-  readonly session: Session
   readonly from: number
-  readonly tail: ReactNode
-  readonly onAnswer: AnswerRequest
-  readonly onPlanApproved: () => void
-}) => {
+  readonly writing: WritingPlace | null
+  readonly hit: number | null
+  readonly working: boolean
+}) {
+  const session = useContext(ConversationSession)
   const { toolCards } = useSlots()
-  const blocks = useMemo(
-    () => blocksOf(turn.answer, (tool) => toolCards.get(tool)?.value.open === true),
-    [turn.answer, toolCards],
+  const standsAlone = useCallback(
+    (tool: string) => toolCards.get(tool)?.value.open === true,
+    [toolCards],
   )
-  const message = turn.message
+  const runs = useMemo(() => runKeysOf(turn.answer, standsAlone), [turn.answer, standsAlone])
+  // What I chose for its groups alone: a fold elsewhere does not draw it again.
+  const select = useCallback(
+    (folds: ReadonlyMap<string, boolean>) =>
+      runs.map((key) => (folds.get(key) === undefined ? "-" : folds.get(key) ? "1" : "0")).join(""),
+    [runs],
+  )
+  const chosen = useAtomValue(foldsAtom(session), select)
+  const shown = useRef<ReadonlyArray<Row>>([])
+  const rows = useMemo(() => {
+    const isOpen = (key: string, byDefault: boolean) => {
+      const choice = chosen[runs.indexOf(key)]
+      return choice === "1" ? true : choice === "0" ? false : byDefault
+    }
+    const next = rowsOf(turn, { standsAlone, isOpen, writing, from, hit }, shown.current)
+    shown.current = next
+    return next
+  }, [turn, standsAlone, runs, chosen, writing, from, hit])
+  const [first] = rows
+  const message = turn.message !== null && first !== undefined ? first : null
+  const answer = message === null ? rows : rows.slice(1)
   return (
     <div data-turn={turn.key} className="flex scroll-mt-2 flex-col gap-4">
-      {message === null ? null : (
-        <BlockView
-          block={{ kind: "item", key: `${message.seq}`, item: message }}
-          session={session}
-          from={from}
-          onAnswer={onAnswer}
-          onPlanApproved={onPlanApproved}
-        />
-      )}
-      {blocks.length === 0 && tail === null ? null : (
+      {message === null ? null : <RowView key={message.key} row={message} ended last={false} />}
+      {answer.length === 0 && !working ? null : (
         <div className="flex gap-3">
           <ClaudeMark />
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {blocks.map((block) => (
-              <BlockView
-                key={block.key}
-                block={block}
-                session={session}
-                from={from}
-                onAnswer={onAnswer}
-                onPlanApproved={onPlanApproved}
-              />
-            ))}
-            {tail}
+            {answer.map((row, index) =>
+              row.kind === "answer" ? (
+                <AnswerBlock
+                  key={row.key}
+                  turn={turn.key}
+                  rank={row.rank}
+                  landed={row.landed}
+                  writing={row.writing}
+                />
+              ) : (
+                <RowView
+                  key={row.key}
+                  row={row}
+                  ended={seqOfRow(row) < from}
+                  last={row.kind === "call" && endsRun(row, answer[index + 1])}
+                />
+              ),
+            )}
+            {working ? <Working answer={turn.answer} /> : null}
           </div>
         </div>
       )}
     </div>
   )
-}
+})
+
+/** Whether the call `row` is its group's last, `next` the row after it. */
+const endsRun = (row: Extract<Row, { readonly kind: "call" }>, next: Row | undefined) =>
+  row.run !== null && (next?.kind !== "call" || next.run !== row.run)
 
 /** A folded old turn: its summary line; a click draws it in place. */
-const FoldedTurn = ({ turn, onOpen }: { readonly turn: Turn; readonly onOpen: () => void }) => {
+const FoldedTurn = memo(function FoldedTurn({ turn }: { readonly turn: Turn }) {
   const t = useT(SessionsWebMessages)
+  const actions = useSessionActions()
   return (
     <div data-turn={turn.key} className="scroll-mt-2">
-      <TurnSummary turn={turn} title={t("turnOpen")} onClick={onOpen} />
+      <TurnSummary turn={turn} title={t("turnOpen")} onClick={() => actions.openTurn(turn.key)} />
     </div>
   )
-}
+})
 
 /** A turn in one line: number, status, my message's first line, edits, cost, a chevron. */
 export const TurnSummary = ({
@@ -432,20 +512,21 @@ export const TurnSummary = ({
   )
 }
 
+/** Whether `turn` holds the item `seq`. */
+const holds = (turn: Turn, seq: number) =>
+  turn.message?.seq === seq || turn.answer.some((item) => item.seq === seq)
+
 /**
- * The conversation of a session: its turns, the old ones folded into their line,
- * the block Claude is writing and the one working line in the last answer, and "Latest
- * messages" when I scrolled up.
+ * The conversation of a session: its turns, the old ones folded into their line, the block Claude
+ * is writing in its place and the one working line in the last answer, and "Latest messages" when
+ * I scrolled up. Its rows read their session's facts and do its `actions` by context.
  */
 export const Conversation = ({
   session,
   items,
   turns,
   full,
-  draft,
-  onAnswer,
-  onPlanApproved,
-  onOpenTurn,
+  actions,
   empty,
   scroller,
   hit,
@@ -455,10 +536,8 @@ export const Conversation = ({
   readonly turns: ReadonlyArray<Turn>
   /** Whether each turn is drawn in full. */
   readonly full: ReadonlyArray<boolean>
-  readonly draft: SessionDraft | null
-  readonly onAnswer: AnswerRequest
-  readonly onPlanApproved: () => void
-  readonly onOpenTurn: (key: string) => void
+  /** One object for the page's life (`useStableActions`). */
+  readonly actions: SessionActions
   /** What shows before the first message. */
   readonly empty: ReactNode
   readonly scroller: RefObject<HTMLDivElement | null>
@@ -466,21 +545,21 @@ export const Conversation = ({
   readonly hit: number | null
 }) => {
   const t = useT(SessionsWebMessages)
+  const id = session.id
+  const ids = useId()
   const content = useRef<HTMLDivElement>(null)
   const { atBottom, toBottom } = useFollow(scroller, content)
+  const facts = useAtomValue(sessionFactsAtom(id))
+  const writing = useSeenAtomValue(writingPlaceAtom(id))
   const underWay = session.status === "running" || session.status === "waiting"
   const from = liveFrom(items, underWay)
-  const shown = shownDraft(draft, items)
   const waiting = session.pending.length > 0
   // A turn that waits for Claude's usage limit does not work: its banner says so.
-  const working = session.status === "running" && !isPaused(session) && shown === null && !waiting
-  const tail =
-    shown === null && !working ? null : (
-      <>
-        {shown === null ? null : <Draft draft={shown} />}
-        {working ? <Working items={items} session={session} /> : null}
-      </>
-    )
+  const working = session.status === "running" && !isPaused(session) && writing === null && !waiting
+  const hitTurn = useMemo(
+    () => (hit === null ? null : (turns.find((turn) => holds(turn, hit))?.key ?? null)),
+    [turns, hit],
+  )
   // What I send lands at the end: the view goes there and follows again.
   const mine = items.findLast((item) => item.kind === "user")?.seq ?? null
   const seen = useRef(mine)
@@ -491,69 +570,94 @@ export const Conversation = ({
     }
   })
   // So does a command I start (from a block far above, its output shows at the end).
-  const liveRun = useSessionCommands()?.live?.run ?? null
+  const liveRun = useAtomValue(sessionCommandRunAtom(id))
   const started = useRef(liveRun)
   useEffect(() => {
     if (liveRun !== null && liveRun !== started.current) toBottom(false)
     started.current = liveRun
   })
+  const drawn = new Set(turns.map((turn) => turn.key))
+  // A block written before any turn holds it (nothing was said yet): alone, at the end.
+  const alone = writing !== null && !drawn.has(writing.turn) ? writing : null
+  const last = turns.length - 1
   return (
-    <ShownHit value={hit}>
-      <div className="relative min-h-0 flex-1">
-        <div
-          ref={scroller}
-          data-conversation-scroll=""
-          tabIndex={-1}
-          className="@container h-full overflow-y-auto overscroll-contain px-4 py-4 outline-hidden [scrollbar-gutter:stable]"
-        >
-          <div
-            ref={content}
-            role="log"
-            aria-label={t("tabConversation")}
-            aria-live="off"
-            className="mx-auto flex max-w-3xl flex-col gap-4"
-          >
-            {items.length === 0 ? (
-              <>
-                {empty}
-                {tail === null ? null : (
-                  <div className="flex gap-3">
-                    <ClaudeMark />
-                    <div className="flex min-w-0 flex-1 flex-col gap-2.5">{tail}</div>
+    <ConversationSession value={id}>
+      <SessionFactsContext value={facts ?? NO_FACTS_OF(session)}>
+        <SessionActionsContext value={actions}>
+          <RowIds value={ids}>
+            <ShownHit value={hit}>
+              <div className="relative min-h-0 flex-1">
+                <div
+                  ref={scroller}
+                  data-conversation-scroll=""
+                  tabIndex={-1}
+                  className="@container h-full overflow-y-auto overscroll-contain px-4 py-4 outline-hidden [scrollbar-gutter:stable]"
+                >
+                  <div
+                    ref={content}
+                    role="log"
+                    aria-label={t("tabConversation")}
+                    aria-live="off"
+                    className="mx-auto flex max-w-3xl flex-col gap-4"
+                  >
+                    {items.length === 0 ? empty : null}
+                    {turns.map((turn, index) =>
+                      full[index] === true ? (
+                        <TurnView
+                          key={turn.key}
+                          turn={turn}
+                          from={lastSeqOf(turn) >= from ? from : Number.POSITIVE_INFINITY}
+                          writing={writing !== null && writing.turn === turn.key ? writing : null}
+                          hit={hitTurn === turn.key ? hit : null}
+                          working={index === last && working}
+                        />
+                      ) : (
+                        <FoldedTurn key={turn.key} turn={turn} />
+                      ),
+                    )}
+                    {alone === null && !(working && turns.length === 0) ? null : (
+                      <div className="flex gap-3">
+                        <ClaudeMark />
+                        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                          {alone === null ? null : (
+                            <AnswerBlock
+                              key={`answer-${alone.turn}-${alone.rank}`}
+                              turn={alone.turn}
+                              rank={alone.rank}
+                              landed={null}
+                              writing={alone}
+                            />
+                          )}
+                          {working && turns.length === 0 ? <Working answer={items} /> : null}
+                        </div>
+                      </div>
+                    )}
+                    <LiveCommand />
                   </div>
+                </div>
+                {atBottom ? null : (
+                  <button
+                    type="button"
+                    onClick={() => toBottom()}
+                    className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-tooltip/90 px-3 py-1.5 text-small font-medium text-tooltip-fg shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <ArrowDown aria-hidden className="size-3.5" />
+                    {waiting ? t("latestWaiting") : t("latest")}
+                  </button>
                 )}
-              </>
-            ) : (
-              turns.map((turn, index) =>
-                full[index] === true ? (
-                  <TurnView
-                    key={turn.key}
-                    turn={turn}
-                    session={session}
-                    from={from}
-                    tail={index === turns.length - 1 ? tail : null}
-                    onAnswer={onAnswer}
-                    onPlanApproved={onPlanApproved}
-                  />
-                ) : (
-                  <FoldedTurn key={turn.key} turn={turn} onOpen={() => onOpenTurn(turn.key)} />
-                ),
-              )
-            )}
-            <LiveCommand />
-          </div>
-        </div>
-        {atBottom ? null : (
-          <button
-            type="button"
-            onClick={() => toBottom()}
-            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-tooltip/90 px-3 py-1.5 text-small font-medium text-tooltip-fg shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            <ArrowDown aria-hidden className="size-3.5" />
-            {waiting ? t("latestWaiting") : t("latest")}
-          </button>
-        )}
-      </div>
-    </ShownHit>
+              </div>
+            </ShownHit>
+          </RowIds>
+        </SessionActionsContext>
+      </SessionFactsContext>
+    </ConversationSession>
   )
 }
+
+/** The facts of `session` before its atom is read. */
+const NO_FACTS_OF = (session: Session) => ({
+  id: session.id,
+  cwd: session.cwd,
+  run: session.run,
+  outputForm: session.outputForm ?? null,
+})

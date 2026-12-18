@@ -10,17 +10,17 @@ import {
   connectionLostAtom,
   failureTextOf,
   type NewSession,
+  Seen,
   type SessionConversationProps,
   usePageContext,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   answerPermissionAtom,
   composerTextAtom,
   conversationAtom,
-  draftAtom,
   interruptSessionAtom,
   removeQueuedMessageAtom,
   sendToSessionAtom,
@@ -35,7 +35,8 @@ import { sessionPartOf } from "../model/pageContextModel.ts"
 import { fullTurns } from "../model/turnsModel.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
-import { ConversationSession, useOpenedTurns } from "./conversation/folds.tsx"
+import { ConversationSession, openedTurnsAtom, useOpenLine } from "./conversation/folds.tsx"
+import { useStableActions } from "./conversation/SessionActions.tsx"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, StatusStrip } from "./session/Strips.tsx"
 import { useTurns } from "./session/useSessionReading.ts"
@@ -201,8 +202,8 @@ const LiveConversation = ({
   // This session alone: the conversation is not drawn again when another one moves.
   const found = useAtomValue(sessionAtom(id))
   const failed = useAtomValue(sessionsFailedAtom)
+  // The entries alone: what Claude is writing is read by its block, never here.
   const conversation = useAtomValue(conversationAtom(id))
-  const drafted = useAtomValue(draftAtom(id))
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
   const answer = useAtomSet(answerPermissionAtom, { mode: "promiseExit" })
   const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
@@ -218,11 +219,12 @@ const LiveConversation = ({
   const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
   const entries = folded?.entries
   const items = folded?.items ?? NO_ITEMS
-  const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
   const underWay = session?.status === "running" || session?.status === "waiting"
   const paused = session !== undefined && isPaused(session)
   const turns = useTurns(items, { underWay, paused, cut: session?.status === "interrupted" })
-  const [opened, openTurn] = useOpenedTurns(id)
+  const opened = useAtomValue(openedTurnsAtom(id))
+  const openLine = useOpenLine()
+  const openTurn = useCallback((key: string) => openLine(id, key), [openLine, id])
   const full = useMemo(() => fullTurns(turns, opened, null), [turns, opened])
   usePageContext(session === undefined ? null : sessionPartOf(session, turns))
 
@@ -246,6 +248,17 @@ const LiveConversation = ({
     wasWorking.current = working
   }, [working, onTurnEnded])
 
+  const sendText = async (message: string) =>
+    failureTextOf(await send({ payload: { id, text: message } }))
+  const onOptions = async (options: SessionOptions) =>
+    setError(failureTextOf(await setOptions({ payload: { id, options } })))
+  const actions = useStableActions({
+    answer: async (requestId: string, decision: PermissionDecision) =>
+      failureTextOf(await answer({ payload: { id, requestId, decision } })),
+    planApproved: () => void onOptions({ permissionMode: "auto" }),
+    openTurn,
+  })
+
   if (session === undefined) {
     return failed ? (
       <Banner tone="danger">{t("conversationFailed")}</Banner>
@@ -256,12 +269,6 @@ const LiveConversation = ({
     )
   }
 
-  const sendText = async (message: string) =>
-    failureTextOf(await send({ payload: { id, text: message } }))
-  const onAnswer = async (requestId: string, decision: PermissionDecision) =>
-    failureTextOf(await answer({ payload: { id, requestId, decision } }))
-  const onOptions = async (options: SessionOptions) =>
-    setError(failureTextOf(await setOptions({ payload: { id, options } })))
   const lastMessage = lastMessageOf(items)
 
   const empty = session.started ? (
@@ -300,19 +307,18 @@ const LiveConversation = ({
             </div>
           )
         ) : (
-          <Conversation
-            session={session}
-            items={items}
-            turns={turns}
-            full={full}
-            draft={draft}
-            onAnswer={onAnswer}
-            onPlanApproved={() => void onOptions({ permissionMode: "auto" })}
-            onOpenTurn={openTurn}
-            empty={empty}
-            scroller={scroller}
-            hit={null}
-          />
+          <Seen when>
+            <Conversation
+              session={session}
+              items={items}
+              turns={turns}
+              full={full}
+              actions={actions}
+              empty={empty}
+              scroller={scroller}
+              hit={null}
+            />
+          </Seen>
         )}
         <StatusStrip
           session={session}
