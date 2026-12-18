@@ -23,8 +23,10 @@ import {
   type QuotaView,
   type QuotaWindow,
   type Run,
+  type RuleView,
   type Session,
   type SessionEntry,
+  sightChanges,
   subjectKey,
   type TargetLookup,
   WORKSPACE_KIND,
@@ -35,6 +37,7 @@ import { Effect, FileSystem, Stream } from "effect"
 import sandbox, {
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
+  FIX_THE_PIPELINE_EDITED,
   QUEUE_SIX,
   seededAgents,
 } from "../src/sandbox/index.ts"
@@ -66,6 +69,15 @@ const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 const onBusyQueue = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   body.pipe(
     Effect.provide(SandboxTestApp({ project: TEAM, seed: "busy-queue" })),
+    Effect.scoped,
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  )
+
+/** The test `body` on the team's sandbox, seeded `alone`, on a home of its own. */
+const onAlone = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  body.pipe(
+    Effect.provide(SandboxTestApp({ project: TEAM, seed: "alone" })),
     Effect.scoped,
     Effect.scoped,
     Effect.provide(NodeServices.layer),
@@ -339,6 +351,65 @@ describe("the agents plugin in the sandbox", () => {
         }),
       ),
     60_000,
+  )
+
+  it.live(
+    "lets « Fix red pipelines » start alone in `alone`, asks me again once a teammate changes the agent, and starts alone once the change is reverted",
+    () =>
+      onAlone(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const sandbox = yield* sandboxClient
+          const KEY = "core/fix-red-pipelines"
+          const ruleOf = (rules: ReadonlyArray<RuleView>) =>
+            rules.find((one) => `${one.owner}/${one.id}` === KEY)
+          const standing = (want: RuleView["standing"]) =>
+            until(core.WatchAutomations(), (view) => ruleOf(view.rules)?.standing === want)
+          const noticeOf = <N extends { readonly kind: string; readonly key: string | null }>(
+            all: ReadonlyArray<N>,
+          ) =>
+            all.find((one) => one.kind === "automation.changed" && one.key === `rule:${KEY}`)
+          yield* mergeRequestRead
+          yield* fixOffered
+          // The seed's rule, allowed before Daive kept what I saw: it starts alone.
+          const seeded = ruleOf((yield* standing("alone")).rules)
+          assert.deepStrictEqual(seeded?.allowed?.saw, null)
+
+          // A pipeline fails: it starts alone, and adopts what it saw.
+          yield* sandbox.Happen({ cue: "pipeline-fails" })
+          const fired = yield* until(core.WatchAutomations(), (view) =>
+            view.firings.some(
+              (one) => one.rule === "fix-red-pipelines" && one.status === "launched",
+            ),
+          )
+          const firing = fired.firings.find((one) => one.rule === "fix-red-pipelines")
+          assert.deepStrictEqual([firing?.mode, firing?.note], ["alone", null])
+          const adopted = yield* until(
+            core.WatchAutomations(),
+            (view) => (ruleOf(view.rules)?.allowed?.saw ?? null) !== null,
+          )
+          const saw = ruleOf(adopted.rules)?.allowed?.saw
+          if (saw === null || saw === undefined) return yield* Effect.die("nothing was adopted")
+
+          // A teammate's change to the agent is pulled: it asks me again, and I am told at once.
+          yield* sandbox.Happen({ cue: "agents/teammate-edits-agent" })
+          const changed = ruleOf((yield* standing("changed")).rules)
+          const now = changed?.sight
+          if (now === null || now === undefined) return yield* Effect.die("no sight")
+          assert.deepStrictEqual(sightChanges(saw, now), [{ _tag: "Action" }])
+          const told = yield* until(core.WatchNotifications(), (all) => noticeOf(all) !== undefined)
+          const notice = noticeOf(told)
+          assert.strictEqual(notice?.href, `/automations?rule=${encodeURIComponent(KEY)}`)
+          assert.strictEqual(notice?.readAt, null)
+          assert.notStrictEqual(FIX_THE_PIPELINE_EDITED.limits?.turns, FIX_THE_PIPELINE.limits?.turns)
+
+          // Reverted: what I saw is back, it starts alone again, and the notice is read.
+          yield* sandbox.Happen({ cue: "agents/teammate-reverts-agent" })
+          yield* standing("alone")
+          yield* until(core.WatchNotifications(), (all) => (noticeOf(all)?.readAt ?? null) !== null)
+        }),
+      ),
+    90_000,
   )
 
   it.live(

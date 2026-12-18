@@ -6,11 +6,12 @@ import {
   coreTools,
   defineCue,
   defineSandboxPlugin,
+  FakeStore,
   SandboxControl,
   type SeedContext,
   step,
 } from "@daive/sdk/sandbox"
-import { Clock, Effect, FileSystem, Path } from "effect"
+import { Clock, Effect, FileSystem, Path, Schema, SubscriptionRef } from "effect"
 import { AgentMessages } from "../messages.ts"
 import {
   type AgentDocument,
@@ -94,6 +95,52 @@ const writeAgents = (seed: SeedContext<typeof AgentsPlugin>) =>
       )
     }
   })
+
+/**
+ * Where my agents are, kept by the seed in the fake world: a cue is not told the plugin's folders,
+ * and the teammate's cues rewrite an agent's file there, as a `git pull` would.
+ */
+const AUTHORED_KEY = "authored"
+
+const authoredRef = Effect.gen(function* () {
+  return yield* (yield* FakeStore).ref(AUTHORED_KEY, Schema.String, () => "")
+})
+
+/** « Fix the pipeline » as a teammate changed it: more turns, and a step more in its instructions. */
+export const FIX_THE_PIPELINE_EDITED: AgentDocument = {
+  ...FIX_THE_PIPELINE,
+  instructions: `${FIX_THE_PIPELINE.instructions}\nThen say which test to add so that it does not fail again.`,
+  limits: { turns: 40 },
+}
+
+/** Writes `document` over its file in my agents, as a teammate's change pulled from git. */
+const pullAgent = (document: AgentDocument) =>
+  Effect.gen(function* () {
+    const folder = yield* SubscriptionRef.get(yield* authoredRef)
+    if (folder === "") return yield* Effect.die("the agents were not seeded")
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(folder, `${document.name}.json`), textOf(document))
+  })
+
+/**
+ * A teammate's change to « Fix the pipeline », pulled from git, and its revert: an automation I let
+ * start it alone asks me again after the first, and starts alone again after the second.
+ */
+const TEAMMATE_CUES = [
+  defineCue({
+    name: "teammate-edits-agent",
+    description: "A teammate's change to « Fix the pipeline » is pulled: more turns, one more step",
+    routes: ["/*"],
+    run: () => pullAgent(FIX_THE_PIPELINE_EDITED),
+  }),
+  defineCue({
+    name: "teammate-reverts-agent",
+    description: "The teammate reverts their change: « Fix the pipeline » is as it was seeded",
+    routes: ["/*"],
+    run: () => pullAgent(FIX_THE_PIPELINE),
+  }),
+]
 
 /** The result Claude declares at the end of an answer. */
 const verdict = (value: RunResult["verdict"], summary: string) =>
@@ -300,11 +347,17 @@ const QUEUE_CUES = [
  * review, which asks me first. The Author plays `agent-author` once its first message is
  * `/conversation agent-author`. `empty` writes nothing. The cues of the queue (`queue-six`,
  * `finish-one`, `quota-full`) fill it, let it move and hold it; `fix-sleeps` launches an agent
- * whose Claude sleeps until the pipeline fails.
+ * whose Claude sleeps until the pipeline fails. `teammate-edits-agent` and `teammate-reverts-agent`
+ * change « Fix the pipeline » in my agents and put it back, as a teammate's commit pulled then
+ * reverted.
  */
 export default defineSandboxPlugin(AgentsPlugin, {
-  seed: (seed) => (seed.profile === "ready" ? writeAgents(seed) : Effect.void),
-  cues: QUEUE_CUES,
+  seed: (seed) =>
+    Effect.gen(function* () {
+      yield* SubscriptionRef.set(yield* authoredRef, seed.authoredDirectory)
+      if (seed.profile === "ready") yield* writeAgents(seed)
+    }),
+  cues: [...QUEUE_CUES, ...TEAMMATE_CUES],
   conversations: [
     conversation("fix-the-pipeline", {
       plays: { action: `agent:${FIX_THE_PIPELINE.name}` },
