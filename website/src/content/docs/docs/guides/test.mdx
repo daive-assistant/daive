@@ -30,6 +30,7 @@ settings it declares, typed (`seed.settings.save`, a value they do not take is a
 `src/shared/` and `src/messages.ts`, never the server side.
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
+import { toolOf } from "@daive/sdk/plugin"
 import {
   conversation,
   defineCue,
@@ -169,8 +170,11 @@ export default defineSandboxPlugin(TrackerPlugin, {
       turns: [
         [
           step.say("I will read the issues you pinned, then comment on #2."),
-          step.callDaive("tracker_pinned", {}),
-          step.callDaive("tracker_comment", { target: "#2", body: "The export misses the dates." }),
+          step.callDaive(TrackerPlugin.tools.pinned, {}),
+          step.callDaive(toolOf("tracker", "comment"), {
+            target: "#2",
+            body: "The export misses the dates.",
+          }),
           step.say("Done."),
         ],
       ],
