@@ -9,6 +9,7 @@ import {
   filesOfPage,
   isWebChunkOf,
   launchProblems,
+  overridesOf,
   rangeProblems,
   storeProblems,
 } from "./pack-check.mjs"
@@ -17,6 +18,50 @@ const held = (owner, ...kinds) => ({
   owner,
   kinds: kinds.map((kind) => ({ kind, rows: 0 })),
   bytes: 0,
+})
+
+describe("overridesOf", () => {
+  const at = (version, dependencies = {}) => ({ version, dependencies })
+
+  it("pins a package that has one version by its name, whoever needs it", () => {
+    expect(
+      overridesOf([
+        { dependencies: { ws: at("8.1.0", { ms: at("2.1.3") }) } },
+        { devDependencies: { ms: at("2.1.3") } },
+      ]),
+    ).toEqual(
+      new Map([
+        ["ws", "8.1.0"],
+        ["ms", "2.1.3"],
+      ]),
+    )
+  })
+
+  it("pins one that has several for each package that needs it", () => {
+    expect(
+      overridesOf([
+        {
+          dependencies: {
+            ws: at("8.1.0", { ms: at("2.1.3") }),
+            "@a/b": { ...at("1.0.0"), optionalDependencies: { ms: at("1.0.0") } },
+          },
+        },
+      ]),
+    ).toEqual(
+      new Map([
+        ["ws", "8.1.0"],
+        ["@a/b", "1.0.0"],
+        ["ws@8.1.0>ms", "2.1.3"],
+        ["@a/b@1.0.0>ms", "1.0.0"],
+      ]),
+    )
+  })
+
+  it("leaves the packages of the workspace to their archives, and follows what they need", () => {
+    expect(
+      overridesOf([{ dependencies: { "@daive/sdk": at("link:../sdk", { ms: at("2.1.3") }) } }]),
+    ).toEqual(new Map([["ms", "2.1.3"]]))
+  })
 })
 
 describe("storeProblems", () => {
