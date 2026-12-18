@@ -14,8 +14,12 @@ import { ArrowRight } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef } from "react"
 import {
   composerTextAtom,
+  editQueuedMessageAtom,
   interruptSessionAtom,
+  moveQueuedMessageAtom,
+  releaseQueueAtom,
   removeQueuedMessageAtom,
+  sendQueuedNowAtom,
   sendToSessionAtom,
   sessionAtom,
   sessionRefusedAtom,
@@ -208,6 +212,10 @@ const Body = ({
   const send = useAtomSet(sendToSessionAtom, { mode: "promiseExit" })
   const interrupt = useAtomSet(interruptSessionAtom, { mode: "promiseExit" })
   const removeQueued = useAtomSet(removeQueuedMessageAtom, { mode: "promiseExit" })
+  const editQueued = useAtomSet(editQueuedMessageAtom, { mode: "promiseExit" })
+  const moveQueued = useAtomSet(moveQueuedMessageAtom, { mode: "promiseExit" })
+  const sendQueuedNow = useAtomSet(sendQueuedNowAtom, { mode: "promiseExit" })
+  const releaseQueue = useAtomSet(releaseQueueAtom, { mode: "promiseExit" })
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
   const lost = useAtomValue(connectionLostAtom)
   const [refused, setRefused] = useAtom(sessionRefusedAtom(id))
@@ -407,6 +415,14 @@ const Body = ({
             stop: async () => failureTextOf(await interrupt({ payload: { id } })),
             removeQueued: async (message) =>
               failureTextOf(await removeQueued({ payload: { id, message } })),
+            editQueued: async (message, text) =>
+              failureTextOf(await editQueued({ payload: { id, message, text } })),
+            moveQueued: async (message, to) =>
+              failureTextOf(await moveQueued({ payload: { id, message, to } })),
+            sendQueuedNow: async (message) =>
+              failureTextOf(await sendQueuedNow({ payload: { id, message } })),
+            releaseQueue: async () =>
+              failureTextOf(await releaseQueue({ payload: { id, start: false } })),
           }}
         />
       </div>

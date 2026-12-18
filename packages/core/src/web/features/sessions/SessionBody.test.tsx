@@ -157,6 +157,44 @@ describe("a session's body", () => {
     })
   }
 
+  it("shows the messages kept for my word, which leave on Send all or one by one on Send now", async () => {
+    const fake = makeFakeDaive()
+    const queued = [
+      { id: "m1", text: "Run the tests again", at: 1 },
+      { id: "m2", text: "Then open the merge request", at: 2 },
+    ]
+    await fake.setSessions([session("s1", { status: "interrupted", queued, queueKept: true })])
+    await fake.addEntries("s1", answered)
+    fake.answer("ReleaseQueue", () => undefined)
+    fake.answer("SendQueuedNow", () => undefined)
+    const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    const text = mounted.container.textContent ?? ""
+    assert.include(text, "Kept since Daive restarted. Nothing leaves until I say so.")
+    const list = mounted.container.querySelector('[aria-label="Queued messages"]')
+    assert.include(list?.textContent ?? "", "Run the tests again")
+    assert.include(list?.textContent ?? "", "Then open the merge request")
+    // Each can move by its grip.
+    assert.strictEqual(list?.querySelectorAll("[data-sort-handle]").length, 2)
+
+    const button = (name: string) =>
+      [...mounted.container.querySelectorAll("button")].find(
+        (one) => one.textContent?.trim() === name || one.getAttribute("aria-label") === name,
+      )
+    await act(async () => button("Send all")?.click())
+    await settle()
+    assert.deepStrictEqual(fake.calls("ReleaseQueue"), [{ id: "s1", start: false }])
+    const now = [...(list?.querySelectorAll("button") ?? [])].filter(
+      (one) => one.textContent?.trim() === "Send now: stops the answer under way",
+    )
+    await act(async () => now[1]?.click())
+    await settle()
+    assert.deepStrictEqual(fake.calls("SendQueuedNow"), [{ id: "s1", message: "m2" }])
+
+    // After a failed turn, it says so instead.
+    await fake.setSessions([session("s1", { status: "failed", queued, queueKept: true })])
+    assert.include(mounted.container.textContent ?? "", "Kept: the last turn failed.")
+  })
+
   it("says what a new session is for on the page, and what the panel was given there", async () => {
     const fake = makeFakeDaive()
     await fake.setSessions([session("s1", { started: false }), session("s2", { started: false })])
