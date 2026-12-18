@@ -299,5 +299,12 @@ export const MoreGalleryMessages = defineMessages("components.gallery.more", {
     piecesRemove: "Remove",
     piecesRowActions: "Actions",
     piecesSelect: (p: { name: string }) => `Select ${p.name}`,
+    piecesTree: "A tree of work, three levels: arrows, a letter, * and x twice",
+    piecesTreeLabel: "What the release started",
+    piecesStopRefused: "It already ended.",
+    piecesTiles: "A run in a tile: read, unknown, working, asking, done, failed",
+    piecesTileRequest: "Approve the plan of Release the web?",
+    piecesApprove: "Approve",
+    piecesProgress: "3 of 5 steps done",
   },
 })
