@@ -22,7 +22,15 @@ import { causeTextOf, failureTextOf, StateMark, WorkRow } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ChevronRight, CornerDownLeft, Square, X } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react"
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import {
   backgroundSessionTaskAtom,
   sessionFactsAtom,
@@ -42,6 +50,7 @@ import { SessionsWebMessages } from "../../messages.ts"
 import { type Item, itemsOf } from "../../model/conversationModel.ts"
 import { isLive } from "../../model/nowModel.ts"
 import { taskSideOf } from "../../model/sideModel.ts"
+import { hereOf, type Tick } from "../../model/threads.ts"
 import { ConversationSession, useFold } from "../conversation/folds.tsx"
 import { AssistantMessage, Notice, Thinking, UserMessage } from "../conversation/Messages.tsx"
 import { RequestCard } from "../conversation/RequestCard.tsx"
@@ -82,12 +91,15 @@ const Part = ({ title, children }: { readonly title: ReactNode; readonly childre
 export const TaskSide = ({
   session,
   task: id,
+  here = null,
   onOpenTask,
   onShowCall,
   onClose,
 }: {
   readonly session: Session
   readonly task: string
+  /** The call its agent was making when I clicked its thread of the margin; `null`: at its end. */
+  readonly here?: Tick | null
   /** Opens another task of the session in this side (a parent, a task it started). */
   readonly onOpenTask: (task: string) => void
   /** Brings the call that started the task into view in the conversation. */
@@ -177,7 +189,13 @@ export const TaskSide = ({
           <EmptyState size="section" title={t("taskGone")} description={t("taskGoneText")} />
         </div>
       ) : (
-        <TaskView session={session} task={task} onOpenTask={onOpenTask} onShowCall={showCall} />
+        <TaskView
+          session={session}
+          task={task}
+          here={here}
+          onOpenTask={onOpenTask}
+          onShowCall={showCall}
+        />
       )}
     </aside>
   )
@@ -187,11 +205,13 @@ export const TaskSide = ({
 const TaskView = ({
   session,
   task,
+  here,
   onOpenTask,
   onShowCall,
 }: {
   readonly session: Session
   readonly task: SessionTask
+  readonly here: Tick | null
   readonly onOpenTask: (task: string) => void
   readonly onShowCall: (toolUse: string) => void
 }) => {
@@ -258,7 +278,7 @@ const TaskView = ({
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
         {task.kind === "agent" ? (
-          <AgentThread session={session} task={task} />
+          <AgentThread session={session} task={task} here={here} />
         ) : task.kind === "shell" || task.kind === "monitor" ? (
           <CommandOutput session={session} task={task} />
         ) : (
@@ -348,6 +368,26 @@ const ThreadItem = ({
   }
 }
 
+/** Where Claude was in its own text when I clicked the thread: a line, brought into view once. */
+const HereMark = () => {
+  const t = useT(SessionsWebMessages)
+  const mark = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    mark.current?.scrollIntoView?.({ block: "center" })
+  }, [])
+  return (
+    <div
+      ref={mark}
+      data-testid="thread-here"
+      className="flex items-center gap-2 text-caption text-tertiary"
+    >
+      <span aria-hidden className="h-px flex-1 border-t border-dashed border-strong" />
+      <span>{t("taskHere")}</span>
+      <span aria-hidden className="h-px flex-1 border-t border-dashed border-strong" />
+    </div>
+  )
+}
+
 /**
  * What a subagent was asked (folded), then what it did, as the conversation draws it, without a
  * composer; what it asks me waits at its end, on its own card.
@@ -355,9 +395,11 @@ const ThreadItem = ({
 const AgentThread = ({
   session,
   task,
+  here,
 }: {
   readonly session: Session
   readonly task: SessionTask
+  readonly here: Tick | null
 }) => {
   const t = useT(SessionsWebMessages)
   const text = useText()
@@ -389,6 +431,9 @@ const AgentThread = ({
     const [first, ...rest] = items
     const asked = earlier === 0 && first?.kind === "user" ? first : null
     const shown = asked === null ? items : rest
+    // After the call it was making when I clicked, when the thread tells it by its count and its tool.
+    const at = here === null ? null : hereOf(items, earlier, here)
+    const markedSeq = at === null ? null : (items[at]?.seq ?? null)
     return (
       <>
         {asked === null ? null : (
@@ -419,7 +464,10 @@ const AgentThread = ({
           <p className="text-small text-tertiary">{t("taskNothingWritten")}</p>
         ) : null}
         {shown.map((item) => (
-          <ThreadItem key={item.seq} item={item} task={task.id} ended={ended} />
+          <Fragment key={item.seq}>
+            <ThreadItem item={item} task={task.id} ended={ended} />
+            {item.seq === markedSeq && here !== null ? <HereMark key={here.tools} /> : null}
+          </Fragment>
         ))}
       </>
     )

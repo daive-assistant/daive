@@ -10,13 +10,17 @@ import type { Item } from "./conversationModel.ts"
 import {
   emptyLaneBook,
   gutterOf,
+  hereOf,
   type LaneBook,
   nextThread,
   piecesOf,
   startsThread,
   type Thread,
+  type Tick,
   threadsAt,
   threadsOf,
+  tickAt,
+  ticksOf,
 } from "./threads.ts"
 
 const task = (
@@ -71,6 +75,21 @@ const ended = (seq: number, id: string, toolUse = `call-${id}`): Item => ({
     summary: null,
     durationMs: 1_000,
   }),
+})
+
+const progressed = (id: string, tools: number | null, lastTool: string | null = null) =>
+  new SessionTask({
+    ...task(id),
+    usage: tools === null ? null : { tokens: 0, tools, durationMs: 0 },
+    lastTool,
+  })
+
+const called = (seq: number, tool: string): Item => ({
+  kind: "tool",
+  seq,
+  use: new ToolUse({ id: `use-${seq}`, tool, input: {} }),
+  result: null,
+  request: null,
 })
 
 const laneOf = (threads: ReadonlyArray<Thread>, id: string) =>
@@ -419,5 +438,85 @@ describe("the threads, on conversations drawn at random", () => {
         }
       })
     }
+  })
+})
+
+describe("ticksOf", () => {
+  it("gives a tick per call a task made since, the tool named on the last alone", () => {
+    const ticks = ticksOf(new Map([["a", 2]]), [progressed("a", 4, "Grep")], 9)
+    assert.deepStrictEqual(ticks, [
+      { task: "a", row: 9, tools: 3, tool: null },
+      { task: "a", row: 9, tools: 4, tool: "Grep" },
+    ])
+  })
+
+  it("gives none for what the tab did not see: an unknown task, no progress, no growth", () => {
+    const before = new Map([
+      ["b", 3],
+      ["c", 5],
+    ])
+    const tasks = [progressed("a", 7, "Read"), progressed("b", null), progressed("c", 5, "Read")]
+    assert.deepStrictEqual(ticksOf(before, tasks, 4), [])
+    assert.deepStrictEqual(ticksOf(new Map([["b", 3]]), [progressed("b", 2)], 4), [], "never down")
+  })
+
+  it("keeps the last three of a long jump", () => {
+    const ticks = ticksOf(new Map([["a", 0]]), [progressed("a", 40, "Read")], 1)
+    assert.deepStrictEqual(
+      ticks.map((tick) => tick.tools),
+      [38, 39, 40],
+    )
+  })
+})
+
+describe("tickAt", () => {
+  const ticks: ReadonlyArray<Tick> = [
+    { task: "a", row: 3, tools: 1, tool: "Grep" },
+    { task: "b", row: 3, tools: 1, tool: "Read" },
+    { task: "a", row: 5, tools: 2, tool: "Read" },
+    { task: "a", row: 5, tools: 3, tool: "Bash" },
+    { task: "a", row: 8, tools: 4, tool: "Edit" },
+  ]
+
+  it("takes the last call seen at the row or before", () => {
+    assert.strictEqual(tickAt(ticks, "a", 5)?.tools, 3)
+    assert.strictEqual(tickAt(ticks, "a", 4)?.tools, 1)
+    assert.strictEqual(tickAt(ticks, "a", 7.5)?.tools, 3)
+    assert.strictEqual(tickAt(ticks, "b", 9)?.tool, "Read")
+  })
+
+  it("takes the last of all beside the row being written, none before the first", () => {
+    assert.strictEqual(tickAt(ticks, "a", null)?.tools, 4)
+    assert.isNull(tickAt(ticks, "a", 2))
+    assert.isNull(tickAt(ticks, "c", null))
+  })
+})
+
+describe("hereOf", () => {
+  const thread: ReadonlyArray<Item> = [
+    { kind: "user", seq: 1, text: "Find them" },
+    called(2, "Grep"),
+    said(3),
+    called(4, "Read"),
+    called(5, "Bash"),
+  ]
+  const tick = (tools: number, tool: string | null): Tick => ({ task: "a", row: 1, tools, tool })
+
+  it("goes after the call that was its count, when its tool is the one named", () => {
+    assert.strictEqual(hereOf(thread, 0, tick(1, "Grep")), 1)
+    assert.strictEqual(hereOf(thread, 0, tick(2, "Read")), 3)
+    assert.strictEqual(hereOf(thread, 0, tick(3, "Bash")), 4)
+  })
+
+  it("says nothing when the tool is not the one named, or none was", () => {
+    assert.isNull(hereOf(thread, 0, tick(2, "Edit")))
+    assert.isNull(hereOf(thread, 0, tick(2, null)))
+  })
+
+  it("says nothing when an earlier entry is cut, or the count is too big", () => {
+    assert.isNull(hereOf(thread, 3, tick(1, "Grep")))
+    assert.isNull(hereOf(thread, 0, tick(4, "Bash")))
+    assert.isNull(hereOf(thread, 0, tick(0, "Grep")))
+    assert.isNull(hereOf([], 0, tick(1, "Grep")))
   })
 })

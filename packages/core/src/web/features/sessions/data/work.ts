@@ -20,7 +20,14 @@ import {
 } from "../model/densityModel.ts"
 import { HOLDUP_AFTER_MS, isLive, nowOf, nowTitleOf } from "../model/nowModel.ts"
 import { emptyThread, type HeldThread, threadAfter } from "../model/taskThread.ts"
-import { emptyLaneBook, type LaneBook, type Thread, threadsOf } from "../model/threads.ts"
+import {
+  emptyLaneBook,
+  type LaneBook,
+  type Thread,
+  type Tick,
+  threadsOf,
+  ticksOf,
+} from "../model/threads.ts"
 import { conversationAtom, draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
 
 /**
@@ -214,6 +221,86 @@ export const threadsAtom = Atom.family((id: string) =>
     if (next !== book) get.set(laneBookAtom(id), next)
     return threads.length === 0 ? NO_THREADS : kept(get.self<ReadonlyArray<Thread>>(), threads)
   }),
+)
+
+/** The `seq` of the last item of the conversation of the session `id`; 0 before any. */
+const lastSeqAtom = Atom.family((id: string) =>
+  Atom.make((get): number => {
+    const conversation = get(conversationAtom(id))
+    return AsyncResult.isSuccess(conversation) ? (conversation.value.items.at(-1)?.seq ?? 0) : 0
+  }),
+)
+
+/** The ticks seen live, 2 000 at most, the oldest out. */
+const TICKS_KEPT = 2_000
+
+/** What the ticks of a session keep: the tools each task had, the ticks, and since when it reads. */
+interface TickState {
+  readonly counts: ReadonlyMap<string, number>
+  readonly ticks: ReadonlyArray<Tick>
+  /** When the tab began to read the session, epoch ms; a task that started before is no tick's. */
+  readonly since: number
+}
+
+/**
+ * Kept while the tab lives (keepAlive): what the ticks of the session `id` need to grow. A task
+ * that started before the tab read the session (it opens on a session at work, or a reconnection
+ * brings it) is counted as it is, with no tick; one that starts after counts from its first call.
+ */
+const tickStateAtom = Atom.family((id: string) =>
+  Atom.make((get): TickState => {
+    const held = get(sessionTasksAtom(id))
+    const row = Math.floor(get(lastSeqAtom(id))) + 1
+    const self = get.self<TickState>()
+    const before: TickState = Option.isSome(self)
+      ? self.value
+      : { counts: new Map(), ticks: [], since: Date.now() }
+    if (!AsyncResult.isSuccess(held)) return before
+    const tasks = [...held.value.tasks.values()]
+    const counts = new Map(before.counts)
+    for (const task of tasks) {
+      if (!counts.has(task.id)) {
+        counts.set(task.id, task.startedAt >= before.since ? 0 : (task.usage?.tools ?? 0))
+      }
+    }
+    const fresh = ticksOf(counts, tasks, row)
+    const next = new Map<string, number>()
+    for (const task of tasks) next.set(task.id, task.usage?.tools ?? counts.get(task.id) ?? 0)
+    const same =
+      next.size === before.counts.size &&
+      [...next].every(([task, tools]) => before.counts.get(task) === tools)
+    if (fresh.length === 0 && same) return before
+    return {
+      counts: next,
+      ticks: fresh.length === 0 ? before.ticks : [...before.ticks, ...fresh].slice(-TICKS_KEPT),
+      since: before.since,
+    }
+  }).pipe(Atom.keepAlive),
+)
+
+const NO_TICKS: ReadonlyArray<Tick> = []
+
+/**
+ * The calls of the subagents the tab saw live, each at the row being written then (2 000 at most,
+ * the oldest out), fed when `usage.tools` of a task grows: the dots of the margin, and where
+ * `Here when Claude wrote this` goes. The same array while none comes.
+ */
+export const ticksAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlyArray<Tick> => {
+    const { ticks } = get(tickStateAtom(id))
+    return ticks.length === 0 ? NO_TICKS : ticks
+  }),
+)
+
+/** What the margin of a row draws from. */
+export interface Margin {
+  readonly threads: ReadonlyArray<Thread>
+  readonly ticks: ReadonlyArray<Tick>
+}
+
+/** The threads and the ticks together, changing when the one or the other does. */
+export const marginAtom = Atom.family((id: string) =>
+  Atom.make((get): Margin => ({ threads: get(threadsAtom(id)), ticks: get(ticksAtom(id)) })),
 )
 
 /** Since when the server is out of reach, epoch ms; `null` while it is reached. */

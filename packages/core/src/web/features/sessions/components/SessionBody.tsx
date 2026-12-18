@@ -253,8 +253,8 @@ const Body = ({
   const turnsNow = useRef(turns)
   turnsNow.current = turns
   const openThread = useCallback(
-    (thread: Thread) => {
-      if (onOpenWork !== undefined) return onOpenWork(thread.id, null)
+    (thread: Thread, tick: Tick | null) => {
+      if (onOpenWork !== undefined) return onOpenWork(thread.id, tick)
       if (surface !== "page") {
         navigate(`${sessionTabRoute(id, "conversation")}?at=${thread.from}`)
         return

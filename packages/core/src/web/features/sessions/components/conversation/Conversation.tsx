@@ -59,7 +59,7 @@ import {
   showStart,
   type WritingPlace,
 } from "../../model/rowsModel.ts"
-import type { Thread } from "../../model/threads.ts"
+import type { Thread, Tick } from "../../model/threads.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
@@ -1003,7 +1003,7 @@ export const Conversation = ({
   /** The receipt of each turn, in the same order (`useReceipts`). */
   readonly receipts?: ReadonlyArray<Receipt>
   /** Opens the task of a thread of the margin, clicked or reached with `t`. */
-  readonly onOpenThread?: ((thread: Thread) => void) | undefined
+  readonly onOpenThread?: ((thread: Thread, tick: Tick | null) => void) | undefined
   /** Opens every piece of work: a bundle of threads, the narrow margin. */
   readonly onOverview?: (() => void) | undefined
   /** `t` and `Shift+T` go through the threads where I read (the session's page). */
