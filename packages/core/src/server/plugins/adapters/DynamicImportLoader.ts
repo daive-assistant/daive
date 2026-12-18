@@ -56,6 +56,7 @@ export const DynamicImportLoader = {
         return yield* importOf(pathToFileURL(file).href, pluginFolderOf(realOf(file)))
       }),
       renew: null,
+      renews: () => false,
     }),
   ),
   layerRenewing: (folders: ReadonlyArray<string>) =>
@@ -64,6 +65,8 @@ export const DynamicImportLoader = {
       Effect.gen(function* () {
         /** The folders served: those given, and any other a renewal names. */
         const served = [...folders]
+        /** The folders given: the project's own plugins, which a renewal reloads whole. */
+        const own = new Set(folders)
         yield* Effect.sync(() => installGenerationHook(served))
         /** How many times each folder was renewed: its next generation's number. */
         const renewals = new Map<string, number>()
@@ -89,6 +92,7 @@ export const DynamicImportLoader = {
               renewals.set(folder, (renewals.get(folder) ?? 0) + 1)
             })
           }),
+          renews: (directory) => own.has(realOf(directory)),
         })
       }),
     ),

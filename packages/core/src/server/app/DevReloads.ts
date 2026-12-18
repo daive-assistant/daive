@@ -36,8 +36,6 @@ export const lineOf = (swap: Swap): string => {
       return `${plugin} could not load: ${error ?? "it did not load"}. Its pages and tools are off until it loads.`
     case "restart":
       switch (swap.reason) {
-        case "busy":
-          return `${plugin} could not be reloaded while ${busyOf(swap)}`
         case "dependents":
           return `other plugins use ${plugin} (${swap.dependents.join(", ")})`
         case "memory":
@@ -65,9 +63,11 @@ const busyOf = (swap: Swap): string => {
  * changed plugins is swapped by the host (`Plugins.reload`), and what came of each goes back to
  * the command, with the line its terminal prints. Past `RENEWALS_BEFORE_REST` swaps, a batch asked
  * while no session works (in a turn or in its background) and no run prepares or runs is answered
- * with a restart, which frees the memory of the past versions, without a swap. After each swap the
- * log keeps the heap's size, so that what a version costs can be read. Nothing runs for a server
- * nobody watches.
+ * with a restart, which frees the memory of the past versions, without a swap. A swap the command
+ * did not ask for (my Reload on the Plugins page, a held swap made once what held it ended) is told
+ * to it unasked (`id: null`), so that its terminal says it too; never as a restart. After each swap
+ * the log keeps the heap's size, so that what a version costs can be read. Nothing runs for a
+ * server nobody watches.
  */
 export const DevReloads = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -77,6 +77,30 @@ export const DevReloads = Layer.effectDiscard(
     const sessions = yield* HeldSessions
     const runs = yield* RunStore
     let renewals = 0
+
+    /** Each swap, whoever asked it: counted, logged, and told unasked when the command did not ask. */
+    const seen = (swap: Swap) =>
+      Effect.gen(function* () {
+        if (swap.outcome !== "restart" && swap.outcome !== "held") renewals += 1
+        yield* Effect.logInfo("A plugin was reloaded").pipe(
+          Effect.annotateLogs({
+            plugin: swap.plugin,
+            outcome: swap.outcome,
+            heapUsed: process.memoryUsage().heapUsed,
+            renewals,
+          }),
+        )
+        // The command restarts on a restart: only what it asked may make it restart.
+        if (swap.by === "change" || swap.outcome === "restart") return
+        // A held swap still held was told already.
+        if (swap.by === "held" && swap.outcome === "held") return
+        yield* channel.tell({
+          v: 1,
+          type: "reloaded",
+          id: null,
+          outcomes: [{ plugin: swap.plugin, outcome: swap.outcome, line: lineOf(swap) }],
+        })
+      })
 
     /** Whether nothing works: no session in a turn or in its background, no run under way. */
     const calm = Effect.gen(function* () {
@@ -100,15 +124,7 @@ export const DevReloads = Layer.effectDiscard(
             outcomes: asked.plugins.map(({ id }) => ({ plugin: id, outcome: "restart", line })),
           })
         }
-        const swaps = yield* plugins.reload(asked.plugins)
-        renewals += swaps.filter((swap) => swap.outcome !== "restart").length
-        yield* Effect.logInfo("Plugins were reloaded").pipe(
-          Effect.annotateLogs({
-            outcomes: swaps.map((swap) => `${swap.plugin}: ${swap.outcome}`).join(", "),
-            heapUsed: process.memoryUsage().heapUsed,
-            renewals,
-          }),
-        )
+        const swaps = yield* plugins.reload(asked.plugins, "change")
         const told: Reloaded = {
           v: 1,
           type: "reloaded",
@@ -122,6 +138,7 @@ export const DevReloads = Layer.effectDiscard(
         yield* channel.tell(told)
       })
 
+    yield* plugins.swaps.pipe(Stream.runForEach(seen), Effect.forkScoped)
     yield* channel.asked.pipe(Stream.runForEach(answer), Effect.forkScoped)
   }),
 )

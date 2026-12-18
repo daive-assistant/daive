@@ -15,5 +15,10 @@ export class PluginLoader extends Context.Service<
      * (a plugin reloaded). `null`: this loader cannot, and a changed plugin needs a restart.
      */
     readonly renew: ((directory: string) => Effect.Effect<void>) | null
+    /**
+     * Whether `renew` evaluates the plugin of `directory` again whole: one of the project's own
+     * plugins, outside `node_modules`. `false` for every folder when `renew` is `null`.
+     */
+    readonly renews: (directory: string) => boolean
   }
 >()("@daive/core/server/plugins/PluginLoader") {}

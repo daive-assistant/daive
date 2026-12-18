@@ -64,6 +64,8 @@ export class PluginGate extends Context.Service<
     readonly reopen: (owner: string) => Effect.Effect<void>
     /** What of `owner` runs, at once and then on every change. */
     readonly busy: (owner: string) => Stream.Stream<ReadonlyArray<Busy>>
+    /** The plugins closed now, being swapped: at once and then on every change. */
+    readonly closed: Stream.Stream<ReadonlySet<string>>
     /**
      * Waits until no plugin is closed, `SETTLE_MS` at most, then goes on: what reads the
      * registries as a whole (a launch, a process opened, a store read).
@@ -162,6 +164,10 @@ export class PluginGate extends Context.Service<
                 (a, b) => a.length === b.length && a.every((one, i) => one === b[i]),
               ),
             ),
+          closed: SubscriptionRef.changes(state).pipe(
+            Stream.map((current): ReadonlySet<string> => new Set(current.closed.keys())),
+            Stream.changesWith((a, b) => a.size === b.size && [...a].every((one) => b.has(one))),
+          ),
           settled: Effect.gen(function* () {
             yield* SubscriptionRef.changes(state).pipe(
               Stream.filter((current) => current.closed.size === 0),

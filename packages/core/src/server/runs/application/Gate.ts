@@ -21,6 +21,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { Catalog } from "../../catalog/index.ts"
+import { PluginGate } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { folderLabelOf, gateStateOf, queuedRootsOf, typicalMsOf } from "../domain/gate.ts"
 import { withHold } from "../domain/runRecord.ts"
@@ -70,6 +71,7 @@ export class Gate extends Context.Service<
       const launcher = yield* Launcher
       const catalog = yield* Catalog
       const preferences = yield* Preferences
+      const plugins = yield* PluginGate
       const layerScope = yield* Effect.scope
       const openedAt = yield* Clock.currentTimeMillis
 
@@ -84,9 +86,22 @@ export class Gate extends Context.Service<
         Option.isNone(snapshot) ? [] : snapshot.value.actionKinds.map((one) => one.kind),
       )
 
+      /** The plugins being swapped now: their runs wait in the queue, said (`Reloading`). */
+      const closedNow = Effect.map(Stream.runHead(plugins.closed), (closed) =>
+        Option.getOrElse(closed, (): ReadonlySet<string> => new Set()),
+      )
+
       const stateNow: Effect.Effect<GateState> = Effect.gen(function* () {
         const runs = yield* SubscriptionRef.get(store.runs)
-        return gateStateOf(runs, leaving, yield* kindsNow, yield* preferences.get)
+        const state = gateStateOf(runs, leaving, yield* kindsNow, yield* preferences.get)
+        const closed = yield* closedNow
+        if (closed.size === 0) return state
+        const reloading: Record<string, string> = {}
+        for (const run of state.runs) {
+          const owner = plugins.ownerOfKind(run.kind)
+          if (closed.has(owner)) reloading[run.kind] = owner
+        }
+        return { ...state, reloading }
       })
 
       const refused = (key: "notQueued" | "moveChanged" | "approveFirst" | "kindMissing") =>
@@ -119,11 +134,12 @@ export class Gate extends Context.Service<
         Effect.catchCause((cause) => Effect.logError("The queue's gate failed to admit", cause)),
       )
 
-      // What wakes the gate: the runs, my preferences, the kinds, the time.
+      // What wakes the gate: the runs, my preferences, the kinds, a swap, the time.
       for (const changes of [
         SubscriptionRef.changes(store.runs),
         preferences.changes,
         catalog.snapshot,
+        plugins.closed,
         Stream.tick(GATE_EVERY),
       ] as ReadonlyArray<Stream.Stream<unknown>>) {
         yield* Effect.forkIn(
@@ -152,6 +168,7 @@ export class Gate extends Context.Service<
           SubscriptionRef.changes(store.runs),
           preferences.changes,
           catalog.snapshot,
+          plugins.closed,
           // Ready at the latest once the kinds had their time.
           Stream.fromEffect(
             Effect.flatMap(Clock.currentTimeMillis, (now) =>

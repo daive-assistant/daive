@@ -46,7 +46,8 @@ export const ShellMessages = defineMessages("core.shell", {
     pluginNotLoadedHelp:
       "Its web side failed to load, or this interface was built without it. Build the interface again.",
     pluginsTitle: "Plugins",
-    pluginsDescription: "The plugins this project lists, and whether each one runs.",
+    pluginsDescription:
+      "The plugins this project lists. Under daive dev, a plugin of my own reloads on save.",
     pluginsFailed: "The plugins could not be read",
     noPlugins: "This project lists no plugin",
     noPluginsHelp: "A plugin the project lists in its configuration shows here.",
@@ -54,6 +55,22 @@ export const ShellMessages = defineMessages("core.shell", {
       f.plural(p.count, { one: "1 plugin", other: `${p.count} plugins` }),
     stateActive: "Active",
     stateFailed: "Failed",
+    // A plugin reloaded on save: its toasts, its row's buttons, the restart.
+    toastReloaded: (p: { name: string }) => `${p.name} reloaded`,
+    toastKept: (p: { name: string }) => `${p.name} kept its previous version`,
+    toastHeld: (p: { name: string; first: string }) => `${p.name} reloads once ${p.first} ends`,
+    toastFailed: (p: { name: string }) => `${p.name} could not load`,
+    show: "Show",
+    restartNow: "Restart now",
+    showRun: "Show run",
+    restart: "Restart",
+    restartTitle: "Restart Daive?",
+    restartBody: (p: { count: number }) =>
+      p.count === 0
+        ? "No session is working."
+        : `${p.count} ${p.count === 1 ? "session is" : "sessions are"} working. They come back interrupted, and I resume them by hand.`,
+    paletteReload: (p: { name: string }) => `Reload plugin ${p.name}`,
+    paletteRestart: "Restart Daive",
     experimental: "Experimental",
     // The command palette.
     palettePlaceholder: "Search or run a command",
