@@ -5,6 +5,7 @@ import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { newSession } from "../features/catalog/index.ts"
 import { deskOverlayAtom } from "../features/desk/index.ts"
+import { quotaMenuAtom } from "../features/sessions/index.ts"
 import { ShellMessages } from "../messages.ts"
 import { shortcutSheetAtom } from "../shell/state.ts"
 import { useToggleSidebar } from "../shell/useToggleSidebar.ts"
@@ -42,6 +43,7 @@ const useCoreShortcuts = () => {
   const setPalette = useAtomSet(paletteAtom)
   const setSheet = useAtomSet(shortcutSheetAtom)
   const setDeskOverlay = useAtomSet(deskOverlayAtom)
+  const setQuotaMenu = useAtomSet(quotaMenuAtom)
   const toggleSidebar = useToggleSidebar()
   useEffect(() => {
     const runs: Partial<Record<CoreShortcutId, () => void>> = {
@@ -51,6 +53,7 @@ const useCoreShortcuts = () => {
       newSession: () => newSession(),
       sidebar: toggleSidebar,
       deskOverlay: () => setDeskOverlay(true),
+      quotaMenu: () => setQuotaMenu(true),
     }
     const removers = CORE_BINDINGS.filter((binding) => binding.scope === "global").map(
       (binding) => {
@@ -71,7 +74,7 @@ const useCoreShortcuts = () => {
     return () => {
       for (const remove of removers) remove()
     }
-  }, [setPalette, setSheet, setDeskOverlay, toggleSidebar])
+  }, [setPalette, setSheet, setDeskOverlay, setQuotaMenu, toggleSidebar])
   useEffect(() => {
     const removers = contributed.map(({ plugin, value }) =>
       registerShortcut({ ...value, id: `${plugin}.${value.id}` }),

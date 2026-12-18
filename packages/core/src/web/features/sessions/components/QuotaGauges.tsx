@@ -28,8 +28,8 @@ const SHARE_TONES: Record<QuotaLevel, string> = {
 export const QuotaGauges = () => {
   const t = useT(SessionsWebMessages)
   const quota = useAtomValue(quotaAtom)
-  if (AsyncResult.isSuccess(quota) && quota.value.length === 0) return null
-  const windows = AsyncResult.isSuccess(quota) ? quota.value : []
+  if (AsyncResult.isSuccess(quota) && quota.value.windows.length === 0) return null
+  const windows = AsyncResult.isSuccess(quota) ? quota.value.windows : []
   return (
     <ul aria-label={t("quotaTitle")} className="flex min-w-0 items-center gap-3 @md:gap-5">
       {windows.map((window) => (

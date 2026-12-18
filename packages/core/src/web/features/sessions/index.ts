@@ -13,6 +13,7 @@ export {
 } from "./components/conversation/useRequestAnswer.ts"
 export { OperationPreviewView } from "./components/OperationPreviewView.tsx"
 export { QuotaGauges } from "./components/QuotaGauges.tsx"
+export { AutomaticWorkHeld, QuotaMenu } from "./components/QuotaMenu.tsx"
 export { QuotaPill, useQuotaReached } from "./components/QuotaPill.tsx"
 export { RequestInPlace } from "./components/RequestInPlace.tsx"
 export { SessionConversation } from "./components/SessionConversation.tsx"
@@ -20,6 +21,7 @@ export { SessionLink } from "./components/SessionLink.tsx"
 export { SessionStatus } from "./components/SessionStatus.tsx"
 export { SessionTile } from "./components/SessionTile.tsx"
 export { makeAppComposer } from "./data/composers.ts"
+export { quotaMenuAtom } from "./data/quota.ts"
 export {
   cancelSleepAtom,
   composerTextAtom,

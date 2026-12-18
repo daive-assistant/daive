@@ -26,6 +26,7 @@ export type CoreShortcutId =
   | "goRuns"
   | "goWorkspaces"
   | "goPlugins"
+  | "quotaMenu"
   | "pageSearch"
   | "close"
   | "listDown"
@@ -69,6 +70,8 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   { id: "goRuns", keys: ["g r"], scope: "global", group: "everywhere" },
   { id: "goWorkspaces", keys: ["g w"], scope: "global", group: "everywhere" },
   { id: "goPlugins", keys: ["g p"], scope: "global", group: "everywhere" },
+  // The menu of Claude's limit: who spends, and where the pace leads.
+  { id: "quotaMenu", keys: ["g u"], scope: "global", group: "everywhere" },
   { id: "pageSearch", keys: ["/"], scope: "list", group: "everywhere" },
   { id: "close", keys: ["escape"], scope: "editor", group: "everywhere" },
   { id: "listDown", keys: ["j", "arrowdown"], scope: "list", group: "lists" },
