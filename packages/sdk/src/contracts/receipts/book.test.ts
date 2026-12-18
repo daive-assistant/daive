@@ -4,6 +4,7 @@ import {
   PermissionAnswered,
   SessionEntry,
   type SessionEvent,
+  TaskEnded,
   ToolResult,
   ToolUse,
   TurnFinished,
@@ -49,6 +50,19 @@ const script = () => {
       push(new TurnFinished({ error: null, costUsd, durationMs: 1000 })),
   }
 }
+
+const taskEnded = (toolUse: string, kind: "agent" | "shell", state: "done" | "failed" | "stopped") =>
+  new TaskEnded({
+    task: `task-${toolUse}`,
+    run: null,
+    toolUse,
+    kind,
+    label: "task",
+    state,
+    cause: null,
+    summary: null,
+    durationMs: null,
+  })
 
 const summaryOf = (entries: ReadonlyArray<SessionEntry>) => {
   const book = receiptBook(options)
@@ -270,6 +284,49 @@ describe("receiptBook", () => {
       ],
     )
     assert.strictEqual(receipt?.signal, "unclear")
+  })
+
+  it("gives a command in the background its end at its TaskEnded", () => {
+    const s = script()
+    s.message("go")
+    s.edit("src/a.ts")
+    const passing = s.call("Bash", { command: "pnpm test", run_in_background: true })
+    s.result(passing, "running")
+    const failing = s.call("Bash", { command: "pnpm lint", run_in_background: true })
+    s.result(failing, "running")
+    const stopped = s.call("Bash", { command: "pnpm build", run_in_background: true })
+    s.result(stopped, "running")
+    s.end()
+    s.push(taskEnded(passing, "shell", "done"))
+    s.push(taskEnded(failing, "shell", "failed"))
+    s.push(taskEnded(stopped, "shell", "stopped"))
+    const receipt = receiptsOf(s.entries, [0], options)[0]
+    assert.deepStrictEqual(
+      receipt?.commands.map((command) => [command.outcome, command.unclear]),
+      [
+        ["passed", null],
+        ["failed", null],
+        ["cut", null],
+      ],
+    )
+    assert.strictEqual(summaryOf(s.entries).signal, "failed")
+  })
+
+  it("lets a subagent in the background end at its TaskEnded", () => {
+    const s = script()
+    s.message("go")
+    const agent = s.call("Agent", { description: "explore", run_in_background: true })
+    s.result(agent, "started")
+    s.edit("src/a.ts")
+    s.bash("pnpm test")
+    assert.strictEqual(summaryOf(s.entries).signal, "unclear")
+    s.push(taskEnded(agent, "agent", "done"))
+    assert.strictEqual(summaryOf(s.entries).signal, "unclear")
+    s.edit("src/a.ts")
+    s.bash("pnpm test")
+    assert.strictEqual(summaryOf(s.entries).signal, "fresh")
+    s.push(taskEnded(agent, "agent", "done"))
+    assert.strictEqual(summaryOf(s.entries).signal, "fresh")
   })
 
   it("doubts a check a subagent worked after, not one it worked before", () => {

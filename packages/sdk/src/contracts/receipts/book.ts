@@ -344,7 +344,7 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
         }
         if (AGENT_TOOLS.has(event.tool)) {
           const background = field(event.input, "run_in_background") === true
-          // Run in the background, it ends only at its `TaskEnded`, which nothing gives yet.
+          // Run in the background, it ends only at its `TaskEnded`.
           if (background) openAgents++
           calls.set(event.id, { kind: "agent", background })
         }
@@ -405,6 +405,31 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
           code === null
             ? { outcome: "unclear", unclear: "noCode", exitCode: null }
             : codeOutcome(Number(code[1]), command.read),
+        )
+        return
+      }
+      case "TaskEnded": {
+        const call = calls.get(event.toolUse ?? "")
+        if (call === undefined) return
+        if (call.kind === "agent" && call.background && event.kind === "agent") {
+          calls.delete(event.toolUse ?? "")
+          openAgents = Math.max(0, openAgents - 1)
+          subagentEnd = seq
+          return
+        }
+        if (call.kind !== "command" || !call.command.background || event.kind !== "shell") return
+        calls.delete(event.toolUse ?? "")
+        const { command } = call
+        command.at = at
+        Object.assign(
+          command,
+          event.state === "done"
+            ? codeOutcome(0, command.read)
+            : event.state === "stopped"
+              ? { outcome: "cut", unclear: null, exitCode: null }
+              : command.read.checks.length === 0 || command.read.tells.fail
+                ? { outcome: "failed", unclear: null, exitCode: null }
+                : { outcome: "unclear", unclear: "noCode", exitCode: null },
         )
         return
       }
