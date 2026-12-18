@@ -69,3 +69,18 @@ export const tellOf = (run: Pick<RunSummary, "tell" | "status">): "told" | "owed
   const ended = run.status === "succeeded" || run.status === "failed" || run.status === "cancelled"
   return ended ? "owed" : null
 }
+
+/**
+ * The runs of the session whose ends go to Claude with my next message: ended and owed, either
+ * with my next message (`tell: "next"`) or to wake Claude while the session will not start a turn
+ * by itself (`holds`: I stopped it, or it failed or was interrupted). The oldest end first. Pure.
+ */
+export const nextMessageRunsOf = (
+  runs: ReadonlyArray<RunSummary>,
+  holds: boolean,
+): ReadonlyArray<RunSummary> =>
+  runs
+    .filter(
+      (run) => tellOf(run) === "owed" && (run.tell === "next" || (run.tell === "wake" && holds)),
+    )
+    .toSorted((a, b) => (a.endedAt ?? a.updatedAt) - (b.endedAt ?? b.updatedAt))

@@ -350,11 +350,18 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "card.peek": "Show its conversation",
     "card.unpeek": "Hide its conversation",
     "card.lost": "This run is no longer kept.",
-    "card.count": (p: { count: number; state: string }) =>
-      `${p.count} ${p.state.toLowerCase()}`,
+    "card.count": (p: { count: number; state: string }) => `${p.count} ${p.state.toLowerCase()}`,
     "card.runs": (p: { action: string; count: number }) => `${p.action} · ${p.count} runs`,
     "card.loading": "Reading the runs it launched",
     "card.loadFailed": "The runs it launched could not be read.",
     "card.stopFailed": "The run could not be stopped.",
+    "card.ended": (p: { label: string }) => `${p.label} ended · Claude goes on`,
+    "card.endedMany": (p: { count: number }) => `${p.count} runs ended · Claude goes on`,
+    "card.read": "What Claude read",
+    "card.unread": "Hide what Claude read",
+    "card.next": (p: { count: number }) =>
+      p.count === 1
+        ? "1 result goes to Claude with my next message"
+        : `${p.count} results go to Claude with my next message`,
   },
 })

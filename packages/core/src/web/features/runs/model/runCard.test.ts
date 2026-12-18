@@ -1,6 +1,13 @@
 import { literal, type RunSummary } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
-import { CARD_SHOWN_AT_MOST, cardCountsOf, cardRunsOf, cardShownOf, tellOf } from "./runCard.ts"
+import {
+  CARD_SHOWN_AT_MOST,
+  cardCountsOf,
+  cardRunsOf,
+  cardShownOf,
+  nextMessageRunsOf,
+  tellOf,
+} from "./runCard.ts"
 
 const run = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   id,
@@ -97,5 +104,21 @@ describe("tellOf", () => {
     // Interrupted is not an end: nothing is owed until it is resumed and ends.
     expect(tellOf({ tell: "wake", status: "interrupted" })).toBeNull()
     expect(tellOf({ tell: null, status: "succeeded" })).toBeNull()
+  })
+})
+
+describe("nextMessageRunsOf", () => {
+  const ended = (id: string, tell: RunSummary["tell"], endedAt: number) =>
+    run(id, { status: "succeeded", tell, endedAt })
+
+  it("keeps the ends owed with my next message, the oldest first", () => {
+    const runs = [ended("b", "next", 5), ended("a", "next", 2), ended("c", "told", 1), run("d")]
+    expect(nextMessageRunsOf(runs, false).map((one) => one.id)).toEqual(["a", "b"])
+  })
+
+  it("keeps an end that would wake Claude only while the session holds its letters", () => {
+    const runs = [ended("a", "wake", 1)]
+    expect(nextMessageRunsOf(runs, false)).toEqual([])
+    expect(nextMessageRunsOf(runs, true).map((one) => one.id)).toEqual(["a"])
   })
 })
