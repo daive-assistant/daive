@@ -6,6 +6,7 @@ import type {
   PermissionDecision,
   PermissionMode,
   PermissionRequest,
+  QuotaKind,
   QuotaWindow,
   SessionEvent,
   SessionResultSpec,
@@ -182,6 +183,19 @@ export interface BackgroundTasksChanged {
   readonly count: number
 }
 
+/**
+ * Claude Code refused the turn for want of quota. Told right before the `TurnFinished` in error of
+ * that same turn: the core waits for the reset instead of failing it.
+ */
+export interface TurnRefused {
+  readonly _tag: "TurnRefused"
+  readonly window: QuotaKind
+  /** `Opus`, `Sonnet` for a model's week; `null` otherwise. */
+  readonly model: string | null
+  /** Epoch ms; `null` when Claude Code gave no time, or not one. */
+  readonly resetsAt: number | null
+}
+
 /** What a process tells of its conversation. */
 export type ConversationEvent =
   | ConversationStarted
@@ -195,6 +209,7 @@ export type ConversationEvent =
   | ToolUse
   | ToolResult
   | StructuredOutput
+  | TurnRefused
   | TurnFinished
 
 /**

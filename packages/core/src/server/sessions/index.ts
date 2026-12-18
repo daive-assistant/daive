@@ -38,7 +38,7 @@ export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { QUOTA_POLL, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
-export { createInWorkspace, MAX_PROCESSES } from "./application/SessionsLive.ts"
+export { createInWorkspace, MAX_PROCESSES, PauseTiming } from "./application/SessionsLive.ts"
 export {
   type ClaudePluginFolder,
   type RegisteredTool,
@@ -75,6 +75,7 @@ export {
   type Parked,
   type SlashCommandsChanged,
   type StructuredOutput,
+  type TurnRefused,
 } from "./ports/ClaudeCode.ts"
 export {
   type SessionNoticeKind,
@@ -90,9 +91,12 @@ export { SessionHandlers } from "./rpc/handlers.ts"
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
  * `ChildProcessSpawner`.
  */
-export const SessionsLive = Layer.merge(
-  Layer.merge(PathCompletions.layer, SessionCommands.layer).pipe(
-    Layer.provideMerge(SessionsService.pipe(Layer.provideMerge(ToolRegistry.layer))),
+export const SessionsLive = Layer.merge(PathCompletions.layer, SessionCommands.layer).pipe(
+  Layer.provideMerge(
+    SessionsService.pipe(
+      Layer.provideMerge(ToolRegistry.layer),
+      // One cached read of the plan's limits, for the header and for a turn that was refused.
+      Layer.provideMerge(Quota.layer),
+    ),
   ),
-  Quota.layer,
 )

@@ -25,6 +25,7 @@ import {
   modeInEffectOf,
   optionsOf,
   quotaOf,
+  RefusalSignals,
   slashCommandsOf,
   TOOLS_SERVER,
   toolAnswerOf,
@@ -120,6 +121,7 @@ export const ClaudeCodeSdk = {
             }),
           )
           const drafts = new DraftBlocks()
+          const refusals = new RefusalSignals()
           const control = (run: () => Promise<unknown>) =>
             Effect.asVoid(Effect.tryPromise({ try: run, catch: claudeCodeErrorOf }))
           // Once the process started: the slash commands it can run (none told when it fails).
@@ -136,7 +138,7 @@ export const ClaudeCodeSdk = {
           return yield* withTurnSpans({
             events: Stream.fromAsyncIterable(claude, claudeCodeErrorOf).pipe(
               Stream.mapEffect((sent) => {
-                const events = eventsOf(sent, drafts)
+                const events = eventsOf(sent, drafts, refusals)
                 return sent.type === "system" && sent.subtype === "init"
                   ? Effect.map(commands, (more) => [...events, ...more])
                   : Effect.succeed(events)

@@ -86,9 +86,13 @@ export interface EngineHost {
   readonly askId: (cursor: Cursor) => Effect.Effect<string>
 }
 
-/** How a turn ended: `error` is what Claude Code says of a failed one, in its own words. */
+/**
+ * How a turn ended: `error` is what Claude Code says of a failed one, in its own words.
+ * `refusedInMs`: it was refused for want of quota, and the limit resets in that long.
+ */
 export interface TurnEnd {
   readonly error: string | null
+  readonly refusedInMs?: number
 }
 
 /** A conversation whose steps depend on the message it answers (`echo`). */
@@ -217,10 +221,16 @@ interface Vars {
   readonly said: Array<string> | null
 }
 
-type Flow = { readonly stop: false } | { readonly stop: true; readonly error: string | null }
+type Flow =
+  | { readonly stop: false }
+  | { readonly stop: true; readonly error: string | null; readonly refusedInMs?: number }
 
 const GO_ON: Flow = { stop: false }
-const stop = (error: string | null): Flow => ({ stop: true, error })
+const stop = (error: string | null, refusedInMs?: number): Flow => ({
+  stop: true,
+  error,
+  ...(refusedInMs === undefined ? {} : { refusedInMs }),
+})
 
 /** The answers of an `AskUserQuestion`, as later text reads them. */
 const answersOf = (decision: PermissionDecision): string =>
@@ -498,7 +508,10 @@ const playStep = (
         return GO_ON
       case "Quota": {
         const minutes = Math.max(1, Math.ceil(step.resetsInMs / 60_000))
-        return stop(`Claude usage limit reached. Your limit resets in ${minutes} minutes.`)
+        return stop(
+          `Claude usage limit reached. Your limit resets in ${minutes} minutes.`,
+          step.resetsInMs,
+        )
       }
       case "Fail":
         return stop(text(step.message))
@@ -531,5 +544,11 @@ export const playTurn = (
 ): Effect.Effect<TurnEnd> =>
   Effect.map(
     playSteps(host, steps, [], from?.cursor, { answers: from?.answers ?? null, said: null }),
-    (flow) => ({ error: flow.stop ? flow.error : null }),
+    (flow): TurnEnd =>
+      flow.stop
+        ? {
+            error: flow.error,
+            ...(flow.refusedInMs === undefined ? {} : { refusedInMs: flow.refusedInMs }),
+          }
+        : { error: null },
   )

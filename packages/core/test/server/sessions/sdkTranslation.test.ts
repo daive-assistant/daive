@@ -8,6 +8,7 @@ import {
   optionsOf,
   permissionResultOf,
   quotaOf,
+  RefusalSignals,
   type ToolsServer,
   userEvents,
 } from "../../../src/server/sessions/adapters/sdkTranslation.ts"
@@ -167,6 +168,118 @@ describe("eventsOf", () => {
     assert.strictEqual(failed?._tag === "TurnFinished" ? failed.limit : null, "turns")
     // A crash's zero is no total: the session keeps its own.
     assert.strictEqual(failed?._tag === "TurnFinished" ? failed.reportedUsd : undefined, null)
+  })
+
+  describe("a turn Claude Code refused for want of quota", () => {
+    const failure = {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Claude usage limit reached.",
+      total_cost_usd: 0.1,
+      duration_ms: 5,
+    }
+    const rejected = (info: object) =>
+      sent({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", ...info },
+      })
+    const limitedAssistant = sent({
+      type: "assistant",
+      parent_tool_use_id: null,
+      error: "rate_limit",
+      message: { role: "assistant", content: [{ type: "text", text: "You've hit your limit." }] },
+    })
+    const refusedBy = (...messages: ReadonlyArray<SDKMessage>) => {
+      const refusals = new RefusalSignals()
+      return messages.flatMap((message) => eventsOf(message, undefined, refusals))
+    }
+    const tags = (events: ReadonlyArray<{ readonly _tag: string }>) => events.map((e) => e._tag)
+
+    it("is told, right before the end in error, by a rejected event alone", () => {
+      const events = refusedBy(
+        rejected({ rateLimitType: "five_hour", resetsAt: 1_800_000_000 }),
+        sent(failure),
+      )
+      assert.deepStrictEqual(tags(events), ["ContextWindows", "TurnRefused", "TurnFinished"])
+      assert.deepStrictEqual(events[1], {
+        _tag: "TurnRefused",
+        window: "session",
+        model: null,
+        resetsAt: 1_800_000_000_000,
+      })
+    })
+
+    it("is told by the assistant's rate limit error alone, with no time", () => {
+      const events = refusedBy(limitedAssistant, sent(failure))
+      assert.deepStrictEqual(events[1], {
+        _tag: "TurnRefused",
+        window: "session",
+        model: null,
+        resetsAt: null,
+      })
+    })
+
+    it("keeps the sentence Claude Code made out of the conversation", () => {
+      assert.deepStrictEqual(refusedBy(limitedAssistant), [])
+    })
+
+    it("names the window, and the model of a model's week", () => {
+      const window = (rateLimitType: string) => {
+        const events = refusedBy(
+          rejected({ rateLimitType, resetsAt: 1_800_000_000_000 }),
+          sent(failure),
+        )
+        const refused = events.find((event) => event._tag === "TurnRefused")
+        return refused?._tag === "TurnRefused" ? [refused.window, refused.model] : null
+      }
+      assert.deepStrictEqual(window("seven_day"), ["week", null])
+      assert.deepStrictEqual(window("seven_day_opus"), ["model", "Opus"])
+      assert.deepStrictEqual(window("seven_day_sonnet"), ["model", "Sonnet"])
+      assert.deepStrictEqual(window("seven_day_overage_included"), ["session", null])
+    })
+
+    it("ignores the time of the extra usage's own limits", () => {
+      for (const info of [
+        { rateLimitType: "overage", resetsAt: 1_800_000_000 },
+        { rateLimitType: "five_hour", errorCode: "credits_required", resetsAt: 1_800_000_000 },
+      ]) {
+        const events = refusedBy(rejected(info), sent(failure))
+        assert.strictEqual((events[1] as { resetsAt: number | null }).resetsAt, null)
+      }
+    })
+
+    it("reads a time that is not one as none", () => {
+      const events = refusedBy(rejected({ rateLimitType: "five_hour", resetsAt: 0 }), sent(failure))
+      assert.strictEqual((events[1] as { resetsAt: number | null }).resetsAt, null)
+    })
+
+    it("tells nothing of a turn that ends well after a rejected event: extra usage took over", () => {
+      const events = refusedBy(
+        rejected({ rateLimitType: "five_hour", resetsAt: 1_800_000_000 }),
+        sent({ ...failure, is_error: false, result: "done" }),
+      )
+      assert.deepStrictEqual(tags(events), ["ContextWindows", "TurnFinished"])
+      // And its signal does not leak into the next turn.
+      const next = refusedBy(sent(failure))
+      assert.deepStrictEqual(tags(next), ["ContextWindows", "TurnFinished"])
+    })
+
+    it("tells nothing of an end on a limit of turns or budget, nor without a signal", () => {
+      for (const subtype of ["error_max_turns", "error_max_budget_usd"]) {
+        const events = refusedBy(limitedAssistant, sent({ ...failure, subtype, errors: [] }))
+        assert.deepStrictEqual(tags(events), ["ContextWindows", "TurnFinished"])
+      }
+      assert.deepStrictEqual(tags(refusedBy(sent(failure))), ["ContextWindows", "TurnFinished"])
+    })
+
+    it("counts an error subtype other than a limit as a failed end", () => {
+      const events = refusedBy(
+        limitedAssistant,
+        sent({ ...failure, subtype: "error_during_execution", errors: ["boom"] }),
+      )
+      assert.deepStrictEqual(tags(events), ["ContextWindows", "TurnRefused", "TurnFinished"])
+    })
   })
 
   it("measures the context of a call of the main conversation, before what it holds", () => {
@@ -388,6 +501,15 @@ describe("optionsOf", () => {
     const isolated = optionsOf(request(true), { HOME: "/home" }, closing, serve)
     assert.deepStrictEqual(isolated.settingSources, [])
     assert.deepStrictEqual(isolated.env, { HOME: "/home", ENABLE_CLAUDEAI_MCP_SERVERS: "false" })
+  })
+
+  it("has Daive wait for the usage limit, not Claude Code as well", () => {
+    assert.deepStrictEqual(optionsOf(request(), {}, closing, serve).settings, {
+      autoContinueAtUsageLimit: false,
+    })
+    assert.deepStrictEqual(optionsOf(request(true), {}, closing, serve).settings, {
+      autoContinueAtUsageLimit: false,
+    })
   })
 
   it("takes the project's configuration from the workspace's folder in a worktree", () => {

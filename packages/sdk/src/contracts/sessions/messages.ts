@@ -29,6 +29,17 @@ export const SessionsMessages = defineMessages("core.sessions", {
     interruptedByRestart: "Daive restarted while this session was working.",
     parked:
       "Nobody answered in time: Claude stopped there. Answering the request resumes the session.",
+    /** `until`: when the limit resets, epoch milliseconds: the turn resumes a minute later. */
+    quotaPaused: (p: { until: number }, f: Formatters) =>
+      `Claude's usage limit was reached. This turn resumes at ${f.time(p.until)}.`,
+    /** Claude refused again after the announced time, or while the pause held. */
+    quotaStillRefused: (p: { at: number; until: number }, f: Formatters) =>
+      `Still refused at ${f.time(p.at)}. Resumes at ${f.time(p.until)}.`,
+    quotaResumed: "Claude's usage limit reset. The turn goes on.",
+    quotaUnknownReset:
+      "Claude Code did not say when the limit resets. Send a message to try again.",
+    quotaGaveUp: (p: { tries: number }) =>
+      `Claude's usage limit still refuses after ${p.tries} tries. Send a message to try again.`,
     resultUnreadable: "Claude declared a result Daive cannot read.",
     notQueued: "This message no longer waits: it was already sent or taken out.",
     closeWhileWorking: "It is working: stop it first.",

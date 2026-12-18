@@ -296,6 +296,9 @@ describe("the scripted engine", () => {
 
       const quota = yield* playTurn(recording().host, [step.quota(90 * 60_000)])
       assert.match(quota.error ?? "", /usage limit.*90 minutes/)
+      // Refused for want of quota: the host is told when the limit resets.
+      assert.strictEqual(quota.refusedInMs, 90 * 60_000)
+      assert.isUndefined(failed.refusedInMs)
     }),
   )
 

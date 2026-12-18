@@ -28,6 +28,7 @@ import {
 import { Effect, Predicate, Schema } from "effect"
 import { MODEL_TEXTS } from "../../platform/index.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
+import { resetTimeOf } from "../domain/pause.ts"
 import type {
   Ask,
   AskOutcome,
@@ -37,6 +38,7 @@ import type {
   ConversationRequest,
   ModelWindow,
   SlashCommandsChanged,
+  TurnRefused,
 } from "../ports/ClaudeCode.ts"
 
 /**
@@ -173,6 +175,53 @@ export class DraftBlocks {
   }
 }
 
+/** A rate limit event as Claude Code sends it: only what a refusal reads of it. */
+type RateLimitInfo = Extract<SDKMessage, { readonly type: "rate_limit_event" }>["rate_limit_info"]
+
+/**
+ * What a process tells of a refusal for want of quota, kept for the turn that ends with an error:
+ * a `rate_limit_event` that was `rejected`, and an `assistant` message whose `error` is
+ * `rate_limit`. Either is enough to read that turn's end as a refusal; a turn that ends well, after
+ * a `rejected` (the extra usage took over), is none.
+ */
+export class RefusalSignals {
+  #rejected: RateLimitInfo | null = null
+  #limited = false
+
+  rejected(info: RateLimitInfo): void {
+    if (info.status === "rejected") this.#rejected = info
+  }
+
+  limited(): void {
+    this.#limited = true
+  }
+
+  /** The end of a turn: its refusal, if `failed` and a signal was told; the signals start over. */
+  end(failed: boolean): TurnRefused | null {
+    const rejected = this.#rejected
+    const limited = this.#limited
+    this.#rejected = null
+    this.#limited = false
+    if (!failed || (rejected === null && !limited)) return null
+    if (rejected === null)
+      return { _tag: "TurnRefused", window: "session", model: null, resetsAt: null }
+    const type = rejected.rateLimitType
+    // The time of the extra usage's own limits is not the plan's.
+    const ignored = type === "overage" || rejected.errorCode === "credits_required"
+    return {
+      _tag: "TurnRefused",
+      window:
+        type === "seven_day"
+          ? "week"
+          : type === "seven_day_opus" || type === "seven_day_sonnet"
+            ? "model"
+            : "session",
+      model: type === "seven_day_opus" ? "Opus" : type === "seven_day_sonnet" ? "Sonnet" : null,
+      resetsAt: ignored ? null : resetTimeOf(rejected.resetsAt),
+    }
+  }
+}
+
 const tokensOf = (usage: Readonly<Record<string, unknown>>, key: string): number => {
   const value = usage[key]
   return typeof value === "number" && Number.isFinite(value) ? value : 0
@@ -241,6 +290,7 @@ export const usageOf = (
 export const eventsOf = (
   sent: SDKMessage,
   drafts: DraftBlocks = new DraftBlocks(),
+  refusals: RefusalSignals = new RefusalSignals(),
 ): ReadonlyArray<ConversationEvent> => {
   switch (sent.type) {
     case "system":
@@ -262,19 +312,34 @@ export const eventsOf = (
       const draft = drafts.next(sent.event)
       return draft === null ? [] : [draft]
     }
+    case "rate_limit_event":
+      refusals.rejected(sent.rate_limit_info)
+      return []
     case "assistant": {
       if (sent.parent_tool_use_id !== null) return []
+      // Made by Claude Code to say the limit was reached: not what Claude answered, so not in the
+      // conversation (a script would read that sentence as the answer).
+      if (sent.error === "rate_limit") {
+        refusals.limited()
+        return []
+      }
       const context = contextOf(sent.message)
       return [...(context === null ? [] : [context]), ...assistantEvents(sent.message)]
     }
     case "user":
       return sent.parent_tool_use_id === null ? toolResults(sent.message) : []
-    case "result":
+    case "result": {
+      const failed =
+        sent.subtype === "success"
+          ? sent.is_error
+          : sent.subtype !== "error_max_turns" && sent.subtype !== "error_max_budget_usd"
+      const refused = refusals.end(failed)
       return [
         { _tag: "ContextWindows", windows: windowsOf(sent.modelUsage) },
         ...(sent.subtype === "success" && sent.structured_output !== undefined
           ? [{ _tag: "StructuredOutput" as const, value: sent.structured_output }]
           : []),
+        ...(refused === null ? [] : [refused]),
         new TurnFinished({
           error:
             sent.subtype === "success"
@@ -289,6 +354,7 @@ export const eventsOf = (
           ...(sent.subtype === "error_max_turns" ? { limit: "turns" as const } : {}),
         }),
       ]
+    }
     default:
       return []
   }
@@ -486,6 +552,8 @@ export const optionsOf = (
     ...(request.isolated === true ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
   },
   ...(request.isolated === true ? { settingSources: [] } : {}),
+  // Daive waits for the reset, and tells it: Claude Code does not wait on its own as well.
+  settings: { autoContinueAtUsageLimit: false },
   ...(request.configRoot === undefined ? {} : { projectConfigRoot: request.configRoot }),
   ...(request.resume
     ? { resume: request.sessionId }
