@@ -11,6 +11,7 @@ import {
   type SessionDraft,
   type SessionEntry,
   type SessionTasksChange,
+  type SessionTaskThread,
 } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
@@ -63,8 +64,16 @@ export interface FakeDaive {
   readonly setCommand: (id: string, command: RunningCommand | null) => Promise<void>
   /** A change of the tasks of the session `id` and what Claude waits on (`WatchSessionTasks`). */
   readonly changeTasks: (id: string, change: SessionTasksChange) => Promise<void>
+  /** A change of the thread of the subagent `task` of the session `id` (`WatchSessionTask`). */
+  readonly changeTaskThread: (id: string, task: string, change: SessionTaskThread) => Promise<void>
+  /** A value of the stream `tag` whose payload names no `id` (`WatchWork`). */
+  readonly emit: (tag: string, value: unknown) => Promise<void>
   /** How many times the stream `tag` (with that payload's `id`, if given) was subscribed. */
   readonly subscriptions: (tag: string, id?: string) => number
+  /** What a call `tag` that is not a stream answers, from its payload; never answered without. */
+  readonly answer: (tag: string, answer: (payload: unknown) => unknown) => void
+  /** The payloads of the calls `tag` that are not streams, in the order they were made. */
+  readonly calls: (tag: string) => ReadonlyArray<unknown>
 }
 
 /** Lets what was published reach the atoms, and React draw it. */
@@ -76,12 +85,17 @@ export const settle = () =>
 export const makeFakeDaive = (): FakeDaive => {
   const streams = new Map<string, Watched>()
   const counts = new Map<string, number>()
+  const answers = new Map<string, (payload: unknown) => unknown>()
+  const made = new Map<string, Array<unknown>>()
   const keyOf = (tag: string, payload: unknown) => {
-    const id =
-      typeof payload === "object" && payload !== null && "id" in payload
-        ? String((payload as { readonly id: unknown }).id)
+    const field = (name: string) =>
+      typeof payload === "object" && payload !== null && name in payload
+        ? String((payload as Readonly<Record<string, unknown>>)[name])
         : ""
-    return id === "" ? tag : `${tag}:${id}`
+    const id = field("id")
+    const task = field("task")
+    const key = id === "" ? tag : `${tag}:${id}`
+    return task === "" ? key : `${key}/${task}`
   }
   const watched = (key: string): Watched => {
     let found = streams.get(key)
@@ -92,7 +106,13 @@ export const makeFakeDaive = (): FakeDaive => {
     return found
   }
   const client = (tag: string, payload: unknown) => {
-    if (!tag.startsWith("Watch")) return Effect.never
+    if (!tag.startsWith("Watch")) {
+      return Effect.suspend(() => {
+        made.set(tag, [...(made.get(tag) ?? []), payload])
+        const answer = answers.get(tag)
+        return answer === undefined ? Effect.never : Effect.sync(() => answer(payload))
+      })
+    }
     const key = keyOf(tag, payload)
     return Stream.suspend(() => {
       counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -120,7 +140,14 @@ export const makeFakeDaive = (): FakeDaive => {
     setDraft: (id, draft) => publish(`WatchSessionDraft:${id}`, [draft], true),
     setCommand: (id, command) => publish(`WatchSessionCommand:${id}`, [command], true),
     changeTasks: (id, change) => publish(`WatchSessionTasks:${id}`, [change], false),
+    changeTaskThread: (id, task, change) =>
+      publish(`WatchSessionTask:${id}/${task}`, [change], false),
+    emit: (tag, value) => publish(tag, [value], false),
     subscriptions: (tag, id) => counts.get(id === undefined ? tag : `${tag}:${id}`) ?? 0,
+    answer: (tag, answer) => {
+      answers.set(tag, answer)
+    },
+    calls: (tag) => made.get(tag) ?? [],
   }
 }
 

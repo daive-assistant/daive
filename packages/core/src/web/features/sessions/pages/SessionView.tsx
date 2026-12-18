@@ -21,6 +21,7 @@ import { SessionBody } from "../components/SessionBody.tsx"
 import { OverviewSide } from "../components/session/OverviewSide.tsx"
 import { SessionHeader, type SessionTab } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
+import { TaskSide } from "../components/session/TaskSide.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import { closeSessionAtom, sessionRefusedAtom, setSessionOptionsAtom } from "../data/sessions.ts"
 import { densityAtom } from "../data/work.ts"
@@ -39,6 +40,8 @@ import {
   parseOpenSides,
   sidesOf,
   splitsFor,
+  taskOfSide,
+  taskSideOf,
   withOpenSide,
 } from "../model/sideModel.ts"
 import type { Turn } from "../model/turnsModel.ts"
@@ -116,19 +119,40 @@ export const SessionView = ({
   const targetSides = useTargetSides(worksOn)
   const [wantedSide, setWantedSide] = useState(() => readWantedSide(id))
   const [sideOpen, setSideOpen] = useState<SideOpen | null>(null)
-  const sideId = openSideOf(
-    wantedSide,
-    availableSidesOf([...sides.map(({ value }) => value.id), ...targetSides.map((one) => one.id)]),
-  )
+  // A task's side is open while the page lives: it is never kept for the next visit.
+  const sideTask = taskOfSide(wantedSide)
+  const sideId =
+    sideTask !== null
+      ? wantedSide
+      : openSideOf(
+          wantedSide,
+          availableSidesOf([
+            ...sides.map(({ value }) => value.id),
+            ...targetSides.map((one) => one.id),
+          ]),
+        )
   const overview = sideId === OVERVIEW_SIDE
   const side = sides.find(({ value }) => value.id === sideId) ?? null
   const targetSide = targetSides.find((one) => one.id === sideId) ?? null
-  const splitOpen = overview || side !== null || targetSide !== null
+  const splitOpen = overview || sideTask !== null || side !== null || targetSide !== null
+  // Where the focus was when a side opened: it goes back there when the side closes.
+  const focusBefore = useRef<HTMLElement | null>(null)
+  const splitNow = useRef(splitOpen)
+  splitNow.current = splitOpen
   const chooseSide = useCallback(
     (next: string | null, open: SideOpen | null = null) => {
+      if (next !== null && !splitNow.current) {
+        focusBefore.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+      }
       setWantedSide(next)
       setSideOpen(open)
-      writeWantedSide(id, next)
+      if (taskOfSide(next) === null) writeWantedSide(id, next)
+      if (next === null) {
+        const back = focusBefore.current
+        focusBefore.current = null
+        if (back?.isConnected === true) requestAnimationFrame(() => back.focus())
+      }
     },
     [id],
   )
@@ -170,6 +194,26 @@ export const SessionView = ({
   const toggleOverview = useCallback(() => toggleSide(OVERVIEW_SIDE), [toggleSide])
   // `+ N more` under the line « Now »: every piece of work, in the overview, which it never closes.
   const openOverview = useCallback(() => chooseSide(OVERVIEW_SIDE), [chooseSide])
+  // A thread of the margin, a row under the line, a task's end: its task beside.
+  const openTask = useCallback((task: string) => chooseSide(taskSideOf(task)), [chooseSide])
+  const openWork = useCallback(
+    (work: string) => {
+      if (!work.startsWith("run:")) openTask(work)
+    },
+    [openTask],
+  )
+  // « Show in the conversation »: the call that started a task, its old turn opened.
+  const { openTurn: openTurnOf } = reading
+  const showCall = useCallback(
+    (toolUse: string) => {
+      const item = items.find((one) => one.kind === "tool" && one.use.id === toolUse)
+      if (item === undefined) return
+      const turn = turns.find((one) => holdsSeq(one, item.seq))
+      if (turn !== undefined) openTurnOf(turn.key)
+      scrollToSeq(item.seq)
+    },
+    [items, turns, openTurnOf, scrollToSeq],
+  )
   usePageContext(
     sessionPartOf(
       session,
@@ -355,17 +399,20 @@ export const SessionView = ({
         seen={tab === "conversation"}
         wanted={wanted?.seq ?? null}
         onOverview={openOverview}
+        onOpenWork={openWork}
       />
     </div>
   )
 
   const sideTitle = overview
     ? t("overview")
-    : side !== null
-      ? text(side.value.title)
-      : targetSide !== null
-        ? targetSide.target.label
-        : undefined
+    : sideTask !== null
+      ? t("taskSideTitle")
+      : side !== null
+        ? text(side.value.title)
+        : targetSide !== null
+          ? targetSide.target.label
+          : undefined
   const beside = (
     <div className="relative flex h-full min-h-0 min-w-0">
       {conversationColumn}
@@ -433,7 +480,17 @@ export const SessionView = ({
                         receipts={reading.receipts}
                         panels={panels}
                         onReveal={scrollToSeq}
+                        onOpenTask={openTask}
                         onChanges={session.workspace === null ? null : () => onTab("changes")}
+                        onClose={() => chooseSide(null)}
+                      />
+                    ) : sideTask !== null ? (
+                      <TaskSide
+                        key={sideTask}
+                        session={session}
+                        task={sideTask}
+                        onOpenTask={openTask}
+                        onShowCall={showCall}
                         onClose={() => chooseSide(null)}
                       />
                     ) : side !== null ? (

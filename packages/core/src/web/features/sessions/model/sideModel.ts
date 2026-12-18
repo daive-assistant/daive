@@ -24,6 +24,21 @@ export const TARGET_SIDE = "target:"
  */
 export const OVERVIEW_SIDE = "core:overview"
 
+/** What starts the id of a side that shows one task of the session: `task:<id>`. */
+export const TASK_SIDE = "task:"
+
+/** What starts the id of a side that shows a run launched from the session: `run:<id>`. */
+export const RUN_SIDE = "run:"
+
+/** The side that shows the task `task`. */
+export const taskSideOf = (task: string): string => `${TASK_SIDE}${task}`
+
+/** The task a side shows, `null` for a side that shows none. */
+export const taskOfSide = (side: string | null): string | null =>
+  side?.startsWith(TASK_SIDE) === true && side.length > TASK_SIDE.length
+    ? side.slice(TASK_SIDE.length)
+    : null
+
 /** The sides a session can open: the overview first, then those that exist for it now. */
 export const availableSidesOf = (others: ReadonlyArray<string>): ReadonlyArray<string> => [
   OVERVIEW_SIDE,
