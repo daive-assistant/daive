@@ -1,4 +1,4 @@
-import { DraftSummary, Issue, Refused } from "@daive/sdk/contracts"
+import { DraftId, DraftSummary, Issue, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { AgentDocument } from "./document.ts"
@@ -56,12 +56,18 @@ export class AgentRpcs extends RpcGroup.make(
   /** My drafts of new agents, the latest change first, at once and on every change. */
   Rpc.make("WatchAgentDrafts", { success: Schema.Array(DraftSummary), stream: true }),
   /**
-   * "New agent", a template, a copy: a draft on disk at once (`<data>/drafts/<id>/agent.json`),
-   * holding `document` (the web makes it). `origin` says what it was made from.
+   * My first change of a new agent (empty, from a template, a copy), or my first message to Claude
+   * about it: its draft on disk (`<data>/drafts/<id>/agent.json`), holding `document` (the web
+   * makes it, and the `id`). Opening "New agent" calls nothing. Asked again with the same `id`, it
+   * gives the draft already there, as it is. `origin` says what it was made from.
    */
   Rpc.make("CreateAgentDraft", {
-    payload: { document: AgentDocument, origin: Schema.NullOr(Schema.String) },
-    success: Schema.Struct({ id: Schema.String }),
+    payload: {
+      id: DraftId,
+      document: AgentDocument,
+      origin: Schema.NullOr(Schema.String),
+    },
+    success: Schema.Struct({ id: DraftId, entry: AgentEntry }),
     error: Refused,
   }),
   /** The draft `id`, at once and on every change (Claude writes in it); `Gone` last. */

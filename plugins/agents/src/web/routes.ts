@@ -16,8 +16,8 @@ export const draftRoute = (id: string, claude = false): string =>
   pluginRoute(PLUGIN_ID, `/d/${id}${claude ? "?claude=1" : ""}`)
 
 /**
- * "New agent": a draft made at once, empty, from a template, a copy of `from`, or what a proposal
- * put in the editor; `claude` opens its author beside it.
+ * "New agent": the editor of a draft not made yet (my first change makes it), empty, from a
+ * template or a copy of `from`; `claude` opens its author beside it.
  */
 export const newRoute = (
   options: { readonly template?: string; readonly from?: string; readonly claude?: boolean } = {},

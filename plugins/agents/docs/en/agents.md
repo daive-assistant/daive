@@ -6,7 +6,7 @@ Its header offers **Create with Claude**, **Start from a template** and **New ag
 
 ## Drafts {#drafts}
 
-An agent I started and have not created yet is a draft (see [A draft first](editor.md#draft)). The **Drafts** list, above my agents, shows each with its title, where it comes from (a template, a copy), when it last changed, and **Claude is writing** while Claude is in a turn in it: **Resume** opens it again, the bin throws it away.
+An agent I started, with a first change or a first message to Claude, and have not created yet is a draft (see [A draft first](editor.md#draft)). The **Drafts** list, above my agents, shows each with its title, where it comes from (a template, a copy), when it last changed, and **Claude is writing** while Claude is in a turn in it: **Resume** opens it again, the bin throws it away.
 
 ## Search and filter
 
@@ -18,7 +18,7 @@ An agent I started and have not created yet is a draft (see [A draft first](edit
 
 **Edit** opens the agent's editor; the Claude button beside it, **Change with Claude**, opens it with the conversation open. The chevron unfolds the row: what will run (inputs, folder, model, autonomy, operations), the instructions, the agent's file and its last ten runs, with:
 
-- **Duplicate**: a draft that copies the agent, under a new name;
+- **Duplicate**: opens a copy of the agent in the editor, under a new name;
 - **See runs** of the agent;
 - **Delete**: a second click deletes its file; past runs stay.
 

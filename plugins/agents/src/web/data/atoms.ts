@@ -65,7 +65,7 @@ export const promoteAgentDraftAtom = AgentClient.mutation("PromoteAgentDraft")
 export const openAuthorAtom = AgentClient.mutation("OpenAuthor")
 
 /**
- * What the editor of `key` holds while I am elsewhere: `new`, `edit:<name>` or `draft:<id>`.
+ * What the editor of `key` holds while I am elsewhere: `edit:<name>` or `draft:<id>`.
  * `null` until I change something; set back to `null` by a save or "Discard my changes".
  */
 export interface DraftState {
@@ -82,10 +82,10 @@ export const agentDraftAtom = Atom.family((_key: string) =>
   Atom.make<DraftState | null>(null).pipe(Atom.keepAlive),
 )
 
-/** The key of the editor of `name`, or of a new agent. */
-export const draftKey = (name: string | null): string => (name === null ? "new" : `edit:${name}`)
+/** The key of the editor of the agent `name`. */
+export const draftKey = (name: string): string => `edit:${name}`
 
-/** The key of the editor of the draft `id` on disk: what I typed and is not written yet. */
+/** The key of the editor of the draft `id`, made or not: what I typed and is not written yet. */
 export const fileDraftKey = (id: string): string => `draft:${id}`
 
 /** The agent just saved: its row of the list scrolls into view and glows. */

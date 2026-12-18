@@ -4,6 +4,7 @@ import {
   issueText,
   pageField,
   Refused,
+  type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -29,13 +30,14 @@ import {
   navigate,
   type PageProps,
   useAutosave,
+  useDraftPage,
   usePageContext,
   useQuery,
   useShortcut,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
 import {
   Braces,
   Cpu,
@@ -54,11 +56,11 @@ import {
   TriangleAlert,
   Zap,
 } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AgentMessages } from "../../messages.ts"
-import { type AgentDocument, emptyDocument } from "../../shared/document.ts"
+import type { AgentDocument } from "../../shared/document.ts"
 import { NO_CATALOG } from "../../shared/issues.ts"
-import type { AgentEntry } from "../../shared/rpcs.ts"
+import type { AgentDraftState, AgentEntry } from "../../shared/rpcs.ts"
 import { documentOfTemplate, templateOf } from "../../shared/templates.ts"
 import { type AuthorSubject, useAuthorDock } from "../components/AuthorDock.tsx"
 import { FilePreview, LaunchPreview } from "../components/editor/Aside.tsx"
@@ -99,6 +101,7 @@ import {
   countBySection,
   type Draft,
   draftOfFile,
+  draftOfNew,
   draftOfSaved,
   duplicateOf,
   editorIssues,
@@ -108,6 +111,7 @@ import {
   issuesByAnchor,
   REQUIRED,
   type SectionId,
+  sameDocument,
   sectionAnchor,
   sectionOfPath,
   sectionsShown,
@@ -163,6 +167,10 @@ const useBreadcrumb = () => {
 
 type EditorCatalog = Pick<CatalogSnapshot, "targetKinds" | "operations" | "tools">
 
+/** Whether the file of a draft says what the editor holds. */
+const isSameAs = (entry: AgentEntry, document: AgentDocument): boolean =>
+  entry.document !== null && sameDocument(entry.document, document)
+
 interface EditorProps {
   /** Where the editor starts when nothing is kept: the file, or the draft on disk. */
   readonly initial: Draft
@@ -171,18 +179,26 @@ interface EditorProps {
   readonly catalog: EditorCatalog
   /** The keys other agents have: a key taken shows as I type. */
   readonly taken: ReadonlySet<string>
-  /** The file as it is on disk now. */
-  readonly entry: AgentEntry
+  /** The file as it is on disk now; `null`: a new agent's draft, not made yet. */
+  readonly entry: AgentEntry | null
   /** The author docked beside the form: what it is tied to. */
   readonly author: AuthorSubject
   /** The dock opens unfolded ("Change with Claude", `?claude=1`). */
   readonly claude: boolean
   /**
-   * A draft on disk: what I type is written there as I go (Claude reads it), and "Create the
-   * agent" saves it once into my agents. `onWritten` gives what the write left on disk.
+   * A draft: what I type is written there as I go (Claude reads it), and "Create the agent" saves
+   * it once into my agents. While it is not `made`, the first write makes it, under its `id`, and
+   * says it (`onMade`). `onWritten` gives what a write left on disk; `origin`, what a new one is
+   * made from.
    */
   readonly draftFile?:
-    | { readonly id: string; readonly onWritten: (entry: AgentEntry) => void }
+    | {
+        readonly id: string
+        readonly made: boolean
+        readonly origin: string | null
+        readonly onWritten: (entry: AgentEntry) => void
+        readonly onMade: () => void
+      }
     | undefined
 }
 
@@ -199,9 +215,9 @@ const Editor = ({
   const t = useT(AgentMessages)
   const save = useAtomSet(saveAgentAtom, { mode: "promiseExit" })
   const promote = useAtomSet(promoteAgentDraftAtom, { mode: "promiseExit" })
+  const createDraft = useAtomSet(createAgentDraftAtom, { mode: "promiseExit" })
   const writeDraft = useAtomSet(writeAgentDraftAtom, { mode: "promiseExit" })
   const setSaved = useAtomSet(savedAgentAtom)
-  const dock = useAuthorDock(author, claude)
   const [stored, setStored] = useAtom(agentDraftAtom(stateKey))
   // What I changed is kept while I am elsewhere; a draft back to where it started follows the file.
   const state: DraftState =
@@ -223,7 +239,7 @@ const Editor = ({
   const isNew = draft.previous === null
   const dirty = isDirty(draft)
   // The file changed under my unsaved edits: Claude wrote in it, or another tab saved it.
-  const stale = dirty && entry.digest !== draft.base
+  const stale = dirty && entry !== null && entry.digest !== draft.base
   const found = editorIssues(draft, catalog, taken)
   const blocking = found.blocking
   const environment = found.environment
@@ -238,33 +254,66 @@ const Editor = ({
 
   // A draft on disk is written as I type, a moment after: Claude reads what I wrote. Not while
   // "Create the agent" saves it: the save takes what I typed, and the draft is gone after it.
+  // A new one is made by its first write, at once: writes go one at a time, and the draft's id is
+  // known before, so that there is one, whatever I do meanwhile.
+  const unmade = draftFile !== undefined && !draftFile.made
+  const [makeFailure, setMakeFailure] = useState<Text | null>(null)
+  const makeFailureRef = useRef<Text | null>(null)
   const autosave = useAutosave({
     key: JSON.stringify(document),
     dirty: draftFile !== undefined && dirty && !stale && !pending,
+    ...(unmade ? { delay: 0 } : {}),
     save: async () => {
       if (draftFile === undefined) return true
-      const exit = await writeDraft({
-        payload: { id: draftFile.id, document, base: draft.base },
-      })
-      if (Exit.isFailure(exit)) return false
-      draftFile.onWritten(exit.value)
+      const { id, made, origin } = draftFile
+      const told = (failure: Text | null) => {
+        makeFailureRef.current = failure
+        setMakeFailure(failure)
+      }
+      const create = async (): Promise<AgentEntry | null> => {
+        const exit = await createDraft({ payload: { id, document, origin } })
+        told(Exit.isFailure(exit) ? causeTextOf(exit.cause) : null)
+        return Exit.isSuccess(exit) ? exit.value.entry : null
+      }
+      const write = async (base: string | null): Promise<AgentEntry | null> => {
+        const exit = await writeDraft({ payload: { id, document, base } })
+        return Exit.isSuccess(exit) ? exit.value : null
+      }
+      // Asked by a message to Claude or by "Create the agent", with nothing of mine to write.
+      if (made && !dirty) return true
+      let now = made ? await write(draft.base) : await create()
+      // Made already by an answer that never came back: what I typed since is written over it.
+      if (!made && now !== null && !isSameAs(now, document)) now = await write(now.digest)
+      if (now === null) return false
+      const { digest } = now
+      draftFile.onWritten(now)
       // What I typed since stays mine; what was written is the draft's from now on.
       setStored((current) =>
         current === null
           ? null
-          : { ...current, draft: { ...current.draft, saved: document, base: exit.value.digest } },
+          : { ...current, draft: { ...current.draft, saved: document, base: digest } },
       )
+      if (!made) draftFile.onMade()
       return true
     },
   })
+  /** The draft on disk before something is done with it: `null`, or why it could not be made. */
+  const { flush } = autosave
+  const ensureMade = useCallback(
+    async (): Promise<Text | null> =>
+      (await flush()) ? null : (makeFailureRef.current ?? AgentMessages.text("draft.createFailed")),
+    [flush],
+  )
+  const dock = useAuthorDock(author, claude, unmade ? ensureMade : undefined)
 
   // Closing the tab loses what is not saved: the browser asks. Another page keeps it.
+  const unwritten = dirty && (draftFile === undefined || unmade)
   useEffect(() => {
-    if (!dirty || draftFile !== undefined) return
+    if (!unwritten) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty, draftFile])
+  }, [unwritten])
 
   const change = (next: Draft, field: string) => {
     setStored({
@@ -294,6 +343,14 @@ const Editor = ({
       return
     }
     setPending(true)
+    if (unmade) {
+      const refusal = await ensureMade()
+      if (refusal !== null) {
+        setPending(false)
+        setFailure(<TextView text={refusal} />)
+        return
+      }
+    }
     const exit =
       draftFile === undefined
         ? await save({ payload: { document, previous: draft.previous, base: draft.base } })
@@ -398,9 +455,15 @@ const Editor = ({
           breadcrumb={useBreadcrumb()}
           description={
             draftFile !== undefined ? (
-              <DraftStatus state={autosave.state} />
+              <DraftStatus
+                state={
+                  unmade && (autosave.state === "idle" || (!dirty && autosave.state === "failed"))
+                    ? "unborn"
+                    : autosave.state
+                }
+              />
             ) : (
-              <span title={entry.file}>
+              <span title={entry?.file}>
                 {t("editor.fileIs")} <span className="font-mono text-[13px]">{file}</span>
               </span>
             )
@@ -409,6 +472,27 @@ const Editor = ({
       }
     >
       <div className="flex flex-col gap-4">
+        {unmade && dirty && makeFailure !== null ? (
+          <Banner
+            tone="danger"
+            icon={TriangleAlert}
+            actions={
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RotateCcw}
+                onClick={() => void autosave.flush()}
+              >
+                {t("draft.retry")}
+              </Button>
+            }
+          >
+            <span className="font-medium">{t("draft.createFailed")}</span>
+            <span className="block break-words">
+              <TextView text={makeFailure} />
+            </span>
+          </Banner>
+        ) : null}
         {stale ? (
           <Banner
             tone="waiting"
@@ -423,7 +507,7 @@ const Editor = ({
                   size="sm"
                   onClick={() =>
                     // Mine over it: the next write or save starts from what is there now.
-                    setStored({ ...state, draft: { ...draft, base: entry.digest } })
+                    setStored({ ...state, draft: { ...draft, base: entry?.digest ?? null } })
                   }
                 >
                   {t("editor.keepMine")}
@@ -644,93 +728,6 @@ export const AgentEditPage = ({ params }: PageProps) => {
   )
 }
 
-/**
- * `/p/agents/new` (`?template=<id>`, `?from=<name>`, `?claude=1`): makes a draft on disk at once,
- * empty, from a template or a copy (or what a proposal put in the editor), then opens its editor.
- */
-export const AgentNewPage = () => {
-  usePageContext({
-    owner: PLUGIN_ID,
-    kind: "page",
-    fields: { page: pageField.technical("new") },
-  })
-  const t = useT(AgentMessages)
-  const text = useText()
-  const query = useQuery()
-  const { agents, all } = useAgents()
-  const [stored, setStored] = useAtom(agentDraftAtom(draftKey(null)))
-  const create = useAtomSet(createAgentDraftAtom, { mode: "promiseExit" })
-  const [failure, setFailure] = useState<ReactNode>(null)
-  const started = useRef(false)
-  const templateId = query.get("template")
-  const from = query.get("from")
-  const claude = query.get("claude") === "1"
-  const template = templateId === null ? undefined : templateOf(templateId)
-  const source = from === null ? undefined : all?.find((one) => one.name === from)
-  const waiting = from !== null && all === null && AsyncResult.isInitial(agents)
-  // A copy needs the agents: when they could not be read, say so rather than "not found".
-  const unreadable = from !== null && all === null && AsyncResult.isFailure(agents)
-  const missing =
-    (from !== null &&
-      !waiting &&
-      !unreadable &&
-      (source === undefined || source.document === null)) ||
-    (templateId !== null && template === undefined)
-
-  useEffect(() => {
-    if (started.current || waiting || missing || unreadable) return
-    started.current = true
-    const taken = new Set((all ?? []).map((one) => one.name))
-    // What a proposal of the author put in the editor, if it is there.
-    const proposed = stored !== null && isDirty(stored.draft) ? stored.draft.document : null
-    const document: AgentDocument =
-      source?.document != null
-        ? duplicateOf(source.document, t("editor.copyOf", { label: source.document.label }), taken)
-            .document
-        : template !== undefined
-          ? documentOfTemplate(template, text)
-          : (proposed ?? emptyDocument())
-    const origin =
-      template !== undefined ? `template:${template.id}` : from !== null ? `copy:${from}` : null
-    void create({ payload: { document, origin } }).then((exit) => {
-      if (Exit.isFailure(exit)) {
-        started.current = false
-        setFailure(<TextView text={causeTextOf(exit.cause)} />)
-        return
-      }
-      if (proposed !== null) setStored(null)
-      navigate(draftRoute(exit.value.id, claude), { replace: true })
-    })
-  }, [
-    waiting,
-    missing,
-    unreadable,
-    all,
-    source,
-    template,
-    from,
-    stored,
-    create,
-    setStored,
-    t,
-    text,
-    claude,
-  ])
-
-  if (unreadable && AsyncResult.isFailure(agents)) {
-    return <Unreadable cause={<TextView text={causeTextOf(agents.cause)} />} />
-  }
-  if (missing) return <NotFound />
-  if (failure !== null) {
-    return (
-      <Page>
-        <ErrorState title={t("draft.createFailed")} message={failure} />
-      </Page>
-    )
-  }
-  return <Loading />
-}
-
 /** A draft whose `agent.json` does not read (half written, or broken): why, Claude beside it. */
 const BrokenDraft = ({ id, entry }: { readonly id: string; readonly entry: AgentEntry }) => {
   const t = useT(AgentMessages)
@@ -793,33 +790,96 @@ const DraftGone = () => {
   )
 }
 
+/** What a new agent starts from, as the address of "New agent" says it. */
+type Start =
+  | { readonly _tag: "Loading" | "Missing" }
+  | { readonly _tag: "Unreadable"; readonly cause: ReactNode }
+  | { readonly _tag: "Ready"; readonly draft: Draft; readonly origin: string | null }
+
 /**
- * `/p/agents/d/:id`: the editor of a draft on disk, Claude docked beside it writing its
- * `agent.json`; what I type is written there too, and the first "Create the agent" names it.
+ * What the editor of a new agent shows before its draft is made: an empty agent, a template
+ * (`?template=<id>`) or a copy of one of mine (`?from=<name>`), which needs my agents.
+ */
+const useStart = (start: URLSearchParams | null): Start => {
+  const t = useT(AgentMessages)
+  const text = useText()
+  const { agents, all } = useAgents()
+  const templateId = start?.get("template") ?? null
+  const from = start?.get("from") ?? null
+  return useMemo((): Start => {
+    const ready = (document: AgentDocument | undefined, origin: string | null): Start => ({
+      _tag: "Ready",
+      draft: draftOfNew(document),
+      origin,
+    })
+    if (from !== null) {
+      if (all === null) {
+        return AsyncResult.isFailure(agents)
+          ? { _tag: "Unreadable", cause: <TextView text={causeTextOf(agents.cause)} /> }
+          : { _tag: "Loading" }
+      }
+      const source = all.find((one) => one.name === from)?.document ?? null
+      if (source === null) return { _tag: "Missing" }
+      const taken = new Set(all.map((one) => one.name))
+      const copy = duplicateOf(source, t("editor.copyOf", { label: source.label }), taken)
+      return ready(copy.document, `copy:${from}`)
+    }
+    if (templateId !== null) {
+      const template = templateOf(templateId)
+      return template === undefined
+        ? { _tag: "Missing" }
+        : ready(documentOfTemplate(template, text), `template:${template.id}`)
+    }
+    return ready(undefined, null)
+  }, [agents, all, from, templateId, t, text])
+}
+
+/** Nothing is followed while the draft is not on disk yet. */
+const notMade: Atom.Atom<AsyncResult.AsyncResult<AgentDraftState, unknown>> = Atom.make(
+  AsyncResult.initial<AgentDraftState, unknown>(),
+)
+
+/**
+ * `/p/agents/new` (`?template=<id>`, `?from=<name>`, `?claude=1`) and `/p/agents/d/:id`: the editor
+ * of a draft, Claude docked beside it writing its `agent.json`; what I type is written there too,
+ * and the first "Create the agent" names it. "New agent" writes nothing as it opens: my first
+ * change, or my first message to Claude, makes the draft, which then has its own address.
  */
 export const AgentDraftPage = ({ params }: PageProps) => {
-  const id = params.id ?? ""
+  const claude = useQuery().get("claude") === "1"
+  const { id, start, onMade } = useDraftPage(params.id ?? null, (one) => draftRoute(one, claude))
   usePageContext({
     owner: PLUGIN_ID,
     kind: "page",
-    fields: { page: pageField.technical("draft"), draft: pageField.technical(id) },
+    fields:
+      start === null
+        ? { page: pageField.technical("draft"), draft: pageField.technical(id) }
+        : { page: pageField.technical("new") },
   })
-  const query = useQuery()
-  const result = useAtomValue(agentDraftFileAtom(id))
+  const result = useAtomValue(start === null ? agentDraftFileAtom(id) : notMade)
+  const from = useStart(start)
   const { all } = useAgents()
   const catalog = useCatalog()
   // What my last write left, until the file says it (or says something newer).
   const [written, setWritten] = useState<{
+    readonly id: string
     readonly entry: AgentEntry
-    readonly before: string
+    readonly before: string | null
   } | null>(null)
-  const watched = AsyncResult.isSuccess(result) ? result.value : null
+  const mine = written !== null && written.id === id ? written : null
+  // Just made, its file is not followed yet: what its making wrote.
+  const watched: AgentDraftState | null = AsyncResult.isSuccess(result)
+    ? result.value
+    : AsyncResult.isInitial(result) && mine !== null
+      ? { _tag: "Draft", id, entry: mine.entry }
+      : null
   const savedAs = watched?._tag === "Gone" ? watched.savedAs : null
   useEffect(() => {
     if (savedAs !== null) navigate(editorRoute(savedAs), { replace: true })
   }, [savedAs])
-  if (AsyncResult.isInitial(result)) return <Loading />
-  if (watched === null) {
+  if (watched?._tag === "Gone") return savedAs === null ? <DraftGone /> : <Loading />
+  if (watched === null && start === null) {
+    if (AsyncResult.isInitial(result)) return <Loading />
     // A draft that does not exist is refused; any other failure says why.
     return AsyncResult.isFailure(result) &&
       Option.getOrUndefined(Cause.findErrorOption(result.cause)) instanceof Refused ? (
@@ -830,23 +890,38 @@ export const AgentDraftPage = ({ params }: PageProps) => {
       />
     )
   }
-  if (watched._tag === "Gone") return savedAs === null ? <DraftGone /> : <Loading />
+  if (watched === null) {
+    if (from._tag === "Loading") return <Loading />
+    if (from._tag === "Missing") return <NotFound />
+    if (from._tag === "Unreadable") return <Unreadable cause={from.cause} />
+  }
+  const followed = watched?.entry ?? null
   const entry =
-    written !== null && watched.entry.digest === written.before ? written.entry : watched.entry
-  if (entry.document === null) return <BrokenDraft id={id} entry={entry} />
+    followed !== null && mine !== null && followed.digest === mine.before ? mine.entry : followed
+  if (entry !== null && entry.document === null) return <BrokenDraft id={id} entry={entry} />
   return (
     <Editor
       key={id}
       stateKey={fileDraftKey(id)}
-      initial={draftOfFile(entry.document, entry.digest)}
+      initial={
+        entry !== null && entry.document !== null
+          ? draftOfFile(entry.document, entry.digest)
+          : from._tag === "Ready"
+            ? from.draft
+            : draftOfNew()
+      }
       catalog={catalog}
       taken={new Set((all ?? []).map((one) => one.name))}
       entry={entry}
       author={{ draft: id }}
-      claude={query.get("claude") === "1"}
+      claude={claude}
       draftFile={{
         id,
-        onWritten: (next) => setWritten({ entry: next, before: watched.entry.digest }),
+        made: entry !== null,
+        origin: from._tag === "Ready" ? from.origin : null,
+        onWritten: (next) =>
+          setWritten({ id, entry: next, before: followed === null ? null : followed.digest }),
+        onMade,
       }}
     />
   )

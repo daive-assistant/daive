@@ -5,6 +5,7 @@ import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
 import {
   isTextKey,
   literal,
+  newDraftId,
   type Refused,
   type Session,
   type SessionEntry,
@@ -204,6 +205,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
       Effect.gen(function* () {
         const agents = yield* pluginClient("agents", AgentRpcs)
         const { id } = yield* agents.CreateAgentDraft({
+          id: newDraftId(Date.now(), Math.random()),
           document: { ...review, name: "", label: "" },
           origin: "template:review",
         })
@@ -254,7 +256,11 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
     it.effect("is refused with its problems when it is not ready, stays, then is thrown away", () =>
       Effect.gen(function* () {
         const agents = yield* pluginClient("agents", AgentRpcs)
-        const { id } = yield* agents.CreateAgentDraft({ document: review, origin: null })
+        const { id } = yield* agents.CreateAgentDraft({
+          id: newDraftId(Date.now(), Math.random()),
+          document: review,
+          origin: null,
+        })
         const error = yield* Effect.flip(
           agents.PromoteAgentDraft({ id, document: { ...review, name: "" } }),
         )

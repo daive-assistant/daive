@@ -7,7 +7,7 @@ import { ProposalCard } from "./components/ProposalCard.tsx"
 import { agentsAtom, agentsBadgeAtom, PLUGIN_ID } from "./data/atoms.ts"
 import { AGENT_KIND } from "./model/list.ts"
 import { AGENT_PREFIX, agentsFor, launchTargetsOf } from "./model/mention.ts"
-import { AgentDraftPage, AgentEditPage, AgentNewPage } from "./pages/AgentEditorPage.tsx"
+import { AgentDraftPage, AgentEditPage } from "./pages/AgentEditorPage.tsx"
 import { AgentsPage } from "./pages/AgentsPage.tsx"
 import { TemplatesPage } from "./pages/TemplatesPage.tsx"
 
@@ -54,8 +54,19 @@ export default defineWebPlugin({
       component: TemplatesPage,
       title: AgentMessages.text("templates.title"),
     },
-    { path: "/new", component: AgentNewPage, title: AgentMessages.text("editor.newTitle") },
-    { path: "/d/:id", component: AgentDraftPage, title: AgentMessages.text("editor.newTitle") },
+    // One page: a new agent's editor stays as it is when its draft is made and gets its address.
+    {
+      path: "/new",
+      component: AgentDraftPage,
+      title: AgentMessages.text("editor.newTitle"),
+      frame: "draft",
+    },
+    {
+      path: "/d/:id",
+      component: AgentDraftPage,
+      title: AgentMessages.text("editor.newTitle"),
+      frame: "draft",
+    },
     { path: "/a/:name", component: AgentEditPage, title: AgentMessages.text("page.title") },
   ],
   navigation: [{ label: AgentMessages.text("nav"), icon: Bot, order: 30, badge: agentsBadgeAtom }],

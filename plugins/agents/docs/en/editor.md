@@ -4,7 +4,7 @@ The editor shows the whole agent on one page, in numbered sections. Beside them,
 
 ## A draft first {#draft}
 
-**New agent**, a template's **Use this template** and **Duplicate** each open a **draft**: a new agent at an address of its own, kept on disk as I type. Until I create it, the **Agents** page lists it under **Drafts**, where **Resume** takes it up again and the bin throws it away. Leaving it costs nothing.
+**New agent**, a template's **Use this template** and **Duplicate** each open the editor of a new agent, and write nothing: the header says **Kept from my first change**. My first change, or my first message to Claude, makes the **draft**: from then on it has an address of its own and is kept on disk as I type. If it cannot be made, a banner says why, what I typed stays, and **Try again** makes it. Until I create it, the **Agents** page lists it under **Drafts**, where **Resume** takes it up again and the bin throws it away. Leaving it costs nothing.
 
 **Create the agent** saves the draft into the project's agents, as `agents/<key>.json`, and the editor goes on with the saved agent, its conversation with Claude still beside it. In a saved agent, **Save** (<kbd>⌘ S</kbd>, <kbd>Ctrl S</kbd>) writes its file; my changes are kept while I go elsewhere, until I save them or **Discard my changes**.
 
@@ -12,7 +12,7 @@ The editor shows the whole agent on one page, in numbered sections. Beside them,
 
 Claude is docked on the right of the editor, folded or open. In a draft, it writes the draft's file and the form fills in as it writes; in a saved agent, it writes `agents/<key>.json`, and the form follows. It reads my agents, the kinds of target and the operations of Daive, and checks the agent as Daive sees it. Nothing is created or saved without my click.
 
-- **Create with Claude**, on the **Agents** page, opens a new draft with the conversation open.
+- **Create with Claude**, on the **Agents** page, opens a new agent with the conversation open; my first message makes its draft.
 - **Change with Claude**, the Claude button of a row, opens that agent's editor with the conversation open.
 
 If Claude changes the draft while I type, a banner lets me take its version or **Keep mine**. If a saved agent changed since I started changing it (by Claude, by hand, or by a colleague's commit), a banner says so: **Reload** takes the file as it is, **Keep mine** lets my save replace it.
