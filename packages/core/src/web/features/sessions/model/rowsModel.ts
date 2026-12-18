@@ -4,6 +4,7 @@
  */
 import type { SessionDraft } from "@daive/sdk/contracts"
 import { GROUP_FROM, type Item, isRequestTool, type ToolItem } from "./conversationModel.ts"
+import type { Density } from "./densityModel.ts"
 import { isFailedResult } from "./toolLooks.ts"
 import type { Turn } from "./turnsModel.ts"
 
@@ -57,8 +58,17 @@ export type Row =
       readonly landed: AnswerItem | null
       readonly writing: WritingPlace | null
     }
+  /** What `summary` folds between two rows it keeps (« 9 steps »): `count` leaves thinking out. */
+  | {
+      readonly kind: "steps"
+      readonly key: `steps-${number}`
+      readonly count: number
+      readonly items: ReadonlyArray<Item>
+    }
 
 export interface RowsOptions {
+  /** How much is drawn; `normal` when absent. */
+  readonly density?: Density | undefined
   /**
    * A call that stands on its own line: one that started a task (its line is the task's), one of
    * a tool whose card a plugin shows open.
@@ -126,7 +136,51 @@ const sameRow = (a: Row, b: Row): boolean => {
         a.landed === b.landed &&
         samePlace(a.writing, b.writing)
       )
+    case "steps":
+      return b.kind === "steps" && a.count === b.count && sameObjects(a.items, b.items)
   }
+}
+
+/** The subagents' tools: their call is the start of a task, which `summary` keeps. */
+const TASK_TOOLS: ReadonlySet<string> = new Set(["Task", "Agent"])
+
+/**
+ * What `summary` keeps of an answer, besides its last text: what waits for me, an error, a result
+ * declared, a task's start and end, Daive's sentences, the end of the answer.
+ */
+const keptInSummary = (item: Item, standsAlone: (call: ToolItem) => boolean): boolean => {
+  switch (item.kind) {
+    case "tool":
+      return (
+        asks(item) ||
+        standsAlone(item) ||
+        TASK_TOOLS.has(item.use.tool) ||
+        (item.result !== null && isFailedResult(item.result))
+      )
+    case "request":
+      return item.answer === null
+    case "assistant":
+    case "thinking":
+      return false
+    default:
+      return true
+  }
+}
+
+/**
+ * The rank of the block of text `summary` shows in `turn`: the one being written, else the last
+ * that landed; `-1` when none.
+ */
+const lastTextOf = (turn: Turn, writing: WritingPlace | null): number => {
+  if (writing !== null && !writing.cut && writing.block === "text") return writing.rank
+  let rank = 0
+  let last = -1
+  for (const item of turn.answer) {
+    if (!isAnswer(item)) continue
+    if (item.kind === "assistant") last = rank
+    rank++
+  }
+  return last
 }
 
 /** The keys of the runs of `answer`, in order: what a turn reads of my folds. */
@@ -157,8 +211,10 @@ export const runKeysOf = (
  * a row on, a `run` header comes first, its calls follow while it is open; fewer calls stand alone,
  * on the same keys (`call-<seq>`), so that a group that forms keeps their nodes. A block of text or
  * thinking is `answer-<turn>-<rank>`, drawn and written on the same key; the block being written
- * comes last until it lands. Rows equal to `before`'s are those very objects, and `before` itself
- * when nothing changed.
+ * comes last until it lands. In `everything`, no group forms: every call is its `call-<seq>` row.
+ * In `summary` (unless the turn holds `hit`), what it does not keep folds into `steps-<seq>` rows,
+ * one per run between two rows it keeps, and a block of thinking being written is not drawn. Rows
+ * equal to `before`'s are those very objects, and `before` itself when nothing changed.
  */
 export const rowsOf = (
   turn: Turn,
@@ -172,7 +228,12 @@ export const rowsOf = (
     rows.push(old !== undefined && sameRow(old, row) ? old : row)
   }
   const { writing, hit } = options
+  const density = options.density ?? "normal"
+  // The search hit, or the entry I was sent to, is drawn: its turn reads as `normal`.
+  const summary = density === "summary" && hit === null
+  const groups = density !== "everything"
   const writingHere = writing !== null && writing.turn === turn.key ? writing : null
+  const lastText = summary ? lastTextOf(turn, writingHere) : -1
   if (turn.message !== null) add({ kind: "item", key: `${turn.message.seq}`, item: turn.message })
 
   let run: Array<ToolItem> = []
@@ -201,6 +262,15 @@ export const rowsOf = (
     run = []
   }
 
+  let steps: Array<Item> = []
+  const flushSteps = () => {
+    const [first] = steps
+    const count = steps.filter((item) => item.kind !== "thinking").length
+    if (first !== undefined && count > 0)
+      add({ kind: "steps", key: `steps-${first.seq}`, count, items: steps })
+    steps = []
+  }
+
   let rank = 0
   let cutDrawn = false
   /** What I stopped stays before the end of its answer, on the key it was written on. */
@@ -213,8 +283,19 @@ export const rowsOf = (
       writing: place,
     })
   for (const item of turn.answer) {
-    if (groupable(item, options.standsAlone)) {
-      run.push(item)
+    if (summary) {
+      const shown = isAnswer(item)
+        ? item.kind === "assistant" && rank === lastText
+        : keptInSummary(item, options.standsAlone)
+      if (!shown) {
+        if (isAnswer(item)) rank++
+        steps.push(item)
+        continue
+      }
+      flushSteps()
+    } else if (groupable(item, options.standsAlone)) {
+      if (groups) run.push(item)
+      else add({ kind: "call", key: `call-${item.seq}`, item, run: null })
       continue
     }
     flush()
@@ -242,7 +323,12 @@ export const rowsOf = (
     }
   }
   flush()
-  if (writingHere !== null && !cutDrawn && writingHere.rank >= rank) addWriting(writingHere)
+  flushSteps()
+  // `summary` hides a block of thinking being written; what I stopped stays.
+  const drawsWriting =
+    !summary || writingHere === null || writingHere.cut || writingHere.block === "text"
+  if (writingHere !== null && drawsWriting && !cutDrawn && writingHere.rank >= rank)
+    addWriting(writingHere)
   return sameObjects(rows, before) ? before : rows
 }
 
@@ -256,6 +342,8 @@ export const seqOfRow = (row: Row): number => {
       return row.calls[0]?.seq ?? Number.POSITIVE_INFINITY
     case "answer":
       return row.landed?.seq ?? Number.POSITIVE_INFINITY
+    case "steps":
+      return row.items[0]?.seq ?? Number.POSITIVE_INFINITY
   }
 }
 

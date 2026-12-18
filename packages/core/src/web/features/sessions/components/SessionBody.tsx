@@ -355,6 +355,7 @@ const Body = ({
               onOpenThread={openThread}
               onOverview={overview}
               threadKeys={surface === "page"}
+              densityOn={surface === "page" ? "page" : "small"}
             />
           </Seen>
         )}

@@ -155,14 +155,17 @@ export const Thinking = ({
   text,
   live = false,
   foldKey,
+  byDefault = false,
 }: {
   readonly text: string
   readonly live?: boolean
   /** Where its open state is kept: the same while written and once landed. */
   readonly foldKey: string
+  /** Open until I fold it (the density `everything`). */
+  readonly byDefault?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
-  const [open, toggle] = useFold(foldKey, false)
+  const [open, toggle] = useFold(foldKey, byDefault)
   return (
     <div className="flex flex-col">
       <button

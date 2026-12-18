@@ -27,7 +27,7 @@ import {
   writingAtom,
   writingPlaceAtom,
 } from "../../data/sessions.ts"
-import { taskCallsAtom } from "../../data/work.ts"
+import { densityAtom, taskCallsAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import {
   type Item,
@@ -36,6 +36,15 @@ import {
   type RequestItem,
   type ToolItem,
 } from "../../model/conversationModel.ts"
+import {
+  callOpenIn,
+  type Density,
+  type DensityPlace,
+  type MeasuredRow,
+  readRowOf,
+  rowHolding,
+  stepsFoldKey,
+} from "../../model/densityModel.ts"
 import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
 import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
 import {
@@ -54,7 +63,15 @@ import type { Thread } from "../../model/threads.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
-import { ConversationSession, foldsAtom, ShownHit, useFold } from "./folds.tsx"
+import {
+  ConversationSession,
+  foldsAtom,
+  ShownHit,
+  TurnDensity,
+  useFold,
+  useLineOpen,
+  useOpenLine,
+} from "./folds.tsx"
 import { ThreadKeys, ThreadPointer } from "./Gutter.tsx"
 import { ActionPrompt, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
 import { ReceiptLine } from "./ReceiptLine.tsx"
@@ -67,6 +84,7 @@ import {
   useSessionActions,
   useSessionFacts,
 } from "./SessionActions.tsx"
+import { StepsLine } from "./StepsLine.tsx"
 import { TaskEndLine } from "./TaskEndLine.tsx"
 import { TaskLine } from "./TaskLine.tsx"
 import { RunHeader, ToolCard } from "./ToolCard.tsx"
@@ -88,6 +106,64 @@ const movedAt = (element: HTMLElement) => Number(element.dataset.movedAt ?? 0)
 /** Marks the scroll about to happen in `element` as asked for: the conversation stops following. */
 export const markMoved = (element: HTMLElement | null) => {
   if (element !== null) element.dataset.movedAt = String(performance.now())
+}
+
+/** The row I read when the density changed: its turn, its first `seq`, how far under the view's top. */
+interface Reading {
+  readonly turn: string | null
+  readonly seq: number
+  readonly offset: number
+}
+
+const rowSpan = (row: HTMLElement) => ({
+  first: Number(row.dataset.first),
+  last: row.dataset.last === "" || row.dataset.last === undefined ? null : Number(row.dataset.last),
+})
+
+/** The row I read in `content`, scrolled in `box`: the first whose bottom is under its top. */
+const readingIn = (box: HTMLElement | null, content: HTMLElement | null): Reading | null => {
+  if (box === null || content === null) return null
+  const viewTop = box.getBoundingClientRect().top
+  const elements: Array<HTMLElement> = []
+  const measured: Array<MeasuredRow> = []
+  // Measured from the top until the one under the view's top: never the whole conversation.
+  for (const row of content.querySelectorAll<HTMLElement>("[data-row]")) {
+    const rect = row.getBoundingClientRect()
+    elements.push(row)
+    measured.push({ ...rowSpan(row), top: rect.top, bottom: rect.bottom })
+    if (rect.bottom > viewTop) break
+  }
+  const at = readRowOf(measured, viewTop)
+  const element = elements[at]
+  const row = measured[at]
+  if (element === undefined || row === undefined) return null
+  return {
+    turn: element.closest<HTMLElement>("[data-turn]")?.dataset.turn ?? null,
+    seq: row.first,
+    offset: row.top - viewTop,
+  }
+}
+
+/**
+ * Puts the row that now holds what I read (`reading`) where it stood: the row of its `seq`, or
+ * the « steps » it folded into, else its turn.
+ */
+const keepReading = (box: HTMLElement | null, content: HTMLElement | null, reading: Reading) => {
+  if (box === null || content === null) return
+  const turn =
+    reading.turn === null
+      ? null
+      : ([...content.querySelectorAll<HTMLElement>("[data-turn]")].find(
+          (one) => one.dataset.turn === reading.turn,
+        ) ?? null)
+  const rows = [...(turn ?? content).querySelectorAll<HTMLElement>("[data-row]")]
+  const element = rows[rowHolding(rows.map(rowSpan), reading.seq)] ?? turn
+  if (element === null) return
+  const delta =
+    element.getBoundingClientRect().top - box.getBoundingClientRect().top - reading.offset
+  if (Math.abs(delta) < 0.5) return
+  markMoved(box)
+  box.scrollTop += delta
 }
 
 /** Where a selection starts and ends, to know it again. */
@@ -397,6 +473,7 @@ const lineOf = (row: Row): string | null => {
     case "item":
       return row.item.kind === "tool" ? `call:${row.item.use.id}` : null
     case "answer":
+    case "steps":
       return null
   }
 }
@@ -418,9 +495,13 @@ const RowView = memo(function RowView({
   const ids = useContext(RowIds)
   const tool = row.kind === "call" || row.kind === "item" ? row.item : null
   const custom = useSlots().toolCards.get(tool?.kind === "tool" ? tool.use.tool : "")
+  const density = useContext(TurnDensity)
   const [open, toggle] = useFold(
     lineOf(row),
-    row.kind === "run" ? row.open : custom?.value.open === true,
+    row.kind === "run"
+      ? row.open
+      : custom?.value.open === true ||
+          (tool?.kind === "tool" && callOpenIn(density, tool.use.tool)),
   )
   switch (row.kind) {
     case "run":
@@ -446,6 +527,7 @@ const RowView = memo(function RowView({
     case "item":
       return <ItemRow item={row.item} ended={ended} open={open} onToggle={toggle} />
     case "answer":
+    case "steps":
       return null
   }
 })
@@ -518,6 +600,7 @@ const TurnView = memo(function TurnView({
   receiptLast,
   editedBefore,
   onShow,
+  density,
 }: {
   readonly turn: Turn
   readonly from: number
@@ -534,8 +617,17 @@ const TurnView = memo(function TurnView({
   readonly editedBefore: boolean
   /** Brings the call or the message of `seq` into view. */
   readonly onShow: (seq: number) => void
+  /** How much the conversation draws; its « steps » draw this turn in `normal`. */
+  readonly density: Density
 }) {
   const session = useContext(ConversationSession)
+  const stepsOpened = useLineOpen(session, stepsFoldKey(turn.key))
+  const shownDensity = density === "summary" && stepsOpened ? "normal" : density
+  const openLine = useOpenLine()
+  const openSteps = useCallback(
+    () => openLine(session, stepsFoldKey(turn.key)),
+    [openLine, session, turn.key],
+  )
   const { toolCards } = useSlots()
   const taskCalls = useContext(TaskCalls)
   // A call that started a task stands alone in every density; so does one a plugin shows open.
@@ -558,10 +650,14 @@ const TurnView = memo(function TurnView({
       const choice = chosen[runs.indexOf(key)]
       return choice === "1" ? true : choice === "0" ? false : byDefault
     }
-    const next = rowsOf(turn, { standsAlone, isOpen, writing, from, hit }, shown.current)
+    const next = rowsOf(
+      turn,
+      { density: shownDensity, standsAlone, isOpen, writing, from, hit },
+      shown.current,
+    )
     shown.current = next
     return next
-  }, [turn, standsAlone, runs, chosen, writing, from, hit])
+  }, [turn, shownDensity, standsAlone, runs, chosen, writing, from, hit])
   const [first] = rows
   const message = turn.message !== null && first !== undefined ? first : null
   const answer = useMemo(() => (message === null ? rows : rows.slice(1)), [rows, message])
@@ -622,73 +718,81 @@ const TurnView = memo(function TurnView({
   const lazy = !receiptLast
   const after = Math.floor(lastSeq) + 0.5
   return (
-    <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col">
-      {message === null ? null : (
-        <GutterRow
-          first={seqOfRow(message)}
-          last={seqOfRow(message)}
-          head
-          lazy={lazy}
-          className="pb-4"
-        >
-          <RowView key={message.key} row={message} ended last={false} />
-        </GutterRow>
-      )}
-      {/* One list of siblings, keyed: a row keeps its node when the slices around it move. */}
-      {parts.flatMap((part, at) => [
-        ...(part.hidden === 0
-          ? []
-          : [
-              <GutterRow
-                key={`earlier-${part.rows[0]?.key ?? at}`}
-                first={hiddenSpan(part.rows[0], part.hidden)[0]}
-                last={hiddenSpan(part.rows[0], part.hidden)[1]}
-                lazy={lazy}
-              >
-                <EarlierRows
-                  count={part.hidden}
-                  first={at === 0}
-                  onEarlier={onEarlier(part.slice)}
-                  onStart={onStart}
-                />
-              </GutterRow>,
-            ]),
-        ...part.rows.map((row, place) => {
-          const [first, last] = spans.get(row.key) ?? [after, after]
-          return (
-            <GutterRow key={row.key} first={first} last={last} lazy={lazy}>
-              {row.kind === "answer" ? (
-                <AnswerBlock
-                  turn={turn.key}
-                  rank={row.rank}
-                  landed={row.landed}
-                  writing={row.writing}
-                />
-              ) : (
-                <RowView
-                  row={row}
-                  ended={seqOfRow(row) < from}
-                  last={row.kind === "call" && endsRun(row, part.rows[place + 1])}
-                />
-              )}
-            </GutterRow>
-          )
-        }),
-      ])}
-      {receipt === null ? null : (
-        <GutterRow first={after} last={after} lazy={lazy}>
-          <ReceiptLine
-            receipt={receipt}
-            foldKey={receiptFoldKey(turn.key)}
-            last={receiptLast}
-            editedBefore={editedBefore}
-            onShow={onShow}
-          />
-        </GutterRow>
-      )}
-      {/* The space between two turns, the margin through it. */}
-      <GutterRow first={after} last={after} className="h-1.5" />
-    </div>
+    <TurnDensity value={shownDensity}>
+      <div ref={turnBox} data-turn={turn.key} className="flex scroll-mt-2 flex-col">
+        {message === null ? null : (
+          <GutterRow
+            first={seqOfRow(message)}
+            last={seqOfRow(message)}
+            head
+            lazy={lazy}
+            className="pb-4"
+          >
+            <RowView key={message.key} row={message} ended last={false} />
+          </GutterRow>
+        )}
+        {/* One list of siblings, keyed: a row keeps its node when the slices around it move. */}
+        {parts.flatMap((part, at) => [
+          ...(part.hidden === 0
+            ? []
+            : [
+                <GutterRow
+                  key={`earlier-${part.rows[0]?.key ?? at}`}
+                  first={hiddenSpan(part.rows[0], part.hidden)[0]}
+                  last={hiddenSpan(part.rows[0], part.hidden)[1]}
+                  lazy={lazy}
+                >
+                  <EarlierRows
+                    count={part.hidden}
+                    first={at === 0}
+                    onEarlier={onEarlier(part.slice)}
+                    onStart={onStart}
+                  />
+                </GutterRow>,
+              ]),
+          ...part.rows.map((row, place) => {
+            const [first, last] = spans.get(row.key) ?? [after, after]
+            return (
+              <GutterRow key={row.key} first={first} last={last} lazy={lazy}>
+                {row.kind === "answer" ? (
+                  <AnswerBlock
+                    turn={turn.key}
+                    rank={row.rank}
+                    landed={row.landed}
+                    writing={row.writing}
+                  />
+                ) : row.kind === "steps" ? (
+                  <StepsLine
+                    count={row.count}
+                    seqs={row.items.map((item) => item.seq).join(" ")}
+                    onOpen={openSteps}
+                  />
+                ) : (
+                  <RowView
+                    row={row}
+                    ended={seqOfRow(row) < from}
+                    last={row.kind === "call" && endsRun(row, part.rows[place + 1])}
+                  />
+                )}
+              </GutterRow>
+            )
+          }),
+        ])}
+        {receipt === null ? null : (
+          <GutterRow first={after} last={after} lazy={lazy}>
+            <ReceiptLine
+              receipt={receipt}
+              foldKey={receiptFoldKey(turn.key)}
+              last={receiptLast}
+              editedBefore={editedBefore}
+              onShow={onShow}
+            />
+          </GutterRow>
+        )}
+        {/* The space between two turns, the margin through it. */}
+        <GutterRow first={after} last={after} className="h-1.5" />
+      </div>
+    </TurnDensity>
   )
 })
 
@@ -723,6 +827,9 @@ const spansOf = (rows: ReadonlyArray<Row>, before: number): ReadonlyMap<string, 
             : at === rows.length - 1
               ? [between, null]
               : [between, between]
+        break
+      case "steps":
+        span = [row.items[0]?.seq ?? between, row.items.at(-1)?.seq ?? between]
     }
     spans.set(row.key, span)
     previous = span[1] ?? span[0]
@@ -877,6 +984,7 @@ export const Conversation = ({
   onOpenThread,
   onOverview,
   threadKeys = false,
+  densityOn = "page",
 }: {
   readonly session: Session
   readonly items: ReadonlyArray<Item>
@@ -900,6 +1008,8 @@ export const Conversation = ({
   readonly onOverview?: (() => void) | undefined
   /** `t` and `Shift+T` go through the threads where I read (the session's page). */
   readonly threadKeys?: boolean
+  /** Whose density it draws: the page's, or a tile's and a panel's. */
+  readonly densityOn?: DensityPlace
 }) => {
   const t = useT(SessionsWebMessages)
   const id = session.id
@@ -907,6 +1017,20 @@ export const Conversation = ({
   const content = useRef<HTMLDivElement>(null)
   const heldIn = useCallback((pressed: () => boolean) => selectionHeld(content, pressed), [])
   const { atBottom, held, toBottom } = useFollow(scroller, content, { held: heldIn })
+  // A change of density keeps in place what I read; at the bottom, the end stays in view.
+  const density = useAtomValue(densityAtom(densityOn))
+  const drawnDensity = useRef(density)
+  const reading = useRef<Reading | null>(null)
+  if (drawnDensity.current !== density) {
+    drawnDensity.current = density
+    // Measured before the rows change: what the page shows now.
+    reading.current = atBottom && !held ? null : readingIn(scroller.current, content.current)
+  }
+  useLayoutEffect(() => {
+    const kept = reading.current
+    reading.current = null
+    if (kept !== null) keepReading(scroller.current, content.current, kept)
+  }, [density, scroller])
   const facts = useAtomValue(sessionFactsAtom(id))
   const writing = useSeenAtomValue(writingPlaceAtom(id))
   const underWay = session.status === "running" || session.status === "waiting"
@@ -995,6 +1119,7 @@ export const Conversation = ({
                             receiptLast={index === last}
                             editedBefore={edited[index] === true}
                             onShow={onShow}
+                            density={density}
                           />
                         ) : (
                           <FoldedTurn key={turn.key} turn={turn} />

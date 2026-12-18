@@ -27,6 +27,7 @@ import type { Turn } from "../../model/turnsModel.ts"
 import { CloseSessionDialog } from "../CloseSessionDialog.tsx"
 import { SessionStatus } from "../SessionStatus.tsx"
 import { ContextMeter } from "./ContextMeter.tsx"
+import { DensitySwitch } from "./DensitySwitch.tsx"
 import { OptionsButton } from "./OptionsButton.tsx"
 import { SideToggles } from "./SessionSides.tsx"
 import { SearchField, type SearchState, TurnsMenu } from "./TurnsMenu.tsx"
@@ -293,6 +294,7 @@ export const SessionHeader = ({
             {reading ? (
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 <TurnsMenu turns={turns} onPick={onPickTurn} align="end" />
+                <DensitySwitch place="page" />
                 <SearchField search={search} searchable={turns.length > 0} />
               </span>
             ) : null}

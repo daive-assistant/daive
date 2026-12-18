@@ -3,6 +3,15 @@ import { connectionLostAtom, sessionAtom } from "@daive/sdk/web"
 import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { sameValue } from "../model/conversationModel.ts"
+import {
+  DEFAULT_DENSITIES,
+  DENSITY_KEY,
+  type Densities,
+  type Density,
+  type DensityPlace,
+  readDensities,
+  writeDensities,
+} from "../model/densityModel.ts"
 import { HOLDUP_AFTER_MS, isLive, nowOf, nowTitleOf } from "../model/nowModel.ts"
 import { emptyLaneBook, type LaneBook, type Thread, threadsOf } from "../model/threads.ts"
 import { conversationAtom, draftAtom, type HeldTasks, sessionTasksAtom } from "./sessions.ts"
@@ -230,3 +239,33 @@ export const nowRowsShownAtom = Atom.writable(
     ctx.setSelf(shown)
   },
 ).pipe(Atom.keepAlive)
+
+const readKeptDensities = (): Densities => {
+  try {
+    return readDensities(globalThis.localStorage?.getItem(DENSITY_KEY) ?? null)
+  } catch {
+    return DEFAULT_DENSITIES
+  }
+}
+
+/** The densities chosen, for every session: the page's and the small surfaces' (`DENSITY_KEY`). */
+const densitiesAtom = Atom.writable(
+  () => readKeptDensities(),
+  (ctx, densities: Densities) => {
+    try {
+      globalThis.localStorage?.setItem(DENSITY_KEY, writeDensities(densities))
+    } catch {
+      // Kept for this visit only.
+    }
+    ctx.setSelf(densities)
+  },
+).pipe(Atom.keepAlive)
+
+/** How much a conversation draws on `place`: my choice, kept; `normal` on the page, `summary` elsewhere. */
+export const densityAtom = Atom.family((place: DensityPlace) =>
+  Atom.writable(
+    (get): Density => get(densitiesAtom)[place],
+    (ctx, density: Density) =>
+      ctx.set(densitiesAtom, { ...ctx.get(densitiesAtom), [place]: density }),
+  ),
+)

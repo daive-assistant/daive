@@ -55,6 +55,13 @@ describe("tileKeyAction", () => {
     assert.isNull(tileKeyAction(press("w", { alt: true })))
   })
 
+  it("goes to the next density with v, outside a field", () => {
+    assert.strictEqual(tileKeyAction(press("v")), "density")
+    assert.isNull(tileKeyAction(press("v", { typing: true })))
+    assert.isNull(tileKeyAction(press("v", { mod: true })))
+    assert.isNull(tileKeyAction(press("V", { shift: true })))
+  })
+
   it("leaves any other key alone", () => {
     assert.isNull(tileKeyAction(press("Escape")))
     assert.isNull(tileKeyAction(press("[", { mod: true })))
