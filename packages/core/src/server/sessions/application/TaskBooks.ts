@@ -1,9 +1,10 @@
-import { Clock, Context, Effect, Fiber, Layer, PubSub, Stream } from "effect"
+import { Clock, Context, Effect, Fiber, Layer, PubSub, type Scope, Stream } from "effect"
 import {
   closeTasks,
   emptyBook,
   type Folded,
   foldTasks,
+  movedTaskOf,
   runningInBackground,
   settleTasks,
   type TaskBook,
@@ -32,6 +33,12 @@ export interface BookChanged {
   readonly gone: boolean
 }
 
+/** A task of `session` that worked: its thread may show more. */
+export interface TaskMoved {
+  readonly session: string
+  readonly task: string
+}
+
 /**
  * The books of the sessions' tasks (`domain/taskBook.ts`), one per session this Daive holds, in
  * memory only: internal to the context, never handed on by its `index.ts`. The soft ends are kept
@@ -56,6 +63,8 @@ export class TaskBooks extends Context.Service<
     readonly controls: (session: string) => Effect.Effect<TaskControls | null>
     /** Each book that changed, from now on: what it shows, or that it went. */
     readonly changes: Stream.Stream<BookChanged>
+    /** Each task that worked, from the moment of the call on, until the scope closes. */
+    readonly moves: Effect.Effect<PubSub.Subscription<TaskMoved>, never, Scope.Scope>
   }
 >()("@daive/core/server/sessions/TaskBooks") {
   static readonly layer = Layer.effect(
@@ -70,6 +79,7 @@ export class TaskBooks extends Context.Service<
       }
       const books = new Map<string, Entry>()
       const changed = yield* PubSub.unbounded<BookChanged>()
+      const moved = yield* PubSub.unbounded<TaskMoved>()
 
       const held = (session: string): Entry => {
         const found = books.get(session)
@@ -133,13 +143,15 @@ export class TaskBooks extends Context.Service<
           }),
         ),
         apply: (session, signal) =>
-          Effect.map(
-            fold(session, (book, now) => foldTasks(book, signal, now)),
-            (folded): TaskApplied => ({
+          Effect.gen(function* () {
+            const folded = yield* fold(session, (book, now) => foldTasks(book, signal, now))
+            const task = movedTaskOf(folded.book, signal)
+            if (task !== null) yield* PubSub.publish(moved, { session, task })
+            return {
               reports: folded.reports,
               background: runningInBackground(folded.book),
-            }),
-          ),
+            } satisfies TaskApplied
+          }),
         turnOver: Effect.fn("sessions.TaskBooks.turnOver")(function* (session) {
           yield* fold(session, (book, now) => settleTasks(book, now, true))
         }),
@@ -162,6 +174,7 @@ export class TaskBooks extends Context.Service<
           Effect.sync(() => books.get(session)?.controls ?? null),
         ),
         changes: Stream.fromPubSub(changed),
+        moves: PubSub.subscribe(moved),
       })
     }),
   )

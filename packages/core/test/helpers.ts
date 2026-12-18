@@ -6,6 +6,7 @@ import {
   type SessionHoldup,
   type SessionTask,
   type SessionTasksChange,
+  type SessionTaskThread,
   type Text,
 } from "@daive/sdk/contracts"
 import { Effect, Option, Stream } from "effect"
@@ -111,3 +112,28 @@ export const tasksWhen = <E, R>(
 /** The task labelled `label` among those held. */
 export const taskLabelled = (held: HeldTasks, label: string): SessionTask | undefined =>
   [...held.tasks.values()].find((task) => task.label === label)
+
+/**
+ * The thread of a subagent as a reader of `WatchSessionTask` holds it once `when` accepts it: one
+ * line per entry, as `conversation` writes them, from the first kept on.
+ */
+export const threadWhen = <E, R>(
+  watch: Stream.Stream<SessionTaskThread, E, R>,
+  when: (lines: ReadonlyArray<string>) => boolean,
+): Effect.Effect<ReadonlyArray<string>, E, R> =>
+  first(
+    Stream.scan(
+      watch,
+      (): ReadonlyArray<string> => [],
+      (held, thread) => [
+        ...held.slice(0, Math.max(0, thread.from - thread.earlier)),
+        ...thread.entries.map(({ event }) =>
+          "text" in event ? `${event._tag}: ${textOf(event.text)}` : event._tag,
+        ),
+      ],
+    ).pipe(
+      // The scan's seed is no thread: only what was sent.
+      Stream.drop(1),
+    ),
+    when,
+  )

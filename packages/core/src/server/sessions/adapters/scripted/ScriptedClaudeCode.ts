@@ -144,6 +144,9 @@ export class ScriptedHub {
     })
   }
 
+  /** The tasks whose thread was read, by `<session>/<task>`, the latest last (tests read them). */
+  readonly threadsRead: Array<string> = []
+
   /** The cues some session waits for now. */
   get waitedFor(): ReadonlyArray<string> {
     return [...this.#waiting.keys()]
@@ -704,6 +707,12 @@ export const ScriptedClaudeCode = {
           quota: Effect.map(Clock.currentTimeMillis, (now) => quotaAt(now)),
           transcript: Effect.fn("sessions.ClaudeCode.transcript")((id) =>
             Effect.map(played.get(id), (session) => session?.transcript ?? []),
+          ),
+          thread: Effect.fn("sessions.ClaudeCode.thread")((session, _cwd, task) =>
+            Effect.map(played.get(session), (kept) => {
+              hub.threadsRead.push(`${session}/${task}`)
+              return kept?.threads?.[task] ?? null
+            }),
           ),
           relocate: Effect.fn("sessions.ClaudeCode.relocate")(function* (id, _from, to) {
             const kept = yield* played.get(id)

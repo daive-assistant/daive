@@ -6,18 +6,33 @@ import {
   SessionsMessages,
   SessionTask,
   type SessionTasksChange,
+  type SessionTaskThread,
   type Text,
 } from "@daive/sdk/contracts"
-import { Clock, Context, Effect, Fiber, Layer, Semaphore, Stream, SubscriptionRef } from "effect"
+import {
+  Clock,
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  PubSub,
+  Queue,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { Redactor } from "../../platform/index.ts"
 import {
   holdupOf,
+  kindOfTask,
   liveDescendants,
   shownTasks,
   taskStanding,
   wentToBackground,
 } from "../domain/taskBook.ts"
 import { nextSend, type Sent } from "../domain/taskEmitter.ts"
+import { nextThread, type SentThread } from "../domain/taskThread.ts"
+import { ClaudeCode } from "../ports/ClaudeCode.ts"
 import { HeldSessions } from "./HeldSessions.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 
@@ -28,6 +43,10 @@ export interface SentTasks {
 }
 
 const refused = (message: Text) => new Refused({ message })
+
+/** How often at most a thread is read again, and how many times its last read it waits at least. */
+const THREAD_EVERY_MS = 1_000
+const THREAD_SLOWER = 10
 
 const cut = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text)
 
@@ -47,6 +66,11 @@ export class SessionTasks extends Context.Service<
   {
     /** The tasks of the session `id`: a reset at once, then each change by key. */
     readonly watch: (id: string) => Stream.Stream<SessionTasksChange, Refused>
+    /**
+     * What the subagent `task` of the session `id` did, read from what Claude Code keeps, and
+     * only while someone reads it: at once, then once it worked again (`SessionTaskThread`).
+     */
+    readonly thread: (id: string, task: string) => Stream.Stream<SessionTaskThread, Refused>
     /** Stops the task `task` of the session `id`, and first what it started. */
     readonly stop: (id: string, task: string) => Effect.Effect<void, Refused>
     /** Sends what the call `toolUse` of the session `id` runs to the background. */
@@ -61,6 +85,7 @@ export class SessionTasks extends Context.Service<
       const books = yield* TaskBooks
       const sessions = yield* HeldSessions
       const redactor = yield* Redactor
+      const claude = yield* ClaudeCode
       const scope = yield* Effect.scope
       const all = yield* SubscriptionRef.make<ReadonlyMap<string, SentTasks>>(new Map())
       /** One emitter at a time, so that what one sends is never older than what it sent. */
@@ -229,6 +254,65 @@ export class SessionTasks extends Context.Service<
                   },
                 ),
               )
+            }),
+          ),
+
+        thread: (id, task) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              yield* sessions.get(id)
+              // A task the book does not know (one of before a restart) may still have one.
+              const kind = kindOfTask(yield* books.book(id), task)
+              if (kind !== null && kind !== "agent") {
+                return yield* refused(SessionsMessages.text("taskNoThread"))
+              }
+              // Listened to before the first read: no move between them is missed. Moves that
+              // come while it reads or waits ring once.
+              const moves = yield* books.moves
+              const bell = yield* Queue.sliding<void>(1)
+              yield* Effect.forkScoped(
+                Effect.forever(
+                  Effect.flatMap(PubSub.take(moves), (move) =>
+                    move.session === id && move.task === task
+                      ? Queue.offer(bell, undefined)
+                      : Effect.void,
+                  ),
+                ),
+              )
+              let sent: SentThread | null = null
+              let lastAt = 0
+              let lastTook = 0
+              const read = Effect.gen(function* () {
+                const { cwd } = yield* sessions.get(id)
+                const start = yield* Clock.currentTimeMillis
+                const events = yield* claude.thread(id, cwd, task).pipe(
+                  Effect.catch(() =>
+                    // Claude Code's words stay out of the log: it is read again at its next move.
+                    Effect.as(
+                      Effect.logDebug("Claude Code could not read a subagent's thread"),
+                      undefined,
+                    ),
+                  ),
+                )
+                const end = yield* Clock.currentTimeMillis
+                lastAt = start
+                lastTook = end - start
+                if (events === undefined && sent !== null) return null
+                // Nothing kept yet: empty, and open, for it may come later.
+                const next = nextThread(sent, events ?? [], end)
+                sent = next.sent
+                return next.thread
+              })
+              const paced = Effect.gen(function* () {
+                const now = yield* Clock.currentTimeMillis
+                const due = lastAt + Math.max(THREAD_EVERY_MS, THREAD_SLOWER * lastTook)
+                if (due > now) yield* Effect.sleep(due - now)
+                return yield* read
+              })
+              return Stream.concat(
+                Stream.fromEffect(read),
+                Stream.mapEffect(Stream.fromQueue(bell), () => paced),
+              ).pipe(Stream.filter((thread): thread is SessionTaskThread => thread !== null))
             }),
           ),
 

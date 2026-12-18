@@ -61,6 +61,7 @@ export const SessionsMessages = defineMessages("core.sessions", {
     commandNotRunning: "This command is no longer running.",
     notACommand: "This request is not about a command to run.",
     taskUnknown: "Daive does not know this task.",
+    taskNoThread: "Claude Code keeps no thread of this task.",
     taskNotForeground: "Claude no longer waits on this.",
     taskNoBackground: "Background work is turned off in your Claude Code settings.",
     taskNotOpen: "This task ended with its process.",
