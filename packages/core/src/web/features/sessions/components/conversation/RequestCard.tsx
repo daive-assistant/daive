@@ -43,6 +43,7 @@ import {
   useState,
 } from "react"
 import { LaunchCard } from "../../../catalog/index.ts"
+import { LaunchedRuns } from "../../../runs/index.ts"
 import {
   readOutsideAtom,
   requestKey,
@@ -960,10 +961,27 @@ export const RequestCard = ({ item }: { readonly item: RequestItem }) => {
   const state = stateOfItem(item, pending)
   const request = pending.request ?? item.request
   const id = requestAnchor(request.id)
+  // A launch Claude drafted is answered on its own card, never as a permission; once it launched,
+  // its runs take the card's place (and do so too when a restart brought the card back after).
+  if (request.launch !== undefined) {
+    const done = state === "answered" || state === "closed"
+    return (
+      <LaunchedRuns
+        session={session}
+        card={request.id}
+        label={request.launch.label}
+        launched={done && item.answer?.allowed === true}
+        fallback={
+          done ? (
+            <Resolved item={item} />
+          ) : (
+            <LaunchCard session={session} request={request} parked={state === "parked"} id={id} />
+          )
+        }
+      />
+    )
+  }
   if (state === "answered" || state === "closed") return <Resolved item={item} />
-  // A launch Claude drafted is answered on its own card, never as a permission.
-  if (request.launch !== undefined)
-    return <LaunchCard session={session} request={request} parked={state === "parked"} id={id} />
   const props = { request, state, onAnswer, id }
   switch (requestKindOf(request)) {
     case "question":

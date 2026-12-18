@@ -154,6 +154,23 @@ describe("rowsOf", () => {
     )
   })
 
+  it("keeps a launch Claude drafted on its own line once answered: its runs show under it", () => {
+    const launch = "mcp__daive__core_launch"
+    const turn = lastTurn(
+      use("a"),
+      use("b"),
+      use("l", launch, { action: "script:summarize", why: "Sum it up." }),
+      ok("l", "{}"),
+      use("c"),
+      use("d"),
+      use("e"),
+    )
+    const rows = rowsOf(turn, OPTIONS)
+    assert.deepStrictEqual(keys(rows), ["call-1", "call-2", "3", "run-5"])
+    const own = rows.find((row) => row.key === "3")
+    assert.isTrue(own?.kind === "item" && own.item.kind === "tool" && own.item.use.tool === launch)
+  })
+
   it("keeps the call that started a task on its own line, among calls that group", () => {
     const turn = lastTurn(
       new UserMessage({ text: "go" }),

@@ -3,7 +3,7 @@
  * widgets the host gives plugins (`Host.WhatRanHere`, `ActivityBadge`, `RecentRuns`, `RunTile`), and what
  * other features mount of runs: what a session works on and the run that opened it, the targets
  * of a workspace, the status of a run a notice is about, a run's wait answered in place, a held
- * run's go-ahead given in place, and what can be done to a run; the pill of the queue, in the
+ * run's go-ahead given in place, the runs Claude's launch card started (`LaunchedRuns`), and what can be done to a run; the pill of the queue, in the
  * header; the second click of Start now, which the launch dialog asks too, and the launch of a
  * batch.
  */
@@ -14,6 +14,7 @@ export { NoticeRunStatus } from "./components/NoticeRunStatus.tsx"
 export { QueuePill } from "./components/QueuePill.tsx"
 export { RecentRuns } from "./components/RecentRuns.tsx"
 export { RelatedSections } from "./components/RelatedSections.tsx"
+export { LaunchedRuns, RunCard } from "./components/RunCard.tsx"
 export { RunOriginChip } from "./components/RunOriginChip.tsx"
 export { RunRow } from "./components/RunRow.tsx"
 export { RunTile } from "./components/RunTile.tsx"
@@ -32,6 +33,7 @@ export {
   resumeRunAtom,
   runsAtom,
   runsBadgeAtom,
+  sessionRunsAtom,
   sessionTargetsAtom,
   waitingRunsAtom,
 } from "./data/runs.ts"
