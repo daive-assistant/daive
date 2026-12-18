@@ -1,4 +1,4 @@
-import { RegistryContext, useAtom } from "@effect/atom-react"
+import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { Atom } from "effect/reactivity"
 import { createContext, useCallback, useContext } from "react"
@@ -68,6 +68,10 @@ export const useFold = (key: string | null, byDefault: boolean) => {
   const toggle = useCallback(() => set(!open), [set, open])
   return [open, toggle, set] as const
 }
+
+/** Whether the line `key` of the session `session` is open, from outside its conversation. */
+export const useLineOpen = (session: string, key: string | null): boolean =>
+  useAtomValue(key === null ? NO_LINE : foldAtom(lineKey(session, key))) === true
 
 /** Opens the line `key` of the session `session`, from outside a conversation. */
 export const useOpenLine = () => {

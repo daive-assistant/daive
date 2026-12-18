@@ -1,4 +1,10 @@
-import { ME_GRANT, type RunningCommand, ranCommandOf, type Session } from "@daive/sdk/contracts"
+import {
+  Deny,
+  ME_GRANT,
+  type RunningCommand,
+  ranCommandOf,
+  type Session,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, Stream } from "effect"
@@ -118,6 +124,42 @@ layer(TestApp(), { excludeTestServices: true })("commands I run myself", (it) =>
         const gone = yield* Effect.flip(client.StopCommand({ id, run }))
         assert.strictEqual(keyOf(gone), "core.sessions.commandNotRunning")
       }).pipe(Effect.provide(NodeServices.layer)),
+    )
+
+    it.effect("says so when Claude worked while it ran, and not when the session was idle", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const cwd = yield* folder
+        // Idle all along: its message is plain.
+        const calm = (yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd })).id
+        yield* client.RunCommand({ id: calm, command: "true" })
+        assert.isUndefined(ranCommandOf(yield* firstMessage(calm))?.overlapped)
+
+        // A turn waits on a request while the command runs: its message waits for that turn.
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd })
+        yield* client.SendToSession({ id, text: "ask cat marker.txt" })
+        const request = yield* waitingOn(id)
+        yield* client.RunCommand({ id, command: "sleep 1" })
+        yield* commandWhen(id, (command) => command === null)
+        yield* client.AnswerPermission({
+          id,
+          requestId: request.id,
+          decision: new Deny({ reason: "no" }),
+        })
+        const entries = yield* client.WatchSession({ id }).pipe(
+          Stream.takeUntil(
+            ({ event }) => event._tag === "UserMessage" && ranCommandOf(event.text) !== null,
+          ),
+          Stream.runCollect,
+        )
+        const message = [...entries].flatMap(({ event }) =>
+          event._tag === "UserMessage" ? [event.text] : [],
+        )
+        const ran = ranCommandOf(message.at(-1) ?? "")
+        assert.strictEqual(ran?.command, "sleep 1")
+        assert.isTrue(ran?.overlapped)
+        assert.deepStrictEqual(ran?.end, { _tag: "Exited", code: 0 })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
 
     it.effect("refuses an empty command", () =>

@@ -43,6 +43,7 @@ import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
 import { requestAnchor } from "./conversation/RequestCard.tsx"
 import { useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
+import { RerunContext, useRerun } from "./conversation/useRerun.tsx"
 import { SessionStatus } from "./SessionStatus.tsx"
 import { OptionsControls } from "./session/OptionsButton.tsx"
 import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "./session/Strips.tsx"
@@ -204,6 +205,7 @@ const LiveTile = ({
     reading.receipts,
     session.status === "running" || session.status === "waiting",
   )
+  const rerun = useRerun(session, turns, reading.receipts)
 
   // `[`, `]`, `mod+f` and `r` of the session's page, here only while the focus is in this tile.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -216,10 +218,12 @@ const LiveTile = ({
       typing: typingIn(event.target),
       searchable: turns.length > 0,
       receipt: lastReceipt !== null,
+      rerun: rerun?.open === true,
     })
     if (action === null) return
     event.preventDefault()
-    if (action === "receipt") {
+    if (action === "rerun") void rerun?.run()
+    else if (action === "receipt") {
       if (lastReceipt !== null) toggleLine(id, lastReceipt)
     } else if (action === "search") search.start()
     else reading.jump(action === "next" ? 1 : -1)
@@ -238,120 +242,124 @@ const LiveTile = ({
 
   return (
     <ConversationSession value={id}>
-      <Frame fills={fills} onKeyDown={onKeyDown} frame={frame}>
-        <CompactHeader
-          title={session.title}
-          status={
-            // A session that never had a message says nothing yet.
-            session.started || session.status !== "idle" ? (
-              <>
-                <SessionStatus session={session} />
-                <ReceiptMark
-                  receipt={session.receipt}
-                  working={sessionActivityOf(session) === "working"}
-                />
-              </>
-            ) : null
-          }
-          actions={actions}
-          folder={
-            <p className="flex min-w-0 items-baseline gap-1 text-small text-secondary">
-              <span className="shrink-0">{t("folder")}</span>
-              {/* Its end tells a worktree apart: the start is cut. */}
-              <code
-                className="min-w-0 truncate text-left font-mono text-primary/80 [direction:rtl]"
-                title={session.cwd}
-              >
-                <bdi>{session.cwd}</bdi>
-              </code>
-              <span className="shrink-0 text-tertiary">
-                · {t("modeWords", { mode: modeWords })}
-              </span>
-            </p>
-          }
-          options={
-            <OptionsControls
-              session={session}
-              size="sm"
-              onChange={(next) => void onOptions(next)}
-            />
-          }
-        />
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* The turns as a menu, and the search, which turns the bar into its field. */}
-          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-subtle px-2">
-            {search.open ? null : <TurnsMenu turns={turns} onPick={reading.showTurn} />}
-            <span className={search.open ? "min-w-0 flex-1" : "ml-auto"}>
-              <SearchField search={search} searchable={turns.length > 0} />
-            </span>
-          </div>
-          {reading.entries === undefined ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-              {reading.failed ? (
-                <Banner tone="danger">{t("conversationFailed")}</Banner>
-              ) : (
-                <SkeletonText lines={3} />
-              )}
-            </div>
-          ) : (
-            <Seen when={onScreen}>
-              <Conversation
+      <RerunContext value={rerun}>
+        <Frame fills={fills} onKeyDown={onKeyDown} frame={frame}>
+          <CompactHeader
+            title={session.title}
+            status={
+              // A session that never had a message says nothing yet.
+              session.started || session.status !== "idle" ? (
+                <>
+                  <SessionStatus session={session} />
+                  <ReceiptMark
+                    receipt={session.receipt}
+                    working={sessionActivityOf(session) === "working"}
+                  />
+                </>
+              ) : null
+            }
+            actions={actions}
+            folder={
+              <p className="flex min-w-0 items-baseline gap-1 text-small text-secondary">
+                <span className="shrink-0">{t("folder")}</span>
+                {/* Its end tells a worktree apart: the start is cut. */}
+                <code
+                  className="min-w-0 truncate text-left font-mono text-primary/80 [direction:rtl]"
+                  title={session.cwd}
+                >
+                  <bdi>{session.cwd}</bdi>
+                </code>
+                <span className="shrink-0 text-tertiary">
+                  · {t("modeWords", { mode: modeWords })}
+                </span>
+              </p>
+            }
+            options={
+              <OptionsControls
                 session={session}
-                items={items}
-                turns={turns}
-                full={reading.full}
-                actions={conversationActions}
-                empty={
-                  session.started ? (
-                    <SkeletonText lines={3} />
-                  ) : (
-                    <p className="py-4 text-body text-secondary">
-                      {t("newIntro", {
-                        title: session.title,
-                        where:
-                          session.worktree?.branch ??
-                          session.cwd.split("/").filter(Boolean).at(-1) ??
-                          session.cwd,
-                        mode: modeWords,
-                      })}
-                    </p>
-                  )
-                }
-                scroller={scroller}
-                hit={reading.hit}
-                receipts={reading.receipts}
+                size="sm"
+                onChange={(next) => void onOptions(next)}
               />
-            </Seen>
-          )}
-          <StatusStrip
-            session={session}
-            lastError={lastEndOf(items)?.error ?? null}
-            onResume={() => void sendText(RESUME).then(setError)}
-            onRetry={lastMessage === null ? null : () => void sendText(lastMessage).then(setError)}
+            }
           />
-          {waiting === null || !waitingAway ? null : (
-            <WaitingStrip
-              count={session.pending.length}
-              onGo={() => reveal(document.getElementById(requestAnchor(waiting.id)))}
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* The turns as a menu, and the search, which turns the bar into its field. */}
+            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-subtle px-2">
+              {search.open ? null : <TurnsMenu turns={turns} onPick={reading.showTurn} />}
+              <span className={search.open ? "min-w-0 flex-1" : "ml-auto"}>
+                <SearchField search={search} searchable={turns.length > 0} />
+              </span>
+            </div>
+            {reading.entries === undefined ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+                {reading.failed ? (
+                  <Banner tone="danger">{t("conversationFailed")}</Banner>
+                ) : (
+                  <SkeletonText lines={3} />
+                )}
+              </div>
+            ) : (
+              <Seen when={onScreen}>
+                <Conversation
+                  session={session}
+                  items={items}
+                  turns={turns}
+                  full={reading.full}
+                  actions={conversationActions}
+                  empty={
+                    session.started ? (
+                      <SkeletonText lines={3} />
+                    ) : (
+                      <p className="py-4 text-body text-secondary">
+                        {t("newIntro", {
+                          title: session.title,
+                          where:
+                            session.worktree?.branch ??
+                            session.cwd.split("/").filter(Boolean).at(-1) ??
+                            session.cwd,
+                          mode: modeWords,
+                        })}
+                      </p>
+                    )
+                  }
+                  scroller={scroller}
+                  hit={reading.hit}
+                  receipts={reading.receipts}
+                />
+              </Seen>
+            )}
+            <StatusStrip
+              session={session}
+              lastError={lastEndOf(items)?.error ?? null}
+              onResume={() => void sendText(RESUME).then(setError)}
+              onRetry={
+                lastMessage === null ? null : () => void sendText(lastMessage).then(setError)
+              }
             />
-          )}
-          {plan === null ? null : <PlanStrip plan={plan} />}
-          <ErrorStrip error={error} onDone={clearError} />
-          <Composer
-            session={session}
-            connected={!lost}
-            inputRef={input}
-            id={composerId}
-            autoFocus={!session.started}
-            actions={{
-              send: sendText,
-              stop: async () => failureTextOf(await interrupt({ payload: { id } })),
-              removeQueued: async (message) =>
-                failureTextOf(await removeQueued({ payload: { id, message } })),
-            }}
-          />
-        </div>
-      </Frame>
+            {waiting === null || !waitingAway ? null : (
+              <WaitingStrip
+                count={session.pending.length}
+                onGo={() => reveal(document.getElementById(requestAnchor(waiting.id)))}
+              />
+            )}
+            {plan === null ? null : <PlanStrip plan={plan} />}
+            <ErrorStrip error={error} onDone={clearError} />
+            <Composer
+              session={session}
+              connected={!lost}
+              inputRef={input}
+              id={composerId}
+              autoFocus={!session.started}
+              actions={{
+                send: sendText,
+                stop: async () => failureTextOf(await interrupt({ payload: { id } })),
+                removeQueued: async (message) =>
+                  failureTextOf(await removeQueued({ payload: { id, message } })),
+              }}
+            />
+          </div>
+        </Frame>
+      </RerunContext>
     </ConversationSession>
   )
 }

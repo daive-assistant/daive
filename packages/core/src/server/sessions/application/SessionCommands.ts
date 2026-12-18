@@ -5,6 +5,7 @@ import {
   type CommandEnd,
   commandMessageOf,
   Deny,
+  isUnderWay,
   type RanCommand,
   Refused,
   type RunningCommand,
@@ -56,6 +57,12 @@ interface Outputs {
 interface Ended {
   readonly end: CommandEnd
   readonly outputs: Outputs
+}
+
+/** How the session stood when a command started: a turn under way, and its last `updatedAt`. */
+interface Standing {
+  readonly underWay: boolean
+  readonly updatedAt: number
 }
 
 /** The command of a request of `session` that a person can run instead of Claude: a Bash call's. */
@@ -110,6 +117,8 @@ export class SessionCommands extends Context.Service<
       const running = yield* SubscriptionRef.make<ReadonlyMap<string, RunningCommand>>(new Map())
       /** What stops each command under way, by its run. */
       const stops = new Map<string, Deferred.Deferred<void>>()
+      /** How the session stood as each command started, by its run. */
+      const standings = new Map<string, Standing>()
 
       /** What `printed` reads as, scrubbed of every known secret. */
       const shown = (printed: Printed) => redactor.scrub(printedText(printed))
@@ -128,6 +137,7 @@ export class SessionCommands extends Context.Service<
       const release = (id: string, run: string) =>
         Effect.gen(function* () {
           stops.delete(run)
+          standings.delete(run)
           yield* SubscriptionRef.update(running, (all) => {
             if (all.get(id)?.run !== run) return all
             const rest = new Map(all)
@@ -254,7 +264,10 @@ export class SessionCommands extends Context.Service<
 
       /**
        * Gives Claude what `run` printed: as the answer to its request, if it still waits on it, else
-       * as a message.
+       * as a message. A message waits for the turn under way, so it may reach Claude after an edit
+       * the command started before: it says so (`overlapped`) when a turn was under way as the
+       * command started or since (`updatedAt` moves only at a turn's start or end, or a
+       * relocation). An answer to a request takes the place of its call: never overlapped.
        */
       const deliver = (id: string, run: RunningCommand, { end, outputs }: Ended) =>
         Effect.gen(function* () {
@@ -266,8 +279,8 @@ export class SessionCommands extends Context.Service<
           }
           // Still shown as it ran until Claude has it (released after): the conversation shows
           // it from then on, without a moment where it shows nowhere.
-          const message = commandMessageOf(ran)
           if (run.request !== null) {
+            const message = commandMessageOf(ran)
             const answered = yield* sessions
               .answer(
                 id,
@@ -281,6 +294,15 @@ export class SessionCommands extends Context.Service<
             if (answered) return
           }
           // A session no longer held has nobody to tell.
+          const began = standings.get(run.run)
+          const now = yield* sessions.get(id).pipe(Effect.option)
+          const overlapped =
+            began !== undefined &&
+            Option.isSome(now) &&
+            (began.underWay ||
+              isUnderWay(now.value.status) ||
+              now.value.updatedAt !== began.updatedAt)
+          const message = commandMessageOf(overlapped ? { ...ran, overlapped: true } : ran)
           yield* sessions.send(id, message).pipe(Effect.ignore)
         })
 
@@ -316,6 +338,10 @@ export class SessionCommands extends Context.Service<
           if (!taken) return yield* refused(SessionsMessages.text("commandRunning"))
           const stop = yield* Deferred.make<void>()
           stops.set(run.run, stop)
+          standings.set(run.run, {
+            underWay: isUnderWay(session.status),
+            updatedAt: session.updatedAt,
+          })
           yield* Effect.forkIn(
             execute(id, session.cwd, run, text, stop).pipe(
               Effect.flatMap((ended) => deliver(id, run, ended)),

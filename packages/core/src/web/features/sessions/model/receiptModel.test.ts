@@ -20,6 +20,8 @@ import {
   hasReceiptLine,
   lastReceiptKeyOf,
   linePartsOf,
+  rerunOf,
+  rerunWhyNot,
   showsReceipt,
   signalDetailOf,
   signalLookOf,
@@ -195,5 +197,50 @@ describe("which turns show a line", () => {
     )
     assert.strictEqual(lastReceiptKeyOf(turns, receipts, false), "receipt:turn-4")
     assert.isNull(lastReceiptKeyOf(turns, receipts, true))
+  })
+})
+
+describe("running a check again", () => {
+  it("runs the check the flag asks a second look at, alone and whole", () => {
+    const piped = command({
+      command: "cd api && pnpm test | tail -5",
+      rerun: "cd api && pnpm test",
+    })
+    assert.strictEqual(rerunOf(receipt({ signal: "stale", check: piped })), "cd api && pnpm test")
+    assert.strictEqual(rerunOf(receipt({ signal: "failed", check: piped })), "cd api && pnpm test")
+    assert.strictEqual(rerunOf(receipt({ signal: "unclear", check: piped })), "cd api && pnpm test")
+  })
+
+  it("offers nothing when the check is settled, absent or cannot be told apart", () => {
+    assert.isNull(rerunOf(receipt({ signal: "fresh", check: command() })))
+    assert.isNull(rerunOf(receipt({ signal: "unchecked" })))
+    assert.isNull(rerunOf(receipt({ signal: "quiet" })))
+    assert.isNull(rerunOf(receipt({ signal: "stale", check: command({ rerun: null }) })))
+    assert.isNull(rerunOf(receipt({ signal: "stale" })))
+  })
+
+  it("says why it cannot run now: Claude first, then a command already running", () => {
+    assert.isNull(rerunWhyNot({ working: false, busy: false }))
+    assert.strictEqual(
+      say(rerunWhyNot({ working: true, busy: true })),
+      "Claude is working: wait for its answer.",
+    )
+    assert.strictEqual(
+      say(rerunWhyNot({ working: false, busy: true })),
+      "A command already runs here.",
+    )
+  })
+
+  it("tells the result of my own run in the folded line: who, its code, when", () => {
+    const mine = command({ by: "me", outcome: "failed", exitCode: 1, at: null })
+    assert.deepStrictEqual(linePartsOf(receipt({ signal: "failed", check: mine })).map(say), [
+      "npm test -- billing",
+      "by me",
+      "exit 1",
+    ])
+    const passed = command({ by: "me", exitCode: 0, at: Date.UTC(2026, 0, 1, 10, 52) })
+    const parts = linePartsOf(receipt({ signal: "fresh", check: passed })).map(say)
+    assert.deepStrictEqual(parts.slice(0, 2), ["by me", "exit 0"])
+    assert.strictEqual(parts.length, 3)
   })
 })

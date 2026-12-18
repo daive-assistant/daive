@@ -10,7 +10,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Stream } from "effect"
-import { HeldSessions, TestApp } from "../../../src/testing/index.ts"
+import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { eventually } from "../../helpers.ts"
 
 // Two Daives one after the other: more than the default under load.
@@ -171,6 +171,48 @@ describe("the receipt of a scripted conversation", () => {
         assert.strictEqual(kept.get("check-piped"), "unclear")
         assert.strictEqual(kept.get("lint-after-edit"), "stale")
         assert.strictEqual(kept.get("subagent-after"), "unclear")
+      }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("running the check again shows the broken edit: it failed, by me, exit 1", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-receipts-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      yield* Effect.gen(function* () {
+        const sessions = yield* HeldSessions
+        const client = yield* coreClient
+        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title: "Rerun" })
+        const ended = yield* Effect.forkScoped(
+          entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
+        )
+        yield* sessions.send(id, "/conversation edit-after-check")
+        const [stale] = receiptsIn([...(yield* Fiber.join(ended))], folder)
+        assert.strictEqual(stale?.signal, "stale")
+        // What `Shift+R` runs: the check alone, whole.
+        const rerun = stale?.check?.rerun
+        assert.strictEqual(rerun, "node --test billing/invoice.test.mjs")
+        yield* eventually(sessions.get(id), (now) => now.status === "idle")
+
+        yield* client.RunCommand({ id, command: rerun ?? "" })
+        // The output goes to Claude, who answers: a second turn.
+        let finished = 0
+        const entries = yield* sessions.watch(id).pipe(
+          Stream.takeUntil((entry) => entry.event._tag === "TurnFinished" && ++finished === 2),
+          Stream.runCollect,
+        )
+        const receipts = receiptsIn([...entries], folder)
+        const last = receipts.at(-1)
+        assert.strictEqual(last?.signal, "failed")
+        assert.strictEqual(last?.check?.by, "me")
+        assert.strictEqual(last?.check?.outcome, "failed")
+        assert.strictEqual(last?.check?.exitCode, 1)
+        assert.isNull(last?.check?.unclear)
+        // The session keeps it, and the message did not wait for a turn: not overlapped.
+        const kept = yield* eventually(sessions.get(id), (now) => now.receipt?.signal === "failed")
+        assert.strictEqual(kept.receipt?.signal, "failed")
+        assert.strictEqual(kept.receipt?.check?.by, "me")
       }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -225,6 +225,35 @@ describe("receiptBook", () => {
     assert.strictEqual(summary.check?.by, "me")
   })
 
+  it("doubts a command I ran while Claude worked, whatever its code", () => {
+    const ranMine = (code: number, overlapped: boolean) =>
+      commandMessageOf({
+        command: "npm test -- billing",
+        stdout: "",
+        stderr: "",
+        end: { _tag: "Exited", code },
+        ...(overlapped ? { overlapped: true as const } : {}),
+      })
+    for (const code of [0, 1]) {
+      const s = script()
+      s.message("go")
+      s.edit("src/a.ts")
+      s.end()
+      s.message(ranMine(code, true))
+      const receipt = receiptsOf(s.entries, [0, s.entries.length - 1], options)[1]
+      assert.strictEqual(receipt?.signal, "unclear")
+      assert.strictEqual(receipt?.check?.by, "me")
+      assert.strictEqual(receipt?.check?.unclear, "overlapped")
+      assert.strictEqual(receipt?.check?.exitCode, code)
+    }
+    const s = script()
+    s.message("go")
+    s.edit("src/a.ts")
+    s.end()
+    s.message(ranMine(1, false))
+    assert.strictEqual(summaryOf(s.entries).signal, "failed")
+  })
+
   it("keeps a command in the background unclear, and cuts what never answered", () => {
     const s = script()
     s.message("go")

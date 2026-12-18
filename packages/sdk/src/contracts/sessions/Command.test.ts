@@ -28,6 +28,22 @@ describe("commandMessageOf", () => {
   })
 })
 
+describe("a command that ran while Claude worked", () => {
+  it("says so on the line before its end, which Claude reads too", () => {
+    assert.strictEqual(
+      commandMessageOf(ran({ overlapped: true })),
+      "<bash-input>pnpm test</bash-input>\n<bash-stdout>ok\n</bash-stdout><bash-stderr>[Claude was working in this session while it ran]\nExit code 0</bash-stderr>",
+    )
+  })
+
+  it("leaves a plain stderr alone, and the line is no part of what it printed", () => {
+    const back = ranCommandOf(commandMessageOf(ran({ stderr: "boom", overlapped: true })))
+    assert.strictEqual(back?.stderr, "boom")
+    assert.isTrue(back?.overlapped)
+    assert.notProperty(ranCommandOf(commandMessageOf(ran())) ?? {}, "overlapped")
+  })
+})
+
 describe("ranCommandOf", () => {
   it("reads back what commandMessageOf wrote, for every end", () => {
     for (const one of [
@@ -37,6 +53,10 @@ describe("ranCommandOf", () => {
       ran({ stderr: "half", end: { _tag: "TimedOut", minutes: 10 } }),
       ran({ stdout: "", stderr: "spawn zsh ENOENT", end: { _tag: "NotStarted" } }),
       ran({ stdout: "", stderr: "", end: null }),
+      ran({ overlapped: true }),
+      ran({ stderr: "warning", end: { _tag: "Exited", code: 1 }, overlapped: true }),
+      ran({ stdout: "", end: { _tag: "Stopped" }, overlapped: true }),
+      ran({ stdout: "", stderr: "", end: null, overlapped: true }),
       ran({ command: "echo '<b>'\ncat x", stdout: "a</bash-stdout><bash-stderr>b" }),
     ]) {
       assert.deepStrictEqual(ranCommandOf(commandMessageOf(one)), one)

@@ -4,6 +4,7 @@
  */
 import {
   type CheckKind,
+  literal,
   type Outcome,
   type Receipt,
   type ReceiptCommand,
@@ -114,6 +115,14 @@ export const checkPartOf = (check: ReceiptCommand): Text | null => {
   return check.at === null ? t("checkPart", words) : t("checkPartAt", { ...words, at: check.at })
 }
 
+/** What a check of mine says in the folded line: its command when it failed, who, its code, when. */
+const myCheckPartsOf = (check: ReceiptCommand, signal: ReceiptSignal): ReadonlyArray<Text> => [
+  ...(signal === "failed" ? [literal(check.command)] : []),
+  t("byMe"),
+  ...(check.exitCode === null ? [] : [t("exit", { code: check.exitCode })]),
+  ...(check.at === null ? [] : [t("at", { at: check.at })]),
+]
+
 /** The parts of the folded line after its flag: files, commands, the check. */
 export const linePartsOf = (receipt: Receipt): ReadonlyArray<Text> => {
   const parts: Array<Text> = []
@@ -127,8 +136,12 @@ export const linePartsOf = (receipt: Receipt): ReadonlyArray<Text> => {
         : t("commandsFailed", { count: commands, failed: receipt.failed }),
     )
   }
-  const check = receipt.check === null ? null : checkPartOf(receipt.check)
-  if (check !== null) parts.push(check)
+  if (receipt.check?.by === "me") {
+    parts.push(...myCheckPartsOf(receipt.check, receipt.signal))
+  } else {
+    const check = receipt.check === null ? null : checkPartOf(receipt.check)
+    if (check !== null) parts.push(check)
+  }
   return parts
 }
 
@@ -205,6 +218,23 @@ export const ranTitleOf = (receipt: Receipt): Text => {
     ? t("ran", { count })
     : t("ranFailed", { count, failed: receipt.failed })
 }
+
+/**
+ * What `Shift+R` runs for `receipt`: the check its flag speaks of, alone and whole (never behind
+ * the pipe that hid its outcome), when the flag asks for another look; `null` otherwise.
+ */
+export const rerunOf = (receipt: Receipt): string | null =>
+  receipt.signal === "stale" || receipt.signal === "failed" || receipt.signal === "unclear"
+    ? (receipt.check?.rerun ?? null)
+    : null
+
+/** Why a check cannot be run again now, `null` when it can. */
+export const rerunWhyNot = (state: {
+  /** Claude works: a turn, or tasks in the background. */
+  readonly working: boolean
+  /** A command of mine runs in the session already. */
+  readonly busy: boolean
+}): Text | null => (state.working ? t("rerunWorking") : state.busy ? t("rerunBusy") : null)
 
 /** The `seq` each turn starts at, as the page cuts them. */
 export const turnStartsOf = (turns: ReadonlyArray<Turn>): ReadonlyArray<number> =>
