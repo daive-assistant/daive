@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
 import { literal } from "../values/Text.ts"
-import { resultJsonSchemaOf, SESSION_DEFAULTS, Session, sessionSummaryOf } from "./Session.ts"
+import {
+  requestKindOf,
+  resultJsonSchemaOf,
+  SESSION_DEFAULTS,
+  Session,
+  sessionSummaryOf,
+} from "./Session.ts"
 
 describe("resultJsonSchemaOf", () => {
   it("asks for the verdict", () => {
@@ -124,5 +130,30 @@ describe("sessionSummaryOf", () => {
 
   it("has no pause when the session has none", () => {
     assert.isFalse("pause" in sessionSummaryOf(sessionWith()))
+  })
+})
+
+describe("requestKindOf", () => {
+  const preview = {
+    operation: "test.post_note",
+    label: literal("Post a note"),
+    target: null,
+    text: "LGTM",
+    facts: [],
+  }
+
+  it("draws a question, a plan, a secret, a confirmed call and a permission apart", () => {
+    assert.strictEqual(requestKindOf({ tool: "AskUserQuestion", preview: null }), "question")
+    assert.strictEqual(requestKindOf({ tool: "ExitPlanMode", preview: null }), "plan")
+    assert.strictEqual(requestKindOf({ tool: "Bash", preview: null }), "permission")
+    assert.strictEqual(requestKindOf({ tool: "mcp__daive__post", preview }), "confirm")
+    assert.strictEqual(
+      requestKindOf({
+        tool: "mcp__daive__core_ask_secret",
+        preview,
+        secret: { owner: "acme", name: "token" },
+      }),
+      "secret",
+    )
   })
 })

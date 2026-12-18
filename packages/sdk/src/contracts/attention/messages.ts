@@ -1,0 +1,45 @@
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
+
+/**
+ * What the attention context says, namespace `core.attention`: what waits for me on each line of
+ * the desk (`why.*`), where it is (`context.*`), its title when it is a run, and why it is at its
+ * place (`because.*`, the key the line is sorted by, in words).
+ */
+export const AttentionMessages = defineMessages("core.attention", {
+  en: {
+    "why.permission": (p: { tool: string }) => `Claude asks to use ${p.tool}`,
+    "why.question": "Claude asks me a question",
+    "why.plan": "Claude waits for my review of its plan",
+    "why.confirm": "A write waits for my yes",
+    "why.secret": "Claude needs a secret I type",
+    "why.runReply": "The agent waits for my reply",
+    "why.runKind": "It asks me something",
+    "why.runConfirm": "It waits for my yes",
+    "why.runWaiting": "It waits for me",
+    "why.held": "It waits for my go-ahead to start",
+    "why.runFailed": "It failed",
+    "why.runCut": "A restart cut it",
+    "why.sessionFailed": "Its last answer failed",
+    "why.sessionCut": "A restart cut its answer",
+    "why.sessionFinished": "Its answer is ready",
+    "why.runSucceeded": "Its result is ready",
+    /** A run: its action, and the targets it was launched on. */
+    "title.run": (p: { action: string; targets: string }) =>
+      p.targets === "" ? p.action : `${p.action} on ${p.targets}`,
+    /** Where a session works: its workspace, and its branch when it has a worktree. */
+    "context.where": (p: { workspace: string; branch: string }) =>
+      p.branch === "" ? p.workspace : `${p.workspace} · ${p.branch}`,
+    /** A session a run opened: the run it is part of. */
+    "context.forRun": (p: { run: string }) => `for ${p.run}`,
+    "because.expiring": (p: { at: number }, f: Formatters) =>
+      `Claude stops at ${f.time(p.at)} if I say nothing`,
+    "because.blocking": (p: { at: number }, f: Formatters) =>
+      `nothing moves in it until I answer, since ${f.time(p.at)}`,
+    "because.approve": (p: { at: number }, f: Formatters) =>
+      `it starts on my yes, held since ${f.time(p.at)}`,
+    "because.broken": (p: { at: number }, f: Formatters) =>
+      `it stays broken until I act, since ${f.time(p.at)}`,
+    "because.review": (p: { at: number }, f: Formatters) =>
+      `nothing is blocked, ready since ${f.time(p.at)}`,
+  },
+})

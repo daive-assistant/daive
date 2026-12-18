@@ -3,28 +3,12 @@ import {
   type PermissionDecision,
   type PermissionRequest,
   ranCommandOf,
+  requestKindOf,
   type Session,
   SessionsMessages,
 } from "@daive/sdk/contracts"
 import type { Text } from "@daive/sdk/i18n"
-import { ASK_USER_QUESTION, EXIT_PLAN_MODE, type RequestItem } from "./conversationModel.ts"
-
-/**
- * The request cards, and the secret a tool asks me to type (`request.secret`): its
- * card writes the value to the vault itself, never in the answer.
- */
-export type RequestKind = "permission" | "question" | "plan" | "confirm" | "secret"
-
-export const requestKindOf = (request: PermissionRequest): RequestKind =>
-  request.tool === ASK_USER_QUESTION
-    ? "question"
-    : request.tool === EXIT_PLAN_MODE
-      ? "plan"
-      : request.secret !== undefined
-        ? "secret"
-        : request.preview !== null
-          ? "confirm"
-          : "permission"
+import type { RequestItem } from "./conversationModel.ts"
 
 /**
  * Where a request stands for the person:

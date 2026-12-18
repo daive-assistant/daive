@@ -4,6 +4,8 @@
  */
 import type { AnyCatalog } from "../i18n/index.ts"
 import { ActionsCatalogs } from "./actions/messages.ts"
+import { AttentionRpcs } from "./attention/AttentionRpcs.ts"
+import { AttentionMessages } from "./attention/messages.ts"
 import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
@@ -46,6 +48,9 @@ export * from "./actions/OutputForm.ts"
 export * from "./actions/Specs.ts"
 export * from "./actions/sessionKind.messages.ts"
 export * from "./actions/template.ts"
+export * from "./attention/Attention.ts"
+export * from "./attention/AttentionRpcs.ts"
+export * from "./attention/messages.ts"
 export * from "./clock/messages.ts"
 export * from "./clock/times.ts"
 export * from "./clock/When.ts"
@@ -118,6 +123,7 @@ export * from "./values/fingerprint.ts"
 export * from "./values/Issue.ts"
 export * from "./values/jsonSchema.ts"
 export * from "./values/messages.ts"
+export * from "./values/plainText.ts"
 export * from "./values/Refused.ts"
 export * from "./values/Text.ts"
 export * from "./values/Trust.ts"
@@ -142,6 +148,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   CatalogRpcs,
   RunRpcs,
   TriggerRpcs,
+  AttentionRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -165,4 +172,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   DraftMessages,
   TriggersMessages,
   ClockMessages,
+  AttentionMessages,
 ]

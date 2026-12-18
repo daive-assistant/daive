@@ -1,5 +1,4 @@
-import { type PageContextPart, pageField, type Session } from "@daive/sdk/contracts"
-import { requestKindOf } from "./requests.ts"
+import { type PageContextPart, pageField, requestKindOf, type Session } from "@daive/sdk/contracts"
 import { baseNameOf, TARGET_SIDE } from "./sideModel.ts"
 import type { Turn } from "./turnsModel.ts"
 

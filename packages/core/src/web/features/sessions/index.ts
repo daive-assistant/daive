@@ -20,4 +20,5 @@ export {
   shownSessionsAtom,
 } from "./data/sessions.ts"
 export { SessionsWebMessages } from "./messages.ts"
+export { inputSummary } from "./model/conversationModel.ts"
 export { EFFORT_LABELS, EFFORTS, MODELS } from "./model/sessionsModel.ts"

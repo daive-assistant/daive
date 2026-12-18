@@ -17,7 +17,6 @@ import {
   planPartsOf,
   type Question,
   questionsOf,
-  requestKindOf,
   requestStateOf,
   requestTimeOf,
   resolutionOf,
@@ -30,23 +29,8 @@ import { request, session } from "./testing.ts"
 const waitingFor = (item: RequestItem, status: "running" | "waiting" | "idle" = "waiting") =>
   session("s", "api", status, { pending: [item.request] })
 
-describe("requestKindOf", () => {
-  it("draws a question, a plan, a confirmed call and a permission apart", () => {
-    assert.strictEqual(requestKindOf(request("a", "AskUserQuestion", {})), "question")
-    assert.strictEqual(requestKindOf(request("b", "ExitPlanMode", {})), "plan")
-    assert.strictEqual(requestKindOf(request("c")), "permission")
-    const preview: OperationPreview = {
-      operation: "test.post_note",
-      label: { literal: "Post a note" },
-      target: { kind: "mr", id: "team/api!42", label: "team/api!42" },
-      text: "LGTM",
-      facts: [],
-    }
-    const confirm = new PermissionRequest({ ...request("d"), preview })
-    assert.strictEqual(requestKindOf(confirm), "confirm")
-  })
-
-  it("draws a secret apart from a confirmed call, its preview the field's label", () => {
+describe("a secret's request", () => {
+  it("is never always allowed, and reads as allowed once answered", () => {
     const preview: OperationPreview = {
       operation: "core.ask_secret",
       label: { literal: "Token" },
@@ -59,7 +43,6 @@ describe("requestKindOf", () => {
       preview,
       secret: { owner: "acme", name: "token" },
     })
-    assert.strictEqual(requestKindOf(secret), "secret")
     assert.deepStrictEqual(grantsOf(secret), [])
     assert.deepStrictEqual(
       resolutionOf({ request: secret, answer: { allowed: true, decision: new Allow() } }),
