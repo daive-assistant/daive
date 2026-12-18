@@ -18,10 +18,11 @@ import {
   TwoStepButton,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { causeTextOf, failureTextOf, StateMark, WorkRow } from "@daive/sdk/web"
+import { causeTextOf, failureTextOf, navigate, runAtom, StateMark, WorkRow } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ChevronRight, CornerDownLeft, Square, X } from "lucide-react"
+import { ChevronRight, CornerDownLeft, ExternalLink, Square, X } from "lucide-react"
 import {
   Fragment,
   type KeyboardEvent,
@@ -31,6 +32,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { RunTile, runRoute } from "../../../runs/index.ts"
 import {
   backgroundSessionTaskAtom,
   sessionFactsAtom,
@@ -49,7 +51,7 @@ import {
 import { SessionsWebMessages } from "../../messages.ts"
 import { type Item, itemsOf } from "../../model/conversationModel.ts"
 import { isLive } from "../../model/nowModel.ts"
-import { taskSideOf } from "../../model/sideModel.ts"
+import { runSideOf, taskSideOf } from "../../model/sideModel.ts"
 import { hereOf, type Tick } from "../../model/threads.ts"
 import { ConversationSession, useFold } from "../conversation/folds.tsx"
 import { AssistantMessage, Notice, Thinking, UserMessage } from "../conversation/Messages.tsx"
@@ -197,6 +199,102 @@ export const TaskSide = ({
           onShowCall={showCall}
         />
       )}
+    </aside>
+  )
+}
+
+/**
+ * One run Claude launched from the session beside its conversation (`run:<id>`): a bar of where
+ * it was started (`Claude › Release the web`), « Open the run » and « Show in the conversation »,
+ * then its tile: the state, what it asks me answered in place, the tree of what it started. It
+ * draws its whole self, bar included; Escape closes it.
+ */
+export const RunSide = ({
+  run: id,
+  onShowCall,
+  onClose,
+}: {
+  readonly run: string
+  /** Brings the call that launched the run into view in the conversation. */
+  readonly onShowCall: (toolUse: string) => void
+  readonly onClose: () => void
+}) => {
+  const t = useT(SessionsWebMessages)
+  const text = useText()
+  const result = useAtomValue(runAtom(id))
+  const run = AsyncResult.isSuccess(result)
+    ? result.value
+    : AsyncResult.isFailure(result) && Option.isSome(result.previousSuccess)
+      ? result.previousSuccess.value.value
+      : null
+  const box = useRef<HTMLElement>(null)
+  const toolUse = run?.launchedBy._tag === "Session" ? run.launchedBy.toolUse : null
+  // Over the conversation (a narrow page), what it shows there would stay hidden under it.
+  const showCall = (call: string) => {
+    if (box.current?.closest("[data-covering]") != null) onClose()
+    onShowCall(call)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return
+    event.preventDefault()
+    onClose()
+  }
+  const label = run === null ? null : plainLine(text(run.label), 200)
+  return (
+    <aside
+      ref={box}
+      aria-label={label === null ? t("runClose") : t("runSide", { label })}
+      data-testid="session-side"
+      data-side={runSideOf(id)}
+      onKeyDown={onKeyDown}
+      className="flex h-full min-w-0 flex-col border-l border-subtle bg-canvas outline-hidden"
+    >
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-subtle pr-2 pl-4">
+        <nav aria-label={t("taskPath")} className="min-w-0 flex-1">
+          <ol className="flex min-w-0 items-center gap-1 text-body">
+            <li className="shrink-0">
+              <button
+                type="button"
+                title={t("taskClaudeHint")}
+                onClick={onClose}
+                className="rounded-sm text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                {t("taskClaude")}
+              </button>
+            </li>
+            <li aria-current="page" className="flex min-w-0 items-center gap-1">
+              <ChevronRight aria-hidden className="size-3.5 shrink-0 text-tertiary" />
+              <span className="min-w-0 truncate font-semibold text-primary">
+                {label ?? t("runUnknown")}
+              </span>
+            </li>
+          </ol>
+        </nav>
+        <IconButton size="sm" icon={X} label={t("runClose")} onClick={onClose} />
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={ExternalLink}
+            onClick={() => navigate(runRoute(id))}
+          >
+            {t("runOpen")}
+          </Button>
+          {toolUse === null ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={CornerDownLeft}
+              onClick={() => showCall(toolUse)}
+            >
+              {t("taskShowCall")}
+            </Button>
+          )}
+        </div>
+        <RunTile run={id} />
+      </div>
     </aside>
   )
 }
