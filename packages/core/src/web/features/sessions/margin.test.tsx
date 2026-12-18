@@ -4,7 +4,9 @@ import "./redrawsCounter.ts"
 
 import {
   AssistantText,
+  literal,
   ME_GRANT,
+  type Run,
   Session,
   SessionEntry,
   type SessionEvent,
@@ -310,5 +312,100 @@ describe("the calls of a subagent, ticks of its thread", () => {
     await openedBy(container, "4.5", "")
     assert.isNotNull(container.querySelector('[data-testid="task-thread"]'))
     assert.isNull(container.querySelector('[data-testid="thread-here"]'))
+  })
+})
+
+describe("the thread of a run Claude launched", () => {
+  /** A run as `WatchRuns` and `WatchRun` send it: only what the thread and the tile read matters. */
+  const launched = (more: Partial<Run> = {}): Run =>
+    ({
+      id: "r1",
+      subject: { kind: "script", name: "summarize" },
+      digest: "d",
+      label: literal("Summarize the merge request"),
+      targets: {},
+      placement: { workspace: "web", checkout: { _tag: "Main" }, path: "/tmp/web" },
+      launchedBy: { _tag: "Session", session: "s1", toolUse: "launch1", by: "claude" },
+      parent: null,
+      paused: false,
+      abandoning: false,
+      sessions: [],
+      status: "running",
+      waits: [],
+      waitingForMe: false,
+      readOutside: false,
+      result: null,
+      produced: [],
+      error: null,
+      exit: null,
+      limit: null,
+      usage: null,
+      hold: null,
+      claims: { folder: null, target: null, claude: false },
+      group: null,
+      tell: "wake",
+      createdAt: 1,
+      startedAt: 1,
+      endedAt: null,
+      updatedAt: 1,
+      ...more,
+    }) as Run
+
+  const start = async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries(
+      "s1",
+      numbered([
+        new UserMessage({ text: "Summarize the merge request" }),
+        new ToolUse({
+          id: "launch1",
+          tool: "mcp__daive__core_launch",
+          input: { action: "script:summarize", targets: ["team/api!42"] },
+        }),
+        new AssistantText({ text: "It runs on its own." }),
+      ]),
+    )
+    await fake.emit("WatchRuns", [launched()])
+    await fake.emit("WatchRun:r1", launched())
+    const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    return { fake, ...mounted }
+  }
+
+  it("runs from the call that launched it, then stops where Daive saw it end", async () => {
+    const { fake, container } = await start()
+    const codes = gutters(container)
+    assert.deepInclude(codes, { first: "2", code: "1<run%3Ar1~" }, "it leaves from its call")
+    assert.deepInclude(codes, { first: "3", code: "1=run%3Ar1~" }, "it runs beside the text")
+
+    await fake.emit("WatchRuns", [launched({ status: "succeeded", endedAt: 2 })])
+    const after = gutters(container)
+    assert.deepInclude(after, { first: "3", code: "1|run%3Ar1" }, "it ends where it was seen")
+    assert.strictEqual(after.at(-1)?.code, "", "nothing runs below it")
+  })
+
+  it("opens the run beside from its thread, with the way to its page and to its call", async () => {
+    const { container } = await start()
+    await openedBy(container, "3", "3")
+    const side = container.querySelector('[data-testid="session-side"]')
+    assert.strictEqual(side?.getAttribute("data-side"), "run:r1")
+    assert.include(side?.textContent, "Summarize the merge request")
+    const words = [...(side?.querySelectorAll("button") ?? [])].map((button) =>
+      button.textContent?.trim(),
+    )
+    assert.include(words, "Open the run")
+    assert.include(words, "Show in the conversation")
+    assert.isNotNull(side?.querySelector('[data-run="r1"]'), "its tile")
+  })
+
+  it("draws none for a run I launched by hand", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", numbered([new UserMessage({ text: "Hello" })]))
+    await fake.emit("WatchRuns", [
+      launched({ launchedBy: { _tag: "Session", session: "s1", toolUse: null, by: "me" } }),
+    ])
+    const { container } = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    assert.isTrue(gutters(container).every((row) => row.code === ""))
   })
 })

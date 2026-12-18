@@ -1,4 +1,7 @@
 import {
+  type LaunchedBy,
+  type RunStatus,
+  type RunSummary,
   SessionTask,
   type SessionTaskKind,
   type SessionTaskState,
@@ -14,9 +17,13 @@ import {
   type LaneBook,
   nextThread,
   piecesOf,
+  runOfThread,
+  runThreadId,
   startsThread,
   type Thread,
+  type ThreadRun,
   type Tick,
+  threadRunsOf,
   threadsAt,
   threadsOf,
   tickAt,
@@ -297,7 +304,8 @@ const random = (seed: number) => {
 /**
  * A conversation that grows at random, with its tasks: calls that start a task in the background
  * or the foreground, tasks sent to the background, tasks that end with their line at once, later,
- * or before them, tasks that leave as after a restart, the same tasks sent again (`reset`).
+ * or before them, tasks that leave as after a restart, the same tasks sent again (`reset`); calls
+ * that launch a run, runs that end, and the list of runs that cannot be read for a while.
  */
 const run = (
   seed: number,
@@ -316,6 +324,8 @@ const run = (
   let tasks: Array<SessionTask> = []
   /** End lines to come, after their task ended. */
   let lines: Array<string> = []
+  let runs: Array<ThreadRun> = []
+  let runsRead = true
   /** Tasks whose line came while they still go on. */
   let book = emptyLaneBook
   let count = 0
@@ -324,7 +334,11 @@ const run = (
     const roll = next()
     const live = tasks.filter((one) => one.state === "working")
     if (roll < 0.3) items.push(said(seq))
-    else if (roll < 0.5) {
+    else if (roll < 0.36) {
+      const id = `r${count++}`
+      items.push(call(seq, `call-${id}`))
+      runs.push(aRun(id))
+    } else if (roll < 0.5) {
       const id = `t${count++}`
       items.push(call(seq, `call-${id}`))
       if (next() < 0.8) tasks.push(task(id, { background: next() < 0.7 }))
@@ -337,7 +351,10 @@ const run = (
       }
     } else if (roll < 0.8) {
       const one = pick(live)
-      if (one !== undefined) {
+      const over = pick(runs.filter((candidate) => candidate.live))
+      if (over !== undefined && next() < 0.4) {
+        runs = runs.map((other) => (other === over ? { ...other, live: false } : other))
+      } else if (one !== undefined) {
         const how = next()
         if (how < 0.4) items.push(ended(seq, one.id))
         else if (one.background) lines.push(one.id)
@@ -359,11 +376,12 @@ const run = (
       tasks = []
       lines = []
     } else {
-      // A reset: the same tasks, sent again.
+      // A reset: the same tasks, sent again; the runs, unreadable then read again.
       tasks = tasks.map((one) => new SessionTask({ ...one }))
+      runsRead = !runsRead
     }
     const before = book
-    const result = threadsOf(items, tasks, items.at(-1)?.seq ?? 0, book)
+    const result = threadsOf(items, tasks, items.at(-1)?.seq ?? 0, book, runsRead ? runs : [])
     book = result.book
     check({ items, tasks, before, after: book, threads: result.threads })
   }
@@ -518,5 +536,112 @@ describe("hereOf", () => {
     assert.isNull(hereOf(thread, 0, tick(4, "Bash")))
     assert.isNull(hereOf(thread, 0, tick(0, "Grep")))
     assert.isNull(hereOf([], 0, tick(1, "Grep")))
+  })
+})
+
+/** The part of a run that its thread reads. */
+const launched = (
+  id: string,
+  more: Partial<{ by: LaunchedBy; parent: string | null; status: RunStatus }> = {},
+) =>
+  ({
+    id,
+    launchedBy: more.by ?? { _tag: "Session", session: "s1", toolUse: `call-${id}`, by: "claude" },
+    parent: more.parent ?? null,
+    status: more.status ?? "running",
+  }) as unknown as RunSummary
+
+const aRun = (id: string, live = true): ThreadRun => ({
+  id: runThreadId(id),
+  toolUse: `call-${id}`,
+  live,
+})
+
+describe("the thread of a run launched from the session", () => {
+  it("names its thread `run:<id>`, which the side of the run takes", () => {
+    assert.strictEqual(runThreadId("r1"), "run:r1")
+    assert.strictEqual(runOfThread("run:r1"), "r1")
+    assert.isNull(runOfThread("a1"))
+    assert.isNull(runOfThread("run:"))
+  })
+
+  it("keeps the runs Claude launched from this session by a call, with no parent", () => {
+    const runs = [
+      launched("r1"),
+      launched("r2", { status: "succeeded" }),
+      launched("r3", { by: { _tag: "Session", session: "s1", toolUse: null, by: "me" } }),
+      launched("r4", { by: { _tag: "Session", session: "other", toolUse: "x", by: "claude" } }),
+      launched("r5", { by: { _tag: "Me" } }),
+      launched("r6", { parent: "r1" }),
+      launched("r7", { status: "interrupted" }),
+    ]
+    assert.deepStrictEqual(threadRunsOf(runs, "s1"), [
+      { id: "run:r1", toolUse: "call-r1", live: true },
+      { id: "run:r2", toolUse: "call-r2", live: false },
+      { id: "run:r7", toolUse: "call-r7", live: true },
+    ])
+  })
+
+  it("runs from its call, in the lane it was given, beside the threads of tasks", () => {
+    const items = [said(1), call(2, "call-r1"), call(3, "call-a"), said(4)]
+    const { threads, book } = threadsOf(items, [task("a")], 4, emptyLaneBook, [aRun("r1")])
+    assert.deepStrictEqual(
+      threads.map((thread) => [thread.id, thread.kind, thread.lane, thread.from, thread.to]),
+      [
+        ["run:r1", "run", 1, 2, null],
+        ["a", "agent", 2, 3, null],
+      ],
+    )
+    assert.strictEqual(gutterOf(threads, [], 4, 4), "1=run%3Ar1~ 2=a~")
+    assert.strictEqual(gutterOf(threads, [], 2, 2), "1<run%3Ar1~")
+    assert.strictEqual(book.lanes.get("run:r1"), 1)
+  })
+
+  it("draws none of a run whose call is not in the conversation", () => {
+    const { threads } = threadsOf([said(1)], [], 1, emptyLaneBook, [aRun("r1")])
+    assert.deepStrictEqual(threads, [])
+  })
+
+  it("ends where Daive saw it end, and keeps its lane when its list is lost then read again", () => {
+    const items = [call(1, "call-r1"), said(2)]
+    const live = threadsOf(items, [], 2, emptyLaneBook, [aRun("r1")])
+    const over = threadsOf([...items, said(3)], [], 3, live.book, [aRun("r1", false)])
+    assert.deepStrictEqual(
+      over.threads.map((thread) => [thread.lane, thread.to, thread.back]),
+      [[1, 3, false]],
+    )
+    const later = threadsOf([...items, said(3), said(4)], [], 4, over.book, [aRun("r1", false)])
+    assert.strictEqual(later.threads[0]?.to, 3, "the end seen is kept")
+    const lost = threadsOf([...items, said(3), said(4)], [], 4, over.book, [])
+    assert.deepStrictEqual(lost.threads, [])
+    const back = threadsOf([...items, said(3), said(4)], [], 4, lost.book, [aRun("r1", false)])
+    assert.strictEqual(back.threads[0]?.lane, 1)
+    assert.strictEqual(back.book, lost.book, "the book did not grow")
+  })
+
+  it("draws in the third the run that came back to a lane another took meanwhile", () => {
+    const items = [call(1, "call-r1"), said(2)]
+    const first = threadsOf(items, [], 2, emptyLaneBook, [aRun("r1")])
+    const more = [...items, call(3, "call-a")]
+    const away = threadsOf(more, [task("a")], 3, first.book, [])
+    assert.strictEqual(laneOf(away.threads, "a"), 1)
+    const back = threadsOf(more, [task("a")], 3, away.book, [aRun("r1")])
+    assert.strictEqual(laneOf(back.threads, "a"), 1, "the one that took it keeps it")
+    assert.strictEqual(laneOf(back.threads, "run:r1"), 3)
+    assert.strictEqual(back.book.lanes.get("run:r1"), 1, "the book still says what it said")
+  })
+
+  it("never gives a lane twice, a run among the tasks", () => {
+    const items = [call(1, "call-r1"), call(2, "call-a"), call(3, "call-b")]
+    const first = threadsOf(items, [task("a")], 3, emptyLaneBook, [aRun("r1")])
+    const second = threadsOf(items, [task("a"), task("b")], 3, first.book, [aRun("r1")])
+    assert.deepStrictEqual(
+      second.threads.map((thread) => [thread.id, thread.lane]),
+      [
+        ["run:r1", 1],
+        ["a", 2],
+        ["b", 3],
+      ],
+    )
   })
 })

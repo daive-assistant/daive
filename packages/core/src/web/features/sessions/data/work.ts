@@ -8,6 +8,7 @@ import type {
 import { connectionLostAtom, DaiveClient, reconnecting, sessionAtom } from "@daive/sdk/web"
 import { Effect, Option, Schedule, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
+import { sessionRunsAtom } from "../../runs/index.ts"
 import { sameValue } from "../model/conversationModel.ts"
 import {
   DEFAULT_DENSITIES,
@@ -24,7 +25,9 @@ import {
   emptyLaneBook,
   type LaneBook,
   type Thread,
+  type ThreadRun,
   type Tick,
+  threadRunsOf,
   threadsOf,
   ticksOf,
 } from "../model/threads.ts"
@@ -201,9 +204,27 @@ export const laneBookAtom = Atom.family((_id: string) =>
 )
 
 const NO_THREADS: ReadonlyArray<Thread> = []
+const NO_THREAD_RUNS: ReadonlyArray<ThreadRun> = []
 
 /**
- * The threads of the session `id` (`threadsOf` over its conversation, its tasks and its book),
+ * The runs Claude launched from the session `id` by a call of its own, as their threads need
+ * them (`threadRunsOf` over `sessionRunsAtom`): the same array while none starts, ends or goes,
+ * so that a run's progress draws no gutter again.
+ */
+export const threadRunsAtom = Atom.family((id: string) =>
+  Atom.make((get): ReadonlyArray<ThreadRun> => {
+    const result = get(sessionRunsAtom(id))
+    const self = get.self<ReadonlyArray<ThreadRun>>()
+    // A list that cannot be read for a while (a reconnection) leaves the threads where they were.
+    if (!AsyncResult.isSuccess(result)) return Option.isSome(self) ? self.value : NO_THREAD_RUNS
+    const runs = threadRunsOf(result.value, id)
+    return runs.length === 0 ? NO_THREAD_RUNS : kept(self, runs)
+  }),
+)
+
+/**
+ * The threads of the session `id` (`threadsOf` over its conversation, its tasks, the runs Claude
+ * launched from it and its book),
  * the same array while none moves: a task's progress draws no gutter again.
  */
 export const threadsAtom = Atom.family((id: string) =>
@@ -217,6 +238,7 @@ export const threadsAtom = Atom.family((id: string) =>
       [...tasks.values()],
       items.at(-1)?.seq ?? 0,
       book,
+      get(threadRunsAtom(id)),
     )
     if (next !== book) get.set(laneBookAtom(id), next)
     return threads.length === 0 ? NO_THREADS : kept(get.self<ReadonlyArray<Thread>>(), threads)

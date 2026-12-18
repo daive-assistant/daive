@@ -31,7 +31,7 @@ import { SessionsWebMessages } from "../messages.ts"
 import { sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES, sessionTabRoute, taskPageRoute } from "../model/sessionsModel.ts"
-import type { Thread, Tick } from "../model/threads.ts"
+import { runOfThread, type Thread, type Tick } from "../model/threads.ts"
 import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
@@ -265,7 +265,7 @@ const Body = ({
       if (onOpenWork !== undefined) return onOpenWork(thread.id, tick)
       if (surface !== "page") {
         navigate(
-          thread.id.startsWith("run:")
+          runOfThread(thread.id) !== null
             ? `${sessionTabRoute(id, "conversation")}?at=${thread.from}`
             : taskPageRoute(id, thread.id),
         )

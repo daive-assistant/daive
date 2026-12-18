@@ -1,4 +1,9 @@
-import type { SessionTask, SessionTaskKind } from "@daive/sdk/contracts"
+import {
+  isEnded,
+  type RunSummary,
+  type SessionTask,
+  type SessionTaskKind,
+} from "@daive/sdk/contracts"
 import type { Item } from "./conversationModel.ts"
 import { isLive } from "./nowModel.ts"
 
@@ -9,14 +14,26 @@ import { isLive } from "./nowModel.ts"
  * own piece of the lanes (`gutterOf`). Pure.
  */
 
+/** What starts the id of the thread of a run launched from the session: `run:<id>`. */
+const RUN_THREAD = "run:"
+
+/** The id of the thread of the run `run`, and of the side that shows it. */
+export const runThreadId = (run: string): string => `${RUN_THREAD}${run}`
+
+/** The run a thread is of, `null` for the thread of a task. */
+export const runOfThread = (thread: string): string | null =>
+  thread.startsWith(RUN_THREAD) && thread.length > RUN_THREAD.length
+    ? thread.slice(RUN_THREAD.length)
+    : null
+
 /** 1 and 2 hold one thread at a time; 3 holds the rest, drawn as a bundle where it holds more. */
 export type Lane = 1 | 2 | 3
 
 export interface Thread {
-  /** The task's id. */
+  /** The task's id; `run:<id>` for a run launched from the session (`runThreadId`). */
   readonly id: string
   readonly lane: Lane
-  readonly kind: SessionTaskKind
+  readonly kind: SessionTaskKind | "run"
   /** The `seq` of the call that started it. */
   readonly from: number
   /** The `seq` of its end line, or of the last row when Daive saw it end without one; `null` while it lives. */
@@ -45,10 +62,39 @@ export const startsThread = (
   calls.has(task.toolUse) &&
   (task.background || book.lanes.has(task.id))
 
+/** A run launched from the session by a call of Claude's: what its thread needs of it. */
+export interface ThreadRun {
+  /** The thread's id (`runThreadId`). */
+  readonly id: string
+  /** The call that launched it, which the thread leaves. */
+  readonly toolUse: string
+  /** It has not ended: its thread goes on. */
+  readonly live: boolean
+}
+
+/**
+ * The runs of `runs` that start a thread of the session `session`: those Claude launched by a
+ * call of its own (`core_launch`, whose card I answered), with no parent. A run I launched by hand
+ * has no call to leave from. Pure.
+ */
+export const threadRunsOf = (
+  runs: ReadonlyArray<RunSummary>,
+  session: string,
+): ReadonlyArray<ThreadRun> =>
+  runs.flatMap(
+    (run): ReadonlyArray<ThreadRun> =>
+      run.launchedBy._tag === "Session" &&
+      run.launchedBy.session === session &&
+      run.launchedBy.toolUse !== null &&
+      run.parent === null
+        ? [{ id: runThreadId(run.id), toolUse: run.launchedBy.toolUse, live: !isEnded(run.status) }]
+        : [],
+  )
+
 /** A thread before its lane: what the conversation and the tasks tell of it. */
 interface Candidate {
   readonly id: string
-  readonly kind: SessionTaskKind
+  readonly kind: SessionTaskKind | "run"
   readonly from: number
   /** The `seq` of its end line, when the conversation has it. */
   readonly line: number | null
@@ -64,8 +110,9 @@ const byFrom = (a: Pick<Thread, "from" | "id">, b: Pick<Thread, "from" | "id">) 
   a.from - b.from || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /**
- * The threads of the conversation: those of its end lines (`taskEnd` items whose call is in it)
- * and those of `tasks` that start one. A thread in `book` keeps its lane. A new one, taken in the
+ * The threads of the conversation: those of its end lines (`taskEnd` items whose call is in it),
+ * those of `tasks` that start one, and those of the `runs` Claude launched by a call in it (they
+ * have no end line yet: they end where Daive saw them end). A thread in `book` keeps its lane. A new one, taken in the
  * order of `from`, gets the smallest of 1 and 2 free over its whole span, else 3. Gives the book
  * back, grown; never changes what it held (`book` itself when it does not grow).
  *
@@ -78,6 +125,7 @@ export const threadsOf = (
   tasks: ReadonlyArray<SessionTask>,
   lastSeq: number,
   book: LaneBook,
+  runs: ReadonlyArray<ThreadRun> = [],
 ): { readonly threads: ReadonlyArray<Thread>; readonly book: LaneBook } => {
   const calls = new Map<string, number>()
   const lines = new Map<
@@ -116,6 +164,13 @@ export const threadsOf = (
     )
   }
 
+  for (const run of runs) {
+    const from = calls.get(run.toolUse)
+    if (from !== undefined) {
+      candidates.set(run.id, { id: run.id, kind: "run", from, line: null, live: run.live })
+    }
+  }
+
   const endSeen = new Map(book.endSeen)
   /** Where a thread ends without the lane's next holder in mind: its line, its end seen, or on. */
   const endOf = (candidate: Candidate): Pick<Thread, "to" | "back"> => {
@@ -150,6 +205,21 @@ export const threadsOf = (
         other.from <= to,
     )
     if (taken) placed[index] = { ...thread, to: seen, back: false }
+  }
+
+  // A thread that went and came back (the runs read again) may find its lane taken by one given
+  // after it: that one keeps it, and the one back is drawn in the third until its end.
+  const given = [...book.lanes.keys()]
+  for (const [index, thread] of placed.entries()) {
+    if (thread.lane === 3) continue
+    const displaced = placed.some(
+      (other) =>
+        other.id !== thread.id &&
+        other.lane === thread.lane &&
+        overlaps(other, thread) &&
+        given.indexOf(other.id) > given.indexOf(thread.id),
+    )
+    if (displaced) placed[index] = { ...thread, lane: 3 }
   }
 
   const lanes = new Map(book.lanes)

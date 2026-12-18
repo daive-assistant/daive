@@ -21,7 +21,7 @@ import { SessionBody } from "../components/SessionBody.tsx"
 import { OverviewSide } from "../components/session/OverviewSide.tsx"
 import { SessionHeader, type SessionTab } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
-import { TaskSide } from "../components/session/TaskSide.tsx"
+import { RunSide, TaskSide } from "../components/session/TaskSide.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import { closeSessionAtom, sessionRefusedAtom, setSessionOptionsAtom } from "../data/sessions.ts"
 import { densityAtom } from "../data/work.ts"
@@ -38,13 +38,15 @@ import {
   OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
+  runOfSide,
+  runSideOf,
   sidesOf,
   splitsFor,
   taskOfSide,
   taskSideOf,
   withOpenSide,
 } from "../model/sideModel.ts"
-import type { Tick } from "../model/threads.ts"
+import { runOfThread, type Tick } from "../model/threads.ts"
 import type { Turn } from "../model/turnsModel.ts"
 
 /** The side the page was left with for this session, if any. */
@@ -123,10 +125,11 @@ export const SessionView = ({
   const targetSides = useTargetSides(worksOn)
   const [wantedSide, setWantedSide] = useState(() => readWantedSide(id))
   const [sideOpen, setSideOpen] = useState<SideOpen | null>(null)
-  // A task's side is open while the page lives: it is never kept for the next visit.
+  // A task's or a run's side is open while the page lives: it is never kept for the next visit.
   const sideTask = taskOfSide(wantedSide)
+  const sideRun = runOfSide(wantedSide)
   const sideId =
-    sideTask !== null
+    sideTask !== null || sideRun !== null
       ? wantedSide
       : openSideOf(
           wantedSide,
@@ -138,7 +141,8 @@ export const SessionView = ({
   const overview = sideId === OVERVIEW_SIDE
   const side = sides.find(({ value }) => value.id === sideId) ?? null
   const targetSide = targetSides.find((one) => one.id === sideId) ?? null
-  const splitOpen = overview || sideTask !== null || side !== null || targetSide !== null
+  const splitOpen =
+    overview || sideTask !== null || sideRun !== null || side !== null || targetSide !== null
   // Where the focus was when a side opened: it goes back there when the side closes.
   const focusBefore = useRef<HTMLElement | null>(null)
   const splitNow = useRef(splitOpen)
@@ -151,7 +155,7 @@ export const SessionView = ({
       }
       setWantedSide(next)
       setSideOpen(open)
-      if (taskOfSide(next) === null) writeWantedSide(id, next)
+      if (taskOfSide(next) === null && runOfSide(next) === null) writeWantedSide(id, next)
       if (next === null) {
         const back = focusBefore.current
         focusBefore.current = null
@@ -209,13 +213,21 @@ export const SessionView = ({
     },
     [chooseSide],
   )
+  const openRun = useCallback(
+    (run: string) => {
+      setHere(null)
+      chooseSide(runSideOf(run))
+    },
+    [chooseSide],
+  )
   const openWork = useCallback(
     (work: string, tick: Tick | null) => {
-      if (work.startsWith("run:")) return
+      const run = runOfThread(work)
+      if (run !== null) return openRun(run)
       openTask(work)
       if (tick !== null) setHere({ task: work, tick })
     },
-    [openTask],
+    [openTask, openRun],
   )
   // `?task=` opens its task beside once, then leaves the address.
   useEffect(() => {
@@ -429,11 +441,13 @@ export const SessionView = ({
     ? t("overview")
     : sideTask !== null
       ? t("taskSideTitle")
-      : side !== null
-        ? text(side.value.title)
-        : targetSide !== null
-          ? targetSide.target.label
-          : undefined
+      : sideRun !== null
+        ? t("runSideTitle")
+        : side !== null
+          ? text(side.value.title)
+          : targetSide !== null
+            ? targetSide.target.label
+            : undefined
   const beside = (
     <div className="relative flex h-full min-h-0 min-w-0">
       {conversationColumn}
@@ -502,6 +516,7 @@ export const SessionView = ({
                         panels={panels}
                         onReveal={scrollToSeq}
                         onOpenTask={openTask}
+                        onOpenRun={openRun}
                         onChanges={session.workspace === null ? null : () => onTab("changes")}
                         onClose={() => chooseSide(null)}
                       />
@@ -512,6 +527,13 @@ export const SessionView = ({
                         task={sideTask}
                         here={here?.task === sideTask ? here.tick : null}
                         onOpenTask={openTask}
+                        onShowCall={showCall}
+                        onClose={() => chooseSide(null)}
+                      />
+                    ) : sideRun !== null ? (
+                      <RunSide
+                        key={sideRun}
+                        run={sideRun}
                         onShowCall={showCall}
                         onClose={() => chooseSide(null)}
                       />

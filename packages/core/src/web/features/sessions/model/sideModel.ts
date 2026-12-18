@@ -39,6 +39,15 @@ export const taskOfSide = (side: string | null): string | null =>
     ? side.slice(TASK_SIDE.length)
     : null
 
+/** The side that shows the run `run`, launched from the session: the id of its thread of the margin. */
+export const runSideOf = (run: string): string => `${RUN_SIDE}${run}`
+
+/** The run a side shows, `null` for a side that shows none. */
+export const runOfSide = (side: string | null): string | null =>
+  side?.startsWith(RUN_SIDE) === true && side.length > RUN_SIDE.length
+    ? side.slice(RUN_SIDE.length)
+    : null
+
 /** The sides a session can open: the overview first, then those that exist for it now. */
 export const availableSidesOf = (others: ReadonlyArray<string>): ReadonlyArray<string> => [
   OVERVIEW_SIDE,

@@ -1,6 +1,6 @@
 import { plainLine } from "@daive/sdk/contracts"
-import { useT } from "@daive/sdk/i18n/react"
-import { useShortcut } from "@daive/sdk/web"
+import { useT, useText } from "@daive/sdk/i18n/react"
+import { runAtom, useShortcut } from "@daive/sdk/web"
 import { RegistryContext, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { memo, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react"
@@ -12,6 +12,7 @@ import {
   type Lane,
   nextThread,
   piecesOf,
+  runOfThread,
   type Thread,
   type Tick,
   threadsAt,
@@ -177,8 +178,19 @@ interface Pointed {
   readonly left: number
 }
 
-/** The name of a thread: its task's label, else its end line's. */
-const ThreadLabel = ({
+/** A thread's name, in a tip beside the pointer. */
+const NameTip = ({ label, pointed }: { readonly label: string; readonly pointed: Pointed }) => (
+  <span
+    role="tooltip"
+    className="pointer-events-none absolute z-10 max-w-60 truncate rounded-md bg-tooltip px-2 py-1 text-caption text-tooltip-fg shadow-lg"
+    style={{ top: pointed.top, left: pointed.left }}
+  >
+    {plainLine(label, 120)}
+  </span>
+)
+
+/** The name of the thread of a task: its label, else its end line's. */
+const TaskThreadLabel = ({
   session,
   pointed,
 }: {
@@ -194,15 +206,31 @@ const ThreadLabel = ({
       )
     : undefined
   const label = task?.label ?? (ended?.kind === "taskEnd" ? ended.event.label : null)
-  if (label === null) return null
-  return (
-    <span
-      role="tooltip"
-      className="pointer-events-none absolute z-10 max-w-60 truncate rounded-md bg-tooltip px-2 py-1 text-caption text-tooltip-fg shadow-lg"
-      style={{ top: pointed.top, left: pointed.left }}
-    >
-      {plainLine(label, 120)}
-    </span>
+  return label === null ? null : <NameTip label={label} pointed={pointed} />
+}
+
+/** The name of the thread of a run Claude launched: the run's own label. */
+const RunThreadLabel = ({ run, pointed }: { readonly run: string; readonly pointed: Pointed }) => {
+  const text = useText()
+  const result = useAtomValue(runAtom(run))
+  return AsyncResult.isSuccess(result) ? (
+    <NameTip label={text(result.value.label)} pointed={pointed} />
+  ) : null
+}
+
+/** The name of a thread: its task's label, else its end line's; a run's label. */
+const ThreadLabel = ({
+  session,
+  pointed,
+}: {
+  readonly session: string
+  readonly pointed: Pointed
+}) => {
+  const run = runOfThread(pointed.id)
+  return run === null ? (
+    <TaskThreadLabel session={session} pointed={pointed} />
+  ) : (
+    <RunThreadLabel run={run} pointed={pointed} />
   )
 }
 

@@ -94,6 +94,7 @@ export const OverviewSide = ({
   panels,
   onReveal,
   onOpenTask,
+  onOpenRun,
   onChanges,
   onClose,
 }: {
@@ -105,6 +106,8 @@ export const OverviewSide = ({
   readonly onReveal: (seq: number) => void
   /** Opens a task of the session beside, in place of the overview. */
   readonly onOpenTask: (task: string) => void
+  /** Opens a run Claude launched from the session beside, in place of the overview. */
+  readonly onOpenRun?: ((run: string) => void) | undefined
   /** Opens the Changes tab; `null` for a session outside my workspaces. */
   readonly onChanges: (() => void) | null
   readonly onClose: () => void
@@ -123,6 +126,7 @@ export const OverviewSide = ({
   const onSelect = (node: string) => {
     const ref = workRefOf(node)
     if (ref?._tag === "Task" && ref.session === session.id) onOpenTask(ref.task)
+    else if (ref?._tag === "Run") onOpenRun?.(ref.id)
   }
   const usage = useMemo(() => usageOf(items), [items])
   const edited = useMemo(() => editedFilesOf(receipts), [receipts])
