@@ -210,7 +210,8 @@ export interface RuleFiring {
  * The one way to start anything, and what follows: preparing the checkout, the body (an action
  * kind's `start`), waits from the linked sessions, outputs and the end. Sessions are opened through
  * the `Sessions` service alone: nothing here reaches Claude Code. At start, what a restart cut is
- * interrupted, and a waiting run whose kind can `reattach` is followed again.
+ * interrupted, and a waiting run whose kind can `reattach` is followed again (one whose session
+ * waits for Claude's usage limit included); the turns a run interrupted so left paused are stopped.
  */
 export class Launcher extends Context.Service<
   Launcher,
@@ -898,6 +899,17 @@ export class Launcher extends Context.Service<
       // follow them again. An abandon a restart cut ends the run `cancelled`; its path is never
       // followed again (it may have been part way through a write).
       const kept = [...(yield* SubscriptionRef.get(store.runs)).values()]
+      /**
+       * Stops the turns of `run`'s sessions that wait for Claude's usage limit: the restart left
+       * nothing to go on for, and nobody spends for a run that is no more.
+       */
+      const stopPausedOf = (run: Run) =>
+        Effect.gen(function* () {
+          for (const session of yield* sessions.list) {
+            if (!run.sessions.includes(session.id) || (session.pause ?? null) === null) continue
+            yield* Effect.ignore(sessions.interrupt(session.id))
+          }
+        })
       for (const run of kept) {
         if (run.abandoning && isLive(run.status)) {
           yield* update(run.id, (current, now) =>
@@ -917,6 +929,7 @@ export class Launcher extends Context.Service<
               error: RunMessages.text("interruptedByRestart"),
             }),
           )
+          yield* stopPausedOf(run)
         }
       }
       for (const run of kept.filter((it) => it.status === "waiting" && !it.abandoning)) {
@@ -947,14 +960,15 @@ export class Launcher extends Context.Service<
                 error: RunMessages.text("interruptedByRestart"),
               }),
             )
+            yield* stopPausedOf(run)
           }),
           layerScope,
         )
       }
 
-      // The waits of live runs follow their sessions' pending requests; a message sent to a
-      // session clears the `Reply` waits on it; a kind's own waits stay; a marked session marks
-      // its run.
+      // The waits of live runs follow their sessions' pending requests and paused turns; a message
+      // sent to a session clears the `Reply` waits on it; a kind's own waits stay; a marked session
+      // marks its run.
       yield* Effect.forkIn(
         Stream.runForEach(sessions.changes, (held) =>
           Effect.gen(function* () {
@@ -962,13 +976,27 @@ export class Launcher extends Context.Service<
             const runs = [...(yield* SubscriptionRef.get(store.runs)).values()]
             for (const run of runs.filter((it) => isLive(it.status) && it.sessions.length > 0)) {
               const linked = held.filter((session) => run.sessions.includes(session.id))
-              const fromSessions: ReadonlyArray<Wait> = linked.flatMap((session) =>
-                session.pending.map((request) => {
+              const fromSessions: ReadonlyArray<Wait> = linked.flatMap((session) => {
+                const requests = session.pending.map((request): Wait => {
                   const id = `${session.id}:${request.id}`
                   const since = run.waits.find((wait) => wait.id === id)?.since ?? now
                   return { _tag: "Session", id, since, session: session.id, request: request.id }
-                }),
-              )
+                })
+                // A turn paused for Claude's usage limit: the run waits, without asking me.
+                const pause = session.pause ?? null
+                return pause === null
+                  ? requests
+                  : [
+                      ...requests,
+                      {
+                        _tag: "Limit",
+                        id: `limit:${session.id}`,
+                        since: pause.since,
+                        session: session.id,
+                        until: pause.until,
+                      },
+                    ]
+              })
               const sessionsRead = linked.some((session) => session.readOutside)
               // From the run as it is in the update: a mark another change put meanwhile stays.
               yield* update(run.id, (current, at) =>

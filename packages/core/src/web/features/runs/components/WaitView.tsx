@@ -2,6 +2,7 @@ import {
   type ConfirmWait,
   isWaitForMe,
   type KindWait,
+  type LimitWait,
   type RunSummary,
   type Wait,
 } from "@daive/sdk/contracts"
@@ -27,6 +28,9 @@ import { runRoute } from "../model/runsModel.ts"
 
 /** How deep the waits of a step's steps are shown in place, before only a link leads there. */
 const DEPTH_SHOWN = 3
+
+/** Past a day away, the time of a reset shows its date too. */
+const DAY_MS = 24 * 3_600_000
 
 /**
  * A write of the run that waits for my yes (`Wait.Confirm`): what leaves, as it will leave, and my
@@ -202,7 +206,22 @@ export const WaitView = ({
           <SessionLink session={wait.session} />
         </span>
       )
+    case "Limit":
+      return <LimitWaitView wait={wait} />
   }
+}
+
+/** A linked session's turn waits for Claude's usage limit: it goes on by itself, at its time. */
+const LimitWaitView = ({ wait }: { readonly wait: LimitWait }) => {
+  const t = useT(RunsWebMessages)
+  const f = useFormatters()
+  const time = wait.until - Date.now() > DAY_MS ? f.dateTime(wait.until) : f.time(wait.until)
+  return (
+    <span className="flex flex-wrap items-center gap-2 text-secondary">
+      {t("waitingLimit", { time })}
+      <SessionLink session={wait.session} />
+    </span>
+  )
 }
 
 /**

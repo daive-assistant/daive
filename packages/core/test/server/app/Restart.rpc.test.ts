@@ -7,32 +7,49 @@ import {
   type Notification,
   type OperationPreview,
   plan,
+  type Refused,
   type Run,
   type RunSummary,
+  type SessionEntry,
   type Subject,
   subjectKey,
   type TargetLookup,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
+import { conversation, step } from "@daive/sdk/sandbox"
 import { type ActionKind, RunInterrupted, type RunScope } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, Fiber, FileSystem, Schedule, Stream } from "effect"
+import { Effect, Fiber, FileSystem, Layer, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import {
-  ClaudeCodeCalls,
-  coreClient,
-  HeldSessions,
-  Scripted,
-  TestApp,
-} from "../../../src/testing/index.ts"
+import { PauseTiming } from "../../../src/server/sessions/index.ts"
+import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
 // Two or three Daives one after the other, on real repositories: more than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
+
+/** Refused for want of quota, the limit resets in 400 ms; then it goes on. */
+const REFUSED_ONCE = conversation("refusedOnce", {
+  turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
+})
+
+/** How long a Daive that restarted resumes no paused turn, in these tests. */
+const AFTER_START_MS = 1_500
+
+/**
+ * The paused turns looked at every 20 ms and resumed the moment the limit resets, but not in the
+ * first moments of a Daive: the time a run's kind has to follow it again.
+ */
+const QUICK_PAUSES = Layer.succeed(PauseTiming, {
+  every: "20 millis",
+  margin: 0,
+  atMost: 3,
+  afterStart: AFTER_START_MS,
+})
 
 describe("a restart of Daive", () => {
   it.live(
@@ -95,29 +112,57 @@ describe("a restart of Daive", () => {
   )
 
   it.live(
-    "brings back a turn paused for the usage limit as interrupted, its pause gone",
+    "keeps a turn paused for the usage limit, and resumes it once the first minute passed",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
         const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
-        const daive = TestApp({ home })
+        const daive = TestApp({ home, conversations: [REFUSED_ONCE] })
 
-        const id = yield* Effect.gen(function* () {
+        // Paused by a Daive that resumes a minute past the reset: it stops before then.
+        const [id, pause] = yield* Effect.gen(function* () {
           const sessions = yield* HeldSessions
-          ;(yield* Scripted).turnFault = "quota"
           const session = yield* sessions.create({ cwd: folder, title: "Paused" })
-          yield* sessions.send(session.id, "hello")
+          yield* sessions.send(session.id, "/conversation refusedOnce")
           const paused = yield* eventually(sessions.get(session.id), (now) => now.pause != null)
           assert.strictEqual(paused.status, "running")
-          return session.id
+          return [session.id, paused.pause] as const
         }).pipe(Effect.provide(daive), Effect.scoped)
 
+        const startedAt = Date.now()
         yield* Effect.gen(function* () {
-          const back = yield* (yield* HeldSessions).get(id)
-          assert.strictEqual(back.status, "interrupted")
-          assert.isNull(back.pause ?? null)
-        }).pipe(Effect.provide(daive), Effect.scoped)
+          const sessions = yield* HeldSessions
+          // Its turn still waits, its pause as it was, its process closed.
+          const back = yield* sessions.get(id)
+          assert.deepStrictEqual([back.status, back.pause, back.live], ["running", pause, false])
+          const ends = yield* sessions.watch(id).pipe(
+            Stream.takeUntil((entry) => entry.event._tag === "TurnFinished" && !entry.rebuilt),
+            Stream.runCollect,
+            Effect.timeout("10 seconds"),
+          )
+          // It says again until when, then goes on by itself, never in the first minute.
+          const told = ends
+            .filter((entry) => !entry.rebuilt)
+            .map((entry) =>
+              entry.event._tag === "SessionNotice" ? keyOf(entry.event.text) : entry.event._tag,
+            )
+          assert.deepStrictEqual(told, [
+            "core.sessions.quotaPaused",
+            "core.sessions.quotaResumed",
+            "UserMessage",
+            "AssistantText",
+            "TurnFinished",
+          ])
+          const resumed = ends.find(
+            (entry) =>
+              entry.event._tag === "SessionNotice" &&
+              keyOf(entry.event.text) === "core.sessions.quotaResumed",
+          )
+          assert.isAtLeast(resumed?.at ?? 0, startedAt + AFTER_START_MS)
+          const done = yield* eventually(sessions.get(id), (now) => now.status === "idle")
+          assert.deepStrictEqual([done.status, done.pause ?? null], ["idle", null])
+        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
@@ -492,6 +537,100 @@ describe("runs across a restart of Daive", () => {
             ["core.run.interruptedByRestart", [], true],
           )
         }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
+  )
+
+  /**
+   * A kind that talks as an agent does: its body opens a session, sends its message and follows it
+   * to the end of its turn; followed again after a restart, it waits for that end.
+   */
+  const talks = (scope: RunScope) =>
+    Effect.gen(function* () {
+      const own = yield* Effect.orDie(scope.openSession({ permissionMode: "default" }))
+      yield* Effect.orDie(own.send("/conversation refusedOnce"))
+      yield* turnEnded(own.watch)
+    })
+  /** The end of the turn under way in `entries`, a session's conversation, as it comes. */
+  const turnEnded = (entries: Stream.Stream<SessionEntry, Refused>) =>
+    entries.pipe(
+      Stream.filter((entry) => entry.event._tag === "TurnFinished" && !entry.rebuilt),
+      Stream.runHead,
+      Effect.orDie,
+      Effect.asVoid,
+    )
+  /** A run of `talks` launched, then left once its session's turn waits for the usage limit. */
+  const pausedRun = ({ home, workspace }: Restartable, daive: ReturnType<typeof TestApp>) =>
+    Effect.gen(function* () {
+      yield* registerAcme({ talks })
+      const id = yield* launch(workspace, "talks")
+      const waiting = yield* onDisk(home, id, (it) => it.waits.some((w) => w._tag === "Limit"))
+      const [limit] = waiting.waits
+      if (limit?._tag !== "Limit") return yield* Effect.die("no limit")
+      const session = yield* (yield* HeldSessions).get(limit.session)
+      assert.deepStrictEqual(
+        [waiting.status, waiting.waitingForMe, limit.until],
+        ["waiting", false, session.pause?.until],
+      )
+      return [id, limit.session] as const
+    }).pipe(Effect.provide(daive), Effect.scoped)
+
+  it.live("a run whose session waits for the usage limit is followed again, and succeeds", () =>
+    withHome((restartable) =>
+      Effect.gen(function* () {
+        const daive = TestApp({ home: restartable.home, conversations: [REFUSED_ONCE] })
+        const [id, session] = yield* pausedRun(restartable, daive)
+
+        yield* Effect.gen(function* () {
+          // Back, it still waits for the limit, without asking me; its kind follows it again.
+          const back = yield* runWhen(id)
+          assert.deepStrictEqual(
+            [back.status, back.waitingForMe, back.waits.map((w) => w._tag)],
+            ["waiting", false, ["Limit"]],
+          )
+          const sessions = yield* HeldSessions
+          yield* registerAcme({ talks }, { reattach: () => turnEnded(sessions.watch(session)) })
+          // The turn resumes once the kind had the time to follow it: the run ends with it.
+          const done = yield* runWhen(id, (it) => it.status === "succeeded")
+          assert.deepStrictEqual([done.waits, done.error], [[], null])
+          const after = yield* sessions.get(session)
+          assert.deepStrictEqual([after.status, after.pause ?? null], ["idle", null])
+        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
+      }),
+    ),
+  )
+
+  it.live("a run its kind cannot follow again stops its paused turns, so that none spends", () =>
+    withHome((restartable) =>
+      Effect.gen(function* () {
+        const daive = TestApp({ home: restartable.home, conversations: [REFUSED_ONCE] })
+        const [id, session] = yield* pausedRun(restartable, daive)
+
+        yield* Effect.gen(function* () {
+          // A script's kind: it has no way to follow a run again.
+          yield* registerAcme({ talks })
+          const cut = yield* runWhen(id, (it) => it.status === "interrupted")
+          assert.deepStrictEqual(
+            [keyOf(cut.error), cut.waits],
+            ["core.run.interruptedByRestart", []],
+          )
+          const sessions = yield* HeldSessions
+          const stopped = yield* eventually(sessions.get(session), (it) => it.status !== "running")
+          assert.deepStrictEqual(
+            [stopped.status, stopped.pause ?? null, stopped.stoppedAt !== null],
+            ["idle", null, true],
+          )
+          // Nothing resumes it: no message was sent after the restart.
+          yield* Effect.sleep(`${AFTER_START_MS + 300} millis`)
+          const entries = yield* sessions.watch(session).pipe(
+            Stream.takeUntil((entry) => entry.event._tag === "TurnFinished" && !entry.rebuilt),
+            Stream.runCollect,
+            Effect.timeout("5 seconds"),
+          )
+          assert.isFalse(
+            entries.some((entry) => entry.event._tag === "UserMessage" && !entry.rebuilt),
+          )
+        }).pipe(Effect.provide(Layer.provide(daive, QUICK_PAUSES)), Effect.scoped)
       }),
     ),
   )

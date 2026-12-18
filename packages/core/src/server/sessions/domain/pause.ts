@@ -27,6 +27,11 @@ export const PAUSE_EVERY_MS = 30_000
 export const PAUSE_MARGIN_MS = 60_000
 /** Paused turns resumed at one pass: a dozen at once would fill the new window. */
 export const RESUME_AT_MOST = 3
+/**
+ * After a start, how long nothing paused resumes: the time the runs' plugins have to follow their
+ * runs again (the runs' `REATTACH_WAIT`), so that none misses the end of its turn.
+ */
+export const RESUME_AFTER_START_MS = 60_000
 
 /** A reset time as Claude Code tells it: below 1e12 it is seconds. Not finite or ≤ 0: `null`. */
 export const resetTimeOf = (raw: number | undefined): number | null => {

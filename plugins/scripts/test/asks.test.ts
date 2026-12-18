@@ -4,12 +4,14 @@ import {
   Refused,
   SessionEntry,
   type SessionEvent,
+  type SessionSummary,
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
-import { fakeOwnSession } from "@daive/sdk/server"
+import { fakeOwnSession, Sessions } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Option, Stream, SubscriptionRef } from "effect"
+import { Effect, Exit, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect"
+import { TestClock } from "effect/testing"
 import {
   type Ask,
   Asks,
@@ -63,8 +65,39 @@ const fakeSessions = (answers: ReadonlyArray<ReadonlyArray<SessionEvent>>) =>
           () => void done.push(worktree === "keep" ? `remove ${SESSION}` : `close ${SESSION}`),
         ),
     })
-    return { own, sent, done }
+    /** Claude says `events` now, unasked: an answer that comes late. */
+    const say = (events: ReadonlyArray<SessionEvent>) =>
+      SubscriptionRef.update(log, (all) => [
+        ...all,
+        ...events.map(
+          (event, index) => new SessionEntry({ seq: all.length + index, at: 0, event }),
+        ),
+      ])
+    return { own, sent, done, say }
   })
+
+const PAUSE = { window: "session", model: null, since: 0, until: 1, refusals: 1 } as const
+
+/** The sessions as an ask watches them: its own, paused while `paused` says so. */
+const sessionsPaused = (paused: SubscriptionRef.SubscriptionRef<boolean>) =>
+  Layer.succeed(
+    Sessions,
+    Sessions.of({
+      list: Effect.die("not used"),
+      changes: SubscriptionRef.changes(paused).pipe(
+        Stream.map((one) => [
+          { id: SESSION, pause: one ? PAUSE : null } as unknown as SessionSummary,
+        ]),
+      ),
+      create: () => Effect.die("not used"),
+      own: () => Effect.die("not used"),
+    }),
+  )
+
+/** Never paused. */
+const neverPaused = Layer.unwrap(
+  Effect.map(SubscriptionRef.make(false), (paused) => sessionsPaused(paused)),
+)
 
 /** Asks `question` for the script `triage`, with Claude answering `answers`. */
 const asking = (question: Ask, answers: ReadonlyArray<ReadonlyArray<SessionEvent>>) =>
@@ -77,7 +110,7 @@ const asking = (question: Ask, answers: ReadonlyArray<ReadonlyArray<SessionEvent
       Effect.gen(function* () {
         const asks = yield* Asks
         return yield* asks.ask(recorded.scope, "triage", question)
-      }).pipe(Effect.provide(Asks.layer)),
+      }).pipe(Effect.provide(Asks.layer.pipe(Layer.provide(neverPaused)))),
     )
     const error = Exit.isFailure(exit) ? Option.getOrNull(Exit.findErrorOption(exit)) : null
     return {
@@ -232,10 +265,72 @@ describe("an ask", () => {
         Effect.gen(function* () {
           const asks = yield* Asks
           return yield* asks.ask(recorded.scope, "triage", { prompt: "Which label?" })
-        }).pipe(Effect.provide(Asks.layer)),
+        }).pipe(Effect.provide(Asks.layer.pipe(Layer.provide(neverPaused)))),
       )
       assert.strictEqual(error, "Daive could not ask Claude: The workspace is gone.")
       assert.deepStrictEqual(fake.done, [])
     }),
   )
+
+  describe("paused for Claude's usage limit", () => {
+    /** Lets the fibers the clock woke do their part. */
+    const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+      discard: true,
+    })
+
+    /** An ask of 120 s, forked, whose session pauses when the test says so. */
+    const pausable = Effect.gen(function* () {
+      const fake = yield* fakeSessions([])
+      const paused = yield* SubscriptionRef.make(false)
+      const recorded = recordingScope(runOf("triage"), {
+        openSession: () => Effect.succeed(fake.own),
+      })
+      const fiber = yield* Effect.gen(function* () {
+        const asks = yield* Asks
+        return yield* asks.ask(recorded.scope, "triage", { prompt: "Which label?" })
+      }).pipe(
+        Effect.provide(Asks.layer.pipe(Layer.provide(sessionsPaused(paused)))),
+        Effect.forkChild,
+      )
+      yield* settle
+      const pause = (now: boolean) => Effect.andThen(SubscriptionRef.set(paused, now), settle)
+      const wait = (duration: `${number} ${"seconds" | "hours"}`) =>
+        Effect.andThen(TestClock.adjust(duration), settle)
+      return { fake, fiber, pause, wait }
+    })
+
+    it.effect("waits past its 120 s while the turn waits, then answers", () =>
+      Effect.gen(function* () {
+        const { fake, fiber, pause, wait } = yield* pausable
+        yield* wait("60 seconds")
+        yield* pause(true)
+        yield* wait("3 hours")
+        yield* pause(false)
+        yield* wait("50 seconds")
+        // 110 s of Claude's time: it still waits for the answer.
+        assert.isUndefined(fiber.pollUnsafe())
+        yield* fake.say(says("bug"))
+        assert.strictEqual(yield* Fiber.join(fiber), "bug")
+      }),
+    )
+
+    it.effect("counts again once the turn goes on, and a day of pause at most", () =>
+      Effect.gen(function* () {
+        const resumed = yield* pausable
+        yield* resumed.wait("60 seconds")
+        yield* resumed.pause(true)
+        yield* resumed.wait("1 hours")
+        yield* resumed.pause(false)
+        yield* resumed.wait("61 seconds")
+        const late = yield* Effect.flip(Fiber.join(resumed.fiber))
+        assert.strictEqual(late, "Claude gave no answer in 120 s.")
+
+        const held = yield* pausable
+        yield* held.pause(true)
+        yield* held.wait("25 hours")
+        const tooLong = yield* Effect.flip(Fiber.join(held.fiber))
+        assert.strictEqual(tooLong, "Claude gave no answer in 120 s.")
+      }),
+    )
+  })
 })
