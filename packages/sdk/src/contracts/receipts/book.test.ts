@@ -51,7 +51,11 @@ const script = () => {
   }
 }
 
-const taskEnded = (toolUse: string, kind: "agent" | "shell", state: "done" | "failed" | "stopped") =>
+const taskEnded = (
+  toolUse: string,
+  kind: "agent" | "shell",
+  state: "done" | "failed" | "stopped",
+) =>
   new TaskEnded({
     task: `task-${toolUse}`,
     run: null,

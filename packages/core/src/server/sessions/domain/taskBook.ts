@@ -208,8 +208,7 @@ const endStateOf = (status: string): "done" | "failed" | "stopped" =>
   status === "failed" ? "failed" : status === "stopped" || status === "killed" ? "stopped" : "done"
 
 const isListed = (list: ReadonlyArray<RunningTask> | null, task: Task) =>
-  list !== null &&
-  list.some((entry) => entry.task === task.id && relation(entry.run, task.run) !== "older")
+  list?.some((entry) => entry.task === task.id && relation(entry.run, task.run) !== "older")
 
 /** A fold under way: the maps are copied once, on their first change. */
 class Draft {

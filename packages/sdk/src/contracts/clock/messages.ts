@@ -14,8 +14,7 @@ const WEEKDAYS = "mon,tue,wed,thu,fri"
 const WEEKEND = "sat,sun"
 const EVERY_DAY = "mon,tue,wed,thu,fri,sat,sun"
 
-const listOf = (codes: string): ReadonlyArray<string> =>
-  codes === "" ? [] : codes.split(",")
+const listOf = (codes: string): ReadonlyArray<string> => (codes === "" ? [] : codes.split(","))
 
 /** "every day", "every weekday", "on weekends", "on Monday and Friday"; `days` is in week order. */
 const daysPhrase = (days: string, f: Formatters): string => {

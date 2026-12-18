@@ -10,7 +10,6 @@ import {
   literal,
   type NewNotification,
   type RuleSpec,
-  type Run,
   TriggerRpcs,
   type Workspace,
 } from "@daive/sdk/contracts"

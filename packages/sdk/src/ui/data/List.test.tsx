@@ -114,9 +114,7 @@ describe("List sortable", () => {
     await key(rowOf(container, "Release"), "ArrowUp", { altKey: true })
     expect(titles(container)).toEqual(QUEUE)
     expect(said(container)).toBe("The queue changed meanwhile.")
-    expect(shownToasts().some((toast) => toast.title === "The queue changed meanwhile.")).toBe(
-      true,
-    )
+    expect(shownToasts().some((toast) => toast.title === "The queue changed meanwhile.")).toBe(true)
   })
 
   it("lifts with Space on the grip, moves with the arrows, and drops with Space", async () => {

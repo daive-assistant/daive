@@ -36,7 +36,10 @@ describe("When", () => {
 describe("nextOf", () => {
   it("Once: strictly after, then none", () => {
     const once: When = { _tag: "Once", at: at("2026-06-01T10:00:00Z") }
-    assert.strictEqual(iso(nextOf(once, at("2026-06-01T09:00:00Z"), PARIS)), "2026-06-01T10:00:00.000Z")
+    assert.strictEqual(
+      iso(nextOf(once, at("2026-06-01T09:00:00Z"), PARIS)),
+      "2026-06-01T10:00:00.000Z",
+    )
     assert.strictEqual(nextOf(once, at("2026-06-01T10:00:00Z"), PARIS), null)
   })
 
@@ -99,7 +102,10 @@ describe("nextOf", () => {
       "2026-10-25T00:30:00.000Z", // 02:30 CEST
       "2026-10-25T02:00:00.000Z", // 03:00 CET
     ])
-    assert.strictEqual(duesOf(when, at("2026-10-24T22:00:00Z"), at("2026-10-25T22:00:00Z"), PARIS).count, 4)
+    assert.strictEqual(
+      duesOf(when, at("2026-10-24T22:00:00Z"), at("2026-10-25T22:00:00Z"), PARIS).count,
+      4,
+    )
   })
 
   it("Every hour the day of summer time in New York: 02:00 is left out", () => {
@@ -150,7 +156,10 @@ describe("nextOf", () => {
 
   it("Cron: five fields in the zone; 31 February never happens", () => {
     const when: When = { _tag: "Cron", expression: "0 9 * * 1" }
-    assert.strictEqual(iso(nextOf(when, at("2026-01-01T00:00:00Z"), NEW_YORK)), "2026-01-05T14:00:00.000Z")
+    assert.strictEqual(
+      iso(nextOf(when, at("2026-01-01T00:00:00Z"), NEW_YORK)),
+      "2026-01-05T14:00:00.000Z",
+    )
     assert.strictEqual(nextOf({ _tag: "Cron", expression: "0 9 31 2 *" }, 0, UTC), null)
     assert.strictEqual(nextOf({ _tag: "Cron", expression: "0 0 9 * * *" }, 0, UTC), null)
     assert.strictEqual(nextOf(when, 0, "Nowhere/Atlantis"), null)
@@ -181,14 +190,26 @@ describe("duesOf", () => {
       capped: false,
     })
     const every: When = { _tag: "Every", minutes: 60 }
-    assert.deepStrictEqual(duesOf(every, nine - 1, nine, UTC), { latest: nine, count: 1, capped: false })
-    assert.deepStrictEqual(duesOf(every, nine, nine + 1, UTC), { latest: null, count: 0, capped: false })
+    assert.deepStrictEqual(duesOf(every, nine - 1, nine, UTC), {
+      latest: nine,
+      count: 1,
+      capped: false,
+    })
+    assert.deepStrictEqual(duesOf(every, nine, nine + 1, UTC), {
+      latest: null,
+      count: 0,
+      capped: false,
+    })
   })
 
   it("Once: in ]from, to] or nothing", () => {
     const once: When = { _tag: "Once", at: 1_000 }
     assert.deepStrictEqual(duesOf(once, 0, 1_000, UTC), { latest: 1_000, count: 1, capped: false })
-    assert.deepStrictEqual(duesOf(once, 1_000, 2_000, UTC), { latest: null, count: 0, capped: false })
+    assert.deepStrictEqual(duesOf(once, 1_000, 2_000, UTC), {
+      latest: null,
+      count: 0,
+      capped: false,
+    })
   })
 
   it("stops counting a cron expression at the limit, its latest still exact", () => {
@@ -227,7 +248,8 @@ describe("duesOf", () => {
     for (const zone of [PARIS, NEW_YORK]) {
       for (const when of whens) {
         for (let i = 0; i < 12; i++) {
-          const from = start + Math.floor(random() * 330) * 86_400_000 + Math.floor(random() * 86_400_000)
+          const from =
+            start + Math.floor(random() * 330) * 86_400_000 + Math.floor(random() * 86_400_000)
           const to = from + Math.floor(random() * 40 * 86_400_000)
           const listed: Array<number> = []
           for (let t = nextOf(when, from, zone); t !== null && t <= to; t = nextOf(when, t, zone))
@@ -244,9 +266,15 @@ describe("duesOf", () => {
 
 describe("perDayOf", () => {
   it("says how many times on a day it runs", () => {
-    assert.strictEqual(perDayOf({ _tag: "Every", minutes: 15, between: ["09:00", "18:00"] }, PARIS), 37)
+    assert.strictEqual(
+      perDayOf({ _tag: "Every", minutes: 15, between: ["09:00", "18:00"] }, PARIS),
+      37,
+    )
     assert.strictEqual(perDayOf({ _tag: "Every", minutes: 1 }, PARIS), 1440)
-    assert.strictEqual(perDayOf({ _tag: "Days", days: ["mon"], at: ["09:00", "17:30", "09:00"] }, PARIS), 2)
+    assert.strictEqual(
+      perDayOf({ _tag: "Days", days: ["mon"], at: ["09:00", "17:30", "09:00"] }, PARIS),
+      2,
+    )
     assert.strictEqual(perDayOf({ _tag: "Monthly", at: "09:00", day: 1 }, PARIS), 1)
     assert.strictEqual(perDayOf({ _tag: "Cron", expression: "*/10 9-17 * * 1-5" }, NEW_YORK), 54)
     assert.strictEqual(perDayOf({ _tag: "Cron", expression: "0 9 31 2 *" }, PARIS), 0)

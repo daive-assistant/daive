@@ -31,9 +31,18 @@ describe("deskKindOf", () => {
   })
 
   it("tells a run's card of a write from its other waits, and a go-ahead", () => {
-    expect(deskKindOf(item({ source: { _tag: "Run", id: "r", wait: "confirm:1" } }), () => undefined)).toBe("confirm")
-    expect(deskKindOf(item({ source: { _tag: "Run", id: "r", wait: "reply:1" } }), () => undefined)).toBe("wait")
-    expect(deskKindOf(item({ group: "approve", source: { _tag: "Run", id: "r", wait: null } }), () => undefined)).toBe("approval")
+    expect(
+      deskKindOf(item({ source: { _tag: "Run", id: "r", wait: "confirm:1" } }), () => undefined),
+    ).toBe("confirm")
+    expect(
+      deskKindOf(item({ source: { _tag: "Run", id: "r", wait: "reply:1" } }), () => undefined),
+    ).toBe("wait")
+    expect(
+      deskKindOf(
+        item({ group: "approve", source: { _tag: "Run", id: "r", wait: null } }),
+        () => undefined,
+      ),
+    ).toBe("approval")
     expect(deskKindOf(undefined, () => undefined)).toBe("other")
   })
 })

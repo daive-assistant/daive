@@ -68,7 +68,7 @@ const RunDetail = ({ run, wait }: { readonly run: string; readonly wait: string 
   const waiting = result.value.waits.find((one) => one.id === wait)
   if (waiting === undefined) return null
   const said = waitDetailOf(waiting)
-  return said === null ? null : <>{plainLine(text(said), DETAIL_MAX)}</>
+  return said === null ? null : plainLine(text(said), DETAIL_MAX)
 }
 
 /**

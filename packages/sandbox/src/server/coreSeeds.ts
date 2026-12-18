@@ -62,7 +62,7 @@ export const CORE_REPOS: ReadonlyArray<RepoSpec> = [
       {
         name: "docs-health",
         pushed: true,
-        files: { "docs/health.md": "# Health\n\n`GET /health` answers `{ status: \"ok\" }`.\n" },
+        files: { "docs/health.md": '# Health\n\n`GET /health` answers `{ status: "ok" }`.\n' },
       },
       {
         name: "catalog-cache",

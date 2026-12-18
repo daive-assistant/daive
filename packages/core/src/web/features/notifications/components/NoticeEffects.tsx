@@ -5,12 +5,7 @@ import { hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
-import {
-  deskItemsAtom,
-  deskOverlayAtom,
-  noticeHasLine,
-  thingLookupAtom,
-} from "../../desk/index.ts"
+import { deskItemsAtom, deskOverlayAtom, noticeHasLine, thingLookupAtom } from "../../desk/index.ts"
 import { shownSessionsAtom } from "../../sessions/index.ts"
 import { preferencesAtom } from "../../settings/index.ts"
 import { markNotificationsReadAtom, notificationsAtom } from "../data/notifications.ts"
@@ -87,7 +82,8 @@ export const NoticeEffects = () => {
       visible,
       shown,
       worded,
-      (notification) => (path === "/" || deskOver) && noticeHasLine(deskItems, notification, things),
+      (notification) =>
+        (path === "/" || deskOver) && noticeHasLine(deskItems, notification, things),
     )
     seen.current = plan.seen
     if (plan.read.length > 0) markRead({ payload: { ids: plan.read } })

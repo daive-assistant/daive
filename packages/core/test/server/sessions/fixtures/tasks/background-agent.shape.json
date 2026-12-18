@@ -117,7 +117,11 @@
     },
     "message": {
       "content": [
-        { "type": "tool_result", "tool_use_id": "toolu_rg", "content": "Running in the background." }
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_rg",
+          "content": "Running in the background."
+        }
       ]
     }
   },

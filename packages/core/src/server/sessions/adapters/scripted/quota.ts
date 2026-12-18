@@ -12,7 +12,10 @@ const SESSION_MINUTES = 300
  * stay (the week at 64 %, Fable's at 91 %, in red). `reachedUntil` later than `now`: the session's
  * is reached (100 %) and starts again then (`SandboxControl.setQuota`).
  */
-export const quotaAt = (now: number, reachedUntil: number | null = null): ReadonlyArray<QuotaWindow> => {
+export const quotaAt = (
+  now: number,
+  reachedUntil: number | null = null,
+): ReadonlyArray<QuotaWindow> => {
   const minutes = Math.floor(now / MINUTE) % SESSION_MINUTES
   const nextWeek = (Math.floor(now / DAY) + 3) * DAY + 9 * HOUR
   const resetsAt = (Math.floor(now / MINUTE) - minutes + SESSION_MINUTES) * MINUTE

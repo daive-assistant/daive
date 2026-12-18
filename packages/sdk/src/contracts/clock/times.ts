@@ -135,7 +135,11 @@ const sourcePrev = (source: Source, at: number, zone: string): number | null => 
   return null
 }
 
-const sourcesNext = (sources: ReadonlyArray<Source>, after: number, zone: string): number | null => {
+const sourcesNext = (
+  sources: ReadonlyArray<Source>,
+  after: number,
+  zone: string,
+): number | null => {
   let best: number | null = null
   for (const source of sources) {
     const at = sourceNext(source, after, zone)
@@ -405,8 +409,7 @@ export const whenIssue = (when: When, zone: string, now: number): Text | null =>
     case "Once":
       return when.at <= now ? ClockMessages.text("issue.past") : null
     case "Every":
-      return when.between !== undefined &&
-        minutesOf(when.between[1]) <= minutesOf(when.between[0])
+      return when.between !== undefined && minutesOf(when.between[1]) <= minutesOf(when.between[0])
         ? ClockMessages.text("issue.between")
         : null
     default: {
