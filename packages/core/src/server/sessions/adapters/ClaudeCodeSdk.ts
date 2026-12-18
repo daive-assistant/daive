@@ -22,6 +22,7 @@ import {
   assistantEvents,
   DraftBlocks,
   eventsOf,
+  modeInEffectOf,
   optionsOf,
   quotaOf,
   slashCommandsOf,
@@ -150,14 +151,17 @@ export const ClaudeCodeSdk = {
                   const model = options.model
                   yield* control(() => claude.setModel(model ?? undefined))
                 }
-                if (options.permissionMode !== undefined) {
-                  const mode = options.permissionMode
-                  yield* control(() => claude.setPermissionMode(mode))
-                }
                 if (options.effort !== undefined) {
                   const effortLevel = options.effort
                   yield* control(() => claude.applyFlagSettings({ effortLevel }))
                 }
+                const asked = options.permissionMode
+                if (asked === undefined) return undefined
+                const answer = yield* Effect.tryPromise({
+                  try: () => claude.setPermissionMode(asked),
+                  catch: claudeCodeErrorOf,
+                })
+                return modeInEffectOf(answer, asked)
               }),
           } satisfies Conversation)
         }),

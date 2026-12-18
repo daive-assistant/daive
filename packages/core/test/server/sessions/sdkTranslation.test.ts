@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 import {
   contextOf,
   eventsOf,
+  modeInEffectOf,
   optionsOf,
   permissionResultOf,
   quotaOf,
@@ -345,6 +346,19 @@ describe("quotaOf", () => {
 
   it("gives none when the plan's limits do not apply", () => {
     assert.deepStrictEqual(quotaOf(usage(null)), [])
+  })
+})
+
+describe("modeInEffectOf", () => {
+  it("keeps the mode Claude Code answers, not the one asked", () => {
+    assert.strictEqual(modeInEffectOf({ mode: "default" }, "auto"), "default")
+    assert.strictEqual(modeInEffectOf({ mode: "auto" }, "auto"), "auto")
+  })
+
+  it("keeps the one asked when the answer names none Daive knows", () => {
+    assert.strictEqual(modeInEffectOf(undefined, "plan"), "plan")
+    assert.strictEqual(modeInEffectOf({}, "plan"), "plan")
+    assert.strictEqual(modeInEffectOf({ mode: "dontAsk" }, "plan"), "plan")
   })
 })
 

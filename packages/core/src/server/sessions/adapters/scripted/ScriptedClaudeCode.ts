@@ -607,8 +607,9 @@ export const ScriptedClaudeCode = {
               interrupting = true
               return Effect.asVoid(Fiber.interrupt(fiber))
             }),
-            // A scripted Claude Code runs no model: options change nothing it plays.
-            configure: () => Effect.void,
+            // A scripted Claude Code runs no model: options change nothing it plays, and it takes
+            // the mode asked.
+            configure: (options) => Effect.succeed(options.permissionMode),
           })
         })
 
