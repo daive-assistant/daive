@@ -55,5 +55,12 @@ see [Share it](/daive/docs/guides/share/).
 - A fake world for the [sandbox](/daive/docs/concepts/sandbox/):
   [Try it and test it](/daive/docs/guides/test/).
 
+A plugin keeps nothing at the level of its module: all its state lives in its layer. Under
+`daive dev`, Daive reloads the server side of a plugin of the project in place, and a variable of a
+module stays behind in the version it came from while the new one starts empty. So the repository's
+own plugins hold no `let`, no `var` and no unannotated `Map` or `Set` at the top level of
+`src/server` or `src/shared`, and an architecture test refuses one. A plugin written outside the
+repository is not read by that test: it keeps this rule by itself.
+
 What it may import, and what Daive refuses, is in
 [The rules a plugin follows](/daive/docs/guides/rules/).

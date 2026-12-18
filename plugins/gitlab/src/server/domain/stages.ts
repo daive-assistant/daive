@@ -148,7 +148,9 @@ export const blocksOf = (mr: MergeRequest, settings: StageSettings): ReadonlyArr
   return blocks
 }
 
-const ORDER = new Map(STAGE_TABLE.map((row, index) => [row.id, index]))
+const ORDER: ReadonlyMap<StageId, number> = new Map(
+  STAGE_TABLE.map((row, index) => [row.id, index]),
+)
 
 /** Its blocks then its stage, in the order of the table: e.g. `["pipelineFailed", "inProgress"]`. */
 export const stagesOf = (mr: MergeRequest, settings: StageSettings): ReadonlyArray<StageId> =>
