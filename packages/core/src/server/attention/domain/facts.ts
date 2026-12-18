@@ -323,3 +323,52 @@ export const factsOf = (
   }
   return facts
 }
+
+/** What "done" does to the lines it is asked of: the runs to dismiss, notices to read, ids to hide. */
+export interface DoneOf {
+  readonly dismiss: ReadonlyArray<string>
+  readonly read: ReadonlyArray<string>
+  readonly hide: ReadonlyArray<string>
+}
+
+/**
+ * What "done" on the lines `ids` does, from the lines as they are (`facts`) and what they were
+ * computed from: a broken run is dismissed, a notice read, a session a restart cut hidden. A line
+ * of a run also reads the unread notices of the run and of its sessions (one thing, one line: a
+ * finished agent told twice). A line no longer there, or whose `done` is `null`, gives nothing.
+ */
+export const doneOf = (
+  inputs: AttentionInputsValue,
+  facts: ReadonlyArray<Fact>,
+  ids: ReadonlyArray<string>,
+): DoneOf => {
+  const lines = new Map(facts.map((fact) => [fact.id, fact] as const))
+  const runs = new Map(inputs.runs.map((run) => [run.id, run] as const))
+  const dismiss = new Set<string>()
+  const read = new Set<string>()
+  const hide = new Set<string>()
+  const unread = inputs.notices.filter(
+    (notice) => notice.source === CORE_SOURCE && notice.readAt === null,
+  )
+  for (const id of ids) {
+    const fact = lines.get(id)
+    if (fact === undefined || fact.done === null) continue
+    if (fact.done === "dismiss" && fact.source._tag === "Run") dismiss.add(fact.source.id)
+    if (fact.done === "read") {
+      const notice = afterPrefix(fact.id, "notice:")
+      if (notice !== null) read.add(notice)
+    }
+    if (fact.done === "hide") hide.add(fact.id)
+    if (fact.source._tag !== "Run") continue
+    const root = fact.source.id
+    const keys = new Set([
+      `${RUN_NOTICE_KEY}${root}`,
+      ...inputs.sessions
+        .filter((session) => session.run !== null && rootIdOf(runs, session.run) === root)
+        .map((session) => `${SESSION_NOTICE_KEY}${session.id}`),
+    ])
+    for (const notice of unread)
+      if (notice.key !== null && keys.has(notice.key)) read.add(notice.id)
+  }
+  return { dismiss: [...dismiss], read: [...read], hide: [...hide] }
+}

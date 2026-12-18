@@ -1,9 +1,30 @@
-import { Allow, type AttentionView, ME_GRANT } from "@daive/sdk/contracts"
+import {
+  type ActionDef,
+  Allow,
+  type AttentionView,
+  type CatalogSnapshot,
+  literal,
+  ME_GRANT,
+  NO_CHOICES,
+  type OperationPreview,
+  plan,
+  subjectKey,
+  type TargetLookup,
+  WORKSPACE_KIND,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import { type ActionKind, RunFailed } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
-import { assert, describe, it, layer } from "@effect/vitest"
-import { Effect, FileSystem } from "effect"
+import { assert, describe, it, layer, vi } from "@effect/vitest"
+import { Effect, FileSystem, Stream } from "effect"
+import { Catalog } from "../../../src/server/catalog/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { WorkspacePortsAt } from "../workspaces/ports.ts"
+import { makeRepo } from "../workspaces/repos.ts"
+
+// Real git on a real repository for the runs: slower than the default under load.
+vi.setConfig({ testTimeout: 60_000 })
 
 /** A folder that exists and that git knows, for sessions to work in. */
 const FOLDER = FIXTURE_PLUGINS
@@ -14,6 +35,14 @@ const viewWhen = (when: (view: AttentionView) => boolean) =>
 
 const lineOf = (view: AttentionView, session: string) =>
   view.items.find((item) => item.source._tag === "Request" && item.source.session === session)
+
+/** The line of the session `session` itself (not one of its requests). */
+const sessionLineOf = (view: AttentionView, session: string) =>
+  view.items.find((item) => item.source._tag === "Session" && item.source.id === session)
+
+/** The line of the run `run`, any of its waits or its end. */
+const runLineOf = (view: AttentionView, run: string) =>
+  view.items.find((item) => item.source._tag === "Run" && item.source.id === run)
 
 layer(TestApp(), { excludeTestServices: true })("what waits for me over WebSocket", (it) => {
   describe("a session that asks a permission", () => {
@@ -54,6 +83,159 @@ layer(TestApp(), { excludeTestServices: true })("what waits for me over WebSocke
       }),
     )
   })
+
+  describe("an answer done and unread", () => {
+    it.effect("is a line to review until I say it is done, and done twice refuses nothing", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({
+          grant: ME_GRANT,
+          cwd: FOLDER,
+          title: "Hello",
+        })
+        yield* client.SendToSession({ id, text: "hello" })
+        const view = yield* viewWhen((view) => sessionLineOf(view, id) !== undefined)
+        const line = sessionLineOf(view, id)
+        assert.strictEqual(line?.tier, "review")
+        assert.strictEqual(line?.done, "read")
+
+        yield* client.DoneAttention({ ids: [line?.id ?? ""] })
+        yield* viewWhen((view) => sessionLineOf(view, id) === undefined)
+        yield* client.DoneAttention({ ids: [line?.id ?? "", "notice:gone"] })
+      }),
+    )
+  })
+})
+
+/** What a run of `acme:<name>` does. */
+type Body = ActionKind["start"]
+
+/** Every action of `acme`: on a workspace, nothing in, nothing out. */
+const definitionOf = (name: string): ActionDef => ({
+  name,
+  label: literal(name),
+  description: literal(name),
+  inputs: [],
+  outputs: [],
+  bindings: [{ kind: WORKSPACE_KIND }],
+  effects: "read",
+  issues: [],
+})
+
+const PREVIEW: OperationPreview = {
+  operation: "acme.post",
+  label: literal("Post a note"),
+  target: null,
+  text: "Hello",
+  facts: [],
+}
+
+/** The bodies of the kind `acme`: one write that waits for my yes, one that fails. */
+const BODIES: Readonly<Record<string, Body>> = {
+  post: (scope) => Effect.asVoid(scope.confirm({ preview: PREVIEW, allow: literal("Post") })),
+  fails: () => Effect.fail(new RunFailed({ message: literal("It failed.") })),
+}
+
+/** The core's client, as the web interface holds it. */
+type Client = Effect.Success<typeof coreClient>
+
+/** Launches `acme:<name>` on the workspace `workspace` as the dialog would, planned as it plans. */
+const launch = (client: Client, workspace: string, name: string) =>
+  Effect.gen(function* () {
+    const subject = { kind: "acme", name }
+    const snapshot = yield* first(client.WatchCatalog(), (it: CatalogSnapshot) =>
+      it.launchables.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+    )
+    const launchable = snapshot.launchables.find(
+      (one) => subjectKey(one.subject) === subjectKey(subject),
+    )
+    if (launchable === undefined) return yield* Effect.die("unknown subject")
+    const found = yield* client.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: workspace }] })
+    const workspaces: ReadonlyArray<Workspace> = yield* first(client.WatchWorkspaces(), (it) =>
+      it.some((one) => one.id === workspace),
+    )
+    const planned = plan({
+      launchable,
+      targets: found.flatMap((it: TargetLookup) => (it._tag === "Found" ? [it.snapshot] : [])),
+      kinds: snapshot.targetKinds,
+      workspaces,
+      reads: {},
+      choices: NO_CHOICES,
+    })
+    if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+    return (yield* client.Launch({ request: planned.request })).run.id
+  })
+
+/**
+ * The real app on a temporary home, its Claude Code scripted, with a repository added as a
+ * workspace and the kind `acme` registered: `run(name)` launches one of its actions.
+ */
+const withRuns = <A, E, R>(
+  test: (
+    client: Client,
+    run: (name: string) => Effect.Effect<string, unknown>,
+  ) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-desk-" }))
+    const home = `${root}/home`
+    yield* fs.makeDirectory(`${home}/user-home`, { recursive: true })
+    yield* makeRepo(`${home}/user-home`, "api").pipe(Effect.provide(WorkspacePortsAt(root)))
+    return yield* Effect.gen(function* () {
+      const client = yield* coreClient
+      yield* (yield* Catalog).registerActionKind("acme", {
+        kind: "acme",
+        label: literal("Acme"),
+        definitions: Stream.concat(
+          Stream.make(Object.keys(BODIES).map(definitionOf)),
+          Stream.never,
+        ),
+        start: (scope) => BODIES[scope.run.subject.name]?.(scope) ?? Effect.void,
+      })
+      const { id: workspace } = yield* client.AddWorkspace({ path: "~/api" })
+      return yield* test(client, (name) => launch(client, workspace, name))
+    }).pipe(Effect.provide(TestApp({ home })))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe("what waits for me in a run", () => {
+  it.live("a write that waits for my yes is a line, gone once I answer it", () =>
+    withRuns((client, run) =>
+      Effect.gen(function* () {
+        const id = yield* run("post")
+        const view = yield* viewWhen((view) => runLineOf(view, id) !== undefined)
+        const line = runLineOf(view, id)
+        const asked = yield* first(client.WatchRun({ id }), (it) =>
+          it.waits.some((wait) => wait._tag === "Confirm"),
+        )
+        const wait = asked.waits.find((one) => one._tag === "Confirm")
+        assert.strictEqual(line?.id, `run:${id}:${wait?.id}`)
+        assert.strictEqual(line?.tier, "blocking")
+        assert.deepStrictEqual(line?.source, { _tag: "Run", id, wait: wait?.id ?? null })
+        assert.isNull(line?.done)
+
+        yield* client.AnswerWait({ run: id, wait: wait?.id ?? "", allow: true })
+        yield* viewWhen((view) => runLineOf(view, id) === undefined)
+      }),
+    ),
+  )
+
+  it.live("a broken run is a line until done dismisses it, and done twice refuses nothing", () =>
+    withRuns((client, run) =>
+      Effect.gen(function* () {
+        const id = yield* run("fails")
+        const view = yield* viewWhen((view) => runLineOf(view, id) !== undefined)
+        const line = runLineOf(view, id)
+        assert.strictEqual(line?.tier, "broken")
+        assert.strictEqual(line?.done, "dismiss")
+
+        yield* client.DoneAttention({ ids: [line?.id ?? ""] })
+        yield* viewWhen((view) => runLineOf(view, id) === undefined)
+        assert.isFalse((yield* first(client.WatchRun({ id }))).waitingForMe)
+        yield* client.DoneAttention({ ids: [line?.id ?? ""] })
+      }),
+    ),
+  )
 })
 
 describe("what waits for me across a restart", () => {

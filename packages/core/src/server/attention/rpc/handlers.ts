@@ -8,6 +8,7 @@ export const AttentionHandlers = AttentionRpcs.toLayer(
     const attention = yield* Attention
     return AttentionRpcs.of({
       WatchAttention: () => attention.view,
+      DoneAttention: ({ ids }) => attention.done(ids),
     })
   }),
 )
