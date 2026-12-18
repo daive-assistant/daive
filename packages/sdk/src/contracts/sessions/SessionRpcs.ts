@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { MoveTo } from "../queue/rank.ts"
 import { Refused } from "../values/Refused.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
@@ -110,7 +111,7 @@ export class SessionRpcs extends RpcGroup.make(
     success: Session,
     error: Refused,
   }),
-  /** Changes a message still queued in the session `id`. */
+  /** Changes a message still queued in the session `id`; it keeps its place. */
   Rpc.make("EditQueuedMessage", {
     payload: { id: Schema.String, message: Schema.String, text: Schema.String },
     error: Refused,
@@ -121,7 +122,26 @@ export class SessionRpcs extends RpcGroup.make(
     error: Refused,
   }),
   /**
-   * The messages of the session `id` that wait for a place: `start: true` sends the first one now,
+   * Moves the message `message` queued in the session `id` to the top, the end, or beside another
+   * of its messages (`MoveTo`, whose `run` names that message). One of them no longer queued is
+   * refused `core.sessions.queueChanged`: nothing moves.
+   */
+  Rpc.make("MoveQueuedMessage", {
+    payload: { id: Schema.String, message: Schema.String, to: MoveTo },
+    error: Refused,
+  }),
+  /**
+   * Sends the message `message` queued in the session `id` now: the turn under way is stopped,
+   * the others stay queued, and this one starts the next turn, past the places. It lifts
+   * `Session.queueKept`.
+   */
+  Rpc.make("SendQueuedNow", {
+    payload: { id: Schema.String, message: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * The messages of the session `id` that wait for a place, or for my word (`Session.queueKept`,
+   * which it lifts: Send all): `start: true` sends the first one now,
    * past the places (Start now); `false` lets them go in their turn. A session with nothing queued
    * is refused `core.sessions.notQueued`.
    */

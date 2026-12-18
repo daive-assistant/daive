@@ -1,5 +1,6 @@
 import type {
   DeclaredResult,
+  MoveTo,
   PastSession,
   PermissionDecision,
   Refused,
@@ -44,8 +45,9 @@ export class HeldSessions extends Context.Service<
      */
     readonly send: (id: string, text: string, options?: SendOptions) => Effect.Effect<void, Refused>
     /**
-     * The messages of the session `id` that wait for a place: `start` sends the first one now, past
-     * the places (Start now); otherwise they go in their turn. Refused when nothing is queued.
+     * The messages of the session `id` that wait for a place, or for my word (`Session.queueKept`,
+     * lifted): `start` sends the first one now, past the places (Start now); otherwise they go in
+     * their turn (Send all). Refused when nothing is queued.
      */
     readonly releaseQueue: (id: string, start: boolean) => Effect.Effect<void, Refused>
     /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
@@ -83,10 +85,17 @@ export class HeldSessions extends Context.Service<
     ) => Stream.Stream<ReadonlyArray<SessionSlashCommand> | null, Refused>
     /** Model, effort and mode of the session `id`, from its next turn on. */
     readonly setOptions: (id: string, options: SessionOptions) => Effect.Effect<Session, Refused>
-    /** Writes again a message still queued in the session `id`; it goes to the end of the queue. */
+    /** Writes again a message still queued in the session `id`; it keeps its place. */
     readonly editQueued: (id: string, message: string, text: string) => Effect.Effect<void, Refused>
     /** Takes a message out of the queue of the session `id`: it is never sent. */
     readonly removeQueued: (id: string, message: string) => Effect.Effect<void, Refused>
+    /** Moves a message of the queue of the session `id`; refused when the queue changed. */
+    readonly moveQueued: (id: string, message: string, to: MoveTo) => Effect.Effect<void, Refused>
+    /**
+     * Sends a message of the queue of the session `id` now: the turn under way stops, the others
+     * stay queued, and it starts the next turn, past the places.
+     */
+    readonly sendQueuedNow: (id: string, message: string) => Effect.Effect<void, Refused>
     /**
      * Stops holding the session `id`, ending what it does; a worktree Daive owns for it is kept or
      * removed (removal refused, with why, when something would be lost).

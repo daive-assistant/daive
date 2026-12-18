@@ -138,6 +138,7 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
     ],
   },
   queued: { queued: [{ id: "q1", text: "and then", at: 1 }] },
+  queueKept: { queueKept: true },
   costUsd: { costUsd: 0.5 },
   lastWords: { lastWords: "Done." },
   lastTool: { lastTool: { tool: "Bash", target: "ls" } },

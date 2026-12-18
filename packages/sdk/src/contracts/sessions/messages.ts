@@ -51,6 +51,7 @@ export const SessionsMessages = defineMessages("core.sessions", {
       `Claude's usage limit still refuses after ${p.tries} tries. Send a message to try again.`,
     resultUnreadable: "Claude declared a result Daive cannot read.",
     notQueued: "This message no longer waits: it was already sent or taken out.",
+    queueChanged: "The queue changed. Nothing moved.",
     closeWhileWorking: "It is working: stop it first.",
     relocateWhileWorking: "It is working: wait for its turn to end to move it.",
     /** `reason`: what failed, scrubbed, as a literal. */
