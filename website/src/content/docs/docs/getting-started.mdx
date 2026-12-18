@@ -59,9 +59,8 @@ a run and a sandbox listen): daive refuses to start while git would commit its s
   opens it, keeps this machine's state and secrets in `.daive/`, and what you write (`agents/`,
   `scripts/`) in the project, to commit.
 
-A plugin written inside such a project is not covered yet; [Write a plugin](/daive/docs/guides/start/)
-builds one in a project under `examples/` of the clone.
+Once daive is released, a version will take the place of each link.
 
-Once daive is released, a project will only need `@daive/core` and its plugins as dependencies.
-
-To write a plugin of your own, follow [Write a plugin](/daive/docs/guides/start/).
+A plugin of your own lives in such a project, which then also lists what the plugin imports (the
+SDK, `effect`, `react`), each linked to the very copy the clone holds.
+[Write a plugin](/daive/docs/guides/start/) builds one, from an empty project.

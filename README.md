@@ -70,7 +70,7 @@ pnpm exec daive start
 
 runs it for real, with the real Claude Code. It keeps this machine's state and secrets in `.daive/`, and what I write (`agents/`, `scripts/`) in the project, to commit. GitLab's address and token are set in **Settings › Plugins › GitLab**; writing on GitLab stays off until I allow it there. `daive dev` does the same and starts the server again as the clone's sources change.
 
-A plugin written inside such a project is not covered yet: it would need `@daive/sdk`, `effect` and `react` as the very copies the clone holds. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one in a project under `examples/` of the clone.
+A plugin of my own lives in such a project, under `plugins/`. The project then also lists what the plugin imports (`@daive/sdk`, `effect`, `react`), each linked to the very copy the clone holds: Daive refuses a project with two. [Write a plugin](website/src/content/docs/docs/guides/start.mdx) builds one, with the whole `package.json`.
 
 ## Packages
 

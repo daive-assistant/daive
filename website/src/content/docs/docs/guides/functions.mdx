@@ -14,10 +14,10 @@ session gets a tool that lists the issues you pinned.
 runs: a script calls it as an async function. The plugin writes nothing more.
 
 A **script** is a TypeScript program of yours, a kind of action brought by the plugin
-`@daive/plugin-scripts`. Add it to the project, and install:
+`@daive/plugin-scripts`. Add it to the `dependencies` of the project, and run `pnpm install`:
 
 ```json title="package.json"
-    "@daive/plugin-scripts": "workspace:*",
+    "@daive/plugin-scripts": "link:../daive/plugins/scripts",
 ```
 
 ```ts title="daive.config.ts"
