@@ -46,6 +46,7 @@ export {
 } from "@daive/core/testing"
 
 export type { HeavyShape } from "../server/index.ts"
+export { type RemoteConformanceSpec, remoteConformance } from "./conformance.ts"
 export { type FakeReceived, type ServedFake, serveFake } from "./fakes.ts"
 
 /** The scripted Claude Code of a sandbox under test: its cues, what it opened, its pace. */
@@ -64,12 +65,17 @@ export interface SandboxTestAppOptions {
   readonly restart?: (seed: string) => Effect.Effect<void>
   /** How long a past the base `heavy` writes; the full one (`HEAVY`) when absent. */
   readonly heavy?: HeavyShape
+  /**
+   * Where its secrets are kept: in memory (the default), or in the vault file of its home, so
+   * that a sandbox started again on that home still has the token its seed saved.
+   */
+  readonly vault?: "file" | "memory"
 }
 
 /**
  * The sandbox of a project in this process, as `daive sandbox` builds it, on an ephemeral port
  * (`NodeHttpServer.layerTest`): its home, its seeds, its plugins' sandbox entries, the routes of
- * `SandboxRpcs`, Claude Code scripted at pace 0 and secrets in memory. Never a process of its
+ * `SandboxRpcs`, Claude Code scripted at pace 0 and secrets in memory (`vault`). Never a process of its
  * own, never the person's home. Reach it with `sandboxClient`, `coreClient` and `pluginClient`.
  */
 export const SandboxTestApp = (
@@ -93,7 +99,7 @@ export const SandboxTestApp = (
         pace: 0,
         seed: yield* resolveSeed(seedsFolder, options.seed ?? "empty"),
         seeds: yield* listSeeds(seedsFolder),
-        vault: "memory",
+        vault: options.vault ?? "memory",
         restart: options.restart ?? null,
         ...(options.heavy === undefined ? {} : { heavy: options.heavy }),
       })

@@ -1,6 +1,6 @@
 import { parseReference } from "../shared/reference.ts"
 import type { FakeDiscussion, FakeJob, FakeJobSpec, FakeMergeRequest, FakeWorld } from "./state.ts"
-import { MR_57_BRANCH } from "./world.ts"
+import { MR_57_BRANCH, madeMergeRequest } from "./world.ts"
 
 /**
  * What the cues do to the fake GitLab's world (pure): they move a merge request, `team/api!42`
@@ -457,3 +457,72 @@ export const commitsPushed = (world: FakeWorld, now: number, args: CommitsPush =
 
 export const down = (world: FakeWorld): FakeWorld => ({ ...world, down: true })
 export const up = (world: FakeWorld): FakeWorld => ({ ...world, down: false })
+
+/**
+ * The cues `remoteConformance` plays (`@daive/sandbox/testing`), by name: `empty` leaves nothing
+ * to sync, `many` leaves `count` merge requests to sync, `change` has a colleague open a thread.
+ */
+export const CONFORMANCE_CUES = {
+  empty: { name: "empty" },
+  many: { name: "many" },
+  change: { name: "change" },
+} as const
+
+/** Whether the default sync queries bring `mr`: mine, assigned to me, or to review. */
+const involvesMe = (world: FakeWorld, mr: FakeMergeRequest) =>
+  mr.author === world.me || mr.assignees.includes(world.me) || mr.reviewers.includes(world.me)
+
+/** Nothing left to sync: every merge request I wrote, am assigned or review is gone. */
+export const emptied = (world: FakeWorld): FakeWorld => ({
+  ...world,
+  mergeRequests: world.mergeRequests.filter((mr) => !involvesMe(world, mr)),
+})
+
+/** The most merge requests `many` makes. */
+export const MANY_AT_MOST = 500
+
+/**
+ * Exactly `count` merge requests to sync (500 at most): those that were go, and `count` of mine
+ * take their place in `team/api`, each opened now.
+ */
+export const many = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly count: number },
+): FakeWorld => {
+  const count = Math.min(MANY_AT_MOST, Math.max(0, Math.trunc(args.count)))
+  const at = new Date(now).toISOString()
+  return {
+    ...world,
+    mergeRequests: [
+      ...emptied(world).mergeRequests,
+      ...Array.from({ length: count }, (_, index) => madeMergeRequest(index, at)),
+    ],
+  }
+}
+
+/**
+ * One merge request of mine changes so that one notice is told: Bob opens a thread on it whose
+ * body is `text`, and its title becomes `text` too (`team/api!42`, else my first opened one). Text
+ * a colleague wrote: what the plugin tells must say none of it.
+ */
+export const changed = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly text: string },
+): FakeWorld => {
+  const mine = (mr: FakeMergeRequest | undefined) =>
+    mr !== undefined && mr.state === "opened" && mr.author === world.me
+  const target = mine(mergeRequestOf(world, CUE_REFERENCE))
+    ? mergeRequestOf(world, CUE_REFERENCE)
+    : world.mergeRequests.find(mine)
+  const path = world.projects.find((one) => one.id === target?.projectId)?.path
+  if (target === undefined || path === undefined) return world
+  const reference = `${path}!${target.iid}`
+  const titled = touch(world, now, reference, (mr) => ({ ...mr, title: args.text }))
+  return threadsAdded(titled, now, {
+    reference,
+    author: "bob",
+    threads: [{ path: target.paths?.[0] ?? "src/file-1.js", line: 1, body: args.text }],
+  })
+}

@@ -657,6 +657,10 @@ export const GitLabMessages = defineMessages("gitlab", {
       `A colleague pushes commits to the merge request given, ${p.reference} by default.`,
     "cue.gitlabDown": "GitLab stops answering.",
     "cue.gitlabUp": "GitLab answers again.",
+    "cue.empty": "Nothing is left to sync: my merge requests and those I review are gone.",
+    "cue.many": "Exactly the given number of my merge requests are left to sync.",
+    "cue.change": (p: { reference: string }) =>
+      `Bob opens a thread on ${p.reference} and gives it the title he wrote.`,
 
     "filter.field.project": "Project",
     "filter.field.author": "Author",

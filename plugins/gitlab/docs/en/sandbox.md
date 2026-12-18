@@ -28,6 +28,9 @@ A cue moves the fake's world and has the plugin read again at once. Run one from
 | `commits-pushed` | A colleague pushes commits to the merge request's branch (one of Bob's by default): its head moves and GitLab notes who pushed. I am told, unless I pushed. | `reference`, `author` (`bob`), `count` (`1`) |
 | `gitlab-down` | The whole instance stops answering. The data source fails and the list keeps what was read. | none |
 | `gitlab-up` | The instance answers again. | none |
+| `empty` | Nothing is left to sync: my merge requests and those I review are gone. | none |
+| `many` | Exactly `count` merge requests of mine are left to sync, in `team/api`. | `count` (0 to 500) |
+| `change` | Bob opens a thread on `team/api!42` and its title becomes what he wrote. I am told, by reference only. | `text` |
 
 For example, from `examples/gitlab`:
 
@@ -41,3 +44,5 @@ The first brings a failed pipeline on `team/api!42` and a notice that opens its 
 ## In tests
 
 `SandboxTestApp({ project, seed: "ready" })` of `@daive/sandbox/testing` runs the same sandbox in the test's process, on a temporary home. `plugins/gitlab/test/sandbox.test.ts` does it on `examples/gitlab`.
+
+`plugins/gitlab/test/conformance.test.ts` runs the proof of a remote plugin on it, `remoteConformance` of `@daive/sandbox/testing`, with the cues `empty`, `many` and `change`: refused apart from unreachable, a limit that is not a failure, nothing to read, 200 merge requests, the rows kept across a restart with nothing told again, a change told once, and no text a colleague wrote in an event or a notice.
