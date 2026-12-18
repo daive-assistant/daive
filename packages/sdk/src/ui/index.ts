@@ -113,6 +113,7 @@ export {
   type KeyValueProps,
 } from "./data/DataList.tsx"
 export { Duration, type DurationProps } from "./data/Duration.tsx"
+export { Elapsed, type ElapsedProps } from "./data/Elapsed.tsx"
 export { Highlight, type HighlightProps } from "./data/Highlight.tsx"
 export { type Range, rangesOf, segmentsOf } from "./data/highlightRanges.ts"
 export { JsonTree } from "./data/JsonTree.tsx"
@@ -136,6 +137,11 @@ export {
 } from "./data/List.tsx"
 export { MiddleTruncate, type MiddleTruncateProps } from "./data/MiddleTruncate.tsx"
 export { PriorityIcon, type PriorityIconProps } from "./data/PriorityIcon.tsx"
+export { ProgressBar, type ProgressBarProps } from "./data/ProgressBar.tsx"
+export { RelativeTime, type RelativeTimeProps } from "./data/RelativeTime.tsx"
+export { SegmentedProgress, type SegmentedProgressProps } from "./data/SegmentedProgress.tsx"
+export { StatCard, type StatCardProps, StatGrid } from "./data/StatCard.tsx"
+export { SyncStatus, type SyncStatusProps } from "./data/SyncStatus.tsx"
 export {
   keptOrder,
   type MovedTo,
@@ -144,11 +150,6 @@ export {
   movedUp,
   neighboursOf,
 } from "./data/sortModel.ts"
-export { ProgressBar, type ProgressBarProps } from "./data/ProgressBar.tsx"
-export { RelativeTime, type RelativeTimeProps } from "./data/RelativeTime.tsx"
-export { SegmentedProgress, type SegmentedProgressProps } from "./data/SegmentedProgress.tsx"
-export { StatCard, type StatCardProps, StatGrid } from "./data/StatCard.tsx"
-export { SyncStatus, type SyncStatusProps } from "./data/SyncStatus.tsx"
 export { Table, type TableProps } from "./data/Table.tsx"
 export {
   CARD_WIDTH as FLOW_CARD_WIDTH,
