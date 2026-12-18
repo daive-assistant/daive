@@ -10,9 +10,9 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import { Sessions } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
-import { Effect, Fiber, FileSystem, Option, Redacted, Stream } from "effect"
+import { Effect, Fiber, FileSystem, Layer, Option, Redacted, Stream } from "effect"
 import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
-import { DRAFT_EVERY_MS } from "../../../src/server/sessions/index.ts"
+import { DRAFT_EVERY_MS, PauseTiming } from "../../../src/server/sessions/index.ts"
 import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
 import {
   ClaudeCodeCalls,
@@ -801,5 +801,175 @@ describe("the Claude Code tools a session may use", () => {
         assert.notProperty(yield* openedFor(ids.all), "builtinTools")
       }).pipe(Effect.provide(daive), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** Refused for want of quota, the limit resets in 400 ms: then it goes on. */
+const REFUSED_ONCE = conversation("refusedOnce", {
+  turns: [[step.say("working"), step.quota(400)], [step.say("all done")]],
+})
+/** Refused again and again, each time the limit resets in 300 ms. */
+const REFUSED_ALWAYS = conversation("refusedAlways", {
+  turns: [[step.quota(300)], [step.quota(300)], [step.quota(300)], [step.quota(300)]],
+})
+/** Refused for a long time. */
+const REFUSED_LONG = conversation("refusedLong", {
+  turns: [[step.say("hm"), step.quota(3_600_000)]],
+})
+/** Refused with no time to go on: the limit already reset. */
+const REFUSED_NO_TIME = conversation("refusedNoTime", { turns: [[step.quota(0)]] })
+
+/** The paused turns are looked at every 20 ms, and resume the moment the limit resets. */
+const QUICK_PAUSES = Layer.succeed(PauseTiming, { every: "20 millis", margin: 0, atMost: 3 })
+
+layer(
+  Layer.provide(
+    TestApp({ conversations: [REFUSED_ONCE, REFUSED_ALWAYS, REFUSED_LONG, REFUSED_NO_TIME] }),
+    QUICK_PAUSES,
+  ),
+  { excludeTestServices: true },
+)("a turn Claude Code refused for want of quota", (it) => {
+  /** A session playing `id`, its first message sent. */
+  const refusedBy = (id: string) =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const session = yield* (yield* Sessions).create({ cwd: FOLDER, title: id })
+      yield* client.SendToSession({ id: session.id, text: `/conversation ${id}` })
+      return session.id
+    })
+
+  it.effect(
+    "waits for the reset instead of failing, closes its process, and goes on by itself",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const id = yield* refusedBy("refusedOnce")
+        const paused = yield* sessionWhen(id, (one) => (one.pause ?? null) !== null)
+        // Not failed, not ended: it works still, and says until when.
+        assert.strictEqual(paused.status, "running")
+        assert.strictEqual(sessionStatusLookOf(paused), "paused")
+        assert.strictEqual(paused.pause?.window, "session")
+        assert.strictEqual(paused.pause?.refusals, 1)
+        assert.isAbove(paused.pause?.until ?? 0, paused.pause?.since ?? Number.POSITIVE_INFINITY)
+        // Its process is closed, and its place with it.
+        assert.isFalse(paused.live)
+
+        // Then it resumes by itself, and the turn ends once: one TurnFinished in the conversation.
+        const lines = yield* conversationOf(client.WatchSession({ id }))
+        assert.deepStrictEqual(lines, [
+          "UserMessage: /conversation refusedOnce",
+          "AssistantText: working",
+          "SessionNotice: core.sessions.quotaPaused",
+          "SessionNotice: core.sessions.quotaResumed",
+          "UserMessage: continue",
+          "AssistantText: all done",
+          "TurnFinished",
+        ])
+        const done = yield* sessionWhen(id, (one) => one.status === "idle")
+        assert.isNull(done.pause ?? null)
+      }),
+  )
+
+  it.effect('keeps the messages that wait, and sends the first one in place of "continue"', () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const id = yield* refusedBy("refusedOnce")
+      yield* sessionWhen(id, (one) => (one.pause ?? null) !== null)
+      yield* client.SendToSession({ id, text: "rename the column instead" })
+      yield* client.SendToSession({ id, text: "then say so" })
+      const held = yield* sessionWhen(id, (one) => one.queued.length === 2)
+      // Waiting, as during a turn: the refusal sent none of them on.
+      assert.strictEqual(sessionStatusLookOf(held), "paused")
+
+      const lines = yield* conversationOf(client.WatchSession({ id }))
+      assert.deepStrictEqual(lines.slice(3), [
+        "SessionNotice: core.sessions.quotaResumed",
+        "UserMessage: rename the column instead",
+        "AssistantText: all done",
+        "TurnFinished",
+      ])
+      // The second one goes after it, as after any turn.
+      const after = yield* sessionWhen(
+        id,
+        (one) => one.status === "idle" && one.queued.length === 0,
+      )
+      assert.isNull(after.pause ?? null)
+    }),
+  )
+
+  it.effect("ends as stopped when I stop it, its messages dropped, and starts nothing", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const { opened } = yield* ClaudeCodeCalls
+      const id = yield* refusedBy("refusedLong")
+      yield* sessionWhen(id, (one) => (one.pause ?? null) !== null)
+      yield* client.SendToSession({ id, text: "never mind" })
+      const before = opened.filter((one) => one.sessionId === id).length
+
+      yield* client.InterruptSession({ id })
+      const stopped = yield* sessionWhen(id, (one) => one.status === "idle")
+      assert.isNull(stopped.pause ?? null)
+      assert.deepStrictEqual(stopped.queued, [])
+      assert.isNotNull(stopped.stoppedAt ?? null)
+      assert.strictEqual(sessionStatusLookOf(stopped), "stopped")
+      const lines = yield* conversationOf(client.WatchSession({ id }))
+      assert.deepStrictEqual(lines.slice(-3), [
+        "SessionNotice: core.sessions.quotaPaused",
+        "SessionNotice: core.sessions.queueDropped",
+        "TurnFinished",
+      ])
+      assert.strictEqual(opened.filter((one) => one.sessionId === id).length, before)
+    }),
+  )
+
+  it.effect("fails as before when nobody can say until when the limit resets", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const id = yield* refusedBy("refusedNoTime")
+      const failed = yield* sessionWhen(id, (one) => one.status === "failed")
+      assert.isNull(failed.pause ?? null)
+      // Claude Code's own words, then Daive's sentence.
+      const lines = yield* conversationOf(client.WatchSession({ id }))
+      assert.deepStrictEqual(lines, ["UserMessage: /conversation refusedNoTime", "TurnFinished"])
+      const entries = yield* client.WatchSession({ id }).pipe(Stream.take(3), Stream.runCollect)
+      const notice = [...entries][2]?.event
+      assert.strictEqual(notice?._tag, "SessionNotice")
+      assert.strictEqual(
+        notice?._tag === "SessionNotice" ? keyOf(notice.text) : null,
+        "core.sessions.quotaUnknownReset",
+      )
+    }),
+  )
+
+  it.effect("fails after three tries in a row that the limit refused again", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const id = yield* refusedBy("refusedAlways")
+      const failed = yield* sessionWhen(id, (one) => one.status === "failed")
+      assert.isNull(failed.pause ?? null)
+      const entries = yield* client.WatchSession({ id }).pipe(
+        Stream.takeUntil(
+          ({ event }) =>
+            event._tag === "SessionNotice" && keyOf(event.text) === "core.sessions.quotaGaveUp",
+        ),
+        Stream.runCollect,
+      )
+      const kinds = [...entries].map(({ event }) =>
+        event._tag === "SessionNotice" ? (keyOf(event.text) ?? "") : event._tag,
+      )
+      assert.deepStrictEqual(
+        kinds.filter((kind) => kind !== "UserMessage"),
+        [
+          "core.sessions.quotaPaused",
+          "core.sessions.quotaResumed",
+          "core.sessions.quotaStillRefused",
+          "core.sessions.quotaResumed",
+          "core.sessions.quotaStillRefused",
+          "core.sessions.quotaResumed",
+          "TurnFinished",
+          "core.sessions.quotaGaveUp",
+        ],
+      )
+    }),
   )
 })

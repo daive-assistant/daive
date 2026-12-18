@@ -6,6 +6,7 @@ import {
   SessionEntry,
   type SessionEvent,
   type SessionStatus,
+  type TurnPause,
 } from "@daive/sdk/contracts"
 
 /** The entries of a conversation, numbered from 1. */
@@ -40,6 +41,7 @@ export const session = (
     started: boolean
     stoppedAt: number
     context: ContextUsage
+    pause: TurnPause | null
   }> = {},
 ) =>
   new Session({
@@ -67,4 +69,5 @@ export const session = (
     lastTool: null,
     context: more.context ?? null,
     ...(more.stoppedAt === undefined ? {} : { stoppedAt: more.stoppedAt }),
+    ...(more.pause === undefined ? {} : { pause: more.pause }),
   })

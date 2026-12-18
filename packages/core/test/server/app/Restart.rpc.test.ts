@@ -20,7 +20,7 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { ClaudeCodeCalls, coreClient, TestApp } from "../../../src/testing/index.ts"
+import { ClaudeCodeCalls, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -85,6 +85,34 @@ describe("a restart of Daive", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two Daives start one after the other: more than the default 5 s under a full run.
+    30_000,
+  )
+
+  it.live(
+    "brings back a turn paused for the usage limit as interrupted, its pause gone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        const daive = TestApp({ home })
+
+        const id = yield* Effect.gen(function* () {
+          const sessions = yield* Sessions
+          ;(yield* Scripted).turnFault = "quota"
+          const session = yield* sessions.create({ cwd: folder, title: "Paused" })
+          yield* sessions.send(session.id, "hello")
+          const paused = yield* eventually(sessions.get(session.id), (now) => now.pause != null)
+          assert.strictEqual(paused.status, "running")
+          return session.id
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const back = yield* (yield* Sessions).get(id)
+          assert.strictEqual(back.status, "interrupted")
+          assert.isNull(back.pause ?? null)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
 

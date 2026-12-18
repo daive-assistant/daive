@@ -17,6 +17,7 @@ import { Text } from "../values/Text.ts"
 import type { Value } from "../values/Value.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { PermissionMode } from "./PermissionMode.ts"
+import { QuotaKind } from "./Quota.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -169,6 +170,23 @@ export const SessionStatus = Schema.Literals([
   "interrupted",
 ])
 export type SessionStatus = typeof SessionStatus.Type
+
+/**
+ * A turn Claude Code refused for want of quota, which waits for the limit to reset instead of
+ * failing: the session stays `running`, and this says why it does not move.
+ */
+export const TurnPause = Schema.Struct({
+  window: QuotaKind,
+  /** The model whose week is full (`Opus`, `Sonnet`); `null` otherwise. */
+  model: Schema.NullOr(Schema.String),
+  /** Since when the turn waits (epoch ms), kept across its refusals. */
+  since: Schema.Number,
+  /** When the limit resets (epoch ms). The turn resumes a minute later. */
+  until: Schema.Number,
+  /** Refusals in a row past the announced reset. A fourth one fails the turn. */
+  refusals: Schema.Int,
+})
+export type TurnPause = typeof TurnPause.Type
 
 /** Whether a turn of a session in `status` is under way. */
 export const isUnderWay = (status: SessionStatus) => status === "running" || status === "waiting"
@@ -338,6 +356,11 @@ export class Session extends Schema.Class<Session>("Session")({
   stoppedAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   /** Its context window, as the last call of the model filled it; `null` before one. */
   context: Schema.NullOr(ContextUsage).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * Its turn waits for Claude's usage limit to reset (`TurnPause`), its status still `running`;
+   * absent or `null` otherwise. Cleared by a restart.
+   */
+  pause: Schema.optionalKey(Schema.NullOr(TurnPause)),
 }) {}
 
 /**
@@ -368,19 +391,24 @@ export const sessionActivityOf = (
 
 /**
  * What a session's status tells: its status, a request waiting for me first (and `parked` once
- * every one it waits on is set aside), an idle session that never had a message told "new", one I
+ * every one it waits on is set aside), `paused` while its turn waits for Claude's usage limit to
+ * reset, an idle session that never had a message told "new", one I
  * stopped "stopped" until my next message, one that ended "ready", unless tasks still run in its
  * background: then it works.
  */
-export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped"
+export type SessionStatusLook = SessionStatus | "new" | "parked" | "stopped" | "paused"
 
 export const sessionStatusLookOf = (
   session: Pick<Session, "status" | "pending" | "started" | "background"> & {
     readonly stoppedAt?: number | null | undefined
+    readonly pause?: TurnPause | null | undefined
   },
 ): SessionStatusLook => {
   if (session.pending.length > 0) {
     return session.pending.every((request) => request.parkedAt !== undefined) ? "parked" : "waiting"
+  }
+  if (session.status === "running" && session.pause !== undefined && session.pause !== null) {
+    return "paused"
   }
   if (session.status !== "idle") return session.status
   if (worksInBackground(session)) return "running"

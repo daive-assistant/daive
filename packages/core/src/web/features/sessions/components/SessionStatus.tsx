@@ -14,9 +14,18 @@ import {
   type LucideIcon,
   MessageCircleQuestionMark,
   ShieldQuestionMark,
+  TimerReset,
 } from "lucide-react"
 import { SessionsWebMessages } from "../messages.ts"
-import { type Awaited, parkedSinceOf, STATUS, type StatusTone } from "../model/sessionsModel.ts"
+import {
+  type Awaited,
+  parkedSinceOf,
+  pausedUntilOf,
+  STATUS,
+  type StatusTone,
+} from "../model/sessionsModel.ts"
+
+const DAY_MS = 24 * 3_600_000
 
 /** The icon of each status. */
 export const STATUS_ICONS: Readonly<Record<SessionStatusLook, LucideIcon>> = {
@@ -28,6 +37,7 @@ export const STATUS_ICONS: Readonly<Record<SessionStatusLook, LucideIcon>> = {
   failed: CircleX,
   interrupted: CirclePause,
   stopped: CircleStop,
+  paused: TimerReset,
 }
 
 /** The icon of what a session waits on, as its card has it. */
@@ -108,17 +118,27 @@ export const SessionStatus = ({
   session,
   iconOnly = false,
 }: {
-  readonly session: Pick<Session, "status" | "pending" | "started" | "stoppedAt">
+  readonly session: Pick<Session, "status" | "pending" | "started" | "stoppedAt" | "pause">
   readonly iconOnly?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
   const f = useFormatters()
   const look = sessionStatusLookOf(session)
   const since = parkedSinceOf(session)
+  const until = pausedUntilOf(session)
+  // Beyond a day (a week's limit) the date comes with the time.
+  const resumes =
+    look === "paused" && until !== null
+      ? until - Date.now() > DAY_MS
+        ? f.dateTime(until)
+        : f.time(until)
+      : null
   const label =
     look === "parked" && since !== null
       ? t("statusParkedSince", { time: f.time(since) })
-      : t(STATUS[look].label)
+      : resumes !== null
+        ? t("statusPausedUntil", { time: resumes })
+        : t(STATUS[look].label)
   if (iconOnly) {
     return (
       <Tooltip content={label}>

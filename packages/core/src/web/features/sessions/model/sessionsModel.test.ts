@@ -11,6 +11,7 @@ import {
   modelOptionsOf,
   openSessions,
   parkedSinceOf,
+  pausedUntilOf,
   placeOf,
   putBack,
   rowDetailOf,
@@ -39,7 +40,7 @@ describe("STATUS", () => {
   it("names every status, and tells waiting by its tone", () => {
     assert.strictEqual(STATUS.waiting.tone, "waiting")
     assert.strictEqual(STATUS.running.tone, "working")
-    assert.strictEqual(new Set(Object.values(STATUS).map(({ label }) => label)).size, 8)
+    assert.strictEqual(new Set(Object.values(STATUS).map(({ label }) => label)).size, 9)
     // Cut short reads as a warning (amber), never as something that waits for me (orange).
     assert.strictEqual(STATUS.interrupted.tone, "warning")
     assert.strictEqual(STATUS.stopped.tone, "warning")
@@ -62,6 +63,21 @@ describe("STATUS", () => {
     assert.strictEqual(
       sessionStatusLookOf(session("1", "a", "running", { stoppedAt: 5 })),
       "running",
+    )
+  })
+
+  it("tells a turn that waits for Claude's usage limit, until when, a request first", () => {
+    const pause = { window: "session", model: null, since: 1, until: 99, refusals: 1 } as const
+    const paused = session("1", "a", "running", { pause })
+    assert.strictEqual(sessionStatusLookOf(paused), "paused")
+    assert.strictEqual(pausedUntilOf(paused), 99)
+    assert.strictEqual(STATUS.paused.tone, "neutral")
+    // Not a turn that works, nor one that ended: only a running turn is paused.
+    assert.isNull(pausedUntilOf(session("1", "a", "idle", { pause })))
+    assert.isNull(pausedUntilOf(session("1", "a", "running", { pause: null })))
+    assert.strictEqual(
+      sessionStatusLookOf(session("1", "a", "running", { pause, pending: [request("p")] })),
+      "waiting",
     )
   })
 

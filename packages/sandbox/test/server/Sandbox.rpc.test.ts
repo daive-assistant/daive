@@ -452,7 +452,7 @@ describe("the sandbox", () => {
   )
 
   it.live(
-    "has every turn fail or hit the quota while the fault holds, and follows the faults",
+    "has every turn fail or pause on the quota while the fault holds, and follows the faults",
     () =>
       Effect.gen(function* () {
         yield* Effect.gen(function* () {
@@ -479,7 +479,19 @@ describe("the sandbox", () => {
           assert.deepStrictEqual(yield* client.ListFaults(), [{ _tag: "Turn", outcome: "quota" }])
           const [watched] = yield* client.WatchFaults().pipe(Stream.take(1), Stream.runCollect)
           assert.deepStrictEqual(watched, [{ _tag: "Turn", outcome: "quota" }])
-          assert.include(yield* turn("again", 1), "usage limit")
+          // Hit the quota, the turn does not fail: it waits for the reset, paused.
+          yield* sessions.send(session.id, "again")
+          const [paused] = yield* sessions.changes.pipe(
+            Stream.map((all) => all.find((one) => one.id === session.id)),
+            Stream.filter((one) => one !== undefined && (one.pause ?? null) !== null),
+            Stream.take(1),
+            Stream.runCollect,
+          )
+          assert.strictEqual(paused?.status, "running")
+          assert.strictEqual(paused?.pause?.window, "session")
+          assert.isAbove(paused?.pause?.until ?? 0, Date.now())
+          // Stopped, and the fault removed: the next message goes through.
+          yield* sessions.interrupt(session.id)
           yield* client.ClearFault({ fault: { _tag: "Turn" } })
           assert.isNull(yield* turn("and now", 2))
         }).pipe(Effect.provide(sandbox()), Effect.scoped)

@@ -4,11 +4,13 @@ import {
   boundedResultOf,
   type DeclaredResult,
   Deny,
+  isTextKey,
   literal,
   PermissionAnswered,
   PermissionAsked,
   type PermissionDecision,
   PermissionRequest,
+  type QuotaWindow,
   Refused,
   ResultDeclared,
   RunResult,
@@ -28,13 +30,16 @@ import {
   type ToolCallDetails,
   ToolResult,
   TurnFinished,
+  type TurnPause,
   UserMessage,
   worksInBackground,
 } from "@daive/sdk/contracts"
 import { type SessionCall, Sessions, type SessionTool } from "@daive/sdk/server"
 import {
   Clock,
+  Context,
   Deferred,
+  type Duration,
   Effect,
   Exit,
   FileSystem,
@@ -75,6 +80,17 @@ import {
   step,
   type Wait,
 } from "../domain/parking.ts"
+import {
+  type AfterRefusal,
+  afterRefusal,
+  dueToResume,
+  eventResetOf,
+  PAUSE_EVERY_MS,
+  PAUSE_MARGIN_MS,
+  REFUSALS_AT_MOST,
+  RESUME_AT_MOST,
+  samePause,
+} from "../domain/pause.ts"
 import * as Queue from "../domain/queue.ts"
 import {
   SESSIONS_FILE_NAME,
@@ -91,6 +107,7 @@ import {
   type ConversationEvent,
   type ConversationRequest,
   PARKED,
+  type TurnRefused,
 } from "../ports/ClaudeCode.ts"
 import {
   type SessionNoticeKind,
@@ -99,12 +116,32 @@ import {
 } from "../ports/SessionNotices.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
 import { guarded } from "./Permissions.ts"
+import { Quota } from "./Quota.ts"
 import { type RegisteredTool, ToolRegistry } from "./ToolRegistry.ts"
 
 export { MAX_PROCESSES } from "../domain/activity.ts"
 
 /** How long an interrupted turn has to end before its process is closed. */
 const INTERRUPT_SECONDS = 5
+
+/** How long the plan's limits are given to be read for a refusal that told no time. */
+const REFUSAL_QUOTA_SECONDS = 30
+
+/**
+ * The rhythm of the turns paused for want of quota: how often they are looked at, how long past
+ * the reset one resumes, how many resume at one pass. A reference, so that a test shortens it.
+ */
+export const PauseTiming = Context.Reference<{
+  readonly every: Duration.Input
+  readonly margin: number
+  readonly atMost: number
+}>("@daive/core/server/sessions/PauseTiming", {
+  defaultValue: () => ({
+    every: `${PAUSE_EVERY_MS / 1000} seconds` as const,
+    margin: PAUSE_MARGIN_MS,
+    atMost: RESUME_AT_MOST,
+  }),
+})
 
 /** A process of Claude Code open for a session. */
 interface Process {
@@ -166,6 +203,12 @@ interface Held {
    * its result comes from Claude Code and carries them. In memory only.
    */
   readonly calls: Map<string, ToolCallDetails>
+  /** Claude Code refused the turn under way for want of quota; told right before its end. */
+  refused: TurnRefused | null
+  /** The pause the turn under way comes from, until Claude writes or calls something. */
+  resumedFrom: TurnPause | null
+  /** Its paused turn is being resumed: a second resume leaves at once. */
+  resuming: boolean
 }
 
 /**
@@ -220,6 +263,8 @@ export const SessionsService = Layer.effect(
     const registry = yield* ToolRegistry
     const notices = yield* SessionNotices
     const preferences = yield* Preferences
+    const quota = yield* Quota
+    const timing = yield* PauseTiming
     const redactor = yield* Redactor
     const worktrees = yield* Worktrees
     const workspaces = yield* Workspaces
@@ -375,6 +420,9 @@ export const SessionsService = Layer.effect(
           idleSince: now,
           stopping: false,
           calls: new Map(),
+          refused: null,
+          resumedFrom: null,
+          resuming: false,
         }
         // What Claude Code keeps of it, for a session that started before this Daive did.
         if (!known) {
@@ -467,6 +515,7 @@ export const SessionsService = Layer.effect(
         one.turn = false
         one.stopping = false
         one.queue = []
+        one.resumedFrom = null
         disarm(one)
         one.idleSince = yield* Clock.currentTimeMillis
         yield* one.draft.offer(null)
@@ -477,6 +526,7 @@ export const SessionsService = Layer.effect(
           status: restingStatus(pending, ended),
           pending,
           queued: [],
+          pause: null,
           updatedAt: one.idleSince,
           stoppedAt: stopped ? one.idleSince : null,
         })
@@ -730,13 +780,72 @@ export const SessionsService = Layer.effect(
         yield* notify(one, "finished", "success")
       })
 
+    /**
+     * What a turn Claude Code refused for want of quota becomes: its time from the event, or from
+     * the windows of my plan (read now, at most `REFUSAL_QUOTA_SECONDS`; a failed read tells none).
+     */
+    const decideRefusal = (refused: TurnRefused, previous: TurnPause | null) =>
+      Effect.gen(function* () {
+        const known = eventResetOf(refused, yield* Clock.currentTimeMillis) !== null
+        const windows = known
+          ? []
+          : yield* quota.read.pipe(
+              Effect.timeoutOption(`${REFUSAL_QUOTA_SECONDS} seconds`),
+              Effect.map(Option.getOrElse((): ReadonlyArray<QuotaWindow> => [])),
+              Effect.orElseSucceed((): ReadonlyArray<QuotaWindow> => []),
+            )
+        return afterRefusal(refused, windows, previous, yield* Clock.currentTimeMillis)
+      })
+
+    /**
+     * The turn of `one` waits for the limit to reset, its status still `running`. Its cost is
+     * counted, but no `TurnFinished` is told: the turn did not end, and the next one carries the
+     * session's total. Queued messages stay queued, and a request I answered stays answered. Its
+     * process closes, and with it its place, unless tasks run in its background.
+     */
+    const pauseTurn = (one: Held, process: Process, pause: TurnPause, costUsd: number) =>
+      Effect.gen(function* () {
+        const previous = one.session.pause ?? one.resumedFrom ?? null
+        const now = yield* Clock.currentTimeMillis
+        one.resumedFrom = null
+        yield* one.draft.offer(null)
+        const closing = one.process === process && !worksInBackground(one.session)
+        // Its place is given back in the same breath: who sees the pause sees no process.
+        yield* update(one, { pause, costUsd, updatedAt: now, ...(closing ? { live: false } : {}) })
+        yield* append(
+          one,
+          new SessionNotice({
+            level: "info",
+            text:
+              previous === null
+                ? SessionsMessages.text("quotaPaused", { until: pause.until })
+                : SessionsMessages.text("quotaStillRefused", { at: now, until: pause.until }),
+          }),
+        )
+        if (closing) yield* closeProcess(one)
+      })
+
     /** What the process of `one` tells, as it comes. */
     const handle = (one: Held, process: Process, event: ConversationEvent) =>
       Effect.gen(function* () {
         if (!one.turn && one.process === process && IN_TURN.has(event._tag)) {
           yield* selfStarted(one)
         }
+        // Claude wrote or called something: a paused turn goes on (a task of its background woke
+        // it), and the pause the turn came from is behind it.
+        if (
+          one.process === process &&
+          (event._tag === "AssistantText" ||
+            event._tag === "AssistantThinking" ||
+            event._tag === "ToolUse")
+        ) {
+          one.resumedFrom = null
+          if ((one.session.pause ?? null) !== null) yield* update(one, { pause: null })
+        }
         switch (event._tag) {
+          case "TurnRefused":
+            one.refused = event
+            return
           case "ConversationStarted":
             if (event.model !== one.session.model) yield* update(one, { model: event.model })
             return
@@ -785,8 +894,21 @@ export const SessionsService = Layer.effect(
         const counted = totalAfter(process, one.session.costUsd, reportedUsd)
         process.continues = counted.continues
         const costUsd = counted.total
+        // Refused for want of quota: the turn waits for the reset, unless it cannot say until when.
+        const refused = one.refused
+        one.refused = null
+        let after: AfterRefusal | null = null
+        if (refused !== null && !one.stopping) {
+          after = yield* decideRefusal(refused, one.session.pause ?? one.resumedFrom ?? null)
+          // The reading of the limits took a while: Stop may have ended the turn meanwhile.
+          if (one.process !== process || !one.turn) return
+        }
         // Stopped by the person: no failure of its own, whatever Claude Code says of the cut.
         const stopped = one.stopping
+        if (after !== null && after._tag === "Pause" && !stopped) {
+          return yield* pauseTurn(one, process, after.pause, costUsd)
+        }
+        one.resumedFrom = null
         // Claude Code's own words: scrubbed before they become a literal (conversation, run).
         const error = event.error === null || stopped ? null : yield* redactor.scrub(event.error)
         yield* one.draft.offer(null)
@@ -802,6 +924,19 @@ export const SessionsService = Layer.effect(
         )
         one.session = new Session({ ...one.session, costUsd })
         disarm(one)
+        // Claude's words come first; what Daive says of it is a notice after them.
+        if (after !== null && after._tag === "Fail" && !stopped) {
+          yield* append(
+            one,
+            new SessionNotice({
+              level: "error",
+              text:
+                after.why === "unknownReset"
+                  ? SessionsMessages.text("quotaUnknownReset")
+                  : SessionsMessages.text("quotaGaveUp", { tries: REFUSALS_AT_MOST }),
+            }),
+          )
+        }
         // What waited for this turn starts the next one.
         if (yield* nextQueued(one, process)) return
         yield* endTurn(one, error === null ? "idle" : "failed", stopped)
@@ -989,24 +1124,39 @@ export const SessionsService = Layer.effect(
         yield* startTurn(one, text)
       })
 
+    /** Drops what waits for the turn of `one` to end, and says so. */
+    const dropQueue = (one: Held) =>
+      Effect.gen(function* () {
+        const dropped = one.queue.length
+        one.queue = []
+        if (dropped === 0) return
+        yield* update(one, { queued: [] })
+        yield* append(
+          one,
+          new SessionNotice({
+            level: "info",
+            text: SessionsMessages.text("queueDropped", { count: dropped }),
+          }),
+        )
+      })
+
     /** Ends the turn under way of `one`, its queue dropped; closes its process if it hangs. */
     const interruptTurn = (one: Held) =>
       Effect.gen(function* () {
+        // Paused for want of quota: its process is closed, or has nothing under way. Stopping it
+        // ends the turn, stopped, whoever is opening the process to resume it.
+        if (one.turn && (one.session.pause ?? null) !== null) {
+          yield* dropQueue(one)
+          yield* append(
+            one,
+            new TurnFinished({ error: null, costUsd: null, durationMs: null, stopped: true }),
+          )
+          return yield* endTurn(one, "idle", true)
+        }
         const { process, turnEnded } = one
         if (!one.turn || process === null || turnEnded === null) return
         one.stopping = true
-        const dropped = one.queue.length
-        one.queue = []
-        if (dropped > 0) {
-          yield* update(one, { queued: [] })
-          yield* append(
-            one,
-            new SessionNotice({
-              level: "info",
-              text: SessionsMessages.text("queueDropped", { count: dropped }),
-            }),
-          )
-        }
+        yield* dropQueue(one)
         yield* Effect.ignore(process.conversation.interrupt)
         // Claude Code ends the turn itself, most of the time. When it does not, its process
         // is closed: the next message opens another one on the same conversation.
@@ -1026,6 +1176,82 @@ export const SessionsService = Layer.effect(
         )
         yield* endTurn(one, "idle", true)
       })
+
+    /**
+     * Sends the paused turn of `one` again, once the limit reset: its process is opened (or kept),
+     * and the first message that waited, else "continue", goes to it. No place: it stays paused.
+     * The flag goes up before anything that waits, so that a second call leaves at once.
+     */
+    const resumePaused = (one: Held) =>
+      Effect.gen(function* () {
+        const pause = one.session.pause ?? null
+        if (!one.turn || pause === null || one.resuming) return
+        one.resuming = true
+        yield* Effect.gen(function* () {
+          const process = (yield* freshProcess(one)) ?? (yield* openProcess(one))
+          // The same pause still holds? Stop, or Claude woken by a task of its background, may have
+          // passed while the process opened: nothing is sent then.
+          if (!one.turn || !samePause(one.session.pause, pause)) {
+            if (one.process === process && !one.turn && !worksInBackground(one.session)) {
+              yield* closeProcess(one)
+            }
+            return
+          }
+          one.resumedFrom = pause
+          yield* update(one, { pause: null, live: true })
+          yield* append(
+            one,
+            new SessionNotice({ level: "info", text: SessionsMessages.text("quotaResumed") }),
+          )
+          // The first message that waited relaunches the turn: I may have changed my mind.
+          if (yield* nextQueued(one, process)) return
+          arm(one)
+          yield* append(one, new UserMessage({ text: RESUME_MESSAGE }))
+          yield* process.conversation.send(RESUME_MESSAGE)
+          yield* update(one, {
+            status: pendingOf(one).length > 0 ? "waiting" : "running",
+            updatedAt: yield* Clock.currentTimeMillis,
+          })
+        }).pipe(
+          // No place for its process: it stays paused, and the next pass tries again.
+          Effect.catch((error: Refused) =>
+            isTextKey(error.message) && error.message.key === "core.sessions.tooManyProcesses"
+              ? Effect.void
+              : Effect.logWarning("A paused turn could not resume.", error.message),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              one.resuming = false
+            }),
+          ),
+        )
+      })
+
+    /** Resumes the paused turns whose limit reset a minute ago: mine first, then the oldest. */
+    const resumeDue = (now: number) =>
+      Effect.gen(function* () {
+        const paused = [...held.values()].flatMap((one) => {
+          const pause = one.session.pause ?? null
+          return one.turn && pause !== null && !one.resuming
+            ? [
+                {
+                  id: one.session.id,
+                  mine: one.session.run === null && one.session.origin === null,
+                  pause,
+                },
+              ]
+            : []
+        })
+        for (const id of dueToResume(paused, now, timing.margin, timing.atMost)) {
+          const one = held.get(id)
+          if (one !== undefined) yield* resumePaused(one)
+        }
+      }).pipe(
+        // Noted, never the end of the loop that closes idle processes and parks requests.
+        Effect.catchCause((cause) =>
+          Effect.logWarning("The paused turns were not resumed.", cause),
+        ),
+      )
 
     /** Stops holding `one`. */
     const release = (one: Held) =>
@@ -1048,6 +1274,8 @@ export const SessionsService = Layer.effect(
           live: false,
           background: 0,
           pending: [],
+          // A paused turn does not survive a restart: the session comes back interrupted.
+          pause: null,
         }),
         spec,
         !session.started,
@@ -1070,7 +1298,8 @@ export const SessionsService = Layer.effect(
         }
         yield* parkDue(one, now)
       }
-    }).pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped)
+      yield* resumeDue(now)
+    }).pipe(Effect.repeat(Schedule.spaced(timing.every)), Effect.forkScoped)
 
     // As Daive stops, so do the processes it started; what waits is kept, parked.
     yield* Effect.addFinalizer(() =>

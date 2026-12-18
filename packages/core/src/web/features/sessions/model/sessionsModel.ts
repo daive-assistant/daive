@@ -36,7 +36,14 @@ export const STATUS: Readonly<
   failed: { label: "statusFailed", tone: "danger" },
   interrupted: { label: "statusInterrupted", tone: "warning" },
   stopped: { label: "statusStopped", tone: "warning" },
+  paused: { label: "statusPaused", tone: "neutral" },
 }
+
+/** When the turn of a session paused for Claude's usage limit resumes, `null` when it is not paused. */
+export const pausedUntilOf = (session: Pick<Session, "status" | "pause">): number | null =>
+  session.status === "running" && session.pause !== undefined && session.pause !== null
+    ? session.pause.until
+    : null
 
 /** Since when the requests of a session that waits on parked ones are parked, the oldest. */
 export const parkedSinceOf = (session: Pick<Session, "pending">): number | null => {

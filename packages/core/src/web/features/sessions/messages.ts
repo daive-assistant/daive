@@ -238,6 +238,8 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     rowStopped: (p: { time: string }) => `Stopped by me at ${p.time}`,
     statusIdle: "Ready",
     statusStopped: "Stopped",
+    statusPaused: "Paused",
+    statusPausedUntil: (p: { time: string }) => `Paused · ${p.time}`,
     statusParked: "Waiting for me",
     statusParkedSince: (p: { time: string }) => `Waiting for me since ${p.time}`,
     activeLabel: "Active sessions",

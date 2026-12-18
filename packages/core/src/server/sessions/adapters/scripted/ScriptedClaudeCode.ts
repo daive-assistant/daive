@@ -261,6 +261,7 @@ const kept = (event: ConversationEvent): TranscriptEvent | null =>
   event._tag === "BackgroundTasksChanged" ||
   event._tag === "ContextMeasured" ||
   event._tag === "ContextWindows" ||
+  event._tag === "TurnRefused" ||
   event._tag === "TurnFinished"
     ? null
     : event
@@ -499,12 +500,22 @@ export const ScriptedClaudeCode = {
           })
 
           /** The end of a turn that started at `started`, as Claude Code tells it. */
-          const ending = (error: string | null, started: number) =>
+          const ending = (error: string | null, started: number, refusedInMs?: number) =>
             Effect.gen(function* () {
-              const durationMs = (yield* Clock.currentTimeMillis) - started
+              const now = yield* Clock.currentTimeMillis
+              const durationMs = now - started
               const ended = yield* finished(error, durationMs)
               yield* tellCommands
               yield* Queue.offerAll(events, contextAt(turns))
+              // Refused for want of quota: told right before the end in error of the same turn.
+              if (refusedInMs !== undefined) {
+                yield* Queue.offer(events, {
+                  _tag: "TurnRefused",
+                  window: "session",
+                  model: null,
+                  resetsAt: now + refusedInMs,
+                })
+              }
               yield* Queue.offer(events, ended)
             })
 
@@ -550,7 +561,7 @@ export const ScriptedClaudeCode = {
                         stepsOf(conversation, turn, message),
                         cut === null ? undefined : { cursor: cut.cursor, answers: cut.answers },
                       )
-              yield* ending(end.error, started)
+              yield* ending(end.error, started, end.refusedInMs)
             })
 
           /**
@@ -562,7 +573,7 @@ export const ScriptedClaudeCode = {
               const started = yield* Clock.currentTimeMillis
               granted.clear()
               const end = yield* playTurn(hostOf(woken.turn, woken.message), woken.steps)
-              yield* ending(end.error, started)
+              yield* ending(end.error, started, end.refusedInMs)
             })
 
           // One at a time, in the order they came.
