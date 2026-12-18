@@ -51,6 +51,7 @@ export {
   type RegisteredTool,
   ToolRegistry,
 } from "./application/ToolRegistry.ts"
+export { isMine } from "./domain/mine.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export {
   type SessionCoreEvent,

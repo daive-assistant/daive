@@ -13,6 +13,7 @@ import { RunRetention } from "./application/RunRetention.ts"
 import { RunStore } from "./application/RunStore.ts"
 import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
+import { SessionRunToolsLive } from "./application/SessionRunTools.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
 export { GATE_EVERY, Gate, READY_WITHIN_MS } from "./application/Gate.ts"
@@ -49,6 +50,7 @@ export {
   refusedBelow,
   startedAlone,
 } from "./domain/grants.ts"
+export { LAUNCH_TEXTS, needsEnglish } from "./domain/launchTexts.ts"
 export { noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
 export { INDEX_LIMIT, triggerKeyOf } from "./domain/runRecord.ts"
@@ -59,19 +61,23 @@ export { RunStoreReads } from "./ports/RunStoreReads.ts"
 export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context, with the core's `session` action kind registered. Needs the
+ * Every service of the context, with the core's `session` action kind registered and the core's tools of the sessions I opened (`SessionRunToolsLive`). Needs the
  * `RunNotices`, `RunStoreReads` and `LinkedSessions` ports (given by the app from the
  * notifications, the store and the sessions),
  * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`,
  * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
  */
-export const RunsLive = Layer.mergeAll(
-  Runs.layer,
-  Gate.layer,
-  RunRetention.layer,
-  ChildSessionsLive,
-  SessionActionKindLive,
-).pipe(
-  Layer.provideMerge(Launcher.layer),
-  Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer)),
+export const RunsLive = SessionRunToolsLive.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Runs.layer,
+      Gate.layer,
+      RunRetention.layer,
+      ChildSessionsLive,
+      SessionActionKindLive,
+    ).pipe(
+      Layer.provideMerge(Launcher.layer),
+      Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer)),
+    ),
+  ),
 )

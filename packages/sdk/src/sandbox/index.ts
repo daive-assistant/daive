@@ -476,9 +476,13 @@ export const step = {
   think: (text: string): Step => ({ _tag: "Think", text }),
   tool: (tool: Omit<StepOf<"Tool">, "_tag">): Step => ({ _tag: "Tool", ...tool }),
   /** Calls the tool `tool` Daive gives the session (`Plugin.tools.greet`), with `input`. */
-  callDaive: <P>(tool: ToolRef<P>, input: NoInfer<P>): Step => ({
+  /**
+   * Calls a tool of Daive: a plugin's by its handle (`Plugin.tools.greet`), or one of the core's
+   * by its full name (`"core_find_actions"`).
+   */
+  callDaive: <P>(tool: ToolRef<P> | string, input: NoInfer<P>): Step => ({
     _tag: "CallDaive",
-    tool: tool.fullName,
+    tool: typeof tool === "string" ? tool : tool.fullName,
     input,
   }),
   askPermission: (ask: Omit<StepOf<"AskPermission">, "_tag">): Step => ({

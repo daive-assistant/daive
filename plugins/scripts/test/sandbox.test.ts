@@ -666,3 +666,36 @@ describe("« Ready for review », the scripts' milestone in the team's sandbox",
     ),
   )
 })
+
+describe("my actions, as Claude finds them in a session I opened", () => {
+  it.live("lists the scripts", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+        // The catalog has the seeded scripts before Claude looks.
+        yield* until(core.WatchCatalog(), (catalog: CatalogSnapshot) =>
+          catalog.launchables.some((one) => one.subject.name === READY_FOR_REVIEW.name),
+        )
+        const session = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+        yield* core.SendToSession({ id: session.id, text: "/conversation find-actions" })
+        const entries = yield* core.WatchSession({ id: session.id }).pipe(
+          Stream.takeUntil(({ event }) => event._tag === "TurnFinished"),
+          Stream.runCollect,
+        )
+        const answer = [...entries].flatMap(({ event }) =>
+          event._tag === "ToolResult" ? [event] : [],
+        )[0]
+        assert.isDefined(answer)
+        assert.isFalse(answer?.isError, answer?.text)
+        const found = JSON.parse(answer?.text ?? "{}") as {
+          readonly actions: ReadonlyArray<{ readonly action: string }>
+        }
+        assert.includeMembers(
+          found.actions.map((one) => one.action),
+          [`script:${REVIEW_AND_TELL.name}`, `script:${READY_FOR_REVIEW.name}`],
+        )
+      }),
+    ),
+  )
+})

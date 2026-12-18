@@ -1,0 +1,237 @@
+import {
+  type FieldType,
+  isEnded,
+  isRequired,
+  type Launchable,
+  type Run,
+  type RunSummary,
+  subjectKey,
+  type Value,
+} from "@daive/sdk/contracts"
+import { type English, LAUNCH_TEXTS } from "./launchTexts.ts"
+import { SESSION_KIND } from "./notices.ts"
+
+/**
+ * What the core's tools of a session give Claude of the actions and the runs (`core_find_actions`,
+ * `core_runs`), and how long they wait: pure, in English, JSON a model reads.
+ */
+
+/** Seconds a call waits for its runs: by default, at most, and at most in all per run. */
+export const WAIT = { default: 30, most: 90, perRun: 180 } as const
+/** A launch card is put aside after this long at most, so that its call ends in time. */
+export const LAUNCH_PARK_MS = 8 * 60_000
+/** The actions one `core_find_actions` gives at most. */
+export const FOUND_AT_MOST = 20
+/** The runs one `core_runs` gives at most. */
+export const RUNS_AT_MOST = 20
+/** The characters of outputs one answer gives (`read`, `reportAll`), and one run of a report. */
+export const OUTPUT_CHARS = { read: 20_000, report: 4_000, reportAll: 20_000 } as const
+
+/** An action as Claude reads it. */
+export interface ActionForModel {
+  readonly action: string
+  readonly label: string
+  readonly description: string
+  readonly inputs: ReadonlyArray<{
+    readonly name: string
+    readonly type: string
+    readonly required: boolean
+    readonly description?: string
+  }>
+  readonly worksOn: ReadonlyArray<string>
+  readonly writesOutside: boolean
+  readonly problems?: ReadonlyArray<string>
+}
+
+/** A run's state, as Claude reads it. */
+export type StatusForModel =
+  | "queued"
+  | "working"
+  | "needs_person"
+  | "succeeded"
+  | "failed"
+  | "stopped"
+  | "interrupted"
+
+/** A run as Claude reads it. */
+export interface RunForModel {
+  readonly run: string
+  readonly action: string
+  readonly target?: string
+  readonly page: string
+  readonly status: StatusForModel
+  readonly why?: string
+  readonly summary?: string
+  readonly verdict?: "ok" | "blocked" | "failed"
+  readonly outputs?: Readonly<Record<string, Value>>
+  readonly error?: string
+  readonly cut?: true
+}
+
+/** A field type as one word, or its JSON (`{"choice":["small","large"]}`). */
+const typeOf = (type: FieldType): string => (typeof type === "string" ? type : JSON.stringify(type))
+
+/** `launchable` as `core_find_actions` gives it. */
+export const actionForModel = (
+  launchable: Launchable,
+  { englishOf, issueEnglish }: English,
+): ActionForModel => {
+  const problems = launchable.issues.map(issueEnglish)
+  return {
+    action: subjectKey(launchable.subject),
+    label: englishOf(launchable.label),
+    description: englishOf(launchable.description),
+    inputs: launchable.inputs.map((input) => ({
+      name: input.name,
+      type: typeOf(input.type),
+      required: isRequired(input) && input.default === undefined,
+      ...(input.help === undefined ? {} : { description: englishOf(input.help) }),
+    })),
+    worksOn: [...new Set(launchable.bindings.map((binding) => binding.kind))],
+    writesOutside: launchable.effects === "external",
+    ...(problems.length === 0 ? {} : { problems }),
+  }
+}
+
+/**
+ * Whether Claude may find and launch `launchable` from a session: never the core's `session`
+ * kind (a session it opened would have the tools in turn). The unlisted actions are not in
+ * `launchables` at all.
+ */
+export const launchableFromSession = (launchable: Pick<Launchable, "subject">): boolean =>
+  launchable.subject.kind !== SESSION_KIND
+
+/**
+ * What `core_find_actions` gives for `query`: the actions whose name, label and description hold
+ * every word of it (all of them without one), sorted by label, `FOUND_AT_MOST` at most, and how
+ * many matched.
+ */
+export const foundActions = (
+  launchables: ReadonlyArray<Launchable>,
+  query: string | undefined,
+  english: English,
+): { readonly actions: ReadonlyArray<ActionForModel>; readonly total: number } => {
+  const words = (query ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word !== "")
+  const found = launchables
+    .filter(launchableFromSession)
+    .map((launchable) => actionForModel(launchable, english))
+    .filter((action) => {
+      const text = `${action.action} ${action.label} ${action.description}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
+  return { actions: found.slice(0, FOUND_AT_MOST), total: found.length }
+}
+
+/** `run`'s status as Claude reads it. */
+export const statusForModel = (
+  run: Pick<RunSummary, "status" | "waitingForMe">,
+): StatusForModel => {
+  switch (run.status) {
+    case "queued":
+      return "queued"
+    case "waiting":
+      return run.waitingForMe ? "needs_person" : "working"
+    case "preparing":
+    case "running":
+      return "working"
+    case "cancelled":
+      return "stopped"
+    default:
+      return run.status
+  }
+}
+
+/** Why a queued run waits its turn, in English; `null` when it does not. */
+export const heldWhy = (
+  run: Pick<RunSummary, "status" | "hold">,
+  { englishOf }: English,
+): string | null => {
+  if (run.status !== "queued") return null
+  const hold = run.hold
+  if (hold === null) return "other runs go first"
+  if (hold.approval) return "the person's yes to start it"
+  if (hold.notBefore !== null) return `not before ${new Date(hold.notBefore).toISOString()}`
+  return hold.note === null ? "other runs go first" : englishOf(hold.note)
+}
+
+/**
+ * Whether a wait on `runs` is over: each ended or interrupted, or one needs the person, or one
+ * waits for something only the person or time moves (their yes, a later start).
+ */
+export const waitIsOver = (
+  runs: ReadonlyArray<Pick<RunSummary, "status" | "waitingForMe" | "hold">>,
+): boolean =>
+  runs.every((run) => isEnded(run.status) || run.status === "interrupted") ||
+  runs.some(
+    (run) =>
+      statusForModel(run) === "needs_person" ||
+      (run.status === "queued" &&
+        run.hold !== null &&
+        (run.hold.approval || run.hold.notBefore !== null)),
+  )
+
+/**
+ * The seconds a call may still wait: what it asked (`fallback` without it), within `0..WAIT.most`,
+ * and within what is left of `WAIT.perRun` for the run that waited the most already (`spentMs`).
+ */
+export const waitSecondsOf = (asked: number | undefined, fallback: number, spentMs: number) => {
+  const wanted = Math.max(0, Math.min(WAIT.most, Math.round(asked ?? fallback)))
+  const left = Math.max(0, WAIT.perRun - Math.ceil(spentMs / 1000))
+  return Number.isFinite(wanted) ? Math.min(wanted, left) : 0
+}
+
+/** The first target of `run`, by its label. */
+const targetOf = (run: Pick<RunSummary, "targets">): string | undefined =>
+  Object.values(run.targets).flat()[0]?.label
+
+/**
+ * `run` as Claude reads it. Its outputs are given when `room` characters hold their JSON, else
+ * left out and the run marked `cut`.
+ */
+export const runForModel = (run: Run, english: English, room: number): RunForModel => {
+  const status = statusForModel(run)
+  const why =
+    heldWhy(run, english) ?? (status === "needs_person" ? "it waits for the person" : null)
+  const target = targetOf(run)
+  const outputs = Object.keys(run.outputs).length === 0 ? null : JSON.stringify(run.outputs)
+  const fits = outputs === null || outputs.length <= room
+  return {
+    run: run.id,
+    action: subjectKey(run.subject),
+    ...(target === undefined ? {} : { target }),
+    page: `/runs/${run.id}`,
+    status,
+    ...(why === null ? {} : { why }),
+    ...(run.result === null ? {} : { summary: run.result.summary, verdict: run.result.verdict }),
+    ...(outputs !== null && fits ? { outputs: run.outputs } : {}),
+    ...(run.error === null ? {} : { error: english.englishOf(run.error) }),
+    ...(fits ? {} : { cut: true as const }),
+  }
+}
+
+/** `runs` as `core_runs` gives them: each with its outputs while `OUTPUT_CHARS.read` holds them. */
+export const runsForModel = (
+  runs: ReadonlyArray<Run>,
+  english: English,
+): ReadonlyArray<RunForModel> => {
+  let room: number = OUTPUT_CHARS.read
+  return runs.slice(0, RUNS_AT_MOST).map((run) => {
+    const one = runForModel(run, english, room)
+    if (one.outputs !== undefined) room -= JSON.stringify(one.outputs).length
+    return one
+  })
+}
+
+/** The sentence that tells Claude what to do next, chosen by the state of `runs`. */
+export const nextOf = (runs: ReadonlyArray<RunForModel>): string => {
+  if (runs.some((run) => run.status === "needs_person")) return LAUNCH_TEXTS.needsPerson
+  const held = runs.find((run) => run.status === "queued")
+  if (held !== undefined) return LAUNCH_TEXTS.held(held.why ?? "other runs go first")
+  if (runs.some((run) => run.status === "working")) return LAUNCH_TEXTS.working
+  if (runs.some((run) => run.status === "interrupted")) return LAUNCH_TEXTS.interrupted
+  return LAUNCH_TEXTS.ended
+}

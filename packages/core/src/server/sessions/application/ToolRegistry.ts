@@ -10,6 +10,11 @@ export interface RegisteredTool {
   readonly name: string
   // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
   readonly tool: SessionTool<any>
+  /**
+   * Given only to the sessions I opened myself (`isMine`), never by its name: a tool of the core's
+   * own (`core_find_actions`), registered with `"mine"`.
+   */
+  readonly mine?: true
 }
 
 /** A Claude Code plugin folder a Daive plugin ships, and that plugin. */
@@ -25,7 +30,7 @@ const TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
  * description and the JSON Schema of its parameters) and whether every session gets it. Not its
  * handler: a process calls the tool by name, so the handler it runs is always the current one.
  */
-const toolShapeOf = ({ name, tool }: RegisteredTool) => {
+const toolShapeOf = ({ name, tool, mine }: RegisteredTool) => {
   let schema: unknown
   try {
     const document = Schema.toJsonSchemaDocument(tool.parameters)
@@ -34,7 +39,7 @@ const toolShapeOf = ({ name, tool }: RegisteredTool) => {
     // What a process could not open with either: it still tells one tool from another.
     schema = null
   }
-  return [name, tool.description, schema, tool.everywhere === true]
+  return [name, tool.description, schema, tool.everywhere === true, mine === true]
 }
 
 /**
@@ -69,11 +74,14 @@ export class ToolRegistry extends Context.Service<
     /**
      * Gives the sessions the tool `tool` of `owner`, until the scope closes. Dies on a name that is
      * not valid or taken, and on a tool that `writes` without `confirm`: its plugin does not load.
+     * `to: "mine"` gives it to the sessions I opened myself alone (`isMine`), never by its name:
+     * the core's option, which `SessionTools.register` of a plugin never passes.
      */
     readonly register: (
       owner: string,
       // biome-ignore lint/suspicious/noExplicitAny: a registry of tools of any parameters
       tool: SessionTool<any>,
+      to?: "mine",
     ) => Effect.Effect<void, never, Scope.Scope>
     /**
      * Gives the sessions the Claude Code plugin folder `directory`, shipped by the Daive plugin
@@ -98,11 +106,14 @@ export class ToolRegistry extends Context.Service<
     readonly rules: Effect.Effect<ReadonlyArray<string>>
     /**
      * The tools of a session that asked for `named`: those and the ones every session gets; or,
-     * given `only`, those of `only` and no other.
+     * given `only`, those of `only` and no other. A tool registered `"mine"` is in neither: it is
+     * given when `mine` is true (a session I opened myself, `isMine`) and `only` is not, whatever
+     * `named` or `only` says.
      */
     readonly toolsFor: (
       named: ReadonlyArray<string>,
       only?: ReadonlyArray<string>,
+      mine?: boolean,
     ) => Effect.Effect<ReadonlyArray<RegisteredTool>>
     /** A count of the tools' registrations: now, then each time a tool comes or goes. */
     readonly toolChanges: Stream.Stream<number>
@@ -150,7 +161,7 @@ export class ToolRegistry extends Context.Service<
         ),
       ).pipe(Effect.map((all) => [...new Set(all.flat())]))
       return ToolRegistry.of({
-        register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool) {
+        register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool, to) {
           const name = toolNameOf(owner, tool.name)
           if (!TOOL_NAME.test(tool.name)) {
             return yield* Effect.die(
@@ -172,7 +183,9 @@ export class ToolRegistry extends Context.Service<
           }
           yield* Effect.acquireRelease(
             Effect.andThen(
-              Effect.sync(() => tools.set(name, { owner, name, tool })),
+              Effect.sync(() =>
+                tools.set(name, { owner, name, tool, ...(to === "mine" ? { mine: true } : {}) }),
+              ),
               changed,
             ),
             () =>
@@ -211,11 +224,13 @@ export class ToolRegistry extends Context.Service<
           )
         }),
         rules: rules.pipe(Effect.withSpan("sessions.ToolRegistry.rules")),
-        toolsFor: Effect.fn("sessions.ToolRegistry.toolsFor")(function* (named, only) {
-          return [...tools.values()].filter(({ name, tool }) =>
-            only === undefined
-              ? tool.everywhere === true || named.includes(name)
-              : only.includes(name),
+        toolsFor: Effect.fn("sessions.ToolRegistry.toolsFor")(function* (named, only, mine) {
+          return [...tools.values()].filter((registered) =>
+            registered.mine === true
+              ? mine === true && only === undefined
+              : only === undefined
+                ? registered.tool.everywhere === true || named.includes(registered.name)
+                : only.includes(registered.name),
           )
         }),
         toolChanges: SubscriptionRef.changes(registrations),

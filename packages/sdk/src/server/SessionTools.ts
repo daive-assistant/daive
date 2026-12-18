@@ -31,6 +31,8 @@ export interface SessionCall {
    * duration. Kept in memory only, as the traces are; scrub it first.
    */
   readonly log?: (text: string) => Effect.Effect<void>
+  /** Claude Code's id for this call; absent for a nested one. */
+  readonly toolUse?: string
 }
 
 /** What a tool's handler knows of its call. */
