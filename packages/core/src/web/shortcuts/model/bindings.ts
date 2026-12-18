@@ -44,6 +44,7 @@ export type CoreShortcutId =
   | "sessionOverview"
   | "sessionNextThread"
   | "sessionPreviousThread"
+  | "sessionDensity"
   | "primary"
   | "save"
 
@@ -90,6 +91,8 @@ export const CORE_BINDINGS: ReadonlyArray<CoreBinding> = [
   // The threads in the margin that pass where I read: `t` the next, `Shift+T` the previous.
   { id: "sessionNextThread", keys: ["t"], scope: "target", group: "session" },
   { id: "sessionPreviousThread", keys: ["shift+t"], scope: "target", group: "session" },
+  // How much the conversation draws: Summary, Normal, Everything.
+  { id: "sessionDensity", keys: ["v"], scope: "target", group: "session" },
   { id: "primary", keys: ["mod+enter"], scope: "editor", group: "dialogs" },
   { id: "save", keys: ["mod+s"], scope: "editor", group: "dialogs" },
 ]

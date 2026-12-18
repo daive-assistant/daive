@@ -2,6 +2,7 @@ import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { Atom } from "effect/reactivity"
 import { createContext, useCallback, useContext } from "react"
+import type { Density } from "../../model/densityModel.ts"
 
 /**
  * What I opened and closed in a conversation, by key, kept alive per session: a thinking block, a
@@ -96,3 +97,9 @@ export const useToggleLine = () => {
 
 /** The `seq` of the search hit shown, for its block to stand out. */
 export const ShownHit = createContext<number | null>(null)
+
+/**
+ * The density a turn is drawn in (`summary` turned to `normal` by its « steps »): what its calls
+ * and its thinking open by default, before I fold them.
+ */
+export const TurnDensity = createContext<Density>("normal")

@@ -504,5 +504,18 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     shortcutWork: "Go to the tasks under way",
     shortcutNextThread: "Open the next thread in the margin, where I read",
     shortcutPreviousThread: "Open the previous thread in the margin, where I read",
+    shortcutDensity: "Next density: Summary, Normal, Everything",
+    density: "Density",
+    densityTitle: (p: { density: string }) => `Density: ${p.density} · V`,
+    densitySummary: "Summary",
+    densityNormal: "Normal",
+    densityEverything: "Everything",
+    densitySummaryHint:
+      "My messages, what waits for me, errors, tasks and the last text of each turn",
+    densityNormalHint: "Every text; calls grouped from 3",
+    densityEverythingHint: "Every call on its own line; commands, edits and thinking open",
+    steps: (p: { readonly count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "1 step", other: `${f.number(p.count)} steps` }),
+    stepsOpen: "Show this turn's steps",
   },
 })

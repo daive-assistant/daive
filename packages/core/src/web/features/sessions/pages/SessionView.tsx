@@ -9,7 +9,7 @@ import {
   useShortcut,
   useSlots,
 } from "@daive/sdk/web"
-import { useAtomSet } from "@effect/atom-react"
+import { useAtom, useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
@@ -23,8 +23,10 @@ import { SessionHeader, type SessionTab } from "../components/session/SessionHea
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
 import { closeSessionAtom, sessionRefusedAtom, setSessionOptionsAtom } from "../data/sessions.ts"
+import { densityAtom } from "../data/work.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { lastEndOf, seqOfRequest } from "../model/conversationModel.ts"
+import { nextDensity } from "../model/densityModel.ts"
 import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { sessionTabRoute } from "../model/sessionsModel.ts"
@@ -246,6 +248,19 @@ export const SessionView = ({
       run: toggleOverview,
     },
     [toggleOverview],
+  )
+  // `v`: the next density, the turn I read kept in place.
+  const [density, setDensity] = useAtom(densityAtom("page"))
+  useShortcut(
+    {
+      id: "core.sessionDensity",
+      keys: tab === "conversation" ? ["v"] : [],
+      scope: "target",
+      group: SessionsWebMessages.text("shortcutsGroup"),
+      label: SessionsWebMessages.text("shortcutDensity"),
+      run: () => setDensity(nextDensity(density)),
+    },
+    [tab, density, setDensity],
   )
   const searchable = turns.length > 0 && tab === "conversation"
   useShortcut(

@@ -2,7 +2,7 @@ import { type Session, type SessionOptions, sessionActivityOf } from "@daive/sdk
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import { failureTextOf, ReceiptMark, type SessionTileProps } from "@daive/sdk/web"
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Sparkles } from "lucide-react"
 import {
   type KeyboardEvent,
@@ -18,7 +18,9 @@ import {
   sessionsFailedAtom,
   setSessionOptionsAtom,
 } from "../data/sessions.ts"
+import { densityAtom } from "../data/work.ts"
 import { SessionsWebMessages } from "../messages.ts"
+import { nextDensity } from "../model/densityModel.ts"
 import { lastReceiptKeyOf } from "../model/receiptModel.ts"
 import { MODES } from "../model/sessionsModel.ts"
 import { tileKeyAction } from "../model/tileKeys.ts"
@@ -26,6 +28,7 @@ import { useToggleLine } from "./conversation/folds.tsx"
 import { RerunContext, useRerun } from "./conversation/useRerun.tsx"
 import { SessionBody } from "./SessionBody.tsx"
 import { SessionStatus } from "./SessionStatus.tsx"
+import { DensitySwitch } from "./session/DensitySwitch.tsx"
 import { OptionsControls } from "./session/OptionsButton.tsx"
 import { SearchField, TurnsMenu } from "./session/TurnsMenu.tsx"
 import { useSessionReading } from "./session/useSessionReading.ts"
@@ -165,6 +168,7 @@ const LiveTile = ({
   const t = useT(SessionsWebMessages)
   const setOptions = useAtomSet(setSessionOptionsAtom, { mode: "promiseExit" })
   const setRefused = useAtomSet(sessionRefusedAtom(id))
+  const [density, setDensity] = useAtom(densityAtom("small"))
   const frame = useRef<HTMLDivElement>(null)
   const onScreen = useOnScreen(frame)
   const reading = useSessionReading(session, onScreen)
@@ -196,6 +200,7 @@ const LiveTile = ({
     else if (action === "receipt") {
       if (lastReceipt !== null) toggleLine(id, lastReceipt)
     } else if (action === "search") search.start()
+    else if (action === "density") setDensity(nextDensity(density))
     else if (action === "next" || action === "previous") reading.jump(action === "next" ? 1 : -1)
     else return
     event.preventDefault()
@@ -252,7 +257,8 @@ const LiveTile = ({
           {/* The turns as a menu, and the search, which turns the bar into its field. */}
           <div className="flex h-9 shrink-0 items-center gap-2 border-b border-subtle px-2">
             {search.open ? null : <TurnsMenu turns={turns} onPick={reading.showTurn} />}
-            <span className={search.open ? "min-w-0 flex-1" : "ml-auto"}>
+            <span className={search.open ? "min-w-0 flex-1" : "ml-auto flex items-center gap-1"}>
+              {search.open ? null : <DensitySwitch place="small" />}
               <SearchField search={search} searchable={turns.length > 0} />
             </span>
           </div>

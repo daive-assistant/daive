@@ -4,9 +4,10 @@ import { Atom } from "effect/reactivity"
 import { memo, useContext } from "react"
 import { writingAtom } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
+import { thinkingOpenIn } from "../../model/densityModel.ts"
 import type { AnswerItem, Writing, WritingPlace } from "../../model/rowsModel.ts"
 import { runBlockAction } from "./Commands.tsx"
-import { ConversationSession, ShownHit } from "./folds.tsx"
+import { ConversationSession, ShownHit, TurnDensity } from "./folds.tsx"
 import { AssistantMessage, Thinking } from "./Messages.tsx"
 
 /** Nothing written here: a block that only landed reads no draft. */
@@ -32,6 +33,7 @@ export const AnswerBlock = memo(function AnswerBlock({
   const session = useContext(ConversationSession)
   const written = useSeenAtomValue(writing === null ? NOT_WRITTEN : writingAtom(session))
   const hit = useContext(ShownHit)
+  const density = useContext(TurnDensity)
   const live =
     written !== null && writing !== null && written.turn === turn && written.rank === rank
       ? written
@@ -52,7 +54,12 @@ export const AnswerBlock = memo(function AnswerBlock({
       }
     >
       {thinking ? (
-        <Thinking text={text} live={live !== null && !cut} foldKey={`thinking:${turn}-${rank}`} />
+        <Thinking
+          text={text}
+          live={live !== null && !cut}
+          foldKey={`thinking:${turn}-${rank}`}
+          byDefault={thinkingOpenIn(density)}
+        />
       ) : (
         <AssistantMessage
           text={text}
