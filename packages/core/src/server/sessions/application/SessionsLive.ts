@@ -1254,11 +1254,13 @@ export const SessionsService = Layer.effect(
         options: SessionOptions,
       ) {
         const one = yield* find(id)
-        if (one.process !== null) {
-          yield* one.process.conversation
-            .configure(options)
-            .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
-        }
+        // The mode Claude Code is in, not the one asked: it may keep another.
+        const permissionMode =
+          one.process === null
+            ? options.permissionMode
+            : yield* one.process.conversation
+                .configure(options)
+                .pipe(Effect.catch((error) => Effect.flip(refusedAs(error.message))))
         const { model: _model, effort: _effort, ...kept } = one.spec
         const model = options.model === undefined ? one.spec.model : options.model
         const effort = options.effort === undefined ? one.spec.effort : options.effort
@@ -1266,16 +1268,12 @@ export const SessionsService = Layer.effect(
           ...kept,
           ...(model === null || model === undefined ? {} : { model }),
           ...(effort === null || effort === undefined ? {} : { effort }),
-          ...(options.permissionMode === undefined
-            ? {}
-            : { permissionMode: options.permissionMode }),
+          ...(permissionMode === undefined ? {} : { permissionMode }),
         })
         yield* update(one, {
           ...(options.model === undefined ? {} : { model: options.model }),
           ...(options.effort === undefined ? {} : { effort: options.effort }),
-          ...(options.permissionMode === undefined
-            ? {}
-            : { permissionMode: options.permissionMode }),
+          ...(permissionMode === undefined ? {} : { permissionMode }),
         })
         return one.session
       }),

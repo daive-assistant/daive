@@ -5,6 +5,7 @@ import type {
   PermissionResult,
   PermissionUpdate,
   SDKControlGetUsageResponse,
+  SDKControlSetPermissionModeResponse,
   SDKMessage,
   SDKUserMessage,
   SlashCommand,
@@ -13,6 +14,7 @@ import {
   AssistantText,
   AssistantThinking,
   type PermissionDecision,
+  PermissionMode,
   PermissionRequest,
   QuotaWindow,
   resultJsonSchemaOf,
@@ -23,7 +25,7 @@ import {
   type TurnUsage,
   UserMessage,
 } from "@daive/sdk/contracts"
-import { Effect, Predicate } from "effect"
+import { Effect, Predicate, Schema } from "effect"
 import { MODEL_TEXTS } from "../../platform/index.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
 import type {
@@ -453,6 +455,18 @@ const toolOptions = (tools: ReadonlyArray<BoundTool>, serve: ToolsServer) =>
         mcpServers: { [TOOLS_SERVER]: serve(tools) },
         allowedTools: tools.map((tool) => `mcp__${TOOLS_SERVER}__${tool.name}`),
       } satisfies Options)
+
+/**
+ * The mode a process is in after `asked` was set: the one Claude Code answers, which may differ, or
+ * `asked` when it names none, or one a session of Daive never runs in.
+ */
+export const modeInEffectOf = (
+  answer: SDKControlSetPermissionModeResponse | undefined,
+  asked: PermissionMode,
+): PermissionMode => {
+  const mode = answer?.mode
+  return mode !== undefined && Schema.is(PermissionMode)(mode) ? mode : asked
+}
 
 /**
  * The options of the process `request` asks for. No `settingSources`: every setting, as the CLI,

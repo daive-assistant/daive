@@ -211,8 +211,13 @@ export interface Conversation {
   readonly send: (text: string) => Effect.Effect<void>
   /** Ends the turn under way; the process stays. */
   readonly interrupt: Effect.Effect<void, ClaudeCodeError>
-  /** Changes model, effort or mode, from the next turn on. */
-  readonly configure: (options: ConversationOptions) => Effect.Effect<void, ClaudeCodeError>
+  /**
+   * Changes model, effort or mode, from the next turn on. Gives the mode now in effect when one
+   * was asked, which Claude Code may keep from the one asked (a model without auto mode).
+   */
+  readonly configure: (
+    options: ConversationOptions,
+  ) => Effect.Effect<PermissionMode | undefined, ClaudeCodeError>
 }
 
 /** Gateway to the local Claude Code installation. */
