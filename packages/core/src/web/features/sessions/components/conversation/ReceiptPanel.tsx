@@ -6,6 +6,7 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { Button } from "@daive/sdk/ui"
 import {
   Check,
   CircleDashed,
@@ -14,21 +15,24 @@ import {
   CircleStop,
   CircleX,
   Info,
+  RotateCw,
   ShieldCheck,
   TriangleAlert,
   X,
 } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import {
   commandNotesOf,
   fileNoteOf,
   kindWord,
   RECEIPT_ROWS,
   ranTitleOf,
+  rerunOf,
   type SignalLook,
   signalDetailOf,
   strongestKind,
 } from "../../model/receiptModel.ts"
+import { RerunContext } from "./useRerun.tsx"
 
 /** The text color of a tone. */
 export const toneClass = (tone: SignalLook["tone"]) => {
@@ -191,6 +195,39 @@ const CommandRow = ({
 }
 
 /**
+ * The check the flag speaks of, to run again: the command whole (Claude's text, plain, wrapped
+ * where it is long), and a button that starts it in my shell, in the session's folder. Claude gets
+ * the output.
+ */
+const RerunBar = () => {
+  const t = useT(ReceiptsMessages)
+  const rerun = useContext(RerunContext)
+  const text = useText()
+  if (rerun === null) return null
+  return (
+    <div className="flex flex-col gap-1.5 pl-5">
+      <code className="font-mono text-small break-all whitespace-pre-wrap text-primary">
+        <bdi>{rerun.command}</bdi>
+      </code>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          icon={RotateCw}
+          aria-label={t("rerun", { command: rerun.command })}
+          shortcut="Shift+R"
+          showShortcut
+          disabledReason={rerun.why === null ? undefined : text(rerun.why)}
+          onClick={() => void rerun.run()}
+        >
+          {t("rerunShort")}
+        </Button>
+        <span className="text-small text-tertiary">{t("rerunHint")}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
  * What a turn did, unfolded: its flag and why, the files it edited, the commands it ran and how
  * they ended, and what Daive cannot see. `↑` and `↓` go through its rows, `Enter` shows a row's
  * call in the conversation.
@@ -254,6 +291,7 @@ export const ReceiptPanel = ({
           {detail === null ? null : (
             <p className="pl-5 text-small break-words text-secondary">{label(detail)}</p>
           )}
+          {tinted && rerunOf(receipt) !== null ? <RerunBar /> : null}
         </div>
       )}
       {files === 0 ? null : (

@@ -28,6 +28,7 @@ import { ConversationSession, useToggleLine } from "../components/conversation/f
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { useStableActions } from "../components/conversation/SessionActions.tsx"
 import { useRequestAnswer } from "../components/conversation/useRequestAnswer.ts"
+import { RerunContext, useRerun } from "../components/conversation/useRerun.tsx"
 import { OverviewSide } from "../components/session/OverviewSide.tsx"
 import { SessionHeader, type SessionTab } from "../components/session/SessionHeader.tsx"
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
@@ -254,6 +255,21 @@ export const SessionView = ({
       },
     },
     [lastReceipt, toggleLine, id],
+  )
+  // `Shift+R`: that check again, with the receipt open, where its command is under my eyes.
+  const rerun = useRerun(session, turns, reading.receipts)
+  useShortcut(
+    {
+      id: "session.receipt.rerun",
+      keys: tab === "conversation" && rerun?.open === true ? ["shift+r"] : [],
+      scope: "target",
+      group: SessionsWebMessages.text("shortcutsGroup"),
+      label: ReceiptsMessages.text("shortcutRerun"),
+      run: () => {
+        void rerun?.run()
+      },
+    },
+    [rerun, tab],
   )
   useShortcut(
     {
@@ -482,72 +498,79 @@ export const SessionView = ({
 
   return (
     <ConversationSession value={id}>
-      <SessionSideContext value={sideApi}>
-        <div className="flex h-full min-h-0 flex-col">
-          <SessionHeader
-            session={session}
-            onOptions={(options) => void onOptions(options)}
-            onClose={onClose}
-            tab={tab}
-            onTab={onTab}
-            sides={sides}
-            openSide={sideId}
-            onToggleSide={toggleSide}
-            overviewOpen={overview}
-            onToggleOverview={toggleOverview}
-            worksOn={
-              <WorksOn worksOn={worksOn} sides={targetSides} open={sideId} onToggle={toggleSide} />
-            }
-            turns={turns}
-            onPickTurn={showTurn}
-            search={search}
-          />
-          <div className="relative flex min-h-0 flex-1 bg-raised">
-            {/* Always split: the conversation is never remounted when a side comes or goes. */}
-            <SplitPane
-              id="session.side"
-              cover={SIDE_COVERS}
-              className="h-full w-full"
-              panes={[
-                { id: "main", min: 400, default: "fill", children: beside },
-                {
-                  id: "side",
-                  ...(sideTitle === undefined ? {} : { label: sideTitle }),
-                  min: 360,
-                  max: 1200,
-                  default: SIDE_WIDTH,
-                  collapsed: splitOpen ? undefined : 0,
-                  children: overview ? (
-                    <OverviewSide
-                      session={session}
-                      items={items}
-                      receipts={reading.receipts}
-                      panels={panels}
-                      onReveal={scrollToSeq}
-                      onChanges={session.workspace === null ? null : () => onTab("changes")}
-                      onClose={() => chooseSide(null)}
-                    />
-                  ) : side !== null ? (
-                    <SidePane
-                      key={side.value.id}
-                      side={side}
-                      session={session}
-                      open={sideOpen}
-                      onClose={() => chooseSide(null)}
-                    />
-                  ) : targetSide !== null ? (
-                    <TargetSidePane
-                      key={targetSide.id}
-                      side={targetSide}
-                      onClose={() => chooseSide(null)}
-                    />
-                  ) : null,
-                },
-              ]}
+      <RerunContext value={rerun}>
+        <SessionSideContext value={sideApi}>
+          <div className="flex h-full min-h-0 flex-col">
+            <SessionHeader
+              session={session}
+              onOptions={(options) => void onOptions(options)}
+              onClose={onClose}
+              tab={tab}
+              onTab={onTab}
+              sides={sides}
+              openSide={sideId}
+              onToggleSide={toggleSide}
+              overviewOpen={overview}
+              onToggleOverview={toggleOverview}
+              worksOn={
+                <WorksOn
+                  worksOn={worksOn}
+                  sides={targetSides}
+                  open={sideId}
+                  onToggle={toggleSide}
+                />
+              }
+              turns={turns}
+              onPickTurn={showTurn}
+              search={search}
             />
+            <div className="relative flex min-h-0 flex-1 bg-raised">
+              {/* Always split: the conversation is never remounted when a side comes or goes. */}
+              <SplitPane
+                id="session.side"
+                cover={SIDE_COVERS}
+                className="h-full w-full"
+                panes={[
+                  { id: "main", min: 400, default: "fill", children: beside },
+                  {
+                    id: "side",
+                    ...(sideTitle === undefined ? {} : { label: sideTitle }),
+                    min: 360,
+                    max: 1200,
+                    default: SIDE_WIDTH,
+                    collapsed: splitOpen ? undefined : 0,
+                    children: overview ? (
+                      <OverviewSide
+                        session={session}
+                        items={items}
+                        receipts={reading.receipts}
+                        panels={panels}
+                        onReveal={scrollToSeq}
+                        onChanges={session.workspace === null ? null : () => onTab("changes")}
+                        onClose={() => chooseSide(null)}
+                      />
+                    ) : side !== null ? (
+                      <SidePane
+                        key={side.value.id}
+                        side={side}
+                        session={session}
+                        open={sideOpen}
+                        onClose={() => chooseSide(null)}
+                      />
+                    ) : targetSide !== null ? (
+                      <TargetSidePane
+                        key={targetSide.id}
+                        side={targetSide}
+                        onClose={() => chooseSide(null)}
+                      />
+                    ) : null,
+                  },
+                ]}
+              />
+            </div>
           </div>
-        </div>
-      </SessionSideContext>
+        </SessionSideContext>
+      </RerunContext>
     </ConversationSession>
   )
 }

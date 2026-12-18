@@ -34,6 +34,11 @@ export interface RanCommand {
   readonly stderr: string
   /** `null`: what was read back does not say (a `!` command of a terminal's session). */
   readonly end: CommandEnd | null
+  /**
+   * Claude was working in the session while it ran (or its message waited for a turn): a check
+   * run so may have started before an edit it answers for. Written on the line before the end's.
+   */
+  readonly overlapped?: true
 }
 
 /** A command under way, and what it printed so far (cleaned and scrubbed). */
@@ -56,6 +61,8 @@ const OUTPUT_OPEN = "<bash-stdout>"
 const OUTPUT_MIDDLE = "</bash-stdout><bash-stderr>"
 const OUTPUT_CLOSE = "</bash-stderr>"
 
+/** Before the line of the end, in what Claude reads and the transcript keeps. */
+const OVERLAPPED_LINE = "[Claude was working in this session while it ran]"
 const EXIT_LINE = /^Exit code (\d+)$/
 const STOPPED_LINE = "[Stopped by the person before it ended]"
 const TIMED_OUT_LINE = /^\[Stopped after (\d+) minutes: it ran too long\]$/
@@ -75,11 +82,17 @@ const endLineOf = (end: CommandEnd): string => {
   }
 }
 
-/** How the command ended, from the last line of `stderr`, and `stderr` without it. */
-const endOf = (stderr: string): { readonly stderr: string; readonly end: CommandEnd | null } => {
+/** `stderr` without its last line, and that line. */
+const lastLineOf = (stderr: string) => {
   const cut = stderr.lastIndexOf("\n")
-  const line = stderr.slice(cut + 1)
-  const rest = cut === -1 ? "" : stderr.slice(0, cut)
+  return { rest: cut === -1 ? "" : stderr.slice(0, cut), line: stderr.slice(cut + 1) }
+}
+
+/** How the command ended, from the last line of `stderr`, and `stderr` without it. */
+const closingLineOf = (
+  stderr: string,
+): { readonly stderr: string; readonly end: CommandEnd | null } => {
+  const { rest, line } = lastLineOf(stderr)
   const exit = EXIT_LINE.exec(line)
   if (exit !== null) return { stderr: rest, end: { _tag: "Exited", code: Number(exit[1]) } }
   if (line === STOPPED_LINE) return { stderr: rest, end: { _tag: "Stopped" } }
@@ -91,8 +104,19 @@ const endOf = (stderr: string): { readonly stderr: string; readonly end: Command
   return { stderr, end: null }
 }
 
+/** How the command ended and whether Claude worked meanwhile, and `stderr` without those lines. */
+const endOf = (
+  stderr: string,
+): { readonly stderr: string; readonly end: CommandEnd | null; readonly overlapped?: true } => {
+  const ended = closingLineOf(stderr)
+  const { rest, line } = lastLineOf(ended.stderr)
+  return line === OVERLAPPED_LINE ? { stderr: rest, end: ended.end, overlapped: true } : ended
+}
+
 /** `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>`: the second half of a `!` command. */
-const commandOutputPart = (text: string): Pick<RanCommand, "stdout" | "stderr" | "end"> | null => {
+const commandOutputPart = (
+  text: string,
+): Pick<RanCommand, "stdout" | "stderr" | "end" | "overlapped"> | null => {
   if (!text.startsWith(OUTPUT_OPEN) || !text.endsWith(OUTPUT_CLOSE)) return null
   // The last separator: an output that prints the tags itself stays in stdout.
   const middle = text.lastIndexOf(OUTPUT_MIDDLE)
@@ -106,7 +130,10 @@ const commandOutputPart = (text: string): Pick<RanCommand, "stdout" | "stderr" |
  * the last line of `stderr`. Pure.
  */
 export const commandMessageOf = (ran: RanCommand): string => {
-  const end = ran.end === null ? "" : endLineOf(ran.end)
+  const end = [
+    ...(ran.overlapped === true ? [OVERLAPPED_LINE] : []),
+    ...(ran.end === null ? [] : [endLineOf(ran.end)]),
+  ].join("\n")
   const stderr = ran.stderr === "" ? end : end === "" ? ran.stderr : `${ran.stderr}\n${end}`
   return `${INPUT_OPEN}${ran.command}${INPUT_CLOSE}\n${OUTPUT_OPEN}${ran.stdout}${OUTPUT_MIDDLE}${stderr}${OUTPUT_CLOSE}`
 }
@@ -147,4 +174,5 @@ export const commandInputOf = (text: string): string | null => {
  */
 export const commandOutputOf = (
   text: string,
-): Pick<RanCommand, "stdout" | "stderr" | "end"> | null => commandOutputPart(text.trim())
+): Pick<RanCommand, "stdout" | "stderr" | "end" | "overlapped"> | null =>
+  commandOutputPart(text.trim())

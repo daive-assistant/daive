@@ -36,6 +36,15 @@ describe("tileKeyAction", () => {
     assert.isNull(tileKeyAction(press("r", { receipt: true, mod: true })))
   })
 
+  it("runs the check again with Shift+R, once the receipt is open on one", () => {
+    assert.strictEqual(tileKeyAction(press("R", { shift: true, rerun: true })), "rerun")
+    assert.isNull(tileKeyAction(press("R", { shift: true })))
+    assert.isNull(tileKeyAction(press("R", { shift: true, rerun: true, typing: true })))
+    assert.isNull(tileKeyAction(press("R", { shift: true, rerun: true, mod: true })))
+    assert.isNull(tileKeyAction(press("R", { shift: true, rerun: true, alt: true })))
+    assert.isNull(tileKeyAction(press("r", { rerun: true })))
+  })
+
   it("leaves any other key alone", () => {
     assert.isNull(tileKeyAction(press("Escape")))
     assert.isNull(tileKeyAction(press("[", { mod: true })))

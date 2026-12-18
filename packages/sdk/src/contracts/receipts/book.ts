@@ -112,14 +112,22 @@ const field = (input: unknown, key: string): unknown =>
     ? (input as Readonly<Record<string, unknown>>)[key]
     : undefined
 
-/** What my command's end says: `passed` and `failed` only when its code is the checks'. */
+/**
+ * What my command's end says: `passed` and `failed` only when its code is the checks'. One that
+ * ran while Claude worked (`overlapped`) is unclear whatever its code: it may have started before
+ * an edit it would answer for.
+ */
 const myOutcome = (
   end: CommandEnd | null,
   read: ReadCommand,
+  overlapped: boolean,
 ): Pick<Command, "outcome" | "unclear" | "exitCode"> => {
   if (end === null) return { outcome: "unclear", unclear: "noCode", exitCode: null }
   if (end._tag !== "Exited") return { outcome: "cut", unclear: null, exitCode: null }
-  return codeOutcome(end.code, read)
+  const coded = codeOutcome(end.code, read)
+  return overlapped && read.checks.length > 0 && coded.unclear === null
+    ? { ...coded, outcome: "unclear", unclear: "overlapped" }
+    : coded
 }
 
 /** What an exit code says of a command. */
@@ -268,7 +276,9 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
       case "UserMessage": {
         const output = commandOutputOf(event.text)
         if (input !== null && output !== null) {
-          Object.assign(input, myOutcome(output.end, input.read), { at })
+          Object.assign(input, myOutcome(output.end, input.read, output.overlapped === true), {
+            at,
+          })
           input = null
           return
         }
@@ -280,7 +290,7 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
             command: ran.command,
             by: "me",
             read,
-            ...myOutcome(ran.end, read),
+            ...myOutcome(ran.end, read, ran.overlapped === true),
             seq,
             at,
             background: false,
@@ -378,7 +388,7 @@ export const receiptBook = (options: ReceiptOptions): ReceiptBook => {
           command.command = mine.command
           command.by = "me"
           command.read = readCommand(mine.command, known)
-          Object.assign(command, myOutcome(mine.end, command.read))
+          Object.assign(command, myOutcome(mine.end, command.read, mine.overlapped === true))
           return
         }
         if (denied.has(event.id)) {

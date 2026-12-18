@@ -63,6 +63,14 @@ export const ReceiptsMessages = defineMessages("core.receipts", {
       f: Formatters,
     ) =>
       `${p.others === 0 ? p.file : `${p.file} and ${p.others} more`} changed after ${p.command} ${p.outcome} at ${f.time(p.at)}.`,
+    /** `command`: what the check runs again, plain text. */
+    rerun: (p: { command: string }) => `Run ${p.command}`,
+    rerunShort: "Run",
+    rerunHint: "In my shell, in this session's folder. Claude gets the output.",
+    rerunWorking: "Claude is working: wait for its answer.",
+    rerunBusy: "A command already runs here.",
+    shortcutRerun: "Run the check of the last answer again",
+    at: (p: { at: number }, f: Formatters) => f.time(p.at),
     open: "Show what happened",
     close: "Hide what happened",
     showCall: "Show it in the conversation",

@@ -16,16 +16,19 @@ export interface TileKey {
   readonly searchable: boolean
   /** The last answer shows its receipt's line. */
   readonly receipt?: boolean
+  /** The last answer's receipt is open on a check to run again. */
+  readonly rerun?: boolean
 }
 
 /**
  * `search` for `mod+f` (once there are turns), `previous` and `next` for `[` and `]` outside a
  * field (with Option too: a French Mac keyboard types them so), `receipt` for `r` outside a field
- * (once the last answer has its line); `null` for any other key, left to the field or the page.
+ * (once the last answer has its line), `rerun` for `Shift+R` outside a field (once that receipt is
+ * open on a check to run again); `null` for any other key, left to the field or the page.
  */
 export const tileKeyAction = (
   press: TileKey,
-): "search" | "previous" | "next" | "receipt" | null => {
+): "search" | "previous" | "next" | "receipt" | "rerun" | null => {
   if (press.mod && !press.alt && !press.shift && press.key.toLowerCase() === "f") {
     return press.searchable ? "search" : null
   }
@@ -33,5 +36,6 @@ export const tileKeyAction = (
   if (press.key === "[") return "previous"
   if (press.key === "]") return "next"
   if (press.key === "r" && !press.alt && !press.shift && press.receipt === true) return "receipt"
+  if (press.key === "R" && !press.alt && press.shift && press.rerun === true) return "rerun"
   return null
 }
