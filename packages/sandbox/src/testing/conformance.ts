@@ -265,6 +265,10 @@ export const remoteConformance = (spec: RemoteConformanceSpec): void => {
                 0,
                 `${recorded.length} events were recorded by the first read (expected 0).`,
               )
+              // One change the plugin does not see before the restart: its service does not answer.
+              yield* fault({ _tag: "Unreachable" })
+              yield* happen(spec.cues.change, { text: "A colleague's words." })
+              yield* statusWhen((one) => one.state === "failing")
               return first
             }),
             options,
@@ -279,17 +283,19 @@ export const remoteConformance = (spec: RemoteConformanceSpec): void => {
               yield* statusWhen(
                 (one) => one.state === "ok" && (one.readAt ?? 0) > (before.readAt ?? 0),
               )
-              const told = yield* notifications
+              // The first read after the restart tells the change alone, nothing it knew. Had the
+              // store lost its rows, that read would be a first one and would tell nothing.
+              const told = yield* newNotifications(new Set())
               assert.strictEqual(
                 told.length,
-                0,
-                `${told.length} notifications were sent by the first read after the restart (expected 0).`,
+                1,
+                `${told.length} notifications after the restart for one change (expected 1).`,
               )
               const recorded = yield* events
               assert.strictEqual(
                 recorded.length,
-                0,
-                `${recorded.length} events were recorded by the first read after the restart (expected 0).`,
+                1,
+                `${recorded.length} events after the restart for one change (expected 1): ${recorded.map((one) => one.name).join(", ")}.`,
               )
             }),
             options,
