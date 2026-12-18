@@ -11,7 +11,9 @@ import {
   type MenuContext,
   pageField,
   plan as planLaunch,
+  QueueMessages,
   type ReadState,
+  type RunStart,
   readKeyOf,
   type Subject,
   sessionPolicyOf,
@@ -33,13 +35,16 @@ import {
   Disclosure,
   Dot,
   EmptyState,
+  IconButton,
   type LucideIcon,
+  Menu,
   MiddleTruncate,
   RadioGroup,
   SchemaFields,
   Select,
   SkeletonText,
   serverNow,
+  toast,
 } from "@daive/sdk/ui"
 import {
   failureTextOf,
@@ -55,6 +60,7 @@ import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
+  ChevronDown,
   CircleAlert,
   CircleCheck,
   CircleDashed,
@@ -75,6 +81,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { StartAnywayDialog } from "../../runs/index.ts"
 import {
   holderRunAtom,
   launchAtom,
@@ -456,12 +463,35 @@ const LaunchForm = ({
   // "Fix CI": the action; what it runs on is said once, under it.
   const title = show(labelOn(launchable, onlyTarget))
 
-  const submit = async () => {
+  // The run that holds what it would take, read for the risk Start now says.
+  const holderRead = useAtomValue(
+    holderRunAtom(queueStart?._tag === "After" ? queueStart.run : null),
+  )
+  // Start now past a folder or a target another family holds: the risk, said before it launches.
+  const [asking, setAsking] = useState<Text | null>(null)
+  const riskOf = (): Text | null => {
+    if (queueStart?._tag !== "After") return null
+    const action = show(
+      AsyncResult.isSuccess(holderRead) ? holderRead.value.label : launchable.label,
+    )
+    return queueStart.folder === null
+      ? QueueMessages.text("targetRisk", { action })
+      : QueueMessages.text("folderRisk", { action, folder: queueStart.folder })
+  }
+
+  /** Launches what is planned; `start` (Start now) is how it leaves the queue. */
+  const submit = async (how?: RunStart) => {
     if (planned.request === null) return
     setBusy(true)
-    const exit = await start({ payload: { request: planned.request } })
+    const exit = await start({
+      payload: { request: planned.request, ...(how === undefined ? {} : { start: how }) },
+    })
     if (Exit.isSuccess(exit)) {
       const run = exit.value.run
+      // Asked to start now, something took its folder or target meanwhile: it waits its turn.
+      if (how?._tag === "Now" && run.status === "queued") {
+        toast({ tone: "warning", title: t("queue.notStartedNow") })
+      }
       if (pick !== null && pick.value !== null) rememberWorkspace(pick.value)
       // A session I asked for: its page, once the run opened it; the run's otherwise. Asked to
       // stay, the dialog only closes: the caller shows the new session where it is.
@@ -492,20 +522,31 @@ const LaunchForm = ({
     }
   }
 
-  // Mod+Enter launches from anywhere in the dialog.
+  /** Start now: past the places, the pause and the order; past a folder or target once told. */
+  const startNow = () => {
+    const risk = riskOf()
+    if (risk !== null) setAsking(risk)
+    else void submit({ _tag: "Now", over: false })
+  }
+
+  // Mod+Enter launches from anywhere in the dialog; Mod+Alt+Enter starts it now (a session I open
+  // starts at once: it launches).
   const submitRef = useRef(submit)
   submitRef.current = submit
+  const startNowRef = useRef(startNow)
+  startNowRef.current = startNow
   const ready = planned.request !== null && !busy
   useEffect(() => {
     if (!ready) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return
       event.preventDefault()
-      void submitRef.current()
+      if (event.altKey && !session) startNowRef.current()
+      else void submitRef.current()
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [ready])
+  }, [ready, session])
 
   const kindLabel = show(kindLabelOf(catalog, launchable.subject))
   const description = show(launchable.description)
@@ -622,6 +663,41 @@ const LaunchForm = ({
           >
             {busy ? t("launching") : session ? t("createSession") : t("launch")}
           </Button>
+          {session ? null : (
+            <Menu
+              align="end"
+              aria-label={t("launchOptions")}
+              items={[
+                {
+                  key: "now",
+                  label: t("queue.startNow"),
+                  icon: Zap,
+                  shortcut: "Mod+Alt+Enter",
+                  onSelect: startNow,
+                  ...(ready ? {} : { disabled: true }),
+                },
+              ]}
+              trigger={
+                <IconButton
+                  icon={ChevronDown}
+                  variant="primary"
+                  label={t("launchOptions")}
+                  disabled={!ready}
+                />
+              }
+            />
+          )}
+          <StartAnywayDialog
+            risk={asking}
+            onOpenChange={(open) => {
+              if (!open) setAsking(null)
+            }}
+            onConfirm={async () => {
+              setAsking(null)
+              await submit({ _tag: "Now", over: true })
+              return null
+            }}
+          />
         </>
       }
     >

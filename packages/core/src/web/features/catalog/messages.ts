@@ -50,6 +50,9 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "queue.afterFolder": (p: { action: string; folder: string }) =>
       `Starts after “${p.action}”, which writes in ${p.folder}.`,
     "queue.afterAnother": "Starts after another run, already working here.",
+    "queue.startNow": "Start now",
+    "queue.notStartedNow": "Not started now: it waits for its turn in Up next.",
+    launchOptions: "More ways to launch",
     missing: (p: { items: string }) => `Missing: ${p.items}`,
     "missing.workspace": "a workspace to pick",
     "missing.reading": (p: { input: string }) => `${p.input} (being read)`,

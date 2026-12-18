@@ -8,6 +8,7 @@ import {
   type QueueView,
   type Refused,
   type Run,
+  type RunStart,
   type Subject,
   subjectKey,
   type TargetLookup,
@@ -59,8 +60,8 @@ const registerAcme = Effect.gen(function* () {
   })
 })
 
-/** Launches `acme:work` on the workspace as the dialog would, planned as it plans. */
-const launch = (workspace: string) =>
+/** Launches `acme:work` on the workspace as the dialog would, planned as it plans; `start`. */
+const launch = (workspace: string, start?: RunStart) =>
   Effect.gen(function* () {
     const client = yield* coreClient
     const subject: Subject = { kind: "acme", name: "work" }
@@ -81,7 +82,10 @@ const launch = (workspace: string) =>
       choices: NO_CHOICES,
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-    return (yield* client.Launch({ request: planned.request })).run
+    return (yield* client.Launch({
+      request: planned.request,
+      ...(start === undefined ? {} : { start }),
+    })).run
   })
 
 /** The queue as the page reads it, once `when` holds of it. */
@@ -132,6 +136,31 @@ describe("the queue, over RPC", () => {
 
         yield* client.SetPreferences({ patch: { runs: { ...settings.runs, paused: false } } })
         yield* runWhen(two.id, (it) => it.status === "running")
+      }),
+    ),
+  )
+
+  it.live("is launched into with Start now, or not before an hour", () =>
+    withApp((workspace) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* registerAcme
+        const settings = yield* first(client.WatchPreferences())
+        yield* client.SetPreferences({ patch: { runs: { ...settings.runs, paused: true } } })
+
+        // Launched in its turn, it waits; launched with Start now, it goes past the pause.
+        const inTurn = yield* launch(workspace)
+        assert.strictEqual(inTurn.status, "queued")
+        const now = yield* launch(workspace, { _tag: "Now", over: false })
+        assert.notStrictEqual(now.status, "queued")
+        yield* runWhen(now.id, (it) => it.status === "running")
+        const at = Date.now() + 3_600_000
+        const later = yield* launch(workspace, { _tag: "NotBefore", at })
+        assert.deepStrictEqual(
+          [later.status, (yield* runWhen(later.id, () => true)).hold?.notBefore],
+          ["queued", at],
+        )
+        assert.strictEqual((yield* runWhen(inTurn.id, () => true)).status, "queued")
       }),
     ),
   )
