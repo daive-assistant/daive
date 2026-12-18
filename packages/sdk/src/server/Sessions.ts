@@ -28,7 +28,11 @@ export interface OwnSession {
   readonly id: string
   /** The session as a row shows it now. */
   readonly summary: Effect.Effect<SessionSummary, Refused>
-  /** Sends `text`, which starts a turn or waits for the one under way. */
+  /**
+   * Sends `text`, which starts a turn or waits for the one under way. Outside the body of a run, it
+   * also waits for a place while as many sessions work as I allow, behind my own messages: it
+   * answers once queued. From a run's body it never waits for a place.
+   */
   readonly send: (text: string) => Effect.Effect<void, Refused>
   /** Its conversation: what it holds so far, then each event as it comes. */
   readonly watch: Stream.Stream<SessionEntry, Refused>

@@ -153,6 +153,7 @@ const CHANGED: { readonly [K in keyof typeof Session.fields]: Partial<Session> }
     },
   },
   pause: { pause: { window: "session", model: null, since: 1, until: 2, refusals: 0 } },
+  awaitsPlace: { awaitsPlace: { since: 1, working: 6, atOnce: 6 } },
   receipt: {
     receipt: {
       signal: "stale",

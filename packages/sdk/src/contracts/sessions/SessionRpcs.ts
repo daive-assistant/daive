@@ -35,7 +35,8 @@ export class SessionRpcs extends RpcGroup.make(
   }),
   /**
    * Sends `text` to the session `id`. While a turn is under way, Claude reads it once that turn
-   * ended.
+   * ended. When as many processes work as `Preferences.sessions.atOnce`, it waits for a place in
+   * `Session.queued` (`Session.awaitsPlace`), and the answer comes once it is queued.
    */
   Rpc.make("SendToSession", {
     payload: { id: Schema.String, text: Schema.String },
@@ -115,6 +116,15 @@ export class SessionRpcs extends RpcGroup.make(
   /** Takes a message out of the queue of the session `id`: it is never sent. */
   Rpc.make("RemoveQueuedMessage", {
     payload: { id: Schema.String, message: Schema.String },
+    error: Refused,
+  }),
+  /**
+   * The messages of the session `id` that wait for a place: `start: true` sends the first one now,
+   * past the places (Start now); `false` lets them go in their turn. A session with nothing queued
+   * is refused `core.sessions.notQueued`.
+   */
+  Rpc.make("ReleaseQueue", {
+    payload: { id: Schema.String, start: Schema.Boolean },
     error: Refused,
   }),
   /**
