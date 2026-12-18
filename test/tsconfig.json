@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["architecture", "types/*.ts"]
+  "include": ["architecture", "docs", "types/*.ts"]
 }

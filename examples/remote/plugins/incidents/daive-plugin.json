@@ -1,0 +1,6 @@
+{
+  "id": "incidents",
+  "name": "Incidents",
+  "description": "The open incidents of a status page, and a notification when one opens or is resolved.",
+  "category": "work"
+}
