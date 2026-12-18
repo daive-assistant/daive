@@ -1,3 +1,4 @@
+import { failOnStatus, sendRemote } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Ref } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -65,10 +66,16 @@ describe("heldRequests", () => {
     Effect.gen(function* () {
       const { client } = yield* service("120")
       yield* statusOf(client, `${SERVICE}/a`)
-      const response = yield* client.execute(asking(`${SERVICE}/b`))
-      assert.strictEqual(response.status, 429)
-      const text = yield* response.text
-      assert.strictEqual(text, "")
+      const read = (url: string) =>
+        sendRemote(client, asking(url)).pipe(Effect.flatMap(failOnStatus), Effect.flip)
+      const held = yield* read(`${SERVICE}/b`)
+      assert.strictEqual(held.reason, "limited")
+      assert.strictEqual(held.retryAfterMs, 120_000)
+      yield* TestClock.adjust(30_500)
+      const later = yield* read(`${SERVICE}/c`)
+      assert.strictEqual(later.reason, "limited")
+      // What is left, rounded up to the second.
+      assert.strictEqual(later.retryAfterMs, 90_000)
     }),
   )
 
