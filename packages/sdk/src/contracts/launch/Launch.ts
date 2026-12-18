@@ -190,9 +190,10 @@ export interface PlanInput {
   readonly reads: Readonly<Record<string, ReadState>>
   readonly choices: Choices
   /**
-   * The runs Daive holds (only those not ended count), for `Launchable.exclusive`: a launch on a
-   * target a live run of the same subject holds says `Need.Busy`. Left out: nothing is busy (the
-   * server plans again with its own).
+   * Runs not ended (the others do not count), for `Launchable.exclusive`: a launch on a target one
+   * of them of the same subject holds says `Need.Busy`. The server gives a step's ancestors alone,
+   * a root's none: another family's run on the target makes it wait in the queue instead. Left out:
+   * nothing is busy.
    */
   readonly runs?: ReadonlyArray<PlanRun>
 }

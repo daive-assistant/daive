@@ -19,7 +19,7 @@ const waitingIn = (sessions: ReadonlyArray<Session>): ReadonlySet<string> =>
 const runsWaitingIn = (runs: ReadonlyMap<string, Run>): ReadonlySet<string> =>
   new Set(
     [...runs.values()]
-      .filter((run) => run.status === "waiting" && run.waitingForMe)
+      .filter((run) => (run.status === "waiting" || run.status === "queued") && run.waitingForMe)
       .map((run) => run.id),
   )
 

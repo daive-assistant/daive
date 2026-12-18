@@ -7,6 +7,7 @@ import {
   DEFAULT_PREFERENCES,
   KEEP_RUNS_DAYS,
   Preferences,
+  RUNS_AT_ONCE,
   SettingsField,
   settingsIssues,
 } from "./Settings.ts"
@@ -147,7 +148,7 @@ describe("DEFAULT_PREFERENCES", () => {
   it("reads preferences written before the runs and automations keys with their defaults", () => {
     const { runs: _runs, automations: _automations, ...before } = DEFAULT_PREFERENCES
     const read = Schema.decodeUnknownSync(Preferences)(before)
-    assert.deepStrictEqual(read.runs, { keepDays: 30 })
+    assert.deepStrictEqual(read.runs, { keepDays: 30, atOnce: 4, paused: false })
     assert.deepStrictEqual(read.automations, {
       paused: false,
       perRuleDay: 10,
@@ -164,7 +165,11 @@ describe("DEFAULT_PREFERENCES", () => {
       runs: {},
       automations: { paused: true, perRuleDay: 4 },
     })
-    assert.deepStrictEqual(read.runs, { keepDays: KEEP_RUNS_DAYS.default })
+    assert.deepStrictEqual(read.runs, {
+      keepDays: KEEP_RUNS_DAYS.default,
+      atOnce: RUNS_AT_ONCE.default,
+      paused: false,
+    })
     assert.deepStrictEqual(read.automations, {
       ...DEFAULT_AUTOMATIONS,
       paused: true,
@@ -187,5 +192,8 @@ describe("DEFAULT_PREFERENCES", () => {
     assert.isTrue(takes({ runs: { keepDays: KEEP_RUNS_DAYS.max } }))
     assert.isFalse(takes({ runs: { keepDays: 0 } }))
     assert.isFalse(takes({ runs: { keepDays: KEEP_RUNS_DAYS.max + 1 } }))
+    assert.isTrue(takes({ runs: { atOnce: RUNS_AT_ONCE.max, paused: true } }))
+    assert.isFalse(takes({ runs: { atOnce: 0 } }))
+    assert.isFalse(takes({ runs: { atOnce: RUNS_AT_ONCE.max + 1 } }))
   })
 })

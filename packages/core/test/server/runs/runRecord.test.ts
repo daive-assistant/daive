@@ -13,14 +13,19 @@ import {
   drawnOutputOf,
   failedWith,
   followingSessions,
+  INDEX_LIMIT,
   indexLineOf,
+  indexOf,
   matches,
   moved,
   nextStepOf,
+  repairedHold,
   sameList,
+  scrubbedRun,
   summaryOf,
   waitsForMe,
   withChildWait,
+  withHold,
   withWaits,
   writeFailedLineOf,
   writeLineOf,
@@ -55,6 +60,9 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   exit: null,
   limit: null,
   usage: null,
+  hold: null,
+  claims: { folder: null, target: null, claude: false },
+  group: null,
   createdAt: 1,
   startedAt: status === "queued" || status === "preparing" ? null : 2,
   endedAt: null,
@@ -475,5 +483,76 @@ describe("the line a write leaves in the log", () => {
       writeLineOf("forge.post", on("é".repeat(300)), false),
       `write forge.post on ${"é".repeat(200)}…: confirmed\n`,
     )
+  })
+})
+
+describe("a queued run", () => {
+  const hold = {
+    since: 1,
+    rank: 1,
+    notBefore: null,
+    approval: false,
+    tries: 0,
+    note: null,
+    changes: [],
+  }
+
+  it("waits for me while it waits for my go-ahead, and says so", () => {
+    const queued = runOf("queued", { hold })
+    assert.isFalse(queued.waitingForMe)
+    const asks = withHold(queued, { ...hold, approval: true }, 10)
+    assert.isTrue(asks.waitingForMe)
+    assert.isTrue(entersNotice(queued, asks))
+    assert.strictEqual(noticeOf(asks)?.kind, "run.waiting")
+    // In its turn, it tells nothing.
+    assert.isNull(noticeOf(queued))
+    // A step never waits for me itself.
+    const step = runOf("queued", { parent: "run-0", hold })
+    assert.isFalse(withHold(step, { ...hold, approval: true }, 10).waitingForMe)
+  })
+
+  it("drops what I wanted of it once it leaves the queue", () => {
+    const queued = runOf("queued", { hold: { ...hold, approval: true }, waitingForMe: true })
+    const started = moved(queued, "preparing", 10)
+    assert.deepStrictEqual([started.hold, started.waitingForMe], [null, false])
+    assert.isNull(moved(queued, "cancelled", 10).hold)
+  })
+
+  it("kept with no hold waits for its turn by its creation; any other is as it was", () => {
+    const old = runOf("queued", { createdAt: 42 })
+    assert.deepStrictEqual(repairedHold(old).hold, { ...hold, since: 42, rank: 42 })
+    const running = runOf("running")
+    assert.strictEqual(repairedHold(running), running)
+  })
+
+  it("keeps the values of what changed in its plan scrubbed, and cut", () => {
+    const long = "x".repeat(100)
+    const changed = runOf("queued", {
+      hold: {
+        ...hold,
+        approval: true,
+        note: literal(`about ${SECRET_TEXT}`),
+        changes: [{ what: "note", before: SECRET_TEXT, after: long }],
+      },
+    })
+    const kept = scrubbedRun(undefined, changed, (text) => text.replaceAll(SECRET_TEXT, "***"))
+    assert.deepStrictEqual(kept.hold?.note, literal("about ***"))
+    assert.deepStrictEqual(kept.hold?.changes, [
+      { what: "note", before: "***", after: `${"x".repeat(59)}…` },
+    ])
+  })
+})
+
+describe("the index", () => {
+  it("keeps every run that has not ended, then the newest ended", () => {
+    const ended = Array.from({ length: INDEX_LIMIT }, (_, i) =>
+      runOf("succeeded", { id: `ended-${i}`, createdAt: 1_000 + i }),
+    )
+    const queued = runOf("queued", { id: "queued", createdAt: 1 })
+    const lines = indexOf([...ended, queued])
+    assert.strictEqual(lines.length, INDEX_LIMIT)
+    assert.isTrue(lines.some((line) => line.id === "queued"))
+    // The oldest ended made room.
+    assert.isFalse(lines.some((line) => line.id === "ended-0"))
   })
 })

@@ -26,6 +26,7 @@ import {
   branchOf,
   childWaitOf,
   indexOf,
+  repairedHold,
   scrubbedRun,
   targetRefsOf,
   withChildWait,
@@ -123,7 +124,8 @@ export class RunStore extends Context.Service<
       const kept = new Map<string, Run>()
       for (const line of (yield* index.read).runs) {
         const { run } = yield* Effect.flatMap(fileOf(line.id), (file) => file.read)
-        if (run !== null) kept.set(run.id, run)
+        // A queued run kept with no hold waits for its turn by its creation.
+        if (run !== null) kept.set(run.id, repairedHold(run))
       }
       const runs = yield* SubscriptionRef.make<ReadonlyMap<string, Run>>(kept)
       const fibers = new Map<string, Fiber.Fiber<unknown, unknown>>()

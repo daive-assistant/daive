@@ -140,6 +140,9 @@ export const PARK_AFTER_MINUTES = { min: 1, max: 24 * 60, default: 10 } as const
 /** How many days an ended run is kept, counted from its end: its bounds and its default. */
 export const KEEP_RUNS_DAYS = { min: 1, max: 3650, default: 30 } as const
 
+/** How many places the runs' queue has: the runs that work at once, its bounds and its default. */
+export const RUNS_AT_ONCE = { min: 1, max: 10, default: 4 } as const
+
 /**
  * The guardrails of the firing engine (Settings › Automations): how many times a rule may start
  * alone in a day, and for one run's tree; how many rules may follow one another; how many runs
@@ -227,12 +230,16 @@ export const Preferences = Schema.Struct({
     unmuted: Schema.Array(Schema.String),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_NOTIFICATION_PREFERENCES))),
   /**
-   * What is kept of the runs (Settings › Runs): an ended run is deleted (its file, its log, its
-   * line, what its kind kept of it) this many days after its end.
+   * The runs (Settings › Runs): an ended run is deleted (its file, its log, its line, what its
+   * kind kept of it) this many days after its end; the places of the queue, and its pause.
    */
-  runs: Schema.Struct({ keepDays: bounded(KEEP_RUNS_DAYS) }).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
-  ),
+  runs: Schema.Struct({
+    keepDays: bounded(KEEP_RUNS_DAYS),
+    /** The places of the queue: beyond, a run waits in Up next for one. */
+    atOnce: bounded(RUNS_AT_ONCE),
+    /** The queue is paused: what works goes on, nothing new starts. */
+    paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   /** The guardrails of the rules that fire on events (Settings › Automations). */
   automations: Automations.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 })
@@ -249,7 +256,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     parkAfterMinutes: PARK_AFTER_MINUTES.default,
   },
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
-  runs: { keepDays: KEEP_RUNS_DAYS.default },
+  runs: { keepDays: KEEP_RUNS_DAYS.default, atOnce: RUNS_AT_ONCE.default, paused: false },
   automations: DEFAULT_AUTOMATIONS,
 }
 

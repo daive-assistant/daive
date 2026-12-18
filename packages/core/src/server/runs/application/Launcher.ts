@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 import {
   busyNeeds,
@@ -6,7 +6,10 @@ import {
   canAbandon,
   canPause,
   checkValue,
+  claimsOf,
+  type GateRun,
   type Grant,
+  type Hold,
   isDaivePage,
   isEnded,
   isLabelledRef,
@@ -27,12 +30,15 @@ import {
   outputsSize,
   type PermissionMode,
   type PlannedPlacement,
+  placeOfNew,
+  QueueMessages,
   Refused,
   type ResolvedInput,
   type Rule,
   type Run,
   RunMessages,
   type RunSummary,
+  ranksFor,
   ruleKeyOf,
   SessionOrigin,
   SessionSpec,
@@ -92,19 +98,29 @@ import {
 } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
-import { ancestorsOf, grantOf, openingMode, refusedBelow } from "../domain/grants.ts"
+import {
+  ancestorRunsOf,
+  gateRunOf,
+  planChangesOf,
+  queuedRootsOf,
+  retryAt,
+  rootOf,
+} from "../domain/gate.ts"
+import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
 import {
   drawnOutputOf,
   failedWith,
   followingSessions,
+  holdOf,
   isLive,
   moved,
   nextStepOf,
   summaryOf,
   targetRefsOf,
   triggerKeyOf,
+  withHold,
   withWaits,
   writeFailedLineOf,
   writeLineOf,
@@ -118,6 +134,18 @@ import { stopRunWith } from "./stopRun.ts"
 
 /** How long, after a restart, a waiting run waits for its kind's plugin to load before it is interrupted. */
 export const REATTACH_WAIT = "60 seconds"
+
+/** A queued root waiting longer than this is planned again before it starts. */
+export const REPLAN_AFTER_MS = 60_000
+
+/**
+ * The id of the run a rule launches on an event: the same for the same `<owner>/<rule>` and event
+ * (SHA-256, shaped as a UUID), so that a firing launched twice makes one run.
+ */
+export const ruleRunIdOf = (rule: string, event: string): string => {
+  const hex = createHash("sha256").update(`${rule}@${event}`).digest("hex")
+  return `run-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
 
 /** How a run's body is entered; `cancel`: its kind's abandon path. */
 type Entry = "start" | "resume" | "reattach" | "cancel"
@@ -215,11 +243,14 @@ export interface RuleFiring {
 }
 
 /**
- * The one way to start anything, and what follows: preparing the checkout, the body (an action
- * kind's `start`), waits from the linked sessions, outputs and the end. Sessions are opened through
- * the `Sessions` service alone: nothing here reaches Claude Code. At start, what a restart cut is
- * interrupted, and a waiting run whose kind can `reattach` is followed again (one whose session
- * waits for Claude's usage limit included); the turns a run interrupted so left paused are stopped.
+ * The one way to start anything, and what follows: a launch writes its run `queued` (with what I
+ * want of it, `Hold`, and what it takes, `Claims`), the queue's `Gate` admits it, then
+ * `startAdmitted` prepares the checkout, runs the body (an action kind's `start`), follows the waits
+ * from the linked sessions, the outputs and the end. Sessions are opened through the `Sessions`
+ * service alone: nothing here reaches Claude Code. At start, the queue stays as it was, what a
+ * restart cut is interrupted (with the queued steps of a run it cut), and a waiting run whose kind
+ * can `reattach` is followed again (one whose session waits for Claude's usage limit included); the
+ * turns a run interrupted so left paused are stopped.
  */
 export class Launcher extends Context.Service<
   Launcher,
@@ -273,6 +304,14 @@ export class Launcher extends Context.Service<
     readonly abandon: (id: string) => Effect.Effect<void, Refused>
     /** My answer to the `Confirm` wait `wait` of the run `run` (`AnswerWait`). */
     readonly answerWait: (run: string, wait: string, allow: boolean) => Effect.Effect<void, Refused>
+    /**
+     * Starts the queued run `id` the queue's gate admitted, or that I start now: the core's alone,
+     * never an RPC. A root that waited longer than `REPLAN_AFTER_MS` is planned again first: a
+     * target that does not answer tries again later, a plan with other needs ends the run
+     * `cancelled`, a plan that changed waits for my go-ahead (or, for a run started alone, takes
+     * the new plan). Nothing starts once it is no longer `queued` (a Stop came in between).
+     */
+    readonly startAdmitted: (id: string) => Effect.Effect<void>
   }
 >()("@daive/core/server/runs/Launcher") {
   static readonly layer = Layer.effect(
@@ -776,7 +815,9 @@ export class Launcher extends Context.Service<
           const launchable = yield* launchableOf(run)
           const specs = launchable?.outputs ?? []
           if (entry === "start") {
-            run = yield* update(id, (current, now) => moved(current, "preparing", now))
+            run = yield* update(id, (current, now) =>
+              current.status === "preparing" ? current : moved(current, "preparing", now),
+            )
             const placed = yield* Effect.exit(
               workspaces.place(run.placement.workspace, run.placement.checkout),
             )
@@ -944,6 +985,24 @@ export class Launcher extends Context.Service<
             yield* Effect.ignore(sessions.interrupt(session.id))
           }
         })
+      /**
+       * The queued steps of `parent`, which a restart cut: cut with it (`interrupted`), since its
+       * body that would follow them is gone. A step of a run that goes on stays in the queue.
+       */
+      const cutStepsOf = (parent: string) =>
+        Effect.gen(function* () {
+          const all = yield* SubscriptionRef.get(store.runs)
+          for (const step of all.values()) {
+            if (step.parent !== parent || step.status !== "queued") continue
+            yield* update(step.id, (current, now) =>
+              moved(current, "interrupted", now, {
+                waits: [],
+                error: RunMessages.text("interruptedByRestart"),
+              }),
+            )
+          }
+        })
+      // The queue survives: a `queued` run stays, with its rank and my go-ahead.
       for (const run of kept) {
         if (run.abandoning && isLive(run.status)) {
           yield* update(run.id, (current, now) =>
@@ -952,11 +1011,8 @@ export class Launcher extends Context.Service<
               error: RunMessages.text("abandonCutByRestart"),
             }),
           )
-        } else if (
-          run.status === "queued" ||
-          run.status === "preparing" ||
-          run.status === "running"
-        ) {
+          yield* cutStepsOf(run.id)
+        } else if (run.status === "preparing" || run.status === "running") {
           yield* update(run.id, (current, now) =>
             moved(current, "interrupted", now, {
               waits: [],
@@ -964,6 +1020,7 @@ export class Launcher extends Context.Service<
             }),
           )
           yield* stopPausedOf(run)
+          yield* cutStepsOf(run.id)
         }
       }
       for (const run of kept.filter((it) => it.status === "waiting" && !it.abandoning)) {
@@ -995,6 +1052,7 @@ export class Launcher extends Context.Service<
               }),
             )
             yield* stopPausedOf(run)
+            yield* cutStepsOf(run.id)
           }),
           layerScope,
         )
@@ -1063,7 +1121,13 @@ export class Launcher extends Context.Service<
         layerScope,
       )
 
-      /** A new run, queued, then started: its record is kept before its body starts. */
+      /**
+       * A new run, written `queued`: what I want of it (`Hold`, its rank among the queued roots,
+       * a step at its root's), what it takes while its family lives (`Claims`). The queue's `Gate`
+       * starts it. Refused when the same `exclusive` action already waits in the queue on the same
+       * target (a double click). The run of a rule's firing has an id of the rule and the event: a
+       * firing launched twice gives the run it made. Under `oneAtATime`.
+       */
       const create = (made: {
         readonly request: LaunchRequest
         readonly by: LaunchedBy
@@ -1082,18 +1146,74 @@ export class Launcher extends Context.Service<
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const { request, by, launchable } = made
+          const held = yield* SubscriptionRef.get(store.runs)
+          const id = by._tag === "Rule" ? ruleRunIdOf(by.rule, by.event) : `run-${randomUUID()}`
+          const again = held.get(id)
+          if (again !== undefined) return again
+          const targets = {
+            [made.role]: made.targets.map((target) => ({
+              kind: target.ref.kind,
+              id: target.ref.id,
+              label: target.label,
+            })),
+          }
+          const claims = claimsOf(launchable, made.placement, targets)
+          if (claims.target !== null) {
+            const twin = [...held.values()].find(
+              (run) => run.status === "queued" && run.claims.target === claims.target,
+            )
+            const target = targets[made.role]?.[0]
+            if (twin !== undefined && target !== undefined) {
+              return yield* refusedLaunch(
+                [{ _tag: "Busy", run: twin.id, target }],
+                LaunchMessages.text("busy", { target: target.label }),
+              )
+            }
+          }
+          const parent = made.parent
+          const alone = parent === undefined && made.grant.behind !== "me"
+          const gateRuns = [...held.values()].map((run) => gateRunOf(run, false))
+          const queue = queuedRootsOf(gateRuns)
+          /** Ranks of other queued roots to write again: no number was left between two. */
+          let renumbered: ReadonlyMap<string, number> = new Map()
+          let rank = now
+          if (parent === undefined) {
+            // Last of the queue as it is, so that it is moved where a new one goes.
+            const self: GateRun = {
+              id,
+              parent: null,
+              kind: launchable.subject.kind,
+              subject: subjectKey(launchable.subject),
+              status: "queued",
+              createdAt: Number.MAX_SAFE_INTEGER,
+              startedAt: null,
+              updatedAt: now,
+              alone,
+              claims,
+              hold: null,
+            }
+            const ranks = ranksFor([...queue, self], [id], placeOfNew(queue, alone))
+            rank = ranks?.get(id) ?? now
+            renumbered = new Map([...(ranks ?? [])].filter(([one]) => one !== id))
+          } else {
+            const root = rootOf(held, parent.id) ?? parent
+            rank = root.hold?.rank ?? root.createdAt
+          }
+          const hold: Hold = {
+            since: now,
+            rank,
+            notBefore: null,
+            approval: false,
+            tries: 0,
+            note: null,
+            changes: [],
+          }
           const run: Run = {
-            id: `run-${randomUUID()}`,
+            id,
             subject: launchable.subject,
             digest: launchable.digest,
             label: launchable.label,
-            targets: {
-              [made.role]: made.targets.map((target) => ({
-                kind: target.ref.kind,
-                id: target.ref.id,
-                label: target.label,
-              })),
-            },
+            targets,
             placement: made.placement,
             launchedBy: by,
             parent: by._tag === "Run" ? by.run : null,
@@ -1113,6 +1233,9 @@ export class Launcher extends Context.Service<
             exit: null,
             limit: null,
             usage: null,
+            hold,
+            claims,
+            group: null,
             createdAt: now,
             startedAt: null,
             endedAt: null,
@@ -1125,45 +1248,46 @@ export class Launcher extends Context.Service<
             outputForm: null,
           }
           yield* store.put(run)
+          for (const [other, otherRank] of renumbered) {
+            yield* Effect.ignore(
+              store.update(other, (current, at) =>
+                current.status === "queued" && current.hold !== null
+                  ? withHold(current, { ...current.hold, rank: otherRank }, at)
+                  : current,
+              ),
+            )
+          }
           // The runs purged since need theirs no more.
-          const held = yield* SubscriptionRef.get(store.runs)
-          for (const id of launchedWith.keys()) if (!held.has(id)) launchedWith.delete(id)
+          const kept = yield* SubscriptionRef.get(store.runs)
+          for (const one of launchedWith.keys()) if (!kept.has(one)) launchedWith.delete(one)
           launchedWith.set(run.id, launchable)
-          yield* fork(run.id, "start")
           return run
         })
 
-      /** The runs Daive holds now: what a plan reads for `Need.Busy`. */
-      const heldRuns = Effect.map(SubscriptionRef.get(store.runs), (runs) => [...runs.values()])
-
       /**
-       * One launch at a time, from its plan to its record kept: two launches at the same moment
-       * (a double click, a rule firing as I launch) never both find a target free.
+       * One write of a launch at a time, from the check of its double to its record kept: two
+       * launches at the same moment (a double click, a rule firing as I launch) never both find the
+       * queue without the other. Plans are made before, outside: a slow read of a forge holds no
+       * other launch.
        */
       const launching = yield* Semaphore.make(1)
       const oneAtATime = launching.withPermits(1)
 
-      const launch = Effect.fn("runs.Launcher.launch")(function* (
-        request: LaunchRequest,
-        by: LaunchedBy,
-      ) {
-        // A plugin being swapped has no kinds now: the launch waits for them, 5 s at most.
-        yield* gate.settled
-        // A folder renamed since the last look is seen now, and the launch refused for it.
-        yield* workspaces.recheck
-        return yield* oneAtATime(launchPlanned(request, by))
-      })
-
       /**
        * `request` planned for a launch by `by`: refused with what its plan needs, or when it is of
-       * an action its kind does not list and it is not I who launch it.
+       * an action its kind does not list and it is not I who launch it. `ancestors`: the runs above
+       * a step (for `Need.Busy`), none for a root.
        */
-      const planned = (request: LaunchRequest, by: LaunchedBy["_tag"], held: ReadonlyArray<Run>) =>
+      const planned = (
+        request: LaunchRequest,
+        by: LaunchedBy["_tag"],
+        ancestors: ReadonlyArray<Run>,
+      ) =>
         Effect.gen(function* () {
           const { plan, launchable, unlisted, targets } = yield* planner.prepare(
             request,
             undefined,
-            held,
+            ancestors,
           )
           if (unlisted && by !== "Me") {
             return yield* refusedLaunch([], LaunchMessages.text("unlistedAction"))
@@ -1177,22 +1301,35 @@ export class Launcher extends Context.Service<
           return { plan, launchable, targets, placement: plan.placement, role: plan.role }
         })
 
-      /** `launch`, from its plan on: under `oneAtATime`. */
-      const launchPlanned = (request: LaunchRequest, by: LaunchedBy) =>
-        Effect.gen(function* () {
-          const { plan, launchable, targets, placement, role } = yield* planned(
-            request,
-            by._tag,
-            yield* heldRuns,
-          )
-          if (plan.seen !== request.seen) {
-            return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
-          }
-          const parent =
-            by._tag === "Run"
-              ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
-              : undefined
-          return yield* create({
+      /** The runs above the run `id`, `id` first: what a step of it is planned with. */
+      const chainOf = (id: string) =>
+        Effect.map(SubscriptionRef.get(store.runs), (runs) => {
+          const self = runs.get(id)
+          return self === undefined ? [] : [self, ...ancestorRunsOf(runs, id)]
+        })
+
+      const launch = Effect.fn("runs.Launcher.launch")(function* (
+        request: LaunchRequest,
+        by: LaunchedBy,
+      ) {
+        // A plugin being swapped has no kinds now: the launch waits for them, 5 s at most.
+        yield* gate.settled
+        // A folder renamed since the last look is seen now, and the launch refused for it.
+        yield* workspaces.recheck
+        const parent =
+          by._tag === "Run"
+            ? Option.getOrUndefined(yield* Effect.option(store.get(by.run)))
+            : undefined
+        const { plan, launchable, targets, placement, role } = yield* planned(
+          request,
+          by._tag,
+          parent === undefined ? [] : yield* chainOf(parent.id),
+        )
+        if (plan.seen !== request.seen) {
+          return yield* refusedLaunch([{ _tag: "Changed" }], LaunchMessages.text("changed"))
+        }
+        const run = yield* oneAtATime(
+          create({
             // What I confirmed in the dialog is mine.
             grant:
               parent === undefined
@@ -1212,8 +1349,12 @@ export class Launcher extends Context.Service<
             })),
             parent,
             fromParent: null,
-          })
-        })
+          }),
+        )
+        // A session I open starts at once: its task is a conversation, which no place holds.
+        if (by._tag === "Me" && run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
+        return run
+      })
 
       /** Whether `path` is inside `dir`, as written or as the disk resolves both. */
       const isUnder = (dir: string, path: string) =>
@@ -1227,7 +1368,8 @@ export class Launcher extends Context.Service<
        * workspace is the parent's; its inputs keep the trust their parent gave them; its grant is
        * its parent's narrowed, refused past what its tree may start (`refusedBelow`, counted with
        * the launch, under the same lock); it is marked as its parent; it never runs in a plugin's
-       * data.
+       * data. Planned with its ancestors alone: refused on a target one of them holds, it waits in
+       * the queue for one another family holds.
        */
       const launchChild = Effect.fn("runs.Launcher.launchChild")(function* (
         parentId: string,
@@ -1251,6 +1393,18 @@ export class Launcher extends Context.Service<
         }
         yield* gate.settled
         yield* workspaces.recheck
+        const { plan, launchable, targets, ...own } = yield* planned(
+          request,
+          "Run",
+          yield* chainOf(parent.id),
+        )
+        const placement = child.place === "parent" ? inParentOf(parent) : own.placement
+        // Never in a plugin's data, so that a child's session can never work on what a plugin
+        // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
+        // refused.
+        if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
+          return yield* refusedLaunch([], LaunchMessages.text("childInData"))
+        }
         return yield* oneAtATime(
           Effect.gen(function* () {
             // Counted on the runs kept, under the lock: two steps at once never both take the
@@ -1265,19 +1419,6 @@ export class Launcher extends Context.Service<
               const full = ancestors.find((one) => one.started >= one.grant.starts)
               const n = full?.grant.starts ?? 0
               return yield* refusedLaunch([], RunMessages.text("limit.starts", { n }))
-            }
-            // A child is refused on a target a live run of its subject holds, as a launch is.
-            const { plan, launchable, targets, ...own } = yield* planned(
-              request,
-              "Run",
-              yield* heldRuns,
-            )
-            const placement = child.place === "parent" ? inParentOf(parent) : own.placement
-            // Never in a plugin's data, so that a child's session can never work on what a plugin
-            // keeps. Daive's home may hold repositories (a sandbox's), so only its data folder is
-            // refused.
-            if (yield* isUnder(join(home.directory, PLUGINS_DATA_FOLDER), placement.path)) {
-              return yield* refusedLaunch([], LaunchMessages.text("childInData"))
             }
             return yield* create({
               grant: grantOf({ _tag: "Step", parent: parent.grant }),
@@ -1352,16 +1493,16 @@ export class Launcher extends Context.Service<
           // A rule that fires while its kind's plugin is swapped finds the kind once it is back.
           yield* gate.settled
           yield* workspaces.recheck
+          const { plan, launchable, targets, placement, role } = yield* planned(
+            request,
+            by._tag,
+            [],
+          )
           return yield* oneAtATime(
             Effect.gen(function* () {
-              const held = yield* heldRuns
-              const { plan, launchable, targets, placement, role } = yield* planned(
-                request,
-                by._tag,
-                held,
-              )
               if (launch.notTwice === true) {
                 // Read with the launch, under the same lock: nothing can start there in between.
+                const held = [...(yield* SubscriptionRef.get(store.runs)).values()]
                 const busy = busyNeeds(
                   launchable,
                   targets,
@@ -1537,6 +1678,144 @@ export class Launcher extends Context.Service<
         )
       })
 
+      /** The runs `startAdmitted` is starting now: a second call for one finds nothing to do. */
+      const admitting = new Set<string>()
+
+      /** `f` on the run `id` while it is still `queued`: a Stop meanwhile wins. */
+      const whileQueued = (id: string, f: (run: Run, now: number) => Run) =>
+        Effect.ignore(
+          store.update(id, (current, now) =>
+            current.status === "queued" ? f(current, now) : current,
+          ),
+        )
+
+      /**
+       * The root `run`, waiting since long, planned again on what it would run now, with its
+       * ancestors alone (an orphan step has some). `true` when it may start (its plan as it was,
+       * or a new one taken by a run started alone); `false` when it stays queued or ended.
+       */
+      const plannedAgain = (run: Run) =>
+        Effect.gen(function* () {
+          const all = yield* SubscriptionRef.get(store.runs)
+          const prepared = yield* planner.prepare(
+            run.request,
+            undefined,
+            ancestorRunsOf(all, run.id),
+          )
+          const { plan, launchable } = prepared
+          const gone = plan.needs.find((need) => need._tag === "TargetGone")
+          if (gone?._tag === "TargetGone") {
+            // Its target did not answer: tried again later, then left to my Retry.
+            yield* whileQueued(run.id, (current, now) => {
+              const hold = current.hold ?? holdOf(current)
+              const tries = hold.tries + 1
+              return withHold(
+                current,
+                { ...hold, tries, notBefore: retryAt(tries, now), note: gone.reason },
+                now,
+              )
+            })
+            return false
+          }
+          if (
+            launchable === null ||
+            plan.needs.length > 0 ||
+            plan.placement === null ||
+            plan.role === null
+          ) {
+            yield* whileQueued(run.id, (current, now) =>
+              moved(current, "cancelled", now, {
+                error: QueueMessages.text("notPlannedAgain", {
+                  why: refusalOf(plan.needs, launchable !== null),
+                }),
+              }),
+            )
+            return false
+          }
+          if (plan.seen === run.request.seen) return true
+          const role = plan.role
+          const placement = plan.placement
+          const targets = {
+            [role]: prepared.targets.map((target) => ({
+              kind: target.ref.kind,
+              id: target.ref.id,
+              label: target.label,
+            })),
+          }
+          const inputs = plan.inputs.map(({ name, value, source, trust }) => ({
+            name,
+            value,
+            source,
+            trust,
+          }))
+          const startsAlone = startedAlone(run)
+          yield* whileQueued(run.id, (current, now) => {
+            const next: Run = {
+              ...current,
+              digest: launchable.digest,
+              label: launchable.label,
+              request: { ...current.request, seen: plan.seen ?? "" },
+              targets,
+              inputs,
+              placement,
+              claims: claimsOf(launchable, placement, targets),
+              updatedAt: now,
+            }
+            launchedWith.set(run.id, launchable)
+            const hold = current.hold ?? holdOf(current)
+            // What I launched or approved waits for my yes to what changed; a run started alone
+            // has no yes of mine to keep, and takes the new plan.
+            return startsAlone
+              ? next
+              : withHold(
+                  next,
+                  {
+                    ...hold,
+                    approval: true,
+                    note: QueueMessages.text("planChanged"),
+                    changes: planChangesOf(current, next),
+                  },
+                  now,
+                )
+          })
+          return startsAlone
+        })
+
+      const startAdmitted = Effect.fn("runs.Launcher.startAdmitted")(function* (id: string) {
+        if (admitting.has(id)) return
+        admitting.add(id)
+        yield* Effect.gen(function* () {
+          const all = yield* SubscriptionRef.get(store.runs)
+          const run = all.get(id)
+          if (run === undefined || run.status !== "queued") return
+          const parent = run.parent === null ? undefined : all.get(run.parent)
+          const isStep =
+            parent !== undefined &&
+            (parent.status === "preparing" ||
+              parent.status === "running" ||
+              parent.status === "waiting")
+          const now = yield* Clock.currentTimeMillis
+          // A step goes as its parent just planned it; a root that waited long is planned again.
+          const since = run.hold?.since ?? run.createdAt
+          if (!isStep && now - since > REPLAN_AFTER_MS) {
+            if (!(yield* plannedAgain(run))) return
+          }
+          // Its move and its body's fork at once: a Stop finds one or the other.
+          yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const started = yield* store
+                .update(id, (current, at) =>
+                  current.status === "queued" ? moved(current, "preparing", at) : current,
+                )
+                .pipe(Effect.option)
+              if (Option.isSome(started) && started.value.status === "preparing") {
+                yield* fork(id, "start")
+              }
+            }),
+          )
+        }).pipe(Effect.ensuring(Effect.sync(() => void admitting.delete(id))))
+      })
+
       return Launcher.of({
         launch,
         launchChild,
@@ -1548,6 +1827,7 @@ export class Launcher extends Context.Service<
         stop,
         pause,
         abandon,
+        startAdmitted,
       })
     }),
   )

@@ -1,11 +1,12 @@
 /**
- * The runs context: one record for every launch, the one start path (`Launcher`), the logs, what
- * is kept of the runs, and the core's own action kind, `session`. It tells the person through a
+ * The runs context: one record for every launch, the queue and its gate (`Gate`), the one start
+ * path (`Launcher`), the logs, what is kept of the runs, and the core's own action kind, `session`. It tells the person through a
  * port (`RunNotices`), reads the plugins' stores through another (`RunStoreReads`) and opens and
  * follows its sessions through a third (`LinkedSessions`), all filled by the app.
  */
 import { Layer } from "effect"
 import { ChildSessionsLive } from "./application/ChildSessions.ts"
+import { Gate } from "./application/Gate.ts"
 import { Launcher } from "./application/Launcher.ts"
 import { RunLog } from "./application/RunLog.ts"
 import { RunRetention } from "./application/RunRetention.ts"
@@ -14,12 +15,15 @@ import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
+export { GATE_EVERY, Gate, READY_WITHIN_MS } from "./application/Gate.ts"
 export {
   Launcher,
   REATTACH_WAIT,
+  REPLAN_AFTER_MS,
   type RuleFiring,
   RunBody,
   type RunBodyContext,
+  ruleRunIdOf,
   type SessionBounds,
 } from "./application/Launcher.ts"
 export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.ts"
@@ -52,7 +56,7 @@ export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
 export { LinkedSessions } from "./ports/LinkedSessions.ts"
 export { RunNotices } from "./ports/RunNotices.ts"
 export { RunStoreReads } from "./ports/RunStoreReads.ts"
-export { RunHandlers } from "./rpc/handlers.ts"
+export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context, with the core's `session` action kind registered. Needs the
@@ -63,6 +67,7 @@ export { RunHandlers } from "./rpc/handlers.ts"
  */
 export const RunsLive = Layer.mergeAll(
   Runs.layer,
+  Gate.layer,
   RunRetention.layer,
   ChildSessionsLive,
   SessionActionKindLive,
