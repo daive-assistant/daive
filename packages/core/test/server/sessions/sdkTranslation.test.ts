@@ -9,6 +9,7 @@ import {
   permissionResultOf,
   quotaOf,
   RefusalSignals,
+  refusalLineOf,
   type ToolsServer,
   userEvents,
 } from "../../../src/server/sessions/adapters/sdkTranslation.ts"
@@ -279,6 +280,38 @@ describe("eventsOf", () => {
         sent({ ...failure, subtype: "error_during_execution", errors: ["boom"] }),
       )
       assert.deepStrictEqual(tags(events), ["ContextWindows", "TurnRefused", "TurnFinished"])
+    })
+
+    it("gives the journal one line per refusal, of types, statuses and times only", () => {
+      const refusals = new RefusalSignals()
+      const lineOf = (message: SDKMessage) =>
+        refusalLineOf(message, refusals, eventsOf(message, undefined, refusals))
+      assert.strictEqual(
+        lineOf(rejected({ rateLimitType: "seven_day", resetsAt: 1_800_000_000 })),
+        null,
+      )
+      const line = lineOf(sent(failure))
+      assert.deepStrictEqual(line, {
+        window: "week",
+        model: null,
+        resetsAt: 1_800_000_000_000,
+        subtype: "success",
+        status: "rejected",
+        rateLimitType: "seven_day",
+      })
+      assert.notInclude(JSON.stringify(line), "usage limit reached")
+      // The assistant's error alone: no status nor type was told.
+      lineOf(limitedAssistant)
+      assert.deepStrictEqual(lineOf(sent(failure)), {
+        window: "session",
+        model: null,
+        resetsAt: null,
+        subtype: "success",
+        status: null,
+        rateLimitType: null,
+      })
+      // A failed end with no signal: no line.
+      assert.strictEqual(lineOf(sent(failure)), null)
     })
   })
 

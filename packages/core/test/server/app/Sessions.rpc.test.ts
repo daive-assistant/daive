@@ -9,7 +9,7 @@ import {
 import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
-import { Effect, Fiber, FileSystem, Layer, Option, Redacted, Stream } from "effect"
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Redacted, Stream } from "effect"
 import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
 import { DRAFT_EVERY_MS, PauseTiming } from "../../../src/server/sessions/index.ts"
 import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
@@ -919,6 +919,45 @@ layer(
         "TurnFinished",
       ])
       assert.strictEqual(opened.filter((one) => one.sessionId === id).length, before)
+    }),
+  )
+
+  it.effect("sends nothing when I stop it while its process opens again", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const hub = yield* Scripted
+      const id = yield* refusedBy("refusedOnce")
+      yield* sessionWhen(id, (one) => (one.pause ?? null) !== null)
+      const before = hub.opened.filter((one) => one.sessionId === id).length
+      const latch = yield* Deferred.make<void>()
+      hub.holdOpen = latch
+      yield* Effect.gen(function* () {
+        // The limit resets: the pass that resumes it starts opening a process, held there.
+        while (hub.opened.filter((one) => one.sessionId === id).length === before) {
+          yield* Effect.sleep("5 millis")
+        }
+        yield* client.InterruptSession({ id })
+        yield* Deferred.succeed(latch, undefined)
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            hub.holdOpen = null
+          }),
+        ),
+      )
+
+      const stopped = yield* sessionWhen(
+        id,
+        (one) => one.status === "idle" && !one.live && (one.stoppedAt ?? null) !== null,
+      )
+      assert.isNull(stopped.pause ?? null)
+      assert.strictEqual(sessionStatusLookOf(stopped), "stopped")
+      // Long enough for a "continue" that would have left.
+      yield* Effect.sleep("100 millis")
+      const lines = yield* conversationOf(client.WatchSession({ id }))
+      assert.notInclude(lines, "UserMessage: continue")
+      assert.notInclude(lines, "SessionNotice: core.sessions.quotaResumed")
+      assert.isFalse((yield* sessionWhen(id, () => true)).live)
     }),
   )
 
