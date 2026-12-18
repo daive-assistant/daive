@@ -1,8 +1,6 @@
 import {
-  bindingFor,
   type CatalogSnapshot,
   type Choices,
-  issueText,
   type Launchable,
   LaunchRefused,
   labelOn,
@@ -12,9 +10,7 @@ import {
   pageField,
   plan as planLaunch,
   QueueMessages,
-  type ReadState,
   type RunStart,
-  readKeyOf,
   type Subject,
   sessionPolicyOf,
   subjectKey,
@@ -22,7 +18,6 @@ import {
   type TargetRef,
   type TargetSnapshot,
   type Text,
-  Value,
   WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
@@ -32,15 +27,12 @@ import {
   Button,
   CopyButton,
   Dialog,
-  Disclosure,
   Dot,
   EmptyState,
   IconButton,
-  type LucideIcon,
   Menu,
   MiddleTruncate,
   RadioGroup,
-  SchemaFields,
   Select,
   SkeletonText,
   serverNow,
@@ -51,13 +43,11 @@ import {
   hrefOf,
   type LaunchInput,
   navigate,
-  PluginBoundary,
-  useActionLooks,
   usePageContext,
   usePath,
 } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Exit, Option, Schema } from "effect"
+import { Cause, Exit, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
   ChevronDown,
@@ -67,7 +57,6 @@ import {
   FolderPlus,
   Hourglass,
   Play,
-  Quote,
   ShieldMinus,
   TriangleAlert,
   Zap,
@@ -86,7 +75,6 @@ import {
   holderRunAtom,
   launchAtom,
   launchQueueAtom,
-  launchReadsAtom,
   pageOfRunAtom,
   refsKey,
   sessionOfRunAtom,
@@ -98,35 +86,34 @@ import { useMenuContext, useTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
 import {
   actionableNeeds,
-  actionDefOf,
   besidesFooter,
   choicesOf,
-  definitionIssuesOf,
-  fieldIssuesOf,
   firstWorkspaceOf,
   kindLabelOf,
   needTexts,
   opensPage,
   opensSession,
-  outsideInputsOf,
   picksWorkspace,
   placementOf,
   type QueueStart,
   queueStartOf,
   type Readiness,
   readinessOf,
-  readsToStart,
   routeAfterLaunch,
   sessionNamePlaceholder,
   valuesOf,
-  workspaceOptions,
 } from "../model/launchModel.ts"
 import { menuOf, snapshotsOf } from "../model/menuModel.ts"
+import {
+  LaunchForm,
+  LaunchNote,
+  launchFieldsOf,
+  type Reads,
+  useLaunchReads,
+  WorkspaceNeedSelect,
+} from "./LaunchForm.tsx"
 import { LaunchTargets } from "./LaunchTargets.tsx"
-import { fieldsOf } from "./launchFields.ts"
 import { SubjectTile } from "./SubjectLook.tsx"
-
-const isValue = Schema.is(Value)
 
 /** Whether a field of the form holds something (what it holds is not said). */
 const isFilled = (value: unknown) =>
@@ -270,43 +257,6 @@ const ReadinessLine = ({
   }
 }
 
-/** "What will run": the kind's own preview of the action, when its plugin draws one. */
-const WhatRuns = ({
-  launchable,
-  plan,
-}: {
-  readonly launchable: Launchable
-  readonly plan: ReturnType<typeof planLaunch>
-}) => {
-  const t = useT(CatalogWebMessages)
-  const look = useActionLooks().get(launchable.subject.kind)
-  const Preview = look?.value.Preview
-  if (look === undefined || Preview === undefined) return null
-  return (
-    <Disclosure title={t("whatRuns")} defaultOpen>
-      <div className="pt-2" data-testid="launch-preview">
-        <PluginBoundary plugin={look.plugin}>
-          <Preview def={actionDefOf(launchable)} plan={plan} />
-        </PluginBoundary>
-      </div>
-    </Disclosure>
-  )
-}
-
-/** One line to mind, with its icon: what it acts on, what it reads. */
-const Note = ({
-  children,
-  icon: Icon = TriangleAlert,
-}: {
-  readonly children: ReactNode
-  readonly icon?: LucideIcon
-}) => (
-  <p className="flex items-start gap-1.5 pt-1 text-small text-warning">
-    <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
-    <span>{children}</span>
-  </p>
-)
-
 /** The workspace a dialog opened on no target launches from, picked in the dialog. */
 interface WorkspacePick {
   readonly value: string | null
@@ -314,8 +264,11 @@ interface WorkspacePick {
   readonly onChange: (workspace: string) => void
 }
 
-/** The body of the dialog once the action, its targets and the catalog are known. */
-const LaunchForm = ({
+/**
+ * The body of the dialog once the action, its targets and the catalog are known: where it runs,
+ * then the form every launch shares (`LaunchForm`).
+ */
+const LaunchBody = ({
   launchable,
   snapshots,
   catalog,
@@ -341,12 +294,11 @@ const LaunchForm = ({
   const t = useT(CatalogWebMessages)
   const show = useText()
   const f = useFormatters()
-  const [reads, setReads] = useState<Readonly<Record<string, ReadState>>>({})
+  const [reads, setReads] = useState<Reads>({})
   const [refused, setRefused] = useState<Text | null>(null)
   // The run a refusal names: the same action already waits in the queue on this target.
   const [refusedRun, setRefusedRun] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const readMany = useAtomSet(launchReadsAtom, { mode: "promiseExit" })
   const start = useAtomSet(launchAtom, { mode: "promiseExit" })
   const sessionOf = useAtomSet(sessionOfRunAtom, { mode: "promiseExit" })
   const pageOf = useAtomSet(pageOfRunAtom, { mode: "promiseExit" })
@@ -368,50 +320,18 @@ const LaunchForm = ({
   )
 
   // The reads the plan asks for: each once, marked pending until the server answers.
-  useEffect(() => {
-    const wanted = readsToStart(planned, reads)
-    if (wanted.length === 0) return
-    setReads((known) => ({
-      ...known,
-      ...Object.fromEntries(wanted.map((one) => [readKeyOf(one), { _tag: "Pending" } as const])),
-    }))
-    void readMany({ payload: { reads: wanted } }).then((exit) => {
-      const failed: ReadState = {
-        _tag: "Failed",
-        reason: failureTextOf(exit) ?? CatalogWebMessages.text("readFailed"),
-      }
-      setReads((known) => ({
-        ...known,
-        ...(Exit.isSuccess(exit)
-          ? Object.fromEntries(exit.value.map((result) => [result.key, result.state]))
-          : Object.fromEntries(wanted.map((one) => [readKeyOf(one), failed]))),
-      }))
-    })
-  }, [planned, reads, readMany])
+  const plans = useMemo(() => [planned], [planned])
+  useLaunchReads(plans, reads, setReads)
 
   const session = opensSession(launchable.subject)
   // A session I leave unnamed takes its folder's name: the field shows it.
   const unnamed = sessionNamePlaceholder(launchable.subject, planned.placement)
-  const fieldLabel = (kind: string, field: string) =>
-    catalog.targetKinds.find((one) => one.kind === kind)?.fields.find((one) => one.name === field)
-      ?.label ?? null
   const [onlyTarget] = snapshots.length === 1 ? snapshots : []
-  const binding = onlyTarget === undefined ? undefined : bindingFor(launchable, onlyTarget.ref.kind)
-  // Why a field has its value, from the target ("The branch of the issue that blocks it").
-  const hintOf = (input: string): Text | undefined => {
-    const source = binding?.inputs?.[input]
-    return source?.from === "target" && source.field !== undefined
-      ? onlyTarget?.hints?.[source.field]
-      : undefined
-  }
-  const fields = fieldsOf(launchable, planned, snapshots, reads, fieldLabel).map((field) => {
-    const named =
-      unnamed !== null && field.name === "name" && field.kind === "text"
-        ? { ...field, placeholder: unnamed }
-        : field
-    const hint = hintOf(field.name)
-    return hint === undefined ? named : { ...named, help: hint }
-  })
+  const fields = launchFieldsOf(launchable, planned, snapshots, reads, catalog).map((field) =>
+    unnamed !== null && field.name === "name" && field.kind === "text"
+      ? { ...field, placeholder: unnamed }
+      : field,
+  )
   const values = valuesOf(planned)
   // What the kinds of its targets let a session use: shown, and warned about.
   const policy = sessionPolicyOf(
@@ -558,8 +478,6 @@ const LaunchForm = ({
 
   const kindLabel = show(kindLabelOf(catalog, launchable.subject))
   const description = show(launchable.description)
-  const issues = definitionIssuesOf(planned.needs)
-  const outsideInputs = outsideInputsOf(planned, launchable).map(show)
   const [firstTarget] = snapshots
   // A session opened on a workspace: its folder is said under the title, and "Workspace" has
   // nothing left to say. Kept while a name gives no place for a moment: the header does not jump.
@@ -591,13 +509,6 @@ const LaunchForm = ({
     })
     return () => cancelAnimationFrame(frame)
   }, [settled, readiness._tag])
-
-  const fieldIssues = Object.fromEntries(
-    Object.entries(fieldIssuesOf(planned)).map(([name, issue]) => [
-      name,
-      <TextView key={name} text={issue} />,
-    ]),
-  )
 
   return (
     <Dialog
@@ -755,17 +666,12 @@ const LaunchForm = ({
                   .map((one) => ({ value: one.id, label: one.name }))}
               />
             )}
-            {pickWorkspace === undefined ? null : (
-              <Select<string>
-                aria-label={t("workspace")}
+            {pickWorkspace?._tag !== "Workspace" ? null : (
+              <WorkspaceNeedSelect
+                need={pickWorkspace}
                 value={choices.workspace}
-                placeholder={t("need.workspace")}
+                workspaces={context.workspaces}
                 onChange={(workspace) => setChoices((now) => ({ ...now, workspace }))}
-                options={workspaceOptions(pickWorkspace, context.workspaces).map((one) => ({
-                  value: one.value,
-                  label: one.label,
-                  ...(one.linked ? { description: t("linked") } : {}),
-                }))}
               />
             )}
             {where === null ? (
@@ -794,94 +700,50 @@ const LaunchForm = ({
                 </span>
               </>
             )}
-            {launchable.effects === "external" ? <Note>{t("actsOutside")}</Note> : null}
+            {launchable.effects === "external" ? <LaunchNote>{t("actsOutside")}</LaunchNote> : null}
           </section>
         ) : null}
-        {fields.length === 0 ? null : (
-          <SchemaFields
-            fields={fields}
-            values={values}
-            issues={fieldIssues}
-            onChange={(name, value) => {
-              if (!isValue(value)) return
-              setChoices((now) => ({ ...now, inputs: { ...now.inputs, [name]: value } }))
-            }}
-          />
-        )}
-        {session && policy !== null ? (
-          <>
-            {policy.disallowedTools === undefined && policy.daiveTools === undefined ? null : (
-              <Note icon={ShieldMinus}>
-                {[
-                  ...(policy.disallowedTools === undefined
-                    ? []
-                    : [t("policy.denied", { tools: f.list(policy.disallowedTools) })]),
-                  ...(policy.daiveTools === undefined
-                    ? []
-                    : [
-                        policy.daiveTools.length === 0
-                          ? t("policy.noDaiveTool")
-                          : t("policy.daiveTools", { tools: f.list(policy.daiveTools) }),
-                      ]),
-                ].join(" ")}
-              </Note>
-            )}
-            {policy.modes === undefined ||
-            typeof values.mode !== "string" ||
-            policy.modes.some((mode) => mode === values.mode) ? null : (
-              <Banner tone="waiting" icon={TriangleAlert}>
-                {t("policy.mode")}
-              </Banner>
-            )}
-          </>
-        ) : null}
-        {planned.readsOutside ? (
-          <Note icon={Quote}>
-            <span data-testid="launch-reads-outside">
-              {outsideInputs.length === 0
-                ? t("readsOutside")
-                : t("readsOutsideNote", { inputs: f.list(outsideInputs) })}
-            </span>
-          </Note>
-        ) : null}
-        {session ? null : <WhatRuns launchable={launchable} plan={planned} />}
-        {issues.length === 0 ? null : (
-          <div
-            role="alert"
-            className="flex flex-col gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2.5 text-small text-danger"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className="font-medium">{t("issuesTitle")}</span>
-              {launchable.editor === undefined ? null : (
-                <a
-                  href={hrefOf(launchable.editor)}
-                  onClick={() => closeLaunch()}
-                  className="shrink-0 font-medium underline underline-offset-2"
-                >
-                  {t("openInEditor")}
-                </a>
-              )}
-            </div>
-            <ul className="flex list-disc flex-col gap-1 pl-4">
-              {issues.map((issue, index) => (
-                <li key={index}>
-                  <TextView text={issueText(issue)} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {sentences.length === 0 ? null : (
-          <Banner tone="waiting" icon={TriangleAlert}>
-            <ul className="flex flex-col gap-1">
-              {sentences.map((need, index) => (
-                <li key={index}>
-                  <TextView text={need} />
-                </li>
-              ))}
-            </ul>
-          </Banner>
-        )}
+        <LaunchForm
+          launchable={launchable}
+          planned={planned}
+          fields={fields}
+          values={values}
+          onInput={(name, value) =>
+            setChoices((now) => ({ ...now, inputs: { ...now.inputs, [name]: value } }))
+          }
+          between={
+            session && policy !== null ? (
+              <>
+                {policy.disallowedTools === undefined && policy.daiveTools === undefined ? null : (
+                  <LaunchNote icon={ShieldMinus}>
+                    {[
+                      ...(policy.disallowedTools === undefined
+                        ? []
+                        : [t("policy.denied", { tools: f.list(policy.disallowedTools) })]),
+                      ...(policy.daiveTools === undefined
+                        ? []
+                        : [
+                            policy.daiveTools.length === 0
+                              ? t("policy.noDaiveTool")
+                              : t("policy.daiveTools", { tools: f.list(policy.daiveTools) }),
+                          ]),
+                    ].join(" ")}
+                  </LaunchNote>
+                )}
+                {policy.modes === undefined ||
+                typeof values.mode !== "string" ||
+                policy.modes.some((mode) => mode === values.mode) ? null : (
+                  <Banner tone="waiting" icon={TriangleAlert}>
+                    {t("policy.mode")}
+                  </Banner>
+                )}
+              </>
+            ) : null
+          }
+          preview={!session}
+          needs={sentences}
+          onLeave={closeLaunch}
+        />
         {refused === null ? null : (
           <Banner tone="danger" icon={CircleAlert}>
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1036,7 +898,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
     )
   }
   return (
-    <LaunchForm
+    <LaunchBody
       launchable={launchable}
       snapshots={snapshots}
       catalog={catalog.catalog}

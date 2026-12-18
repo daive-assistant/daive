@@ -2,6 +2,7 @@ import { isRunUnderWay, type Run, TargetRef } from "@daive/sdk/contracts"
 import { DaiveClient, reconnecting, runAtom, watchAtom } from "@daive/sdk/web"
 import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
+import type { DraftEdits } from "../model/draftModel.ts"
 
 /** The catalog of the core: the SDK's subscription, one for the app and its plugins. */
 export { catalogAtom } from "@daive/sdk/web"
@@ -69,6 +70,15 @@ export const launchAtom = DaiveClient.mutation("Launch")
 /** My answer to a launch Claude drafted in a session: `Launch` or `Decline`. */
 export const answerLaunchAtom = DaiveClient.mutation("AnswerLaunch")
 export const launchReadsAtom = DaiveClient.mutation("ListLaunchReads")
+
+/**
+ * What I changed on the card of a launch Claude drafted (`requestKey` of its session and card),
+ * kept in memory while the tab lives: going to another page and back keeps it. `null`: as Claude
+ * wrote it.
+ */
+export const launchDraftAtom = Atom.family((_key: string) =>
+  Atom.make<DraftEdits | null>(null).pipe(Atom.keepAlive),
+)
 
 /**
  * The first value `pick` finds in the run `id` as it changes, once it has one or is no longer
