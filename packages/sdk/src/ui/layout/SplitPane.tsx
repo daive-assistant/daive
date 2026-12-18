@@ -11,7 +11,14 @@ import { cx } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { readStored, writeStored } from "../internal/storage.ts"
 import { ComponentsMessages } from "../messages.ts"
-import { controlledPane, fittedSizes, initialSizes, type PaneRule, resizePane } from "./split.ts"
+import {
+  controlledPane,
+  coveringPane,
+  fittedSizes,
+  initialSizes,
+  type PaneRule,
+  resizePane,
+} from "./split.ts"
 
 export interface SplitPaneItem extends PaneRule {
   /** What the pane holds, for the handle's name ("Files"). */
@@ -31,6 +38,11 @@ export interface SplitPaneProps {
   readonly orientation?: "horizontal" | "vertical" | undefined
   /** Exactly one pane fills (`default: "fill"`); the others have a size in px. */
   readonly panes: ReadonlyArray<SplitPaneItem>
+  /**
+   * Below this width of the split, px, a pane that is not the filling one covers it when open,
+   * with no handle; the filling one stays mounted underneath. Horizontal splits only.
+   */
+  readonly cover?: number | undefined
   readonly className?: string | undefined
 }
 
@@ -39,9 +51,16 @@ const BIG_STEP = 50
 
 /**
  * Panes with draggable handles: a 1 px line in a 6 px grip, arrows move it by 10 px
- * (Shift: 50), Home and End go to the bounds, a double click restores the default.
+ * (Shift: 50), Home and End go to the bounds, a double click restores the default. Narrower than
+ * `cover`, an open fixed pane lies over the filling one instead.
  */
-export const SplitPane = ({ id, orientation = "horizontal", panes, className }: SplitPaneProps) => {
+export const SplitPane = ({
+  id,
+  orientation = "horizontal",
+  panes,
+  cover,
+  className,
+}: SplitPaneProps) => {
   const t = useT(ComponentsMessages)
   const key = `daive.split.${id}`
   const ownId = useId()
@@ -120,12 +139,13 @@ export const SplitPane = ({ id, orientation = "horizontal", panes, className }: 
     panes.flatMap((pane) => (pane.collapsed === undefined ? [] : [[pane.id, pane.collapsed]])),
   )
   const shown = fittedSizes(panes, sizes, held, extent)
+  const covering = horizontal ? coveringPane(panes, held, cover, extent) : null
 
   return (
     <div
       ref={container}
       className={cx(
-        "flex min-h-0 min-w-0",
+        "relative flex min-h-0 min-w-0",
         horizontal ? "flex-row" : "flex-col",
         dragging !== null &&
           (horizontal ? "cursor-col-resize select-none" : "cursor-row-resize select-none"),
@@ -139,16 +159,22 @@ export const SplitPane = ({ id, orientation = "horizontal", panes, className }: 
         const controlled = controlledPane(panes, index)
         const handlePane = controlled === null ? undefined : panes[controlled]
         const handleSize = handlePane === undefined ? undefined : shown[handlePane.id]
+        // The same node either way: what it holds is never remounted when it starts covering.
+        const covers = covering === pane.id
         return (
           <div key={pane.id} className="contents">
             <div
               id={paneId}
+              data-covering={covers ? "" : undefined}
               className={cx(
-                "relative min-h-0 min-w-0 overflow-hidden",
+                "min-h-0 min-w-0 overflow-hidden",
+                covers ? "absolute inset-0 z-20" : "relative",
                 fill ? "flex-1" : "shrink-0",
               )}
               style={
-                fill
+                covers
+                  ? undefined
+                  : fill
                   ? horizontal
                     ? { minWidth: pane.min }
                     : { minHeight: pane.min }
@@ -161,7 +187,8 @@ export const SplitPane = ({ id, orientation = "horizontal", panes, className }: 
             </div>
             {index === panes.length - 1 ||
             handlePane === undefined ||
-            handlePane.collapsed !== undefined ? null : (
+            handlePane.collapsed !== undefined ||
+            covering === handlePane.id ? null : (
               // biome-ignore lint/a11y/useSemanticElements: a focusable window splitter (WAI-ARIA), not a thematic break.
               <div
                 role="separator"

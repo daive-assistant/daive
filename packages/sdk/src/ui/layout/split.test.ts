@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { controlledPane, fittedSizes, initialSizes, type PaneRule, resizePane } from "./split.ts"
+import {
+  controlledPane,
+  coveringPane,
+  fittedSizes,
+  initialSizes,
+  type PaneRule,
+  resizePane,
+} from "./split.ts"
 
 const PANES: ReadonlyArray<PaneRule> = [
   { id: "list", min: 240, max: 480, default: 320 },
@@ -50,6 +57,19 @@ describe("split", () => {
     expect(fittedSizes(PANES, sizes, {}, 500)).toEqual({ list: 240 })
     // Before it is measured: as kept.
     expect(fittedSizes(PANES, sizes, {}, null)).toEqual({ list: 480 })
+  })
+
+  it("lays the last open fixed pane over the filling one below the cover width", () => {
+    const panes: ReadonlyArray<PaneRule> = [
+      { id: "main", min: 400, default: "fill" },
+      { id: "side", min: 360, default: 580 },
+    ]
+    expect(coveringPane(panes, {}, 780, 779)).toBe("side")
+    expect(coveringPane(panes, {}, 780, 780)).toBeNull()
+    // Closed (held at 0), no cover, or not measured yet: nothing covers.
+    expect(coveringPane(panes, { side: 0 }, 780, 500)).toBeNull()
+    expect(coveringPane(panes, {}, undefined, 500)).toBeNull()
+    expect(coveringPane(panes, {}, 780, null)).toBeNull()
   })
 
   it("keeps a held pane at its size and fits the others around it", () => {

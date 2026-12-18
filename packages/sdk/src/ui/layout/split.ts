@@ -75,6 +75,22 @@ export const resizePane = (input: {
 }
 
 /**
+ * The fixed pane that covers the filling one: below `cover` px of the split, the last fixed pane
+ * open (not `held`) lies over it, the filling pane staying mounted underneath. `null` when the
+ * split is wide enough, has no `cover`, is not measured yet, or has no such pane open.
+ */
+export const coveringPane = (
+  panes: ReadonlyArray<PaneRule>,
+  held: Readonly<Record<string, number>>,
+  cover: number | undefined,
+  container: number | null,
+): string | null => {
+  if (cover === undefined || container === null || container >= cover) return null
+  const open = panes.filter((pane) => pane.default !== "fill" && held[pane.id] === undefined)
+  return open.at(-1)?.id ?? null
+}
+
+/**
  * The sizes to draw: `sizes`, with each fixed pane held to what is left once the filling pane has
  * its minimum and the other fixed panes theirs, so that a width kept from a wider window (or a
  * panel that opens in a narrow one) never pushes the filling pane out of sight. A pane held at
