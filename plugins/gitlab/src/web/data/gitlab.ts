@@ -1,9 +1,14 @@
-import type { DataSourceStatus } from "@daive/sdk/contracts"
-import { DaiveClient, type NavBadge, pluginClient, watchAtom } from "@daive/sdk/web"
+import {
+  DaiveClient,
+  type NavBadge,
+  pluginClient,
+  sourceStatusAtom,
+  watchAtom,
+} from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { GitLabMessages } from "../../messages.ts"
 import { GitLabPlugin } from "../../shared/plugin.ts"
-import { badgeStateOf, listSourcesOf } from "../model/list.ts"
+import { badgeStateOf } from "../model/list.ts"
 
 /** The client of the plugin's RPCs, on its own WebSocket. */
 export const GitLabClient = pluginClient(GitLabPlugin)
@@ -16,17 +21,11 @@ export const viewsAtom = watchAtom(GitLabClient, "WatchMergeRequestViews", undef
   Atom.keepAlive,
 )
 
-/** Every instance of every data source, as the core watches them. */
-const dataSourcesAtom = watchAtom(DaiveClient, "WatchDataSources", undefined).pipe(Atom.keepAlive)
-
 /**
  * How the reads of the list go: the instance of the synced merge requests, which every view
  * filters; none before the core said.
  */
-export const syncAtom = Atom.make((get): ReadonlyArray<DataSourceStatus> => {
-  const all = get(dataSourcesAtom)
-  return AsyncResult.isSuccess(all) ? listSourcesOf(all.value) : []
-})
+export const syncAtom = sourceStatusAtom(GitLabPlugin, "synced")
 
 /** Reads one instance of a source now; answers once its read ended. */
 export const refreshAtom = DaiveClient.mutation("RefreshDataSource")
@@ -53,7 +52,7 @@ export const matchesAtom = Atom.family((query: string) =>
  * that says so while the synced merge requests cannot be read (never the count of an earlier read).
  */
 export const attentionBadgeAtom = Atom.make((get): NavBadge | null => {
-  const failing = get(syncAtom).some((one) => one.source === "synced" && one.state === "failing")
+  const failing = get(syncAtom).some((one) => one.state === "failing")
   const views = get(viewsAtom)
   const state = badgeStateOf(
     failing,
