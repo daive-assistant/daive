@@ -544,7 +544,7 @@ describe("the action definition of an agent", () => {
 })
 
 describe("the session of a run of an agent", () => {
-  it("is named by keys, with the agent's model, autonomy, limit, result and tools", () => {
+  it("is named by keys, with the agent's model, autonomy, limit, result and tools, and may sleep", () => {
     const spec = sessionSpecOf(
       { ...fixCi, tools: ["gitlab.read_merge_request", "gitlab.post_review"] },
       runOf("fix-ci", { mr: [MR_42] }),
@@ -553,6 +553,7 @@ describe("the session of a run of an agent", () => {
       title: "fix-ci · team/api!42",
       permissionMode: "default",
       result: { verdict: true, outputs: [] },
+      canSleep: true,
       model: "sonnet",
       effort: "medium",
       maxTurns: 60,
@@ -566,6 +567,7 @@ describe("the session of a run of an agent", () => {
       title: "fix-ci · api",
       permissionMode: "default",
       result: { verdict: true, outputs: [] },
+      canSleep: true,
     })
   })
 

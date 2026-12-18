@@ -3,6 +3,7 @@ import { CatalogRegistry } from "@daive/sdk/i18n"
 import { toolOf } from "@daive/sdk/plugin"
 import {
   conversation,
+  coreTools,
   defineCue,
   defineSandboxPlugin,
   SandboxControl,
@@ -170,6 +171,33 @@ const QUEUE_HOLD_CONVERSATION = conversation(QUEUE_HOLD, {
   ],
 })
 
+/**
+ * « Fix the pipeline » played by a Claude that waits for the pipeline of `team/api!42` instead of
+ * polling: it sleeps until the pipeline fails, 45 minutes at most (`gitlab/pipeline-fails` wakes
+ * it); woken, it declares its verdict. Its run waits, not for me, while it sleeps.
+ */
+export const FIX_SLEEPS = "fix-the-pipeline-sleeps"
+
+const FIX_SLEEPS_CONVERSATION = conversation(FIX_SLEEPS, {
+  turns: [
+    [
+      step.say("The pipeline of team/api!42 still runs. I will wait for it to fail."),
+      step.callDaive(coreTools.sleepUntil, {
+        minutes: 45,
+        event: "gitlab.merge_request.pipelineFinished",
+        about: "team/api!42",
+        where: "pipeline:failed",
+        note: "read the failed jobs and find the cause",
+      }),
+      step.say("Asleep until it fails, 45 minutes at most."),
+    ],
+    [
+      step.say("Woken up: the unit job fails on the login test."),
+      verdict("ok", "The unit job fails on an outdated login test."),
+    ],
+  ],
+})
+
 /** `agent:<name>`, the action of a seeded agent. */
 const actionOf = (name: string) => `agent:${name}`
 
@@ -202,9 +230,21 @@ export const QUEUE_PAST_MINUTES: Readonly<Record<string, ReadonlyArray<number>>>
 
 /**
  * The cues of the queue: six agents launched at once, one of them let to end, Claude's limit
- * reached for an hour.
+ * reached for an hour. And « Fix the pipeline » launched on `team/api!42` by a Claude that sleeps.
  */
 const QUEUE_CUES = [
+  defineCue({
+    name: "fix-sleeps",
+    description: "« Fix the pipeline » launched on team/api!42: Claude sleeps until its pipeline fails",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        const control = yield* SandboxControl
+        const action = actionOf(FIX_THE_PIPELINE.name)
+        yield* control.playConversation(FIX_SLEEPS, { action })
+        yield* control.launch({ action, targets: [mergeRequest("1042")] })
+      }),
+  }),
   defineCue({
     name: "queue-six",
     description:
@@ -259,7 +299,8 @@ const QUEUE_CUES = [
  * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
  * review, which asks me first. The Author plays `agent-author` once its first message is
  * `/conversation agent-author`. `empty` writes nothing. The cues of the queue (`queue-six`,
- * `finish-one`, `quota-full`) fill it, let it move and hold it.
+ * `finish-one`, `quota-full`) fill it, let it move and hold it; `fix-sleeps` launches an agent
+ * whose Claude sleeps until the pipeline fails.
  */
 export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) => (seed.profile === "ready" ? writeAgents(seed) : Effect.void),
@@ -311,5 +352,6 @@ export default defineSandboxPlugin(AgentsPlugin, {
     }),
     AUTHOR_CONVERSATION,
     QUEUE_HOLD_CONVERSATION,
+    FIX_SLEEPS_CONVERSATION,
   ],
 })

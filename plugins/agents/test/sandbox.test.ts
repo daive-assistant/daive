@@ -32,7 +32,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Stream } from "effect"
+import { Effect, FileSystem, Option, Stream } from "effect"
 import sandbox, {
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
@@ -421,6 +421,61 @@ describe("the agents plugin in the sandbox", () => {
           )
         }),
       ),
+    120_000,
+  )
+
+  it.live(
+    "keeps an agent's run waiting while its Claude sleeps, across a restart, then it succeeds",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-agents-sleep-" })
+        const daive = (seed: string) =>
+          SandboxTestApp({ project: PROJECT, home, seed, vault: "file" })
+        /** The run of « Fix the pipeline » once `when` holds of it. */
+        const runWhen = (when: (run: Run) => boolean) =>
+          Effect.gen(function* () {
+            const core = yield* coreClient
+            const [one] = yield* until(
+              core.WatchRuns({ subject: subjectKey(FIX), limit: 10 }),
+              (all) => all.length === 1,
+            )
+            return yield* until(core.WatchRun({ id: one?.id ?? "" }), when)
+          })
+        const asleep = (run: Run) =>
+          run.status === "waiting" &&
+          run.waits.some((wait) => wait._tag === "Kind" && wait.id === "sleep")
+
+        const until1 = yield* Effect.gen(function* () {
+          const sandbox = yield* sandboxClient
+          yield* mergeRequestRead
+          yield* fixOffered
+          yield* sandbox.Happen({ cue: "agents/fix-sleeps" })
+          const waiting = yield* runWhen(asleep)
+          const [wait] = waiting.waits
+          // It waits for the world, not for me, until the deadline Claude gave.
+          assert.isFalse(waiting.waitingForMe)
+          assert.isAbove(wait?._tag === "Kind" ? (wait.until ?? 0) : 0, Date.now() + 40 * 60_000)
+          return wait?._tag === "Kind" ? wait.until : null
+        }).pipe(Effect.provide(daive("ready")), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const sandbox = yield* sandboxClient
+          // Back: still waiting, until the same deadline, while its session sleeps.
+          const back = yield* runWhen(asleep)
+          assert.deepStrictEqual(
+            back.waits.map((wait) => (wait._tag === "Kind" ? wait.until : null)),
+            [until1],
+          )
+          // The pipeline fails: Claude wakes up, and the run ends with its verdict.
+          yield* sandbox.Happen({ cue: "pipeline-fails" })
+          const done = yield* runWhen(ended)
+          assert.deepStrictEqual(
+            [done.status, done.result?.verdict, done.waits],
+            ["succeeded", "ok", []],
+          )
+        }).pipe(Effect.provide(daive("empty")), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )
 })
