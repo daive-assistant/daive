@@ -89,6 +89,8 @@ const SDK_I18N_REACT = module("@daive/sdk/i18n/react")
 const SDK_UI = module("@daive/sdk/ui")
 const SDK_UI_CONTENT = module("@daive/sdk/ui/content")
 const SDK_THEME = module("@daive/sdk/theme.css")
+/** The handle a plugin is declared with (`definePlugin`), read by every side of it. */
+const SDK_PLUGIN = module("@daive/sdk/plugin")
 const SDK_SERVER = module("@daive/sdk/server")
 const SDK_WEB = module("@daive/sdk/web")
 const SDK_SANDBOX = module("@daive/sdk/sandbox")
@@ -122,6 +124,7 @@ export const SDK_ENTRIES: Readonly<Record<string, string>> = {
   "./i18n/react": "src/i18n/react.tsx",
   "./ui": "src/ui/index.ts",
   "./ui/content": "src/ui/content/index.ts",
+  "./plugin": "src/plugin/index.ts",
   "./server": "src/server/index.ts",
   "./web": "src/web/index.ts",
   "./sandbox": "src/sandbox/index.ts",
@@ -189,10 +192,17 @@ export const RULES: ReadonlyArray<Rule> = [
     relative: ["src/ui/**", entry("./i18n"), entry("./i18n/react")],
   },
   {
+    // The handle: data and types, which every side of a plugin reads. Nothing of a side.
+    name: "sdk/plugin",
+    files: "packages/sdk/src/plugin/**",
+    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N],
+    relative: ["src/plugin/**", entry("./contracts"), entry("./i18n")],
+  },
+  {
     name: "sdk/server",
     files: "packages/sdk/src/server/**",
-    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N],
-    relative: ["src/server/**", entry("./contracts"), entry("./i18n")],
+    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_PLUGIN],
+    relative: ["src/server/**", entry("./contracts"), entry("./i18n"), entry("./plugin")],
   },
   {
     name: "sdk/web",
@@ -207,9 +217,11 @@ export const RULES: ReadonlyArray<Rule> = [
       SDK_I18N_REACT,
       SDK_UI,
       SDK_UI_CONTENT,
+      SDK_PLUGIN,
     ],
     relative: [
       "src/web/**",
+      entry("./plugin"),
       entry("./contracts"),
       entry("./i18n"),
       entry("./i18n/react"),
@@ -220,8 +232,14 @@ export const RULES: ReadonlyArray<Rule> = [
   {
     name: "sdk/sandbox",
     files: "packages/sdk/src/sandbox/**",
-    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_SERVER],
-    relative: ["src/sandbox/**", entry("./contracts"), entry("./i18n"), entry("./server")],
+    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_SERVER, SDK_PLUGIN],
+    relative: [
+      "src/sandbox/**",
+      entry("./contracts"),
+      entry("./i18n"),
+      entry("./server"),
+      entry("./plugin"),
+    ],
   },
 
   // The core, folder by folder: one package, whose parts meet only where they are meant to.
@@ -239,7 +257,17 @@ export const RULES: ReadonlyArray<Rule> = [
     name: "core/server",
     files: "packages/core/src/server/**",
     // The Agent SDK and zod are each the import of one file (`EXCLUSIVES`).
-    allow: [EFFECT, PLATFORM_NODE, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SERVER, AGENT_SDK, ZOD],
+    allow: [
+      EFFECT,
+      PLATFORM_NODE,
+      NODE,
+      SDK_CONTRACTS,
+      SDK_I18N,
+      SDK_PLUGIN,
+      SDK_SERVER,
+      AGENT_SDK,
+      ZOD,
+    ],
     relative: ["src/server/**", "src/project/index.ts"],
   },
   {
@@ -322,6 +350,7 @@ export const RULES: ReadonlyArray<Rule> = [
       NODE,
       SDK_CONTRACTS,
       SDK_I18N,
+      SDK_PLUGIN,
       SDK_SERVER,
       SDK_SANDBOX,
       ANY_PLUGIN,
@@ -360,6 +389,7 @@ export const RULES: ReadonlyArray<Rule> = [
       CORE_TESTING,
       SDK_CONTRACTS,
       SDK_I18N,
+      SDK_PLUGIN,
       SDK_SERVER,
       SDK_SANDBOX,
       YAML,
@@ -377,6 +407,7 @@ export const RULES: ReadonlyArray<Rule> = [
       CORE_COMPOSITION,
       SDK_CONTRACTS,
       SDK_I18N,
+      SDK_PLUGIN,
       SDK_SERVER,
       SDK_SANDBOX,
     ],
@@ -393,21 +424,21 @@ export const RULES: ReadonlyArray<Rule> = [
   {
     name: "plugin, shared",
     files: plugin("src/shared/**"),
-    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, PLUGIN_SHARED],
+    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_PLUGIN, PLUGIN_SHARED],
     relative: ["src/shared/**", ...PLUGIN_SELF],
   },
   {
     // Any other file at the root of src (`messages.ts` is the rule above's): shared declarations.
     name: "plugin, another file at the root of src",
     files: plugin("src/*.ts"),
-    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, PLUGIN_SHARED],
+    allow: [EFFECT, SDK_CONTRACTS, SDK_I18N, SDK_PLUGIN, PLUGIN_SHARED],
     relative: ["src/shared/**", "src/*.ts"],
     absent: "no plugin keeps a file at the root of its src but messages.ts",
   },
   {
     name: "plugin, server",
     files: plugin("src/server/**"),
-    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SERVER, PLUGIN_SERVER],
+    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N, SDK_PLUGIN, SDK_SERVER, PLUGIN_SERVER],
     relative: ["src/server/**", "src/shared/**", "src/*.ts"],
     ownDependencies: true,
   },
@@ -425,7 +456,7 @@ export const RULES: ReadonlyArray<Rule> = [
     // sandbox loads. Written against the SDK's sandbox part, never the core nor the sandbox itself.
     name: "plugin, sandbox",
     files: plugin("src/sandbox/**"),
-    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N, SDK_SANDBOX, PLUGIN_SHARED],
+    allow: [EFFECT, NODE, SDK_CONTRACTS, SDK_I18N, SDK_PLUGIN, SDK_SANDBOX, PLUGIN_SHARED],
     relative: ["src/sandbox/**", "src/shared/**", ...PLUGIN_SELF],
   },
   {
@@ -441,6 +472,7 @@ export const RULES: ReadonlyArray<Rule> = [
       SDK_I18N_REACT,
       SDK_UI,
       SDK_UI_CONTENT,
+      SDK_PLUGIN,
       SDK_WEB,
       PLUGIN_WEB,
     ],
@@ -457,6 +489,7 @@ export const RULES: ReadonlyArray<Rule> = [
       SDK_CONTRACTS,
       SDK_I18N,
       SDK_I18N_REACT,
+      SDK_PLUGIN,
       SDK_SERVER,
       SDK_WEB,
       SANDBOX_TESTING,

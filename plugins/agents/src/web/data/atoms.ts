@@ -8,7 +8,8 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { AgentMessages } from "../../messages.ts"
-import { AgentRpcs } from "../../shared/rpcs.ts"
+import { AgentsPlugin } from "../../shared/plugin.ts"
+import type { AgentRpcs } from "../../shared/rpcs.ts"
 import type { Draft } from "../model/editor.ts"
 import { AGENT_KIND } from "../model/list.ts"
 
@@ -19,10 +20,7 @@ export const PLUGIN_ID = "agents"
  * The client of this plugin's RPCs, on its own WebSocket. Its type is written: inferred, so many
  * RPCs are more than a declaration file holds.
  */
-export const AgentClient: PluginClient<RpcGroup.Rpcs<typeof AgentRpcs>> = pluginClient(
-  PLUGIN_ID,
-  AgentRpcs,
-)
+export const AgentClient: PluginClient<RpcGroup.Rpcs<typeof AgentRpcs>> = pluginClient(AgentsPlugin)
 
 /** Every agent, followed live; subscribed again when the connection comes back. */
 export const agentsAtom = watchAtom(AgentClient, "WatchAgents", undefined).pipe(Atom.keepAlive)

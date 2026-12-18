@@ -33,7 +33,7 @@ describe("the plugins the shell mounts", () => {
 })
 
 describe("the view of the plugins' web sides", () => {
-  const web = {}
+  const web = { id: "any" }
   const active = [
     listed("zeta", "active", { name: "Zeta", category: "tooling" }),
     listed("alpha", "active", { name: "Alpha" }),

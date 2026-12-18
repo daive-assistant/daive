@@ -11,6 +11,7 @@ import {
   DIGEST_HASH,
   fingerprintsOfTexts,
 } from "../shared/folderDigest.ts"
+import { ScriptsPlugin } from "../shared/plugin.ts"
 import {
   SCRIPT_FILE,
   SCRIPT_FILE_VERSION,
@@ -328,7 +329,7 @@ const sha256 = (data: string | Uint8Array): string =>
 const encodeApprovals = Schema.encodeSync(ApprovalsFile)
 
 /** Writes each seeded script's folder in my scripts, then approves each as written. */
-const writeScripts = (seed: SeedContext) =>
+const writeScripts = (seed: SeedContext<typeof ScriptsPlugin>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -362,7 +363,7 @@ const writeScripts = (seed: SeedContext) =>
  * opened for its action (`script:<name>`). Claude docked beside the editor writes « Count my open
  * merge requests » (`script-author`). `empty` writes nothing.
  */
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(ScriptsPlugin, {
   seed: (seed) => (seed.profile === "ready" ? writeScripts(seed) : Effect.void),
   conversations: [
     conversation("summarize", {

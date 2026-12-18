@@ -11,7 +11,7 @@ import {
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber, Stream } from "effect"
 import { SEEDED_COUNT, WAVES_FILE } from "../src/sandbox/index.ts"
-import { HelloRpcs } from "../src/shared/rpcs.ts"
+import { Hello } from "../src/shared/plugin.ts"
 
 /** The project of the example, whose sandbox these tests run. */
 const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
@@ -71,7 +71,7 @@ describe("the sandbox of the hello example", () => {
           "Ada waved back.",
         ])
         // The call reached the plugin: its page shows the counter one further.
-        const client = yield* pluginClient("hello", HelloRpcs)
+        const client = yield* pluginClient(Hello)
         assert.strictEqual((yield* client.Greet({ name: "Grace" })).count, SEEDED_COUNT + 2)
       }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
     }),

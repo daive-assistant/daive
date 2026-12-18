@@ -76,6 +76,10 @@ const loadPlugin = async (
   }
   const side = (await parts.web()).default
   if (side === undefined) throw new Error("its web entry has no default export")
+  // Its handle's id, as `definePlugin` was given it: one written for another plugin is not its.
+  if (side.id !== id) {
+    throw new Error(`its web side is declared for ${String(side.id)}; its manifest says ${id}`)
+  }
   return side
 }
 

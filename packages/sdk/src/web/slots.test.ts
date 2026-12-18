@@ -4,7 +4,11 @@ import { type LoadedPlugin, lookSlotsOf } from "./slots.tsx"
 
 const Icon: IconComponent = () => null
 
-const plugin = (id: string, web: WebPlugin): LoadedPlugin => ({ id, name: id, web })
+const plugin = (id: string, web: Omit<WebPlugin, "id">): LoadedPlugin => ({
+  id,
+  name: id,
+  web: { ...web, id },
+})
 
 describe("lookSlotsOf", () => {
   it("keeps the target looks of a plugin's own kinds and tells the others", () => {

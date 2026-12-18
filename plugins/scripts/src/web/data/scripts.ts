@@ -9,7 +9,8 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { ScriptMessages } from "../../messages.ts"
-import { ScriptRpcs } from "../../shared/rpcs.ts"
+import { ScriptsPlugin } from "../../shared/plugin.ts"
+import type { ScriptRpcs } from "../../shared/rpcs.ts"
 import type { BufferState } from "../model/buffer.ts"
 
 /** The plugin's id: its pages are under `/p/scripts`. */
@@ -19,10 +20,8 @@ export const PLUGIN_ID = "scripts"
  * The client of this plugin's RPCs, on its own WebSocket. Its type is written: inferred, so many
  * RPCs are more than a declaration file holds.
  */
-export const ScriptClient: PluginClient<RpcGroup.Rpcs<typeof ScriptRpcs>> = pluginClient(
-  PLUGIN_ID,
-  ScriptRpcs,
-)
+export const ScriptClient: PluginClient<RpcGroup.Rpcs<typeof ScriptRpcs>> =
+  pluginClient(ScriptsPlugin)
 
 /** Every script, followed live (a save, a file changed by hand); subscribed again once reconnected. */
 export const scriptsAtom = watchAtom(ScriptClient, "WatchScripts", undefined).pipe(Atom.keepAlive)

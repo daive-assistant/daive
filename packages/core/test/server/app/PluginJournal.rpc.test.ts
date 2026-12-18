@@ -2,7 +2,7 @@ import { dataSourceId } from "@daive/sdk/contracts"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Layer, Logger, References } from "effect"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { eventually, first, TALLY } from "../../helpers.ts"
 
 /** The one instance of Tally's data source, as the core names it. */
@@ -37,7 +37,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
   describe("an entry about a row of its store", () => {
     it.effect("is an event of the plugin's own, about that row, which everyone reads", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* tally.Record({ name: "tick.added", id: 7, data: { parity: "odd" } })
         const history = yield* tally.History({ id: 7 })
         assert.strictEqual(history.length, 1)
@@ -62,7 +62,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
 
     it.effect("is read back with the others about that row alone, the newest first", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* tally.Record({ name: "tick.added", id: 8, data: { parity: "even" } })
         yield* tally.Record({ name: "tick.added", id: 8, data: { parity: "odd" } })
         const history = yield* tally.History({ id: 8 })
@@ -76,7 +76,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
 
     it.effect("says whether it was recorded: the same occurrence is recorded once", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const entry = { name: "tick.added", id: 30, data: { parity: "even" } }
         assert.isTrue(yield* tally.Record({ ...entry, key: "30:t1" }))
         assert.isFalse(yield* tally.Record({ ...entry, key: "30:t1" }))
@@ -91,7 +91,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
     it.effect("is Daive's own while the read that found its write is told, and only then", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         // After the first read of the instance, which tells nobody.
         yield* first(client.WatchDataSources(), (all) =>
           all.some((one) => one.id === TICKS && one.readAt !== null),
@@ -129,7 +129,7 @@ layer(TestApp({ plugins: [TALLY] }).pipe(Layer.provide(Collected)), {
   describe("an entry the events refuse", () => {
     it.effect("is a bug of the plugin: logged as its own, and nothing is recorded", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const before = refusals().length
         // An event it did not declare, fields that do not follow it, a kind it is not about.
         assert.isFalse(yield* tally.Record({ name: "tick.melted", id: 20 }))

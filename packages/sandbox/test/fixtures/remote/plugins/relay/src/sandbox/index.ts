@@ -7,6 +7,7 @@ import {
 } from "@daive/sdk/sandbox"
 import { Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { Relay } from "../shared/plugin.ts"
 
 const Item = Schema.Struct({ id: Schema.String, title: Schema.String })
 const World = Schema.Struct({ items: Schema.Array(Item) })
@@ -50,7 +51,7 @@ const routes = Layer.unwrap(
   }),
 )
 
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(Relay, {
   remote: { routes },
   seed: (seed) =>
     seed.remoteUrl === null ? Effect.void : seed.settings.save({ address: seed.remoteUrl }),

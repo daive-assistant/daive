@@ -14,7 +14,7 @@ const plugin = (id: string, pages: ReadonlyArray<PluginPage>): LoadedPlugin => (
   id,
   name: id,
   category: "work",
-  web: { pages },
+  web: { id, pages },
 })
 
 describe("the core routes", () => {

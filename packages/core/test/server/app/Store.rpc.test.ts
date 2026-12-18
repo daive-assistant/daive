@@ -7,7 +7,7 @@ import { Effect, FileSystem } from "effect"
 import { Home } from "../../../src/server/platform/index.ts"
 import { STORE_FILE, STORE_FOLDER } from "../../../src/server/store/index.ts"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
 
 /** The one instance of Tally's data source, as the core names it. */
@@ -87,7 +87,7 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
     it.effect("is read now when asked, by its id or with every other", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* ticksWhen(read)
         yield* tally.Bump()
         yield* tally.Bump()
@@ -113,7 +113,7 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
     it.effect("says it fails in its plugin's words, keeps what it held, then reads again", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const before = yield* tally.Ticks({})
         yield* tally.Break({ broken: true })
         yield* client.RefreshDataSource({ id: TICKS })
@@ -150,7 +150,7 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
     it.effect("is told by plugin and by kind, and kept in one file of the home", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* client.RefreshDataSource({ id: TICKS })
         const held = (yield* tally.Ticks({})).length
         const info = yield* client.ListStoreInfo()
@@ -169,7 +169,7 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
     it.effect("is emptied and read again when asked, which tells nobody", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* tally.Bump()
         yield* client.RefreshDataSource({ id: TICKS })
         const ticks = yield* tally.Ticks({})
@@ -247,7 +247,7 @@ layer(App, { excludeTestServices: true })("the store over WebSocket", (it) => {
     it.effect("leave with the client the core gave it, and no trace header", () =>
       Effect.gen(function* () {
         const { url, asked } = yield* listener
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         assert.strictEqual(yield* tally.Fetch({ url }), 204)
         assert.strictEqual(asked.length, 1)
         assert.isUndefined(asked[0]?.traceparent)

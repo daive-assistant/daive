@@ -24,7 +24,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
 import { REVIEW_AND_TELL } from "../src/sandbox/index.ts"
-import { ScriptRpcs } from "../src/shared/rpcs.ts"
+import { ScriptsPlugin } from "../src/shared/plugin.ts"
 
 // The real app and real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
@@ -42,7 +42,7 @@ const SCRIPT = { kind: "script", name: REVIEW_AND_TELL.name } as const
  * the GitLab plugin's operations are there.
  */
 const gitlabModuleWritten = Effect.gen(function* () {
-  const scripts = yield* pluginClient("scripts", ScriptRpcs)
+  const scripts = yield* pluginClient(ScriptsPlugin)
   const written = scripts
     .ListScriptTypes({ script: null })
     .pipe(Effect.map((types) => types.libraries.some((one) => one.specifier === "daive:gitlab")))

@@ -6,7 +6,7 @@ import { Effect, FileSystem, Option, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { first, keyOf, TALLY } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -76,7 +76,7 @@ describe("the stores of the plugins, read by a run's body", () => {
     withApp((workspace) =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* client.RefreshDataSource({ id: dataSourceId("tally", "ticks", "all") })
         yield* tally.Bump()
         yield* tally.Bump()

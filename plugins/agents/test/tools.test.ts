@@ -20,7 +20,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { type AgentDocument, AgentRpcs, DOCUMENT_VERSION } from "../src/shared/index.ts"
+import { type AgentDocument, AgentsPlugin, DOCUMENT_VERSION } from "../src/shared/index.ts"
 
 /**
  * Which of GitLab's operations a session of this plugin is given: a read to every session, a write
@@ -88,7 +88,7 @@ const resultOf = (events: ReadonlyArray<SessionEntry["event"]>, tool: string) =>
 const launched = (document: AgentDocument) =>
   Effect.gen(function* () {
     const core = yield* coreClient
-    const agents = yield* pluginClient("agents", AgentRpcs)
+    const agents = yield* pluginClient(AgentsPlugin)
     yield* agents.SaveAgent({ document, previous: null, base: null })
     const subject = { kind: "agent", name: document.name }
     const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
@@ -126,7 +126,7 @@ describe("GitLab's operations in the sessions of the agents plugin", () => {
       onReady(
         Effect.gen(function* () {
           const core = yield* coreClient
-          const agents = yield* pluginClient("agents", AgentRpcs)
+          const agents = yield* pluginClient(AgentsPlugin)
           yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
             it.operations.some((one) => one.id === "gitlab.post_review"),
           )

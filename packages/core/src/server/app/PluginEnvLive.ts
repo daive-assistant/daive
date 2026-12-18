@@ -5,8 +5,8 @@ import {
   eventKindOf,
   PluginsMessages,
   Refused,
-  SettingsMessages,
 } from "@daive/sdk/contracts"
+import { valuesOf } from "@daive/sdk/plugin"
 import * as Sdk from "@daive/sdk/server"
 import {
   Context,
@@ -16,7 +16,6 @@ import {
   Option,
   Path,
   Ref,
-  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -169,13 +168,10 @@ export const PluginEnvLive = Layer.effect(
       }),
     )
 
-    /** Its values as `PluginSettings.read` decodes them: defaults, then saved, then fixed. */
+    /** Its values as `PluginSettings.read` reads them: defaults, then saved, then fixed. */
     const settingsOf = (id: string): Sdk.PluginSettings["Service"] => ({
-      read: (schema) =>
-        settingsStore.values(id).pipe(
-          Effect.flatMap((values) => Schema.decodeUnknownEffect(schema)(values)),
-          Effect.mapError(() => new Refused({ message: SettingsMessages.text("invalid") })),
-        ),
+      read: (settings) =>
+        Effect.map(settingsStore.values(id), (values) => valuesOf(settings, values)),
       changes: settingsStore.changes.pipe(
         Stream.mapEffect(() => settingsStore.values(id)),
         Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
@@ -191,7 +187,7 @@ export const PluginEnvLive = Layer.effect(
         Stream.changesWith((a, b) => a.join("\n") === b.join("\n")),
         Stream.map((names) => names.map((name) => name.slice(0, name.lastIndexOf("@")))),
       ),
-      secret: (name) => Effect.map(secrets.get(id, name), Option.getOrNull),
+      secret: ({ name }) => Effect.map(secrets.get(id, name), Option.getOrNull),
       registerCheck: (check) => checks.register(id, check),
     })
 

@@ -1,5 +1,6 @@
 import { defineServerPlugin } from "@daive/sdk/server"
 import { Context, Effect, Option } from "effect"
+import { User } from "../shared/plugin.ts"
 import { UserRpcs } from "../shared/rpcs.ts"
 
 /** The keys of the services Scripts keeps to itself: nothing of it is imported. */
@@ -52,7 +53,6 @@ const Handlers = UserRpcs.toLayer(
 )
 
 /** A plugin that uses Scripts: what Scripts gives it is all its layer can reach. */
-export default defineServerPlugin({
-  rpcs: UserRpcs,
+export default defineServerPlugin(User, {
   layer: Handlers,
 })

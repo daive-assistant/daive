@@ -25,10 +25,10 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Redacted, Stream } from "effect"
 import { digestOfFingerprints } from "../src/server/application/folderFiles.ts"
 import type { ApprovalsFile } from "../src/server/domain/approvals.ts"
-import { ScriptRpcs } from "../src/shared/rpcs.ts"
+import { ScriptsPlugin } from "../src/shared/plugin.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
-import { ProbeRpcs } from "./fixtures/probe/src/shared/rpcs.ts"
-import { UserRpcs } from "./fixtures/user/src/shared/rpcs.ts"
+import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
+import { User } from "./fixtures/user/src/shared/plugin.ts"
 
 // The real app, real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
@@ -84,8 +84,8 @@ const FILE: ScriptFile = {
 
 type Client = Effect.Success<typeof coreClient>
 
-const scriptsClient = pluginClient("scripts", ScriptRpcs)
-const probeClient = pluginClient("probe", ProbeRpcs)
+const scriptsClient = pluginClient(ScriptsPlugin)
+const probeClient = pluginClient(Probe)
 
 interface Ctx {
   readonly client: Client
@@ -1346,7 +1346,7 @@ describe("a plugin that uses Scripts", () => {
           yield* first(ctx.client.WatchCatalog(), (it: CatalogSnapshot) =>
             it.launchables.some((one) => subjectKey(one.subject) === "script:victim"),
           )
-          const user = yield* pluginClient("user", UserRpcs)
+          const user = yield* pluginClient(User)
           assert.deepStrictEqual(yield* user.Reached(), { keys: [], approved: false })
           assert.deepStrictEqual(approvals(ctx), {})
 

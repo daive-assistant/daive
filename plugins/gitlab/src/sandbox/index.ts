@@ -11,6 +11,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 import { GitLabMessages } from "../messages.ts"
 import { DEFAULT_SYNC_QUERIES } from "../shared/filter.ts"
 import { PLUGIN_ID } from "../shared/model.ts"
+import { GitLabPlugin } from "../shared/plugin.ts"
 import {
   approved,
   CUE_REFERENCE,
@@ -111,7 +112,7 @@ const ROUTES = ["/", "/merge-requests", "/mr/*"]
  * asks); the core's own `ready` workspace, `api`, has the fake's `team/api` as its remote, so that a
  * merge request of it finds its workspace. `empty` leaves it to be connected.
  */
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(GitLabPlugin, {
   remote: { routes },
   seed: (seed) =>
     Effect.gen(function* () {
@@ -123,7 +124,7 @@ export default defineSandboxPlugin({
         syncQueries: [...DEFAULT_SYNC_QUERIES],
         allowWrites: true,
       })
-      yield* seed.settings.secret("token", FAKE_TOKEN)
+      yield* seed.settings.secret(GitLabPlugin.settings.token, FAKE_TOKEN)
     }),
   cues: [
     defineCue({

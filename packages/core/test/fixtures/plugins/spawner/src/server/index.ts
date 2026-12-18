@@ -1,4 +1,5 @@
 import { type ActionDef, isEnded, literal, WORKSPACE_KIND } from "@daive/sdk/contracts"
+import { definePlugin } from "@daive/sdk/plugin"
 import { Catalog, ChildEnv, defineServerPlugin, type RunScope, targetKind } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -53,7 +54,7 @@ const definitionOf = (name: string): ActionDef => ({
  * - `targets`: the ids of the targets the catalog holds of three kinds, the plugin's own, the
  *   core's and one nobody registered (`targets`, as JSON).
  */
-export default defineServerPlugin({
+export default defineServerPlugin(definePlugin("spawner", {}), {
   layer: Layer.effectDiscard(
     Effect.gen(function* () {
       const catalog = yield* Catalog

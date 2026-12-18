@@ -11,6 +11,7 @@ import { ExternalLink, GitPullRequest, RefreshCw } from "lucide-react"
 import { useEffect } from "react"
 import { GitLabMessages } from "../messages.ts"
 import { MERGE_REQUEST_KIND, PLUGIN_ID } from "../shared/model.ts"
+import { GitLabPlugin } from "../shared/plugin.ts"
 import {
   mergeRequestRoute,
   mergeRequestRouteOf,
@@ -94,7 +95,7 @@ const paletteCommands = (target: TargetSummary): ReadonlyArray<TargetCommand> =>
   },
 ]
 
-export default defineWebPlugin({
+export default defineWebPlugin(GitLabPlugin, {
   pages: [
     { path: "/", component: Home, title: GitLabMessages.text("nav.mergeRequests") },
     {

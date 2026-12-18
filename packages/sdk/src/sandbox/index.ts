@@ -16,6 +16,7 @@ import {
 } from "effect"
 import type { HttpRouter } from "effect/http"
 import type { EntityRef, FakeWrite, Text, Workspace } from "../contracts/index.ts"
+import type { AnyPluginHandle, SecretRef, SettingsOf } from "../plugin/index.ts"
 
 /**
  * What a plugin's fake world holds, kept under `<home>/fakes/<plugin>/` so that it survives a
@@ -125,8 +126,21 @@ export interface RepoSpec {
   }>
 }
 
-/** What a plugin's seed may do to the sandbox's home, once, at its first start. */
-export interface SeedContext {
+/**
+ * The values a seed may save of the settings of the plugin `H`: some of them, by name, each of its
+ * type; any value when the plugin is not known.
+ */
+export type SeedSettings<H> = [H] extends [AnyPluginHandle]
+  ? string extends H["id"]
+    ? Readonly<Record<string, Schema.Json>>
+    : Partial<SettingsOf<H>>
+  : Readonly<Record<string, Schema.Json>>
+
+/**
+ * What a plugin's seed may do to the sandbox's home, once, at its first start. `H` is its handle:
+ * the settings it saves are typed by it.
+ */
+export interface SeedContext<H = AnyPluginHandle> {
   readonly profile: "empty" | "ready"
   /**
    * The address of this plugin's fake remote (`http://127.0.0.1:<port>`), `null` when its entry
@@ -174,8 +188,10 @@ export interface SeedContext {
     }) => Effect.Effect<string>
   }
   readonly settings: {
-    readonly save: (values: Readonly<Record<string, Schema.Json>>) => Effect.Effect<void>
-    readonly secret: (name: string, value: string) => Effect.Effect<void>
+    /** Saves `values` as the person would in Settings › Plugins (`{ url: seed.remoteUrl }`). */
+    readonly save: (values: SeedSettings<H>) => Effect.Effect<void>
+    /** Sets one of its secrets in the sandbox's vault (`Plugin.settings.token`). */
+    readonly secret: (secret: SecretRef, value: string) => Effect.Effect<void>
   }
 }
 
@@ -348,8 +364,8 @@ export const step = {
   }),
 } as const
 
-/** A plugin's sandbox entry, its default export. Everything is optional. */
-export interface SandboxPlugin {
+/** What a plugin's sandbox entry holds, beside its id. Everything is optional. */
+export interface SandboxEntry<H = AnyPluginHandle> {
   /**
    * Its fake remote: a real HTTP server speaking the subset of the service its client uses, served
    * by the sandbox on `127.0.0.1`, on a port of its own (`SeedContext.remoteUrl`). Its routes see
@@ -358,11 +374,21 @@ export interface SandboxPlugin {
   readonly remote?: {
     readonly routes: Layer.Layer<never, never, HttpRouter.HttpRouter | SandboxEnv>
   }
-  readonly seed?: (seed: SeedContext) => Effect.Effect<void, unknown, SandboxEnv>
+  readonly seed?: (seed: SeedContext<H>) => Effect.Effect<void, unknown, SandboxEnv>
   // biome-ignore lint/suspicious/noExplicitAny: cues of any arguments
   readonly cues?: ReadonlyArray<Cue<any>>
   readonly conversations?: ReadonlyArray<ScriptedConversation>
 }
 
-/** `plugin`, checked. */
-export const defineSandboxPlugin = (plugin: SandboxPlugin): SandboxPlugin => plugin
+/** A plugin's sandbox entry, its default export (`defineSandboxPlugin`). */
+// biome-ignore lint/suspicious/noExplicitAny: the sandbox seeds any plugin
+export interface SandboxPlugin extends SandboxEntry<any> {
+  /** The id of its handle: the sandbox refuses to start when its manifest says another. */
+  readonly id: string
+}
+
+/** The sandbox entry of the plugin `plugin` (its handle, `definePlugin`), checked. */
+export const defineSandboxPlugin = <H extends AnyPluginHandle>(
+  plugin: H,
+  entry: SandboxEntry<H>,
+): SandboxPlugin => ({ ...entry, id: plugin.id })

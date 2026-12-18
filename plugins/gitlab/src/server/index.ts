@@ -4,12 +4,13 @@ import { Effect, Layer } from "effect"
 import { GitLabMessages } from "../messages.ts"
 import { EVENTS, NOTICE_NAMES, type NoticeName } from "../shared/events.ts"
 import { GitLabRpcs } from "../shared/index.ts"
+import { GitLabPlugin } from "../shared/plugin.ts"
 import { makeRest } from "./adapters/rest.ts"
 import { probe } from "./application/check.ts"
 import { GitLab } from "./application/gitlab.ts"
 import { registerKind } from "./application/kind.ts"
 import { makeReader } from "./application/reader.ts"
-import { readConnection, SETTINGS } from "./application/settings.ts"
+import { readConnection } from "./application/settings.ts"
 import { makeSources } from "./application/sources.ts"
 import { makeFilters, makeViews } from "./application/views.ts"
 import { GITLAB_STORE } from "./store.ts"
@@ -84,10 +85,8 @@ const Live = Layer.unwrap(
   }),
 )
 
-export default defineServerPlugin({
-  rpcs: GitLabRpcs,
+export default defineServerPlugin(GitLabPlugin, {
   layer: Live,
-  settings: SETTINGS,
   notices: NOTICES,
   events: EVENTS,
   store: GITLAB_STORE,

@@ -9,7 +9,7 @@ import {
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect } from "effect"
 import { coreClient, HeldSessions, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { conversation, FIXTURE_PLUGINS, first, keyOf, TALLY } from "../../helpers.ts"
 
 /** The one instance of Tally's data source, as the core names it. */
@@ -21,7 +21,7 @@ const TICK = "tally.tick"
 const bumped = (count: number) =>
   Effect.gen(function* () {
     const client = yield* coreClient
-    const tally = yield* pluginClient("tally", TallyRpcs)
+    const tally = yield* pluginClient(Tally)
     for (let i = 0; i < count; i++) yield* tally.Bump()
     yield* client.RefreshDataSource({ id: TICKS })
   })
@@ -53,7 +53,7 @@ const waitingOn = (id: string) =>
 const storedParity = (id: number) =>
   Effect.gen(function* () {
     const client = yield* coreClient
-    const tally = yield* pluginClient("tally", TallyRpcs)
+    const tally = yield* pluginClient(Tally)
     yield* client.RefreshDataSource({ id: TICKS })
     return (yield* tally.Ticks({})).find((tick) => tick.id === id)?.parity
   })
@@ -189,7 +189,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })("a plugin's 
     it.effect("a write asks on the core's preview; denied it writes nothing, allowed it does", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* bumped(3)
         yield* tickWhen("3", (one) => one._tag === "Found")
         const before = yield* storedParity(3)

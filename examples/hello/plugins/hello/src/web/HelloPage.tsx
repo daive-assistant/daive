@@ -5,10 +5,10 @@ import { useAtom } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import type { ReactNode } from "react"
 import { HelloMessages } from "../messages.ts"
-import { HelloRpcs } from "../shared/rpcs.ts"
+import { Hello } from "../shared/plugin.ts"
 
 /** The client of the plugin's RPCs, on its own socket. */
-const HelloClient = pluginClient("hello", HelloRpcs)
+const HelloClient = pluginClient(Hello)
 
 const greetAtom = HelloClient.mutation("Greet")
 

@@ -2,6 +2,7 @@ import { daiveToolName, defineWebPlugin, type MentionItem } from "@daive/sdk/web
 import { AsyncResult, Atom } from "effect/reactivity"
 import { Bot } from "lucide-react"
 import { AgentMessages } from "../messages.ts"
+import { AgentsPlugin } from "../shared/plugin.ts"
 import { agentActionLook } from "./components/LaunchReads.tsx"
 import { ProposalCard } from "./components/ProposalCard.tsx"
 import { agentsAtom, agentsBadgeAtom, PLUGIN_ID } from "./data/atoms.ts"
@@ -35,7 +36,7 @@ const searchAgents = Atom.family((query: string) =>
   ),
 )
 
-export default defineWebPlugin({
+export default defineWebPlugin(AgentsPlugin, {
   actionLooks: { agent: agentActionLook },
   toolCards: {
     [daiveToolName(PLUGIN_ID, "propose_agent")]: {

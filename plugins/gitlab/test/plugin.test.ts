@@ -5,12 +5,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Redacted } from "effect"
 import { down, up } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
-import {
-  GitLabRpcs,
-  type GitLabState,
-  type MergeRequestItem,
-  referenceOf,
-} from "../src/shared/index.ts"
+import { type GitLabState, type MergeRequestItem, referenceOf } from "../src/shared/index.ts"
+import { GitLabPlugin } from "../src/shared/plugin.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
 
 /** The plugin's folder, as a project lists it. */
@@ -42,7 +38,7 @@ const connect = (url: string) =>
       name: "token",
       value: Redacted.make(FAKE_TOKEN),
     })
-    const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+    const gitlab = yield* pluginClient(GitLabPlugin)
     return yield* until(
       gitlab.WatchMergeRequestViews(),
       (state) => itemsOf(state, "mine").length > 0,
@@ -59,7 +55,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
 
         // No address and no token: not configured, and no source is read.
         yield* until(gitlab.WatchMergeRequestViews(), (state) => state._tag === "NotConfigured")
@@ -225,7 +221,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
         // Every read of the first sync ended: what is asked of GitLab from now on is counted.
         yield* until(core.WatchDataSources(), (all) => statusOf(all, SYNCED)?.state === "ok")
@@ -332,7 +328,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         const first = yield* connect(fake.url)
         const tab = (yield* until(core.WatchPluginSettings(), (all) =>
           all.some((one) => one.plugin === "gitlab"),
@@ -407,7 +403,7 @@ describe("the GitLab plugin, against the fake GitLab", () => {
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
 
         const noName = yield* Effect.flip(

@@ -2,11 +2,11 @@ import type { DataSourceStatus } from "@daive/sdk/contracts"
 import { DaiveClient, type NavBadge, pluginClient, watchAtom } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { GitLabMessages } from "../../messages.ts"
-import { GitLabRpcs, PLUGIN_ID } from "../../shared/index.ts"
+import { GitLabPlugin } from "../../shared/plugin.ts"
 import { badgeStateOf, listSourcesOf } from "../model/list.ts"
 
 /** The client of the plugin's RPCs, on its own WebSocket. */
-export const GitLabClient = pluginClient(PLUGIN_ID, GitLabRpcs)
+export const GitLabClient = pluginClient(GitLabPlugin)
 
 /**
  * The views with their merge requests, my views and filters, and whether GitLab is configured:

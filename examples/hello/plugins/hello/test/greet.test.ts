@@ -3,7 +3,7 @@ import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
 import { HelloMessages } from "../src/messages.ts"
-import { HelloRpcs } from "../src/shared/rpcs.ts"
+import { Hello } from "../src/shared/plugin.ts"
 
 /** The project of the example: its `daive.config.ts` fixes the greeting. */
 const PROJECT = fileURLToPath(new URL("../../..", import.meta.url))
@@ -42,7 +42,7 @@ layer(TestApp({ project: PROJECT }), { excludeTestServices: true })("the hello p
 
     it.effect("answers in its own words, and counts every greeting in its file", () =>
       Effect.gen(function* () {
-        const client = yield* pluginClient("hello", HelloRpcs)
+        const client = yield* pluginClient(Hello)
         const first = yield* client.Greet({ name: "Ada" })
         const second = yield* client.Greet({ name: "Ada" })
         assert.strictEqual(second.count, first.count + 1)

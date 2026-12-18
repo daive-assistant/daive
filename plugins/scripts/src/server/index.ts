@@ -3,6 +3,7 @@ import { Catalog, defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { ScriptMessages } from "../messages.ts"
 import { writesIssues } from "../shared/issues.ts"
+import { ScriptsPlugin } from "../shared/plugin.ts"
 import { declaredWritesOf, ScriptRpcs } from "../shared/rpcs.ts"
 import { SCRIPT_FILE, SCRIPT_PROGRAM, type ScriptInfo } from "../shared/script.ts"
 import { ToolSocketLive } from "./adapters/ToolSocket.ts"
@@ -107,8 +108,7 @@ const Internal = Layer.mergeAll(ScriptCalls.layer, ScriptTests.layer).pipe(
  * process of its own, the answers to what that program asks Daive, and the approvals that decide
  * which script starts with nobody watching, and which of its writes leave without asking me.
  */
-export default defineServerPlugin({
-  rpcs: ScriptRpcs,
+export default defineServerPlugin(ScriptsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(Layer.provide(Internal)),
   notices: [
     {

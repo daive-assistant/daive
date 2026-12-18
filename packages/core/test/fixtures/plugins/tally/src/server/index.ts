@@ -3,6 +3,7 @@ import { defineServerPlugin, Events, Journal, Notifications, Store } from "@daiv
 import { Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 import { TallyMessages } from "../messages.ts"
+import { Tally } from "../shared/plugin.ts"
 import { TallyRpcs } from "../shared/rpcs.ts"
 import { Counter, TALLY_STORE } from "./counter.ts"
 import { TallyTargets } from "./targets.ts"
@@ -59,8 +60,7 @@ const Handlers = TallyRpcs.toLayer(
  * catalog as targets with a read and a write operation, so that the core's tests of the store, the
  * events, the notifications and the catalog need no product plugin.
  */
-export default defineServerPlugin({
-  rpcs: TallyRpcs,
+export default defineServerPlugin(Tally, {
   layer: Layer.merge(Handlers, TallyTargets).pipe(Layer.provideMerge(Counter.layer)),
   store: TALLY_STORE,
   events: [

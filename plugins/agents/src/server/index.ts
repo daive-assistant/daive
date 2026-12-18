@@ -1,5 +1,6 @@
 import { defineServerPlugin } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
+import { AgentsPlugin } from "../shared/plugin.ts"
 import { AgentRpcs } from "../shared/rpcs.ts"
 import { AgentDrafts } from "./application/AgentDrafts.ts"
 import { AgentStore } from "./application/AgentStore.ts"
@@ -44,8 +45,7 @@ const Kind = Layer.effectDiscard(registerAgentKind)
  * drafts of new ones, the `agent` kind of action and the Author ("Create with Claude"). It registers
  * its kind and the Author's tools through the `Catalog` facet.
  */
-export default defineServerPlugin({
-  rpcs: AgentRpcs,
+export default defineServerPlugin(AgentsPlugin, {
   layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(
     Layer.provideMerge(AgentDrafts.layer),
     Layer.provideMerge(AgentStore.layer),

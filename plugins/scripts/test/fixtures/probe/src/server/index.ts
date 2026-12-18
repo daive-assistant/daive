@@ -17,6 +17,7 @@ import {
   targetKind,
 } from "@daive/sdk/server"
 import { Context, Effect, Layer, Stream } from "effect"
+import { Probe } from "../shared/plugin.ts"
 import { ProbeRpcs } from "../shared/rpcs.ts"
 
 const ID = "probe"
@@ -254,16 +255,7 @@ const Handlers = ProbeRpcs.toLayer(
  * default mode), a secret of the vault, and the two ways a script is launched without me: a custom
  * event my rules fire on, and a trigger of its own.
  */
-export default defineServerPlugin({
-  rpcs: ProbeRpcs,
+export default defineServerPlugin(Probe, {
   store: PROBE_STORE,
   layer: Layer.merge(Handlers, Registered).pipe(Layer.provide(Board.layer)),
-  settings: [
-    {
-      type: "secret",
-      name: "token",
-      label: literal("Token"),
-      help: literal("A secret of the vault, which no script may show."),
-    },
-  ],
 })

@@ -13,6 +13,7 @@ import {
   templateOf,
   textOf,
 } from "../shared/index.ts"
+import { AgentsPlugin } from "../shared/plugin.ts"
 
 /**
  * « Fix the pipeline »: an agent on a merge request whose pipeline failed. It reads the merge
@@ -72,7 +73,7 @@ export const seededAgents = (): ReadonlyArray<AgentDocument> => {
 }
 
 /** Writes the seeded agents where the plugin keeps them: one `<name>.json` each, in my agents. */
-const writeAgents = (seed: SeedContext) =>
+const writeAgents = (seed: SeedContext<typeof AgentsPlugin>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -152,7 +153,7 @@ export const AUTHOR_CONVERSATION = conversation("agent-author", {
  * review, which asks me first. The Author plays `agent-author` once its first message is
  * `/conversation agent-author`. `empty` writes nothing.
  */
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) => (seed.profile === "ready" ? writeAgents(seed) : Effect.void),
   conversations: [
     conversation("fix-the-pipeline", {
