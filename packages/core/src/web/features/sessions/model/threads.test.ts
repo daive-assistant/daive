@@ -619,6 +619,37 @@ describe("the thread of a run launched from the session", () => {
     assert.strictEqual(back.book, lost.book, "the book did not grow")
   })
 
+  it("stops at its call a run first seen already ended, and leaves its lane to the next", () => {
+    const items = [call(1, "call-r1"), said(2), call(3, "call-a"), said(4)]
+    const { threads, book } = threadsOf(items, [task("a")], 4, emptyLaneBook, [aRun("r1", false)])
+    assert.deepStrictEqual(
+      threads.map((thread) => [thread.id, thread.lane, thread.from, thread.to, thread.back]),
+      [
+        ["run:r1", 1, 1, 1, false],
+        ["a", 1, 3, null, false],
+      ],
+    )
+    assert.strictEqual(book.endSeen.get("run:r1"), 1)
+  })
+
+  it("goes back to Claude on its end line, come after its end was seen", () => {
+    const items = [call(1, "call-r1"), said(2)]
+    const live = threadsOf(items, [], 2, emptyLaneBook, [aRun("r1")])
+    const over = threadsOf([...items, said(3)], [], 3, live.book, [aRun("r1", false)])
+    assert.deepStrictEqual(
+      over.threads.map((thread) => [thread.to, thread.back]),
+      [[3, false]],
+    )
+    const line = threadsOf([...items, said(3), said(4), said(5)], [], 5, over.book, [
+      { ...aRun("r1", false), line: 5 },
+    ])
+    assert.deepStrictEqual(
+      line.threads.map((thread) => [thread.lane, thread.to, thread.back]),
+      [[1, 5, true]],
+    )
+    assert.strictEqual(gutterOf(line.threads, [], 5, 5), "1>run%3Ar1")
+  })
+
   it("draws in the third the run that came back to a lane another took meanwhile", () => {
     const items = [call(1, "call-r1"), said(2)]
     const first = threadsOf(items, [], 2, emptyLaneBook, [aRun("r1")])

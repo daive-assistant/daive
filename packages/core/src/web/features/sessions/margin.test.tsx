@@ -351,7 +351,7 @@ describe("the thread of a run Claude launched", () => {
       ...more,
     }) as Run
 
-  const start = async () => {
+  const start = async (run: Run = launched()) => {
     const fake = makeFakeDaive()
     await fake.setSessions([session("s1")])
     await fake.addEntries(
@@ -366,8 +366,8 @@ describe("the thread of a run Claude launched", () => {
         new AssistantText({ text: "It runs on its own." }),
       ]),
     )
-    await fake.emit("WatchRuns", [launched()])
-    await fake.emit("WatchRun:r1", launched())
+    await fake.emit("WatchRuns", [run])
+    await fake.emit("WatchRun:r1", run)
     const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
     return { fake, ...mounted }
   }
@@ -382,6 +382,20 @@ describe("the thread of a run Claude launched", () => {
     const after = gutters(container)
     assert.deepInclude(after, { first: "3", code: "1|run%3Ar1" }, "it ends where it was seen")
     assert.strictEqual(after.at(-1)?.code, "", "nothing runs below it")
+  })
+
+  it("stops at its call a run that had ended before the page opened", async () => {
+    const { container } = await start(launched({ status: "succeeded", endedAt: 2 }))
+    const codes = gutters(container)
+    assert.deepInclude(
+      codes,
+      { first: "2", code: "1<|run%3Ar1" },
+      "it leaves and stops at its call",
+    )
+    assert.isTrue(
+      codes.filter((row) => row.first !== "2").every((row) => row.code === ""),
+      "it spans no row it never ran beside",
+    )
   })
 
   it("opens the run beside from its thread, with the way to its page and to its call", async () => {
