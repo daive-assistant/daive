@@ -11,21 +11,35 @@ when you click it. The core's own are about your sessions (`session.waiting`, `s
 
 ## Kinds
 
-A plugin declares its kinds of notice on its server side (`Forge` is its
-[handle](/daive/docs/concepts/plugins/)), each with a label and a help line shown in the
-notification settings:
+A plugin declares its kinds of notice in its [handle](/daive/docs/concepts/plugins/) (`Forge`),
+each with a label and a help line shown in the notification settings. The notice of an event is
+declared in it, and named as the event is (`pipelineFailed`):
 
-```ts title="src/server/index.ts"
-export default defineServerPlugin(Forge, {
-  layer: Live,
-  notices: [
-    {
-      kind: "pipelineFailed",
-      label: ForgeMessages.text("notice.pipelineFailed"),
-      help: ForgeMessages.text("notice.pipelineFailed.help"),
-      level: "attention",
+```ts title="src/shared/plugin.ts"
+export const Forge = definePlugin("forge", {
+  store: FORGE_STORE,
+  events: {
+    merge_request: {
+      pipelineFailed: event({
+        label: ForgeMessages.text("event.pipelineFailed"),
+        description: "The head pipeline of one of my merge requests failed.",
+        fields: { pipeline: field.choice(["failed", "canceled"]) },
+        notice: {
+          level: "attention",
+          label: ForgeMessages.text("notice.pipelineFailed"),
+          help: ForgeMessages.text("notice.pipelineFailed.help"),
+        },
+      }),
     },
-  ],
+  },
+  // Told without an event of its own.
+  notices: {
+    digest: notice({
+      level: "info",
+      label: ForgeMessages.text("notice.digest"),
+      help: ForgeMessages.text("notice.digest.help"),
+    }),
+  },
 })
 ```
 
@@ -37,18 +51,17 @@ declare is refused.
 
 ```ts
 const notifications = yield* Notifications
-yield* notifications.notify({
-  kind: "pipelineFailed",
+yield* notifications.notify(Forge.events.merge_request.pipelineFailed, {
   title: ForgeMessages.text("notice.pipelineFailed.title", { reference: "team/api!42" }),
   href: "/p/forge/mr/team/api!42",
   key: "team/api!42",
-  entity,
+  id: mergeRequest.id,
 })
 ```
 
 The title is a `Text`, so it is in the person's language. It names a thing by its reference and never
 by a title someone wrote: a notification may show on a locked screen. `href` is the page it opens, and
-`entity` the row it is about. A notice with a `key` replaces the one of the same plugin and key: the latest state of a thing, not its history.
+`id` the row it is about. A notice told apart is told the same way (`Forge.notices.digest`). A notice with a `key` replaces the one of the same plugin and key: the latest state of a thing, not its history.
 
 ## Read and unread
 

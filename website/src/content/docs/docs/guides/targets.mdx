@@ -30,12 +30,13 @@ target name one thing. The rest says how the kind looks and behaves:
 - `session.daiveTools` are the only tools of Daive a session opened on it gets.
 
 ```ts title="plugins/tracker/src/server/kind.ts"
-import { entityRefOf, TargetMissing, type Workspace } from "@daive/sdk/contracts"
+import { TargetMissing, type Workspace } from "@daive/sdk/contracts"
 import { Catalog, Store, targetKind } from "@daive/sdk/server"
 import { Effect, Option, Schema } from "effect"
 import { TrackerMessages } from "../messages.ts"
+import { TrackerPlugin } from "../shared/plugin.ts"
 import { RemoteIssue } from "../shared/remote.ts"
-import { PROJECT_KEY } from "./store.ts"
+import { PROJECT_KEY } from "../shared/store.ts"
 
 const decode = Schema.decodeUnknownOption(RemoteIssue)
 
@@ -101,7 +102,7 @@ export const registerIssueKind = Effect.gen(function* () {
               onNone: () =>
                 Effect.fail(
                   new TargetMissing({
-                    ref: entityRefOf("tracker", "issue", id),
+                    ref: TrackerPlugin.entityOf("issue", id),
                     message: TrackerMessages.text("missing"),
                   }),
                 ),
@@ -111,7 +112,7 @@ export const registerIssueKind = Effect.gen(function* () {
         ),
       parse: (text) => {
         const id = /^#(\d+)$/.exec(text.trim())?.[1]
-        return Effect.succeed(id === undefined ? null : entityRefOf("tracker", "issue", id))
+        return Effect.succeed(id === undefined ? null : TrackerPlugin.entityOf("issue", id))
       },
       // An issue is in no folder: the launch dialog asks which workspace.
       workspaceFor: (_issue, workspaces: ReadonlyArray<Workspace>) => ({
@@ -352,12 +353,10 @@ import { defineServerPlugin, makeConnection } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
 import { TrackerPlugin } from "../shared/plugin.ts"
 import { TrackerRpcs } from "../shared/rpcs.ts"
-import { EVENTS, NOTICES } from "./events.ts"
 import { syncIssues } from "./issues.ts"
 import { registerIssueKind } from "./kind.ts"
 import { registerOperations } from "./operations.ts"
 import { Pins } from "./pins.ts"
-import { TRACKER_STORE } from "./store.ts"
 import { makeTracker, readEndpoint } from "./tracker.ts"
 
 const Live = Layer.unwrap(
@@ -401,9 +400,6 @@ const Live = Layer.unwrap(
 
 export default defineServerPlugin(TrackerPlugin, {
   layer: Live.pipe(Layer.provide(Pins.layer)),
-  store: TRACKER_STORE,
-  events: EVENTS,
-  notices: NOTICES,
 })
 ```
 
@@ -432,11 +428,10 @@ The words, in `src/messages.ts`:
 
 The fake tracker takes a comment, and records it among the **fake writes** that the Devtools show.
 A **conversation** is what the scripted Claude Code says and calls, turn by turn: this one calls
-`tracker_comment` on issue #2. Four changes to the sandbox entry. Its imports gain `entityRefOf`,
+`tracker_comment` on issue #2. Four changes to the sandbox entry. Its imports gain
 `conversation`, `FakeWrites` and `step`:
 
 ```ts title="plugins/tracker/src/sandbox/index.ts"
-import { entityRefOf } from "@daive/sdk/contracts"
 import {
   conversation,
   defineCue,
@@ -475,7 +470,7 @@ In `routes`, take `FakeWrites` and a counter after `held`, and add a third route
             }
             yield* writes.record({
               kind: "comment.create",
-              entity: entityRefOf("tracker", "issue", id ?? ""),
+              entity: TrackerPlugin.entityOf("issue", id ?? ""),
               body: body.value,
             })
             comments += 1

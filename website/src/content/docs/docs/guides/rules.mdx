@@ -22,8 +22,8 @@ page for a plugin it could not load, in the server's log for a mistake at run ti
 ## What it declares
 
 What a plugin declares (settings, store, events, notices) is data, checked when it loads; what it
-does with them is code. Its settings are declared in its handle, by name: a name mistyped where
-they are read, or a value they do not take where a seed saves it, is an error of `pnpm typecheck`.
+does with them is code. They are declared in its handle, by name: a setting, an event or a field
+mistyped where it is read or recorded, or a value it does not take, is an error of `pnpm typecheck`.
 
 | Rule | When it is broken |
 | --- | --- |

@@ -107,10 +107,11 @@ export type Tracker = Effect.Success<typeof makeTracker>
 
 A plugin does not keep what it reads in a database of its own: it declares a store, and Daive keeps
 it. A **kind** is a sort of row (here, `issue`), with the few fields the store matches on; a **data
-source** is what reads rows of some kinds. See [The store](/daive/docs/concepts/store/).
+source** is what reads rows of some kinds. The store is declared as data, in the handle, so it
+lives in `src/shared/`. See [The store](/daive/docs/concepts/store/).
 
-```ts title="plugins/tracker/src/server/store.ts"
-import { defineStore } from "@daive/sdk/server"
+```ts title="plugins/tracker/src/shared/store.ts"
+import { defineStore } from "@daive/sdk/plugin"
 import { TrackerMessages } from "../messages.ts"
 
 export const TRACKER_STORE = defineStore({
@@ -126,6 +127,16 @@ export const TRACKER_STORE = defineStore({
 export const PROJECT_KEY = "main"
 ```
 
+The handle declares it, in `src/shared/plugin.ts`: an import, and one line after `settings`:
+
+```ts title="plugins/tracker/src/shared/plugin.ts"
+import { TRACKER_STORE } from "./store.ts"
+```
+
+```ts title="plugins/tracker/src/shared/plugin.ts"
+  store: TRACKER_STORE,
+```
+
 `syncIssues` gives the source its reader and opens one **instance** of it, on the project the
 settings name. Daive calls `read` on its own cadence (more often while a page of Daive is shown);
 a read that returns `full: true` holds every row of the instance, and a row it no longer returns is
@@ -135,7 +146,7 @@ gone. A read that fails keeps what the store held.
 import { type Connection, SourceFailed, Store } from "@daive/sdk/server"
 import { Effect, Option, Schema, Stream } from "effect"
 import { RemoteIssue } from "../shared/remote.ts"
-import { PROJECT_KEY } from "./store.ts"
+import { PROJECT_KEY } from "../shared/store.ts"
 import { type Endpoint, readProject, type Tracker } from "./tracker.ts"
 
 /**
@@ -195,7 +206,6 @@ import { TrackerPlugin } from "../shared/plugin.ts"
 import { TrackerRpcs } from "../shared/rpcs.ts"
 import { syncIssues } from "./issues.ts"
 import { Pins } from "./pins.ts"
-import { TRACKER_STORE } from "./store.ts"
 import { makeTracker, readEndpoint } from "./tracker.ts"
 
 const Live = Layer.unwrap(
@@ -237,7 +247,6 @@ const Live = Layer.unwrap(
 
 export default defineServerPlugin(TrackerPlugin, {
   layer: Live.pipe(Layer.provide(Pins.layer)),
-  store: TRACKER_STORE,
 })
 ```
 
