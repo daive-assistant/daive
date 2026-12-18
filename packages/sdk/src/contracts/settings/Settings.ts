@@ -158,6 +158,11 @@ export const AUTOMATIONS_PER_RULE_DAY = { min: 1, max: 100, default: 10 } as con
 export const AUTOMATIONS_PER_RUN = { min: 1, max: 100, default: 20 } as const
 export const AUTOMATIONS_DEPTH = { min: 1, max: 5, default: 3 } as const
 export const AUTOMATIONS_AT_ONCE = { min: 1, max: 10, default: 3 } as const
+/**
+ * From what share of Claude's session or week window what starts alone leaves the room to my own
+ * work (a percent): its bounds and its default; 100 never yields.
+ */
+export const AUTOMATIONS_QUOTA_YIELD_AT = { min: 50, max: 100, default: 80 } as const
 
 /** A whole number within `bounds`; a file written before it reads as its default. */
 const bounded = (bounds: {
@@ -185,6 +190,11 @@ export const Automations = Schema.Struct({
   depth: bounded(AUTOMATIONS_DEPTH),
   /** Runs launched alone that are under way together; beyond, the firings wait for me. */
   atOnce: bounded(AUTOMATIONS_AT_ONCE),
+  /**
+   * What starts alone and opens Claude waits for the window to reset once the session's or the
+   * week's passes this share (a percent); 100 never yields.
+   */
+  quotaYieldAt: bounded(AUTOMATIONS_QUOTA_YIELD_AT),
 })
 export type Automations = typeof Automations.Type
 
@@ -194,6 +204,7 @@ export const DEFAULT_AUTOMATIONS: Automations = {
   perRun: AUTOMATIONS_PER_RUN.default,
   depth: AUTOMATIONS_DEPTH.default,
   atOnce: AUTOMATIONS_AT_ONCE.default,
+  quotaYieldAt: AUTOMATIONS_QUOTA_YIELD_AT.default,
 }
 
 /** Nothing muted, nothing turned on, no notice of the browser's own. */

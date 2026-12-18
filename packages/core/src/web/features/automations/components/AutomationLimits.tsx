@@ -57,6 +57,7 @@ const TITLES = {
   atOnce: "limits.atOnce",
   perRun: "limits.perRun",
   depth: "limits.depth",
+  quotaYieldAt: "limits.quotaYieldAt",
 } as const satisfies Record<LimitKey, string>
 
 const HELPS = {
@@ -64,6 +65,7 @@ const HELPS = {
   atOnce: "limits.atOnceHelp",
   perRun: "limits.perRunHelp",
   depth: "limits.depthHelp",
+  quotaYieldAt: "limits.quotaYieldAtHelp",
 } as const satisfies Record<LimitKey, string>
 
 const UNITS = {
@@ -71,6 +73,7 @@ const UNITS = {
   atOnce: "limits.runs",
   perRun: "limits.starts",
   depth: "limits.inARow",
+  quotaYieldAt: "limits.percent",
 } as const satisfies Record<LimitKey, string>
 
 /** The caps, typed in one form and saved together with the bar under it. */

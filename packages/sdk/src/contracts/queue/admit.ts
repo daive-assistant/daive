@@ -162,7 +162,20 @@ export const admit = (
       reasons.push({ _tag: "Later", at: hold.notBefore, note: hold.note })
     }
     if (run.claims.claude && limits.quotaUntil !== null && limits.quotaUntil > now) {
-      reasons.push({ _tag: "Quota", resetsAt: limits.quotaUntil })
+      reasons.push({ _tag: "Quota", resetsAt: limits.quotaUntil, yielding: null })
+    } else if (
+      !isStep(run) &&
+      run.alone &&
+      run.claims.claude &&
+      limits.quotaYield !== null &&
+      limits.quotaYield.until > now
+    ) {
+      // What starts alone leaves the room to my own work; what I launch goes.
+      reasons.push({
+        _tag: "Quota",
+        resetsAt: limits.quotaYield.until,
+        yielding: { window: limits.quotaYield.window, utilization: limits.quotaYield.utilization },
+      })
     }
     reasons.push(
       ...blockersOf(run)

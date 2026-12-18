@@ -8,7 +8,7 @@ import {
   isLiteral,
   type PlanChange,
   type Preferences,
-  type QuotaWindow,
+  type QuotaYield,
   type ResolvedInput,
   type Run,
   subjectKey,
@@ -16,6 +16,15 @@ import {
   type Value,
 } from "@daive/sdk/contracts"
 import { startedAlone } from "./grants.ts"
+
+/** What the quota says to the gate: until when Claude's limit is reached, and what leaves room. */
+export interface QuotaLimits {
+  readonly quotaUntil: number | null
+  readonly quotaYield: QuotaYield | null
+}
+
+/** Nothing known of Claude's limit: everything starts. */
+export const NO_QUOTA_LIMITS: QuotaLimits = { quotaUntil: null, quotaYield: null }
 
 /** The root of the run `id` in `runs`: itself when it has no parent kept. A loop ends the climb. */
 export const rootOf = (runs: ReadonlyMap<string, Run>, id: string): Run | undefined => {
@@ -67,34 +76,17 @@ export const gateRunOf = (
   hold: run.hold,
 })
 
-/**
- * Until when Claude's limit is reached, from the windows last read: the latest reset among those
- * at 100 % or more and still to come. A model's own window (`model`) leaves the others open: it
- * holds nothing. `null`: not reached, or never read.
- */
-export const quotaUntilOf = (
-  windows: ReadonlyArray<QuotaWindow> | null,
-  now: number,
-): number | null => {
-  let until: number | null = null
-  for (const window of windows ?? []) {
-    if (window.kind === "model" || window.utilization < 100) continue
-    if (window.resetsAt === null || window.resetsAt <= now) continue
-    if (until === null || window.resetsAt > until) until = window.resetsAt
-  }
-  return until
-}
-
-/** The gate's limits, from my preferences and until when Claude's limit is reached. */
+/** The gate's limits, from my preferences and what the quota says (`quotaLimitsOf`). */
 export const limitsOf = (
   preferences: Preferences,
-  quotaUntil: number | null = null,
+  quota: QuotaLimits = NO_QUOTA_LIMITS,
 ): GateLimits => ({
   atOnce: preferences.runs.atOnce,
   aloneAtOnce: preferences.automations.atOnce,
   paused: preferences.runs.paused,
   alonePaused: preferences.automations.paused,
-  quotaUntil,
+  quotaUntil: quota.quotaUntil,
+  quotaYield: quota.quotaYield,
 })
 
 /**
@@ -118,7 +110,7 @@ export const gateStateOf = (
   leaving: ReadonlySet<string>,
   kinds: ReadonlyArray<string>,
   preferences: Preferences,
-  quotaUntil: number | null = null,
+  quota: QuotaLimits = NO_QUOTA_LIMITS,
 ): GateState => {
   const liveOfSession = new Map<string, string>()
   for (const run of runs.values()) {
@@ -134,7 +126,7 @@ export const gateStateOf = (
       })
       .map((run) => gateRunOf(run, leaving.has(run.id), gateParentOf(run, liveOfSession))),
     kinds: [...kinds],
-    limits: limitsOf(preferences, quotaUntil),
+    limits: limitsOf(preferences, quota),
   }
 }
 

@@ -30,8 +30,8 @@ const isBusy = (run: GateRun) => run.status === "preparing" || run.status === "r
  * 2. Each root that works ends at `max(startedAt + typical, now + typical / 10)`; one that waits,
  *    was interrupted or has no typical duration has no end.
  * 3. While `admit` starts one at `t`: it is `At { t }`, works from `t`, ends at `t + typical`.
- * 4. `t` moves to the next end, `notBefore` or `quotaUntil` strictly after it, and what ended
- *    leaves with its steps; with none, the play stops.
+ * 4. `t` moves to the next end, `notBefore`, `quotaUntil` or the end of `quotaYield` strictly after
+ *    it, and what ended leaves with its steps; with none, the play stops.
  * 5. What waits for my yes is `Mine`; the rest, `Unknown`.
  */
 export const forecast = (
@@ -81,6 +81,7 @@ export const forecast = (
           : [],
       ),
       ...(state.limits.quotaUntil === null ? [] : [state.limits.quotaUntil]),
+      ...(state.limits.quotaYield === null ? [] : [state.limits.quotaYield.until]),
     ].filter((at) => at > after)
     if (later.length === 0) break
     t = Math.min(...later)

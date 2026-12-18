@@ -14,6 +14,7 @@ const OPEN: GateLimits = {
   paused: false,
   alonePaused: false,
   quotaUntil: null,
+  quotaYield: null,
 }
 
 const hold = (rank: number, more: Partial<NonNullable<GateRun["hold"]>> = {}) => ({
@@ -169,6 +170,7 @@ const toWorld = ({
       paused: limits.paused === 0,
       alonePaused: limits.alonePaused === 0,
       quotaUntil: [null, NOW - 1_000, NOW + 600_000][limits.quota] ?? null,
+      quotaYield: null,
     },
   }
 }
@@ -828,7 +830,7 @@ describe("admit: named cases", () => {
           claims: { folder: "f", target: null, claude: true },
         }),
       ],
-      { atOnce: 1, paused: false, alonePaused: true, quotaUntil: NOW + 1_000 },
+      { atOnce: 1, paused: false, alonePaused: true, quotaUntil: NOW + 1_000, quotaYield: null },
     )
     assert.deepStrictEqual(tags(admit(state, NOW).held.get("q")), [
       "Approval",
@@ -839,6 +841,37 @@ describe("admit: named cases", () => {
       "Folder",
       "Slot",
     ])
+  })
+
+  it("makes what starts alone leave the room to my work, and nothing else", () => {
+    const yielding = { until: NOW + 600_000, window: "session", utilization: 84 } as const
+    const claude = { folder: null, target: null, claude: true }
+    const state = world(
+      [
+        run("rule", { alone: true, claims: claude }),
+        run("mine", { alone: false, claims: claude }),
+        run("plain", { alone: true }),
+        // A step of a tree that started goes on.
+        working("tree", { alone: true }),
+        run("step", { parent: "tree", alone: true, claims: claude }),
+      ],
+      { atOnce: 10, aloneAtOnce: 10, quotaYield: yielding },
+    )
+    const held = admit(state, NOW).held
+    assert.deepStrictEqual(held.get("rule"), [
+      { _tag: "Quota", resetsAt: NOW + 600_000, yielding: { window: "session", utilization: 84 } },
+    ])
+    assert.isFalse(held.has("mine"))
+    assert.isFalse(held.has("plain"))
+    assert.isFalse(held.has("step"))
+    // Reset: it goes.
+    assert.isFalse(admit(state, NOW + 600_000).held.has("rule"))
+    // The limit reached says it first, and holds mine too.
+    const reached = admit({ ...state, limits: { ...state.limits, quotaUntil: NOW + 900_000 } }, NOW)
+    assert.deepStrictEqual(reached.held.get("rule"), [
+      { _tag: "Quota", resetsAt: NOW + 900_000, yielding: null },
+    ])
+    assert.deepStrictEqual(tags(reached.held.get("mine")), ["Quota"])
   })
 
   it("holds a run whose plugin is swapped, and lets it go once the swap ended", () => {

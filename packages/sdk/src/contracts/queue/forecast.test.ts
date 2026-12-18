@@ -45,6 +45,7 @@ const world = (runs: ReadonlyArray<GateRun>, limits: Partial<GateLimits> = {}): 
     paused: false,
     alonePaused: false,
     quotaUntil: null,
+    quotaYield: null,
     ...limits,
   },
 })
@@ -106,6 +107,12 @@ describe("forecast", () => {
     const claude = run("claude", { claims: { folder: null, target: null, claude: true } })
     const quota = world([claude], { quotaUntil: NOW + 30 * MINUTE })
     assert.deepStrictEqual(forecast(quota, typical, NOW).get("claude"), at(NOW + 30 * MINUTE))
+    // What starts alone waits for the window it leaves to me to reset.
+    const rule = run("rule", { alone: true, claims: { folder: null, target: null, claude: true } })
+    const yielding = world([rule], {
+      quotaYield: { until: NOW + 20 * MINUTE, window: "session", utilization: 85 },
+    })
+    assert.deepStrictEqual(forecast(yielding, typical, NOW).get("rule"), at(NOW + 20 * MINUTE))
   })
 
   it("says nothing of a paused queue", () => {

@@ -192,6 +192,10 @@ export const RunsWebMessages = defineMessages("web.runs", {
       `Its target did not answer. Trying again at ${f.time(p.at)}.`,
     "reason.quota": (p: { at: number }, f: Formatters) =>
       `Claude's limit is reached. It starts again at ${f.time(p.at)}.`,
+    "reason.quotaYieldSession": (p: { percent: number; at: number }, f: Formatters) =>
+      `Leaves room for my work: session window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
+    "reason.quotaYieldWeek": (p: { percent: number; at: number }, f: Formatters) =>
+      `Leaves room for my work: week window at ${f.percent(p.percent / 100)}. Until ${f.time(p.at)}.`,
     "reason.target": (p: { action: string; target: string }) =>
       `“${p.action}” already works on ${p.target}`,
     "reason.targetIts": (p: { action: string }) => `“${p.action}” already works on its target`,

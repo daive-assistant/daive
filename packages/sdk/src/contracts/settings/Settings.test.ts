@@ -155,6 +155,7 @@ describe("DEFAULT_PREFERENCES", () => {
       perRun: 20,
       depth: 3,
       atOnce: 3,
+      quotaYieldAt: 80,
     })
     assert.deepStrictEqual(read.automations, DEFAULT_AUTOMATIONS)
   })

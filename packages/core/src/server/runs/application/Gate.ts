@@ -3,11 +3,14 @@ import {
   type GateState,
   type MoveTo,
   placeOfNew,
+  QUOTA_FRESH_MS,
   QueueMessages,
   type QueueView,
+  quotaLimitsOf,
   Refused,
   type RunStart,
   ranksFor,
+  reachedOf,
 } from "@daive/sdk/contracts"
 import {
   Clock,
@@ -23,15 +26,11 @@ import {
 import { Catalog } from "../../catalog/index.ts"
 import { PluginGate } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
-import {
-  folderLabelOf,
-  gateStateOf,
-  queuedRootsOf,
-  quotaUntilOf,
-  typicalMsOf,
-} from "../domain/gate.ts"
+import { folderLabelOf, gateStateOf, queuedRootsOf, typicalMsOf } from "../domain/gate.ts"
+import { startedAlone } from "../domain/grants.ts"
 import { withHold } from "../domain/runRecord.ts"
 import { ClaudeLimit } from "../ports/ClaudeLimit.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { Launcher } from "./Launcher.ts"
 import { RunStore } from "./RunStore.ts"
 
@@ -44,7 +43,8 @@ export const READY_WITHIN_MS = 60_000
 /**
  * The one gate between a run that is wanted (`queued`) and a run that starts: a fiber that wakes
  * when the runs, my preferences, the registered kinds or what is known of Claude's limit
- * (`ClaudeLimit`: a run whose kind opens a session waits while it is reached) change, and every
+ * (`ClaudeLimit`: a run whose kind opens a session waits while it is reached, or, when it starts
+ * alone, while the window passes the share I left to my work) change, and every
  * `GATE_EVERY`; it calls the pure `admit` on what the runs are now (`GateState`, those it elected
  * `preparing`) and starts the one it names through `Launcher.startAdmitted`, again until none can
  * start. Two wakes make one.
@@ -82,6 +82,7 @@ export class Gate extends Context.Service<
       const preferences = yield* Preferences
       const plugins = yield* PluginGate
       const limit = yield* ClaudeLimit
+      const sessions = yield* LinkedSessions
       const layerScope = yield* Effect.scope
       const openedAt = yield* Clock.currentTimeMillis
 
@@ -101,20 +102,50 @@ export class Gate extends Context.Service<
         Option.getOrElse(closed, (): ReadonlySet<string> => new Set()),
       )
 
-      /** Until when Claude's limit is reached, as last read: what opens a session waits. */
-      const quotaUntilNow = Effect.gen(function* () {
-        const windows = Option.getOrNull(yield* Stream.runHead(limit.windows))
-        return quotaUntilOf(windows, yield* Clock.currentTimeMillis)
+      /**
+       * What the quota says now: until when Claude's limit is reached (the sessions whose turn
+       * waits for it, and the windows full in a fresh reading), and whether what starts alone leaves
+       * the room to my work. What was never read, or not lately, holds nothing.
+       */
+      const quotaNow = (yieldAt: number) =>
+        Effect.gen(function* () {
+          const reading = Option.getOrNull(yield* Stream.runHead(limit.reading))
+          const now = yield* Clock.currentTimeMillis
+          return quotaLimitsOf(reading, reachedOf(yield* sessions.list, now), yieldAt, now)
+        })
+
+      /**
+       * Before the lock, and only for what starts alone and opens Claude (nobody watches the quota at
+       * night): reads it again when what is known is older than `QUOTA_FRESH_MS`. A read that fails
+       * lets everything start.
+       */
+      const readQuotaForAlone = Effect.gen(function* () {
+        const runs = yield* SubscriptionRef.get(store.runs)
+        const wanted = [...runs.values()].some(
+          (run) =>
+            run.status === "queued" &&
+            run.claims.claude &&
+            run.parent === null &&
+            startedAlone(run),
+        )
+        if (wanted) yield* limit.readIfOlderThan(QUOTA_FRESH_MS)
       })
+
+      /** Wakes when a session starts or stops waiting for Claude's limit to reset. */
+      const reachedChanges = sessions.changes.pipe(
+        Stream.map((all) => reachedOf(all, 0)),
+        Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      )
 
       const stateNow: Effect.Effect<GateState> = Effect.gen(function* () {
         const runs = yield* SubscriptionRef.get(store.runs)
+        const prefs = yield* preferences.get
         const state = gateStateOf(
           runs,
           leaving,
           yield* kindsNow,
-          yield* preferences.get,
-          yield* quotaUntilNow,
+          prefs,
+          yield* quotaNow(prefs.automations.quotaYieldAt),
         )
         const closed = yield* closedNow
         if (closed.size === 0) return state
@@ -141,16 +172,19 @@ export class Gate extends Context.Service<
         )
 
       /** Admits and starts, one at a time, until `admit` names none. */
-      const admitAll = serial(
-        Effect.gen(function* () {
-          for (;;) {
-            const now = yield* Clock.currentTimeMillis
-            const { start } = admit(yield* stateNow, now)
-            if (start === null) return
-            leaving.add(start)
-            yield* Effect.forkIn(startOne(start), layerScope)
-          }
-        }),
+      const admitAll = Effect.andThen(
+        readQuotaForAlone,
+        serial(
+          Effect.gen(function* () {
+            for (;;) {
+              const now = yield* Clock.currentTimeMillis
+              const { start } = admit(yield* stateNow, now)
+              if (start === null) return
+              leaving.add(start)
+              yield* Effect.forkIn(startOne(start), layerScope)
+            }
+          }),
+        ),
       ).pipe(
         Effect.withSpan("runs.Gate.admit"),
         Effect.catchCause((cause) => Effect.logError("The queue's gate failed to admit", cause)),
@@ -162,7 +196,8 @@ export class Gate extends Context.Service<
         preferences.changes,
         catalog.snapshot,
         plugins.closed,
-        limit.windows,
+        limit.reading,
+        reachedChanges,
         Stream.tick(GATE_EVERY),
       ] as ReadonlyArray<Stream.Stream<unknown>>) {
         yield* Effect.forkIn(
@@ -192,7 +227,8 @@ export class Gate extends Context.Service<
           preferences.changes,
           catalog.snapshot,
           plugins.closed,
-          limit.windows,
+          limit.reading,
+          reachedChanges,
           // Claude's limit reset: what it held shows no reason of it any more.
           Stream.tick(GATE_EVERY),
           // Ready at the latest once the kinds had their time.

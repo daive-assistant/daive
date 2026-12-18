@@ -239,9 +239,13 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "limits.depth": "Automations in a row",
     "limits.depthHelp":
       "An automation that starts on what another launched, and so on: beyond, the chain stops.",
+    "limits.quotaYieldAt": "Leave room for my work above",
+    "limits.quotaYieldAtHelp":
+      "Past this share of Claude's session or week window, what starts alone waits for it to reset, and what I launch myself goes on. 100 never waits.",
     "limits.starts": "starts",
     "limits.runs": "runs",
     "limits.inARow": "in a row",
+    "limits.percent": "%",
     "limits.invalid": (p: { min: number; max: number }) =>
       `A whole number, from ${p.min} to ${p.max}.`,
   },
