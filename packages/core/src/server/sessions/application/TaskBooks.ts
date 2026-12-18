@@ -11,7 +11,7 @@ import {
   type TaskReport,
   type TaskSignal,
 } from "../domain/taskBook.ts"
-import type { ClaudeCodeError } from "../ports/ClaudeCode.ts"
+import type { ClaudeCodeError, TaskOutputRead } from "../ports/ClaudeCode.ts"
 
 /** What a signal did to a session's book. */
 export interface TaskApplied {
@@ -25,6 +25,7 @@ export interface TaskApplied {
 export interface TaskControls {
   readonly stopTask: (task: string) => Effect.Effect<void, ClaudeCodeError>
   readonly background: (toolUse: string) => Effect.Effect<boolean, ClaudeCodeError>
+  readonly taskOutput: (task: string) => Effect.Effect<TaskOutputRead | null, ClaudeCodeError>
 }
 
 /** A book that changed (`gone`: Daive let its session go). */

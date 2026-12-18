@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import {
   createSdkMcpServer,
   getSessionMessages,
@@ -19,6 +19,7 @@ import {
   type Conversation,
   type ConversationEvent,
 } from "../ports/ClaudeCode.ts"
+import { readOutputFile } from "./outputFile.ts"
 import {
   DraftBlocks,
   eventsOf,
@@ -29,6 +30,7 @@ import {
   refusalLineOf,
   slashCommandsOf,
   TOOLS_SERVER,
+  taskOutputOf,
   toolAnswerOf,
   transcriptEventsOf,
   unreadOf,
@@ -180,6 +182,17 @@ export const ClaudeCodeSdk = {
                 try: () => claude.backgroundTasks(toolUse),
                 catch: claudeCodeErrorOf,
               }),
+            taskOutput: (task) =>
+              // Its method is not in the SDK's types: asked only where it is there, and read with
+              // care. An answer that is none, or a refusal of the process, leaves the file.
+              Effect.tryPromise({
+                try: async () => {
+                  const ask: unknown = Reflect.get(claude, "getTaskOutput")
+                  if (typeof ask !== "function") return null
+                  return taskOutputOf(await Reflect.apply(ask, claude, [task]))
+                },
+                catch: claudeCodeErrorOf,
+              }).pipe(Effect.catch(() => Effect.succeed(null))),
             configure: (options) =>
               Effect.gen(function* () {
                 if (options.model !== undefined) {
@@ -280,6 +293,20 @@ export const ClaudeCodeSdk = {
             ),
           ),
         ),
+        // Claude Code's own temporary files and its folder: nothing else is read, whatever a report says.
+        outputFile: Effect.fn("sessions.ClaudeCode.outputFile")((path) => {
+          const folder = claudeFolderOf(childEnv.forClaudeCode)
+          return Effect.tryPromise({
+            try: () => readOutputFile(path, folder === null ? [tmpdir()] : [tmpdir(), folder]),
+            catch: claudeCodeErrorOf,
+          }).pipe(
+            Effect.map((read) =>
+              read === null || read === "refused"
+                ? read
+                : { output: read.output, totalBytes: read.totalBytes, truncated: read.truncated },
+            ),
+          )
+        }),
         relocate: Effect.fn("sessions.ClaudeCode.relocate")((id, from, to) => {
           const folder = claudeFolderOf(childEnv.forClaudeCode)
           return folder === null

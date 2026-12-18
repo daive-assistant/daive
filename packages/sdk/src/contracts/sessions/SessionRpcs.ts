@@ -15,6 +15,7 @@ import {
   SessionSlashCommand,
 } from "./Session.ts"
 import { SessionTasksChange } from "./SessionTask.ts"
+import { SessionTaskOutput } from "./SessionTaskOutput.ts"
 import { SessionTaskThread } from "./SessionTaskThread.ts"
 
 /** The sessions of Claude Code this Daive holds, and their conversations. */
@@ -164,6 +165,18 @@ export class SessionRpcs extends RpcGroup.make(
     success: SessionTaskThread,
     error: Refused,
     stream: true,
+  }),
+  /**
+   * What the command `task` (a shell or a monitor) of the session `id` printed: its last 8 kB,
+   * cleaned and scrubbed, as Claude Code gives it while it runs, else as the file of its report
+   * holds it. Claude Code pushes nothing: read it again to follow it. `available: false` when
+   * Claude Code no longer has it. Refused `core.sessions.taskUnknown` for a task Daive does not
+   * know, and `core.sessions.outputRefused` for a file Daive will not read.
+   */
+  Rpc.make("ReadSessionTaskOutput", {
+    payload: { id: Schema.String, task: Schema.String },
+    success: SessionTaskOutput,
+    error: Refused,
   }),
   /**
    * Stops the task `task` of the session `id`, and first what it started; Claude may start it

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { ChildEnv } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
@@ -45,5 +47,17 @@ describe("the real adapter", () => {
         )
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // What Daive reads of Claude Code that its types do not tell (spec 04): found in the installed
+  // `sdk.mjs`, so that an update that drops one fails here, not in front of me.
+  it.effect("reads the SDK's hidden parts only while the installed one still has them", () =>
+    Effect.gen(function* () {
+      const file = createRequire(import.meta.url).resolve("@anthropic-ai/claude-agent-sdk")
+      const source = yield* Effect.promise(() => readFile(file, "utf8"))
+      for (const part of ["get_task_output", "task-notification", "isCompactSummary"]) {
+        assert.include(source, part)
+      }
+    }),
   )
 })

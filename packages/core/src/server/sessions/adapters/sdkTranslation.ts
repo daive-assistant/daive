@@ -49,6 +49,7 @@ import type {
   SlashCommandsChanged,
   TaskAnswered,
   TaskCalled,
+  TaskOutputRead,
   TaskRetrying,
   TaskUsage,
   TurnRefused,
@@ -1029,4 +1030,24 @@ export const quotaOf = (usage: SDKControlGetUsageResponse): ReadonlyArray<QuotaW
     ...(named.has("Opus") ? [] : windowOf("model", "Opus", limits.seven_day_opus)),
     ...(named.has("Sonnet") ? [] : windowOf("model", "Sonnet", limits.seven_day_sonnet)),
   ]
+}
+
+/**
+ * What the process's `getTaskOutput` answers (`get_task_output`, in `sdk.mjs` and not in its
+ * types): the end of what a command printed. Read with care; `null` when it is not that shape.
+ */
+const HiddenTaskOutput = Schema.Struct({
+  output: Schema.String,
+  total_bytes: Schema.optionalKey(Schema.Number),
+  truncated: Schema.optionalKey(Schema.Boolean),
+})
+
+export const taskOutputOf = (answer: unknown): TaskOutputRead | null => {
+  const read = Schema.decodeUnknownOption(HiddenTaskOutput)(answer)
+  if (read._tag === "None") return null
+  return {
+    output: read.value.output,
+    totalBytes: read.value.total_bytes ?? null,
+    truncated: read.value.truncated ?? false,
+  }
 }

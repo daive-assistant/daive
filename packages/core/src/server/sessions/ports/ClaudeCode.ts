@@ -219,6 +219,16 @@ export type {
   TaskUsage,
 } from "../domain/taskEvents.ts"
 
+/** What a command printed, the end of it, as Claude Code or the file of its report holds it. */
+export interface TaskOutputRead {
+  /** As printed: escape sequences included; Daive cleans it. */
+  readonly output: string
+  /** The size of all it printed, when known. */
+  readonly totalBytes: number | null
+  /** `output` is only the end of a longer one. */
+  readonly truncated: boolean
+}
+
 /** What a process tells of its conversation. */
 export type ConversationEvent =
   | ConversationStarted
@@ -256,6 +266,12 @@ export interface Conversation {
    * the turn goes on. `false` when Claude Code did not.
    */
   readonly background: (toolUse: string) => Effect.Effect<boolean, ClaudeCodeError>
+  /**
+   * The end of what the command `task` (a shell or a monitor) printed, as the process gives it
+   * while it runs and after. `null`: the process does not give it (the method is missing, answers
+   * unreadably, or keeps nothing of that task).
+   */
+  readonly taskOutput: (task: string) => Effect.Effect<TaskOutputRead | null, ClaudeCodeError>
   /**
    * Changes model, effort or mode, from the next turn on. Gives the mode now in effect when one
    * was asked, which Claude Code may keep from the one asked (a model without auto mode).
@@ -299,6 +315,14 @@ export class ClaudeCode extends Context.Service<
       cwd: string,
       task: string,
     ) => Effect.Effect<ReadonlyArray<SessionEvent> | null, ClaudeCodeError>
+    /**
+     * The end of the file `path`, which the report of a task named for what it printed: read-only,
+     * 8 kB at most, and only a plain file under the temporary folder or Claude Code's own, never a
+     * link. `"refused"`: Daive does not read that path; `null`: nothing there (any more).
+     */
+    readonly outputFile: (
+      path: string,
+    ) => Effect.Effect<TaskOutputRead | "refused" | null, ClaudeCodeError>
     /**
      * Moves what Claude Code keeps of the session `id` that worked in `from` (its transcript) to
      * where it keeps the sessions of `to`, so that a process opened in `to` resumes it. Nothing

@@ -52,6 +52,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
       WatchSessionCommand: ({ id }) => commands.watch(id),
       WatchSessionTasks: ({ id }) => tasks.watch(id),
       WatchSessionTask: ({ id, task }) => tasks.thread(id, task),
+      ReadSessionTaskOutput: ({ id, task }) => tasks.output(id, task),
       StopSessionTask: ({ id, task }) => tasks.stop(id, task),
       BackgroundSessionTask: ({ id, toolUse }) => tasks.background(id, toolUse),
     })

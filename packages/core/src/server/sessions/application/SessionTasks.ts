@@ -5,6 +5,7 @@ import {
   SessionHoldup,
   SessionsMessages,
   SessionTask,
+  type SessionTaskOutput,
   type SessionTasksChange,
   type SessionTaskThread,
   type Text,
@@ -22,17 +23,19 @@ import {
   SubscriptionRef,
 } from "effect"
 import { Redactor } from "../../platform/index.ts"
+import { cleanOutput } from "../domain/commandOutput.ts"
 import {
   holdupOf,
   kindOfTask,
   liveDescendants,
+  outputFileOf,
   shownTasks,
   taskStanding,
   wentToBackground,
 } from "../domain/taskBook.ts"
 import { nextSend, type Sent } from "../domain/taskEmitter.ts"
 import { nextThread, type SentThread } from "../domain/taskThread.ts"
-import { ClaudeCode } from "../ports/ClaudeCode.ts"
+import { ClaudeCode, type TaskOutputRead } from "../ports/ClaudeCode.ts"
 import { HeldSessions } from "./HeldSessions.ts"
 import { TaskBooks } from "./TaskBooks.ts"
 
@@ -49,6 +52,18 @@ const THREAD_EVERY_MS = 1_000
 const THREAD_SLOWER = 10
 
 const cut = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text)
+
+/** The last `limit` characters of `text`: what a command printed last. */
+const tail = (text: string, limit: number) =>
+  text.length > limit ? text.slice(text.length - limit) : text
+
+/** What there is to read of a task that prints nothing Daive can show, or of one Claude Code lost. */
+const NO_OUTPUT: SessionTaskOutput = {
+  text: "",
+  totalBytes: null,
+  truncated: false,
+  available: false,
+}
 
 /**
  * The tasks of the sessions, as the web and the tree read them, and what I do to them: stop one,
@@ -71,6 +86,12 @@ export class SessionTasks extends Context.Service<
      * only while someone reads it: at once, then once it worked again (`SessionTaskThread`).
      */
     readonly thread: (id: string, task: string) => Stream.Stream<SessionTaskThread, Refused>
+    /**
+     * What the command `task` of the session `id` printed, its last 8 kB: as the process gives it
+     * while it lives, else from the file of its report (which Daive reads under the rules of the
+     * adapter). Read only when asked: nothing runs while nobody looks.
+     */
+    readonly output: (id: string, task: string) => Effect.Effect<SessionTaskOutput, Refused>
     /** Stops the task `task` of the session `id`, and first what it started. */
     readonly stop: (id: string, task: string) => Effect.Effect<void, Refused>
     /** Sends what the call `toolUse` of the session `id` runs to the background. */
@@ -315,6 +336,46 @@ export class SessionTasks extends Context.Service<
               ).pipe(Stream.filter((thread): thread is SessionTaskThread => thread !== null))
             }),
           ),
+
+        output: Effect.fn("sessions.SessionTasks.output")((id, task) =>
+          Effect.gen(function* () {
+            yield* sessions.get(id)
+            const book = yield* books.book(id)
+            const kind = kindOfTask(book, task)
+            if (kind === null) return yield* refused(SessionsMessages.text("taskUnknown"))
+            // Only a command prints: an agent has a thread, and Claude Code keeps no output for the rest.
+            if (kind !== "shell" && kind !== "monitor") return NO_OUTPUT
+            // First what the process says while it lives, as the terminal's own view reads it.
+            const controls = yield* books.controls(id)
+            let read: TaskOutputRead | null =
+              controls === null
+                ? null
+                : yield* controls
+                    .taskOutput(task)
+                    .pipe(Effect.catch(() => Effect.succeed<TaskOutputRead | null>(null)))
+            if (read === null) {
+              // Else the file its report named, once it ended or its process went.
+              const file = outputFileOf(book, task)
+              if (file !== null) {
+                const found = yield* claude
+                  .outputFile(file)
+                  .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (found === "refused") {
+                  return yield* refused(SessionsMessages.text("outputRefused"))
+                }
+                read = found
+              }
+            }
+            if (read === null) return NO_OUTPUT
+            const scrub = yield* redactor.scrubber
+            return {
+              text: tail(scrub(cleanOutput(read.output)), SESSION_TASK_LIMITS.outputBytes),
+              totalBytes: read.totalBytes,
+              truncated: read.truncated,
+              available: true,
+            } satisfies SessionTaskOutput
+          }),
+        ),
 
         stop: Effect.fn("sessions.SessionTasks.stop")((id, task) =>
           locked(

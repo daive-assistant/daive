@@ -1,14 +1,16 @@
 import { ME_GRANT, type Session, type TaskEnded } from "@daive/sdk/contracts"
 import { conversation, step } from "@daive/sdk/sandbox"
 import { assert, describe, layer } from "@effect/vitest"
-import { Effect, Fiber, Stream } from "effect"
+import { Effect, Fiber, Redacted, Stream } from "effect"
 import {
   WORK_CHECKS_END,
   WORK_TESTS_END,
 } from "../../../src/server/sessions/adapters/scripted/conversations/workUnderWay.ts"
+import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import {
   conversation as conversationOf,
+  eventually,
   FIXTURE_PLUGINS,
   keyOf,
   taskLabelled,
@@ -133,8 +135,41 @@ const THREAD_WHOLE = [
   "AssistantText: Two errors are swallowed.",
 ]
 
+/** A secret of the vault, which a command prints. */
+const PRINTED_SECRET = "printed-secret-3c9e71b2d5a8"
+
+/** The cues that end the two commands of `tasks-prints`. */
+const PRINTS_END = "prints-end"
+const PRINTS_BAD_END = "prints-bad-end"
+
+/** Two commands that print, an agent that prints nothing, and what each is told at its end. */
+const PRINTS = conversation("tasks-prints", {
+  turns: [
+    [
+      step.task({
+        kind: "shell",
+        label: "pnpm dev",
+        steps: [
+          step.output(`\u001b[32mready\u001b[0m in 412 ms\nprogress 10%\rprogress 100%\n`),
+          step.output(`key: ${PRINTED_SECRET}\n`),
+          step.waitCue({ name: PRINTS_END }),
+        ],
+        end: { state: "done", summary: "Stopped." },
+      }),
+      step.task({
+        kind: "shell",
+        label: "vite preview",
+        steps: [step.waitCue({ name: PRINTS_BAD_END })],
+        end: { state: "done", summary: "Stopped." },
+      }),
+      step.task({ kind: "agent", label: "Looker", steps: [step.waitCue({ name: "never" })] }),
+      step.say("They run."),
+    ],
+  ],
+})
+
 // Real sockets and timers: run on the live clock instead of TestClock.
-layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED] }), {
+layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED, PRINTS] }), {
   excludeTestServices: true,
 })("the tasks of a session", (it) => {
   describe("what they are", () => {
@@ -435,6 +470,80 @@ layer(TestApp({ conversations: [WAITS, NESTS, MANY, REPORTS, THREADED] }), {
           assert.isDefined(taskLabelled(held, "job 209"))
         }),
       20_000,
+    )
+  })
+  describe("the output of a command", () => {
+    it.effect(
+      "is read clean and scrubbed while it runs, and from its report's file once the process gives none",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const hub = yield* Scripted
+          yield* (yield* Secrets).set("core", "printed", Redacted.make(PRINTED_SECRET))
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: FIXTURE_PLUGINS,
+          })
+          yield* client.SendToSession({ id, text: "/conversation tasks-prints" })
+          const started = yield* tasksWhen(
+            client.WatchSessionTasks({ id }),
+            (held) => held.tasks.size === 3,
+          )
+          const dev = taskLabelled(started, "pnpm dev")
+          const preview = taskLabelled(started, "vite preview")
+          const looker = taskLabelled(started, "Looker")
+          if (dev === undefined || preview === undefined || looker === undefined) {
+            return yield* Effect.die("no tasks")
+          }
+          const read = (task: string) => client.ReadSessionTaskOutput({ id, task })
+
+          // While it runs: no colors, the last state of a redrawn line, no secret.
+          const live = yield* eventually(read(dev.id), (output) => output.text.includes("key:"))
+          assert.deepStrictEqual(
+            [live.text, live.available, live.truncated],
+            ["ready in 412 ms\nprogress 100%\nkey: •••\n", true, false],
+          )
+          assert.notInclude(live.text, PRINTED_SECRET)
+          // What nothing printed reads empty, and is there.
+          const quiet = yield* read(preview.id)
+          assert.deepStrictEqual([quiet.text, quiet.available], ["", true])
+          // An agent has a thread, not an output; a task Daive never saw, or a session, is refused.
+          const agent = yield* read(looker.id)
+          assert.deepStrictEqual([agent.text, agent.available], ["", false])
+          const unknown = yield* Effect.flip(read("no-such-task"))
+          assert.strictEqual(keyOf(unknown), "core.sessions.taskUnknown")
+          const gone = yield* Effect.flip(
+            client.ReadSessionTaskOutput({ id: "nobody", task: dev.id }),
+          )
+          assert.strictEqual(keyOf(gone), "core.sessions.unknown")
+
+          // Both end; the report of the second names a file Daive does not read.
+          const named = hub.outputFileOf
+          hub.outputFileOf = (session, task) =>
+            task === preview.id ? "/etc/hosts" : named(session, task)
+          try {
+            yield* hub.happen(PRINTS_END)
+            yield* hub.happen(PRINTS_BAD_END)
+            yield* tasksWhen(
+              client.WatchSessionTasks({ id }),
+              (held) =>
+                taskLabelled(held, "pnpm dev")?.state === "done" &&
+                taskLabelled(held, "vite preview")?.state === "done",
+            )
+            // The process gives nothing (its hidden method is missing): the file of the report answers.
+            hub.hiddenTaskOutput = false
+            const filed = yield* read(dev.id)
+            assert.deepStrictEqual([filed.text, filed.available], [live.text, true])
+            const refused = yield* Effect.flip(read(preview.id))
+            assert.strictEqual(keyOf(refused), "core.sessions.outputRefused")
+            // Nothing says where it is kept: it is no longer available.
+            const lost = yield* read(looker.id)
+            assert.isFalse(lost.available)
+          } finally {
+            hub.hiddenTaskOutput = true
+            hub.outputFileOf = named
+          }
+        }),
     )
   })
 })

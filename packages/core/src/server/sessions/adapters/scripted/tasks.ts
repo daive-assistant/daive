@@ -61,12 +61,16 @@ const STATUS: Readonly<Record<"done" | "failed" | "stopped", string>> = {
   stopped: "stopped",
 }
 
+/** Where a scripted Claude Code keeps what the commands of a session printed, as a report names it. */
+export const SCRIPTED_OUTPUTS = "/scripted/tasks"
+
 /** The tasks of one scripted process, those that ended included (their ids are never named again). */
 export class LiveTasks {
   readonly #all = new Map<string, LiveTask>()
   readonly #scope: Scope.Scope
   readonly #tell: (event: TaskEvent) => Effect.Effect<void>
   readonly #nextId: () => string
+  readonly #outputFile: (task: string) => string | null
 
   /**
    * `scope` is the process's, where the tasks' fibers run; `tell` hands an event of a task to the
@@ -76,10 +80,18 @@ export class LiveTasks {
     readonly scope: Scope.Scope
     readonly tell: (event: TaskEvent) => Effect.Effect<void>
     readonly nextId: () => string
+    /** The file a report names for what `task` printed; `null`: none. */
+    readonly outputFile?: (task: string) => string | null
   }) {
     this.#scope = options.scope
     this.#tell = options.tell
     this.#nextId = options.nextId
+    this.#outputFile = options.outputFile ?? (() => null)
+  }
+
+  /** Whether this process ever had the task `id`. */
+  knows(id: string): boolean {
+    return this.#all.has(id)
   }
 
   /** A new task, alive, not playing yet. */
@@ -231,7 +243,7 @@ export class LiveTasks {
       status: STATUS[state],
       restart: false,
       summary,
-      outputFile: null,
+      outputFile: this.#outputFile(task.id),
       usage: task.usage,
       durationMs: now - task.startedAt,
       hidden: false,
