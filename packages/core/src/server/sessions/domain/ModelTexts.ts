@@ -1,3 +1,5 @@
+import type { ReloadNote } from "@daive/sdk/contracts"
+
 /**
  * What a model reads in a session, not the person: denial reasons and sentences told to Claude, in
  * English (beside `platform/ModelTexts.ts`, which holds those of the whole server). What the person
@@ -43,3 +45,50 @@ export const SESSION_TOOL_TEXTS = {
   notGiven: (name: string) =>
     `This session is not given Daive's tool ${name}: is its plugin listed in the project, and may this session use it?`,
 } as const
+
+/** A duration as the model reads it: "12 s", "4 min". */
+const spanOf = (ms: number): string =>
+  ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`
+
+/** "1 run", "2 runs and 1 call": what of a plugin works. */
+const busyCountOf = (busy: ReloadNote["busy"]): string => {
+  const runs = busy.filter((one) => one.kind === "run").length
+  const calls = busy.filter((one) => one.kind === "call").length
+  return [
+    runs === 0 ? null : `${runs} run${runs === 1 ? "" : "s"}`,
+    calls === 0 ? null : `${calls} call${calls === 1 ? "" : "s"}`,
+  ]
+    .filter((part) => part !== null)
+    .join(" and ")
+}
+
+/**
+ * What the model reads with the result of its own write of a file of a plugin Daive reloads
+ * (`ReloadNote`), at `now`: one line, and the store's when its declaration changed. The error is
+ * the plugin's own code's, quoted.
+ */
+export const reloadLineOf = (note: ReloadNote, now: number): string => {
+  const plugin = `the plugin ${note.plugin}`
+  switch (note.outcome) {
+    case "reloaded":
+      return `Daive reloaded ${plugin} with this change in ${note.ms ?? 0} ms: the running app now uses it (types are not checked).${
+        note.storeChanged
+          ? " Its store declaration changed: its cached rows were emptied and are read again in full."
+          : ""
+      }`
+    case "kept":
+      return `Daive could not load ${plugin} with this change: "${note.error ?? "it did not load"}". The previous version still runs.`
+    case "held": {
+      const what = note.busy
+        .map((one) => `${one.label}, running for ${spanOf(now - one.since)}`)
+        .join("; ")
+      return `Daive will reload ${plugin} once ${busyCountOf(note.busy)} of it ${
+        note.busy.length === 1 ? "ends" : "end"
+      } (${what}). Until then the previous version runs.`
+    }
+    case "failed":
+      return `Daive loaded neither this change nor the previous version of ${plugin}: "${note.error ?? "it did not load"}". Its pages and tools are off until it loads.`
+    case "reloading":
+      return `Daive is still reloading ${plugin} (${spanOf(note.ms ?? 0)} so far).`
+  }
+}

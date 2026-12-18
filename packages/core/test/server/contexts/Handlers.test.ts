@@ -10,6 +10,7 @@ import {
   SessionHandlers,
   SessionsLive,
   SilentNotices,
+  SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
 import {
   MemoryVault,
@@ -27,7 +28,7 @@ import { WorkspacePortsAt } from "../workspaces/ports.ts"
  */
 const contextsAt = (directory: string) => {
   const services = SessionsLive.pipe(
-    Layer.provideMerge(SilentNotices.layer),
+    Layer.provideMerge(Layer.merge(SilentNotices.layer, SilentWriteNotes.layer)),
     Layer.provideMerge(WorkspacesLive),
     Layer.provideMerge(SecretsRedaction),
     Layer.provideMerge(SettingsLive),

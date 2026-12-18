@@ -225,6 +225,8 @@ export class Plugins extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<Swap>>
     /** Every swap as it ends. */
     readonly swaps: Stream.Stream<Swap>
+    /** The plugins being swapped, by id: at once, then on every change. */
+    readonly swapping: Stream.Stream<ReadonlySet<string>>
   }
 >()("@daive/core/server/plugins/Plugins") {
   /**
@@ -729,6 +731,7 @@ export class Plugins extends Context.Service<
             )
           }),
           swaps: Stream.fromPubSub(swapped),
+          swapping: SubscriptionRef.changes(swapping),
         })
       }),
     )

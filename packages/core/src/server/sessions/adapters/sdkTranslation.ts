@@ -1,5 +1,9 @@
+import { isAbsolute, resolve } from "node:path"
 import type {
   CanUseTool,
+  HookCallbackMatcher,
+  HookInput,
+  HookJSONOutput,
   ModelUsage,
   Options,
   PermissionResult,
@@ -861,6 +865,48 @@ export const modeInEffectOf = (
   return mode !== undefined && Schema.is(PermissionMode)(mode) ? mode : asked
 }
 
+/** Claude Code's own tools that write a file, at `file_path` of their input. */
+export const WRITING_TOOLS: ReadonlyArray<string> = ["Write", "Edit", "MultiEdit"]
+
+/** The file a call of a writing tool wrote, absolute; `null` for any other call. */
+export const writtenFileOf = (input: HookInput): string | null => {
+  if (input.hook_event_name !== "PostToolUse" || !WRITING_TOOLS.includes(input.tool_name)) {
+    return null
+  }
+  const args = input.tool_input
+  const path = Predicate.hasProperty(args, "file_path") ? args.file_path : undefined
+  if (typeof path !== "string" || path === "") return null
+  return isAbsolute(path) ? path : resolve(input.cwd, path)
+}
+
+/**
+ * The hooks of a conversation whose request has `afterWrite`: once a writing tool of Claude Code
+ * wrote a file, what `afterWrite` says goes with the call's result, for the model
+ * (`additionalContext`). Nothing without it. A hook never fails the call: what goes wrong adds
+ * nothing.
+ */
+const hookOptions = (request: ConversationRequest, closing: AbortSignal) => {
+  const afterWrite = request.afterWrite
+  if (afterWrite === undefined) return {}
+  const matcher: HookCallbackMatcher = {
+    matcher: WRITING_TOOLS.join("|"),
+    hooks: [
+      async (input, toolUseId, options): Promise<HookJSONOutput> => {
+        const file = writtenFileOf(input)
+        const id = toolUseId ?? (input.hook_event_name === "PostToolUse" ? input.tool_use_id : "")
+        if (file === null || id === "") return {}
+        const line = await Effect.runPromise(afterWrite(file, id), {
+          signal: AbortSignal.any([options.signal, closing]),
+        }).catch(() => null)
+        return line === null
+          ? {}
+          : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: line } }
+      },
+    ],
+  }
+  return { hooks: { PostToolUse: [matcher] } } satisfies Options
+}
+
 /**
  * The options of the process `request` asks for. No `settingSources`: every setting, as the CLI,
  * so a session reads the Claude Code configuration of the project it runs in (user, project and
@@ -904,6 +950,7 @@ export const optionsOf = (
   includePartialMessages: true,
   permissionMode: request.permissionMode,
   canUseTool: approverOf(request.ask, closing),
+  ...hookOptions(request, closing),
   systemPrompt: {
     type: "preset",
     preset: "claude_code",

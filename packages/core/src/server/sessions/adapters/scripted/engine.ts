@@ -94,8 +94,11 @@ export interface EngineHost {
   readonly ask: (ask: AskSpec, place: AskPlace) => Effect.Effect<PermissionDecision>
   /** Calls a tool Daive gave the session, by its name (`todo_add`), for the `tool_use` `id`. */
   readonly callDaive: (tool: string, input: unknown, id: string) => Effect.Effect<Outcome>
-  /** Writes a file under the session's folder. */
-  readonly writeFile: (path: string, content: string) => Effect.Effect<Outcome>
+  /**
+   * Writes a file under the session's folder, for the `tool_use` `id`: what Daive did with it
+   * (`ConversationRequest.afterWrite`) ends its result, as the model reads it.
+   */
+  readonly writeFile: (path: string, content: string, id: string) => Effect.Effect<Outcome>
   readonly git: (args: ReadonlyArray<string>) => Effect.Effect<Outcome>
   /** Holds until the cue happens (`Happen`). */
   readonly waitCue: (cue: string) => Effect.Effect<void>
@@ -824,11 +827,8 @@ const playStep = (
       case "Task":
         return yield* playTask(host, planOfTask(step, text), at, undefined, vars)
       case "WriteFile":
-        yield* toolCall(
-          host,
-          "Write",
-          { file_path: step.path, content: step.content },
-          host.writeFile(step.path, step.content),
+        yield* toolCall(host, "Write", { file_path: step.path, content: step.content }, (id) =>
+          host.writeFile(step.path, step.content, id),
         )
         return GO_ON
       case "Git":
