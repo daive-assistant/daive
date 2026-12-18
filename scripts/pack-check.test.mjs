@@ -10,6 +10,7 @@ import {
   isWebChunkOf,
   launchProblems,
   overridesOf,
+  problemsOf,
   rangeProblems,
   storeProblems,
 } from "./pack-check.mjs"
@@ -61,6 +62,25 @@ describe("overridesOf", () => {
     expect(
       overridesOf([{ dependencies: { "@daive/sdk": at("link:../sdk", { ms: at("2.1.3") }) } }]),
     ).toEqual(new Map([["ms", "2.1.3"]]))
+  })
+})
+
+describe("problemsOf", () => {
+  it("says each file of a node_modules the archive holds, at any depth", () => {
+    const root = mkdtempSync(join(tmpdir(), "pack-check-archive-"))
+    try {
+      mkdirSync(join(root, "dist", "shared", "node_modules", ".vite"), { recursive: true })
+      writeFileSync(join(root, "package.json"), '{ "name": "@a/b", "version": "1.0.0" }')
+      writeFileSync(join(root, "dist", "shared", "index.js"), "")
+      expect(problemsOf("packages/b", root).problems).toEqual([])
+
+      writeFileSync(join(root, "dist", "shared", "node_modules", ".vite", "x.json"), "{}")
+      expect(problemsOf("packages/b", root).problems).toEqual([
+        "dist/shared/node_modules/.vite/x.json is in a node_modules, which is not the package's",
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
