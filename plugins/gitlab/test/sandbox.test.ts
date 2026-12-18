@@ -19,7 +19,6 @@ import {
   type Notification,
   type Session,
   type TargetLookup,
-  type Text,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"

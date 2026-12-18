@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { type Batch, batchOf, type Change, changeOf, isServerSource, type LocalPlugin } from "./changes.ts"
+import {
+  type Batch,
+  batchOf,
+  type Change,
+  changeOf,
+  isServerSource,
+  type LocalPlugin,
+} from "./changes.ts"
 
 const ROOT = "/work/project"
 const plugins: ReadonlyArray<LocalPlugin> = [

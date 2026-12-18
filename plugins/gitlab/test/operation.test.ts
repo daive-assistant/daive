@@ -14,7 +14,6 @@ import {
   Deny,
   dataSourceId,
   isEnded,
-  isTextKey,
   type OperationPreview,
   plan,
   type Run,

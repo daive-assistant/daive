@@ -5,10 +5,8 @@ import { coreClient, pluginClient, TestApp, textKeyOf } from "@daive/sandbox/tes
 import {
   type CatalogSnapshot,
   type DraftSummary,
-  isTextKey,
   newDraftId,
   type Refused,
-  type Text,
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"

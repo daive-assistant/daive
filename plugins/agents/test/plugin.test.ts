@@ -3,7 +3,6 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { coreClient, pluginClient, TestApp, textKeyOf } from "@daive/sandbox/testing"
 import {
-  isTextKey,
   literal,
   newDraftId,
   type Refused,
