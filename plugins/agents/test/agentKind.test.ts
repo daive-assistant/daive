@@ -11,6 +11,7 @@ import {
   Session,
   SessionEntry,
   type SessionEvent,
+  type SessionSleep,
   sessionSummaryOf,
   type TargetSummary,
   type Text,
@@ -64,6 +65,8 @@ type Call =
   | { readonly _tag: "limit" }
   | { readonly _tag: "produced"; readonly id: string }
   | { readonly _tag: "output"; readonly name: string }
+  | { readonly _tag: "kindWait"; readonly id: string; readonly until: number | null }
+  | { readonly _tag: "unwait"; readonly id: string }
 
 const noStore = () => Effect.die(new Error("an agent reads no store outside its sessions"))
 
@@ -87,8 +90,10 @@ const recordingScope = (
     output: (name) => Effect.sync(() => void calls.push({ _tag: "output", name })),
     result: (result) => Effect.sync(() => void calls.push({ _tag: "result", result })),
     waitForReply: (session) => Effect.sync(() => void calls.push({ _tag: "wait", session })),
-    wait: () => Effect.void,
-    unwait: () => Effect.void,
+    wait: ({ id, until }) =>
+      Effect.sync(() => void calls.push({ _tag: "kindWait", id, until: until ?? null })),
+    unwait: (id) => Effect.sync(() => void calls.push({ _tag: "unwait", id })),
+    sleepUntil: () => Effect.die(new Error("unused sleepUntil")),
     addUsage: (usage) =>
       Effect.sync(
         () => void calls.push({ _tag: "usage", costUsd: usage.costUsd, turns: usage.turns }),
@@ -112,8 +117,9 @@ const recordingScope = (
   return { scope, calls }
 }
 
-const sessionOf = (costUsd: number) =>
+const sessionOf = (costUsd: number, sleep: SessionSleep | null = null) =>
   new Session({
+    sleep,
     ...SESSION_DEFAULTS,
     id: SESSION,
     title: "fix-ci · team/api!42",
@@ -141,6 +147,20 @@ const finished = (costUsd: number, error: string | null = null) =>
 const stoppedAtLimit = (costUsd: number) =>
   new TurnFinished({ error: "error_max_turns", costUsd, durationMs: 1000, limit: "turns" })
 
+/** Claude's sleep on the pipeline of `team/api!42`, as a row shows it. */
+const SLEEP: SessionSleep = {
+  id: "s-1",
+  until: null,
+  about: null,
+  deadline: 0,
+  from: { at: 0, id: "" },
+  state: "asleep",
+  since: 0,
+  held: null,
+  lost: false,
+  wake: null,
+}
+
 /**
  * Sessions as the kind reads them: one conversation, replayed on every `watch` then live, and an
  * answer scripted for each message sent (`answers`). `history` was there before, dated `before`.
@@ -148,6 +168,8 @@ const stoppedAtLimit = (costUsd: number) =>
 const fakeSessions = (options: {
   readonly history?: ReadonlyArray<SessionEvent>
   readonly costUsd?: number
+  /** Claude's sleep, as the session's row shows it. */
+  readonly sleep?: SessionSleep
   readonly answers: ReadonlyArray<ReadonlyArray<SessionEvent>>
 }) =>
   Effect.gen(function* () {
@@ -169,7 +191,9 @@ const fakeSessions = (options: {
       ])
     const own = fakeOwnSession({
       id: SESSION,
-      summary: Effect.succeed(sessionSummaryOf(sessionOf(options.costUsd ?? 0))),
+      summary: Effect.succeed(
+        sessionSummaryOf(sessionOf(options.costUsd ?? 0, options.sleep ?? null)),
+      ),
       send: (text) =>
         Effect.gen(function* () {
           const answer = options.answers[sent.length] ?? []
@@ -307,6 +331,7 @@ describe("a run of an agent", () => {
             title: "fix-ci · team/api!42",
             permissionMode: "default",
             result: { verdict: true, outputs: [] },
+            canSleep: true,
             effort: "medium",
             maxTurns: 60,
             tools: ["gitlab_read_merge_request"],
@@ -349,6 +374,72 @@ describe("a run of an agent", () => {
       assert.deepStrictEqual(
         calls.filter((call) => call._tag === "usage").map((call) => call.costUsd),
         [0.25, 0.5],
+      )
+    }),
+  )
+
+  it.live("waits while Claude sleeps, until its deadline, and goes on once it wakes", () =>
+    Effect.gen(function* () {
+      const deadline = Date.now() + 45 * 60_000
+      const fake = yield* fakeSessions({
+        sleep: { ...SLEEP, deadline },
+        answers: [
+          [new TurnFinished({ error: null, costUsd: 0.25, durationMs: 1000, asleep: true })],
+          [declared("ok"), finished(0.75)],
+        ],
+      })
+      const kind = yield* kindWith(fake.service)
+      const { scope, calls } = recordingScope(runOf("fix-ci", { mr: [MR_42] }), inputs, fake.own)
+      const fiber = yield* Effect.forkChild(run(kind, "start", scope))
+      while (!calls.some((call) => call._tag === "kindWait")) yield* Effect.sleep("5 millis")
+      // Its wake-up message is the next thing the session hears.
+      yield* fake.own.send('<daive-wake id="s-1">You asked Daive to wake you up.</daive-wake>')
+      yield* Fiber.join(fiber)
+      assert.deepStrictEqual(calls.slice(1), [
+        { _tag: "usage", costUsd: 0.25, turns: 1 },
+        { _tag: "kindWait", id: "sleep", until: deadline },
+        { _tag: "unwait", id: "sleep" },
+        { _tag: "usage", costUsd: 0.5, turns: 1 },
+        { _tag: "result", result: { verdict: "ok", summary: "ok.", url: null } },
+      ])
+    }),
+  )
+
+  it.live("after a restart, takes the wait of a sleep away when its session woke meanwhile", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeSessions({
+        history: [new UserMessage({ text: "go" }), finished(0.25)],
+        costUsd: 0.25,
+        answers: [[declared("ok"), finished(0.75)]],
+      })
+      const kind = yield* kindWith(fake.service)
+      const asleep = runOf("fix-ci", { mr: [MR_42] }, [SESSION])
+      const { scope, calls } = recordingScope(
+        {
+          ...asleep,
+          status: "waiting",
+          waits: [
+            {
+              _tag: "Kind",
+              id: "sleep",
+              since: 0,
+              reason: literal("Asleep"),
+              forMe: false,
+              until: 1,
+            },
+          ],
+        },
+        inputs,
+        fake.own,
+      )
+      const fiber = yield* Effect.forkChild(run(kind, "reattach", scope))
+      yield* Deferred.await(fake.watching)
+      yield* Effect.sleep("5 millis")
+      yield* fake.own.send("Go on.")
+      yield* Fiber.join(fiber)
+      assert.deepStrictEqual(
+        calls.map((call) => call._tag),
+        ["unwait", "usage", "result"],
       )
     }),
   )

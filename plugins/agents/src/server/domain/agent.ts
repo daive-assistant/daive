@@ -146,6 +146,8 @@ export const sessionSpecOf = (document: AgentDocument, run: Run): RunSessionSpec
     title: titleOf(document, run),
     permissionMode: modeOf(document.autonomy ?? DEFAULT_AUTONOMY),
     result: resultSpecOf(document),
+    // An agent may wait for what it needs (`sleep_until`) instead of polling: its run waits too.
+    canSleep: true,
     ...(document.model === undefined || document.model === "" ? {} : { model: document.model }),
     ...(document.effort === undefined ? {} : { effort: document.effort }),
     ...(turns === undefined ? {} : { maxTurns: turns }),

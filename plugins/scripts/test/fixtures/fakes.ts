@@ -151,6 +151,7 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
     waitForReply: () => Effect.void,
     wait: () => Effect.void,
     unwait: () => Effect.void,
+    sleepUntil: () => Effect.die(new Error("unused sleepUntil")),
     addUsage: () => Effect.void,
     limitReached: () => Effect.void,
     log: (line) => Effect.sync(() => void calls.push({ _tag: "log", line })),

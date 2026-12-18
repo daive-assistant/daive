@@ -483,6 +483,7 @@ export const AgentMessages = defineMessages("agents", {
       `The agent ${p.name} has problems to fix before it is launched.`,
     "run.blocked": "The agent is blocked and waits for my answer.",
     "run.limit": "The agent reached its turn limit.",
+    "run.asleep": "The agent sleeps until what it waits for happens, or its deadline.",
     "run.outputInvalid": (p: { name: string }) =>
       `The value Claude declared for the output ${p.name} does not fit its type.`,
     "run.outputNoTarget": (p: { name: string }) =>
