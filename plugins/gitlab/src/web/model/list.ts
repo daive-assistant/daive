@@ -718,15 +718,6 @@ export const pipelineToneOf = (
 
 // ——— How the reads go ———
 
-/** The data sources the list reads: the synced merge requests, which every view filters. */
-const LIST_SOURCES: ReadonlyArray<string> = ["synced"]
-
-/** The instances of the plugin's sources that the list reads, among every plugin's. */
-export const listSourcesOf = (
-  all: ReadonlyArray<DataSourceStatus>,
-): ReadonlyArray<DataSourceStatus> =>
-  all.filter((one) => one.owner === PLUGIN_ID && LIST_SOURCES.includes(one.source))
-
 /** Where the reads of the list stand, all its sources at once. */
 export interface SyncSummary {
   readonly state: DataSourceStatus["state"]

@@ -31,7 +31,6 @@ import {
   LIST_MEMORY,
   listPathOf,
   listPhaseOf,
-  listSourcesOf,
   mainlineCountOf,
   matchesQuery,
   matchesText,
@@ -573,15 +572,6 @@ describe("what comes next", () => {
 })
 
 describe("how the reads go", () => {
-  it("keeps the plugin's list sources only", () => {
-    const all = [
-      status(),
-      status({ id: "gitlab.opened:team/api!1", source: "opened", key: "team/api!1" }),
-      status({ id: "other.synced:all", owner: "other" }),
-    ]
-    expect(listSourcesOf(all).map((one) => one.id)).toEqual(["gitlab.synced:all"])
-  })
-
   it("sums the sources up: failing first, then reading, the oldest read", () => {
     expect(syncSummaryOf([])).toBeNull()
     expect(syncSummaryOf([status(), status({ readAt: 500 })])).toEqual({
