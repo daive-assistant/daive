@@ -1,7 +1,6 @@
 import {
   isEnded,
   literal,
-  NewNotification,
   type Run,
   type Subject,
   type TargetRef,
@@ -20,6 +19,7 @@ import {
 } from "@daive/sdk/server"
 import { Context, Duration, Effect, Layer, Option, Ref, type Schema, Stream } from "effect"
 import { ScriptMessages } from "../../messages.ts"
+import { ScriptsPlugin } from "../../shared/plugin.ts"
 import { SCRIPT_KIND, SCRIPT_LIMITS } from "../../shared/script.ts"
 import {
   AskArgs,
@@ -30,7 +30,6 @@ import {
   isScript,
   kindInfoOf,
   LaunchArgs,
-  MESSAGE_NOTICE,
   NotifyArgs,
   needsEnglish,
   noticeOf,
@@ -221,18 +220,15 @@ export class ScriptCalls extends Context.Service<
           const notice = noticeOf(args, calling.scope.run.id)
           if (notice._tag === "Wrong") return yield* fail(notice.error)
           yield* notifications
-            .notify(
-              new NewNotification({
-                kind: MESSAGE_NOTICE,
-                title: ScriptMessages.text("notice.title", {
-                  script: calling.script,
-                  title: notice.title,
-                }),
-                ...(notice.body === null ? {} : { body: literal(notice.body) }),
-                ...(notice.level === undefined ? {} : { level: notice.level }),
-                href: notice.href,
+            .notify(ScriptsPlugin.notices.message, {
+              title: ScriptMessages.text("notice.title", {
+                script: calling.script,
+                title: notice.title,
               }),
-            )
+              ...(notice.body === null ? {} : { body: literal(notice.body) }),
+              ...(notice.level === undefined ? {} : { level: notice.level }),
+              href: notice.href,
+            })
             .pipe(Effect.mapError(() => "Daive could not send the notification."))
           return null
         })

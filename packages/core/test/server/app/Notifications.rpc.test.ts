@@ -116,7 +116,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
                 level: "attention",
                 defaultOn: undefined,
               },
-              { source: "tally", kind: "tickAdded", level: "info", defaultOn: undefined },
+              { source: "tally", kind: "added", level: "info", defaultOn: undefined },
               { source: "tally", kind: "digest", level: "info", defaultOn: false },
             ],
           )
@@ -129,7 +129,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is sent under its own id, of a kind it declared, and reaches every page", () =>
       Effect.gen(function* () {
         const tally = yield* pluginClient(Tally)
-        const sent = yield* tally.Notify({ kind: "tickAdded", title: "One" })
+        const sent = yield* tally.Notify({ kind: "added", title: "One" })
         assert.strictEqual(sent.source, "tally")
         assert.strictEqual(sent.level, "info")
         assert.isNull(sent.readAt)
@@ -167,8 +167,8 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
       Effect.gen(function* () {
         const client = yield* coreClient
         const tally = yield* pluginClient(Tally)
-        const one = yield* tally.Notify({ kind: "tickAdded", title: "Read me" })
-        const other = yield* tally.Notify({ kind: "tickAdded", title: "Not yet" })
+        const one = yield* tally.Notify({ kind: "added", title: "Read me" })
+        const other = yield* tally.Notify({ kind: "added", title: "Not yet" })
         yield* tally.Bump()
         yield* client.RefreshDataSource({ id: TICKS })
         const readOf = (id: string) =>
@@ -195,8 +195,8 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
       Effect.gen(function* () {
         const client = yield* coreClient
         const tally = yield* pluginClient(Tally)
-        const one = yield* tally.Notify({ kind: "tickAdded", title: "Forget me" })
-        const other = yield* tally.Notify({ kind: "tickAdded", title: "Keep me" })
+        const one = yield* tally.Notify({ kind: "added", title: "Forget me" })
+        const other = yield* tally.Notify({ kind: "added", title: "Keep me" })
         yield* client.DismissNotifications({ ids: [one.id] })
         const left = (yield* kept).map((found) => found.id)
         assert.notInclude(left, one.id)
@@ -211,16 +211,35 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("is neither kept nor shown, until I turn it on again", () =>
       Effect.gen(function* () {
         const tally = yield* pluginClient(Tally)
-        yield* choose({ muted: [noticeKey("tally", "tickAdded")] })
+        yield* choose({ muted: [noticeKey("tally", "added")] })
         // Its plugin is answered as if it were sent.
-        const muted = yield* tally.Notify({ kind: "tickAdded", title: "Muted" })
-        assert.strictEqual(muted.kind, "tickAdded")
+        const muted = yield* tally.Notify({ kind: "added", title: "Muted" })
+        assert.strictEqual(muted.kind, "added")
         yield* choose({})
-        const shown = yield* tally.Notify({ kind: "tickAdded", title: "Shown" })
+        const shown = yield* tally.Notify({ kind: "added", title: "Shown" })
         const ids = (yield* keptWhen((all) => all.some((one) => one.id === shown.id))).map(
           (one) => one.id,
         )
         assert.notInclude(ids, muted.id)
+      }),
+    )
+
+    it.effect("is the notice of an event too: the event is recorded, nothing is told", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const tally = yield* pluginClient(Tally)
+        yield* first(client.WatchDataSources(), (all) =>
+          all.some((one) => one.id === TICKS && one.readAt !== null),
+        )
+        yield* choose({ muted: [noticeKey("tally", "added")] })
+        const count = yield* tally.Bump()
+        yield* client.RefreshDataSource({ id: TICKS })
+        const recorded = yield* eventually(tally.History({ id: count }), (events) =>
+          events.some((one) => one.name === "tally.tick.added"),
+        )
+        assert.isTrue(recorded.some((one) => one.name === "tally.tick.added"))
+        assert.isFalse((yield* kept).some((one) => one.key === `tick:${count}`))
+        yield* choose({})
       }),
     )
 

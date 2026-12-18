@@ -1,5 +1,5 @@
 import { isTextKey, literal, type Text } from "@daive/sdk/contracts"
-import { defineStore, ref, STORE_FIELD_PATTERN, STORE_NAME_PATTERN } from "@daive/sdk/server"
+import { defineStore, ref, STORE_FIELD_PATTERN, STORE_NAME_PATTERN } from "@daive/sdk/plugin"
 import { assert, describe, it } from "@effect/vitest"
 import {
   checkStore,

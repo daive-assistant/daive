@@ -31,6 +31,7 @@ import {
   type MergeRequestView,
 } from "../../shared/model.ts"
 import { referenceOf } from "../../shared/reference.ts"
+import { SYNCED_KEY } from "../../shared/store.ts"
 import type { Connection as GitLabConnection } from "../adapters/rest.ts"
 import { isPipelineGoing } from "../domain/freshness.ts"
 import { failedJobsMarkdown, readForModel } from "../domain/markdown.ts"
@@ -54,7 +55,6 @@ import {
 import { blocksOf, stageInfos, stageOf, stagesOf, VIEWS, viewOf } from "../domain/stages.ts"
 import { workspaceFor } from "../domain/workspace.ts"
 import type { GitLabWrite } from "../domain/writes.ts"
-import { SYNCED_KEY } from "../store.ts"
 import type { FullRead, Reader } from "./reader.ts"
 import { type GitLabSettings, readSettings } from "./settings.ts"
 import type { Sources } from "./sources.ts"

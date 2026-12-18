@@ -5,7 +5,8 @@ import type {
   Refused,
   SettingsField,
 } from "@daive/sdk/contracts"
-import type { PluginEnv, Plugins, StoreSpec } from "@daive/sdk/server"
+import type { StoreSpec } from "@daive/sdk/plugin"
+import type { PluginEnv, Plugins } from "@daive/sdk/server"
 import { Context, type Effect, type Scope } from "effect"
 import type { PluginEntries } from "../../../project/index.ts"
 

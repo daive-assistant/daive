@@ -354,9 +354,6 @@ export const refOfKey = (text: string, kinds: ReadonlyArray<string>): TargetRef 
 
 // --- notify ---------------------------------------------------------------------------------------
 
-/** The notice kind of what a script tells me, as the plugin declares it. */
-export const MESSAGE_NOTICE = "message"
-
 /** The most a script's notice carries. */
 export const NOTICE = { title: 200, body: 2_000 } as const
 

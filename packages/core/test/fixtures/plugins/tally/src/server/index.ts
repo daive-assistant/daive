@@ -1,14 +1,14 @@
-import { entityRefOf, literal, NewNotification, Refused } from "@daive/sdk/contracts"
+import { entityRefOf, eventOwnerOf, literal, Refused } from "@daive/sdk/contracts"
 import { defineServerPlugin, Events, Journal, Notifications, Store } from "@daive/sdk/server"
 import { Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 import { TallyMessages } from "../messages.ts"
 import { Tally } from "../shared/plugin.ts"
 import { TallyRpcs } from "../shared/rpcs.ts"
-import { Counter, TALLY_STORE } from "./counter.ts"
+import { Counter } from "./counter.ts"
 import { TallyTargets } from "./targets.ts"
 
-const ID = "tally"
+const ID = Tally.id
 
 const Handlers = TallyRpcs.toLayer(
   Effect.gen(function* () {
@@ -33,18 +33,33 @@ const Handlers = TallyRpcs.toLayer(
             ),
           ),
       History: ({ id, kind }) => journal.of(entityRefOf(ID, kind ?? "tick", id)),
+      // The names come as the tests give them, declared or not: a reference made by hand, past
+      // what the handle types, so that the core's own checks are what answers.
       Record: ({ name, id, kind, data, key }) =>
-        journal.append({
-          name,
-          entity: entityRefOf(ID, kind ?? "tick", id),
-          ...(data === undefined ? {} : { data }),
-          ...(key === undefined ? {} : { key }),
-        }),
+        journal.append(
+          {
+            _tag: "EventRef",
+            plugin: ID,
+            name: `${ID}.${name}`,
+            entity: kind ?? "tick",
+            notice: undefined,
+          },
+          { id, data: data ?? {}, ...(key === undefined ? {} : { key }) },
+        ),
       Dispatch: ({ name, data, key }) =>
-        events.dispatch({ name, data: data ?? {}, ...(key === undefined ? {} : { key }) }),
+        events.dispatch(
+          {
+            _tag: "EventRef",
+            plugin: eventOwnerOf(name),
+            name,
+            entity: undefined,
+            notice: undefined,
+          },
+          { data: data ?? {}, ...(key === undefined ? {} : { key }) },
+        ),
       Followed: () => counter.followed,
       Notify: ({ kind, title }) =>
-        notifications.notify(new NewNotification({ kind, title: literal(title) })),
+        notifications.notify({ _tag: "NoticeRef", plugin: ID, kind }, { title: literal(title) }),
       Fetch: ({ url }) =>
         http.get(url).pipe(
           Effect.map((response) => response.status),
@@ -62,43 +77,4 @@ const Handlers = TallyRpcs.toLayer(
  */
 export default defineServerPlugin(Tally, {
   layer: Layer.merge(Handlers, TallyTargets).pipe(Layer.provideMerge(Counter.layer)),
-  store: TALLY_STORE,
-  events: [
-    {
-      name: "tick.added",
-      label: TallyMessages.text("tickAddedEvent"),
-      description: "The counter went up: a tick was added.",
-      fields: { parity: "string" },
-      required: ["parity"],
-      entity: "tick",
-    },
-    {
-      name: "tick.flipped",
-      label: literal("Tick flipped"),
-      description: "A tick's parity was flipped at the counter.",
-      fields: { parity: "string" },
-      required: ["parity"],
-      entity: "tick",
-    },
-    {
-      name: "reset",
-      label: literal("Reset"),
-      description: "The counter was set back to zero.",
-    },
-  ],
-  notices: [
-    {
-      kind: "tickAdded",
-      label: TallyMessages.text("tickAddedLabel"),
-      help: TallyMessages.text("tickAddedHelp"),
-      level: "info",
-    },
-    {
-      kind: "digest",
-      label: TallyMessages.text("digestLabel"),
-      help: TallyMessages.text("digestHelp"),
-      level: "info",
-      defaultOn: false,
-    },
-  ],
 })

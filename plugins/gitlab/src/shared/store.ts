@@ -1,4 +1,4 @@
-import { defineStore, ref } from "@daive/sdk/server"
+import { defineStore, ref } from "@daive/sdk/plugin"
 import { GitLabMessages } from "../messages.ts"
 
 /**

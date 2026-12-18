@@ -5,10 +5,10 @@ import {
   TargetMissing,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
+import { customEvent } from "@daive/sdk/plugin"
 import {
   Catalog,
   defineServerPlugin,
-  defineStore,
   Events,
   operation,
   type RunScope,
@@ -156,12 +156,6 @@ const postNote = (board: Board["Service"]) =>
       }),
   })
 
-/** What Probe keeps of its notes: their text, and how many writes were posted on each. */
-const PROBE_STORE = defineStore({
-  kinds: { note: { id: "string", fields: { body: "string", posts: "number" } } },
-  sources: { synced: { label: literal("The notes"), kinds: ["note"] } },
-})
-
 /** Every action of `probe`, on a workspace. */
 const definitionOf = (name: string): ActionDef => ({
   name,
@@ -231,7 +225,7 @@ const Handlers = ProbeRpcs.toLayer(
     return ProbeRpcs.of({
       Ping: () =>
         events
-          .dispatch({ name: "custom.ping", data: {} })
+          .dispatch(customEvent("ping"), { data: {} })
           .pipe(Effect.map((dispatched) => dispatched.event.id)),
       Trigger: ({ script, target }) =>
         triggers
@@ -256,6 +250,5 @@ const Handlers = ProbeRpcs.toLayer(
  * event my rules fire on, and a trigger of its own.
  */
 export default defineServerPlugin(Probe, {
-  store: PROBE_STORE,
   layer: Layer.merge(Handlers, Registered).pipe(Layer.provide(Board.layer)),
 })

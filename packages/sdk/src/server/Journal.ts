@@ -1,17 +1,14 @@
 import { Context, type Effect } from "effect"
-import type { DaiveEvent, EntityRef, EventData } from "../contracts/index.ts"
+import type { DaiveEvent, EntityRef } from "../contracts/index.ts"
+import type { EntityEventRef } from "../plugin/index.ts"
+import type { RowId } from "./Store.ts"
 
-/** Something that happened to one entity of the plugin's store. */
-export interface JournalEntry {
-  /**
-   * The event, as the plugin declared it in `events` (`merge_request.pipelineFailed`): one whose
-   * declaration names the kind of `entity`.
-   */
-  readonly name: string
-  /** What it happened to (`entityRefOf`): a row of a kind of the plugin's own store. */
-  readonly entity: EntityRef
-  /** Its fields, as its declaration names them: references and states, never text someone wrote. */
-  readonly data?: EventData | undefined
+/** Something that happened to one row of the plugin's store, as `Journal.append` records it. */
+export interface JournalEntry<D> {
+  /** The row it happened to, of the kind its event's group names. */
+  readonly id: RowId
+  /** Its fields, as its event declares them: references and states, never text someone wrote. */
+  readonly data: D
   /**
    * What names the occurrence: the same event with the same key is recorded once while it is kept
    * (30 days). Two parts of a plugin that may see the same happening give it the same key, so that
@@ -31,13 +28,17 @@ export class Journal extends Context.Service<
   Journal,
   {
     /**
-     * Records the entry, and says whether it did: `false` when the same event with the same key
-     * is already recorded, so that what tells it (a notification) is done once. One the events
-     * refuse (an event the plugin did not declare, another kind of entity than its declaration
-     * names, fields that do not follow it) is a bug of the plugin: it is logged, nothing is
+     * Records `event` (one of the handle's, in the group of a kind of its store:
+     * `Plugin.events.merge_request.ready`) about the row `entry.id`, and says whether it did:
+     * `false` when the same event with the same key is already recorded, so that what tells it (a
+     * notification) is done once. One the events refuse (an event the plugin did not declare,
+     * another's, fields that do not follow it) is a bug of the plugin: it is logged, nothing is
      * recorded, and it says `false`.
      */
-    readonly append: (entry: JournalEntry) => Effect.Effect<boolean>
+    readonly append: <D>(
+      event: EntityEventRef<D>,
+      entry: JournalEntry<NoInfer<D>>,
+    ) => Effect.Effect<boolean>
     /** What happened to `entity`, the newest first, `limit` at most (100 without it). */
     readonly of: (
       entity: EntityRef,

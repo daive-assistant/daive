@@ -1,12 +1,16 @@
 import { dirname, isAbsolute, join, normalize, sep } from "node:path"
 import {
   type EntityRef,
+  type EventData,
   type EventDeclaration,
+  entityRefOf,
   eventKindOf,
+  NewNotification,
+  NotificationsMessages,
   PluginsMessages,
   Refused,
 } from "@daive/sdk/contracts"
-import { valuesOf } from "@daive/sdk/plugin"
+import { type EntityEventRef, type EventRef, valuesOf } from "@daive/sdk/plugin"
 import * as Sdk from "@daive/sdk/server"
 import {
   Context,
@@ -203,15 +207,18 @@ export const PluginEnvLive = Layer.effect(
 
     /** The events, as the plugin `id` records them: under its own id, never another's. */
     const eventsOf = (id: string): Sdk.Events["Service"] => ({
-      dispatch: Effect.fn("app.Events.dispatch")(function* (event: Sdk.NewPluginEvent) {
+      dispatch: Effect.fn("app.Events.dispatch")(function* <D>(
+        event: EventRef<D>,
+        entry: Sdk.NewPluginEvent<D>,
+      ) {
         return yield* events.dispatch({
           name: event.name,
-          data: event.data,
-          source: { ...event.source, owner: id },
-          trust: event.trust ?? "own",
-          key: event.key,
-          entity: event.entity,
-          scope: yield* scopeOf(id, event.entity),
+          data: entry.data as EventData,
+          source: { ...entry.source, owner: id },
+          trust: entry.trust ?? "own",
+          key: entry.key,
+          entity: entry.entity,
+          scope: yield* scopeOf(id, entry.entity),
         })
       }),
       view: events.view,
@@ -219,36 +226,73 @@ export const PluginEnvLive = Layer.effect(
       kinds: eventKinds.changes,
     })
 
-    /** What happened to the rows of the store of `id`: events of its own, by their local names. */
+    /** What happened to the rows of the store of `id`: events of its own, about one row each. */
     const journalOf = (id: string): Sdk.Journal["Service"] => ({
-      append: Effect.fn("app.Journal.append")(function* (entry: Sdk.JournalEntry) {
-        const name = `${id}.${entry.name}`
+      append: Effect.fn("app.Journal.append")(function* <D>(
+        event: EntityEventRef<D>,
+        entry: Sdk.JournalEntry<D>,
+      ) {
+        const entity = entityRefOf(event.plugin, event.entity, entry.id)
         return yield* events
           .dispatch({
-            name,
-            data: entry.data ?? {},
+            name: event.name,
+            data: entry.data as EventData,
             source: { owner: id },
             trust: "own",
             key: entry.key,
-            entity: entry.entity,
-            scope: yield* scopeOf(id, entry.entity),
+            entity,
+            scope: yield* scopeOf(id, entity),
           })
           .pipe(
             Effect.map((dispatched) => !dispatched.duplicate),
             // A bug of the plugin: told in the log, by the refusal's sentence, never by the data.
             Effect.catchTag("Refused", (refused) =>
               Effect.logError("A journal entry was refused: nothing is recorded").pipe(
-                Effect.annotateLogs({ event: name, refusal: JSON.stringify(refused.message) }),
+                Effect.annotateLogs({
+                  event: event.name,
+                  refusal: JSON.stringify(refused.message),
+                }),
                 Effect.as(false),
               ),
             ),
           )
       }),
       of: Effect.fn("app.Journal.of")(function* (
-        entity: Sdk.JournalEntry["entity"],
+        entity: EntityRef,
         options?: { readonly limit?: number },
       ) {
         return (yield* events.view({ entity, limit: options?.limit ?? 100 })).events
+      }),
+    })
+
+    /**
+     * What the plugin `id` tells: the kind of an event's notice or of a notice told apart, and the
+     * row an event is about. An event of another, or one that declares no notice, is refused as a
+     * kind it does not declare.
+     */
+    const notificationsOf = (id: string): Sdk.Notifications["Service"] => ({
+      notify: Effect.fn("app.Notifications.notify")(function* (
+        about: Parameters<Sdk.Notifications["Service"]["notify"]>[0],
+        notification: Sdk.NoticeEntry,
+      ) {
+        const { id: row, ...rest } = notification
+        const kind = about._tag === "NoticeRef" ? about.kind : about.notice
+        if (about.plugin !== id || kind === undefined) {
+          return yield* new Refused({
+            message: NotificationsMessages.text("undeclaredKind", {
+              source: id,
+              kind: about._tag === "NoticeRef" ? about.kind : about.name,
+            }),
+          })
+        }
+        const entity =
+          row !== undefined && about._tag === "EventRef" && about.entity !== undefined
+            ? entityRefOf(about.plugin, about.entity, row)
+            : undefined
+        return yield* center.notify(
+          id,
+          new NewNotification({ ...rest, kind, ...(entity === undefined ? {} : { entity }) }),
+        )
       }),
     })
 
@@ -364,9 +408,7 @@ export const PluginEnvLive = Layer.effect(
           Context.add(Sdk.Store, yield* dataSources.facetOf(id)),
           Context.add(Sdk.Events, eventsOf(id)),
           Context.add(Sdk.Journal, journalOf(id)),
-          Context.add(Sdk.Notifications, {
-            notify: (notification) => center.notify(id, notification),
-          }),
+          Context.add(Sdk.Notifications, notificationsOf(id)),
           Context.add(Sdk.Catalog, catalogFacetOf(catalog, id, plugin.manifest.actionKinds ?? [])),
           Context.add(Sdk.Runs, runsFacet),
           Context.add(Sdk.Triggers, triggersFacetOf(engine, id)),

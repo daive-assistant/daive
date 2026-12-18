@@ -6,17 +6,15 @@ import {
   Refused,
   type Text,
 } from "@daive/sdk/contracts"
+import { defineStore, ref, type StoreSpec } from "@daive/sdk/plugin"
 import {
   type Applied,
   type Batch,
   type DataSourceHandle,
   type DataSourceReader,
-  defineStore,
   type ReadContext,
   type Row,
-  ref,
   SourceFailed,
-  type StoreSpec,
 } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
