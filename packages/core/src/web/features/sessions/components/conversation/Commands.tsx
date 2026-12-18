@@ -2,7 +2,7 @@ import type { RanCommand, RunningCommand, Text } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Button, CopyButton, IconButton, LogView, toast } from "@daive/sdk/ui"
 import type { CodeOf } from "@daive/sdk/ui/content"
-import { connectionLostAtom, failureTextOf } from "@daive/sdk/web"
+import { failureTextOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
 import {
@@ -16,48 +16,60 @@ import {
   TimerOff,
 } from "lucide-react"
 import { type ReactNode, useContext, useEffect, useState } from "react"
-import { runCommandAtom, sessionCommandAtom, stopCommandAtom } from "../../data/sessions.ts"
+import {
+  runCommandAtom,
+  sessionCommandAtom,
+  sessionCommandFreeAtom,
+  sessionCommandRunAtom,
+  stopCommandAtom,
+} from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { type EndLook, endLookOf, runnableOf } from "../../model/shellModel.ts"
 import { ConversationSession } from "./folds.tsx"
 import { LAZY_BLOCK } from "./Messages.tsx"
 
 /** No session drawn: nothing runs. */
-const NO_SESSION = Atom.make(AsyncResult.success<RunningCommand | null>(null))
+const NO_COMMAND = Atom.make(AsyncResult.success<RunningCommand | null>(null))
+const NO_RUN = Atom.make<string | null>(null)
+const NOT_FREE = Atom.make(false)
 
 /** What I can do with commands in the session whose conversation is drawn. */
 export interface SessionCommands {
-  /** The command under way, with what it printed so far. */
-  readonly live: RunningCommand | null
   /** Whether a command can start now: connected, and none under way. */
   readonly free: boolean
   /** Runs `command` in my shell; with `request`, as the answer to that request of Claude's. */
   readonly run: (command: string, request?: string) => Promise<Text | null>
+  /** Stops the command under way. */
   readonly stop: () => Promise<Text | null>
 }
 
 /**
  * The commands of the session whose conversation is drawn (`ConversationSession`); `null` outside
- * one, where nothing can run.
+ * one, where nothing can run. It changes when a command starts or ends, never with what it prints.
  */
 export const useSessionCommands = (): SessionCommands | null => {
   const id = useContext(ConversationSession)
-  const watched = useAtomValue(id === "" ? NO_SESSION : sessionCommandAtom(id))
+  const running = useAtomValue(id === "" ? NO_RUN : sessionCommandRunAtom(id))
+  const free = useAtomValue(id === "" ? NOT_FREE : sessionCommandFreeAtom(id))
   const run = useAtomSet(runCommandAtom, { mode: "promiseExit" })
   const stop = useAtomSet(stopCommandAtom, { mode: "promiseExit" })
-  const lost = useAtomValue(connectionLostAtom)
   if (id === "") return null
-  const live = AsyncResult.isSuccess(watched) ? watched.value : null
   return {
-    live,
-    free: !lost && live === null,
+    free,
     run: async (command, request) =>
       failureTextOf(
         await run({ payload: request === undefined ? { id, command } : { id, command, request } }),
       ),
     stop: async () =>
-      live === null ? null : failureTextOf(await stop({ payload: { id, run: live.run } })),
+      running === null ? null : failureTextOf(await stop({ payload: { id, run: running } })),
   }
+}
+
+/** The command under way in the session drawn, with what it printed so far: its card alone reads it. */
+export const useLiveCommand = (): RunningCommand | null => {
+  const id = useContext(ConversationSession)
+  const watched = useAtomValue(id === "" ? NO_COMMAND : sessionCommandAtom(id))
+  return AsyncResult.isSuccess(watched) ? watched.value : null
 }
 
 const END_ICONS: Readonly<Record<EndLook["key"], LucideIcon>> = {
@@ -287,20 +299,25 @@ export const LiveCommandCard = ({
 /** The command I run from the composer or a block, while it runs (one from a request shows in its card). */
 export const LiveCommand = () => {
   const commands = useSessionCommands()
-  const live = commands?.live ?? null
+  const live = useLiveCommand()
   if (commands === null || live === null || live.request !== null) return null
   return <LiveCommandCard live={live} onStop={commands.stop} />
 }
 
-/** ▶ on a block of commands Claude wrote: runs it in my shell, its output to Claude. */
+/**
+ * ▶ on a block of commands Claude wrote: runs it in my shell, its output to Claude. It reads
+ * whether a command can start, never what one prints.
+ */
 const RunBlockButton = ({ command }: { readonly command: string }) => {
   const t = useT(SessionsWebMessages)
-  const commands = useSessionCommands()
+  const id = useContext(ConversationSession)
+  const free = useAtomValue(id === "" ? NOT_FREE : sessionCommandFreeAtom(id))
+  const run = useAtomSet(runCommandAtom, { mode: "promiseExit" })
   const [pending, setPending] = useState(false)
-  if (commands === null) return null
-  const run = async () => {
+  if (id === "") return null
+  const start = async () => {
     setPending(true)
-    const failed = await commands.run(command)
+    const failed = failureTextOf(await run({ payload: { id, command } }))
     setPending(false)
     if (failed !== null) toast({ tone: "danger", title: <TextView text={failed} /> })
   }
@@ -310,8 +327,8 @@ const RunBlockButton = ({ command }: { readonly command: string }) => {
       size="sm"
       label={`${t("shellRunMine")} · ${t("shellRunBlockHint")}`}
       pending={pending}
-      disabledReason={commands.free ? undefined : t("shellRunning")}
-      onClick={() => void run()}
+      disabledReason={free ? undefined : t("shellRunning")}
+      onClick={() => void start()}
     />
   )
 }

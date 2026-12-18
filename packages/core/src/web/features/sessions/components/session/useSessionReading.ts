@@ -1,8 +1,8 @@
-import { isPaused, type Session, type SessionDraft, type SessionEntry } from "@daive/sdk/contracts"
+import { isPaused, type Session, type SessionEntry } from "@daive/sdk/contracts"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { conversationAtom, draftAtom } from "../../data/sessions.ts"
+import { conversationAtom } from "../../data/sessions.ts"
 import { callsOf, type Item } from "../../model/conversationModel.ts"
 import { firstWaiting } from "../../model/requests.ts"
 import { planOf } from "../../model/toolLooks.ts"
@@ -15,7 +15,7 @@ import {
   turnToJump,
 } from "../../model/turnsModel.ts"
 import { markMoved } from "../conversation/Conversation.tsx"
-import { useOpenedTurns } from "../conversation/folds.tsx"
+import { openedTurnsAtom, useOpenLine } from "../conversation/folds.tsx"
 import { useCardOutOfView } from "../conversation/RequestCard.tsx"
 import { useSearchHighlight } from "../conversation/searchHighlight.ts"
 import type { SearchState } from "./TurnsBar.tsx"
@@ -36,7 +36,6 @@ export interface SessionReading {
   /** `undefined` while the conversation is read; see `failed`. */
   readonly entries: ReadonlyArray<SessionEntry> | undefined
   readonly failed: boolean
-  readonly draft: SessionDraft | null
   readonly items: ReadonlyArray<Item>
   readonly turns: ReadonlyArray<Turn>
   readonly full: ReadonlyArray<boolean>
@@ -83,9 +82,8 @@ export const useSessionReading = (
   scroller: RefObject<HTMLDivElement | null>,
 ): SessionReading => {
   const id = session.id
+  // The entries alone: what Claude is writing is read by its block, never here.
   const conversation = useAtomValue(conversationAtom(id))
-  const drafted = useAtomValue(draftAtom(id))
-  const draft = AsyncResult.isSuccess(drafted) ? drafted.value : null
   const folded = AsyncResult.isSuccess(conversation) ? conversation.value : undefined
   const entries = folded?.entries
   const items = folded?.items ?? NO_ITEMS
@@ -101,7 +99,9 @@ export const useSessionReading = (
   const [index, setIndex] = useState<number | null>(null)
   const hits = useMemo(() => searchTurns(turns, query, session.cwd), [turns, query, session.cwd])
   const hit = index === null ? null : (hits[index] ?? null)
-  const [opened, openTurn] = useOpenedTurns(id)
+  const opened = useAtomValue(openedTurnsAtom(id))
+  const openLine = useOpenLine()
+  const openTurn = useCallback((key: string) => openLine(id, key), [openLine, id])
   const full = useMemo(() => fullTurns(turns, opened, hit), [turns, opened, hit])
 
   const scrollToSeq = useCallback(
@@ -145,12 +145,15 @@ export const useSessionReading = (
     start: () => setSearching(true),
   }
 
-  const showTurn = (key: string) => {
-    openTurn(key)
-    requestAnimationFrame(() =>
-      reveal(scroller.current?.querySelector(`[data-turn="${key}"]`) ?? null, "start"),
-    )
-  }
+  const showTurn = useCallback(
+    (key: string) => {
+      openTurn(key)
+      requestAnimationFrame(() =>
+        reveal(scroller.current?.querySelector(`[data-turn="${key}"]`) ?? null, "start"),
+      )
+    },
+    [openTurn, scroller],
+  )
   const jump = useCallback(
     (direction: 1 | -1) => {
       const box = scroller.current
@@ -170,7 +173,6 @@ export const useSessionReading = (
   return {
     entries,
     failed: AsyncResult.isFailure(conversation),
-    draft,
     items,
     turns,
     full,

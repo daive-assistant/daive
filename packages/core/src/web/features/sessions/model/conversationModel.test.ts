@@ -14,11 +14,9 @@ import {
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
-  blocksOf,
   callsOf,
   emptyFold,
   foldOnto,
-  GROUP_FROM,
   inputSummary,
   isNew,
   itemsOf,
@@ -27,7 +25,6 @@ import {
   promptParts,
   runningCallOf,
   sameValue,
-  shownDraft,
   statedPurpose,
   UNTRUSTED_NOTICE,
 } from "./conversationModel.ts"
@@ -135,134 +132,6 @@ describe("itemsOf", () => {
   it("shows a declared result", () => {
     const [item] = itemsOf(entries(new ResultDeclared({ verdict: null, data: { pr: 42 } })))
     assert.isTrue(item?.kind === "result" && item.data.pr === 42)
-  })
-})
-
-describe("blocksOf", () => {
-  it(`folds ${GROUP_FROM} calls in a row or more under one group`, () => {
-    const blocks = blocksOf(
-      itemsOf(
-        entries(
-          new UserMessage({ text: "go" }),
-          use("a"),
-          ok("a"),
-          use("b"),
-          new ToolResult({ id: "b", isError: true, text: "no" }),
-          use("c"),
-          new AssistantText({ text: "done" }),
-        ),
-      ),
-    )
-    assert.deepStrictEqual(
-      blocks.map((block) => block.kind),
-      ["item", "group", "item"],
-    )
-    const group = blocks[1]
-    assert.isTrue(group?.kind === "group" && group.tools.length === 3)
-    assert.isTrue(group?.kind === "group" && group.failed === 1 && group.running?.use.id === "c")
-  })
-
-  it("shows fewer calls one by one", () => {
-    const blocks = blocksOf(itemsOf(entries(use("a"), use("b"), new AssistantText({ text: "x" }))))
-    assert.deepStrictEqual(
-      blocks.map((block) => block.kind),
-      ["item", "item", "item"],
-    )
-  })
-
-  it("keeps a call whose request waits, and a question, out of any group", () => {
-    const blocks = blocksOf(
-      itemsOf(
-        entries(
-          use("a"),
-          use("b"),
-          use("p", "Bash", { command: "rm -rf dist" }),
-          new PermissionAsked({ request: request("p") }),
-          use("c"),
-          use("q", "AskUserQuestion", { questions: [] }),
-          use("d"),
-        ),
-      ),
-    )
-    assert.deepStrictEqual(
-      blocks.map((block) => (block.kind === "item" ? block.item.kind : "group")),
-      ["tool", "tool", "tool", "tool", "tool", "tool"],
-    )
-  })
-
-  it("keeps the plan's updates and the subagents on their own line", () => {
-    const blocks = blocksOf(
-      itemsOf(
-        entries(
-          use("t", "TodoWrite", { todos: [] }),
-          use("a"),
-          use("b"),
-          use("c"),
-          use("s", "Task", { description: "Find callers" }),
-          use("d"),
-        ),
-      ),
-    )
-    assert.deepStrictEqual(
-      blocks.map((block) => (block.kind === "item" ? block.key : "group")),
-      ["1", "group", "5", "6"],
-    )
-  })
-
-  it("keeps a call a plugin shows open on its own line", () => {
-    const calls = entries(
-      use("a"),
-      use("b"),
-      use("p", "agent_propose_agent", {}),
-      use("c"),
-      use("d"),
-      use("e"),
-    )
-    assert.deepStrictEqual(
-      blocksOf(itemsOf(calls)).map((block) => (block.kind === "item" ? block.key : "group")),
-      ["group"],
-    )
-    assert.deepStrictEqual(
-      blocksOf(itemsOf(calls), (tool) => tool === "agent_propose_agent").map((block) =>
-        block.kind === "item" ? block.key : "group",
-      ),
-      ["1", "2", "3", "group"],
-    )
-  })
-})
-
-describe("shownDraft", () => {
-  const draft = (text: string, block: "text" | "thinking" = "text") => ({ block, text, at: 0 })
-
-  it("shows the block Claude is writing", () => {
-    const items = itemsOf(entries(new UserMessage({ text: "go" })))
-    assert.deepStrictEqual(shownDraft(draft("Hel"), items), draft("Hel"))
-  })
-
-  it("hides a draft once its block landed", () => {
-    const items = itemsOf(
-      entries(new UserMessage({ text: "go" }), new AssistantText({ text: "Hello" })),
-    )
-    assert.isNull(shownDraft(draft("Hel"), items))
-    assert.isNull(shownDraft(draft("Hello"), items))
-  })
-
-  it("shows a new block that starts like one of a past answer", () => {
-    const items = itemsOf(
-      entries(
-        new AssistantText({ text: "Hello" }),
-        new TurnFinished({ error: null, costUsd: 0, durationMs: 1 }),
-        new UserMessage({ text: "again" }),
-      ),
-    )
-    assert.deepStrictEqual(shownDraft(draft("Hel"), items), draft("Hel"))
-  })
-
-  it("matches a thinking draft against thinking only", () => {
-    const items = itemsOf(entries(new AssistantText({ text: "Hello" })))
-    assert.deepStrictEqual(shownDraft(draft("Hel", "thinking"), items), draft("Hel", "thinking"))
-    assert.isNull(shownDraft(draft("  "), items))
-    assert.isNull(shownDraft(null, items))
   })
 })
 

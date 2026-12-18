@@ -2,7 +2,6 @@ import {
   type DrawnOutput,
   isResultUrl,
   type RunResult,
-  type SessionDraft,
   type Text,
   type Value,
 } from "@daive/sdk/contracts"
@@ -120,19 +119,34 @@ export const ActionPrompt = ({
   )
 }
 
-/** What Claude wrote: Markdown, flush in the answer's column (text-sm leading-relaxed). */
+/** The blinking end of a text Claude is still writing, after its last block. */
+const WRITING_CURSOR =
+  "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:inline-block [&>*:last-child]:after:h-4 [&>*:last-child]:after:w-1.5 [&>*:last-child]:after:translate-y-0.5 [&>*:last-child]:after:bg-secondary [&>*:last-child]:after:content-[''] motion-safe:[&>*:last-child]:after:animate-pulse"
+
+/**
+ * What Claude wrote: Markdown, flush in the answer's column (text-sm leading-relaxed). While it is
+ * written (`streaming`), its finished blocks keep their nodes and a cursor ends it.
+ */
 export const AssistantMessage = ({
   text,
   codeAction,
+  streaming = false,
 }: {
   readonly text: string
   /** What else its code blocks let me do (run them in my shell). */
   readonly codeAction?: ((code: CodeOf) => ReactNode) | undefined
+  readonly streaming?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
   return (
     <div className="group relative">
-      <Markdown source={text} variant="conversation" codeAction={codeAction} />
+      <Markdown
+        source={text}
+        variant="conversation"
+        codeAction={codeAction}
+        streaming={streaming}
+        className={streaming ? WRITING_CURSOR : undefined}
+      />
       {/* Beside the text while the conversation has room for it, over its corner in a tile. */}
       <span className="absolute top-0 right-0 rounded-md bg-raised opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 @[800px]:-right-8 @[800px]:bg-transparent">
         <CopyButton value={text} label={t("copy")} />
@@ -152,11 +166,11 @@ export const Thinking = ({
 }: {
   readonly text: string
   readonly live?: boolean
-  /** Where its open state is kept; the live draft keeps none. */
-  readonly foldKey?: string
+  /** Where its open state is kept: the same while written and once landed. */
+  readonly foldKey: string
 }) => {
   const t = useT(SessionsWebMessages)
-  const [open, toggle] = useFold(foldKey ?? "thinking-live", false)
+  const [open, toggle] = useFold(foldKey, false)
   return (
     <div className="flex flex-col">
       <button
@@ -177,25 +191,12 @@ export const Thinking = ({
       </button>
       {open ? (
         <div className="mt-1.5 ml-1.5 border-l-2 border-default pl-3 text-secondary">
-          <Markdown source={text} variant="compact" />
+          <Markdown source={text} variant="compact" streaming={live} />
         </div>
       ) : null}
     </div>
   )
 }
-
-/** The block Claude is writing, as it grows. */
-export const Draft = ({ draft }: { readonly draft: SessionDraft }) =>
-  draft.block === "thinking" ? (
-    <Thinking text={draft.text} live />
-  ) : (
-    <div
-      aria-live="off"
-      className="[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:inline-block [&>*:last-child]:after:h-4 [&>*:last-child]:after:w-1.5 [&>*:last-child]:after:translate-y-0.5 [&>*:last-child]:after:bg-secondary [&>*:last-child]:after:content-[''] motion-safe:[&>*:last-child]:after:animate-pulse"
-    >
-      <Markdown source={draft.text} variant="conversation" />
-    </div>
-  )
 
 /**
  * The end of an answer: one quiet line "$0.08 · 42 s · 6 tools", its title saying what

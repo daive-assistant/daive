@@ -4,14 +4,13 @@ import {
   Deny,
   type PermissionDecision,
   type PermissionRequest,
-  type Session,
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, CodeBlock, Disclosure, Input, Kbd, Textarea, useNow } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
 import { failureTextOf } from "@daive/sdk/web"
-import { useAtomSet } from "@effect/atom-react"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit, Redacted } from "effect"
 import {
   Ban,
@@ -33,14 +32,27 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from "react"
-import { setRequestedSecretAtom } from "../../data/sessions.ts"
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+} from "react"
+import {
+  readOutsideAtom,
+  requestKey,
+  requestStateAtom,
+  sessionCommandRequestAtom,
+  setRequestedSecretAtom,
+} from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { inputSummary, type RequestItem, statedPurpose } from "../../model/conversationModel.ts"
 import {
   answersOf,
   type Choice,
-  currentRequestOf,
   grantsOf,
   NO_CHOICE,
   planPartsOf,
@@ -49,15 +61,17 @@ import {
   questionsOf,
   type RequestState,
   requestKindOf,
-  requestStateOf,
   requestTimeOf,
   resolutionOf,
+  stateOfItem,
   toggle,
   typeOther,
 } from "../../model/requests.ts"
 import { endLookOf } from "../../model/shellModel.ts"
 import { OperationPreviewView } from "../OperationPreviewView.tsx"
-import { LiveCommandCard, useEndWords, useSessionCommands } from "./Commands.tsx"
+import { LiveCommandCard, useEndWords, useLiveCommand, useSessionCommands } from "./Commands.tsx"
+import { ConversationSession } from "./folds.tsx"
+import { useSessionActions } from "./SessionActions.tsx"
 
 /** Answers a request; gives back why it failed, if it did. */
 export type OnAnswer = (decision: PermissionDecision) => Promise<Text | null>
@@ -274,7 +288,10 @@ const PermissionCard = ({
   // A command Claude asks to run, I can run myself instead: its output is the call's answer.
   const commands = useSessionCommands()
   const command = commands === null ? null : shellCommandOf(request)
-  const live = commands?.live?.request === request.id ? commands.live : null
+  // Whether my command for this request runs: its card alone reads what it prints.
+  const session = useContext(ConversationSession)
+  const runsMine =
+    useAtomValue(sessionCommandRequestAtom(session)) === request.id && commands !== null
   const [running, setRunning] = useState(false)
   const [runError, setRunError] = useState<Text | null>(null)
   const runMine = async () => {
@@ -292,9 +309,9 @@ const PermissionCard = ({
       tool={request.tool}
       meta={<Meta request={request} state={state} />}
       error={error ?? runError}
-      onPrimary={pending === null && live === null ? allow : null}
+      onPrimary={pending === null && !runsMine ? allow : null}
       actions={
-        live !== null ? null : (
+        runsMine ? null : (
           <>
             <Button
               variant="success-solid"
@@ -349,12 +366,8 @@ const PermissionCard = ({
         </pre>
       )}
       {why === null ? null : <p className="text-secondary">{t("why", { reason: why })}</p>}
-      {live === null || commands === null ? null : (
-        <div className="rounded-lg border border-working-line bg-working-soft/40 px-2.5 py-2">
-          <LiveCommandCard live={live} onStop={commands.stop} framed={false} />
-        </div>
-      )}
-      {live !== null || grants.length === 0 ? null : (
+      {!runsMine || commands === null ? null : <RequestCommand onStop={commands.stop} />}
+      {runsMine || grants.length === 0 ? null : (
         <div className="flex flex-col gap-1 rounded-lg bg-sunken/60 px-2.5 py-2 text-secondary">
           <p>{t("alwaysExplain")}</p>
           <ul className="flex flex-col gap-0.5 pl-1">
@@ -618,17 +631,16 @@ const PlanCard = ({
 const ConfirmCard = ({
   request,
   state,
-  session,
   onAnswer,
   id,
 }: {
   readonly request: PermissionRequest
   readonly state: RequestState
-  readonly session: Session
   readonly onAnswer: OnAnswer
   readonly id: string
 }) => {
   const t = useT(SessionsWebMessages)
+  const readOutside = useAtomValue(readOutsideAtom(useContext(ConversationSession)))
   const text = useText()
   const { pending, error, answer } = useAnswer(onAnswer)
   const preview = request.preview
@@ -668,7 +680,7 @@ const ConfirmCard = ({
     >
       {state === "parked" ? <ParkedNote /> : null}
       {preview === null ? null : <OperationPreviewView preview={preview} />}
-      {session.readOutside ? (
+      {readOutside ? (
         <p className="flex items-start gap-2 rounded-lg bg-waiting-soft px-2.5 py-2 text-waiting">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           {t("readOutsideWarning")}
@@ -787,6 +799,16 @@ const SecretCard = ({
         {t("secretHint")}
       </p>
     </Frame>
+  )
+}
+
+/** My command for a request, as it runs, inside its card. */
+const RequestCommand = ({ onStop }: { readonly onStop: () => Promise<Text | null> }) => {
+  const live = useLiveCommand()
+  return live === null ? null : (
+    <div className="rounded-lg border border-working-line bg-working-soft/40 px-2.5 py-2">
+      <LiveCommandCard live={live} onStop={onStop} framed={false} />
+    </div>
   )
 }
 
@@ -915,20 +937,21 @@ export const useCardOutOfView = (requestId: string | null, version: number): boo
   return out
 }
 
-/** A request of the conversation: its card while it waits, one line once answered. */
-export const RequestCard = ({
-  item,
-  session,
-  onAnswer,
-  onPlanApproved,
-}: {
-  readonly item: RequestItem
-  readonly session: Session
-  readonly onAnswer: OnAnswer
-  readonly onPlanApproved: () => void
-}) => {
-  const state = requestStateOf(item, session)
-  const request = currentRequestOf(item.request, session)
+/**
+ * A request of the conversation: its card while it waits, one line once answered. Where it stands
+ * comes from its own atom (`requestStateAtom`): the session moving otherwise draws nothing again.
+ */
+export const RequestCard = ({ item }: { readonly item: RequestItem }) => {
+  const session = useContext(ConversationSession)
+  const pending = useAtomValue(requestStateAtom(requestKey(session, item.request.id)))
+  const actions = useSessionActions()
+  const requestId = item.request.id
+  const onAnswer = useCallback(
+    (decision: PermissionDecision) => actions.answer(requestId, decision),
+    [actions, requestId],
+  )
+  const state = stateOfItem(item, pending)
+  const request = pending.request ?? item.request
   const id = requestAnchor(request.id)
   if (state === "answered" || state === "closed") return <Resolved item={item} />
   const props = { request, state, onAnswer, id }
@@ -936,9 +959,9 @@ export const RequestCard = ({
     case "question":
       return <QuestionCard {...props} />
     case "plan":
-      return <PlanCard {...props} onApproved={onPlanApproved} />
+      return <PlanCard {...props} onApproved={actions.planApproved} />
     case "confirm":
-      return <ConfirmCard {...props} session={session} />
+      return <ConfirmCard {...props} />
     case "secret":
       return <SecretCard {...props} />
     case "permission":

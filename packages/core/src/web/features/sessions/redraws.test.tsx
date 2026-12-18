@@ -1,29 +1,50 @@
 // @vitest-environment happy-dom
+// React reads the hook that counts its renders when it loads: before anything that loads it.
+import "./redrawsCounter.ts"
+
 import {
   AssistantText,
+  type SessionDraft,
   Session,
   SessionEntry,
   type SessionEvent,
+  SessionNotice,
+  type SessionStatus,
+  ToolResult,
+  ToolUse,
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { act } from "react"
 import { SessionConversation } from "./components/SessionConversation.tsx"
 import SessionPage from "./pages/SessionPage.tsx"
-import { Counted, cleanup, makeFakeDaive, mountOn, type Renders } from "./redrawsHarness.tsx"
+import { resetRenders, rendersOf } from "./redrawsCounter.ts"
+import {
+  Counted,
+  cleanup,
+  type FakeDaive,
+  makeFakeDaive,
+  mountOn,
+  type Renders,
+} from "./redrawsHarness.tsx"
 
-const session = (id: string, updatedAt = 0) =>
+const session = (
+  id: string,
+  updatedAt = 0,
+  more: Partial<{ status: SessionStatus; workspace: string }> = {},
+) =>
   new Session({
     id,
     title: `Session ${id}`,
     cwd: "/work/api",
-    status: "idle",
+    status: more.status ?? "idle",
     model: null,
     effort: null,
     permissionMode: "default",
     origin: null,
     run: null,
-    workspace: null,
+    workspace: (more.workspace ?? null) as never,
     worktree: null,
     result: null,
     readOutside: false,
@@ -49,8 +70,16 @@ const conversation = (turns: number): ReadonlyArray<SessionEntry> => {
       new TurnFinished({ error: null, costUsd: null, durationMs: 1 }),
     )
   }
-  return events.map((event, index) => new SessionEntry({ seq: index + 1, at: index, event }))
+  return numbered(1, events)
 }
+
+/** `events` as entries, numbered from `from`. */
+const numbered = (from: number, events: ReadonlyArray<SessionEvent>) =>
+  events.map((event, index) => new SessionEntry({ seq: from + index, at: index, event }))
+
+const draft = (text: string): SessionDraft => ({ block: "text", text, at: 0 })
+
+const read = (id: string) => new ToolUse({ id, tool: "Read", input: { file_path: `/work/${id}` } })
 
 /** The two roots that draw a conversation: the session's page, and the conversation alone. */
 const ROOTS = {
@@ -65,6 +94,19 @@ const ROOTS = {
     </Counted>
   ),
 } as const
+
+/** The first element under `container` whose own text is `text`. */
+const paragraph = (container: HTMLElement, text: string) =>
+  [...container.querySelectorAll("p")].find((one) => one.textContent === text)
+
+/** Claude answers a 41st question of a conversation of 40 turns, the session running. */
+const writing = async (fake: FakeDaive) => {
+  await fake.setSessions([session("s1", 0, { status: "running" }), session("s2")])
+  await fake.addEntries("s1", [
+    ...conversation(40),
+    ...numbered(121, [new UserMessage({ text: "Question 41" })]),
+  ])
+}
 
 afterEach(cleanup)
 
@@ -96,17 +138,12 @@ describe("what another session's changes redraw", () => {
     await fake.setSessions([session("s1"), session("s2")])
     await fake.addEntries("s1", conversation(3))
     const mounted = await mountOn(fake, ROOTS.page(renders))
-    const first = [...mounted.container.querySelectorAll("p")].find(
-      (one) => one.textContent === "Answer 1",
-    )
+    const first = paragraph(mounted.container, "Answer 1")
     assert.isDefined(first)
     await fake.addEntries("s1", conversation(4).slice(9))
     await fake.setSessions([session("s1"), session("s2", 1)])
     assert.include(mounted.container.textContent, "Answer 4")
-    const again = [...mounted.container.querySelectorAll("p")].find(
-      (one) => one.textContent === "Answer 1",
-    )
-    assert.strictEqual(again, first)
+    assert.strictEqual(paragraph(mounted.container, "Answer 1"), first)
   })
 
   it("reads nothing again when I go away and come back within a minute", async () => {
@@ -120,5 +157,139 @@ describe("what another session's changes redraw", () => {
     await mounted.show(ROOTS.page(renders))
     assert.include(mounted.container.textContent, "Answer 2")
     assert.strictEqual(fake.subscriptions("WatchSession", "s1"), 1)
+  })
+})
+
+describe("what a draft redraws", () => {
+  for (const [name, root] of Object.entries(ROOTS)) {
+    it(`draws the block written alone, on the ${name}`, async () => {
+      const fake = makeFakeDaive()
+      await writing(fake)
+      const mounted = await mountOn(fake, root(new Map()))
+      await fake.setDraft("s1", draft("Hel"))
+      assert.include(mounted.container.textContent, "Hel")
+      resetRenders()
+
+      for (let more = 1; more <= 10; more++) {
+        await fake.setDraft("s1", draft(`Hel${"lo".repeat(more)}`))
+      }
+      assert.include(mounted.container.textContent, `Hel${"lo".repeat(10)}`)
+      assert.strictEqual(rendersOf("AnswerBlock"), 10)
+      for (const part of ["RowView", "TurnView", "SessionTop", "Composer"]) {
+        assert.strictEqual(rendersOf(part), 0, part)
+      }
+    })
+  }
+
+  it("keeps what is finished in its node, while it is written, once it lands and after", async () => {
+    const fake = makeFakeDaive()
+    await writing(fake)
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    await fake.setDraft("s1", draft("The test fails.\n\nTwo rounds"))
+    const first = paragraph(mounted.container, "The test fails.")
+    assert.isDefined(first)
+    await fake.setDraft("s1", draft("The test fails.\n\nTwo rounds share one clock."))
+    // It lands, then calls follow: two alone, a third forms their group.
+    const said = "The test fails.\n\nTwo rounds share one clock."
+    await fake.addEntries("s1", numbered(122, [new AssistantText({ text: said })]))
+    await fake.setDraft("s1", null)
+    await fake.addEntries("s1", numbered(123, [read("a"), new ToolResult({ id: "a", isError: false, text: "" }), read("b")]))
+    const call = mounted.container.querySelector('[data-seq="123"]')
+    assert.isNotNull(call)
+    await fake.addEntries("s1", numbered(126, [read("c")]))
+    assert.include(mounted.container.textContent, "3 tools")
+    assert.strictEqual(mounted.container.querySelector('[data-seq="123"]'), call)
+    await fake.addEntries(
+      "s1",
+      numbered(127, [new SessionNotice({ level: "info", text: { literal: "A task ended." } })]),
+    )
+    assert.strictEqual(mounted.container.querySelector('[data-seq="123"]'), call)
+    // The answer ends, another session moves.
+    await fake.addEntries("s1", numbered(128, [new TurnFinished({ error: null, costUsd: null, durationMs: 1 })]))
+    await fake.setSessions([session("s1", 1), session("s2", 1)])
+    await fake.setSessions([session("s1", 1), session("s2", 2)])
+    assert.strictEqual(paragraph(mounted.container, "The test fails."), first)
+  })
+
+  it("listens to no draft behind the Changes tab, and reads it once back", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1", 0, { status: "running", workspace: "api" })])
+    await fake.addEntries("s1", [
+      ...conversation(2),
+      ...numbered(7, [new UserMessage({ text: "Question 3" })]),
+    ])
+    window.location.hash = "#/sessions/s1"
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    await fake.setDraft("s1", draft("Hel"))
+    assert.include(mounted.container.textContent, "Hel")
+    await act(async () => {
+      window.location.hash = "#/sessions/s1/changes"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    await fake.setDraft("s1", draft("Hello"))
+    resetRenders()
+    for (let more = 1; more <= 5; more++) await fake.setDraft("s1", draft(`Hello${"!".repeat(more)}`))
+    assert.strictEqual(rendersOf("AnswerBlock"), 0)
+    const before = fake.subscriptions("WatchSessionDraft", "s1")
+    await act(async () => {
+      window.location.hash = "#/sessions/s1"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    await fake.setDraft("s1", draft("Hello!!!!!"))
+    assert.include(mounted.container.textContent, "Hello!!!!!")
+    assert.strictEqual(fake.subscriptions("WatchSessionDraft", "s1"), before + 1)
+  })
+})
+
+describe("what stays still", () => {
+  it("draws one row again when I open a call", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", [
+      ...conversation(3),
+      ...numbered(10, [
+        new UserMessage({ text: "Read it" }),
+        read("a"),
+        new ToolResult({ id: "a", isError: false, text: "the file" }),
+      ]),
+    ])
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    const line = mounted.container.querySelector<HTMLButtonElement>('[data-seq="11"] button')
+    assert.isNotNull(line)
+    resetRenders()
+    await act(async () => line?.click())
+    assert.strictEqual(rendersOf("RowView"), 1)
+    assert.strictEqual(rendersOf("TurnView"), 0)
+    assert.include(mounted.container.textContent, "the file")
+  })
+
+  it("draws no code block again while my command prints", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", [
+      ...conversation(2),
+      ...numbered(7, [
+        new UserMessage({ text: "How do I test it?" }),
+        new AssistantText({ text: "Run:\n\n```sh\npnpm test\n```\n\nThen look." }),
+      ]),
+    ])
+    const mounted = await mountOn(fake, ROOTS.page(new Map()))
+    const command = {
+      run: "r1",
+      command: "pnpm test",
+      request: null,
+      startedAt: 0,
+      stdout: "",
+      stderr: "",
+    }
+    await fake.setCommand("s1", command)
+    resetRenders()
+    for (let chunk = 1; chunk <= 20; chunk++) {
+      await fake.setCommand("s1", { ...command, stdout: `line\n`.repeat(chunk) })
+    }
+    assert.include(mounted.container.textContent, "line")
+    for (const part of ["CodeBlock", "RunBlockButton", "AnswerBlock", "RowView", "TurnView"]) {
+      assert.strictEqual(rendersOf(part), 0, part)
+    }
   })
 })

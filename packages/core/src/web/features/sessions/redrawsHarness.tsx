@@ -4,7 +4,13 @@
  * which counts its subscriptions; each root (or row) under a `React.Profiler` that counts its
  * renders. For the tests (happy-dom) alone: the app never imports it.
  */
-import { coreCatalogs, type Session, type SessionEntry } from "@daive/sdk/contracts"
+import {
+  coreCatalogs,
+  type RunningCommand,
+  type Session,
+  type SessionDraft,
+  type SessionEntry,
+} from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { I18nProvider } from "@daive/sdk/i18n/react"
 import { componentsCatalogs } from "@daive/sdk/ui"
@@ -50,6 +56,10 @@ export interface FakeDaive {
   readonly setSessions: (sessions: ReadonlyArray<Session>) => Promise<void>
   /** The entries of the session `id` so far (`WatchSession`), and those that arrive. */
   readonly addEntries: (id: string, entries: ReadonlyArray<SessionEntry>) => Promise<void>
+  /** The block Claude is writing in the session `id` (`WatchSessionDraft`). */
+  readonly setDraft: (id: string, draft: SessionDraft | null) => Promise<void>
+  /** The command I run in the session `id`, with what it printed (`WatchSessionCommand`). */
+  readonly setCommand: (id: string, command: RunningCommand | null) => Promise<void>
   /** How many times the stream `tag` (with that payload's `id`, if given) was subscribed. */
   readonly subscriptions: (tag: string, id?: string) => number
 }
@@ -104,6 +114,8 @@ export const makeFakeDaive = (): FakeDaive => {
     ],
     setSessions: (sessions) => publish("WatchSessions", [sessions], true),
     addEntries: (id, entries) => publish(`WatchSession:${id}`, entries, false),
+    setDraft: (id, draft) => publish(`WatchSessionDraft:${id}`, [draft], true),
+    setCommand: (id, command) => publish(`WatchSessionCommand:${id}`, [command], true),
     subscriptions: (tag, id) => counts.get(id === undefined ? tag : `${tag}:${id}`) ?? 0,
   }
 }

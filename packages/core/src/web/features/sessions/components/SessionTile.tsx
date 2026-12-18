@@ -1,10 +1,18 @@
 import type { PermissionDecision, Session, SessionOptions, Text } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
-import { connectionLostAtom, failureTextOf, type SessionTileProps } from "@daive/sdk/web"
+import { connectionLostAtom, failureTextOf, Seen, type SessionTileProps } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Sparkles } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from "react"
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import {
   answerPermissionAtom,
   interruptSessionAtom,
@@ -22,6 +30,7 @@ import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession } from "./conversation/folds.tsx"
 import { requestAnchor } from "./conversation/RequestCard.tsx"
+import { useStableActions } from "./conversation/SessionActions.tsx"
 import { SessionStatus } from "./SessionStatus.tsx"
 import { OptionsControls } from "./session/SessionTop.tsx"
 import { ErrorStrip, PlanStrip, StatusStrip, WaitingStrip } from "./session/Strips.tsx"
@@ -43,14 +52,17 @@ const typingIn = (target: EventTarget | null) =>
 const Frame = ({
   fills,
   onKeyDown,
+  frame,
   children,
 }: {
   readonly fills: boolean
   readonly onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
+  readonly frame?: RefObject<HTMLDivElement | null>
   readonly children: ReactNode
 }) => (
   // biome-ignore lint/a11y/noStaticElementInteractions: the keys of the conversation inside it, scoped to it; each has its own control too.
   <div
+    ref={frame}
     onKeyDown={onKeyDown}
     className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-default bg-raised shadow-xs [container-type:size] ${fills ? "h-full" : "h-[36rem]"}`}
   >
@@ -133,6 +145,21 @@ export const SessionTile = ({
   )
 }
 
+/** Whether `element` shows on the screen: true until the browser tells otherwise. */
+const useOnScreen = (element: RefObject<HTMLElement | null>) => {
+  const [shown, setShown] = useState(true)
+  useEffect(() => {
+    const target = element.current
+    if (target === null || typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry !== undefined) setShown(entry.isIntersecting)
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [element])
+  return shown
+}
+
 const LiveTile = ({
   session,
   actions,
@@ -156,6 +183,8 @@ const LiveTile = ({
   const clearError = useCallback(() => setError(null), [])
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  const onScreen = useOnScreen(frame)
   const reading = useSessionReading(session, scroller)
   const { items, turns, search, waiting, waitingAway, plan } = reading
 
@@ -182,6 +211,11 @@ const LiveTile = ({
     failureTextOf(await answer({ payload: { id, requestId, decision } }))
   const onOptions = async (options: SessionOptions) =>
     setError(failureTextOf(await setOptions({ payload: { id, options } })))
+  const conversationActions = useStableActions({
+    answer: onAnswer,
+    planApproved: () => void onOptions({ permissionMode: "auto" }),
+    openTurn: reading.showTurn,
+  })
   const lastMessage = lastMessageOf(items)
   const modeWords = t(
     MODES.find((mode) => mode.value === session.permissionMode)?.label ?? "modeDefault",
@@ -189,7 +223,7 @@ const LiveTile = ({
 
   return (
     <ConversationSession value={id}>
-      <Frame fills={fills} onKeyDown={onKeyDown}>
+      <Frame fills={fills} onKeyDown={onKeyDown} frame={frame}>
         <CompactHeader
           title={session.title}
           status={
@@ -233,34 +267,33 @@ const LiveTile = ({
               )}
             </div>
           ) : (
-            <Conversation
-              session={session}
-              items={items}
-              turns={turns}
-              full={reading.full}
-              draft={reading.draft}
-              onAnswer={onAnswer}
-              onPlanApproved={() => void onOptions({ permissionMode: "auto" })}
-              onOpenTurn={reading.showTurn}
-              empty={
-                session.started ? (
-                  <SkeletonText lines={3} />
-                ) : (
-                  <p className="py-4 text-body text-secondary">
-                    {t("newIntro", {
-                      title: session.title,
-                      where:
-                        session.worktree?.branch ??
-                        session.cwd.split("/").filter(Boolean).at(-1) ??
-                        session.cwd,
-                      mode: modeWords,
-                    })}
-                  </p>
-                )
-              }
-              scroller={scroller}
-              hit={reading.hit}
-            />
+            <Seen when={onScreen}>
+              <Conversation
+                session={session}
+                items={items}
+                turns={turns}
+                full={reading.full}
+                actions={conversationActions}
+                empty={
+                  session.started ? (
+                    <SkeletonText lines={3} />
+                  ) : (
+                    <p className="py-4 text-body text-secondary">
+                      {t("newIntro", {
+                        title: session.title,
+                        where:
+                          session.worktree?.branch ??
+                          session.cwd.split("/").filter(Boolean).at(-1) ??
+                          session.cwd,
+                        mode: modeWords,
+                      })}
+                    </p>
+                  )
+                }
+                scroller={scroller}
+                hit={reading.hit}
+              />
+            </Seen>
           )}
           <StatusStrip
             session={session}

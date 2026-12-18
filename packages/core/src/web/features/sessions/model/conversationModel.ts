@@ -6,14 +6,12 @@ import {
   type RanCommand,
   type RunResult,
   ranCommandOf,
-  type SessionDraft,
   type SessionEntry,
   type Text,
   type ToolResult,
   type ToolUse,
 } from "@daive/sdk/contracts"
 import { isCommandCaveat } from "./shellModel.ts"
-import { isFailedResult } from "./toolLooks.ts"
 
 /** A request of the conversation and, once it was answered, the answer. */
 export interface RequestItem {
@@ -322,73 +320,6 @@ export const itemsOf = (
 /** How many consecutive calls show as lines before they fold under "N tools". */
 export const GROUP_FROM = 3
 
-/** What the conversation draws: items, and runs of calls folded into a group. */
-export type Block =
-  | { readonly kind: "item"; readonly key: string; readonly item: Item }
-  | {
-      readonly kind: "group"
-      readonly key: string
-      readonly tools: ReadonlyArray<ToolItem>
-      /** Calls that failed. */
-      readonly failed: number
-      /** The call under way, if one is. */
-      readonly running: ToolItem | null
-      /** A request inside waits for the person: the group stays open. */
-      readonly asks: boolean
-    }
-
-/** A call whose request the person still has to answer. */
-const asks = (tool: ToolItem) => tool.request !== null && tool.request.answer === null
-
-/** The calls that stand on their own line, never in a group: the plan, a subagent. */
-const STANDS_ALONE: ReadonlySet<string> = new Set(["TodoWrite", "Task", "Agent"])
-
-/**
- * The blocks of `items`: up to `GROUP_FROM - 1` consecutive calls show one by one, more fold
- * under one group line. A call with a request waiting stays out of any group, as do
- * the plan's updates and the subagents, which say where the answer is.
- */
-export const blocksOf = (
-  items: ReadonlyArray<Item>,
-  /** A tool whose card a plugin shows open: it stands on its own line too. */
-  standsAlone: (tool: string) => boolean = () => false,
-): ReadonlyArray<Block> => {
-  const blocks: Array<Block> = []
-  let run: Array<ToolItem> = []
-  const flush = () => {
-    if (run.length >= GROUP_FROM) {
-      const [first] = run
-      blocks.push({
-        kind: "group",
-        key: `group-${first?.seq ?? 0}`,
-        tools: run,
-        failed: run.filter((tool) => tool.result !== null && isFailedResult(tool.result)).length,
-        running: run.find((tool) => tool.result === null) ?? null,
-        asks: run.some(asks),
-      })
-    } else {
-      for (const tool of run) blocks.push({ kind: "item", key: `${tool.seq}`, item: tool })
-    }
-    run = []
-  }
-  for (const item of items) {
-    if (
-      item.kind === "tool" &&
-      !asks(item) &&
-      !isRequestTool(item.use.tool) &&
-      !STANDS_ALONE.has(item.use.tool) &&
-      !standsAlone(item.use.tool)
-    ) {
-      run.push(item)
-      continue
-    }
-    flush()
-    blocks.push({ kind: "item", key: `${item.seq}`, item })
-  }
-  flush()
-  return blocks
-}
-
 /** The tool through which Claude Code asks the person questions. */
 export const ASK_USER_QUESTION = "AskUserQuestion"
 
@@ -397,31 +328,6 @@ export const EXIT_PLAN_MODE = "ExitPlanMode"
 
 /** A call that is a request to the person: its card is the call. */
 export const isRequestTool = (tool: string) => tool === ASK_USER_QUESTION || tool === EXIT_PLAN_MODE
-
-/**
- * The draft to show under the conversation: `null` once its block landed (the two streams are
- * apart, so a draft may come after its own block).
- */
-export const shownDraft = (
-  draft: SessionDraft | null,
-  items: ReadonlyArray<Item>,
-): SessionDraft | null => {
-  if (draft === null || draft.text.trim() === "") return null
-  const kind = draft.block === "text" ? "assistant" : "thinking"
-  const last = items.findLast(
-    (item): item is Extract<Item, { readonly kind: "assistant" | "thinking" }> =>
-      item.kind === kind,
-  )
-  if (last?.text.startsWith(draft.text)) {
-    // Landed already, unless the conversation went on since with a new block of the same start.
-    const after = items.slice(items.indexOf(last) + 1)
-    if (
-      !after.some((item) => item.kind === "end" || item.kind === "user" || item.kind === "prompt")
-    )
-      return null
-  }
-  return draft
-}
 
 /** One line of what a tool was called with, for a card that knows nothing of the tool. */
 export const inputSummary = (input: unknown): string => {
