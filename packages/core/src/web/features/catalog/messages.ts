@@ -51,6 +51,62 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
       `Starts after “${p.action}”, which writes in ${p.folder}.`,
     "queue.afterAnother": "Starts after another run, already working here.",
     "queue.startNow": "Start now",
+    "batch.title": (p: { action: string; targets: string }) => `${p.action} · ${p.targets}`,
+    /** How many targets a batch has, by the plural of their kind (`kind`, lower case), if known. */
+    "batch.targetCount": (p: { n: number; kind: string }, f: Formatters) =>
+      p.kind === ""
+        ? f.plural(p.n, { one: "1 target", other: `${f.number(p.n)} targets` })
+        : `${f.number(p.n)} ${p.kind}`,
+    "batch.targets": "Targets",
+    "batch.typed": "What I type here is the same for all of them.",
+    "batch.ready": "ready",
+    "batch.reading": "reading",
+    "batch.readingOf": (p: { done: number; n: number }, f: Formatters) =>
+      `Reading ${f.number(p.done)} of ${f.number(p.n)}`,
+    "batch.more": (p: { n: number }, f: Formatters) => `${f.number(p.n)} more ready`,
+    "batch.openAlone": "Open alone",
+    "batch.need.branch": "needs a branch",
+    "batch.need.workspace": "needs a workspace",
+    "batch.need.unreadable": "could not be read",
+    "batch.need.input": (p: { input: string }) => `needs ${p.input}`,
+    "batch.need.queued": "already waits in the queue",
+    "batch.need.other": "cannot launch here",
+    "batch.count": (p: { n: number; ready: number }, f: Formatters) =>
+      `${f.plural(p.n, { one: "1 target", other: `${f.number(p.n)} targets` })} · ${f.number(p.ready)} ready`,
+    /** How many targets of a batch need one thing: `need` is a `BatchNeed`'s `_tag`. */
+    "batch.countOf": (p: { n: number; need: string; input: string }, f: Formatters) => {
+      const one = p.n === 1
+      const n = f.number(p.n)
+      switch (p.need) {
+        case "branch":
+          return `${n} ${one ? "needs" : "need"} a branch`
+        case "workspace":
+          return `${n} ${one ? "needs" : "need"} a workspace`
+        case "unreadable":
+          return `${n} could not be read`
+        case "input":
+          return `${n} ${one ? "needs" : "need"} ${p.input}`
+        case "queued":
+          return `${n} already ${one ? "waits" : "wait"} in the queue`
+        default:
+          return `${n} cannot launch here`
+      }
+    },
+    "batch.startsAround": (p: { first: number; last: number }, f: Formatters) =>
+      `Starts around ${f.time(p.first)} for the first, ≈ ${f.time(p.last)} for the last`,
+    "batch.startsFirst": (p: { first: number }, f: Formatters) =>
+      `Starts around ${f.time(p.first)} for the first`,
+    "batch.inLine": "They take their turn in Up next.",
+    "batch.noneReady": "None of these targets is ready.",
+    "batch.launch": (p: { n: number }, f: Formatters) => `Launch ${f.number(p.n)}`,
+    "batch.added": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 run added to the queue.",
+        other: `${f.number(p.n)} runs added to the queue.`,
+      }),
+    "batch.addedRefused": (p: { n: number; refused: number }, f: Formatters) =>
+      `${f.plural(p.n, { one: "1 run added.", other: `${f.number(p.n)} runs added.` })} ${f.number(p.refused)} refused.`,
+    "batch.show": "Show",
     "queue.notStartedNow": "Not started now: it waits for its turn in Up next.",
     launchOptions: "More ways to launch",
     missing: (p: { items: string }) => `Missing: ${p.items}`,

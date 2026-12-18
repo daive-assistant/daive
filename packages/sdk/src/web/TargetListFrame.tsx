@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react"
-import { Pencil, Plus, X } from "lucide-react"
+import { Pencil, Play, Plus, X } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { pageField, type TargetSnapshot, targetKey, type ViewPage } from "../contracts/index.ts"
 import { useT, useText } from "../i18n/react.tsx"
@@ -16,7 +16,7 @@ import {
 } from "../ui/index.ts"
 import { CustomFilters } from "./CustomFilters.tsx"
 import { targetKindAtom } from "./catalog.ts"
-import { ActivityBadge } from "./host.tsx"
+import { ActivityBadge, useLaunch } from "./host.tsx"
 import { SdkWebMessages } from "./messages.ts"
 import { useTargetLooks } from "./slots.tsx"
 import { type FilterMatch, frameModel } from "./targetList.ts"
@@ -92,8 +92,9 @@ export interface TargetListFrameProps {
   readonly renderRow: (target: TargetSnapshot, slots: FrameRowSlots) => ReactNode
   /**
    * The rows the person selected, by `targetKey`: a checkbox on each row, `x`, `Shift+x`,
-   * `Mod+A`, `Esc`. The plugin keeps it and draws what to do with them (a bar under the frame);
-   * left out, the rows have no checkbox.
+   * `Mod+A`, `Esc`. The plugin keeps it and draws what else to do with them (a bar under the
+   * frame); the frame offers `Launch on 12…`, the launch dialog on the selected rows as a batch
+   * (one run per target). Left out, the rows have no checkbox.
    */
   readonly selection?: Selection | undefined
   /** The checkbox's accessible name for a row ("Select T-12"). */
@@ -142,6 +143,7 @@ export const TargetListFrame = ({
 }: TargetListFrameProps) => {
   const t = useT(SdkWebMessages)
   const words = useText()
+  const launch = useLaunch()
   const info = useAtomValue(targetKindAtom(kind))
   const looks = useTargetLooks().get(kind)?.value.stages
   const [ownFilter, setOwnFilter] = useState("")
@@ -176,6 +178,24 @@ export const TargetListFrame = ({
           )
         const current = model.view ?? view
         const selectedKeys = selection?.selected ?? new Set<string>()
+        // What is selected among the rows shown, in their order: what a batch launches on.
+        const chosen = model.rows.filter((target) => selectedKeys.has(targetKey(target.ref)))
+        const launchOn =
+          chosen.length === 0 ? null : (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Play}
+              onClick={() =>
+                launch({
+                  targets: chosen.map((target) => target.ref),
+                  ...(chosen.length > 1 ? { batch: true } : {}),
+                })
+              }
+            >
+              {t("launchOn", { n: chosen.length })}
+            </Button>
+          )
         return (
           <>
             {/* In the page context: what the list shows, the same for every plugin. */}
@@ -290,7 +310,16 @@ export const TargetListFrame = ({
                   </>
                 )
               }
-              extras={extras}
+              extras={
+                launchOn === null ? (
+                  extras
+                ) : (
+                  <>
+                    {extras}
+                    {launchOn}
+                  </>
+                )
+              }
               sort={sort}
               onClearFilters={() => {
                 setText("")

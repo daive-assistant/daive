@@ -12,8 +12,12 @@ import {
   canStartNow,
   cutByRestartOf,
   endOf,
+  entryMoveOf,
   folderLabelOf,
+  type GroupMember,
+  groupsOf,
   heldByMe,
+  idsOfKeys,
   moveOf,
   moveToOf,
   previewOf,
@@ -25,6 +29,7 @@ import {
   standstillOf,
   standstillText,
   startRiskOf,
+  type WaitingLine,
 } from "./queueModel.ts"
 
 const NOW = 50_000_000
@@ -324,5 +329,69 @@ describe("moving Up next", () => {
     expect(canStartNow([{ _tag: "KindMissing", kind: "agent" }])).toBe(false)
     expect(startRiskOf([{ _tag: "Paused", only: "all" }, folder])).toEqual(folder)
     expect(startRiskOf([{ _tag: "Paused", only: "all" }])).toBeNull()
+  })
+})
+
+describe("batches in Up next", () => {
+  const line = (id: string): WaitingLine => ({
+    id,
+    position: null,
+    reasons: [],
+    expected: undefined,
+    note: null,
+    changes: [],
+  })
+  const member = (id: string, group: string | null, status: GroupMember["status"] = "queued") => ({
+    id,
+    group,
+    status,
+  })
+  // Twelve merge requests in one batch: three done, one working, eight up next; a run of mine
+  // between two of them.
+  const batch = [
+    member("d1", "g", "succeeded"),
+    member("d2", "g", "failed"),
+    member("d3", "g", "cancelled"),
+    member("w1", "g", "running"),
+    ...["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"].map((id) => member(id, "g")),
+  ]
+  const lines = ["a", "q1", "q2", "q3", "q4", "q5", "b", "q6", "q7", "q8"].map(line)
+  const members = [...batch, member("a", null), member("b", "other")]
+
+  it("folds more than three neighbours of one batch into one line, which tells how far it went", () => {
+    const entries = groupsOf(lines, members)
+    expect(entries.map((entry) => entry.key)).toEqual(["a", "batch:g:q1", "b", "q6", "q7", "q8"])
+    const [, folded] = entries
+    expect(folded?._tag === "Batch" ? folded.counts : null).toEqual({
+      done: 3,
+      working: 1,
+      waiting: 8,
+    })
+    expect(folded?._tag === "Batch" ? folded.lines.map((one) => one.id) : []).toEqual([
+      "q1",
+      "q2",
+      "q3",
+      "q4",
+      "q5",
+    ])
+  })
+
+  it("keeps three neighbours, and lines of no batch, as they are", () => {
+    const entries = groupsOf(["q1", "q2", "q3"].map(line), members)
+    expect(entries.map((entry) => entry._tag)).toEqual(["Line", "Line", "Line"])
+    expect(groupsOf([], members)).toEqual([])
+  })
+
+  it("moves a folded line as all its runs, in their order, after the last run above it", () => {
+    const entries = groupsOf(lines, members)
+    expect(idsOfKeys(entries, ["batch:g:q1", "a"])).toEqual(["q1", "q2", "q3", "q4", "q5", "a"])
+    expect(entryMoveOf(entries, ["batch:g:q1"], null)).toEqual({
+      ids: ["q1", "q2", "q3", "q4", "q5"],
+      to: { _tag: "First" },
+    })
+    expect(entryMoveOf(entries, ["a"], "batch:g:q1")).toEqual({
+      ids: ["a"],
+      to: { _tag: "After", run: "q5" },
+    })
   })
 })

@@ -101,6 +101,21 @@ export const RunsWebMessages = defineMessages("web.runs", {
         ? `${f.number(p.done)} of ${f.plural(p.total, { one: "1 step", other: `${f.number(p.total)} steps` })} done`
         : `${f.number(p.done)} of ${f.plural(p.total, { one: "1 step", other: `${f.number(p.total)} steps` })} done · ${f.number(p.waiting)} waiting`,
     "queue.empty": "Up next is empty: a new run starts at once.",
+    /** A batch folded into one line of Up next: `targets` is "12 merge requests". */
+    "queue.batch": (
+      p: { action: string; targets: string; done: number; working: number; waiting: number },
+      f: Formatters,
+    ) =>
+      `${p.action} · ${p.targets} · ${f.number(p.done)} done, ${f.number(p.working)} working, ${f.number(p.waiting)} waiting`,
+    /** How many targets a batch has, by the plural of their kind (`kind`, lower case), if known. */
+    "queue.batchTargets": (p: { n: number; kind: string }, f: Formatters) =>
+      p.kind === ""
+        ? f.plural(p.n, { one: "1 target", other: `${f.number(p.n)} targets` })
+        : `${f.number(p.n)} ${p.kind}`,
+    "queue.batchName": (p: { name: string; n: number }, f: Formatters) =>
+      `${p.name}, a batch of ${f.number(p.n)}`,
+    "queue.batchWhy": (p: { n: number }, f: Formatters) =>
+      `${f.number(p.n)} of this batch wait here, in their order. Moving the line moves them all.`,
     "queue.loadFailed": "I can't read the queue.",
     "queue.paused": "The queue is paused. What is working goes on; nothing new starts.",
     "queue.alonePaused": "Automations are paused. What I launch still starts.",

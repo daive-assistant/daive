@@ -56,6 +56,8 @@ export const ReasonLine = ({
 export const QueueRow = ({
   id,
   run,
+  title,
+  showTarget = true,
   handle = null,
   mark,
   position = null,
@@ -68,6 +70,10 @@ export const QueueRow = ({
   readonly id: string
   /** Its summary, as the runs list follows it; `undefined` while it is not read. */
   readonly run: RunSummary | undefined
+  /** What the line is called, when not its run's action (a folded batch). */
+  readonly title?: string | undefined
+  /** Whether its target is shown: a folded batch has many, said in its title. */
+  readonly showTarget?: boolean
   /** The grip of a sortable list (`RowSort.handle`); `null`: it does not move. */
   readonly handle?: ReactNode
   readonly mark: StateMarkProps
@@ -82,7 +88,7 @@ export const QueueRow = ({
   /** Always shown: what the line asks of me (Approve). */
   readonly controls?: ReactNode
 }) => {
-  const [target] = run === undefined ? [] : Object.values(run.targets).flat()
+  const [target] = run === undefined || !showTarget ? [] : Object.values(run.targets).flat()
   const row = (
     <Row
       href={hrefOf(runRoute(id))}
@@ -93,7 +99,7 @@ export const QueueRow = ({
             <span className="shrink-0 text-tertiary tabular-nums">{position}</span>
           )}
           <span className="min-w-0 truncate">
-            <TextView text={run?.label ?? literal("…")} />
+            {title ?? <TextView text={run?.label ?? literal("…")} />}
           </span>
         </span>
       }

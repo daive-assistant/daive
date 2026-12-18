@@ -364,3 +364,107 @@ export const standstillText = (
     ? text("queue.standstillTargetUnknown", { action })
     : text("queue.standstillTarget", { action, at })
 }
+
+/** More neighbours of one batch than this in Up next fold into one line. */
+export const FOLD_AFTER = 3
+
+/** How far a batch went: its runs ended, under way, still queued. */
+export interface BatchCounts {
+  readonly done: number
+  readonly working: number
+  readonly waiting: number
+}
+
+/** A line of Up next: one run, or the neighbours of one batch folded into one. */
+export type UpNextEntry =
+  | { readonly _tag: "Line"; readonly key: string; readonly line: WaitingLine }
+  | {
+      readonly _tag: "Batch"
+      readonly key: string
+      readonly group: string
+      /** Its lines, in their order: what a move of the folded line moves. */
+      readonly lines: ReadonlyArray<WaitingLine>
+      readonly counts: BatchCounts
+    }
+
+/** What `groupsOf` reads of a run: its batch, and how far it went. */
+export interface GroupMember {
+  readonly id: string
+  readonly group: string | null
+  readonly status: RunSummary["status"]
+}
+
+/**
+ * Up next as it shows: more than `FOLD_AFTER` neighbours launched in one batch (`Run.group`) fold
+ * into one line, which tells how far the whole batch went (`members`, every run the page knows);
+ * any other line stays as it is. Pure.
+ */
+export const groupsOf = (
+  lines: ReadonlyArray<WaitingLine>,
+  members: ReadonlyArray<GroupMember>,
+): ReadonlyArray<UpNextEntry> => {
+  const groupOf = new Map(members.map((run) => [run.id, run.group]))
+  const countsOf = (group: string): BatchCounts => {
+    const of = members.filter((run) => run.group === group)
+    return {
+      done: of.filter((run) => isEnded(run.status)).length,
+      working: of.filter((run) => !isEnded(run.status) && run.status !== "queued").length,
+      waiting: of.filter((run) => run.status === "queued").length,
+    }
+  }
+  const entries: Array<UpNextEntry> = []
+  let at = 0
+  while (at < lines.length) {
+    const first = lines[at] as WaitingLine
+    const group = groupOf.get(first.id) ?? null
+    let end = at + 1
+    while (group !== null && end < lines.length) {
+      const next = lines[end] as WaitingLine
+      if (groupOf.get(next.id) !== group) break
+      end += 1
+    }
+    if (group !== null && end - at > FOLD_AFTER) {
+      entries.push({
+        _tag: "Batch",
+        key: `batch:${group}:${first.id}`,
+        group,
+        lines: lines.slice(at, end),
+        counts: countsOf(group),
+      })
+      at = end
+    } else {
+      entries.push({ _tag: "Line", key: first.id, line: first })
+      at += 1
+    }
+  }
+  return entries
+}
+
+/** The runs an entry of Up next stands for, in their order. Pure. */
+export const idsOfEntry = (entry: UpNextEntry): ReadonlyArray<string> =>
+  entry._tag === "Line" ? [entry.line.id] : entry.lines.map((line) => line.id)
+
+/** The runs of the entries `keys` (an order of Up next as it shows), in that order. Pure. */
+export const idsOfKeys = (
+  entries: ReadonlyArray<UpNextEntry>,
+  keys: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const byKey = new Map(entries.map((entry) => [entry.key, entry]))
+  return keys.flatMap((key) => {
+    const entry = byKey.get(key)
+    return entry === undefined ? [] : idsOfEntry(entry)
+  })
+}
+
+/**
+ * The move of runs the gate makes of a move of entries: the runs of `moving`, after the last run
+ * of the entry above them (`above`), else at the top. Pure.
+ */
+export const entryMoveOf = (
+  entries: ReadonlyArray<UpNextEntry>,
+  moving: ReadonlyArray<string>,
+  above: string | null,
+): { readonly ids: ReadonlyArray<string>; readonly to: MoveTo } => {
+  const last = above === null ? undefined : idsOfKeys(entries, [above]).at(-1)
+  return { ids: idsOfKeys(entries, moving), to: moveToOf(last ?? null) }
+}
