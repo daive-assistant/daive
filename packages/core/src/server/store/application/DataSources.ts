@@ -36,6 +36,7 @@ import {
   type Cadence,
   type Intervals,
   intervalsOf,
+  nextReadAfterLimit,
   nextReadAt,
   type PagePresence,
   PRESENCE_TTL_MS,
@@ -79,6 +80,11 @@ interface Instance {
   readonly paramsJson: string
   intervals: Intervals
   cadence: Cadence
+  /**
+   * How long the service asked to wait at its last read (`Retry-After`): that read was a limit, not
+   * a failure, and the next is due once it has passed. `null` after any other read.
+   */
+  limitedMs: number | null
   /** Raised when its store is emptied: a read started before is not written. */
   epoch: number
   /** The reads wanted now: taken by the next read, which answers them when it ends. */
@@ -112,6 +118,16 @@ const failureOf = (cause: Cause.Cause<SourceFailed | Refused>): Text =>
   Option.match(Cause.findErrorOption(cause), {
     onNone: () => PlatformMessages.text("unexpected"),
     onSome: (failed) => failed.message,
+  })
+
+/** How long the service asked to wait, when a read failed because it limits the requests. */
+const limitOf = (cause: Cause.Cause<SourceFailed | Refused>): number | null =>
+  Option.match(Cause.findErrorOption(cause), {
+    onNone: () => null,
+    onSome: (failed) =>
+      failed._tag === "SourceFailed" && failed.retryAfterMs !== undefined
+        ? failed.retryAfterMs
+        : null,
   })
 
 /**
@@ -297,7 +313,9 @@ export class DataSources extends Context.Service<
 
         /** When `instance` reads next, after the read that ended at `ended`, at the pace of `now`. */
         const dueAfter = (instance: Instance, ended: number, now: number) =>
-          nextReadAt(instance.cadence, instance.intervals[paceAt(now)], ended)
+          instance.limitedMs === null
+            ? nextReadAt(instance.cadence, instance.intervals[paceAt(now)], ended)
+            : nextReadAfterLimit(instance.intervals[paceAt(now)], instance.limitedMs, ended)
 
         /**
          * One read of `instance`, `asked` when someone asked for it: the status follows it, a
@@ -382,6 +400,7 @@ export class DataSources extends Context.Service<
               }
               const { rows } = exit.value.value
               instance.cadence = afterSuccess(instance.cadence, at)
+              instance.limitedMs = null
               yield* setStatus(id, (status) => ({
                 ...status,
                 state: "ok",
@@ -400,13 +419,27 @@ export class DataSources extends Context.Service<
                 Effect.logError(`${id} died while reading`, pretty),
               )
             }
+            // A sentence is by reference only; one that quotes what the service said is scrubbed.
+            const message = scrubbedText(yield* redactor.scrubber, failureOf(cause))
+            const limit = limitOf(cause)
+            if (limit !== null) {
+              // The service goes well and gave an hour: not a failure, nothing doubles, and the
+              // next read is due when it asked.
+              instance.limitedMs = limit
+              yield* setStatus(id, (status) => ({
+                ...status,
+                state: "failing",
+                message,
+                nextAt: dueAfter(instance, at, at),
+              }))
+              return at
+            }
+            instance.limitedMs = null
             if (!wasFailing) {
               yield* Effect.logWarning("A data source is failing").pipe(
                 Effect.annotateLogs({ source: id }),
               )
             }
-            // A sentence is by reference only; one that quotes what the service said is scrubbed.
-            const message = scrubbedText(yield* redactor.scrubber, failureOf(cause))
             instance.cadence = afterFailure(instance.cadence, at)
             const since = instance.cadence.failingSince ?? at
             yield* stores.failed(source.owner, source.name, instance.key, since, message)
@@ -432,6 +465,7 @@ export class DataSources extends Context.Service<
             )
             const at = yield* Clock.currentTimeMillis
             if (!isCurrent(source, instance)) return at
+            instance.limitedMs = null
             instance.cadence = afterFailure(instance.cadence, at)
             const since = instance.cadence.failingSince ?? at
             yield* setStatus(id, (status) => ({
@@ -582,6 +616,7 @@ export class DataSources extends Context.Service<
                   failingSince: state.failingSince,
                   readAt: state.readAt,
                 },
+                limitedMs: null,
                 epoch: 0,
                 wanted: [],
                 bell: yield* Queue.sliding<void>(1),

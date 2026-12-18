@@ -1,5 +1,5 @@
 import { Clock, Duration, Effect, PubSub, Schedule, Schema, type Scope, Stream } from "effect"
-import type { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import type { Headers, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import {
   type CheckResult,
   ConnectionMessages,
@@ -36,10 +36,27 @@ export class RemoteError extends Schema.TaggedError<RemoteError>()("RemoteError"
   ]),
   status: Schema.NullOr(Schema.Number),
   code: Schema.NullOr(Schema.String),
+  /** A 429 that says how long to wait (`Retry-After`), in milliseconds: `retryAfterOf`. */
+  retryAfterMs: Schema.optionalKey(Schema.Number),
 }) {}
 
 const remoteError = (reason: RemoteError["reason"], status: number | null = null) =>
   new RemoteError({ reason, status, code: null })
+
+/** The longest wait a service may ask for at once: a mad header must not freeze Daive for a day. */
+export const MAX_RETRY_AFTER_MS = 60 * 60_000
+
+/**
+ * How long the service asks to wait (`Retry-After`, in seconds or as an HTTP date), in
+ * milliseconds, at most an hour. Garbage, zero or a time past is `null`: nothing was asked.
+ */
+export const retryAfterOf = (headers: Headers.Headers, now: number): number | null => {
+  const value = (headers["retry-after"] ?? "").trim()
+  if (value === "") return null
+  const milliseconds = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null
+  return Math.min(Math.ceil(milliseconds), MAX_RETRY_AFTER_MS)
+}
 
 /** How long one request may take. */
 export const REMOTE_TIMEOUT = Duration.seconds(20)
@@ -48,21 +65,23 @@ export const REMOTE_TIMEOUT = Duration.seconds(20)
  * The error of an answer's status: 401 refused, 403 forbidden, 404 missing, 429 limited, and a
  * gateway that cannot reach the service (502, 503, 504) unreachable, not refusing.
  */
-export const remoteErrorOfStatus = (status: number): RemoteError =>
-  remoteError(
-    status === 401
-      ? "refused"
-      : status === 403
-        ? "forbidden"
-        : status === 404
-          ? "missing"
-          : status === 429
-            ? "limited"
-            : status === 502 || status === 503 || status === 504
-              ? "unreachable"
-              : "failed",
-    status,
-  )
+export const remoteErrorOfStatus = (status: number, retryAfterMs?: number | null): RemoteError =>
+  retryAfterMs !== undefined && retryAfterMs !== null && status === 429
+    ? new RemoteError({ reason: "limited", status, code: null, retryAfterMs })
+    : remoteError(
+        status === 401
+          ? "refused"
+          : status === 403
+            ? "forbidden"
+            : status === 404
+              ? "missing"
+              : status === 429
+                ? "limited"
+                : status === 502 || status === 503 || status === 504
+                  ? "unreachable"
+                  : "failed",
+        status,
+      )
 
 /**
  * Sends `request` within `REMOTE_TIMEOUT`. A network failure, a gateway that cannot reach the
@@ -88,12 +107,20 @@ export const sendRemote = (
     }),
   )
 
-/** An answer of 400 and above fails with the error of its status (`remoteErrorOfStatus`). */
+/**
+ * An answer of 400 and above fails with the error of its status (`remoteErrorOfStatus`); a 429
+ * that says how long to wait carries it (`retryAfterMs`).
+ */
 export const failOnStatus = (
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, RemoteError> =>
   response.status >= 400
-    ? Effect.fail(remoteErrorOfStatus(response.status))
+    ? Effect.map(Clock.currentTimeMillis, (now) =>
+        remoteErrorOfStatus(
+          response.status,
+          response.status === 429 ? retryAfterOf(response.headers, now) : null,
+        ),
+      ).pipe(Effect.flatMap(Effect.fail))
     : Effect.succeed(response)
 
 /** The JSON of an answer, decoded with `schema`: what does not decode is unexpected. */
@@ -227,6 +254,9 @@ export const makeConnection = <C>(
       return new SourceFailed({
         message,
         transport: error.reason === "unreachable" || error.reason === "limited",
+        ...(error.reason === "limited" && error.retryAfterMs !== undefined
+          ? { retryAfterMs: error.retryAfterMs }
+          : {}),
       })
     }
 

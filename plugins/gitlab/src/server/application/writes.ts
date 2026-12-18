@@ -109,10 +109,15 @@ export const writeFailedOf = (
   }
   switch (error.reason) {
     case "unreachable":
-    case "limited":
       return {
         message: GitLabMessages.text("write.unanswered"),
         reason: `GitLab did not answer: ${taken}. Check the merge request before calling again.`,
+      }
+    case "limited":
+      // A limit takes nothing: the request was not taken, or never left.
+      return {
+        message: GitLabMessages.text("write.limited"),
+        reason: "GitLab limits the requests for now. Nothing was sent.",
       }
     case "refused":
       return {

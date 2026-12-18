@@ -208,6 +208,28 @@ describe("the sandbox's fake remotes", () => {
         assert.strictEqual((yield* get(`${remote}/health`))?.status, 200)
         yield* sources.refreshOf(PLUGIN)
         yield* statusWhen((one) => one.state === "ok" && one.rows === 1)
+
+        // The service asked for an hour: the source is not read again before, and what it held stays.
+        yield* client.SetFault({
+          fault: {
+            _tag: "Remote",
+            plugin: PLUGIN,
+            latencyMs: 0,
+            error: { _tag: "Status", status: 429, retryAfterSeconds: 3600 },
+          },
+        })
+        yield* sources.refreshOf(PLUGIN)
+        const waiting = yield* statusWhen(
+          (one) =>
+            one.state === "failing" && one.nextAt !== null && one.nextAt - Date.now() > 50 * 60_000,
+        )
+        assert.strictEqual(waiting.rows, 1)
+        // Clearing the fault does not open the door, as with a real service: it still asks to wait.
+        yield* client.ClearFault({ fault: { _tag: "Remote", plugin: PLUGIN } })
+        yield* sources.refreshOf(PLUGIN)
+        yield* sources.refreshOf(PLUGIN)
+        const held = yield* statusWhen((one) => one.state === "failing" && one.nextAt !== null)
+        assert.isAbove((held.nextAt ?? 0) - Date.now(), 50 * 60_000 - 5_000)
       }).pipe(Effect.provide(sandbox()), Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

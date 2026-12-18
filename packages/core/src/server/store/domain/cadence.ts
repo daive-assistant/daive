@@ -104,6 +104,14 @@ export const afterFailure = (cadence: Cadence, at: number): Cadence => ({
 export const nextReadAt = (cadence: Cadence, interval: number, at: number): number =>
   at + delayAfter(interval, cadence.failures)
 
+/**
+ * When the next read is due after a read that ended at `at` and met a limit: the service asked to
+ * wait `retryAfterMs`. The interval when it asked for less; never doubled, a limit is not a
+ * failure.
+ */
+export const nextReadAfterLimit = (interval: number, retryAfterMs: number, at: number): number =>
+  at + Math.max(Math.max(1, interval), retryAfterMs)
+
 /** The shortest time between two rebuilds a plugin asks of its own store. */
 export const REBUILD_EVERY_MS = 60_000
 

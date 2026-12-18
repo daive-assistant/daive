@@ -290,6 +290,91 @@ describe("DataSources", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live("waits what the service asked, and does not count a limit as a failure", () =>
+    run(
+      Effect.gen(function* () {
+        const sources = yield* DataSources
+        const store = yield* sources.facetOf("forge")
+        const { reader } = yield* recording((read) =>
+          read === 1 || read === 4
+            ? Effect.succeed(rowsOf(["a", "opened"]))
+            : Effect.fail(
+                new SourceFailed({
+                  message: literal("Limited"),
+                  transport: true,
+                  retryAfterMs: 2 * MINUTE + 5_000,
+                }),
+              ),
+        )
+        const handle = yield* store.source("mine", reader)
+        yield* handle.open("me", ME, EVERY)
+        yield* until("forge.mine:me", (status) => status.state === "ok")
+
+        yield* handle.refresh("me")
+        const limited = yield* until("forge.mine:me", (status) => status.state === "failing")
+        const stopped = yield* until("forge.mine:me", (status) => status.nextAt !== null)
+        // Not a failure: nothing since when, the rows stay, and the store was told nothing.
+        assert.deepStrictEqual(
+          [stopped.failingSince, stopped.rows, limited.message],
+          [null, 1, literal("Limited")],
+        )
+        const stores = yield* Stores
+        assert.isNull((yield* stores.instance("forge", "mine", "me"))?.failingSince)
+        // Due when the service said, or the interval when that is longer: here the interval.
+        assert.strictEqual((stopped.nextAt ?? 0) - Date.now() > 9 * MINUTE, true)
+
+        // A second limit does not double the wait.
+        yield* handle.refresh("me")
+        const again = yield* until(
+          "forge.mine:me",
+          (status) =>
+            status.nextAt !== null &&
+            status.nextAt !== stopped.nextAt &&
+            status.state === "failing",
+        )
+        assert.isNull(again.failingSince)
+        assert.isBelow((again.nextAt ?? 0) - Date.now(), 11 * MINUTE)
+
+        yield* handle.refresh("me")
+        const back = yield* until("forge.mine:me", (status) => status.state === "ok")
+        assert.deepStrictEqual([back.failingSince, back.message], [null, null])
+      }),
+    ),
+  )
+
+  it.live(
+    "places the next read at what the service asked when that is longer than the interval",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const sources = yield* DataSources
+          const store = yield* sources.facetOf("forge")
+          const { reader } = yield* recording((read) =>
+            read === 1
+              ? Effect.succeed(rowsOf(["a", "opened"]))
+              : Effect.fail(
+                  new SourceFailed({
+                    message: literal("Limited"),
+                    transport: true,
+                    retryAfterMs: 40 * MINUTE,
+                  }),
+                ),
+          )
+          const handle = yield* store.source("mine", reader)
+          yield* handle.open("me", ME, EVERY)
+          yield* until("forge.mine:me", (status) => status.state === "ok")
+          yield* handle.refresh("me")
+          const limited = yield* until(
+            "forge.mine:me",
+            (status) => status.state === "failing" && status.nextAt !== null,
+          )
+          // Past the 30 min cap of a failure: the service's word, not the backoff's.
+          assert.isAtLeast((limited.nextAt ?? 0) - Date.now(), 39 * MINUTE)
+          assert.isNull(limited.failingSince)
+        }),
+      ),
+  )
+
   it.live("says a failing read, waits longer after each, keeps the rows, and recovers", () =>
     run(
       Effect.gen(function* () {
