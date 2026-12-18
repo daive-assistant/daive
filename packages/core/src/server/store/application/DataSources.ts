@@ -687,11 +687,15 @@ export class DataSources extends Context.Service<
               telling: yield* Semaphore.make(1),
             }
             registered.set(named, made)
+            // Its permit to tell first: a write already made is told whole before it stops (its
+            // plugin unloaded, or swapped for a new version), or the event would be lost for good.
             yield* Effect.addFinalizer(() =>
-              Effect.gen(function* () {
-                if (registered.get(named) === made) registered.delete(named)
-                for (const instance of [...made.instances.values()]) yield* stop(made, instance)
-              }),
+              made.telling.withPermits(1)(
+                Effect.gen(function* () {
+                  if (registered.get(named) === made) registered.delete(named)
+                  for (const instance of [...made.instances.values()]) yield* stop(made, instance)
+                }),
+              ),
             )
             yield* Effect.forkScoped(
               Effect.andThen(Effect.sleep(unopenedGraceMs), closeUnopened(made)),

@@ -12,6 +12,17 @@ export {
   type LocalPlugin,
 } from "./changes.ts"
 export {
+  RELOAD_ANSWER_MS,
+  type ReloadAsked,
+  type Reloaded,
+  type ReloadPlugins,
+  type RestartAsked,
+  type SwapOutcome,
+  toCommandOf,
+  toServerOf,
+} from "./devMessages.ts"
+export { isInstalled, ownPluginsOf } from "./localPlugins.ts"
+export {
   DuplicatePluginId,
   distinctSources,
   entriesOf,

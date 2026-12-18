@@ -24,10 +24,12 @@ import {
   sourceAt,
 } from "../project/index.ts"
 import { type CoreServices, isolatedApp } from "../server/app/index.ts"
-import { AccessToken } from "../server/platform/index.ts"
+import { AccessToken, DevChannel } from "../server/platform/index.ts"
+import { DynamicImportLoader, type PluginLoader } from "../server/plugins/index.ts"
 import { type ConversationRequest, ScriptedHub } from "../server/sessions/index.ts"
 
-export { AccessToken } from "../server/platform/index.ts"
+export { AccessToken, DevChannel } from "../server/platform/index.ts"
+export { MemoryPluginLoader, Plugins } from "../server/plugins/index.ts"
 export { HANG_CUE, HeldSessions, SCRIPTED_MODEL, ScriptedHub } from "../server/sessions/index.ts"
 
 /** What the scripted Claude Code of a test was asked: each conversation it opened, the latest last. */
@@ -63,6 +65,16 @@ export interface TestAppOptions {
    * hub of its own otherwise.
    */
   readonly hub?: ScriptedHub
+  /**
+   * How its plugins are imported: `MemoryPluginLoader` lets a test change a plugin's code; each
+   * file imported once, as Node keeps it, otherwise.
+   */
+  readonly loader?: Layer.Layer<PluginLoader>
+  /**
+   * The channel of a `daive` command that watches it (`DevChannel.layerTest`): what the test
+   * asks is reloaded, and answered there. Nobody watches it otherwise.
+   */
+  readonly dev?: Layer.Layer<DevChannel>
 }
 
 /** Dies with `message` and the reason: whoever wrote the test gave something that is not there. */
@@ -130,6 +142,10 @@ export const TestApp = (
           ...(options.conversations === undefined ? {} : { conversations: options.conversations }),
         },
         vault: "memory",
+        reloading: Layer.merge(
+          options.loader ?? DynamicImportLoader.layer,
+          options.dev ?? DevChannel.none,
+        ),
       })
     }),
   )

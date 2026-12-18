@@ -2,6 +2,7 @@ import { StoreMessages, type Text } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { RUN_ROWS_LIMIT, type RunRowQuery, type RunStores, StoreRefused } from "@daive/sdk/server"
 import { Context, Effect, Layer } from "effect"
+import { PluginGate } from "../../platform/index.ts"
 import type { FieldDeclaration, KindSchema, StoreSchema } from "../domain/schema.ts"
 import type { RowQuery } from "../domain/sql.ts"
 import { DataSources } from "./DataSources.ts"
@@ -41,7 +42,9 @@ const splitName = (whole: string): readonly [owner: string, name: string] => {
  * The stores of every plugin read by whole names, for the body of a run (the SDK's `RunStores`,
  * through the port the runs have). `Stores` takes a name nobody declared for a bug of the plugin
  * that reads its own store; here it comes from code I wrote, so each is checked first and refused
- * with a sentence. The runs mark what reads it: this only reads.
+ * with a sentence. The runs mark what reads it: this only reads. A read waits while a plugin is
+ * swapped (`PluginGate.settled`, 5 s at most): its store is withdrawn meanwhile, and would be
+ * refused as unknown.
  */
 export class StoreReads extends Context.Service<StoreReads, RunStores>()(
   "@daive/core/server/store/StoreReads",
@@ -51,6 +54,7 @@ export class StoreReads extends Context.Service<StoreReads, RunStores>()(
     Effect.gen(function* () {
       const stores = yield* Stores
       const sources = yield* DataSources
+      const gate = yield* PluginGate
       const sentences = new CatalogRegistry()
       sentences.register(StoreMessages)
       const refused = (message: Text) =>
@@ -58,6 +62,7 @@ export class StoreReads extends Context.Service<StoreReads, RunStores>()(
 
       const kindNamed = (whole: string) =>
         Effect.gen(function* () {
+          yield* gate.settled
           const [owner, name] = splitName(whole)
           const schema = yield* stores.schema(owner)
           const kind = schema?.kinds.get(name)
@@ -138,6 +143,7 @@ export class StoreReads extends Context.Service<StoreReads, RunStores>()(
           return yield* stores.count(owner, local)
         }),
         refresh: Effect.fn("store.StoreReads.refresh")(function* (source) {
+          yield* gate.settled
           const [owner, name] = splitName(source)
           if ((yield* stores.schema(owner))?.sources.has(name) !== true) {
             return yield* refused(StoreMessages.text("unknownSourceNamed", { source }))

@@ -2,6 +2,7 @@ import { createServer } from "node:http"
 import {
   ACCESS_PIPE_FLAG,
   DynamicImportLoader,
+  devAdaptersOf,
   linkOf,
   loadProject,
   makeAccessToken,
@@ -74,6 +75,12 @@ const commandOf = (args: ReadonlyArray<string>) =>
 /** The launcher's token, read once from the pipe it handed this process, before anything else. */
 const given = await takeAccessToken()
 
+/**
+ * Whether its launcher watches it (`daive sandbox --watch`): it opened the IPC channel, over which
+ * it asks for a plugin to be reloaded rather than the sandbox started again.
+ */
+const watched = typeof process.send === "function"
+
 const serve = (options: SandboxOptions) =>
   Effect.gen(function* () {
     const access = given ?? makeAccessToken()
@@ -107,6 +114,8 @@ const serve = (options: SandboxOptions) =>
       port: options.port === 0 ? null : options.port,
       webPort: options.webPort,
       access,
+      // Its fakes stay as they were mounted (`loadSandboxPlugins`): only the app's plugins renew.
+      reloading: devAdaptersOf(project, watched),
       restart:
         restartFile === null
           ? null

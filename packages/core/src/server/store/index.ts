@@ -24,7 +24,7 @@ export {
   WATCH_SETTLE_MS,
   type Written,
 } from "./application/Stores.ts"
-export { declaredStoreOf } from "./domain/schema.ts"
+export { declaredStoreOf, fingerprintTextOf } from "./domain/schema.ts"
 export { LAYOUT_VERSION } from "./domain/sql.ts"
 export { type Database, StoreDatabase } from "./ports/Database.ts"
 export { StoreHandlers } from "./rpc/handlers.ts"

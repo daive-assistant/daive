@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Context, Effect, Fiber, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import type { PluginSource } from "../../../src/project/index.ts"
+import { PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
   DynamicImportLoader,
   LOAD_TIMEOUT,
@@ -56,6 +57,7 @@ const portsOf = (fakes: ReadonlyArray<Fake>) =>
             const fake = fakes.find((one) => sourceOf(one).entries.server === file)
             return Effect.succeed({ id: fake?.id, layer: fake?.layer })
           },
+          renew: null,
         })
       }),
     ).pipe(Layer.provide(DynamicImportLoader.layer)),
@@ -70,8 +72,11 @@ const portsOf = (fakes: ReadonlyArray<Fake>) =>
             Context.empty() as never,
           ),
         declareWithoutServer: () => Effect.void,
+        storeFingerprintOf: () => null,
       }),
     ),
+    PluginGate.layer(new Map()),
+    Redactor.layer,
   )
 
 /**

@@ -1,4 +1,4 @@
-import { relative } from "node:path"
+import { relative, sep } from "node:path"
 import {
   EventDeclaration,
   FALLBACK_CATEGORY,
@@ -10,10 +10,13 @@ import {
   SettingsField,
   type Text,
 } from "@daive/sdk/contracts"
+import { isLiteral } from "@daive/sdk/i18n"
 import { Plugins as PluginsFacet, type ServerPlugin, StoreSpec } from "@daive/sdk/server"
 import {
   Cause,
+  Clock,
   Context,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -21,14 +24,18 @@ import {
   Layer,
   Option,
   Predicate,
+  PubSub,
   Schema,
   Scope,
-  type Stream,
+  Semaphore,
+  Stream,
   SubscriptionRef,
 } from "effect"
-import type { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
-import { distinctSources, type PluginSource } from "../../../project/index.ts"
+import { distinctSources, type PluginSource, type SwapOutcome } from "../../../project/index.ts"
+import { type Busy, PluginGate, Redactor } from "../../platform/index.ts"
+import { errorLineOf } from "../domain/errorLine.ts"
 import { loadOrder } from "../domain/loadOrder.ts"
 import {
   type PluginDeclarations,
@@ -55,11 +62,58 @@ export type RpcEndpoint = Effect.Effect<
   Scope.Scope | HttpServerRequest.HttpServerRequest
 >
 
-/** A plugin whose server side runs. */
-interface Loaded {
+/** How long an error of a plugin's code may be, as a swap tells it. */
+const ERROR_LIMIT = 300
+
+/** A plugin whose server side runs, as its layer built it. */
+interface Built {
   /** What its layer gives, which the plugins that depend on it, or use it, find in theirs. */
   readonly provides: Context.Context<never>
   readonly rpc: RpcEndpoint | null
+  /** What of its store's declaration decides how its rows are kept; `null` when it has none. */
+  readonly store: string | null
+}
+
+/** A plugin whose server side runs. */
+interface Loaded extends Built {
+  /** What it holds, closed when it is unloaded. */
+  readonly scope: Scope.Closeable
+  /** Done when it is unloaded: cuts the RPC sockets of its pages. */
+  readonly ended: Deferred.Deferred<void>
+}
+
+/** A server side imported, checked, not built yet. */
+interface Imported {
+  readonly side: Partial<ServerPlugin>
+  // biome-ignore lint/suspicious/noExplicitAny: a plugin's layer, of what it is given
+  readonly layer: Layer.Layer<any, any, any>
+  readonly declarations: PluginDeclarations
+}
+
+/** What came of one plugin's swap for its sources as they are (`Plugins.reload`). */
+export interface Swap {
+  readonly plugin: string
+  readonly outcome: SwapOutcome
+  /**
+   * Why a restart: the loader cannot renew, other plugins depend on it or use it, the memory of
+   * past versions (`app/DevReloads.ts`), or something of it runs (`busy`).
+   */
+  readonly reason: "notRenewable" | "dependents" | "memory" | "busy" | null
+  readonly startedAt: number
+  /** How long it took, `null` when nothing was swapped. */
+  readonly ms: number | null
+  /** The files that changed, from its folder. */
+  readonly files: ReadonlyArray<string>
+  /** Why its new code did not load: one line (`errorLineOf`), scrubbed, 300 characters at most. */
+  readonly error: string | null
+  /** What of it ran and kept it from being swapped. */
+  readonly busy: ReadonlyArray<Busy>
+  /** Whether its store's declaration changed: its rows were emptied, to be read again in full. */
+  readonly storeChanged: boolean
+  /** The generation of the code that runs: 0 as started. */
+  readonly generation: number
+  /** The plugins that depend on it or use it, when that is why it restarts. */
+  readonly dependents: ReadonlyArray<string>
 }
 
 const messageOf = (cause: Cause.Cause<unknown>): Text => {
@@ -154,8 +208,22 @@ export class Plugins extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<Plugin>>
     /** Every plugin, by name, at once and then on every change. */
     readonly changes: Stream.Stream<ReadonlyArray<Plugin>>
-    /** What answers the RPCs of the plugin `id`, if it is loaded and has some. */
+    /**
+     * What answers the RPCs of the plugin `id`, if it is loaded and has some: once a swap of it
+     * under way ended, so that a page that reconnects reaches its new version.
+     */
     readonly rpcOf: (id: string) => Effect.Effect<RpcEndpoint | null>
+    /**
+     * Swaps the server side of each of `asked` for its sources as they are, in load order, one
+     * swap at a time: its new code imported first (a module that does not import leaves the
+     * previous version running: `kept`), then the previous version closed and the new one built
+     * (`failed` when that breaks). What cannot be swapped asks for a restart, and says why.
+     */
+    readonly reload: (
+      asked: ReadonlyArray<{ readonly id: string; readonly files: ReadonlyArray<string> }>,
+    ) => Effect.Effect<ReadonlyArray<Swap>>
+    /** Every swap as it ends. */
+    readonly swaps: Stream.Stream<Swap>
   }
 >()("@daive/core/server/plugins/Plugins") {
   /**
@@ -168,6 +236,8 @@ export class Plugins extends Context.Service<
       Effect.gen(function* () {
         const loader = yield* PluginLoader
         const factory = yield* PluginEnvFactory
+        const gate = yield* PluginGate
+        const redactor = yield* Redactor
         const layerScope = yield* Effect.scope
         const serialization = yield* Layer.build(RpcSerialization.layerJson)
         // Whoever lists the plugins refuses two under one id; a list that still holds two is a
@@ -188,6 +258,14 @@ export class Plugins extends Context.Service<
         const loaded = new Map<string, Loaded>()
         const failures = new Map<string, Text>()
         const plugins = yield* SubscriptionRef.make<ReadonlyArray<Plugin>>([])
+        /** The plugins being swapped now: their RPCs wait for the swap's end. */
+        const swapping = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
+        /** One swap at a time, for the whole host. */
+        const swapLock = yield* Semaphore.make(1)
+        const swapped = yield* PubSub.unbounded<Swap>()
+        /** The generation of the code each plugin runs, and the last one each was renewed to. */
+        const running = new Map<string, number>()
+        const renewed = new Map<string, number>()
 
         const publish = Effect.suspend(() =>
           SubscriptionRef.set(
@@ -208,21 +286,12 @@ export class Plugins extends Context.Service<
           ),
         )
 
-        /** Starts the server side of `plugin` in `scope`, telling `failed` how its layer fails. */
-        const start = (
-          plugin: PluginIdentity,
-          scope: Scope.Scope,
-          failed: (cause: Cause.Cause<unknown>) => void,
-        ) =>
+        /**
+         * Imports the server side of `plugin` from `entry` and checks it: its default export made
+         * with `defineServerPlugin`, and what it declares as data.
+         */
+        const importOf = (plugin: PluginIdentity, entry: string) =>
           Effect.gen(function* () {
-            const { id } = plugin.manifest
-            const entry = plugin.entries.server
-            // A plugin without a server side runs no code here: it is loaded as it is, once what
-            // its project fixes of it is judged.
-            if (entry === undefined) {
-              yield* factory.declareWithoutServer(plugin, scope)
-              return { provides: Context.empty(), rpc: null } satisfies Loaded
-            }
             const exported = yield* loader.load(entry)
             const side: Partial<ServerPlugin> = Predicate.isObject(exported) ? exported : {}
             if (side.layer === undefined) {
@@ -235,16 +304,33 @@ export class Plugins extends Context.Service<
             }
             // Its handle's id, as `definePlugin` was given it: one written for another plugin, or
             // mistyped, would read settings and serve RPCs under a name nobody else uses.
-            if (side.id !== id) {
+            if (side.id !== plugin.manifest.id) {
               return yield* new Refused({
                 message: PluginsMessages.text("sideDeclaredFor", {
                   side: "server",
                   declared: String(side.id),
-                  manifest: id,
+                  manifest: plugin.manifest.id,
                 }),
               })
             }
             const declarations = yield* declarationsOf(relative(plugin.directory, entry), side)
+            return { side, layer: side.layer, declarations } satisfies Imported
+          })
+
+        /**
+         * Builds the server side `imported` of `plugin` in `scope` with the table `memoMap`,
+         * telling `failed` how its layer fails.
+         */
+        const build = (
+          plugin: PluginIdentity,
+          imported: Imported,
+          scope: Scope.Scope,
+          memoMap: Layer.MemoMap,
+          failed: (cause: Cause.Cause<unknown>) => void,
+        ) =>
+          Effect.gen(function* () {
+            const { id } = plugin.manifest
+            const { side, layer, declarations } = imported
             const own = Context.add(
               yield* factory.make(plugin, scope, declarations),
               PluginsFacet,
@@ -257,20 +343,18 @@ export class Plugins extends Context.Service<
                 (env, provided) => Context.merge(env, provided),
                 own as Context.Context<never>,
               )
+            const store = factory.storeFingerprintOf(declarations.store)
             // A plugin's layer is checked where it is written (`defineServerPlugin`); here it
             // is any layer, given all it may use. What it still misses fails its load. Built as
             // `Layer.buildWithScope` does, its failure told before its own scope closes.
-            const layer = side.layer
             const provides = yield* (
-              Effect.withFiber((fiber) =>
-                Layer.buildWithMemoMap(
-                  layer,
-                  tellingFailures(Layer.CurrentMemoMap.forkOrCreate(fiber.context), failed),
-                  scope,
-                ),
+              Layer.buildWithMemoMap(
+                layer,
+                tellingFailures(memoMap, failed),
+                scope,
               ) as unknown as Effect.Effect<Context.Context<never>, unknown>
             ).pipe(Effect.provide(env))
-            if (side.rpcs === undefined) return { provides, rpc: null } satisfies Loaded
+            if (side.rpcs === undefined) return { provides, rpc: null, store } satisfies Built
             const endpoint = yield* (
               RpcServer.toHttpEffectWebsocket(side.rpcs) as unknown as Effect.Effect<
                 RpcEndpoint,
@@ -279,28 +363,56 @@ export class Plugins extends Context.Service<
               >
             ).pipe(Effect.provide(Context.merge(provides, serialization)), Scope.provide(scope))
             const rpc: RpcEndpoint = endpoint.pipe(Effect.annotateLogs(PLUGIN_LOG_KEY, id))
-            return { provides, rpc } satisfies Loaded
+            return { provides, rpc, store } satisfies Built
           })
 
-        /**
-         * Runs the server side of `plugin`, in a scope of its own closed when it fails, both within
-         * `LOAD_TIMEOUT`: in a fiber of its own, awaited no longer, so that what never ends is
-         * left behind rather than waited for.
-         */
-        const load = (plugin: PluginIdentity) =>
+        /** Starts the server side of `plugin` in `scope`, as the app starts: imported, then built. */
+        const start = (
+          plugin: PluginIdentity,
+          scope: Scope.Scope,
+          memoMap: Layer.MemoMap,
+          failed: (cause: Cause.Cause<unknown>) => void,
+        ) =>
           Effect.gen(function* () {
-            const { id } = plugin.manifest
+            const entry = plugin.entries.server
+            // A plugin without a server side runs no code here: it is loaded as it is, once what
+            // its project fixes of it is judged.
+            if (entry === undefined) {
+              yield* factory.declareWithoutServer(plugin, scope)
+              return { provides: Context.empty(), rpc: null, store: null } satisfies Built
+            }
+            return yield* build(plugin, yield* importOf(plugin, entry), scope, memoMap, failed)
+          })
+
+        /** The table of memoized layers the app starts its plugins with. */
+        const appMemoMap = Effect.withFiber((fiber) =>
+          Effect.succeed(Layer.CurrentMemoMap.forkOrCreate(fiber.context)),
+        )
+
+        /**
+         * Runs `body` for `plugin` in a scope of its own, closed when it fails, both within
+         * `LOAD_TIMEOUT`: in a fiber of its own, awaited no longer, so that what never ends is
+         * left behind rather than waited for. Gives what runs, or why it does not.
+         */
+        const attempt = (
+          plugin: PluginIdentity,
+          body: (
+            scope: Scope.Scope,
+            failed: (cause: Cause.Cause<unknown>) => void,
+          ) => Effect.Effect<Built, unknown>,
+        ) =>
+          Effect.gen(function* () {
             const scope = yield* Scope.fork(layerScope)
             // Its outcome, known before the fiber ends when it is a failure whose close hangs; and
             // how its layer failed, known before that layer's own close, which may hang too.
             const outcome: {
-              started?: Exit.Exit<Loaded, unknown>
+              started?: Exit.Exit<Built, unknown>
               failing?: Cause.Cause<unknown>
             } = {}
-            const attempt = yield* Effect.forkDetach(
+            const trying = yield* Effect.forkDetach(
               Effect.gen(function* () {
                 const started = yield* Effect.exit(
-                  start(plugin, scope, (cause) => {
+                  body(scope, (cause) => {
                     // The first is where it broke; the layers around it fail with it.
                     outcome.failing ??= cause
                   }),
@@ -309,39 +421,68 @@ export class Plugins extends Context.Service<
                 if (Exit.isFailure(started)) yield* Scope.close(scope, Exit.void)
               }),
             )
-            const ended = yield* Fiber.await(attempt).pipe(
+            const ended = yield* Fiber.await(trying).pipe(
               Effect.timeoutOption(LOAD_TIMEOUT),
-              Effect.onInterrupt(() => Effect.sync(() => attempt.interruptUnsafe())),
+              Effect.onInterrupt(() => Effect.sync(() => trying.interruptUnsafe())),
             )
             const { started, failing } = outcome
             if (Option.isNone(ended)) {
               // Asked, never awaited: a layer may hold out, a finalizer may hang. What is added to
               // a closed scope later is released at once.
-              attempt.interruptUnsafe()
+              trying.interruptUnsafe()
               if (started === undefined) yield* Effect.forkDetach(Scope.close(scope, Exit.void))
             }
             if (started === undefined && failing !== undefined) {
-              failures.set(id, messageOf(failing))
               yield* Effect.logWarning(
                 "A plugin could not be loaded, and what it held did not close in time",
                 loggedOf(failing),
               )
-              return
+              return { _tag: "Failed", cause: failing } as const
             }
             if (started === undefined) {
-              const ms = Duration.toMillis(LOAD_TIMEOUT)
-              failures.set(id, PluginsMessages.text("loadTimedOut", { ms }))
               yield* Effect.logWarning("A plugin did not finish loading in time")
-              return
+              return { _tag: "TimedOut" } as const
             }
             if (Exit.isSuccess(started)) {
-              loaded.set(id, started.value)
-              return
+              const ended = yield* Deferred.make<void>()
+              const value = started.value
+              const rpc =
+                value.rpc === null
+                  ? null
+                  : value.rpc.pipe(
+                      // Unloaded, its sockets are cut: the page reconnects to what follows.
+                      Effect.raceFirst(
+                        Effect.as(Deferred.await(ended), HttpServerResponse.empty()),
+                      ),
+                    )
+              return { _tag: "Loaded", loaded: { ...value, rpc, scope, ended } } as const
             }
-            failures.set(id, messageOf(started.cause))
             // The cause quotes what the plugin threw.
             yield* Effect.logWarning("A plugin could not be loaded", loggedOf(started.cause))
+            return { _tag: "Failed", cause: started.cause } as const
           }).pipe(Effect.annotateLogs(PLUGIN_LOG_KEY, plugin.manifest.id))
+
+        /** Keeps what came of loading `plugin`: it runs, or why it does not. */
+        const settle = (
+          plugin: PluginIdentity,
+          outcome: Effect.Success<ReturnType<typeof attempt>>,
+        ) => {
+          const { id } = plugin.manifest
+          switch (outcome._tag) {
+            case "Loaded":
+              loaded.set(id, outcome.loaded)
+              failures.delete(id)
+              return
+            case "Failed":
+              failures.set(id, messageOf(outcome.cause))
+              return
+            case "TimedOut":
+              failures.set(
+                id,
+                PluginsMessages.text("loadTimedOut", { ms: Duration.toMillis(LOAD_TIMEOUT) }),
+              )
+          }
+        }
 
         const { order, refused } = loadOrder(
           new Map([...found].map(([id, { manifest }]) => [id, manifest])),
@@ -356,16 +497,237 @@ export class Plugins extends Context.Service<
             failures.set(id, PluginsMessages.text("needsFailed", { needs: missing }))
             continue
           }
-          yield* load(plugin)
+          const memoMap = yield* appMemoMap
+          settle(
+            plugin,
+            yield* attempt(plugin, (scope, failed) => start(plugin, scope, memoMap, failed)),
+          )
         }
         yield* publish
+
+        /**
+         * What of `cause` a swap tells: one line, the plugin's folder left out of it, scrubbed of
+         * the vault's secrets, `ERROR_LIMIT` characters at most.
+         */
+        const errorOf = (plugin: PluginIdentity, cause: Cause.Cause<unknown> | null) =>
+          Effect.gen(function* () {
+            const error = cause === null ? null : Cause.squash(cause)
+            const line =
+              error === null
+                ? `It did not load within ${Duration.toMillis(LOAD_TIMEOUT)} ms.`
+                : Schema.is(Refused)(error)
+                  ? isLiteral(error.message)
+                    ? error.message.literal
+                    : error.message.key
+                  : errorLineOf(error, plugin.directory)
+            const short = (line.split("\n")[0] ?? "").split(`${plugin.directory}${sep}`).join("")
+            const scrubbed = yield* redactor.scrub(short)
+            return scrubbed.length > ERROR_LIMIT
+              ? `${scrubbed.slice(0, ERROR_LIMIT - 1)}…`
+              : scrubbed
+          })
+
+        /** Closes what `old` held, within `LOAD_TIMEOUT`: past it, left to end on its own. */
+        const unload = (id: string, old: Loaded) =>
+          Effect.gen(function* () {
+            loaded.delete(id)
+            yield* Deferred.succeed(old.ended, undefined)
+            const closing = yield* Effect.forkDetach(Scope.close(old.scope, Exit.void))
+            const closed = yield* Fiber.await(closing).pipe(Effect.timeoutOption(LOAD_TIMEOUT))
+            if (Option.isNone(closed)) {
+              yield* Effect.logWarning("A plugin's previous version did not close in time")
+            }
+          })
+
+        /** The next generation of `id`: a number never used twice, failed renewals counted. */
+        const renew = (id: string, directory: string) =>
+          Effect.gen(function* () {
+            if (loader.renew === null) return running.get(id) ?? 0
+            yield* loader.renew(directory)
+            const next = (renewed.get(id) ?? 0) + 1
+            renewed.set(id, next)
+            return next
+          })
+
+        /** Swaps `id` for its sources as they are; one swap at a time. */
+        const swapOne = (id: string, files: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const startedAt = yield* Clock.currentTimeMillis
+            const plugin = found.get(id)
+            const base = {
+              plugin: id,
+              startedAt,
+              ms: null,
+              files,
+              error: null,
+              busy: [],
+              storeChanged: false,
+              generation: running.get(id) ?? 0,
+              dependents: [],
+            } satisfies Omit<Swap, "outcome" | "reason">
+            // A loader that cannot renew, a plugin without a server side to swap: a restart.
+            if (
+              plugin === undefined ||
+              plugin.entries.server === undefined ||
+              loader.renew === null
+            ) {
+              return { ...base, outcome: "restart", reason: "notRenewable" } satisfies Swap
+            }
+            // What depends on it, or uses it, captured what it gives: a restart reloads them all.
+            const dependents = [...loaded.keys()].filter((other) => {
+              const manifest = found.get(other)?.manifest
+              return (
+                other !== id &&
+                ((manifest?.dependencies ?? []).includes(id) || (manifest?.uses ?? []).includes(id))
+              )
+            })
+            if (dependents.length > 0) {
+              return {
+                ...base,
+                outcome: "restart",
+                reason: "dependents",
+                dependents,
+              } satisfies Swap
+            }
+            const entry = plugin.entries.server
+            const old = loaded.get(id)
+            const ms = Effect.map(Clock.currentTimeMillis, (now) => now - startedAt)
+            if (old === undefined) {
+              // It had failed: loaded as when the app starts, its sources as they are now.
+              const generation = yield* renew(id, plugin.directory)
+              const memoMap = yield* Layer.makeMemoMap
+              const outcome = yield* attempt(plugin, (scope, failed) =>
+                start(plugin, scope, memoMap, failed),
+              )
+              settle(plugin, outcome)
+              yield* publish
+              if (outcome._tag === "Loaded") {
+                running.set(id, generation)
+                return {
+                  ...base,
+                  outcome: "reloaded",
+                  reason: null,
+                  ms: yield* ms,
+                  generation,
+                } satisfies Swap
+              }
+              return {
+                ...base,
+                outcome: "failed",
+                reason: null,
+                ms: yield* ms,
+                error: yield* errorOf(plugin, outcome._tag === "Failed" ? outcome.cause : null),
+              } satisfies Swap
+            }
+            const closed = yield* gate.close(id)
+            if (closed._tag === "Busy") {
+              // An old body on a closed scope has no defined behaviour: a restart, for now.
+              return {
+                ...base,
+                outcome: "restart",
+                reason: "busy",
+                busy: closed.busy,
+              } satisfies Swap
+            }
+            return yield* Effect.gen(function* () {
+              // Imported first: a module that does not import leaves the previous version whole.
+              const generation = yield* renew(id, plugin.directory)
+              const imported = yield* importOf(plugin, entry).pipe(
+                Effect.timeoutOption(LOAD_TIMEOUT),
+                Effect.exit,
+              )
+              if (Exit.isFailure(imported) || Option.isNone(imported.value)) {
+                const cause = Exit.isFailure(imported) ? imported.cause : null
+                if (cause !== null) {
+                  yield* Effect.logWarning("A plugin's change did not load", loggedOf(cause))
+                }
+                return {
+                  ...base,
+                  outcome: "kept",
+                  reason: null,
+                  ms: yield* ms,
+                  error: yield* errorOf(plugin, cause),
+                } satisfies Swap
+              }
+              const next = imported.value.value
+              yield* unload(id, old)
+              // Built on a table of its own: nothing of the previous version is reused.
+              const memoMap = yield* Layer.makeMemoMap
+              const outcome = yield* attempt(plugin, (scope, failed) =>
+                build(plugin, next, scope, memoMap, failed),
+              )
+              settle(plugin, outcome)
+              if (outcome._tag === "Loaded") {
+                running.set(id, generation)
+                return {
+                  ...base,
+                  outcome: "reloaded",
+                  reason: null,
+                  ms: yield* ms,
+                  storeChanged: outcome.loaded.store !== old.store,
+                  generation,
+                } satisfies Swap
+              }
+              running.delete(id)
+              return {
+                ...base,
+                outcome: "failed",
+                reason: null,
+                ms: yield* ms,
+                error: yield* errorOf(plugin, outcome._tag === "Failed" ? outcome.cause : null),
+                generation: 0,
+              } satisfies Swap
+            }).pipe(Effect.ensuring(Effect.andThen(gate.reopen(id), publish)))
+          }).pipe(
+            Effect.tap((swap) =>
+              Effect.logInfo("A plugin was swapped").pipe(
+                Effect.annotateLogs({ outcome: swap.outcome, reason: swap.reason ?? "" }),
+              ),
+            ),
+            Effect.annotateLogs(PLUGIN_LOG_KEY, id),
+          )
 
         return Plugins.of({
           list: SubscriptionRef.get(plugins),
           changes: SubscriptionRef.changes(plugins),
           rpcOf: Effect.fn("plugins.Plugins.rpcOf")(function* (id: string) {
+            // A swap under way ends first: the page reaches the version that follows.
+            yield* SubscriptionRef.changes(swapping).pipe(
+              Stream.filter((ids) => !ids.has(id)),
+              Stream.runHead,
+            )
             return yield* Effect.sync(() => loaded.get(id)?.rpc ?? null)
           }),
+          reload: Effect.fn("plugins.Plugins.reload")(function* (
+            asked: ReadonlyArray<{ readonly id: string; readonly files: ReadonlyArray<string> }>,
+          ) {
+            return yield* swapLock.withPermits(1)(
+              Effect.forEach(
+                // In load order, each once, its files together.
+                [...order, ...asked.map(({ id }) => id).filter((id) => !order.includes(id))]
+                  .filter((id, i, all) => all.indexOf(id) === i)
+                  .flatMap((id) => {
+                    const files = asked
+                      .filter((one) => one.id === id)
+                      .flatMap((one) => one.files)
+                      .filter((file, i, all) => all.indexOf(file) === i)
+                    return asked.some((one) => one.id === id) ? [{ id, files }] : []
+                  }),
+                ({ id, files }) =>
+                  Effect.acquireUseRelease(
+                    SubscriptionRef.update(swapping, (ids) => new Set(ids).add(id)),
+                    () => swapOne(id, files),
+                    () =>
+                      SubscriptionRef.update(swapping, (ids) => {
+                        const next = new Set(ids)
+                        next.delete(id)
+                        return next
+                      }),
+                  ).pipe(Effect.tap((swap) => PubSub.publish(swapped, swap))),
+              ),
+            )
+          }),
+          swaps: Stream.fromPubSub(swapped),
         })
       }),
     )

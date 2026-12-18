@@ -8,10 +8,18 @@ import { Plugins } from "./application/PluginHost.ts"
 
 export { DynamicImportLoader } from "./adapters/DynamicImportLoader.ts"
 export {
+  errorLineOf,
+  GENERATION_PARAM,
+  inheritedUrl,
+  installGenerationHook,
+} from "./adapters/GenerationHook.ts"
+export { MemoryPluginLoader } from "./adapters/MemoryPluginLoader.ts"
+export {
   LOAD_TIMEOUT,
   PLUGIN_LOG_KEY,
   Plugins,
   type RpcEndpoint,
+  type Swap,
 } from "./application/PluginHost.ts"
 export { loadOrder, type Needs } from "./domain/loadOrder.ts"
 export {

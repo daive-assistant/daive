@@ -10,5 +10,10 @@ export class PluginLoader extends Context.Service<
   {
     /** Imports the module `file`, an absolute path, and gives its default export, whatever it is. */
     readonly load: (file: string) => Effect.Effect<unknown, Refused>
+    /**
+     * Makes the next `load` of a file of `directory` evaluate it and its folder's modules again
+     * (a plugin reloaded). `null`: this loader cannot, and a changed plugin needs a restart.
+     */
+    readonly renew: ((directory: string) => Effect.Effect<void>) | null
   }
 >()("@daive/core/server/plugins/PluginLoader") {}

@@ -81,7 +81,14 @@ import {
   producedBy,
   runCall,
 } from "../../catalog/index.ts"
-import { Home, isWithin, PLUGINS_DATA_FOLDER, Redactor, realPathOf } from "../../platform/index.ts"
+import {
+  Home,
+  isWithin,
+  PLUGINS_DATA_FOLDER,
+  PluginGate,
+  Redactor,
+  realPathOf,
+} from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
 import { ancestorsOf, grantOf, openingMode, refusedBelow } from "../domain/grants.ts"
@@ -281,6 +288,7 @@ export class Launcher extends Context.Service<
       const preferences = yield* Preferences
       const home = yield* Home
       const redactor = yield* Redactor
+      const gate = yield* PluginGate
       const fs = yield* FileSystem.FileSystem
       const { halt, stop: stopNow } = stopRunWith(store, sessions)
       const layerScope = yield* Effect.scope
@@ -380,6 +388,16 @@ export class Launcher extends Context.Service<
        * targets are `produced`).
        */
       const call = (id: string, request: CallRequest) =>
+        // A call into the code of the plugin the function is of (`<plugin>.<name>`): counted, so
+        // that it is not swapped under the call, and held while it is.
+        gate.within(
+          request.function.split(".")[0] ?? "",
+          { kind: "call", label: request.function, href: `/runs/${id}` },
+          callNow(id, request),
+        )
+
+      /** The call of `call`, once in its plugin's gate. */
+      const callNow = (id: string, request: CallRequest) =>
         Effect.gen(function* () {
           const run = yield* Effect.orDie(store.get(id))
           const prepared = yield* operations.prepare(
@@ -713,6 +731,21 @@ export class Launcher extends Context.Service<
        * plugin's Resume entered it, with nobody behind it.
        */
       const body = (run: Run, entry: Entry, specs: ReadonlyArray<OutputSpec>, byPlugin = false) =>
+        // In the gate of the plugin its kind is of: counted while it runs, so that the plugin is
+        // not swapped under it; its kind looked up inside, the version that runs now.
+        gate.within(
+          gate.ownerOfKind(run.subject.kind),
+          { kind: "run", label: run.subject.name, href: `/runs/${run.id}` },
+          bodyNow(run, entry, specs, byPlugin),
+        )
+
+      /** The body of `body`, once in its kind's gate. */
+      const bodyNow = (
+        run: Run,
+        entry: Entry,
+        specs: ReadonlyArray<OutputSpec>,
+        byPlugin: boolean,
+      ) =>
         Effect.gen(function* () {
           const kind: ActionKind = yield* catalog
             .kindOf(run.subject)
@@ -1113,6 +1146,8 @@ export class Launcher extends Context.Service<
         request: LaunchRequest,
         by: LaunchedBy,
       ) {
+        // A plugin being swapped has no kinds now: the launch waits for them, 5 s at most.
+        yield* gate.settled
         // A folder renamed since the last look is seen now, and the launch refused for it.
         yield* workspaces.recheck
         return yield* oneAtATime(launchPlanned(request, by))
@@ -1213,6 +1248,7 @@ export class Launcher extends Context.Service<
           workspace,
           seen: "",
         }
+        yield* gate.settled
         yield* workspaces.recheck
         return yield* oneAtATime(
           Effect.gen(function* () {
@@ -1312,6 +1348,8 @@ export class Launcher extends Context.Service<
             workspace: launch.workspace ?? null,
             seen: "",
           }
+          // A rule that fires while its kind's plugin is swapped finds the kind once it is back.
+          yield* gate.settled
           yield* workspaces.recheck
           return yield* oneAtATime(
             Effect.gen(function* () {

@@ -51,6 +51,11 @@ export class Home extends Context.Service<
      * again starts from `empty`.
      */
     readonly remove: (name: string) => Effect.Effect<void>
+    /**
+     * Forgets the open file `name`, left on disk as it is: the next `file(name, spec)` opens it
+     * with that spec (a plugin reloaded, whose files may have another spec).
+     */
+    readonly forget: (name: string) => Effect.Effect<void>
     /** The folder `name` of the home, created on first use. */
     readonly folder: (name: string) => Effect.Effect<string>
     /** The folder of the plugin `pluginId`'s own files (`data/<id>`), created on first use. */
@@ -110,10 +115,15 @@ export class Home extends Context.Service<
           )
         })
 
+        const forget = Effect.fn("platform.Home.forget")(function* (name: string) {
+          yield* opening.withPermits(1)(Effect.sync(() => opened.delete(name)))
+        })
+
         return Home.of({
           directory,
           file,
           remove,
+          forget,
           folder: Effect.fn("platform.Home.folder")(function* (name: string) {
             return yield* folderAt(join(directory, name))
           }),
