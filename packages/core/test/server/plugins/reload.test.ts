@@ -1,13 +1,7 @@
 import { literal, ME_GRANT, PluginManifest } from "@daive/sdk/contracts"
-import { definePlugin, defineStore } from "@daive/sdk/plugin"
+import { definePlugin, defineStore, tool } from "@daive/sdk/plugin"
 import { conversation, step } from "@daive/sdk/sandbox"
-import {
-  defineServerPlugin,
-  PluginFiles,
-  SessionTools,
-  Store,
-  sessionTool,
-} from "@daive/sdk/server"
+import { defineServerPlugin, PluginFiles, SessionTools, Store } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Queue, Ref, Schedule, Schema, Stream } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
@@ -60,8 +54,17 @@ class ReloRpcs extends RpcGroup.make(
   Rpc.make("WatchCount", { success: Counted, stream: true }),
 ) {}
 
+/** Its tools, the same in every version: what each does is the version's. */
+const TOOLS = {
+  greet: tool({
+    description: "Greets someone.",
+    parameters: Schema.Struct({ name: Schema.String }),
+  }),
+  hold: tool({ description: "Waits for the test.", parameters: Schema.Struct({}) }),
+}
+
 /** The plugin, declared once. */
-const Relo = definePlugin(ID, { rpcs: ReloRpcs })
+const Relo = definePlugin(ID, { rpcs: ReloRpcs, tools: TOOLS })
 
 const CounterV1 = Schema.Struct({ version: Schema.Literal(1), count: Schema.Number })
 const CounterV2 = Schema.Struct({
@@ -146,31 +149,21 @@ const reloOf = (version: Version) => {
     Effect.gen(function* () {
       const tools = yield* SessionTools
       const files = yield* counter
-      yield* tools.register(
-        sessionTool({
-          name: "greet",
-          description: "Greets someone.",
-          parameters: Schema.Struct({ name: Schema.String }),
-          everywhere: true,
-          label: literal("Greet"),
-          handler: ({ name }) =>
-            Effect.map(files.note, (note) => `${version.name}: hello ${name} (${note})`),
-        }),
-      )
-      yield* tools.register(
-        sessionTool({
-          name: "hold",
-          description: "Waits for the test.",
-          parameters: Schema.Struct({}),
-          everywhere: true,
-          label: literal("Hold"),
-          handler: () =>
-            Effect.andThen(
-              Deferred.succeed(held.entered, undefined),
-              Effect.as(Deferred.await(held.release), "released"),
-            ),
-        }),
-      )
+      yield* tools.register(Relo.tools.greet, {
+        everywhere: true,
+        label: literal("Greet"),
+        handler: ({ name }) =>
+          Effect.map(files.note, (note) => `${version.name}: hello ${name} (${note})`),
+      })
+      yield* tools.register(Relo.tools.hold, {
+        everywhere: true,
+        label: literal("Hold"),
+        handler: () =>
+          Effect.andThen(
+            Deferred.succeed(held.entered, undefined),
+            Effect.as(Deferred.await(held.release), "released"),
+          ),
+      })
     }),
   )
   const Source = Layer.effectDiscard(
@@ -189,7 +182,7 @@ const reloOf = (version: Version) => {
     version.breaks === true ? Effect.die(new Error("The layer breaks.")) : Effect.void,
   )
   // Its store is this version's: the handle is declared again with it.
-  return defineServerPlugin(definePlugin(ID, { rpcs: ReloRpcs, store }), {
+  return defineServerPlugin(definePlugin(ID, { rpcs: ReloRpcs, store, tools: TOOLS }), {
     layer: Layer.mergeAll(Handlers, Tools, Source, Breaks),
   })
 }
@@ -197,14 +190,14 @@ const reloOf = (version: Version) => {
 /** Greets Ada, then waits for the next message. */
 const GREETS = conversation("greets", {
   turns: [
-    [step.callDaive("relo_greet", { name: "Ada" }), step.say("Done.")],
-    [step.callDaive("relo_greet", { name: "Bob" }), step.say("Done again.")],
+    [step.callDaive(Relo.tools.greet, { name: "Ada" }), step.say("Done.")],
+    [step.callDaive(Relo.tools.greet, { name: "Bob" }), step.say("Done again.")],
   ],
 })
 
 /** Calls the tool that waits for the test. */
 const HOLDS = conversation("holds", {
-  turns: [[step.callDaive("relo_hold", {}), step.say("Released.")]],
+  turns: [[step.callDaive(Relo.tools.hold, {}), step.say("Released.")]],
 })
 
 /** The app with the plugin at `first`, its code held in `modules`, and the channel given. */

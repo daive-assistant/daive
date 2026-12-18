@@ -275,8 +275,8 @@ export const AUTHOR_CONVERSATION = conversation("script-author", {
   plays: { origin: { plugin: "scripts", kind: "author" } },
   turns: [
     [
-      step.callDaive("scripts_check_script", {}),
-      step.callDaive("scripts_read_modules", {}),
+      step.callDaive(ScriptsPlugin.tools.check_script, {}),
+      step.callDaive(ScriptsPlugin.tools.read_modules, {}),
       step.say(
         "I write a script that counts the open merge requests Daive keeps of GitLab: it reads the store and writes nothing.",
       ),
@@ -289,7 +289,7 @@ export const AUTHOR_CONVERSATION = conversation("script-author", {
         )}\n`,
       ),
       step.writeFile(SCRIPT_PROGRAM, COUNT_OPEN.code),
-      step.callDaive("scripts_check_script", {}),
+      step.callDaive(ScriptsPlugin.tools.check_script, {}),
       step.say(
         "It is ready: it declares no write, so nothing it does asks you. Test it from the editor, then save it.",
       ),

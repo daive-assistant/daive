@@ -70,7 +70,7 @@ export const workUnderWay = conversation("work-under-way", {
           step.retryAgent({ attempt: 1, of: 10, status: 529 }),
           step.retryAgent({ attempt: 2, of: 10, status: 529 }),
           step.retryAgent({ attempt: 3, of: 10, status: 529 }),
-          step.waitCue(WORK_AGENT_FAILS),
+          step.waitCue({ name: WORK_AGENT_FAILS }),
         ],
         end: { state: "failed", summary: "API Error: 529 overloaded" },
       }),
@@ -80,7 +80,7 @@ export const workUnderWay = conversation("work-under-way", {
         detail: "gh pr checks --watch",
         steps: [
           step.output("build\tpending\nlint\tpending\ntest\tpending\n"),
-          step.waitCue(WORK_CHECKS_END),
+          step.waitCue({ name: WORK_CHECKS_END }),
           step.output("build\tpass\nlint\tpass\ntest\tpass\n"),
         ],
         end: { state: "done", summary: "The checks passed." },
@@ -101,7 +101,7 @@ export const workUnderWay = conversation("work-under-way", {
         background: false,
         steps: [
           step.output(" RUN  v5.1.2\n"),
-          step.waitCue(WORK_TESTS_END),
+          step.waitCue({ name: WORK_TESTS_END }),
           step.output(" Test Files  38 passed (38)\n      Tests  214 passed (214)\n"),
         ],
         end: { state: "done", summary: "214 tests passed." },

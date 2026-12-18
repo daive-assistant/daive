@@ -43,7 +43,7 @@ const HOLDS = conversation("holds", {
       step.askPermission({
         tool: "Bash",
         input: { command: "pnpm test" },
-        allowed: [step.waitCue(HELD), step.say("Done.")],
+        allowed: [step.waitCue({ name: HELD }), step.say("Done.")],
         denied: [step.say("Nothing ran.")],
       }),
     ],

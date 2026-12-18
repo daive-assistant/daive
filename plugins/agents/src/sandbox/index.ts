@@ -1,5 +1,6 @@
 import { literal, type RunResult } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
+import { toolOf } from "@daive/sdk/plugin"
 import { conversation, defineSandboxPlugin, type SeedContext, step } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path } from "effect"
 import { AgentMessages } from "../messages.ts"
@@ -95,14 +96,14 @@ const verdict = (value: RunResult["verdict"], summary: string) =>
  * merge request, read from the fake GitLab. Without that plugin, or with GitLab down, the call
  * fails as a real one would, and the conversation goes on.
  */
-const readMergeRequest = step.callDaive("gitlab_read_merge_request", {})
+const readMergeRequest = step.callDaive(toolOf("gitlab", "read_merge_request"), {})
 
 /**
  * A review posted for real through the GitLab plugin's operation: it asks me first, with each
  * comment as it leaves. Refused, the conversation goes on.
  */
 const postReview = (comments: ReadonlyArray<{ readonly id: string; readonly body: string }>) =>
-  step.callDaive("gitlab_post_review", { comments })
+  step.callDaive(toolOf("gitlab", "post_review"), { comments })
 
 /**
  * The Author that proposes (« Create with Claude »), as `/conversation agent-author` picks it: it
@@ -111,11 +112,11 @@ const postReview = (comments: ReadonlyArray<{ readonly id: string; readonly body
 export const AUTHOR_CONVERSATION = conversation("agent-author", {
   turns: [
     [
-      step.callDaive("agents_list_agents", {}),
+      step.callDaive(AgentsPlugin.tools.list_agents, {}),
       step.say(
         "I propose an agent that reviews the security of a merge request, changing nothing.",
       ),
-      step.callDaive("agents_propose_agent", {
+      step.callDaive(AgentsPlugin.tools.propose_agent, {
         previous: null,
         why: "Reads the merge request's changes and lists their security risks, without changing anything.",
         document: {

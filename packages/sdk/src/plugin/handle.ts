@@ -24,6 +24,7 @@ import {
   settingsFieldsOf,
 } from "./settings.ts"
 import type { StoreSpec } from "./store.ts"
+import { type ToolRefs, type ToolsDeclaration, toolRefsOf } from "./tools.ts"
 
 /** What a plugin declares once, in a module every side of it imports (`src/shared/plugin.ts`). */
 export interface PluginDeclaration {
@@ -41,6 +42,8 @@ export interface PluginDeclaration {
   readonly events?: EventsDeclaration
   /** The notices it tells without an event of their own (`notice({ … })`), by name. */
   readonly notices?: NoticesDeclaration
+  /** The tools it gives Claude Code's sessions (`tool({ … })`), by name. */
+  readonly tools?: ToolsDeclaration
 }
 
 /** The RPCs of the declaration `D`, `undefined` when it has none. */
@@ -54,6 +57,9 @@ type EventsDeclOf<D> = D extends { readonly events: infer E } ? E : undefined
 
 /** The notices of the declaration `D`. */
 type NoticesDeclOf<D> = D extends { readonly notices: infer N } ? N : undefined
+
+/** The tools of the declaration `D`. */
+type ToolsDeclOf<D> = D extends { readonly tools: infer T } ? T : undefined
 
 /** The kinds of the store of the declaration `D`, by name. */
 export type StoreKindsOf<D> = D extends { readonly store: { readonly kinds: infer K } }
@@ -70,7 +76,7 @@ export interface PluginDeclared {
 
 /**
  * A plugin, declared once (`definePlugin`): its id, as its manifest says it, its RPCs, its
- * settings, its events and its notices, by reference. Its server, web and sandbox sides and its tests are written with it, so
+ * settings, its events, its notices and its tools, by reference. Its server, web and sandbox sides and its tests are written with it, so
  * that a name mistyped is TypeScript's error, not a sandbox that waits forever.
  */
 export interface PluginHandle<Id extends string, D extends PluginDeclaration> {
@@ -82,6 +88,8 @@ export interface PluginHandle<Id extends string, D extends PluginDeclaration> {
   readonly events: EventRefs<EventsDeclOf<D>>
   /** Its notices told without an event, by name (`Plugin.notices.message`). */
   readonly notices: NoticeRefs<NoticesDeclOf<D>>
+  /** Its sessions' tools by name (`Plugin.tools.greet`): `SessionTools.register` takes them. */
+  readonly tools: ToolRefs<ToolsDeclOf<D>>
   /** A row of its store, as an event or a notification names it. */
   readonly entityOf: (kind: StoreKindsOf<D>, id: string | number) => EntityRef
   readonly declared: PluginDeclared
@@ -111,6 +119,7 @@ export const definePlugin = <const Id extends string, const D extends PluginDecl
     settings: settingRefsOf(id, settings) as SettingRefs<SettingsDeclOf<D>>,
     events: eventRefsOf(id, events) as EventRefs<EventsDeclOf<D>>,
     notices: noticeRefsOf(id, notices) as NoticeRefs<NoticesDeclOf<D>>,
+    tools: toolRefsOf(id, declaration.tools ?? {}) as ToolRefs<ToolsDeclOf<D>>,
     entityOf: (kind, rowId) => entityRefOf(id, kind, rowId),
     declared: {
       settings: settingsFieldsOf(settings),

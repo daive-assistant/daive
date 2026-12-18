@@ -99,11 +99,11 @@ const WATCHES = conversation("watches", {
     [
       step.background({
         command: "gh pr checks --watch",
-        cue: WATCH_ENDS,
+        cue: { name: WATCH_ENDS },
         // biome-ignore lint/suspicious/noThenProperty: the scripted step names what follows it `then`
         then: [
           step.tool({ tool: "Bash", input: { command: "gh pr checks" }, result: "all green" }),
-          step.waitCue(WOKEN),
+          step.waitCue({ name: WOKEN }),
           step.say("The checks passed."),
         ],
       }),
@@ -116,12 +116,12 @@ const WATCHES = conversation("watches", {
 const REVIEWS = conversation("reviews", {
   turns: [
     [
-      step.task({ kind: "agent", label: "Reviewer", steps: [step.waitCue("never")] }),
+      step.task({ kind: "agent", label: "Reviewer", steps: [step.waitCue({ name: "never" })] }),
       step.task({
         kind: "shell",
         label: "sleep 60",
         background: false,
-        steps: [step.waitCue("never")],
+        steps: [step.waitCue({ name: "never" })],
       }),
       step.say("Done waiting."),
     ],
@@ -759,7 +759,7 @@ describe("a request nobody answered", () => {
 
 /** Calls Greeter's tool, then says what it answered. */
 const GREETS = conversation("greets", {
-  turns: [[step.callDaive("greeter_greet", { name: "Ada" }), step.say("Done.")]],
+  turns: [[step.callDaive(Greeter.tools.greet, { name: "Ada" }), step.say("Done.")]],
 })
 
 /** The sessions' settings with `permissionMode`, the rest as Daive ships it. */

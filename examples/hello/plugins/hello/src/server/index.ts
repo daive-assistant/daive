@@ -1,10 +1,4 @@
-import {
-  defineServerPlugin,
-  PluginFiles,
-  PluginSettings,
-  SessionTools,
-  sessionTool,
-} from "@daive/sdk/server"
+import { defineServerPlugin, PluginFiles, PluginSettings, SessionTools } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HelloMessages } from "../messages.ts"
 import { Hello, HelloRpcs } from "../shared/plugin.ts"
@@ -60,19 +54,11 @@ const Tool = Layer.effectDiscard(
   Effect.gen(function* () {
     const greetings = yield* Greetings
     const tools = yield* SessionTools
-    yield* tools.register(
-      sessionTool({
-        name: "greet",
-        description: "Greets someone by name, and counts the greeting.",
-        parameters: Schema.Struct({
-          name: Schema.String.annotate({ description: "Who to greet." }),
-        }),
-        everywhere: true,
-        label: HelloMessages.text("toolLabel"),
-        handler: ({ name }) =>
-          greetings.greet.pipe(Effect.map((greeted) => ({ name, ...greeted }))),
-      }),
-    )
+    yield* tools.register(Hello.tools.greet, {
+      everywhere: true,
+      label: HelloMessages.text("toolLabel"),
+      handler: ({ name }) => greetings.greet.pipe(Effect.map((greeted) => ({ name, ...greeted }))),
+    })
   }),
 )
 

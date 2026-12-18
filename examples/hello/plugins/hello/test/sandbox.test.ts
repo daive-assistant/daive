@@ -41,8 +41,9 @@ describe("the sandbox of the hello example", () => {
         const hub = yield* SandboxScripted
 
         const cues = yield* sandbox.ListCues()
+        // The plugin's cue, beside the sandbox's own (`core/clock`).
         assert.deepStrictEqual(
-          cues.map((cue) => cue.id),
+          cues.map((cue) => cue.id).filter((id) => id.startsWith("hello/")),
           ["hello/wave"],
         )
 

@@ -14,6 +14,22 @@ export const WAVES_FILE = "waves.txt"
 /** What the plugin has counted already when a `ready` sandbox starts. */
 export const SEEDED_COUNT = 3
 
+/** Someone waves back: what the scripted conversation `greets` waits for. */
+const wave = defineCue({
+  name: "wave",
+  description: "Someone waves back",
+  routes: ["/*"],
+  run: () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { userHome } = yield* SandboxControl
+      const file = path.join(userHome, WAVES_FILE)
+      const before = yield* Effect.orElseSucceed(fs.readFileString(file), () => "")
+      yield* fs.writeFileString(file, `${before}wave\n`)
+    }),
+})
+
 /** Only the sandbox loads this: a world for the plugin, a cue, and Claude Code scripted. */
 export default defineSandboxPlugin(Hello, {
   // Written as the plugin writes it: a counter that already holds greetings.
@@ -28,30 +44,15 @@ export default defineSandboxPlugin(Hello, {
         JSON.stringify({ version: 1, count: SEEDED_COUNT }),
       )
     }),
-  cues: [
-    defineCue({
-      name: "wave",
-      description: "Someone waves back",
-      routes: ["/*"],
-      run: () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const { userHome } = yield* SandboxControl
-          const file = path.join(userHome, WAVES_FILE)
-          const before = yield* Effect.orElseSucceed(fs.readFileString(file), () => "")
-          yield* fs.writeFileString(file, `${before}wave\n`)
-        }),
-    }),
-  ],
+  cues: [wave],
   // Claude greets through the plugin's tool, then waits for the wave.
   conversations: [
     conversation("greets", {
       turns: [
         [
           step.say("I will greet Ada."),
-          step.callDaive("hello_greet", { name: "Ada" }),
-          step.waitCue("wave"),
+          step.callDaive(Hello.tools.greet, { name: "Ada" }),
+          step.waitCue(wave),
           step.say("Ada waved back."),
         ],
       ],
