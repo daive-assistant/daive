@@ -26,7 +26,7 @@ export default defineConfig({
   name: "acme",
   plugins: [
     "@daive/plugin-agents",
-    ["@daive/plugin-gitlab", { host: "https://gitlab.acme.dev" }],
+    ["@daive/plugin-gitlab", { url: "https://gitlab.example.com" }],
     "./plugins/hello",
   ],
 })
