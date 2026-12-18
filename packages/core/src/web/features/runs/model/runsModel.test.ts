@@ -14,6 +14,7 @@ import {
   logPartsOf,
   movesOf,
   printedOf,
+  progressOf,
   queryOf,
   ranHereRows,
   recentRunsOf,
@@ -22,7 +23,6 @@ import {
   runsShown,
   stageOf,
   stageToneOf,
-  stepRowsOf,
   tabCounts,
   targetSideIdOf,
   valueText,
@@ -358,23 +358,22 @@ describe("trees of runs", () => {
       "a1:1",
     ])
   })
+})
 
-  it("lays a run's steps out as a tree, in the order they were launched, each once", () => {
-    const runs = [
-      summary("root"),
-      summary("s2", { parent: "root", createdAt: 5 }),
-      summary("s1", { parent: "root", createdAt: 2 }),
-      summary("s1a", { parent: "s1", createdAt: 3 }),
-      summary("other", { parent: "elsewhere", createdAt: 1 }),
-      // The same step twice: once from its parent's list, once from the whole list.
-      summary("s2", { parent: "root", createdAt: 5 }),
-    ]
-    expect(stepRowsOf("root", runs).map(({ run, depth }) => `${run.id}:${depth}`)).toEqual([
-      "s1:0",
-      "s1a:1",
-      "s2:0",
-    ])
-    expect(stepRowsOf("s2", runs)).toEqual([])
+describe("how far a run went", () => {
+  it("counts what it started directly: ended, waiting, and in all; nothing for none", () => {
+    expect(
+      progressOf([
+        { state: "done" },
+        { state: "failed" },
+        { state: "working" },
+        { state: "needsMe" },
+        { state: "waiting" },
+        undefined,
+      ]),
+    ).toEqual({ done: 2, total: 5, waiting: 2 })
+    expect(progressOf([])).toBeNull()
+    expect(progressOf([undefined])).toBeNull()
   })
 })
 

@@ -227,7 +227,6 @@ export const RunsWebMessages = defineMessages("web.runs", {
     conversation: "Conversation",
     recent: "Recent runs",
     steps: "Steps",
-    stepsLoadFailed: "The steps could not be read.",
     stepName: (p: { step: string }) => `Step ${p.step}`,
     "step.created": "Created",
     "step.started": "Started",
