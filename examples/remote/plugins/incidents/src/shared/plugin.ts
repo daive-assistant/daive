@@ -7,10 +7,7 @@ export * from "./rpcs.ts"
 /** The one instance of the source `open`. */
 export const OPEN_KEY = "all"
 
-/**
- * The incidents plugin, declared once: its RPCs, settings, store and events, which every side and
- * the tests take by reference (`Incidents.settings.token`, `Incidents.events.incident.opened`).
- */
+/** Declared once; every side and the tests take it by reference: `Incidents.settings.token`. */
 export const Incidents = definePlugin("incidents", {
   rpcs: IncidentsRpcs,
   settings: {

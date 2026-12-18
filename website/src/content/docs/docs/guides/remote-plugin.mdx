@@ -60,10 +60,7 @@ export * from "./rpcs.ts"
 /** The one instance of the source `open`. */
 export const OPEN_KEY = "all"
 
-/**
- * The incidents plugin, declared once: its RPCs, settings, store and events, which every side and
- * the tests take by reference (`Incidents.settings.token`, `Incidents.events.incident.opened`).
- */
+/** Declared once; every side and the tests take it by reference: `Incidents.settings.token`. */
 export const Incidents = definePlugin("incidents", {
   rpcs: IncidentsRpcs,
   settings: {
@@ -224,10 +221,8 @@ const makeTell = Effect.gen(function* () {
     Effect.gen(function* () {
       if (applied.first) return
       const changes = applied.kinds.incident
-      for (const row of changes?.added ?? []) {
-        const incident = Option.getOrUndefined(decode(row.data))
-        if (incident === undefined) continue
-        const { id, impact, startedAt } = incident
+      const added = (changes?.added ?? []).flatMap((row) => Option.toArray(decode(row.data)))
+      for (const { id, impact, startedAt } of added) {
         const key = `${id}:opened:${startedAt}`
         if (!(yield* journal.append(opened, { id, data: { impact }, key }))) continue
         const title = M.text("notice.opened.title", { impact })
@@ -300,7 +295,7 @@ export default defineServerPlugin(Incidents, { layer: Live })
 
 `makeTell`, in the same file, is the source's `applied`: what a read changed, per kind. It tells
 nothing on a first read (`applied.first`), which finds where things stand; after a restart, the
-store still holds what it read, so the next read tells nothing either. `Journal.append` records the
+store still holds what it read, so the next read tells only what changed. `Journal.append` records the
 event once per `key`, and says whether it did, so the notification goes once too. Events and
 notifications hold the incident's id and impact, never its title: that text was written outside,
 and may hold markup or a mention.
@@ -354,9 +349,8 @@ import { IncidentsMessages as M } from "../messages.ts"
 import { Incidents, OPEN_KEY } from "../shared/plugin.ts"
 
 /** The open incidents, alive across pages: the sidebar's badge reads them too. */
-export const incidentsAtom = watchAtom(pluginClient(Incidents), "WatchIncidents", undefined).pipe(
-  Atom.keepAlive,
-)
+const client = pluginClient(Incidents)
+export const incidentsAtom = Atom.keepAlive(watchAtom(client, "WatchIncidents", undefined))
 const statusAtom = sourceStatusAtom(Incidents, "open")
 const refreshAtom = DaiveClient.mutation("RefreshDataSource")
 
@@ -568,7 +562,7 @@ each through what you and the Devtools use (a fault of the service, a cue, a rea
 - a limit is not a failure: the source is `limited`, with the time of its next read;
 - an empty answer is a read, not an error;
 - 200 items are read, past the first page;
-- the rows hold across a restart, and the first read after it tells nothing;
+- the rows hold across a restart, and the first read after it tells only what changed meanwhile;
 - a change is told once, and the reads after it do not tell it again;
 - no text written outside reaches an event or a notification.
 

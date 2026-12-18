@@ -49,4 +49,13 @@ describe("the page « Write a plugin for a remote service »", () => {
       assert.isTrue(shown.has(relative(ROOT, join(ROOT, file))), `${file} is on the page`)
     }
   })
+
+  it("holds the plugin in the 450 lines it says, its manifest included", () => {
+    const page = readFileSync(join(ROOT, PAGE), "utf8")
+    assert.include(page, "Nine files, 450 lines.")
+    const shown = [...blocks()].filter(([path]) => path.startsWith(`${PLUGIN}/`))
+    assert.strictEqual(shown.length, 9, "the nine files of the plugin")
+    const lines = shown.reduce((sum, [, body]) => sum + body.split("\n").length - 1, 0)
+    assert.isAtMost(lines, 450, `${lines} lines`)
+  })
 })
