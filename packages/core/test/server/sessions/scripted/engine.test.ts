@@ -9,7 +9,7 @@ import {
 import { conversation, type ScriptedConversation, type Step, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import { Cause, Effect, Fiber, FileSystem, Layer, Queue, Schema, Stream } from "effect"
+import { Cause, Effect, Fiber, FileSystem, Layer, Queue, Schema, Scope, Stream } from "effect"
 import { Home } from "../../../../src/server/platform/index.ts"
 import {
   type AskPlace,
@@ -24,6 +24,7 @@ import {
   stepsOf,
   withAnswers,
 } from "../../../../src/server/sessions/adapters/scripted/engine.ts"
+import { LiveTasks } from "../../../../src/server/sessions/adapters/scripted/tasks.ts"
 import {
   ClaudeCode,
   type ConversationEvent,
@@ -40,6 +41,7 @@ const recording = (options: { readonly decisions?: ReadonlyArray<PermissionDecis
   const calls: Array<string> = []
   const decisions = [...(options.decisions ?? [])]
   let ids = 0
+  let taskIds = 0
   const host: EngineHost = {
     pause: Effect.void,
     draftPause: null,
@@ -65,25 +67,42 @@ const recording = (options: { readonly decisions?: ReadonlyArray<PermissionDecis
         return { isError: false, text: "ok" }
       }),
     waitCue: (cue) => Effect.sync(() => void calls.push(`wait ${cue}`)),
-    background: (cue, then) =>
-      Effect.sync(() => void calls.push(`background until ${cue}, then ${then.length} steps`)),
+    tasks: new LiveTasks({
+      scope: Scope.makeUnsafe(),
+      tell: (event) => Effect.sync(() => void played.push(event)),
+      nextId: () => `task-${++taskIds}`,
+    }),
+    wake: (then) => Effect.sync(() => void calls.push(`wake with ${then.length} steps`)),
+    thread: (task, event) => Effect.sync(() => void calls.push(`thread ${task} ${event._tag}`)),
+    output: (task, text) => Effect.sync(() => void calls.push(`output ${task} ${text}`)),
     toolId: Effect.sync(() => `t${++ids}`),
     askId: (cursor) => Effect.succeed(`a${cursor.join(".")}`),
   }
   return { host, played, asked, calls }
 }
 
-/** What was played, one line each. */
+/** What was played of the conversation, one line each: what Claude Code tells of its tasks aside. */
 const lines = (played: ReadonlyArray<Played>) =>
-  played.map((one) =>
-    one._tag === "ToolUse"
-      ? `ToolUse ${one.id} ${one.tool} ${JSON.stringify(one.input)}`
-      : one._tag === "ToolResult"
-        ? `ToolResult ${one.id}${one.isError ? " error" : ""}: ${one.text}`
-        : one._tag === "Result"
-          ? `Result: ${JSON.stringify(one.value)}`
-          : `${one._tag}: ${one.text}`,
-  )
+  played
+    .flatMap((one) =>
+      one._tag === "Say" ||
+      one._tag === "Think" ||
+      one._tag === "Draft" ||
+      one._tag === "Result" ||
+      one._tag === "ToolUse" ||
+      one._tag === "ToolResult"
+        ? [one]
+        : [],
+    )
+    .map((one) =>
+      one._tag === "ToolUse"
+        ? `ToolUse ${one.id} ${one.tool} ${JSON.stringify(one.input)}`
+        : one._tag === "ToolResult"
+          ? `ToolResult ${one.id}${one.isError ? " error" : ""}: ${one.text}`
+          : one._tag === "Result"
+            ? `Result: ${JSON.stringify(one.value)}`
+            : `${one._tag}: ${one.text}`,
+    )
 
 /** What was said, without the tools called. */
 const said = (played: ReadonlyArray<Played>) =>
@@ -203,6 +222,11 @@ describe("the scripted engine", () => {
       ])
       assert.deepStrictEqual(calls, [
         'daive hello_greet {"name":"Ada"}',
+        // The subagent's thread: what Claude asked it, what it said and called.
+        "thread task-1 UserMessage",
+        "thread task-1 AssistantText",
+        "thread task-1 ToolUse",
+        "thread task-1 ToolResult",
         "write src/a.ts export {}\n",
         "git status --short",
         "wait pipeline-fails",

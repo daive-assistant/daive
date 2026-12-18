@@ -19,6 +19,12 @@ export const PLAYED_FILE_VERSION = 1
 /** How many events of a conversation are kept: the latest. */
 export const TRANSCRIPT_KEPT = 500
 
+/** How many entries of a subagent's thread are kept: the latest. */
+export const THREAD_KEPT = 500
+
+/** How much of what a command printed is kept: the end, in characters. */
+export const OUTPUT_KEPT = 8_192
+
 /** What a transcript holds: what the person wrote, what Claude thought and said, the tools it called. */
 export const TranscriptEvent = Schema.Union([
   UserMessage,
@@ -40,6 +46,19 @@ export const OpenAsk = Schema.Struct({
 })
 export type OpenAsk = typeof OpenAsk.Type
 
+/** What a command printed: the end of it, and how many bytes it printed in all. */
+export const PlayedOutput = Schema.Struct({
+  text: Schema.String,
+  bytes: Schema.Number,
+})
+export type PlayedOutput = typeof PlayedOutput.Type
+
+/** `before`, and `text` printed after it. */
+export const keptOutput = (before: PlayedOutput | undefined, text: string): PlayedOutput => ({
+  text: `${before?.text ?? ""}${text}`.slice(-OUTPUT_KEPT),
+  bytes: (before?.bytes ?? 0) + new TextEncoder().encode(text).length,
+})
+
 export const PlayedSession = Schema.Struct({
   id: Schema.String,
   cwd: Schema.String,
@@ -55,6 +74,13 @@ export const PlayedSession = Schema.Struct({
    */
   answered: Schema.optionalKey(Schema.Number),
   open: Schema.NullOr(OpenAsk),
+  /**
+   * What each subagent did, by task, as Claude Code keeps it beside the transcript: what Claude
+   * asked it (a `UserMessage`), then what it said and called.
+   */
+  threads: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(TranscriptEvent))),
+  /** What each command printed, by task. */
+  outputs: Schema.optionalKey(Schema.Record(Schema.String, PlayedOutput)),
   /** Epoch milliseconds. */
   updatedAt: Schema.Number,
 })
@@ -96,7 +122,20 @@ export const openPlayed = (home: Home["Service"]): Effect.Effect<Played, HomeFil
         Effect.gen(function* () {
           const content = yield* file.update((before) => {
             const after = f(before.sessions.find((one) => one.id === id) ?? created())
-            const kept = { ...after, transcript: after.transcript.slice(-TRANSCRIPT_KEPT) }
+            const kept = {
+              ...after,
+              transcript: after.transcript.slice(-TRANSCRIPT_KEPT),
+              ...(after.threads === undefined
+                ? {}
+                : {
+                    threads: Object.fromEntries(
+                      Object.entries(after.threads).map(([task, thread]) => [
+                        task,
+                        thread.slice(-THREAD_KEPT),
+                      ]),
+                    ),
+                  }),
+            }
             return {
               ...before,
               sessions: [...before.sessions.filter((one) => one.id !== id), kept],

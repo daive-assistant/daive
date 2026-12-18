@@ -37,7 +37,6 @@ import {
   ClaudeCodeError,
   type ConversationEvent,
   type ConversationRequest,
-  type RunningTask,
 } from "../../ports/ClaudeCode.ts"
 import { withTurnSpans } from "../turnSpans.ts"
 import { CORE_CONVERSATIONS, echo } from "./conversations/index.ts"
@@ -52,9 +51,10 @@ import {
   playTurn,
   stepsOf,
 } from "./engine.ts"
-import { openPlayed, type PlayedSession, type TranscriptEvent } from "./played.ts"
+import { keptOutput, openPlayed, type PlayedSession, type TranscriptEvent } from "./played.ts"
 import { quotaAt } from "./quota.ts"
 import { scriptedSlashCommands } from "./slashCommands.ts"
+import { LiveTasks } from "./tasks.ts"
 
 /** The model a scripted conversation says it runs. */
 export const SCRIPTED_MODEL = "scripted"
@@ -210,6 +210,9 @@ const eventOf = (played: Played): ConversationEvent => {
         isError: played.isError,
         text: played.text.slice(0, TOOL_RESULT_LIMIT),
       })
+    default:
+      // What Claude Code tells of its tasks, as it is.
+      return played
   }
 }
 
@@ -257,7 +260,7 @@ const contextAt = (turns: number): ReadonlyArray<ConversationEvent> => [
 
 /**
  * What Claude Code keeps in its transcript: what was said and called, no draft, no structured
- * output, nothing of its tasks.
+ * output, nothing of its tasks (a subagent's thread is kept apart).
  */
 const kept = (event: ConversationEvent): TranscriptEvent | null => {
   switch (event._tag) {
@@ -382,11 +385,12 @@ export const ScriptedClaudeCode = {
             })
           /** What it answers, one at a time, in the order they came. */
           const inbox = yield* Queue.unbounded<Inbound>()
-          /** The tasks that run in the background, as Claude Code lists them on every change. */
-          const running = new Map<string, RunningTask>()
-          const tellBackground = Effect.suspend(() =>
-            Queue.offer(events, { _tag: "TasksRunning", tasks: [...running.values()] }),
-          )
+          /** Its tasks: their steps play in the process, beside its turns. */
+          const tasks = new LiveTasks({
+            scope,
+            tell: (event) => Effect.asVoid(Queue.offer(events, event)),
+            nextId: () => `scripted-task-${++taskIds}`,
+          })
           let current: Fiber.Fiber<void> | null = null
           let interrupting = false
           /** The turn under way stopped at an ask nobody answered in time (parked). */
@@ -406,6 +410,14 @@ export const ScriptedClaudeCode = {
               Effect.gen(function* () {
                 const event = eventOf(played)
                 yield* Queue.offer(events, event)
+                // What the call's `tool_use_result` says of the task it started.
+                if (played._tag === "ToolResult" && played.settled !== undefined) {
+                  yield* Queue.offer(events, {
+                    _tag: "CallAnswered",
+                    toolUse: played.id,
+                    settled: played.settled,
+                  })
+                }
                 const transcript = kept(event)
                 if (transcript !== null) yield* keep(transcript)
               }),
@@ -488,29 +500,30 @@ export const ScriptedClaudeCode = {
                 ),
               ),
             waitCue: (cue) => hub.wait(cue),
-            // Until its cue, in the process: closing it ends the task. Then Claude Code wakes.
-            background: (cue, then) =>
-              Effect.gen(function* () {
-                const task = `scripted-task-${++taskIds}`
-                running.set(task, {
-                  task,
-                  run: null,
-                  type: "local_bash",
-                  label: cue,
-                  agentType: null,
-                  parent: null,
-                })
-                yield* tellBackground
-                yield* Effect.forkIn(
-                  Effect.gen(function* () {
-                    yield* hub.wait(cue)
-                    running.delete(task)
-                    yield* tellBackground
-                    yield* Queue.offer(inbox, { _tag: "Wake", turn, message, steps: then })
-                  }),
-                  scope,
-                )
-              }),
+            tasks,
+            // Once a task of the background ended: a turn of its own, in the turn that started it.
+            wake: (then) =>
+              Effect.asVoid(Queue.offer(inbox, { _tag: "Wake", turn, message, steps: then })),
+            thread: (task, event) =>
+              Effect.asVoid(
+                change((session) => {
+                  const threads = session.threads ?? {}
+                  return {
+                    ...session,
+                    threads: { ...threads, [task]: [...(threads[task] ?? []), event] },
+                  }
+                }),
+              ),
+            output: (task, text) =>
+              Effect.asVoid(
+                change((session) => {
+                  const outputs = session.outputs ?? {}
+                  return {
+                    ...session,
+                    outputs: { ...outputs, [task]: keptOutput(outputs[task], text) },
+                  }
+                }),
+              ),
             toolId: Effect.sync(() => `scripted-${++toolIds}`),
             askId: (cursor) => Effect.succeed(`ask-${turn}-${cursor.join(".")}`),
           })
@@ -628,12 +641,28 @@ export const ScriptedClaudeCode = {
           return yield* withTurnSpans({
             events: Stream.fromQueue(events),
             send: (text: string) => Effect.asVoid(Queue.offer(inbox, { _tag: "Message", text })),
+            // The turn, and the tasks of the foreground it waits on; without
+            // `perTaskStopAffordance`, every task of the process too, as Claude Code does.
             interrupt: Effect.suspend(() => {
               const fiber = current
-              if (fiber === null) return Effect.void
-              interrupting = true
-              return Effect.asVoid(Fiber.interrupt(fiber))
+              const turn =
+                fiber === null
+                  ? Effect.void
+                  : Effect.suspend(() => {
+                      interrupting = true
+                      return Effect.asVoid(Fiber.interrupt(fiber))
+                    })
+              return request.perTaskStopAffordance === true
+                ? turn
+                : Effect.andThen(turn, tasks.stopAll)
             }),
+            stopTask: (task) =>
+              Effect.flatMap(tasks.stop(task), (known) =>
+                known
+                  ? Effect.void
+                  : Effect.fail(new ClaudeCodeError({ message: `No task ${task}` })),
+              ),
+            background: (toolUse) => tasks.release(toolUse),
             // A scripted Claude Code runs no model: options change nothing it plays, and it takes
             // the mode asked.
             configure: (options) => Effect.succeed(options.permissionMode),

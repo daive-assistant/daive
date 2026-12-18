@@ -296,6 +296,74 @@ export type Step =
       readonly cue: string
       readonly then: ReadonlyArray<Step>
     }
+  /**
+   * A task of Claude Code (a subagent, a command, a monitor, a workflow): its call, then its steps,
+   * played in the process beside the turn. In the background (the default, as a subagent of Claude
+   * Code), its call answers at once and the turn goes on; in the foreground, the turn waits for its
+   * end, or for it to be sent to the background. A `Say` of its steps goes to its thread only; a
+   * `task` among them is its child.
+   */
+  | {
+      readonly _tag: "Task"
+      readonly kind: ScriptedTaskKind
+      /** What it is shown as (an agent's description, a command's). */
+      readonly label: string
+      /** The command of a shell or a monitor, the type of an agent (`general-purpose`). */
+      readonly detail?: string
+      readonly background?: boolean
+      /** Claude Code's `task_type` as it is, to play one Daive does not know. */
+      readonly type?: string
+      /** It names a parent nobody saw start. */
+      readonly orphan?: boolean
+      readonly steps?: ReadonlyArray<Step>
+      /** How it ends once its steps are played: `done` when absent; `silent`, without a word. */
+      readonly end?: { readonly state: ScriptedTaskEnd; readonly summary?: string }
+      /** What Claude answers by itself, a turn of its own, once it ended in the background. */
+      readonly then?: ReadonlyArray<Step>
+    }
+  /** In a task: what it did so far. */
+  | {
+      readonly _tag: "Progress"
+      readonly tokens: number
+      readonly tools: number
+      readonly lastTool?: string
+      readonly summary?: string
+    }
+  /** In an agent: its call to the API fails and is tried again. */
+  | {
+      readonly _tag: "RetryAgent"
+      readonly attempt: number
+      readonly of: number
+      readonly status?: number
+    }
+  /** In a shell or a monitor: what it prints. */
+  | { readonly _tag: "Output"; readonly text: string }
+  /** In a task of the foreground: it goes on in the background, as if I sent it there. */
+  | { readonly _tag: "ToBackground" }
+  /** Waits `ms`, on the clock of the sandbox (a test's moves it). */
+  | { readonly _tag: "Wait"; readonly ms: number }
+  /** Claude Code makes room in the conversation: `before` tokens become `after`. */
+  | {
+      readonly _tag: "Compact"
+      readonly before: number
+      readonly after: number
+      /** Who asked for it; Daive is not told. */
+      readonly trigger?: "manual" | "auto"
+    }
+  /** A call to the API fails, and is tried again in `inMs`. */
+  | {
+      readonly _tag: "Retry"
+      readonly attempt: number
+      readonly of: number
+      readonly inMs: number
+      readonly status?: number
+    }
+
+/** What a scripted task is: the kinds of a session's tasks. */
+export type ScriptedTaskKind = "agent" | "shell" | "workflow" | "monitor" | "other"
+
+/** How a scripted task ends: `silent`, without a word from Claude Code. */
+export type ScriptedTaskEnd = "done" | "failed" | "stopped" | "silent"
 
 /** A scripted Claude Code: turn n answers message n; beyond, the last turn again. */
 export interface ScriptedConversation {
@@ -323,6 +391,16 @@ export const conversation = (
 })
 
 type StepOf<T extends Step["_tag"]> = Extract<Step, { readonly _tag: T }>
+
+/**
+ * `step.background({ command, cue, then })`: a command in the background until a cue. `step.background()`,
+ * in a task of the foreground: it goes on in the background.
+ */
+function background(): Step
+function background(background: Omit<StepOf<"Background">, "_tag">): Step
+function background(background?: Omit<StepOf<"Background">, "_tag">): Step {
+  return background === undefined ? { _tag: "ToBackground" } : { _tag: "Background", ...background }
+}
 
 /** Builds a step without its `_tag`: `step.say("Done.")`. */
 export const step = {
@@ -358,10 +436,20 @@ export const step = {
   quota: (resetsInMs: number): Step => ({ _tag: "Quota", resetsInMs }),
   fail: (message: string): Step => ({ _tag: "Fail", message }),
   waitCue: (cue: string): Step => ({ _tag: "WaitCue", cue }),
-  background: (background: Omit<StepOf<"Background">, "_tag">): Step => ({
-    _tag: "Background",
-    ...background,
+  background,
+  task: (task: Omit<StepOf<"Task">, "_tag">): Step => ({ _tag: "Task", ...task }),
+  progress: (progress: Omit<StepOf<"Progress">, "_tag">): Step => ({
+    _tag: "Progress",
+    ...progress,
   }),
+  retryAgent: (retry: Omit<StepOf<"RetryAgent">, "_tag">): Step => ({
+    _tag: "RetryAgent",
+    ...retry,
+  }),
+  output: (text: string): Step => ({ _tag: "Output", text }),
+  wait: (ms: number): Step => ({ _tag: "Wait", ms }),
+  compact: (compact: Omit<StepOf<"Compact">, "_tag">): Step => ({ _tag: "Compact", ...compact }),
+  retry: (retry: Omit<StepOf<"Retry">, "_tag">): Step => ({ _tag: "Retry", ...retry }),
 } as const
 
 /** What a plugin's sandbox entry holds, beside its id. Everything is optional. */
