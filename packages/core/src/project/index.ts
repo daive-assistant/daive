@@ -4,6 +4,14 @@
  * It runs no server: the server, the web build and the command line all start from it.
  */
 export {
+  type Batch,
+  batchOf,
+  type Change,
+  changeOf,
+  isServerSource,
+  type LocalPlugin,
+} from "./changes.ts"
+export {
   DuplicatePluginId,
   distinctSources,
   entriesOf,

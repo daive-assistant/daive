@@ -5,8 +5,8 @@ import {
   ENTRIES,
   entryOf,
   entryUrlOf,
-  isServerSource,
   parse,
+  restartWhyOf,
   SERVER_VARIABLES,
   sandboxServerEnv,
   serverEnv,
@@ -159,31 +159,6 @@ describe("sandboxServerEnv", () => {
   })
 })
 
-describe("isServerSource", () => {
-  it("is a source a server runs", () => {
-    for (const file of ["daive.config.ts", "todo/src/server/index.ts", "todo/daive-plugin.json"]) {
-      expect(isServerSource(file), file).toBe(true)
-    }
-  })
-
-  it("is not what only the browser loads, a test, what is built or installed, nor the state", () => {
-    for (const file of [
-      "todo/src/web/index.tsx",
-      "todo/src/web/model.ts",
-      "todo/src/server/index.test.ts",
-      "todo/test/plugin.test.ts",
-      "todo/dist/server/index.js",
-      "node_modules/effect/index.ts",
-      ".daive/settings.json",
-      ".daive-sandbox.json",
-      ".daive-dev.json",
-      "README.md",
-    ]) {
-      expect(isServerSource(file), file).toBe(false)
-    }
-  })
-})
-
 describe("portOf", () => {
   it("never takes a port of the person's own tools, even set by hand", async () => {
     for (const port of FORBIDDEN_PORTS) {
@@ -214,5 +189,23 @@ describe("offsetOf", () => {
       expect(PORTS.sandboxWeb.base + offset).toBeLessThan(PORTS.sandboxWeb.limit)
     }
     expect(offsetOf("/work/site")).not.toBe(offsetOf("/work/other"))
+  })
+})
+
+describe("restartWhyOf", () => {
+  it("says nothing for a batch that changes nothing, and why for one that restarts", () => {
+    expect(restartWhyOf({ _tag: "None" })).toBeNull()
+    expect(restartWhyOf({ _tag: "Restart", why: "/p/daive.config.ts changed" })).toBe(
+      "/p/daive.config.ts changed",
+    )
+    expect(
+      restartWhyOf({
+        _tag: "Reload",
+        plugins: [
+          { id: "gitlab", files: ["src/server/a.ts", "src/shared/b.ts"] },
+          { id: "hello", files: ["src/server/index.ts"] },
+        ],
+      }),
+    ).toBe("gitlab (src/server/a.ts, src/shared/b.ts); hello (src/server/index.ts) changed")
   })
 })
