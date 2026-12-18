@@ -113,6 +113,47 @@ export const ResolvedInput = Schema.Struct({
 })
 export type ResolvedInput = typeof ResolvedInput.Type
 
+/** One line of what changed in a run's plan since I confirmed it: `what before → after`. */
+export const PlanChange = Schema.Struct({
+  what: Schema.String,
+  before: Schema.String,
+  after: Schema.String,
+})
+export type PlanChange = typeof PlanChange.Type
+
+/**
+ * What I want of a run that has not started: my intentions only. Why it waits is never written:
+ * the queue's `admit` deduces it. `null` once it left the queue.
+ */
+export const Hold = Schema.Struct({
+  /** Since when it waits for its turn: its creation, or my go-ahead. */
+  since: Schema.Number,
+  /** A lower rank goes first; a step has its root's. */
+  rank: Schema.Number,
+  /** Epoch ms before which it does not start, or `null`. */
+  notBefore: Schema.NullOr(Schema.Number),
+  /** It waits for my yes to this plan. */
+  approval: Schema.Boolean,
+  /** How many times its target did not answer at its start. */
+  tries: Schema.Int,
+  /** Why it waits for me, or why it tries again later. */
+  note: Schema.NullOr(Text),
+  /** What changed in its plan since I confirmed it, 5 at most. */
+  changes: Schema.Array(PlanChange),
+})
+export type Hold = typeof Hold.Type
+
+/** What a run takes while its family lives. Fixed when it is planned: the gate needs no catalog. */
+export const Claims = Schema.Struct({
+  /** `<workspace>` or `<workspace>#<branch>`; `null`: it changes no file. */
+  folder: Schema.NullOr(Schema.String),
+  /** `<subjectKey>@<targetKey>` of an `exclusive` action, or `null`. */
+  target: Schema.NullOr(Schema.String),
+  /** Its kind always opens a session: held while Claude's limit is reached. */
+  claude: Schema.Boolean,
+})
+export type Claims = typeof Claims.Type
+
 const RunSummaryFields = {
   id: Schema.String,
   subject: Subject,
