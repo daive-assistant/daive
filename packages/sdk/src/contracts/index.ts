@@ -20,6 +20,7 @@ import { PlatformMessages } from "./platform/messages.ts"
 import { PlatformRpcs } from "./platform/PlatformRpcs.ts"
 import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
+import { ReceiptsMessages } from "./receipts/messages.ts"
 import { RunMessages } from "./runs/messages.ts"
 import { RunRpcs } from "./runs/RunRpcs.ts"
 import { SandboxMessages } from "./sandbox/messages.ts"
@@ -84,6 +85,10 @@ export * from "./platform/Spans.ts"
 export * from "./plugins/Manifest.ts"
 export * from "./plugins/messages.ts"
 export * from "./plugins/Plugin.ts"
+export * from "./receipts/book.ts"
+export * from "./receipts/checks.ts"
+export * from "./receipts/messages.ts"
+export * from "./receipts/Receipt.ts"
 export * from "./runs/activity.ts"
 export * from "./runs/messages.ts"
 export * from "./runs/Run.ts"
@@ -173,4 +178,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   TriggersMessages,
   ClockMessages,
   AttentionMessages,
+  ReceiptsMessages,
 ]

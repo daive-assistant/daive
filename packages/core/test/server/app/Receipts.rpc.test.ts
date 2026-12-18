@@ -1,0 +1,125 @@
+import { readFileSync } from "node:fs"
+import { type Receipt, receiptsOf, type SessionEntry, VOCABULARY_ONLY } from "@daive/sdk/contracts"
+import { NodeServices } from "@effect/platform-node"
+import { assert, describe, it, vi } from "@effect/vitest"
+import { Effect, Fiber, FileSystem, Stream } from "effect"
+import { HeldSessions, TestApp } from "../../../src/testing/index.ts"
+
+// Two Daives one after the other: more than the default under load.
+vi.setConfig({ testTimeout: 60_000 })
+
+/** The receipt of each turn, cut at my messages as the page cuts them. */
+const receiptsIn = (entries: ReadonlyArray<SessionEntry>, folder: string) =>
+  receiptsOf(
+    entries,
+    entries.flatMap((entry) => (entry.event._tag === "UserMessage" ? [entry.seq] : [])),
+    { folder, known: VOCABULARY_ONLY },
+  )
+
+/** The entries of `id` until the one `last` finds. */
+const entriesUntil = (id: string, last: (entry: SessionEntry) => boolean) =>
+  Effect.gen(function* () {
+    const sessions = yield* HeldSessions
+    return yield* sessions.watch(id).pipe(Stream.takeUntil(last), Stream.runCollect)
+  })
+
+const shape = (receipt: Receipt | undefined) => ({
+  signal: receipt?.signal,
+  files: receipt?.files.map((file) => [file.path, file.inert]),
+  commands: receipt?.commands.map((command) => [command.command, command.outcome]),
+  editedAfter: receipt?.editedAfter,
+})
+
+describe("the receipt of a scripted conversation", () => {
+  it.live("edit-after-check is stale, written for real, and still so after a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-receipts-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      const daive = TestApp({ home })
+      const expected = {
+        signal: "stale" as const,
+        files: [
+          ["CHANGELOG.md", true],
+          ["billing/invoice.mjs", false],
+          ["billing/invoice.test.mjs", false],
+        ],
+        commands: [["node --test billing/invoice.test.mjs", "passed"]],
+        editedAfter: ["billing/invoice.mjs"],
+      }
+
+      const id = yield* Effect.gen(function* () {
+        const sessions = yield* HeldSessions
+        const { id } = yield* sessions.create({ cwd: folder, title: "Receipts" })
+        const ended = yield* Effect.forkScoped(
+          entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
+        )
+        yield* sessions.send(id, "/conversation edit-after-check")
+        const entries = yield* Fiber.join(ended)
+        const [receipt] = receiptsIn([...entries], folder)
+        assert.deepStrictEqual(shape(receipt), expected)
+        assert.isNumber(receipt?.costUsd)
+        return id
+      }).pipe(Effect.provide(daive), Effect.scoped)
+
+      // The files are real, and the last write broke the test.
+      assert.include(readFileSync(`${folder}/billing/invoice.mjs`, "utf8"), "Math.round(line.")
+      assert.include(readFileSync(`${folder}/billing/invoice.test.mjs`, "utf8"), "node:test")
+
+      // Read back from the transcript, the line is the same, without its cost.
+      yield* Effect.gen(function* () {
+        const entries = yield* entriesUntil(
+          id,
+          (entry) =>
+            entry.event._tag === "AssistantText" && entry.event.text === "Fixed. All tests pass.",
+        )
+        assert.isTrue(entries[0]?.rebuilt)
+        const [receipt] = receiptsIn([...entries], folder)
+        assert.deepStrictEqual(shape(receipt), expected)
+        assert.isNull(receipt?.costUsd)
+        assert.isNull(receipt?.commands[0]?.at)
+      }).pipe(Effect.provide(daive), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("edit-and-test is fresh; the others are unclear or stale as they should", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-receipts-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      yield* Effect.gen(function* () {
+        const sessions = yield* HeldSessions
+        const play = (conversation: string) =>
+          Effect.gen(function* () {
+            const { id } = yield* sessions.create({ cwd: folder, title: conversation })
+            const ended = yield* Effect.forkScoped(
+              entriesUntil(id, (entry) => entry.event._tag === "TurnFinished"),
+            )
+            yield* sessions.send(id, `/conversation ${conversation}`)
+            const entries = yield* Fiber.join(ended)
+            return receiptsIn([...entries], folder)[0]
+          })
+        const fresh = yield* play("edit-and-test")
+        assert.strictEqual(fresh?.signal, "fresh")
+        assert.deepStrictEqual(
+          fresh?.files.map((file) => file.path),
+          ["src/billing/invoice.ts"],
+        )
+
+        const piped = yield* play("check-piped")
+        assert.strictEqual(piped?.signal, "unclear")
+        assert.strictEqual(piped?.check?.unclear, "piped")
+        assert.strictEqual(piped?.check?.rerun, "cd billing && node --test")
+
+        const lint = yield* play("lint-after-edit")
+        assert.strictEqual(lint?.signal, "stale")
+        assert.isTrue(lint?.weakerSince)
+        assert.deepStrictEqual(lint?.check?.checks, ["test"])
+
+        const subagent = yield* play("subagent-after")
+        assert.strictEqual(subagent?.signal, "unclear")
+        assert.isTrue(subagent?.subagentAfter)
+      }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
