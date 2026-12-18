@@ -6,8 +6,9 @@ import {
   type Text,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { Button } from "@daive/sdk/ui"
+import { Button, IconButton } from "@daive/sdk/ui"
 import {
+  ArrowUpRight,
   Check,
   CircleDashed,
   CircleHelp,
@@ -32,6 +33,8 @@ import {
   signalDetailOf,
   strongestKind,
 } from "../../model/receiptModel.ts"
+import { baseNameOf } from "../../model/sideModel.ts"
+import { useFileSide } from "../session/SessionSides.tsx"
 import { RerunContext } from "./useRerun.tsx"
 
 /** The text color of a tone. */
@@ -86,24 +89,32 @@ const OutcomeIcon = ({ outcome }: { readonly outcome: Outcome }) => {
   }
 }
 
-/** A row of the panel: a button that shows its call in the conversation. */
+/**
+ * A row of the panel: a button that shows its call in the conversation. A file's row (`file`)
+ * also opens it beside the conversation: by `o`, or by its `↗`.
+ */
 const Row = ({
   seq,
   label,
   onShow,
+  file,
   children,
 }: {
   readonly seq: number
   readonly onShow: (seq: number) => void
   readonly label: string
+  readonly file?: string
   readonly children: ReactNode
 }) => {
   const t = useT(ReceiptsMessages)
+  const text = useText()
+  const side = useFileSide()
   return (
-    <li>
+    <li className="flex min-w-0 items-center gap-1">
       <button
         type="button"
         data-receipt-row=""
+        data-receipt-file={file}
         aria-label={label}
         title={t("showCall")}
         onClick={() => onShow(seq)}
@@ -111,6 +122,21 @@ const Row = ({
       >
         {children}
       </button>
+      {file === undefined || side === null ? null : (
+        <IconButton
+          icon={ArrowUpRight}
+          size="sm"
+          variant="ghost"
+          data-testid="receipt-open-file"
+          label={
+            side.side.openFileLabel === undefined
+              ? baseNameOf(file)
+              : `${text(side.side.openFileLabel)} · ${baseNameOf(file)}`
+          }
+          shortcut="o"
+          onClick={() => side.open({ path: file })}
+        />
+      )}
     </li>
   )
 }
@@ -230,7 +256,7 @@ const RerunBar = () => {
 /**
  * What a turn did, unfolded: its flag and why, the files it edited, the commands it ran and how
  * they ended, and what Daive cannot see. `↑` and `↓` go through its rows, `Enter` shows a row's
- * call in the conversation.
+ * call in the conversation, `o` opens a file's row beside it.
  */
 export const ReceiptPanel = ({
   receipt,
@@ -258,7 +284,17 @@ export const ReceiptPanel = ({
     if (!focusing.current) return
     box.current?.querySelector<HTMLElement>("[data-receipt-row]")?.focus({ preventScroll: true })
   }, [])
+  const side = useFileSide()
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "o" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const file = (document.activeElement as HTMLElement | null)?.dataset.receiptFile
+      if (file === undefined || side === null) return
+      // Not also the page's `o`.
+      event.preventDefault()
+      event.stopPropagation()
+      side.open({ path: file })
+      return
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
     const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-receipt-row]") ?? [])]
     const at = rows.indexOf(document.activeElement as HTMLElement)
@@ -306,6 +342,7 @@ export const ReceiptPanel = ({
                 key={file.path}
                 seq={file.seq}
                 onShow={onShow}
+                file={file.path}
                 label={[
                   file.path,
                   t("edits", { count: file.edits }),

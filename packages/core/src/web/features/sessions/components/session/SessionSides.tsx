@@ -76,6 +76,23 @@ export const OpenFileInSide = ({
   )
 }
 
+/**
+ * Where a file named elsewhere on the page opens (a row of a receipt): the side open now when it
+ * takes a file, else the first that does; `null` outside a session's page or without one.
+ */
+export const useFileSide = (): {
+  readonly side: SessionSide
+  readonly open: (open: SideOpen) => void
+} | null => {
+  const api = useContext(SessionSideContext)
+  if (api === null) return null
+  const sides = fileSidesOf(api.sides)
+  const side = sides.find(({ value }) => value.id === api.open) ?? sides[0]
+  if (side === undefined) return null
+  // A new request each time: asking twice for the same file goes there twice.
+  return { side: side.value, open: (open) => api.openFile(side.value.id, { ...open }) }
+}
+
 /** One side's shortcut: registered while the page is shown, so "?" lists it. */
 const SideShortcut = ({
   side,
