@@ -35,7 +35,7 @@ import {
 } from "../data/sessions.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { lastEndOf, lastMessageOf } from "../model/conversationModel.ts"
-import { sessionPartOf } from "../model/pageContextModel.ts"
+import { contextSideOf, sessionPartOf } from "../model/pageContextModel.ts"
 import { MODES, sessionTabRoute } from "../model/sessionsModel.ts"
 import {
   fileSidesOf,
@@ -205,7 +205,7 @@ export const SessionView = ({
     sessionPartOf(
       session,
       turns,
-      side === null ? null : { id: side.value.id, folder: session.cwd },
+      contextSideOf(side?.value ?? null, targetSide?.target ?? null, session.cwd),
     ),
   )
 

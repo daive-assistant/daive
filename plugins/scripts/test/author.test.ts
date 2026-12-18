@@ -79,6 +79,32 @@ describe("the scripts' Author, what it is told", () => {
   })
 })
 
+describe("the scripts' Author, how its calls read in a conversation", () => {
+  it.live("gives each of its four tools words of its own in the catalog", () =>
+    withApp(({ core }) =>
+      Effect.gen(function* () {
+        const catalog = yield* first(core.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.tools.some((one) => one.plugin === "scripts"),
+        )
+        const labels = catalog.tools
+          .filter((one) => one.plugin === "scripts")
+          .map((one) => [one.name, one.label] as const)
+          .toSorted((a, b) => a[0].localeCompare(b[0]))
+        assert.deepStrictEqual(
+          labels.map(([name]) => name),
+          [
+            "scripts_check_script",
+            "scripts_list_scripts",
+            "scripts_read_modules",
+            "scripts_read_script",
+          ],
+        )
+        for (const [, label] of labels) assert.isTrue(label !== null && isTextKey(label))
+      }),
+    ),
+  )
+})
+
 describe("what check_script tells without running the script", () => {
   it("the syntax as Node runs it: types stripped, nothing transformed", () => {
     assert.isNull(syntaxProblem("const a: number = 1\nexport default async () => ({ a })\n"))

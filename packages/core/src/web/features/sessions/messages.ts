@@ -360,11 +360,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
         other: `Claude awaits ${p.count} answers in the conversation`,
       }),
     suggestionSend: "Send it to Claude",
-    placeMain: (p: { workspace: string }) =>
-      `It works in the folder of the workspace ${p.workspace}, on the branch it has checked out.`,
-    placeMainOn: (p: { workspace: string }) =>
-      `It works in the folder of the workspace ${p.workspace}, on its branch `,
-    placeMainAfter: ".",
     placeIsolatedBefore: "Daive makes the worktree ",
     placeIsolatedMiddle: " on the branch ",
     placeIsolatedBase: " from ",
@@ -376,8 +371,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     placeBranchBefore: "In a worktree of the branch ",
     placeBranchAfter:
       ", up to date with the remote: Daive fetches the branch, then creates its worktree or moves forward the one that has it, keeping the local commits not pushed yet.",
-    placeStarts: "It starts with my first message, with my settings and my skills.",
-    placeStartsNow: "It starts at once with this first message, with my settings and my skills.",
     quotaTitle: "My Claude quotas",
     quotaSession: "Session",
     quotaWeek: "Week",

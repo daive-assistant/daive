@@ -1,6 +1,7 @@
 import { commandMessageOf, ToolResult } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
+  daiveToolLabelOf,
   editOf,
   exitCodeOf,
   isFailedResult,
@@ -190,5 +191,116 @@ describe("a command I ran instead of Claude", () => {
     assert.isTrue(isFailedResult(refusal(2)))
     assert.isTrue(isFailedResult(new ToolResult({ id: "b", isError: true, text: "denied" })))
     assert.isFalse(isFailedResult(new ToolResult({ id: "c", isError: false, text: "ok" })))
+  })
+})
+
+describe("planOf with TaskCreate and TaskUpdate", () => {
+  const create = (subject: string, id?: string) => ({
+    tool: "TaskCreate",
+    input: { subject, description: subject },
+    result:
+      id === undefined
+        ? null
+        : new ToolResult({
+            id: `c-${subject}`,
+            isError: false,
+            text: `Task #${id} created successfully: ${subject}`,
+          }),
+  })
+  const update = (taskId: string, fields: Readonly<Record<string, unknown>>) => ({
+    tool: "TaskUpdate",
+    input: { taskId, ...fields },
+    result: null,
+  })
+
+  it("folds the tasks created and their updates into a plan", () => {
+    const plan = planOf([
+      create("Read the senders", "1"),
+      create("Sign the body", "2"),
+      create("Run the tests", "3"),
+      update("1", { status: "completed" }),
+      update("2", { status: "in_progress" }),
+    ])
+    assert.strictEqual(plan?.todos.length, 3)
+    assert.strictEqual(plan?.done, 1)
+    assert.strictEqual(plan?.current?.content, "Sign the body")
+  })
+
+  it("follows the order of creation when no number can be read", () => {
+    const plan = planOf([
+      create("One"),
+      create("Two"),
+      update("2", { status: "completed" }),
+      update("1", { status: "in_progress", activeForm: "Doing one" }),
+    ])
+    assert.strictEqual(plan?.done, 1)
+    assert.strictEqual(plan?.current?.content, "One")
+    assert.strictEqual(plan?.current?.activeForm, "Doing one")
+  })
+
+  it("drops a deleted task, and goes away once every task left is done", () => {
+    assert.isNull(
+      planOf([
+        create("One", "1"),
+        create("Two", "2"),
+        update("2", { status: "deleted" }),
+        update("1", { status: "completed" }),
+      ]),
+    )
+  })
+
+  it("shows no plan it cannot trust: an update of a task it never saw", () => {
+    assert.isNull(planOf([create("One", "1"), update("7", { status: "completed" })]))
+  })
+
+  it("leaves out a task that failed to be created, and an update that failed", () => {
+    const failed = new ToolResult({ id: "x", isError: true, text: "no" })
+    const plan = planOf([
+      { ...create("Never made"), result: failed },
+      create("One", "1"),
+      { ...update("1", { status: "completed" }), result: failed },
+    ])
+    assert.strictEqual(plan?.todos.length, 1)
+    assert.strictEqual(plan?.done, 0)
+  })
+
+  it("lets a TodoWrite start the plan again", () => {
+    const plan = planOf([
+      create("Old", "1"),
+      {
+        tool: "TodoWrite",
+        input: { todos: [{ content: "New", status: "pending", activeForm: "New" }] },
+      },
+    ])
+    assert.deepStrictEqual(
+      plan?.todos.map((todo) => todo.content),
+      ["New"],
+    )
+  })
+})
+
+describe("daiveToolLabelOf", () => {
+  const catalog = {
+    tools: [{ name: "scripts_list_scripts", label: { literal: "Reads my scripts" } }],
+    operations: [{ id: "gitlab.post_review", label: { literal: "Posts a review" } }],
+  }
+
+  it("reads a plugin's session tool by the words it gave", () => {
+    assert.deepStrictEqual(daiveToolLabelOf("mcp__daive__scripts_list_scripts", catalog), {
+      literal: "Reads my scripts",
+    })
+  })
+
+  it("reads the tool an operation derives into by the operation's label", () => {
+    assert.deepStrictEqual(daiveToolLabelOf("mcp__daive__gitlab_post_review", catalog), {
+      literal: "Posts a review",
+    })
+  })
+
+  it("has no words for a tool the catalog does not know, or one that is not Daive's", () => {
+    assert.isNull(daiveToolLabelOf("mcp__daive__notes_list", catalog))
+    assert.isNull(daiveToolLabelOf("mcp__other__scripts_list_scripts", catalog))
+    assert.isNull(daiveToolLabelOf("Read", catalog))
+    assert.isNull(daiveToolLabelOf("mcp__daive__notes_list", null))
   })
 })
