@@ -161,7 +161,8 @@ export const SessionView = ({
     [sides, openPluginSide, askSide],
   )
 
-  const reading = useSessionReading(session)
+  // Behind the Changes tab, the conversation listens to nothing: it is read once on the way back.
+  const reading = useSessionReading(session, tab === "conversation")
   const { items, turns, search, jump, scrollToSeq, scroller } = reading
   const showTurn = reading.showTurn
   const toggleOverview = useCallback(() => toggleSide(OVERVIEW_SIDE), [toggleSide])

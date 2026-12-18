@@ -73,12 +73,15 @@ export const useSeen = (): boolean => {
 }
 
 /**
- * The atom's value while seen (`useSeen`); then the last value read, without a subscription: an
- * atom only read here stops, and is read once again when it is seen. Unseen from the start, it is
- * read once.
+ * The atom's value while seen (`useSeen`, and `when` when given: a reader above its `Seen`); then
+ * the last value read, without a subscription: an atom only read here stops, and is read once
+ * again when it is seen. Unseen from the start, it is read once.
  */
-export const useSeenAtomValue = <A,>(atom: Atom.Atom<A>): A => {
-  const seen = useSeen()
+export const useSeenAtomValue = <A,>(
+  atom: Atom.Atom<A>,
+  options?: { readonly when?: boolean | undefined },
+): A => {
+  const seen = useSeen() && (options?.when ?? true)
   const registry = useContext(RegistryContext)
   const last = useRef<{ readonly atom: Atom.Atom<A>; readonly value: A } | null>(null)
   const still = useMemo(() => {

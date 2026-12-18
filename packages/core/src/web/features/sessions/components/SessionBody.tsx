@@ -183,7 +183,7 @@ type BodyProps = Omit<SessionBodyProps, "session" | "reading"> & { readonly sess
 
 /** A body that reads the conversation itself: no header around it moves through it. */
 const ReadBody = (props: BodyProps) => {
-  const reading = useSessionReading(props.session)
+  const reading = useSessionReading(props.session, props.seen ?? true)
   return <Body {...props} reading={reading} />
 }
 
