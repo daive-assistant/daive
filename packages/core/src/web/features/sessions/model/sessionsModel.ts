@@ -4,6 +4,7 @@ import {
   isUnderWay,
   type PermissionMode,
   type QueuedMessage,
+  requestKindOf,
   requestWaitOf,
   type Session,
   type SessionStatusLook,
@@ -12,7 +13,7 @@ import {
   worksInBackground,
 } from "@daive/sdk/contracts"
 import type { SessionsWebMessages } from "../messages.ts"
-import { questionsOf, requestKindOf } from "./requests.ts"
+import { questionsOf } from "./requests.ts"
 
 type MessageKey = keyof (typeof SessionsWebMessages)["messages"]["en"]
 

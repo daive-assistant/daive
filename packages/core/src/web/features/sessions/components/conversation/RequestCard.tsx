@@ -4,6 +4,7 @@ import {
   Deny,
   type PermissionDecision,
   type PermissionRequest,
+  requestKindOf,
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
@@ -60,7 +61,6 @@ import {
   type Question,
   questionsOf,
   type RequestState,
-  requestKindOf,
   requestTimeOf,
   resolutionOf,
   stateOfItem,

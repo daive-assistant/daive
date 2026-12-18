@@ -208,6 +208,11 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
    * the answer; absent or empty: it cannot be always allowed.
    */
   grants: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * When Claude Code first asked it (epoch milliseconds), kept when it is asked again; absent in
+   * what an older Daive kept.
+   */
+  askedAt: Schema.optionalKey(Schema.Number),
   /** When an unanswered request parks (epoch milliseconds): the turn stops, the request stays. */
   parksAt: Schema.optionalKey(Schema.Number),
   /** Since when it is parked (epoch milliseconds): answering it resumes the session. */
@@ -252,6 +257,26 @@ export const requestWaitOf = (request: { readonly tool: string }): RequestWait =
     : request.tool === "ExitPlanMode"
       ? { _tag: "plan" }
       : { _tag: "permission", tool: request.tool }
+
+/**
+ * Which card answers a request: a question, a plan, the secret a tool asks me to type
+ * (`request.secret`, whose card writes the value to the vault itself, never in the answer), a
+ * write whose preview says exactly what a yes does, or a permission.
+ */
+export type RequestKind = "permission" | "question" | "plan" | "confirm" | "secret"
+
+export const requestKindOf = (
+  request: Pick<PermissionRequest, "tool" | "preview" | "secret">,
+): RequestKind =>
+  request.tool === "AskUserQuestion"
+    ? "question"
+    : request.tool === "ExitPlanMode"
+      ? "plan"
+      : request.secret !== undefined
+        ? "secret"
+        : request.preview !== null
+          ? "confirm"
+          : "permission"
 
 /** A message sent while a turn is under way: Claude reads it once that turn ended. */
 export const QueuedMessage = Schema.Struct({
