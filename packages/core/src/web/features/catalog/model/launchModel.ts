@@ -1,11 +1,16 @@
 import {
   type ActionDef,
+  admit,
   type CatalogSnapshot,
   type Checkout,
   type Choices,
+  claimsOf,
   effectiveBindings,
+  forecast,
+  type GateRun,
   type Issue,
   isDaivePage,
+  isStepIn,
   issueText,
   type Launchable,
   LaunchMessages,
@@ -15,8 +20,12 @@ import {
   type Need,
   NO_CHOICES,
   type PlannedPlacement,
+  placeOfNew,
+  type QueueView,
   type ReadRequest,
   type ReadState,
+  rankOf,
+  ranksFor,
   readKeyOf,
   type Subject,
   subjectKey,
@@ -252,8 +261,8 @@ export const firstWorkspaceOf = (
 
 /**
  * The needs the dialog says in sentences above its footer: not the ones it asks with a control of
- * its own, nor the values the footer names ("Missing: …"), nor a busy target (said with a link to
- * the run that holds it, `busyOf`).
+ * its own, nor the values the footer names ("Missing: …"), nor a busy target (said by the queue's
+ * line of the footer, `queueStartOf`, or with a link to the run in a refusal).
  */
 export const shownNeeds = (needs: ReadonlyArray<Need>, picking: boolean): ReadonlyArray<Need> =>
   needs.filter(
@@ -344,11 +353,86 @@ export const readinessOf = (
     : { _tag: "Missing", items: unique }
 }
 
-/** The runs that hold a target this launch would use, each with the target it holds. */
-export const busyOf = (
-  needs: ReadonlyArray<Need>,
-): ReadonlyArray<Extract<Need, { _tag: "Busy" }>> =>
-  needs.flatMap((need) => (need._tag === "Busy" ? [need] : []))
+/**
+ * When a launch would start, as the queue sees it now: at once; after the run that holds its
+ * target or its folder; around a time, at its place in Up next; or at its place, with no time to
+ * tell.
+ */
+export type QueueStart =
+  | { readonly _tag: "Now" }
+  | { readonly _tag: "After"; readonly run: string; readonly folder: string | null }
+  | { readonly _tag: "Around"; readonly at: number; readonly position: number }
+  | { readonly _tag: "InLine"; readonly position: number }
+
+/** The id of the run a launch dialog imagines in the queue. */
+const IMAGINED = "launch-dialog:new"
+
+/**
+ * Where a launch of mine of `launchable`, planned at `placement` on `targets`, would go in the queue
+ * `view` at `now`: a run imagined where `placeOfNew` puts it (after my last), then `admit` and
+ * `forecast` played on the queue with it, as the server will. Pure.
+ */
+export const queueStartOf = (
+  view: QueueView,
+  launchable: Launchable,
+  placement: PlannedPlacement,
+  targets: Readonly<Record<string, ReadonlyArray<TargetRef>>>,
+  now: number,
+): QueueStart => {
+  const runs = view.state.runs
+  const isStep = isStepIn(new Map(runs.map((run) => [run.id, run])))
+  const queue = runs
+    .filter((run) => run.status === "queued" && !isStep(run))
+    .sort((a, b) => rankOf(a) - rankOf(b) || a.createdAt - b.createdAt)
+  const imagined: GateRun = {
+    id: IMAGINED,
+    parent: null,
+    kind: launchable.subject.kind,
+    subject: subjectKey(launchable.subject),
+    status: "queued",
+    createdAt: now,
+    startedAt: null,
+    updatedAt: now,
+    alone: false,
+    claims: claimsOf(launchable, placement, targets),
+    hold: {
+      since: now,
+      rank: Math.max(now, ...queue.map(rankOf)) + 1,
+      notBefore: null,
+      approval: false,
+      tries: 0,
+      note: null,
+      changes: [],
+    },
+  }
+  const rank = ranksFor([...queue, imagined], [IMAGINED], placeOfNew(queue, false))?.get(IMAGINED)
+  const placed: GateRun =
+    rank === undefined || imagined.hold === null
+      ? imagined
+      : { ...imagined, hold: { ...imagined.hold, rank } }
+  const state = { ...view.state, runs: [...runs, placed] }
+  const { order, held } = admit(state, now)
+  const reasons = held.get(IMAGINED) ?? []
+  if (reasons.length === 0) return { _tag: "Now" }
+  const blocker = reasons.find((reason) => reason._tag === "Target" || reason._tag === "Folder")
+  if (blocker !== undefined && (blocker._tag === "Target" || blocker._tag === "Folder")) {
+    return {
+      _tag: "After",
+      run: blocker.run,
+      folder: blocker._tag === "Folder" ? blocker.folder.replace("#", " · ") : null,
+    }
+  }
+  const byId = new Map(state.runs.map((run) => [run.id, run]))
+  const roots = order.filter((id) => {
+    const run = byId.get(id)
+    return run !== undefined && !isStep(run)
+  })
+  const position = roots.indexOf(IMAGINED) + 1
+  const expected = forecast(state, view.typicalMs, now).get(IMAGINED)
+  return expected?._tag === "At"
+    ? { _tag: "Around", at: expected.at, position }
+    : { _tag: "InLine", position }
+}
 
 /** The problems of the definition, when they keep it from launching (the `Issues` need). */
 export const definitionIssuesOf = (needs: ReadonlyArray<Need>): ReadonlyArray<Issue> =>

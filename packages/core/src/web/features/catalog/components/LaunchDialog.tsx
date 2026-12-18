@@ -12,7 +12,6 @@ import {
   pageField,
   plan as planLaunch,
   type ReadState,
-  type RunSummary,
   readKeyOf,
   type Subject,
   sessionPolicyOf,
@@ -40,6 +39,7 @@ import {
   SchemaFields,
   Select,
   SkeletonText,
+  serverNow,
 } from "@daive/sdk/ui"
 import {
   failureTextOf,
@@ -53,12 +53,13 @@ import {
 } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option, Schema } from "effect"
-import { AsyncResult, Atom } from "effect/reactivity"
+import { AsyncResult } from "effect/reactivity"
 import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
   FolderPlus,
+  Hourglass,
   Play,
   Quote,
   ShieldMinus,
@@ -75,9 +76,10 @@ import {
   useState,
 } from "react"
 import {
+  holderRunAtom,
   launchAtom,
+  launchQueueAtom,
   launchReadsAtom,
-  liveRunsAtom,
   pageOfRunAtom,
   refsKey,
   sessionOfRunAtom,
@@ -91,7 +93,6 @@ import {
   actionableNeeds,
   actionDefOf,
   besidesFooter,
-  busyOf,
   choicesOf,
   definitionIssuesOf,
   fieldIssuesOf,
@@ -103,6 +104,8 @@ import {
   outsideInputsOf,
   picksWorkspace,
   placementOf,
+  type QueueStart,
+  queueStartOf,
   type Readiness,
   readinessOf,
   readsToStart,
@@ -173,15 +176,69 @@ const SubjectPicker = ({
 }
 
 /** The footer's line: ready, what is missing, or why it cannot launch; never by color alone. */
-const ReadinessLine = ({ readiness }: { readonly readiness: Readiness }) => {
+/**
+ * When a ready launch would start, as the queue sees it now: at once, after the run that holds its
+ * target or folder (a link to it), around a time at its place in Up next, or at its place.
+ */
+const QueueStartText = ({ start }: { readonly start: QueueStart }) => {
+  const t = useT(CatalogWebMessages)
+  const show = useText()
+  const read = useAtomValue(holderRunAtom(start._tag === "After" ? start.run : null))
+  switch (start._tag) {
+    case "Now":
+      return <>{t("queue.startsNow")}</>
+    case "Around":
+      return <>{t("queue.startsAround", { at: start.at, position: start.position })}</>
+    case "InLine":
+      return <>{t("queue.inLine", { position: start.position })}</>
+    case "After": {
+      const holder = AsyncResult.isSuccess(read) ? read.value : undefined
+      const action = holder === undefined ? null : show(holder.label)
+      const [target] = holder === undefined ? [] : Object.values(holder.targets).flat()
+      const sentence =
+        action === null
+          ? t("queue.afterAnother")
+          : start.folder !== null
+            ? t("queue.afterFolder", { action, folder: start.folder })
+            : target === undefined
+              ? t("queue.afterIts", { action })
+              : t("queue.after", { action, target: target.label })
+      return (
+        <a
+          href={hrefOf(`/runs/${start.run}`)}
+          onClick={() => closeLaunch()}
+          className="min-w-0 truncate underline-offset-2 hover:underline"
+        >
+          {sentence}
+        </a>
+      )
+    }
+  }
+}
+
+const ReadinessLine = ({
+  readiness,
+  start,
+}: {
+  readonly readiness: Readiness
+  /** When it would start, once the queue is read. */
+  readonly start: QueueStart | null
+}) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
   switch (readiness._tag) {
     case "Ready":
       return (
-        <span className="flex items-center gap-1.5 text-success" data-testid="launch-readiness">
-          <CircleCheck aria-hidden className="size-4 shrink-0" />
-          {t("ready")}
+        <span
+          className={`flex min-w-0 items-center gap-1.5 ${start === null || start._tag === "Now" || start._tag === "Around" ? "text-success" : "text-waiting"}`}
+          data-testid="launch-readiness"
+        >
+          {start === null || start._tag === "Now" || start._tag === "Around" ? (
+            <CircleCheck aria-hidden className="size-4 shrink-0" />
+          ) : (
+            <Hourglass aria-hidden className="size-4 shrink-0" />
+          )}
+          {start === null ? t("ready") : <QueueStartText start={start} />}
         </span>
       )
     case "Missing":
@@ -249,10 +306,6 @@ interface WorkspacePick {
   readonly onChange: (workspace: string) => void
 }
 
-/** No run is read for an action that is not exclusive. */
-const NO_RUNS: ReadonlyArray<RunSummary> = []
-const noRunsAtom = Atom.make(AsyncResult.success(NO_RUNS))
-
 /** The body of the dialog once the action, its targets and the catalog are known. */
 const LaunchForm = ({
   launchable,
@@ -282,15 +335,16 @@ const LaunchForm = ({
   const f = useFormatters()
   const [reads, setReads] = useState<Readonly<Record<string, ReadState>>>({})
   const [refused, setRefused] = useState<Text | null>(null)
+  // The run a refusal names: the same action already waits in the queue on this target.
+  const [refusedRun, setRefusedRun] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const readMany = useAtomSet(launchReadsAtom, { mode: "promiseExit" })
   const start = useAtomSet(launchAtom, { mode: "promiseExit" })
   const sessionOf = useAtomSet(sessionOfRunAtom, { mode: "promiseExit" })
   const pageOf = useAtomSet(pageOfRunAtom, { mode: "promiseExit" })
-  // The runs that may hold a target, for an exclusive action only.
-  const exclusive = launchable.exclusive === true
-  const liveRead = useAtomValue(exclusive ? liveRunsAtom : noRunsAtom)
-  const runs = AsyncResult.isSuccess(liveRead) ? liveRead.value : NO_RUNS
+  // The queue as it is now: when the launch would start, said in the footer.
+  const queueRead = useAtomValue(launchQueueAtom)
+  const queueView = AsyncResult.isSuccess(queueRead) ? queueRead.value : null
 
   const planned = useMemo(
     () =>
@@ -301,9 +355,8 @@ const LaunchForm = ({
         workspaces: context.workspaces,
         reads,
         choices,
-        runs,
       }),
-    [launchable, snapshots, context, reads, choices, runs],
+    [launchable, snapshots, context, reads, choices],
   )
 
   // The reads the plan asks for: each once, marked pending until the server answers.
@@ -367,6 +420,18 @@ const LaunchForm = ({
   const pickWorkspace = planned.needs.find((need) => need._tag === "Workspace")
   const shown = needTexts(actionableNeeds(planned.needs, pick !== null), launchable, catalog)
   const readiness = readinessOf(planned, launchable, catalog)
+  // A session I open starts at once; any other run takes its place in the queue.
+  const placement = planned.placement
+  const plannedTargets = planned.request?.targets ?? null
+  const queueStart = useMemo<QueueStart | null>(
+    () =>
+      session
+        ? { _tag: "Now" }
+        : queueView === null || placement === null || plannedTargets === null
+          ? null
+          : queueStartOf(queueView, launchable, placement, plannedTargets, serverNow()),
+    [session, queueView, placement, plannedTargets, launchable],
+  )
   // In the page context: what launches on what, which fields there are and whether each is
   // filled, never what was typed in them.
   usePageContext({
@@ -418,6 +483,8 @@ const LaunchForm = ({
     setBusy(false)
     const refusal = refusalOf(exit)
     setRefused(refusal?.message ?? failureTextOf(exit) ?? CatalogWebMessages.text("refused"))
+    const busy = refusal?.needs.find((need) => need._tag === "Busy")
+    setRefusedRun(busy?._tag === "Busy" ? busy.run : null)
     if (refusal?.needs.some((need) => need._tag === "Changed" || need._tag === "TargetGone")) {
       // What the dialog showed is stale: read the targets and their fields again.
       setReads({})
@@ -531,7 +598,7 @@ const LaunchForm = ({
           </span>
         )
       }
-      footerStatus={<ReadinessLine readiness={readiness} />}
+      footerStatus={<ReadinessLine readiness={readiness} start={queueStart} />}
       footer={
         <>
           <Button variant="secondary" onClick={closeLaunch}>
@@ -720,20 +787,6 @@ const LaunchForm = ({
             </ul>
           </div>
         )}
-        {busyOf(planned.needs).map((need) => (
-          <Banner key={need.run} tone="waiting" icon={TriangleAlert}>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <TextView text={LaunchMessages.text("busy", { target: need.target.label })} />
-              <a
-                href={hrefOf(`/runs/${need.run}`)}
-                onClick={() => closeLaunch()}
-                className="font-medium text-link underline-offset-2 hover:underline"
-              >
-                {t("seeRun")}
-              </a>
-            </span>
-          </Banner>
-        ))}
         {sentences.length === 0 ? null : (
           <Banner tone="waiting" icon={TriangleAlert}>
             <ul className="flex flex-col gap-1">
@@ -747,7 +800,18 @@ const LaunchForm = ({
         )}
         {refused === null ? null : (
           <Banner tone="danger" icon={CircleAlert}>
-            <TextView text={refused} />
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <TextView text={refused} />
+              {refusedRun === null ? null : (
+                <a
+                  href={hrefOf(`/runs/${refusedRun}`)}
+                  onClick={() => closeLaunch()}
+                  className="font-medium text-link underline-offset-2 hover:underline"
+                >
+                  {t("seeRun")}
+                </a>
+              )}
+            </span>
           </Banner>
         )}
       </form>

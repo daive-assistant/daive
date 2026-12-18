@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
+import { QueuePill } from "../features/runs/index.ts"
 import {
   ActiveSessionsMenu,
   QuotaGauges,
@@ -9,14 +10,15 @@ import {
 import { appInfoAtom } from "./appInfo.ts"
 
 /**
- * The bar above the page, on the canvas, aligned right: my active sessions, my Claude quotas,
- * then the name of the project this Daive runs.
+ * The bar above the page, on the canvas, aligned right: what is up next in the queue, my active
+ * sessions, my Claude quotas, then the name of the project this Daive runs.
  */
 export const Header = () => {
   const info = useAtomValue(appInfoAtom)
   const reached = useQuotaReached()
   return (
     <header className="@container flex h-9 shrink-0 items-center justify-end gap-3 px-2 empty:hidden @md:gap-5">
+      <QueuePill />
       <ActiveSessionsMenu />
       {reached === null ? <QuotaGauges /> : <QuotaPill reached={reached} />}
       {AsyncResult.isSuccess(info) ? (

@@ -1,5 +1,21 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
+/** `n` as an English ordinal: 1st, 2nd, 3rd, 4th, 11th, 22nd. */
+const ordinalOf = (n: number): string => {
+  const tens = n % 100
+  const suffix =
+    tens >= 11 && tens <= 13
+      ? "th"
+      : n % 10 === 1
+        ? "st"
+        : n % 10 === 2
+          ? "nd"
+          : n % 10 === 3
+            ? "rd"
+            : "th"
+  return `${n}${suffix}`
+}
+
 /**
  * What the runs pages and the run widgets say, namespace `web.runs`. The words of a status and of
  * a verdict are the server's (`core.run`).
@@ -67,7 +83,94 @@ export const RunsWebMessages = defineMessages("web.runs", {
     interruptedTitle: "A restart of Daive cut this run.",
     interruptedBody: "Nothing resumed by itself.",
     failedTitle: "This run failed.",
-    queuedNote: "Queued: it starts as soon as a slot frees up.",
+    queuedNote: "Queued: it starts in its turn.",
+    "queue.label": "The queue",
+    "queue.working": "Working",
+    "queue.taken": (p: { n: number; of: number }, f: Formatters) =>
+      `${f.number(p.n)} of ${f.number(p.of)}`,
+    "queue.approval": "Needs my go-ahead",
+    "queue.upNext": "Up next",
+    "queue.doneAround": (p: { at: number }, f: Formatters) => `done ≈ ${f.time(p.at)}`,
+    "queue.around": (p: { at: number }, f: Formatters) => `≈ ${f.time(p.at)}`,
+    "queue.endsAround": "Ends around",
+    "queue.startsAround": "Starts around",
+    "queue.noIdea": "no idea yet",
+    "queue.starting": "Starting",
+    "queue.steps": (p: { done: number; total: number; waiting: number }, f: Formatters) =>
+      p.waiting === 0
+        ? `${f.number(p.done)} of ${f.plural(p.total, { one: "1 step", other: `${f.number(p.total)} steps` })} done`
+        : `${f.number(p.done)} of ${f.plural(p.total, { one: "1 step", other: `${f.number(p.total)} steps` })} done · ${f.number(p.waiting)} waiting`,
+    "queue.empty": "Up next is empty: a new run starts at once.",
+    "queue.loadFailed": "I can't read the queue.",
+    "queue.paused": "The queue is paused. What is working goes on; nothing new starts.",
+    "queue.alonePaused": "Automations are paused. What I launch still starts.",
+    "queue.notReady": "Starting the plugins. The queue goes on in a moment.",
+    "queue.approve": "Approve",
+    "queue.approveAll": "Approve all",
+    "queue.approved": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "Approved: it takes its turn.",
+        other: `${f.number(p.n)} runs approved.`,
+      }),
+    "queue.changedAgain": "What would run changed again: read it once more.",
+    "queue.remove": "Remove",
+    "queue.removed": "Removed from the queue.",
+    "queue.retry": "Retry",
+    "queue.retried": "It tries again in its turn.",
+    "queue.changes": "What changed",
+    "reason.approval": "Waits for my go-ahead.",
+    "reason.kindMissing": "The plugin of this action is not here.",
+    "reason.reloading": (p: { plugin: string }) =>
+      `The ${p.plugin} plugin is being reloaded. It goes on once it is back.`,
+    "reason.paused": "The queue is paused.",
+    "reason.alonePaused": "Automations are paused.",
+    "reason.unreachable": (p: { target: string }) => `${p.target} did not answer three times.`,
+    "reason.unreachableIts": "Its target did not answer three times.",
+    "reason.later": (p: { at: number }, f: Formatters) => `Not before ${f.time(p.at)}.`,
+    "reason.tryAgain": (p: { at: number }, f: Formatters) =>
+      `Its target did not answer. Trying again at ${f.time(p.at)}.`,
+    "reason.quota": (p: { at: number }, f: Formatters) =>
+      `Claude's limit is reached. It starts again at ${f.time(p.at)}.`,
+    "reason.target": (p: { action: string; target: string }) =>
+      `“${p.action}” already works on ${p.target}`,
+    "reason.targetIts": (p: { action: string }) => `“${p.action}” already works on its target`,
+    "reason.targetAnother": "Another run already works on its target",
+    "reason.folder": (p: { action: string; folder: string }) =>
+      `“${p.action}” writes in ${p.folder}`,
+    "reason.folderCut": (p: { action: string; folder: string }) =>
+      `“${p.action}” was cut in ${p.folder}: resume or stop it first.`,
+    "reason.folderAnother": (p: { folder: string }) => `Another run writes in ${p.folder}`,
+    "reason.slot": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "The one place is taken",
+        other: `All ${f.number(p.n)} places are taken`,
+      }),
+    "reason.slotAlone": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 automation is working, as many as allowed.",
+        other: `${f.number(p.n)} automations are working, as many as allowed.`,
+      }),
+    "cut.title": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 run was cut by the restart. Nothing starts in its folder.",
+        other: `${f.number(p.n)} runs were cut by the restart. Nothing starts in their folders.`,
+      }),
+    "cut.resume": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, { one: "Resume it", other: `Resume these ${f.number(p.n)}` }),
+    "cut.resumed": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, { one: "Run resumed.", other: `${f.number(p.n)} runs resumed.` }),
+    "hold.inLine": (p: { position: number }) => `${ordinalOf(p.position)} in line.`,
+    "hold.inLineAround": (p: { position: number; at: number }, f: Formatters) =>
+      `${ordinalOf(p.position)} in line, starts around ${f.time(p.at)}.`,
+    "hold.approval": "It waits for my go-ahead.",
+    "hold.soon": "It starts in a moment.",
+    "pill.upNext": (p: { n: number }, f: Formatters) => `${f.number(p.n)} up next`,
+    "pill.paused": (p: { n: number }, f: Formatters) => `Queue paused · ${f.number(p.n)}`,
+    "pill.label": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, {
+        one: "1 run up next: see the queue",
+        other: `${f.number(p.n)} runs up next: see the queue`,
+      }),
     waitingTitle: "This run waits for me.",
     waitingNotForMeTitle: "This run waits, without asking anything of me.",
     waitingSession: "A session waits for my answer.",

@@ -1,5 +1,12 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
+/** `n` as an English ordinal: 1st, 2nd, 3rd, 4th, 11th, 22nd. */
+const ordinalOf = (n: number): string => {
+  const tens = n % 100
+  if (tens >= 11 && tens <= 13) return `${n}th`
+  return `${n}${n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th"}`
+}
+
 /**
  * What the actions menu, the next step, the launch dialog and the target chips say, namespace
  * `web.catalog`. The planner's own sentences come from the server's catalog (`core.launch`).
@@ -31,6 +38,18 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     whereLater: "Chosen once the fields are filled in.",
     whereTarget: "The target's, from its menu.",
     ready: "Ready to launch",
+    "queue.startsNow": "Starts now",
+    "queue.startsAround": (p: { at: number; position: number }, f: Formatters) =>
+      `Starts around ${f.time(p.at)}, ${ordinalOf(p.position)} in line`,
+    "queue.inLine": (p: { position: number }) =>
+      `Waits in Up next, ${ordinalOf(p.position)} in line`,
+    "queue.after": (p: { action: string; target: string }) =>
+      `Starts after “${p.action}”, already working on ${p.target}.`,
+    "queue.afterIts": (p: { action: string }) =>
+      `Starts after “${p.action}”, already working on its target.`,
+    "queue.afterFolder": (p: { action: string; folder: string }) =>
+      `Starts after “${p.action}”, which writes in ${p.folder}.`,
+    "queue.afterAnother": "Starts after another run, already working here.",
     missing: (p: { items: string }) => `Missing: ${p.items}`,
     "missing.workspace": "a workspace to pick",
     "missing.reading": (p: { input: string }) => `${p.input} (being read)`,

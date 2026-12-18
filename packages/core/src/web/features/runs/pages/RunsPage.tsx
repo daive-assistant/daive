@@ -23,6 +23,7 @@ import {
 import { useAtomValue } from "@effect/atom-react"
 import { Play } from "lucide-react"
 import { kindLabelOf, useKindLook } from "../../catalog/index.ts"
+import { QueueBlock } from "../components/QueueBlock.tsx"
 import { RunRow } from "../components/RunRow.tsx"
 import { useNow } from "../components/useNow.ts"
 import { runsAtom } from "../data/runs.ts"
@@ -40,8 +41,16 @@ import {
   tabCounts,
 } from "../model/runsModel.ts"
 
+/** What the queue's block shows, and the list then leaves out. */
+const IN_QUEUE_BLOCK: ReadonlySet<RunSummary["status"]> = new Set([
+  "queued",
+  "preparing",
+  "running",
+])
+
 /**
- * `/runs`: a search, the statuses as filter buttons with their counts (a status without runs
+ * `/runs`: the queue's block on top when no filter is on (what works, what waits for my go-ahead,
+ * what is up next), then a search, the statuses as filter buttons with their counts (a status without runs
  * hides unless it is on), then the kinds of action; the top runs, what waits for me first. Plain
  * sessions hide unless their kind is picked. Everything is in the URL
  * (`?status=&kind=&action=&q=`).
@@ -96,7 +105,15 @@ const RunsPage = () => {
         {(runs) => {
           const action = filter.action ?? null
           const counts = tabCounts(runs, filter, labelOf)
-          const shown = runsShown(runs, filter, labelOf)
+          // Without a filter, the queue's block says what waits and works: the list, the rest.
+          const plain =
+            filter.tab === "all" &&
+            filter.kind === null &&
+            action === null &&
+            (filter.q ?? "") === ""
+          const shown = runsShown(runs, filter, labelOf).filter(
+            (run) => !plain || !IN_QUEUE_BLOCK.has(run.status),
+          )
           const total = tabCounts(runs, { kind: filter.kind, action }).all
           const presentKinds = kindCounts(
             runs,
@@ -109,6 +126,7 @@ const RunsPage = () => {
           const filtered = filter.tab !== "all" || filter.kind !== null || (filter.q ?? "") !== ""
           return (
             <div className="flex flex-col gap-4">
+              {plain ? <QueueBlock /> : null}
               <div className="flex flex-wrap items-center gap-2">
                 <SearchField
                   value={filter.q ?? ""}

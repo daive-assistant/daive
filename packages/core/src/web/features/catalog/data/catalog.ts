@@ -1,7 +1,7 @@
-import { isRunUnderWay, RunSummary, TargetRef } from "@daive/sdk/contracts"
-import { DaiveClient, keepById, reconnecting, watchAtom } from "@daive/sdk/web"
+import { isRunUnderWay, type Run, TargetRef } from "@daive/sdk/contracts"
+import { DaiveClient, reconnecting, runAtom, watchAtom } from "@daive/sdk/web"
 import { Effect, Option, Schema, Stream } from "effect"
-import { Atom } from "effect/reactivity"
+import { AsyncResult, Atom } from "effect/reactivity"
 
 /** The catalog of the core: the SDK's subscription, one for the app and its plugins. */
 export { catalogAtom } from "@daive/sdk/web"
@@ -51,15 +51,19 @@ export const linksAtom = Atom.family((key: string) =>
 )
 
 /**
- * The runs not ended, for an `exclusive` action's `Need.Busy` in the launch dialog: followed only
- * while a dialog reads it.
+ * The queue's facts, for the launch dialog's line of when it would start (`queueStartOf`):
+ * followed only while a dialog reads it.
  */
-export const liveRunsAtom = watchAtom(
-  DaiveClient,
-  "WatchRuns",
-  { status: ["queued", "preparing", "running", "waiting", "interrupted"], limit: 500 },
-  { keep: keepById(RunSummary) },
+export const launchQueueAtom = watchAtom(DaiveClient, "WatchQueue", undefined)
+
+const noRunAtom: Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> = Atom.make(
+  AsyncResult.initial<Run, unknown>(),
 )
+
+/** The run `id` as its page reads it, for the run the dialog says it starts after; none for `null`. */
+export const holderRunAtom = (
+  id: string | null,
+): Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> => (id === null ? noRunAtom : runAtom(id))
 
 export const launchAtom = DaiveClient.mutation("Launch")
 export const launchReadsAtom = DaiveClient.mutation("ListLaunchReads")
