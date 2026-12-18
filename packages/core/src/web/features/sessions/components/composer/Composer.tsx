@@ -1,15 +1,27 @@
 import {
   isPaused,
+  type MoveTo,
   type QueuedMessage,
   ranCommandOf,
   type Session,
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Button, IconButton, Tooltip } from "@daive/sdk/ui"
+import { Button, IconButton, Input, List, type MovedTo, Tooltip } from "@daive/sdk/ui"
 import { type Completion, SdkWebMessages, useSlots } from "@daive/sdk/web"
 import { useAtom, useAtomSet } from "@effect/atom-react"
-import { ArrowUp, Clock, ListPlus, Pencil, Play, Square, SquareTerminal, X } from "lucide-react"
+import {
+  ArrowUp,
+  Clock,
+  ListPlus,
+  Pause,
+  Pencil,
+  Play,
+  Send,
+  Square,
+  SquareTerminal,
+  X,
+} from "lucide-react"
 import {
   type KeyboardEvent,
   type Ref,
@@ -43,6 +55,13 @@ export interface ComposerActions {
   readonly send: (text: string) => Promise<Text | null>
   readonly stop: () => Promise<Text | null>
   readonly removeQueued: (message: string) => Promise<Text | null>
+  /** Writes a queued message again, at its place. */
+  readonly editQueued: (message: string, text: string) => Promise<Text | null>
+  readonly moveQueued: (message: string, to: MoveTo) => Promise<Text | null>
+  /** The turn under way stops, and this message starts the next one. */
+  readonly sendQueuedNow: (message: string) => Promise<Text | null>
+  /** What waited for my word leaves, in its turn (Send all). */
+  readonly releaseQueue: () => Promise<Text | null>
 }
 
 /** The field grows from 40 px to 256 px (`min-h-10 max-h-64`), then scrolls. */
@@ -55,52 +74,161 @@ const queuedLine = (text: string): string => {
   return ran === null ? firstLine(text) : `! ${firstLine(ran.command)}`
 }
 
-/** The messages queued behind the turn under way, as rows: each taken back or removed. */
+/** Where a queued message goes once moved: after the one above it, else at the top. */
+const queuedMoveOf = (to: MovedTo): MoveTo =>
+  to.before === null ? { _tag: "First" } : { _tag: "After", run: to.before }
+
+/** A queued message written again in its row: Enter keeps it, Escape leaves it as it was. */
+const QueuedEdit = ({
+  message,
+  onDone,
+}: {
+  readonly message: QueuedMessage
+  /** `null`: left as it was. */
+  readonly onDone: (text: string | null) => void
+}) => {
+  const t = useT(SessionsWebMessages)
+  const [text, setText] = useState(message.text)
+  return (
+    <Input
+      size="sm"
+      aria-label={t("editQueuedField")}
+      value={text}
+      autoFocus
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          onDone(text.trim() === "" || text === message.text ? null : text)
+        }
+        if (event.key === "Escape") {
+          event.preventDefault()
+          event.stopPropagation()
+          onDone(null)
+        }
+      }}
+      onBlur={() => onDone(null)}
+      className="min-w-0 flex-1"
+    />
+  )
+}
+
+/**
+ * The messages queued behind the turn under way, or waiting for a place or for my word, as rows I
+ * put in order (by the grip, or `Alt+↑` / `Alt+↓`): each written again at its place, sent now, or
+ * removed. Kept after a restart or a failed turn, they say so, with Send all and Discard.
+ */
 const QueueRows = ({
   queued,
   paused,
-  onRemove,
-  onEdit,
+  kept,
+  failed,
+  actions,
+  onError,
 }: {
   readonly queued: ReadonlyArray<QueuedMessage>
   /** The turn waits for Claude's usage limit: the first message relaunches it. */
   readonly paused: boolean
-  readonly onRemove: (message: QueuedMessage) => void
-  readonly onEdit: (message: QueuedMessage) => void
+  /** They wait for my word: nothing leaves until I say so. */
+  readonly kept: boolean
+  /** The last turn failed (else, Daive restarted): what the band says. */
+  readonly failed: boolean
+  readonly actions: ComposerActions
+  readonly onError: (why: Text | null) => void
 }) => {
   const t = useT(SessionsWebMessages)
+  const [editing, setEditing] = useState<string | null>(null)
+  const discard = async () => {
+    for (const message of queued) {
+      const failure = await actions.removeQueued(message.id)
+      if (failure !== null) return onError(failure)
+    }
+  }
   return (
-    <ul aria-label={t("queuedList")} className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-      {queued.map((message, index) => (
-        <li
-          key={message.id}
-          className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-2.5 text-small"
+    <div className="flex flex-col gap-1">
+      {kept ? (
+        <p
+          role="status"
+          className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-2.5 text-small text-secondary"
         >
-          <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
-          <span className="shrink-0 font-medium text-secondary">
-            {paused && index === 0 ? t("queuedResumes") : t("queued")}
+          <Pause aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {failed ? t("queueKeptFailed") : t("queueKeptRestart")}
           </span>
-          <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
-            {queuedLine(message.text)}
-          </span>
-          <Tooltip content={t("editQueuedHint")}>
-            <IconButton
-              size="sm"
-              icon={Pencil}
-              label={t("editQueued")}
-              tooltip={false}
-              onClick={() => onEdit(message)}
-            />
-          </Tooltip>
-          <IconButton
+          <Button
             size="sm"
-            icon={X}
-            label={t("removeQueued")}
-            onClick={() => onRemove(message)}
-          />
-        </li>
-      ))}
-    </ul>
+            variant="ghost"
+            onClick={async () => onError(await actions.releaseQueue())}
+          >
+            {t("queueSendAll")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void discard()}>
+            {t("queueDiscard")}
+          </Button>
+        </p>
+      ) : null}
+      <div className="max-h-32 overflow-y-auto">
+        <List
+          variant="plain"
+          aria-label={t("queuedList")}
+          items={queued}
+          getKey={(message) => message.id}
+          sortable={{
+            nameOf: (message) => queuedLine(message.text),
+            onMove: async (ids, to) => {
+              const [id] = ids
+              return id === undefined ? null : actions.moveQueued(id, queuedMoveOf(to))
+            },
+          }}
+          renderRow={(message, { sort }) => {
+            const index = queued.indexOf(message)
+            return (
+              <div className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-1 text-small">
+                {sort?.handle ?? null}
+                <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
+                <span className="shrink-0 font-medium text-secondary">
+                  {paused && index === 0 ? t("queuedResumes") : t("queued")}
+                </span>
+                {editing === message.id ? (
+                  <QueuedEdit
+                    message={message}
+                    onDone={async (text) => {
+                      setEditing(null)
+                      if (text !== null) onError(await actions.editQueued(message.id, text))
+                    }}
+                  />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
+                    {queuedLine(message.text)}
+                  </span>
+                )}
+                <IconButton
+                  size="sm"
+                  icon={Send}
+                  label={t("sendQueuedNow")}
+                  onClick={async () => onError(await actions.sendQueuedNow(message.id))}
+                />
+                <Tooltip content={t("editQueuedHint")}>
+                  <IconButton
+                    size="sm"
+                    icon={Pencil}
+                    label={t("editQueued")}
+                    tooltip={false}
+                    onClick={() => setEditing(message.id)}
+                  />
+                </Tooltip>
+                <IconButton
+                  size="sm"
+                  icon={X}
+                  label={t("removeQueued")}
+                  onClick={async () => onError(await actions.removeQueued(message.id))}
+                />
+              </div>
+            )
+          }}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -301,15 +429,6 @@ export const Composer = ({
     }
   }
 
-  const edit = async (message: QueuedMessage) => {
-    const failure = await actions.removeQueued(message.id)
-    setError(failure)
-    if (failure === null) {
-      setText((now) => putBack([message], now))
-      field.current?.focus()
-    }
-  }
-
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
     if (mentioning && menu.current?.onKey(event)) {
@@ -357,8 +476,10 @@ export const Composer = ({
         <QueueRows
           queued={queued}
           paused={paused}
-          onRemove={async (message) => setError(await actions.removeQueued(message.id))}
-          onEdit={edit}
+          kept={session?.queueKept === true}
+          failed={session?.status === "failed"}
+          actions={actions}
+          onError={setError}
         />
       )}
       {error === null ? null : (

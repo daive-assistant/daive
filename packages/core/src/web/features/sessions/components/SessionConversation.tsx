@@ -100,6 +100,10 @@ const NewConversation = ({
           send: sendFirst,
           stop: async () => null,
           removeQueued: async () => null,
+          editQueued: async () => null,
+          moveQueued: async () => null,
+          sendQueuedNow: async () => null,
+          releaseQueue: async () => null,
         }}
       />
     </div>
