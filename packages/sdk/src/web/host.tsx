@@ -89,6 +89,16 @@ export interface SessionTileProps {
   readonly composerId?: string
 }
 
+/** What `Host.RunTile` shows a run with. */
+export interface RunTileProps {
+  /** The run's id; one Daive does not know shows a line that says so. */
+  readonly run: string
+  /** The surface's own buttons, after the plugins' (`runActions`) at the end of the header. */
+  readonly actions?: ReactNode
+  /** Fills its parent's height (a tile on a wall); its own height otherwise. */
+  readonly fills?: boolean | undefined
+}
+
 /** Another way out of the close dialog, beside closing (a tile's "Remove the tile"). */
 export interface CloseInstead {
   readonly label: Text
@@ -159,6 +169,13 @@ export interface Host {
    * a size container.
    */
   readonly SessionTile: ComponentType<SessionTileProps>
+  /**
+   * A run in a tile, beside `SessionTile` (`RunTileView`, wired by the app on `runAtom` and
+   * `workAtom`): its title and state, the plugins' buttons and the surface's; what it asks me,
+   * answered in place, else the tree of what it started; in a tile under 320 px high, how far it
+   * went.
+   */
+  readonly RunTile: ComponentType<RunTileProps>
   /**
    * "Close the session?", as the session's page asks it: keep or remove a worktree Daive made, or
    * review its changes; it runs `CloseSession` and shows its refusal. `instead` adds another way
@@ -292,6 +309,12 @@ export const SessionConversation: Host["SessionConversation"] = (props) => {
 /** A live session in a panel of its own, its keys scoped to it (`Host.SessionTile`). */
 export const SessionTile: Host["SessionTile"] = (props) => {
   const { SessionTile: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** A run in a tile (`Host.RunTile`). */
+export const RunTile: Host["RunTile"] = (props) => {
+  const { RunTile: Component } = useHost()
   return <Component {...props} />
 }
 

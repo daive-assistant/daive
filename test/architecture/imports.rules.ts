@@ -208,6 +208,34 @@ export const RULES: ReadonlyArray<Rule> = [
     relative: ["src/server/**", entry("./contracts"), entry("./i18n"), entry("./plugin")],
   },
   {
+    // A component of the web drawn by its test (happy-dom): what the web imports, and the DOM's
+    // React to mount it.
+    name: "sdk/web, the tests of its components",
+    files: "packages/sdk/src/web/*.test.tsx",
+    allow: [
+      EFFECT,
+      ATOM_REACT,
+      REACT,
+      REACT_DOM,
+      LUCIDE,
+      SDK_CONTRACTS,
+      SDK_I18N,
+      SDK_I18N_REACT,
+      SDK_UI,
+      SDK_UI_CONTENT,
+      SDK_PLUGIN,
+    ],
+    relative: [
+      "src/web/**",
+      entry("./plugin"),
+      entry("./contracts"),
+      entry("./i18n"),
+      entry("./i18n/react"),
+      entry("./ui"),
+      entry("./ui/content"),
+    ],
+  },
+  {
     name: "sdk/web",
     files: "packages/sdk/src/web/**",
     allow: [

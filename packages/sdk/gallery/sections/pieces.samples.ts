@@ -111,3 +111,50 @@ export const startOf = (position: number): string => {
 export const MOVE_ANSWER_MS = 400
 /** How long before the row that leaves during a gesture leaves (ms). */
 export const LEAVES_AFTER_MS = 3_000
+
+/**
+ * A tree of work on three levels, written by someone else: a release, its steps, their sessions
+ * and commands; one title is hostile, and stays text.
+ */
+export const WORK_TREE = [
+  { id: "run:release", parent: null, kind: "run", state: "working", title: "Release the web" },
+  { id: "run:build", parent: "run:release", kind: "step", state: "done", title: "Build" },
+  {
+    id: "session:build",
+    parent: "run:build",
+    kind: "session",
+    state: "done",
+    title: "Make the build pass",
+  },
+  {
+    id: "task:build/1",
+    parent: "session:build",
+    kind: "shell",
+    state: "done",
+    title: "pnpm build",
+  },
+  { id: "run:test", parent: "run:release", kind: "step", state: "working", title: "Test" },
+  {
+    id: "session:test",
+    parent: "run:test",
+    kind: "session",
+    state: "needsMe",
+    title: "Fix the flaky invoice test",
+    why: "Asks to use Bash",
+  },
+  {
+    id: "task:test/1",
+    parent: "session:test",
+    kind: "shell",
+    state: "working",
+    title: "pnpm vitest run test/invoice.test.ts",
+  },
+  {
+    id: "task:test/2",
+    parent: "session:test",
+    kind: "agent",
+    state: "failed",
+    title: `<img src=x onerror=alert(1)> [click me](javascript:alert(1)) ${"a very long title ".repeat(6)}`,
+  },
+  { id: "run:notes", parent: "run:release", kind: "step", state: "held", title: "Write the notes" },
+] as const

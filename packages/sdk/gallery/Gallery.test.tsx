@@ -37,7 +37,16 @@ describe("Gallery", () => {
     for (const word of ["Held", "Working", "Needs me", "Waiting", "Done", "Failed", "Stopped"]) {
       expect(container.querySelector(`[role="img"][aria-label="${word}"]`)).not.toBeNull()
     }
-    expect(container.querySelectorAll("[data-work-kind]").length).toBe(8)
+    // Eight rows of work, the first two levels of the sample tree (4 rows) on its own and in four
+    // tiles (the one being read and the unknown one draw no tree, the asking one its request).
+    expect(container.querySelectorAll("[data-work-kind]").length).toBe(8 + 5 * 4)
+    const tree = container.querySelector('[role="tree"]')
+    expect(tree?.querySelectorAll('[role="treeitem"][aria-level="2"]').length).toBe(3)
+    expect(tree?.querySelector('[role="treeitem"][aria-level="3"]')).toBeNull()
+    // A run in a tile: an article named by its title, its request said as a status.
+    expect(container.querySelectorAll("article[aria-labelledby]").length).toBe(7)
+    expect(container.textContent).toContain("This run is no longer known.")
+    expect(container.textContent).toContain("Approve the plan of Release the web?")
     // A queue to put in order: a grip per row, each a sortable button.
     expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(5)
     // Text from outside stays text.

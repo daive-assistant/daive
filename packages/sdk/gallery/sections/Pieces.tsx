@@ -8,7 +8,14 @@ import {
   Trash2,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { literal, RunMessages, WorkState } from "../../src/contracts/index.ts"
+import {
+  literal,
+  RunMessages,
+  type RunSummary,
+  type Text,
+  type WorkNode,
+  WorkState,
+} from "../../src/contracts/index.ts"
 import { Markdown } from "../../src/ui/content/index.ts"
 import {
   Button,
@@ -22,8 +29,10 @@ import {
   Switch,
 } from "../../src/ui/index.ts"
 import { useT } from "../../src/ui/internal/i18n.tsx"
+import { RunTileView } from "../../src/web/RunTileView.tsx"
 import { StateMark } from "../../src/web/StateMark.tsx"
 import { WorkRow } from "../../src/web/WorkRow.tsx"
+import { WorkTree } from "../../src/web/WorkTree.tsx"
 import { runMarkOf, sessionMarkOf } from "../../src/web/workLook.ts"
 import { MoreGalleryMessages } from "./messages.ts"
 import {
@@ -31,7 +40,9 @@ import {
   MOVE_ANSWER_MS,
   QUEUE,
   startOf,
+  WORK_NOW,
   WORK_ROWS,
+  WORK_TREE,
   WRITING_ANSWER,
   WRITING_EVERY_MS,
   WRITING_STEP,
@@ -61,6 +72,8 @@ export const PiecesSection = () => {
         <Writing />
         <States />
         <Rows />
+        <Tree />
+        <Tiles />
         <Sortable />
       </div>
     </Section>
@@ -320,6 +333,149 @@ const Sortable = () => {
           )
         }}
       />
+    </div>
+  )
+}
+
+/** The nodes of the sample tree, as `WatchWork` would send them, at a fixed hour. */
+const treeNodes = (): ReadonlyArray<WorkNode> =>
+  WORK_TREE.map((sample, index) => {
+    const alive = sample.state === "working" || sample.state === "needsMe"
+    return {
+      id: sample.id,
+      parent: sample.parent,
+      kind: sample.kind,
+      title: literal(sample.title),
+      detail: null,
+      state: sample.state,
+      why: "why" in sample ? literal(sample.why) : null,
+      startedAt: WORK_NOW - (WORK_TREE.length - index) * 60_000,
+      endedAt: alive || sample.state === "held" ? null : WORK_NOW,
+      progress: null,
+      usage: null,
+      href: null,
+      can: alive ? ["stop"] : [],
+    }
+  })
+
+/**
+ * A tree of work on three levels, the deeper one folded: a working row stops with `x` twice
+ * (or its Stop twice), the next stop is refused.
+ */
+const Tree = () => {
+  const t = useT(MoreGalleryMessages)
+  const [nodes, setNodes] = useState(treeNodes)
+  const [selected, setSelected] = useState<string | null>(null)
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-caption text-tertiary">{t("piecesTree")}</span>
+      <div className="rounded-lg border border-default bg-raised p-1">
+        <WorkTree
+          label={t("piecesTreeLabel")}
+          nodes={nodes}
+          selected={selected}
+          onSelect={setSelected}
+          onStop={async (node): Promise<Text | null> => {
+            if (node.state === "needsMe") return literal(t("piecesStopRefused"))
+            setNodes((before) =>
+              before.map((one) =>
+                one.id === node.id ? { ...one, state: "stopped", endedAt: WORK_NOW, can: [] } : one,
+              ),
+            )
+            return null
+          }}
+        />
+      </div>
+      <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setNodes(treeNodes())}>
+        {t("piecesReplay")}
+      </Button>
+    </div>
+  )
+}
+
+/** A run as `WatchRun` would send it, at a fixed hour. */
+const runSample = (more: Partial<RunSummary>): RunSummary => ({
+  id: "release",
+  subject: { kind: "agent", name: "release" },
+  digest: "d",
+  label: literal("Release the web"),
+  targets: {},
+  placement: { workspace: "web", checkout: { _tag: "Main" }, path: "/srv/web" },
+  launchedBy: { _tag: "Me" },
+  parent: null,
+  paused: false,
+  abandoning: false,
+  sessions: [],
+  status: "running",
+  waits: [],
+  waitingForMe: false,
+  readOutside: false,
+  result: null,
+  produced: [],
+  error: null,
+  exit: null,
+  limit: null,
+  usage: null,
+  hold: null,
+  claims: { folder: null, target: null, claude: false },
+  group: null,
+  createdAt: WORK_NOW - 300_000,
+  startedAt: WORK_NOW - 300_000,
+  endedAt: null,
+  updatedAt: WORK_NOW,
+  ...more,
+})
+
+/** A run in a tile, in each of its states; the last one too short for its tree. */
+const Tiles = () => {
+  const t = useT(MoreGalleryMessages)
+  const tree = <WorkTree label={t("piecesTreeLabel")} nodes={treeNodes()} />
+  const request = (
+    <div className="flex items-center gap-2">
+      <span className="text-small text-primary">{t("piecesTileRequest")}</span>
+      <Button size="sm" variant="primary">
+        {t("piecesApprove")}
+      </Button>
+    </div>
+  )
+  const progress = literal(t("piecesProgress"))
+  const tiles: ReadonlyArray<{
+    readonly key: string
+    readonly run: RunSummary | null | undefined
+  }> = [
+    { key: "read", run: undefined },
+    { key: "unknown", run: null },
+    { key: "working", run: runSample({}) },
+    { key: "asking", run: runSample({ status: "waiting", waitingForMe: true }) },
+    { key: "done", run: runSample({ status: "succeeded", endedAt: WORK_NOW }) },
+    { key: "failed", run: runSample({ status: "failed", endedAt: WORK_NOW }) },
+  ]
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-caption text-tertiary">{t("piecesTiles")}</span>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+        {tiles.map(({ key, run }) => (
+          <RunTileView
+            key={key}
+            run={run}
+            request={request}
+            tree={tree}
+            progress={progress}
+            actions={
+              <IconButton size="sm" variant="ghost" icon={Ellipsis} label={t("piecesRowActions")} />
+            }
+          />
+        ))}
+        <div className="h-60">
+          <RunTileView
+            run={runSample({})}
+            request={request}
+            tree={tree}
+            progress={progress}
+            fills
+          />
+        </div>
+      </div>
     </div>
   )
 }
