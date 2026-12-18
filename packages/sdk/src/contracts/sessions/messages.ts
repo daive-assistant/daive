@@ -8,6 +8,8 @@ export const SessionsMessages = defineMessages("core.sessions", {
   en: {
     unknown: (p: { id: string }) => `Daive does not hold the session ${p.id}.`,
     folderMissing: (p: { cwd: string }) => `The folder ${p.cwd} does not exist.`,
+    worktreeWithoutWorkspace:
+      "This session works in a worktree of no workspace: Claude Code would run the configuration its branch carries.",
     emptyMessage: "The message is empty.",
     tooManyProcesses: (p: { max: number }) =>
       `${p.max} sessions are already working at the same time: wait for one of them to finish.`,

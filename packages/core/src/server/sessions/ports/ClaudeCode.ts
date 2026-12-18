@@ -102,6 +102,12 @@ export interface ConversationRequest {
    * configuration of the folder it runs in (user, project and local settings), as the CLI does.
    */
   readonly isolated?: boolean | undefined
+  /**
+   * The checkout whose project configuration the process runs (hooks, permissions, `.mcp.json`,
+   * the `.claude` folder): its workspace's own folder when `cwd` is a worktree, so that what the
+   * branch checked out there carries (someone else's merge request) never runs. Absent: `cwd`'s.
+   */
+  readonly configRoot?: string | undefined
   readonly ask: Ask
 }
 

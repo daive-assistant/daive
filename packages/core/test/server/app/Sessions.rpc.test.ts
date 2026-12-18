@@ -472,6 +472,27 @@ layer(TestApp({ conversations: [CHATTY, LEAKY, TALKS, WATCHES] }), { excludeTest
           assert.strictEqual(keyOf(yield* Effect.flip(sessions.get(id))), "core.sessions.unknown")
         }),
       )
+
+      it.effect(
+        "opens no Claude Code in a worktree whose workspace's configuration it cannot read",
+        () =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            const sessions = yield* Sessions
+            const worktree = { path: FOLDER, branch: "abc-12", owned: true }
+            // This home knows no workspace "api": the branch's own configuration would be all there is.
+            const unknown = yield* sessions.create({ cwd: FOLDER, workspace: "api", worktree })
+            const refused = yield* Effect.flip(client.SendToSession({ id: unknown.id, text: "hi" }))
+            assert.strictEqual(keyOf(refused), "core.workspaces.unknown")
+            const none = yield* sessions.create({ cwd: FOLDER, worktree })
+            const alone = yield* Effect.flip(client.SendToSession({ id: none.id, text: "hi" }))
+            assert.strictEqual(keyOf(alone), "core.sessions.worktreeWithoutWorkspace")
+            const { opened } = yield* ClaudeCodeCalls
+            assert.isFalse(
+              opened.some((one) => one.sessionId === unknown.id || one.sessionId === none.id),
+            )
+          }),
+      )
     })
 
     describe("what Claude Code runs in the background", () => {

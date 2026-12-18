@@ -65,9 +65,11 @@ export interface Seen {
   readonly placed: Array<Checkout>
   /** Every notice the runs sent, the latest last. */
   readonly notices: Array<NewNotification>
+  /** The scripted Claude Code: every conversation it opened (`opened`), the latest last. */
+  readonly claude: ScriptedHub
 }
 
-export const seen = (): Seen => ({ placed: [], notices: [] })
+export const seen = (): Seen => ({ placed: [], notices: [], claude: new ScriptedHub() })
 
 /** How `place` behaves: at once (making the folder), or never (a run cut while preparing). */
 export type Placing = "at once" | "never"
@@ -203,7 +205,7 @@ export const runsApp = (
     Layer.provideMerge(
       Layer.mergeAll(
         MemoryVault.layer,
-        ScriptedClaudeCode.layer({ hub: new ScriptedHub(), pace: 0 }),
+        ScriptedClaudeCode.layer({ hub: kept.claude, pace: 0 }),
         Layer.succeed(AppInfo, {
           mode: "test",
           version: "test",

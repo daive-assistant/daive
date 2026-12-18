@@ -222,6 +222,7 @@ export const SessionsService = Layer.effect(
     const preferences = yield* Preferences
     const redactor = yield* Redactor
     const worktrees = yield* Worktrees
+    const workspaces = yield* Workspaces
     const fs = yield* FileSystem.FileSystem
     const confinement = yield* Confinement
     const home = yield* Home
@@ -867,12 +868,20 @@ export const SessionsService = Layer.effect(
     /**
      * What a process of `one` is opened with. Unless the session is `isolated`, Claude Code reads
      * the configuration of the folder it runs in, as the CLI does: the person's user settings, the
-     * project's and the local ones (no `settingSources` is passed). Daive adds its tools, the
-     * Claude Code plugin folders of the active plugins and the plugins' rules.
+     * project's and the local ones (no `settingSources` is passed). In a worktree, the project's
+     * and the local ones are its workspace's own folder's, never the branch's; a worktree whose
+     * workspace is gone is refused. Daive adds its tools, the Claude Code plugin folders of the
+     * active plugins and the plugins' rules.
      */
-    const requestOf = (one: Held): Effect.Effect<ConversationRequest> =>
+    const requestOf = (one: Held): Effect.Effect<ConversationRequest, Refused> =>
       Effect.gen(function* () {
         const { session, spec } = one
+        const configRoot =
+          session.worktree === null
+            ? undefined
+            : session.workspace === null
+              ? yield* refused(SessionsMessages.text("worktreeWithoutWorkspace"))
+              : (yield* workspaces.get(session.workspace)).path
         const action = spec.action
         // What the session's spec keeps it from, then what plugins keep every session from.
         const disallowed = [...(spec.disallowedTools ?? []), ...(yield* registry.rules)]
@@ -897,6 +906,7 @@ export const SessionsService = Layer.effect(
           // The Claude Code plugin folders the active plugins ship, unless isolated.
           plugins: spec.isolated === true ? [] : yield* registry.claudePlugins,
           ...(spec.isolated === true ? { isolated: true } : {}),
+          ...(configRoot === undefined ? {} : { configRoot }),
           ask: ask(one),
         } satisfies ConversationRequest
       })
