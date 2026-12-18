@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { workspaceFolders } from "./build-packages.mjs"
+import { copyOthers, workspaceFolders } from "./build-packages.mjs"
 
 /** A workspace in a temporary folder: its `pnpm-workspace.yaml`, and a package in each folder named. */
 const workspace = (yaml, packages, others = []) => {
@@ -64,5 +64,28 @@ describe("workspaceFolders", () => {
     expect(() => workspaceFolders(partial)).toThrow(/packages\/core-\*/)
     const none = workspace("catalog:\n  effect: 4.2.0\n", [])
     expect(() => workspaceFolders(none)).toThrow(/no `packages:` list/)
+  })
+})
+
+describe("copyOthers", () => {
+  it("copies what tsc leaves behind, but no node_modules, at any depth", () => {
+    const root = mkdtempSync(join(tmpdir(), "daive-build-packages-"))
+    made.push(root)
+    const write = (file) => {
+      mkdirSync(join(root, file, ".."), { recursive: true })
+      writeFileSync(join(root, file), "{}\n")
+    }
+    write("src/theme.css")
+    write("src/node_modules/.vite/x.json")
+    write("src/shared/data.json")
+    write("src/shared/node_modules/.vite/x.json")
+    // What tsc emitted of `src/shared`.
+    write("dist/shared/index.js")
+
+    expect(copyOthers(join(root, "src"), join(root, "dist"))).toBe(2)
+    expect(existsSync(join(root, "dist/theme.css"))).toBe(true)
+    expect(existsSync(join(root, "dist/shared/data.json"))).toBe(true)
+    expect(existsSync(join(root, "dist/node_modules"))).toBe(false)
+    expect(existsSync(join(root, "dist/shared/node_modules"))).toBe(false)
   })
 })

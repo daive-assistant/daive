@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url"
  *   strip types under `node_modules`), and each JavaScript one has its declarations beside it;
  * - no test was packed;
  * - no compiler config was packed (`tsconfig*.json` names files of this checkout);
+ * - nothing of a `node_modules` was packed (a tool's cache left in the sources);
  * - every file or folder a module reads beside itself (`new URL("…", import.meta.url)`) is in the
  *   archive, but those `OUTSIDE` names, with why;
  * - the files a package is read by besides its modules (`REQUIRED_FILES`, the core's web shell,
@@ -261,6 +262,9 @@ export const problemsOf = (folder, root) => {
     }
     if (/(^|\/)tsconfig(\.[^/]+)?\.json$/.test(file)) {
       problems.push(`${file} is a compiler config, which names files of the checkout`)
+    }
+    if (/(^|\/)node_modules\//.test(file)) {
+      problems.push(`${file} is in a node_modules, which is not the package's`)
     }
   }
   for (const file of REQUIRED_FILES[json.name] ?? []) {

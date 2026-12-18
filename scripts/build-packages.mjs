@@ -119,12 +119,13 @@ const holdsTypeScript = (folder) =>
 /**
  * Copies into `to` every file of `from` that tsc left behind; says how many. A folder that holds
  * TypeScript tsc emitted nothing of was left out of the build (the core's web shell): nothing of
- * it is copied either.
+ * it is copied either. A `node_modules` left in the sources by a tool (vitest's cache) is not the
+ * package's: git ignores it, and it would be published in silence.
  */
-const copyOthers = (from, to) => {
+export const copyOthers = (from, to) => {
   let copied = 0
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (isTestOnly(entry.name, entry.isDirectory())) continue
+    if (entry.name === "node_modules" || isTestOnly(entry.name, entry.isDirectory())) continue
     const source = join(from, entry.name)
     const target = join(to, entry.name)
     if (entry.isDirectory()) {
