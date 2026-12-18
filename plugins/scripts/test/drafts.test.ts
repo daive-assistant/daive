@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, TestApp, textKeyOf } from "@daive/sandbox/testing"
 import {
   type CatalogSnapshot,
   type DraftSummary,
@@ -67,13 +67,11 @@ type Draft = Extract<ScriptDraftState, { _tag: "Draft" }>
 
 const isDraft = (state: ScriptDraftState): state is Draft => state._tag === "Draft"
 
-const keyOf = (text: Text): string | null => (isTextKey(text) ? text.key : null)
-
 const refusalOf = (error: Refused | { readonly _tag: string }) => {
   if (error._tag !== "Refused") return assert.fail(`not refused: ${error._tag}`)
   const refused = error as Refused
   return {
-    key: keyOf(refused.message),
+    key: textKeyOf(refused.message),
     issues: (refused.issues ?? []).map((one) => `${one.code}@${one.at ?? ""}`),
   }
 }

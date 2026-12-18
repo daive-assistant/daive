@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, TestApp } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, TestApp, textKeyOf } from "@daive/sandbox/testing"
 import {
   isTextKey,
   literal,
@@ -37,12 +37,6 @@ const first = <A, E, R>(stream: Stream.Stream<A, E, R>, ok: (value: A) => boolea
     Effect.timeout("10 seconds"),
     Effect.map(Option.getOrThrow),
   )
-
-/** The key of a refusal's sentence. */
-const keyOf = (error: { readonly message: unknown }) => {
-  const message = error.message as Parameters<typeof isTextKey>[0]
-  return isTextKey(message) ? message.key : null
-}
 
 const issuesOf = (issues: ReadonlyArray<{ readonly at?: string; readonly code: string }>) =>
   issues.map((issue) => `${issue.code}@${issue.at ?? ""}`)
@@ -117,7 +111,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
         const stale = yield* Effect.flip(
           agents.SaveAgent({ document: review, previous: "review-branch", base: saved.digest }),
         )
-        assert.strictEqual(keyOf(stale), "agents.refused.changed")
+        assert.strictEqual(textKeyOf(stale), "agents.refused.changed")
       }),
     )
 
@@ -131,7 +125,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
             base: null,
           }),
         )
-        assert.strictEqual(keyOf(error), "agents.refused.invalid")
+        assert.strictEqual(textKeyOf(error), "agents.refused.invalid")
         assert.deepStrictEqual(refusedIssuesOf(error), [
           "agents.issue.nameInvalid@name",
           "agents.issue.unknownInput@instructions",
@@ -195,7 +189,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
         assert.isFalse(gone.launchables.some((one) => one.subject.name === "by-the-page"))
         // An agent that is not there: refused with its name.
         const missing = yield* Effect.flip(agents.DeleteAgent({ name: "by-hand" }))
-        assert.strictEqual(keyOf(missing), "agents.refused.unknown")
+        assert.strictEqual(textKeyOf(missing), "agents.refused.unknown")
       }),
     )
   })

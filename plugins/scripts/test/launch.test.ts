@@ -1,5 +1,11 @@
 import { fileURLToPath } from "node:url"
-import { coreClient, pluginClient, SandboxTestApp, sandboxClient } from "@daive/sandbox/testing"
+import {
+  coreClient,
+  pluginClient,
+  SandboxTestApp,
+  sandboxClient,
+  until,
+} from "@daive/sandbox/testing"
 import {
   Allow,
   type CatalogSnapshot,
@@ -30,15 +36,6 @@ const PROJECT = fileURLToPath(new URL("../../../examples/team", import.meta.url)
 const MERGE_REQUEST = { kind: "gitlab.merge_request", id: "1042" } as const
 
 const SCRIPT = { kind: "script", name: REVIEW_AND_TELL.name } as const
-
-/** The first element of `stream` that `test` accepts, within 30 s. */
-const until = <A, E, R>(stream: Stream.Stream<A, E, R>, test: (a: A) => boolean) =>
-  stream.pipe(
-    Stream.filter(test),
-    Stream.runHead,
-    Effect.map(Option.getOrThrow),
-    Effect.timeout("30 seconds"),
-  )
 
 /**
  * Once the module `daive:gitlab` is written: the scripts plugin writes it from the catalog, once
