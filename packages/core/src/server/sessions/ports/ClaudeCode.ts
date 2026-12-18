@@ -16,6 +16,7 @@ import type {
   TurnFinished,
 } from "@daive/sdk/contracts"
 import { Context, type Effect, Schema, type Scope, type Stream } from "effect"
+import type { TaskEvent } from "../domain/taskEvents.ts"
 
 /**
  * The port to Claude Code: the real adapter is `adapters/ClaudeCodeSdk.ts`, the
@@ -173,15 +174,6 @@ export interface SlashCommandsChanged {
   readonly slashCommands: ReadonlyArray<SessionSlashCommand>
 }
 
-/**
- * How many tasks the process runs in the background now (commands, subagents, monitors), told on
- * every change, the turn over or not. None when it opens. Once one ends, Claude Code may answer by
- * itself, without a message: a turn of its own.
- */
-export interface BackgroundTasksChanged {
-  readonly _tag: "BackgroundTasksChanged"
-  readonly count: number
-}
 
 /**
  * Claude Code refused the turn for want of quota. Told right before the `TurnFinished` in error of
@@ -196,11 +188,30 @@ export interface TurnRefused {
   readonly resetsAt: number | null
 }
 
+export type {
+  CallAnswered,
+  Compacted,
+  Compacting,
+  Retrying,
+  RunningTask,
+  Settled,
+  TaskAnswered,
+  TaskCalled,
+  TaskChanged,
+  TaskEvent,
+  TaskProgressed,
+  TaskReported,
+  TaskRetrying,
+  TaskStarted,
+  TasksRunning,
+  TaskUsage,
+} from "../domain/taskEvents.ts"
+
 /** What a process tells of its conversation. */
 export type ConversationEvent =
   | ConversationStarted
   | SlashCommandsChanged
-  | BackgroundTasksChanged
+  | TaskEvent
   | ConversationDraft
   | ContextMeasured
   | ContextWindows

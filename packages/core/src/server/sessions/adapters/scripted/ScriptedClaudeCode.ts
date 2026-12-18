@@ -37,6 +37,7 @@ import {
   ClaudeCodeError,
   type ConversationEvent,
   type ConversationRequest,
+  type RunningTask,
 } from "../../ports/ClaudeCode.ts"
 import { withTurnSpans } from "../turnSpans.ts"
 import { CORE_CONVERSATIONS, echo } from "./conversations/index.ts"
@@ -254,19 +255,21 @@ const contextAt = (turns: number): ReadonlyArray<ConversationEvent> => [
   },
 ]
 
-/** What Claude Code keeps in its transcript: no draft, no structured output. */
-const kept = (event: ConversationEvent): TranscriptEvent | null =>
-  event._tag === "ConversationDraft" ||
-  event._tag === "StructuredOutput" ||
-  event._tag === "ConversationStarted" ||
-  event._tag === "SlashCommandsChanged" ||
-  event._tag === "BackgroundTasksChanged" ||
-  event._tag === "ContextMeasured" ||
-  event._tag === "ContextWindows" ||
-  event._tag === "TurnRefused" ||
-  event._tag === "TurnFinished"
-    ? null
-    : event
+/**
+ * What Claude Code keeps in its transcript: what was said and called, no draft, no structured
+ * output, nothing of its tasks.
+ */
+const kept = (event: ConversationEvent): TranscriptEvent | null => {
+  switch (event._tag) {
+    case "AssistantText":
+    case "AssistantThinking":
+    case "ToolUse":
+    case "ToolResult":
+      return event
+    default:
+      return null
+  }
+}
 
 const failed = (text: string): Outcome => ({ isError: true, text })
 
@@ -297,6 +300,8 @@ export const ScriptedClaudeCode = {
         const childEnv = Option.getOrNull(yield* Effect.serviceOption(ChildEnv))
         const played = yield* Effect.orDie(openPlayed(yield* Home))
         let toolIds = 0
+        // Across processes, as Claude Code's ids: a task of a closed process is never named again.
+        let taskIds = 0
 
         const open = Effect.fn("sessions.ClaudeCode.open")(function* (
           request: ConversationRequest,
@@ -377,13 +382,11 @@ export const ScriptedClaudeCode = {
             })
           /** What it answers, one at a time, in the order they came. */
           const inbox = yield* Queue.unbounded<Inbound>()
-          /** How many tasks run in the background, as Claude Code tells them on every change. */
-          let background = 0
-          const tellBackground = (change: number) =>
-            Effect.suspend(() => {
-              background += change
-              return Queue.offer(events, { _tag: "BackgroundTasksChanged", count: background })
-            })
+          /** The tasks that run in the background, as Claude Code lists them on every change. */
+          const running = new Map<string, RunningTask>()
+          const tellBackground = Effect.suspend(() =>
+            Queue.offer(events, { _tag: "TasksRunning", tasks: [...running.values()] }),
+          )
           let current: Fiber.Fiber<void> | null = null
           let interrupting = false
           /** The turn under way stopped at an ask nobody answered in time (parked). */
@@ -488,11 +491,21 @@ export const ScriptedClaudeCode = {
             // Until its cue, in the process: closing it ends the task. Then Claude Code wakes.
             background: (cue, then) =>
               Effect.gen(function* () {
-                yield* tellBackground(1)
+                const task = `scripted-task-${++taskIds}`
+                running.set(task, {
+                  task,
+                  run: null,
+                  type: "local_bash",
+                  label: cue,
+                  agentType: null,
+                  parent: null,
+                })
+                yield* tellBackground
                 yield* Effect.forkIn(
                   Effect.gen(function* () {
                     yield* hub.wait(cue)
-                    yield* tellBackground(-1)
+                    running.delete(task)
+                    yield* tellBackground
                     yield* Queue.offer(inbox, { _tag: "Wake", turn, message, steps: then })
                   }),
                   scope,

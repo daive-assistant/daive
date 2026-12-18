@@ -51,26 +51,29 @@ describe("eventsOf", () => {
     )
   })
 
-  it("counts the tasks that run in the background, Claude Code's own watchers left out", () => {
+  it("lists the tasks that run in the background, Claude Code's own watchers left out", () => {
     const task = (id: string, ambient?: boolean) => ({
       task_id: id,
       task_type: "local_bash",
       description: id,
       ...(ambient === undefined ? {} : { ambient }),
     })
+    const [running] = eventsOf(
+      sent({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: [task("watch"), task("agent", false), task("watcher", true)],
+      }),
+    )
+    assert.strictEqual(running?._tag, "TasksRunning")
+    if (running?._tag !== "TasksRunning") return
     assert.deepStrictEqual(
-      eventsOf(
-        sent({
-          type: "system",
-          subtype: "background_tasks_changed",
-          tasks: [task("watch"), task("agent", false), task("watcher", true)],
-        }),
-      ),
-      [{ _tag: "BackgroundTasksChanged", count: 2 }],
+      running.tasks.map((one) => one.task),
+      ["watch", "agent"],
     )
     assert.deepStrictEqual(
       eventsOf(sent({ type: "system", subtype: "background_tasks_changed", tasks: [] })),
-      [{ _tag: "BackgroundTasksChanged", count: 0 }],
+      [{ _tag: "TasksRunning", tasks: [] }],
     )
   })
 

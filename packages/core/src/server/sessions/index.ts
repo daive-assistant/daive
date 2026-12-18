@@ -9,6 +9,7 @@ import { PathCompletions } from "./application/PathCompletions.ts"
 import { Quota } from "./application/Quota.ts"
 import { SessionCommands } from "./application/SessionCommands.ts"
 import { SessionsService } from "./application/SessionsLive.ts"
+import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
 export { SilentNotices } from "./adapters/SilentNotices.ts"
@@ -97,6 +98,8 @@ export const SessionsLive = Layer.merge(PathCompletions.layer, SessionCommands.l
   Layer.provideMerge(
     SessionsService.pipe(
       Layer.provideMerge(ToolRegistry.layer),
+      // The books of the sessions' tasks: the context's own, never handed on from here.
+      Layer.provideMerge(TaskBooks.layer),
       // One cached read of the plan's limits, for the header and for a turn that was refused.
       Layer.provideMerge(Quota.layer),
     ),
