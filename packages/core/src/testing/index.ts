@@ -190,12 +190,14 @@ export const coreClient: Effect.Effect<
   Scope.Scope | HttpServer.HttpServer | AccessToken
 > = clientAt(CORE_RPC_PATH, CoreRpcs)
 
-/** A client of the RPCs of the plugin `id`, on its own WebSocket. */
-export const pluginClient = <R extends Rpc.Any>(
-  id: string,
-  group: RpcGroup.RpcGroup<R>,
+/** The RPCs of a plugin's handle, `never` when it has none. */
+type RpcsOfPlugin<H> = H extends { readonly rpcs: RpcGroup.RpcGroup<infer R> } ? R : never
+
+/** A client of the RPCs of the plugin `plugin` (its handle), on its own WebSocket. */
+export const pluginClient = <H extends { readonly id: string; readonly rpcs: RpcGroup.Any }>(
+  plugin: H,
 ): Effect.Effect<
-  RpcClient.RpcClient<R, RpcClientError.RpcClientError>,
+  RpcClient.RpcClient<RpcsOfPlugin<H>, RpcClientError.RpcClientError>,
   never,
   Scope.Scope | HttpServer.HttpServer | AccessToken
-> => clientAt(pluginRpcPath(id), group)
+> => clientAt(pluginRpcPath(plugin.id), plugin.rpcs as RpcGroup.RpcGroup<RpcsOfPlugin<H>>)

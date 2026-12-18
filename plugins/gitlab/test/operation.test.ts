@@ -31,7 +31,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Option, Redacted, Stream, SubscriptionRef } from "effect"
 import { pipelineFails, pipelinePasses } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
-import { GitLabRpcs, type GitLabState } from "../src/shared/index.ts"
+import type { GitLabState } from "../src/shared/index.ts"
+import { GitLabPlugin } from "../src/shared/plugin.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
 
 /**
@@ -77,7 +78,7 @@ const connect = (url: string, allowWrites: boolean) =>
       name: "token",
       value: Redacted.make(FAKE_TOKEN),
     })
-    const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+    const gitlab = yield* pluginClient(GitLabPlugin)
     yield* until(gitlab.WatchMergeRequestViews(), (state) => mineOf(state).length > 0)
     yield* until(core.WatchTargets({ refs: [MR_42] }), (all: ReadonlyArray<TargetLookup>) =>
       all.every((one) => one._tag === "Found"),

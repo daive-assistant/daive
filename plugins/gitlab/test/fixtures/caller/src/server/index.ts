@@ -1,4 +1,5 @@
 import { type ActionDef, literal, type Value, WORKSPACE_KIND } from "@daive/sdk/contracts"
+import { definePlugin } from "@daive/sdk/plugin"
 import { Catalog, defineServerPlugin, type RunScope } from "@daive/sdk/server"
 import { Effect, Layer, Stream } from "effect"
 
@@ -57,7 +58,7 @@ const body = (scope: RunScope) =>
     yield* scope.output("result", JSON.stringify(result))
   })
 
-export default defineServerPlugin({
+export default defineServerPlugin(definePlugin("caller", {}), {
   layer: Layer.effectDiscard(
     Effect.gen(function* () {
       const catalog = yield* Catalog

@@ -193,7 +193,7 @@ export const Seeds = (
               Effect.asVoid(settings.save(id, values)).pipe(
                 orBroken(`${id} could not save its settings`),
               ),
-            secret: (name, value) =>
+            secret: ({ name }, value) =>
               Effect.asVoid(secrets.set(id, name, Redacted.make(value))).pipe(
                 orBroken(`${id} could not save its secret ${name}`),
               ),

@@ -111,7 +111,20 @@ export const loadSandboxPlugins = (
           message: `The sandbox entry of ${source.id} exports no defineSandboxPlugin by default.`,
         })
       }
-      loaded.push({ id: source.id, directory: source.directory, entry: entry as SandboxPlugin })
+      const declared: unknown = (entry as { readonly id?: unknown }).id
+      if (declared !== source.id) {
+        return yield* new SandboxPluginFailed({
+          message:
+            typeof declared === "string"
+              ? `The plugin ${source.id} cannot start: its sandbox side is declared for ${declared}; its manifest says ${source.id}.`
+              : `The sandbox entry of ${source.id} exports no defineSandboxPlugin by default.`,
+        })
+      }
+      loaded.push({
+        id: source.id,
+        directory: source.directory,
+        entry: entry as unknown as SandboxPlugin,
+      })
     }
     return loaded
   })

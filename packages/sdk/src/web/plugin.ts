@@ -16,6 +16,7 @@ import type {
   ToolResult,
   ToolUse,
 } from "../contracts/index.ts"
+import type { AnyPluginHandle } from "../plugin/index.ts"
 import type { LucideIcon, Tint } from "../ui/index.ts"
 import type { Host } from "./host.tsx"
 import { pluginRoute } from "./router.tsx"
@@ -349,6 +350,8 @@ export interface SettingsSectionProps {
  * whose names are global (`agent`): the first plugin that gives one keeps it.
  */
 export interface WebPlugin {
+  /** The id of its handle: the shell refuses to load it when its manifest says another. */
+  readonly id: string
   readonly pages?: ReadonlyArray<PluginPage>
   readonly navigation?: ReadonlyArray<NavigationEntry>
   /**
@@ -401,7 +404,11 @@ export interface WebPlugin {
   readonly background?: ComponentType
 }
 
-export const defineWebPlugin = (plugin: WebPlugin): WebPlugin => plugin
+/** The web side of the plugin `plugin` (its handle, `definePlugin`), the default export of its web entry. */
+export const defineWebPlugin = (
+  plugin: Pick<AnyPluginHandle, "id">,
+  side: Omit<WebPlugin, "id">,
+): WebPlugin => ({ ...side, id: plugin.id })
 
 /** The name Claude Code gives the tool `name` of the plugin `plugin` (`sessionTool`). */
 export const daiveToolName = (plugin: string, name: string) =>

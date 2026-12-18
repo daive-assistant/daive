@@ -6,7 +6,7 @@ import { newDraftId, type Session } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Option, Stream } from "effect"
-import { AgentRpcs, emptyDocument } from "../src/shared/index.ts"
+import { AgentsPlugin, emptyDocument } from "../src/shared/index.ts"
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
@@ -27,7 +27,7 @@ describe("a new agent's editor", () => {
       const home = `${root}/home`
       const drafts = () => readdirSync(join(home, "data", "agents", "drafts"))
       yield* Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const core = yield* coreClient
         // What the page calls as it opens, empty, from a template or a copy, Claude beside it.
         yield* Effect.all([

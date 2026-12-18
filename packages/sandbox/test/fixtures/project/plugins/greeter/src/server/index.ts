@@ -1,6 +1,6 @@
-import { literal } from "@daive/sdk/i18n"
 import { defineServerPlugin, PluginContext } from "@daive/sdk/server"
 import { Effect, FileSystem, Layer, Path } from "effect"
+import { Greeter } from "../shared/plugin.ts"
 
 /** What it writes at load in its folder for what the person writes with it. */
 export const AUTHORED_FILE = "loaded.json"
@@ -9,7 +9,7 @@ export const AUTHORED_FILE = "loaded.json"
  * Its settings, which its sandbox entry seeds, and a file it writes at load where it keeps what
  * the person writes with it: in a sandbox, under the sandbox's home.
  */
-export default defineServerPlugin({
+export default defineServerPlugin(Greeter, {
   layer: Layer.effectDiscard(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -21,8 +21,4 @@ export default defineServerPlugin({
       )
     }),
   ),
-  settings: [
-    { type: "text", name: "greeting", label: literal("Greeting"), default: "Hello" },
-    { type: "secret", name: "apiKey", label: literal("API key") },
-  ],
 })

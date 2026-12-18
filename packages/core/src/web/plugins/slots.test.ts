@@ -6,7 +6,11 @@ const Icon = () => null
 const Card = () => null
 const text = (literal: string) => ({ literal })
 
-const plugin = (id: string, web: WebPlugin): LoadedPlugin => ({ id, name: id, web })
+const plugin = (id: string, web: Omit<WebPlugin, "id">): LoadedPlugin => ({
+  id,
+  name: id,
+  web: { ...web, id },
+})
 
 const merged = (plugins: ReadonlyArray<LoadedPlugin>) => {
   const told: Array<string> = []

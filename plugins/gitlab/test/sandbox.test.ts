@@ -23,7 +23,8 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
-import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.ts"
+import { type GitLabState, referenceOf } from "../src/shared/index.ts"
+import { GitLabPlugin } from "../src/shared/plugin.ts"
 
 /** The project of the example, whose sandbox these tests run (on a home of their own). */
 const PROJECT = fileURLToPath(new URL("../../../examples/gitlab", import.meta.url))
@@ -64,7 +65,7 @@ describe("the sandbox of the GitLab plugin", () => {
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxClient
           const core = yield* coreClient
-          const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+          const gitlab = yield* pluginClient(GitLabPlugin)
 
           // The seed points the plugin at the fake, on the loopback, its token in the vault.
           const info = yield* sandbox.ListSandboxInfo()
@@ -275,7 +276,7 @@ describe("the sandbox of the GitLab plugin", () => {
         const info = yield* (yield* sandboxClient).ListSandboxInfo()
         assert.strictEqual(info.profile, "empty")
         assert.isDefined(info.remotes.gitlab)
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
         assert.strictEqual(state._tag, "NotConfigured")
         const core = yield* coreClient

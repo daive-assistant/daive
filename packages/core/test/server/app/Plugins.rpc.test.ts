@@ -8,12 +8,12 @@ import { HttpServer } from "effect/http"
 import { Home } from "../../../src/server/platform/index.ts"
 import { Plugins } from "../../../src/server/plugins/index.ts"
 import { accessHeaders, coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
+import { Greeter } from "../../fixtures/plugins/greeter/src/shared/plugin.ts"
 import { first, keyOf } from "../../helpers.ts"
 
 /**
  * The test plugins: one with RPCs and a file, one that cannot load, one that needs it, one bare,
- * and one whose id is a folder a project keeps for itself.
+ * one whose id is a folder a project keeps for itself, and one whose handle names another id.
  */
 const PLUGINS = fileURLToPath(new URL("../../fixtures/plugins", import.meta.url))
 /** Every line the app logs, with the plugin its annotations name. */
@@ -26,7 +26,7 @@ const Collected = Logger.layer([
 ])
 
 const App = TestApp({
-  plugins: ["greeter", "broken", "needs-broken", "quiet", "reserved"].map((id) =>
+  plugins: ["greeter", "broken", "needs-broken", "quiet", "reserved", "misnamed"].map((id) =>
     join(PLUGINS, id),
   ),
 }).pipe(Layer.provide(Collected))
@@ -58,6 +58,7 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
           [
             { id: "broken", state: "failed", server: true, web: false },
             { id: "greeter", state: "active", server: true, web: false },
+            { id: "misnamed", state: "failed", server: true, web: false },
             { id: "needs-broken", state: "failed", server: false, web: false },
             { id: "quiet", state: "active", server: false, web: false },
             { id: "fixtures", state: "failed", server: true, web: false },
@@ -81,6 +82,11 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
           key: "core.plugins.authoredReserved",
           params: { id: "fixtures" },
         })
+        // Its handle names another plugin: what it reads and serves would be under that name.
+        assert.deepStrictEqual(errorOf("misnamed"), {
+          key: "core.plugins.sideDeclaredFor",
+          params: { side: "server", declared: "misnamd", manifest: "misnamed" },
+        })
         assert.isNull(errorOf("greeter"))
         assert.isNull(errorOf("quiet"))
         // The service gives what the RPC gives.
@@ -92,7 +98,7 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
   describe("a loaded plugin", () => {
     it.effect("answers its RPCs on its own WebSocket, with what the core gave it", () =>
       Effect.gen(function* () {
-        const greeter = yield* pluginClient("greeter", GreeterRpcs)
+        const greeter = yield* pluginClient(Greeter)
         assert.strictEqual(yield* greeter.Greet({ name: "Ada" }), "Hello, Ada (#1)")
         assert.strictEqual(yield* greeter.Greet({ name: "Grace" }), "Hello, Grace (#2)")
         const about = yield* greeter.About()
@@ -103,7 +109,7 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
           dataDirectory: join(home.directory, "data", "greeter"),
           // Under the test's home, never in a project; made only once the plugin writes there.
           authoredDirectory: join(home.directory, "authored", "greeter"),
-          plugins: ["broken", "greeter", "needs-broken", "quiet", "fixtures"],
+          plugins: ["broken", "greeter", "misnamed", "needs-broken", "quiet", "fixtures"],
         })
         // Its file is in its data folder, as the core keeps its own.
         const fs = yield* FileSystem.FileSystem
@@ -115,7 +121,7 @@ layer(App, { excludeTestServices: true })("plugins over WebSocket", (it) => {
 
     it.effect("has its log lines say they are its own, and the core's say which failed", () =>
       Effect.gen(function* () {
-        const greeter = yield* pluginClient("greeter", GreeterRpcs)
+        const greeter = yield* pluginClient(Greeter)
         yield* greeter.Greet({ name: "Linus" })
         const greeted = logged.filter(({ message }) => JSON.stringify(message).includes("Greeted"))
         assert.isAbove(greeted.length, 0)

@@ -6,6 +6,7 @@ import {
   step,
 } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path } from "effect"
+import { Hello } from "../shared/plugin.ts"
 
 /** Where the waves are written, in the sandbox's own user home. */
 export const WAVES_FILE = "waves.txt"
@@ -14,7 +15,7 @@ export const WAVES_FILE = "waves.txt"
 export const SEEDED_COUNT = 3
 
 /** Only the sandbox loads this: a world for the plugin, a cue, and Claude Code scripted. */
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(Hello, {
   // Written as the plugin writes it: a counter that already holds greetings.
   seed: (seed) =>
     Effect.gen(function* () {

@@ -1,6 +1,7 @@
 import { type ActionLook, defineWebPlugin } from "@daive/sdk/web"
 import { FileTerminal, ScrollText } from "lucide-react"
 import { ScriptMessages } from "../messages.ts"
+import { ScriptsPlugin } from "../shared/plugin.ts"
 import { scriptsBadgeAtom } from "./data/scripts.ts"
 import { ScriptDraftPage, ScriptEditorPage } from "./pages/ScriptEditorPage.tsx"
 import { ScriptsPage } from "./pages/ScriptsPage.tsx"
@@ -11,7 +12,7 @@ import { ScriptsPage } from "./pages/ScriptsPage.tsx"
  */
 const scriptActionLook: ActionLook = { icon: FileTerminal, tint: "violet" }
 
-export default defineWebPlugin({
+export default defineWebPlugin(ScriptsPlugin, {
   actionLooks: { script: scriptActionLook },
   pages: [
     { path: "/", component: ScriptsPage, title: ScriptMessages.text("page.title") },

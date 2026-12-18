@@ -10,6 +10,8 @@ export const PluginsMessages = defineMessages("core.plugins", {
     loadTimedOut: (p: { ms: number }, f: Formatters) =>
       `It did not finish loading within ${f.duration(p.ms)}: its server side may wait for something that never comes.`,
     needsItself: (p: { through: string }) => `It needs itself, through ${p.through}.`,
+    sideDeclaredFor: (p: { side: string; declared: string; manifest: string }) =>
+      `Its ${p.side} side is declared for ${p.declared}; its manifest says ${p.manifest}.`,
     authoredReserved: (p: { id: string }) =>
       `Its id ${p.id} is the name of a folder a project keeps for itself: what I write with it would land there. Its author must give it another id.`,
     "category.claude": "Claude",

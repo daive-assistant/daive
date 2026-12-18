@@ -47,9 +47,10 @@ import { APPROVALS_FILE, ApprovalsFile } from "../src/server/domain/approvals.ts
 import { scriptJsonOf, scriptTsconfigOf } from "../src/server/domain/scriptFolder.ts"
 import { fingerprintsOfTexts } from "../src/shared/folderDigest.ts"
 import { scriptFileIssues } from "../src/shared/issues.ts"
-import { type ScriptDraftState, ScriptRpcs } from "../src/shared/rpcs.ts"
+import { ScriptsPlugin } from "../src/shared/plugin.ts"
+import type { ScriptDraftState } from "../src/shared/rpcs.ts"
 import type { ScriptFile, ScriptInfo } from "../src/shared/script.ts"
-import { ProbeRpcs } from "./fixtures/probe/src/shared/rpcs.ts"
+import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
 
 // The real app and real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
@@ -226,7 +227,7 @@ describe("the scripts plugin in the sandbox", () => {
     () =>
       onReady(
         Effect.gen(function* () {
-          const scripts = yield* pluginClient("scripts", ScriptRpcs)
+          const scripts = yield* pluginClient(ScriptsPlugin)
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           const listed = yield* until(
             scripts.WatchScripts(),
@@ -366,7 +367,7 @@ describe("the scripts plugin in the sandbox", () => {
   it.live("keeps the seed's other approvals when the plugin writes its first approval", () =>
     onReady(
       Effect.gen(function* () {
-        const scripts = yield* pluginClient("scripts", ScriptRpcs)
+        const scripts = yield* pluginClient(ScriptsPlugin)
         const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
         yield* offered(SUMMARIZE.name)
         const seeded = approvalsOn(home)
@@ -414,7 +415,7 @@ describe("the scripts plugin in the sandbox", () => {
       onReady(
         Effect.gen(function* () {
           const core = yield* coreClient
-          const scripts = yield* pluginClient("scripts", ScriptRpcs)
+          const scripts = yield* pluginClient(ScriptsPlugin)
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           yield* mergeRequestRead
           const { id } = yield* scripts.CreateScriptDraft({
@@ -572,7 +573,7 @@ describe("« Ready for review », the scripts' milestone in the team's sandbox",
     () =>
       onReady(
         Effect.gen(function* () {
-          const probe = yield* pluginClient("probe", ProbeRpcs)
+          const probe = yield* pluginClient(Probe)
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           yield* mergeRequestRead
           yield* offered(READY_FOR_REVIEW.name)

@@ -6,6 +6,7 @@ import {
   step,
 } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path, Schema } from "effect"
+import { Greeter } from "../shared/plugin.ts"
 
 /** Where the visitors the cue lets in are written, in the sandbox's own user home. */
 export const VISITORS_FILE = "visitors.txt"
@@ -24,13 +25,13 @@ const visit = (name: string) =>
     yield* fs.writeFileString(file, `${before}${name}\n`)
   })
 
-export default defineSandboxPlugin({
+export default defineSandboxPlugin(Greeter, {
   seed: (seed) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       yield* seed.settings.save({ greeting: "Welcome" })
-      yield* seed.settings.secret("apiKey", "sandbox-only-key")
+      yield* seed.settings.secret(Greeter.settings.apiKey, "sandbox-only-key")
       yield* fs.writeFileString(path.join(seed.dataDirectory, "seeded.txt"), seed.profile)
       // What the person would have written with it, made where the plugin keeps it.
       yield* fs.makeDirectory(seed.authoredDirectory, { recursive: true })

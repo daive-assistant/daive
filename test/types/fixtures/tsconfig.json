@@ -1,0 +1,9 @@
+{
+  // Not a project of the workspace: `plugin.test.ts` runs tsc on these files, which are wrong on
+  // purpose, and compares what it says with `../plugin.errors.txt`.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}

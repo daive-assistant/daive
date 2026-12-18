@@ -17,7 +17,7 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import {
   conversation as conversationOf,
   eventually,
@@ -127,7 +127,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
   describe("what a plugin tells the person", () => {
     it.effect("is sent under its own id, of a kind it declared, and reaches every page", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const sent = yield* tally.Notify({ kind: "tickAdded", title: "One" })
         assert.strictEqual(sent.source, "tally")
         assert.strictEqual(sent.level, "info")
@@ -146,7 +146,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("comes with what its data source read: a new row, told once, about that row", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* first(client.WatchDataSources(), (all) =>
           all.some((one) => one.id === TICKS && one.readAt !== null),
         )
@@ -165,7 +165,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("are read one by one, by the page I look at, or all at once", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const one = yield* tally.Notify({ kind: "tickAdded", title: "Read me" })
         const other = yield* tally.Notify({ kind: "tickAdded", title: "Not yet" })
         yield* tally.Bump()
@@ -193,7 +193,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
     it.effect("are forgotten one by one, or all at once", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const one = yield* tally.Notify({ kind: "tickAdded", title: "Forget me" })
         const other = yield* tally.Notify({ kind: "tickAdded", title: "Keep me" })
         yield* client.DismissNotifications({ ids: [one.id] })
@@ -209,7 +209,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
   describe("a kind I turned off", () => {
     it.effect("is neither kept nor shown, until I turn it on again", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         yield* choose({ muted: [noticeKey("tally", "tickAdded")] })
         // Its plugin is answered as if it were sent.
         const muted = yield* tally.Notify({ kind: "tickAdded", title: "Muted" })
@@ -225,7 +225,7 @@ layer(TestApp({ plugins: [TALLY], conversations: [HOLDS, FAILS] }), {
 
     it.effect("is one that is off by default, shown only once I turned it on", () =>
       Effect.gen(function* () {
-        const tally = yield* pluginClient("tally", TallyRpcs)
+        const tally = yield* pluginClient(Tally)
         const off = yield* tally.Notify({ kind: "digest", title: "Unasked" })
         yield* choose({ unmuted: [noticeKey("tally", "digest")] })
         const on = yield* tally.Notify({ kind: "digest", title: "Asked" })

@@ -11,7 +11,7 @@ import { Effect, Fiber, FileSystem, Stream } from "effect"
 import { EVENTS_FOLDER } from "../../../src/server/events/index.ts"
 import { Home } from "../../../src/server/platform/index.ts"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { TallyRpcs } from "../../fixtures/plugins/tally/src/shared/rpcs.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
 import { eventually, first, keyOf, TALLY } from "../../helpers.ts"
 
 const TICKS = dataSourceId("tally", "ticks", "all")
@@ -72,7 +72,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
       it.effect("reach every page that watches, at once and then as they come", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const tally = yield* pluginClient("tally", TallyRpcs)
+          const tally = yield* pluginClient(Tally)
           const filter = { names: ["tally.reset"] }
           assert.strictEqual((yield* first(client.WatchEvents({ filter }))).total, 0)
           const watching = yield* client.WatchEvents({ filter }).pipe(
@@ -99,7 +99,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
 
       it.effect("are its own or custom ones: any other is refused, with why", () =>
         Effect.gen(function* () {
-          const tally = yield* pluginClient("tally", TallyRpcs)
+          const tally = yield* pluginClient(Tally)
           const refusalOf = (name: string) =>
             Effect.map(Effect.flip(tally.Dispatch({ name })), keyOf)
           assert.strictEqual(yield* refusalOf("greeter.hello"), "core.events.refused.namespace")
@@ -124,7 +124,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
 
       it.effect("are dispatched once for a name and a key", () =>
         Effect.gen(function* () {
-          const tally = yield* pluginClient("tally", TallyRpcs)
+          const tally = yield* pluginClient(Tally)
           const once = yield* tally.Dispatch({ name: "tally.reset", key: "monday" })
           const twice = yield* tally.Dispatch({ name: "tally.reset", key: "monday" })
           assert.isFalse(once.duplicate)
@@ -135,7 +135,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
 
       it.effect("are read by a plugin that follows them, in order, and kept in the home", () =>
         Effect.gen(function* () {
-          const tally = yield* pluginClient("tally", TallyRpcs)
+          const tally = yield* pluginClient(Tally)
           yield* tally.Dispatch({ name: "custom.first" })
           yield* tally.Dispatch({ name: "custom.second" })
           const followed = yield* eventually(tally.Followed(), (names) =>
@@ -154,7 +154,7 @@ layer(TestApp({ plugins: [TALLY] }), { excludeTestServices: true })(
       it.effect("is told once: a new row is an event about it, a row read again is none", () =>
         Effect.gen(function* () {
           const client = yield* coreClient
-          const tally = yield* pluginClient("tally", TallyRpcs)
+          const tally = yield* pluginClient(Tally)
           // The first read of the instance tells nobody: it has ended before a tick is added.
           yield* first(client.WatchDataSources(), (all) =>
             all.some((one) => one.id === TICKS && one.readAt !== null),

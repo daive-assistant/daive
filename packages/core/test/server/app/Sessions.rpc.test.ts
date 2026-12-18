@@ -23,7 +23,7 @@ import {
   Scripted,
   TestApp,
 } from "../../../src/testing/index.ts"
-import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
+import { Greeter } from "../../fixtures/plugins/greeter/src/shared/plugin.ts"
 import {
   conversation as conversationOf,
   FIXTURE_PLUGINS,
@@ -726,7 +726,7 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS] }), { excludeTestSer
     it.effect("starts in my default mode when a plugin gives none, and in the one it gives", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
-        const greeter = yield* pluginClient("greeter", GreeterRpcs)
+        const greeter = yield* pluginClient(Greeter)
         const sessions = yield* HeldSessions
         yield* defaultModeIs("auto")
 

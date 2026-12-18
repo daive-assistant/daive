@@ -14,6 +14,7 @@ import type {
   PluginManifest,
   SettingsField,
 } from "../contracts/index.ts"
+import type { AnyPluginHandle } from "../plugin/index.ts"
 import type { Catalog } from "./Catalog.ts"
 import type { ChildEnv } from "./ChildEnv.ts"
 import type { Events } from "./Events.ts"
@@ -110,6 +111,8 @@ export type PluginEnv =
 
 /** What a server side exports by default, as the core reads it. */
 export interface ServerPlugin {
+  /** The id of its handle: the core refuses to load it when its manifest says another. */
+  readonly id: string
   // biome-ignore lint/suspicious/noExplicitAny: the core serves groups of any RPCs
   readonly rpcs?: RpcGroup.RpcGroup<any> | undefined
   // biome-ignore lint/suspicious/noExplicitAny: checked by `defineServerPlugin`
@@ -124,18 +127,22 @@ export interface ServerPlugin {
   readonly store?: StoreSpec | undefined
 }
 
+/** The RPCs of the handle `H`, `never` when it has none. */
+type HandledRpcs<H extends AnyPluginHandle> =
+  H["rpcs"] extends RpcGroup.RpcGroup<infer R> ? R : never
+
 /**
- * The server side of a plugin, the default export of its server entry.
+ * The server side of the plugin `plugin` (its handle, `definePlugin`), the default export of its
+ * server entry.
  *
- * - `rpcs`: the RPCs its web side calls, served on a WebSocket of its own (`pluginRpcPath`).
- *   Declare the group in a module both sides import (`src/shared/`).
+ * - The handle's `rpcs`: the RPCs its web side calls, served on a WebSocket of its own
+ *   (`pluginRpcPath`). Its `settings`: its tab under Settings › Plugins, static data; a project
+ *   may fix some of the values in its `daive.config.ts`. "Test connection" is code: the layer
+ *   calls `PluginSettings.registerCheck(check)`.
  * - `layer`: built once when the plugin is loaded, in a scope that closes when the server stops.
- *   It must give the handlers of `rpcs` (`rpcs.toLayer(...)`); what else it gives, the plugins
- *   that depend on this one find in their own layer. It may need `PluginEnv` and what the plugins
- *   it depends on give (`Deps`).
- * - `settings`: its tab under Settings › Plugins, static data; a project may fix some of the
- *   values in its `daive.config.ts`. "Test connection" is code: the layer calls
- *   `PluginSettings.registerCheck(check)`.
+ *   It must give the handlers of the handle's `rpcs` (`rpcs.toLayer(...)`); what else it gives,
+ *   the plugins that depend on this one find in their own layer. It may need `PluginEnv` and what
+ *   the plugins it depends on give (`Deps`).
  * - `notices`: the kinds of notification it sends (`Notifications.notify`), each by a name of its
  *   own (`pipelineFailed`); the person mutes them one by one in Settings › Notifications.
  * - `events`: the kinds of event it records (`Events.dispatch`, `Journal.append`), each by a name
@@ -144,19 +151,25 @@ export interface ServerPlugin {
  * - `store`: what it keeps of an outside service (`defineStore`): its kinds of rows and its data
  *   sources. The reading is code: the layer gives each source its reader (`Store.source`).
  *
- * What is declared here is data, checked when the plugin is loaded: a declaration that is not one
- * fails the load, with why.
+ * What is declared is data, checked when the plugin is loaded: a declaration that is not one fails
+ * the load, with why; so does a handle whose id is not its manifest's.
  */
 export const defineServerPlugin = <
-  Rpcs extends Rpc.Any = never,
+  H extends AnyPluginHandle,
   Provides = never,
   E = never,
   Deps = never,
->(plugin: {
-  readonly rpcs?: RpcGroup.RpcGroup<Rpcs>
-  readonly layer: Layer.Layer<Rpc.ToHandler<Rpcs> | Provides, E, PluginEnv | Deps>
-  readonly settings?: ReadonlyArray<SettingsField>
-  readonly notices?: ReadonlyArray<NoticeKind>
-  readonly events?: ReadonlyArray<EventDeclaration>
-  readonly store?: StoreSpec
-}): ServerPlugin => plugin
+>(
+  plugin: H,
+  side: {
+    readonly layer: Layer.Layer<Rpc.ToHandler<HandledRpcs<H>> | Provides, E, PluginEnv | Deps>
+    readonly notices?: ReadonlyArray<NoticeKind>
+    readonly events?: ReadonlyArray<EventDeclaration>
+    readonly store?: StoreSpec
+  },
+): ServerPlugin => ({
+  ...side,
+  id: plugin.id,
+  rpcs: plugin.rpcs as ServerPlugin["rpcs"],
+  settings: plugin.declared.settings,
+})

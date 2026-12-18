@@ -30,9 +30,9 @@ import {
   testNameOf,
   UNLAUNCHED_KEPT_MS,
 } from "../src/server/domain/tests.ts"
-import { ScriptRpcs } from "../src/shared/rpcs.ts"
+import { ScriptsPlugin } from "../src/shared/plugin.ts"
 import type { ScriptFile } from "../src/shared/script.ts"
-import { ProbeRpcs } from "./fixtures/probe/src/shared/rpcs.ts"
+import { Probe } from "./fixtures/probe/src/shared/plugin.ts"
 
 // The real app, real processes of Node: slower than the default under load.
 vi.setConfig({ testTimeout: 90_000 })
@@ -99,8 +99,8 @@ const codeOf = (kind: string) =>
 
 const HELPER = "export const twice = (word: string): string => word + word\n"
 
-const scriptsClient = pluginClient("scripts", ScriptRpcs)
-const probeClient = pluginClient("probe", ProbeRpcs)
+const scriptsClient = pluginClient(ScriptsPlugin)
+const probeClient = pluginClient(Probe)
 
 interface Ctx {
   readonly client: Effect.Success<typeof coreClient>

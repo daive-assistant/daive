@@ -234,11 +234,12 @@ export const manifestViolations = (
  * The entries a published package must export, by its folder: what other packages and the
  * `daive` command reach it by. The command starts the sandbox's entry (`./main`) and builds a
  * sandbox's interface with its Devtools (`./web`); a plugin's tests take its harness
- * (`./testing`); a plugin's sandbox entry is written with the SDK's sandbox part (`./sandbox`).
+ * (`./testing`); a plugin's sandbox entry is written with the SDK's sandbox part (`./sandbox`),
+ * and every side of a plugin with its handle (`./plugin`).
  */
 export const REQUIRED_EXPORTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "packages/sandbox": ["./main", "./testing", "./web"],
-  "packages/sdk": ["./contracts", "./i18n", "./server", "./web", "./sandbox"],
+  "packages/sdk": ["./contracts", "./i18n", "./plugin", "./server", "./web", "./sandbox"],
 }
 
 /** The required entries (`REQUIRED_EXPORTS`) a manifest does not export, one line each. */

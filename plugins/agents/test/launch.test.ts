@@ -12,7 +12,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { type AgentDocument, AgentRpcs, DOCUMENT_VERSION } from "../src/shared/index.ts"
+import { type AgentDocument, AgentsPlugin, DOCUMENT_VERSION } from "../src/shared/index.ts"
 
 /** A project with this plugin and the GitLab plugin, whose sandbox the test runs. */
 const PROJECT = fileURLToPath(new URL("./fixtures/team", import.meta.url))
@@ -39,7 +39,7 @@ describe("an agent launched on a merge request", () => {
       Effect.gen(function* () {
         yield* Effect.gen(function* () {
           const core = yield* coreClient
-          const agents = yield* pluginClient("agents", AgentRpcs)
+          const agents = yield* pluginClient(AgentsPlugin)
           yield* agents.SaveAgent({ document: reviewer, previous: null, base: null })
 
           // The agent is an action on the merge request, which is a target in the workspace `api`.

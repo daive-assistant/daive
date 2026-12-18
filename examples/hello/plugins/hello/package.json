@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./shared": "./src/shared/rpcs.ts",
+    "./shared": "./src/shared/plugin.ts",
     "./server": "./src/server/index.ts",
     "./web": "./src/web/index.tsx",
     "./sandbox": "./src/sandbox/index.ts",

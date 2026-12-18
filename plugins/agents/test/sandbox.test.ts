@@ -32,7 +32,7 @@ import sandbox, {
   FIX_THE_PIPELINE_COMMENT,
   seededAgents,
 } from "../src/sandbox/index.ts"
-import { AgentRpcs, agentIssues, environmentIssues } from "../src/shared/index.ts"
+import { AgentsPlugin, agentIssues, environmentIssues } from "../src/shared/index.ts"
 
 /** A project with this plugin and the GitLab plugin, whose sandbox these tests run. */
 const PROJECT = fileURLToPath(new URL("./fixtures/team", import.meta.url))
@@ -151,7 +151,7 @@ describe("the agents plugin in the sandbox", () => {
     () =>
       onReady(
         Effect.gen(function* () {
-          const agents = yield* pluginClient("agents", AgentRpcs)
+          const agents = yield* pluginClient(AgentsPlugin)
           const core = yield* coreClient
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
           const listed = yield* until(agents.WatchAgents(), (all) => all.length === 2)

@@ -7,14 +7,10 @@ import {
 } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HelloMessages } from "../messages.ts"
-import { HelloRpcs } from "../shared/rpcs.ts"
+import { Hello, HelloRpcs } from "../shared/plugin.ts"
 
 /** The one file the plugin keeps: how many greetings it has given. */
 const Counter = Schema.Struct({ version: Schema.Literal(1), count: Schema.Number })
-
-/** The plugin's setting, as it reads it: the project's value, else the saved one, else the default. */
-const HelloSettings = Schema.Struct({ greeting: Schema.String })
-const DEFAULT_GREETING = "Hello"
 
 /** Greets someone and counts it, whether the page or a session asks. */
 class Greetings extends Context.Service<
@@ -35,9 +31,8 @@ class Greetings extends Context.Service<
             .file("counter.json", { schema: Counter, version: 1, empty: { version: 1, count: 0 } })
             .pipe(Effect.orDie)
           const { count } = yield* counter.update((value) => ({ ...value, count: value.count + 1 }))
-          const { greeting } = yield* settings
-            .read(HelloSettings)
-            .pipe(Effect.orElseSucceed(() => ({ greeting: DEFAULT_GREETING })))
+          // The project's value, else the saved one, else the default.
+          const { greeting } = yield* settings.read(Hello.settings)
           return { greeting, count }
         })(),
       })
@@ -81,17 +76,6 @@ const Tool = Layer.effectDiscard(
   }),
 )
 
-export default defineServerPlugin({
-  rpcs: HelloRpcs,
+export default defineServerPlugin(Hello, {
   layer: Layer.mergeAll(Handlers, Tool).pipe(Layer.provideMerge(Greetings.layer)),
-  settings: [
-    {
-      type: "text",
-      name: "greeting",
-      label: HelloMessages.text("greetingLabel"),
-      help: HelloMessages.text("greetingHelp"),
-      default: DEFAULT_GREETING,
-      required: true,
-    },
-  ],
 })

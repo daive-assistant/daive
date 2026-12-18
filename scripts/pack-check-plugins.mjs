@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url"
  * for it. The modules are
  * the installed ones, resolved from the installed core: what is proven is that its published
  * contracts and their dependencies talk to the server it runs. `declared` is what each plugin
- * folder given declares as its store (`defineServerPlugin({ store })`, read from its installed
+ * folder given declares as its store (`defineServerPlugin(plugin, { store })`, read from its installed
  * `./server` entry, as the host reads it): a store whose rows are counted was opened by the
  * installed core, `node:sqlite` included. `catalog` is the kinds the first answer of `WatchCatalog`
  * names, of targets and of actions: what the installed plugins registered in the installed core.

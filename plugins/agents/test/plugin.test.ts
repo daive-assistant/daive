@@ -13,7 +13,7 @@ import {
 import { assert, describe, layer } from "@effect/vitest"
 import { Effect, Option, Stream } from "effect"
 import sandbox from "../src/sandbox/index.ts"
-import { type AgentDocument, AgentRpcs, DOCUMENT_VERSION } from "../src/shared/index.ts"
+import { type AgentDocument, AgentsPlugin, DOCUMENT_VERSION } from "../src/shared/index.ts"
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
 
@@ -71,7 +71,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
   describe("an agent", () => {
     it.effect("is saved as its file, listed, and offered by the catalog as an action", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const core = yield* coreClient
         const saved = yield* agents.SaveAgent({ document: review, previous: null, base: null })
         assert.deepStrictEqual(saved.issues, [])
@@ -116,7 +116,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
 
     it.effect("is refused with its problems, by field, and nothing is written", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const error = yield* Effect.flip(
           agents.SaveAgent({
             document: { ...review, name: "Not A Name", instructions: "Fix {{ nothing }}" },
@@ -136,7 +136,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
 
     it.effect("written by hand, is listed with its problems, and the catalog says why", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const core = yield* coreClient
         const saved = yield* agents.SaveAgent({
           document: { ...review, name: "by-the-page" },
@@ -196,7 +196,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
   describe("a draft of a new agent", () => {
     it.effect("is made on disk, followed, written, then saved once as an agent", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const { id } = yield* agents.CreateAgentDraft({
           id: newDraftId(Date.now(), Math.random()),
           document: { ...review, name: "", label: "" },
@@ -248,7 +248,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
 
     it.effect("is refused with its problems when it is not ready, stays, then is thrown away", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const { id } = yield* agents.CreateAgentDraft({
           id: newDraftId(Date.now(), Math.random()),
           document: review,
@@ -279,7 +279,7 @@ layer(TestApp({ plugins: [PLUGIN], conversations: sandbox.conversations ?? [] })
   describe("the Author", () => {
     it.effect("reads my agents and proposes one as a card, which saves nothing", () =>
       Effect.gen(function* () {
-        const agents = yield* pluginClient("agents", AgentRpcs)
+        const agents = yield* pluginClient(AgentsPlugin)
         const core = yield* coreClient
         yield* agents.SaveAgent({
           document: { ...review, name: "known" },

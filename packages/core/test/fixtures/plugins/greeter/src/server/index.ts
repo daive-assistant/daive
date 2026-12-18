@@ -11,19 +11,15 @@ import {
 } from "@daive/sdk/server"
 import { Clock, Context, Effect, Layer, Schema, Stream } from "effect"
 import { GreeterMessages } from "../messages.ts"
+import { Greeter } from "../shared/plugin.ts"
 import { GreeterRpcs } from "../shared/rpcs.ts"
 
 /** How many greetings it gave, kept in its data folder. */
 const Count = Schema.Struct({ version: Schema.Literal(1), count: Schema.Number })
 
-/** Its settings, as it reads them: the declared defaults filled. */
-const GreeterSettings = Schema.Struct({ greeting: Schema.String })
-const DEFAULT_GREETING = "Hello"
+/** Its greeting, as it reads it: the declared default filled. */
 const readGreeting = (settings: PluginSettings["Service"]) =>
-  settings.read(GreeterSettings).pipe(
-    Effect.map((read) => read.greeting),
-    Effect.orElseSucceed(() => DEFAULT_GREETING),
-  )
+  Effect.map(settings.read(Greeter.settings), (read) => read.greeting)
 
 /** Greets someone and counts it, from a client or a session. */
 class Greetings extends Context.Service<
@@ -123,7 +119,7 @@ const Check = Layer.effectDiscard(
     const settings = yield* PluginSettings
     yield* settings.registerCheck(
       Effect.gen(function* () {
-        const key = yield* settings.secret("apiKey")
+        const key = yield* settings.secret(Greeter.settings.apiKey)
         return {
           ok: key !== null,
           summary: GreeterMessages.text(key === null ? "checkMissing" : "checkReady"),
@@ -151,23 +147,6 @@ const Check = Layer.effectDiscard(
  * RPCs, a file, a session tool, session rules, a setting, a secret and its connection test), so
  * that the core's tests need no product plugin.
  */
-export default defineServerPlugin({
-  rpcs: GreeterRpcs,
+export default defineServerPlugin(Greeter, {
   layer: Layer.mergeAll(Handlers, Tool, Rules, Check).pipe(Layer.provideMerge(Greetings.layer)),
-  settings: [
-    {
-      type: "text",
-      name: "greeting",
-      label: GreeterMessages.text("greetingLabel"),
-      help: GreeterMessages.text("greetingHelp"),
-      default: DEFAULT_GREETING,
-      required: true,
-    },
-    {
-      type: "secret",
-      name: "apiKey",
-      label: GreeterMessages.text("apiKeyLabel"),
-      help: GreeterMessages.text("apiKeyHelp"),
-    },
-  ],
 })

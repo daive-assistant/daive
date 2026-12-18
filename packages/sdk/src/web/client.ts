@@ -96,19 +96,27 @@ export class DaiveClient extends AtomRpc.Service<DaiveClient>()("@daive/sdk/web/
 export interface PluginClient<Rpcs extends Rpc.Any>
   extends AtomRpc.AtomRpcClient<PluginClient<Rpcs>, string, Rpcs> {}
 
+/** The RPCs of a plugin's handle, `never` when it has none. */
+export type RpcsOfPlugin<H> = H extends {
+  readonly rpcs: RpcGroup.RpcGroup<infer R>
+}
+  ? R
+  : never
+
 /**
- * The typed client of the RPCs `group` of the plugin `pluginId`, on that plugin's own WebSocket
- * (`pluginRpcPath`), opened the first time one of its atoms is read. Call it once, at the top of a
- * module.
+ * The typed client of the RPCs of the plugin `plugin` (its handle, `definePlugin`), on that
+ * plugin's own WebSocket (`pluginRpcPath`), opened the first time one of its atoms is read. Call
+ * it once, at the top of a module.
  */
-export const pluginClient = <Rpcs extends Rpc.Any>(
-  pluginId: string,
-  group: RpcGroup.RpcGroup<Rpcs>,
-): PluginClient<Rpcs> =>
-  AtomRpc.Service<PluginClient<Rpcs>>()(`@daive/sdk/web/PluginClient/${pluginId}`, {
-    group,
-    protocol: socketProtocol(pluginRpcPath(pluginId)),
-    makeEffect: RpcClient.make(group, { flatten: true }).pipe(Effect.map(retryReads)),
+export const pluginClient = <H extends { readonly id: string; readonly rpcs: RpcGroup.Any }>(
+  plugin: H,
+): PluginClient<RpcsOfPlugin<H>> =>
+  AtomRpc.Service<PluginClient<RpcsOfPlugin<H>>>()(`@daive/sdk/web/PluginClient/${plugin.id}`, {
+    group: plugin.rpcs as RpcGroup.RpcGroup<RpcsOfPlugin<H>>,
+    protocol: socketProtocol(pluginRpcPath(plugin.id)),
+    makeEffect: RpcClient.make(plugin.rpcs as RpcGroup.RpcGroup<RpcsOfPlugin<H>>, {
+      flatten: true,
+    }).pipe(Effect.map(retryReads)),
   })
 
 const isText = Schema.is(Text)

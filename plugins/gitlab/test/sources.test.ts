@@ -13,7 +13,8 @@ import { commitsPushed, down, merged, pipelineFails, threadReplied } from "../sr
 import type { FakeMergeRequest, FakeWorld } from "../src/sandbox/state.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import { OPENED_MAX } from "../src/server/application/sources.ts"
-import { GitLabRpcs, type GitLabState, referenceOf } from "../src/shared/index.ts"
+import { type GitLabState, referenceOf } from "../src/shared/index.ts"
+import { GitLabPlugin } from "../src/shared/plugin.ts"
 import { fakeGitLab } from "./fakeGitLab.ts"
 
 /** The plugin's folder, as a project lists it. */
@@ -153,7 +154,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
         yield* core.RefreshDataSource({ id: SYNCED })
         const gone = yield* told
         assert.deepStrictEqual(noticeKinds(gone.notices).sort(), ["merged", "pipelineFailed"])
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         const state = yield* until(gitlab.WatchMergeRequestViews(), () => true)
         assert.notInclude(
           itemsOf(state, "mine").map((item) => referenceOf(item.mergeRequest)),
@@ -198,7 +199,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
 
         const view = yield* gitlab.SaveMergeRequestView({
@@ -240,7 +241,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
         const held = (yield* statusWhen(SYNCED, (one) => one.state === "ok")).rows
         const listedOf = (state: GitLabState) =>
@@ -285,7 +286,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
         yield* core.SetPluginSettings({
           plugin: "gitlab",
@@ -436,7 +437,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
         const core = yield* coreClient
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
 
         // A reference to nothing opens nothing.
@@ -467,7 +468,7 @@ describe("the GitLab plugin's data sources, on the store", () => {
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeGitLab
-        const gitlab = yield* pluginClient("gitlab", GitLabRpcs)
+        const gitlab = yield* pluginClient(GitLabPlugin)
         yield* connect(fake.url)
         const iids = Array.from({ length: OPENED_MAX + 1 }, (_, index) => 100 + index)
         // Someone else's merge requests, which no list of mine holds.

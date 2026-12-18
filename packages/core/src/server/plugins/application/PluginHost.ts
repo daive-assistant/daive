@@ -233,6 +233,17 @@ export class Plugins extends Context.Service<
                 ),
               )
             }
+            // Its handle's id, as `definePlugin` was given it: one written for another plugin, or
+            // mistyped, would read settings and serve RPCs under a name nobody else uses.
+            if (side.id !== id) {
+              return yield* new Refused({
+                message: PluginsMessages.text("sideDeclaredFor", {
+                  side: "server",
+                  declared: String(side.id),
+                  manifest: id,
+                }),
+              })
+            }
             const declarations = yield* declarationsOf(relative(plugin.directory, entry), side)
             const own = Context.add(
               yield* factory.make(plugin, scope, declarations),

@@ -1,7 +1,7 @@
 import { DaiveClient, pluginClient, watchAtom } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { GitLabRpcs } from "../../shared/index.ts"
 import { PLUGIN_ID } from "../../shared/model.ts"
+import { GitLabPlugin } from "../../shared/plugin.ts"
 import { parseReference } from "../../shared/reference.ts"
 import { readSignalOf } from "../model/detail.ts"
 
@@ -12,7 +12,7 @@ import { readSignalOf } from "../model/detail.ts"
  */
 
 /** The client of the plugin's RPCs, on its own WebSocket. */
-export const DetailClient = pluginClient(PLUGIN_ID, GitLabRpcs)
+export const DetailClient = pluginClient(GitLabPlugin)
 
 /** The data sources of every plugin, as the core follows them. */
 const sourcesAtom = watchAtom(DaiveClient, "WatchDataSources", undefined)

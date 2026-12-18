@@ -12,7 +12,8 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Option, Stream } from "effect"
 import type { ApprovalsFile } from "../src/server/domain/approvals.ts"
-import { type ScriptDraftState, ScriptRpcs } from "../src/shared/rpcs.ts"
+import { ScriptsPlugin } from "../src/shared/plugin.ts"
+import type { ScriptDraftState } from "../src/shared/rpcs.ts"
 import type { ScriptFile } from "../src/shared/script.ts"
 
 // The real app: slower than the default under load.
@@ -32,7 +33,7 @@ const FILE: ScriptFile = {
 
 const CODE = "export default async function () {\n  return {}\n}\n"
 
-const scriptsClient = pluginClient("scripts", ScriptRpcs)
+const scriptsClient = pluginClient(ScriptsPlugin)
 
 interface Ctx {
   readonly scripts: Effect.Success<typeof scriptsClient>

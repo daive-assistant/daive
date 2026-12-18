@@ -54,7 +54,7 @@ const portsOf = (fakes: ReadonlyArray<Fake>) =>
           load: (file): Effect.Effect<unknown, Refused> => {
             if (file === UNSETTLED) return real.load(file)
             const fake = fakes.find((one) => sourceOf(one).entries.server === file)
-            return Effect.succeed({ layer: fake?.layer })
+            return Effect.succeed({ id: fake?.id, layer: fake?.layer })
           },
         })
       }),

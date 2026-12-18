@@ -9,12 +9,11 @@ import {
 } from "@daive/sdk/server"
 import { Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
+import { Relay } from "../shared/plugin.ts"
 
 /** Its one data source, and the one instance its layer opens. */
 export const SOURCE = "items"
 export const INSTANCE = "all"
-
-const RelaySettings = Schema.Struct({ address: Schema.String })
 
 /** What the outside service answers at `<address>/items`. */
 export const Items = Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String }))
@@ -34,9 +33,7 @@ const Reader = Layer.effectDiscard(
     const source = yield* store.source<Record<string, never>>(SOURCE, {
       read: () =>
         Effect.gen(function* () {
-          const { address } = yield* settings
-            .read(RelaySettings)
-            .pipe(Effect.mapError(() => failed(false)))
+          const { address } = yield* settings.read(Relay.settings)
           if (address === "") return { full: true, rows: { item: [] } }
           const response = yield* http
             .get(`${address}/items`)
@@ -65,9 +62,8 @@ const Reader = Layer.effectDiscard(
   }),
 )
 
-export default defineServerPlugin({
+export default defineServerPlugin(Relay, {
   layer: Reader,
-  settings: [{ type: "text", name: "address", label: literal("Address"), default: "" }],
   store: defineStore({
     kinds: { item: { id: "string", fields: { title: "string" } } },
     sources: { [SOURCE]: { label: literal("Items"), kinds: ["item"] } },

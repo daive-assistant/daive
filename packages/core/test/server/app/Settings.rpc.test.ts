@@ -7,7 +7,7 @@ import { sourceAt } from "../../../src/project/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
 import { PluginEnvFactory } from "../../../src/server/plugins/index.ts"
 import { coreClient, pluginClient, TestApp } from "../../../src/testing/index.ts"
-import { GreeterRpcs } from "../../fixtures/plugins/greeter/src/shared/rpcs.ts"
+import { Greeter } from "../../fixtures/plugins/greeter/src/shared/plugin.ts"
 import { FIXTURE_PLUGINS, first, GREETER, keyOf } from "../../helpers.ts"
 
 const SECRET = "greeter-api-key-0123456789"
@@ -225,7 +225,7 @@ describe("a value the project fixes", () => {
           ]),
           [["greeting", "core.settings.fixedByProject"]],
         )
-        const greeter = yield* pluginClient("greeter", GreeterRpcs)
+        const greeter = yield* pluginClient(Greeter)
         assert.strictEqual(yield* greeter.Greet({ name: "Ada" }), "Hi, Ada (#1)")
       }).pipe(
         Effect.provide(TestApp({ plugins: [{ ...source, options: { greeting: "Hi" } }] })),

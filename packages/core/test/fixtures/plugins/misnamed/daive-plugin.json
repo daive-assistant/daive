@@ -1,0 +1,6 @@
+{
+  "id": "misnamed",
+  "name": "Misnamed",
+  "description": "A test plugin whose server side is declared for another id: it cannot be loaded.",
+  "category": "work"
+}
