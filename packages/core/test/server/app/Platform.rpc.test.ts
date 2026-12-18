@@ -210,8 +210,11 @@ layer(TestApp({ webPort: WEB_PORT }).pipe(Layer.provide(Collected)), {
         assert.strictEqual(yield* statusOf(ACCESS_CHECK_PATH, {}), 401)
         assert.strictEqual(yield* statusOf(ACCESS_CHECK_PATH, { authorization: "Bearer x" }), 401)
         assert.strictEqual(yield* statusOf(ACCESS_CHECK_PATH, yield* accessHeaders), 204)
-        // `//rpc/access` is still under `/rpc`.
+        // `//rpc/access` is still under `/rpc`, and so is `/%72pc/access`, which the router decodes.
         assert.strictEqual(yield* statusOf(`/${ACCESS_CHECK_PATH}`, { origin: own }), 401)
+        const encoded = ACCESS_CHECK_PATH.replace("/rpc", "/%72pc")
+        assert.strictEqual(yield* statusOf(encoded, {}), 401)
+        assert.strictEqual(yield* statusOf(encoded, yield* accessHeaders), 204)
       }),
     )
 
