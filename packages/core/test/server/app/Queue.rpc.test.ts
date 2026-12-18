@@ -2,6 +2,7 @@ import {
   type ActionDef,
   admit,
   type CatalogSnapshot,
+  LAUNCH_MANY_AT_MOST,
   literal,
   NO_CHOICES,
   plan,
@@ -60,8 +61,8 @@ const registerAcme = Effect.gen(function* () {
   })
 })
 
-/** Launches `acme:work` on the workspace as the dialog would, planned as it plans; `start`. */
-const launch = (workspace: string, start?: RunStart) =>
+/** The request of `acme:work` on the workspace, planned as the dialog plans it. */
+const requestOf = (workspace: string) =>
   Effect.gen(function* () {
     const client = yield* coreClient
     const subject: Subject = { kind: "acme", name: "work" }
@@ -82,10 +83,15 @@ const launch = (workspace: string, start?: RunStart) =>
       choices: NO_CHOICES,
     })
     if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
-    return (yield* client.Launch({
-      request: planned.request,
-      ...(start === undefined ? {} : { start }),
-    })).run
+    return planned.request
+  })
+
+/** Launches `acme:work` on the workspace as the dialog would, planned as it plans; `start`. */
+const launch = (workspace: string, start?: RunStart) =>
+  Effect.gen(function* () {
+    const client = yield* coreClient
+    const request = yield* requestOf(workspace)
+    return (yield* client.Launch({ request, ...(start === undefined ? {} : { start }) })).run
   })
 
 /** The queue as the page reads it, once `when` holds of it. */
@@ -161,6 +167,44 @@ describe("the queue, over RPC", () => {
           ["queued", at],
         )
         assert.strictEqual((yield* runWhen(inTurn.id, () => true)).status, "queued")
+      }),
+    ),
+  )
+
+  it.live("takes a batch: one run per request, one group, a refused one stops no other", () =>
+    withApp((workspace) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* registerAcme
+        const settings = yield* first(client.WatchPreferences())
+        yield* client.SetPreferences({ patch: { runs: { ...settings.runs, paused: true } } })
+
+        const request = yield* requestOf(workspace)
+        // Twelve targets checked; what the dialog showed of the sixth changed since.
+        const requests = Array.from({ length: 12 }, (_, index) =>
+          index === 5 ? { ...request, seen: "stale" } : request,
+        )
+        const made = yield* client.LaunchMany({ requests, start: { _tag: "InTurn" } })
+        assert.strictEqual(made.launched.length, 11)
+        assert.deepStrictEqual(
+          made.refused.map((one) => [one.index, one.needs.map((need) => need._tag)]),
+          [[5, ["Changed"]]],
+        )
+        // Each carries the batch's label, and they wait one after the other, as asked.
+        const runs = yield* first(client.WatchRuns({ limit: 50 }), (all) => all.length === 11)
+        assert.isTrue(runs.every((run) => run.group === made.group && run.status === "queued"))
+        const view = yield* queueWhen((it) => it.state.runs.length === 11)
+        assert.deepStrictEqual(orderOf(view), made.launched)
+
+        // Past the most, nothing is launched.
+        const tooMany = yield* Effect.flip(
+          client.LaunchMany({
+            requests: Array.from({ length: LAUNCH_MANY_AT_MOST + 1 }, () => request),
+            start: { _tag: "InTurn" },
+          }),
+        )
+        assert.strictEqual(keyOf((tooMany as Refused).message), "core.queue.tooMany")
+        assert.strictEqual((yield* first(client.WatchRuns({ limit: 300 }))).length, 11)
       }),
     ),
   )

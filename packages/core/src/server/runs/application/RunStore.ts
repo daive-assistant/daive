@@ -95,6 +95,11 @@ export class RunStore extends Context.Service<
     readonly scopeOf: (id: string) => Effect.Effect<EventScope | null>
     /** Adds a new run. */
     readonly put: (run: Run) => Effect.Effect<Run>
+    /**
+     * Adds new runs at once (a batch): each its file, then the index written once, and served
+     * together. Gives them as kept.
+     */
+    readonly putMany: (runs: ReadonlyArray<Run>) => Effect.Effect<ReadonlyArray<Run>>
     /** Changes the run `id`; its `updatedAt` is set when something changed. */
     readonly update: (id: string, f: (run: Run, now: number) => Run) => Effect.Effect<Run, Refused>
     /** The fiber of the run under way, interrupted by Stop. */
@@ -248,6 +253,28 @@ export class RunStore extends Context.Service<
             Effect.gen(function* () {
               const kept = scrubbedRun(undefined, run, yield* redactor.scrubber)
               yield* keep(yield* SubscriptionRef.get(runs), undefined, kept)
+              return kept
+            }),
+          )
+        }),
+        putMany: Effect.fn("runs.RunStore.putMany")(function* (added: ReadonlyArray<Run>) {
+          return yield* serialized(
+            Effect.gen(function* () {
+              if (added.length === 0) return []
+              const scrub = yield* redactor.scrubber
+              const kept = added.map((run) => scrubbedRun(undefined, run, scrub))
+              const next = new Map(yield* SubscriptionRef.get(runs))
+              for (const run of kept) next.set(run.id, run)
+              for (const run of kept) {
+                yield* Effect.flatMap(fileOf(run.id), (file) => file.write({ version: 2, run }))
+              }
+              yield* index.write({ version: 2, runs: indexOf(next.values()) })
+              for (const run of kept) {
+                if (run.produced.length > 0) yield* putLinks(run)
+                yield* notifyOf(undefined, run)
+                yield* record(undefined, run, next)
+              }
+              yield* SubscriptionRef.set(runs, next)
               return kept
             }),
           )

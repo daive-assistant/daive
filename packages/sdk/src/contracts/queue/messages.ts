@@ -1,4 +1,4 @@
-import { defineMessages } from "../../i18n/index.ts"
+import { defineMessages, type Formatters } from "../../i18n/index.ts"
 
 /**
  * What the queue's gate says, namespace `core.queue`: why a run waits for me or tries again later,
@@ -15,6 +15,9 @@ export const QueueMessages = defineMessages("core.queue", {
     /** Start now on a run that waits for my go-ahead: Approve is the way. */
     approveFirst: "This run waits for my go-ahead: approve it instead.",
     kindMissing: "The plugin of this action is not here.",
+    /** `LaunchMany` past `LAUNCH_MANY_AT_MOST`. */
+    tooMany: (p: { max: number }, f: Formatters) =>
+      `A batch launches ${f.number(p.max)} runs at most. Nothing was launched.`,
     /** The second click of Start now, when another family holds the folder. */
     folderRisk: (p: { action: string; folder: string }) =>
       `"${p.action}" writes in ${p.folder}. Both would change the same files.`,
