@@ -48,6 +48,7 @@ import {
 import { OpenFileInSide } from "../session/SessionSides.tsx"
 import { CommandOutput, EndChip } from "./Commands.tsx"
 import { ShownHit } from "./folds.tsx"
+import { ReloadChip } from "./ReloadChip.tsx"
 import { useSessionFacts } from "./SessionActions.tsx"
 
 export const TOOL_ICONS: Readonly<Record<ToolKind, LucideIcon>> = {
@@ -499,6 +500,7 @@ export const ToolCard = ({
       className={`min-w-0 ${grouped === null ? "" : `-mt-2.5 border-x border-default bg-sunken/40 px-2.5 pt-1 ${grouped.last ? "rounded-b-lg border-b pb-2" : ""}`} ${hit ? "rounded-sm ring-2 ring-focus/50 ring-offset-2 ring-offset-raised data-search-marked:ring-0 data-search-marked:ring-offset-0" : ""}`}
     >
       <CallLine item={item} ended={ended} open={open} onToggle={onToggle} />
+      {item.result?.reload === undefined ? null : <ReloadChip note={item.result.reload} />}
       {open ? (
         <div className="mt-1.5 mb-1 ml-5">
           {custom?.value.card === undefined ? (

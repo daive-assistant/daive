@@ -53,6 +53,7 @@ import {
   ScriptedHub,
   SessionsLive,
   SilentNotices,
+  SilentWriteNotes,
 } from "../../../src/server/sessions/index.ts"
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
 import { Workspaces, Worktrees } from "../../../src/server/workspaces/index.ts"
@@ -209,7 +210,11 @@ export const runsApp = (
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),
     Layer.provideMerge(SessionsLive),
     Layer.provideMerge(
-      Layer.mergeAll(SilentNotices.layer, FakeWorkspaces(workspaces, placing, kept)),
+      Layer.mergeAll(
+        SilentNotices.layer,
+        SilentWriteNotes.layer,
+        FakeWorkspaces(workspaces, placing, kept),
+      ),
     ),
     Layer.provideMerge(CoreEventKinds.pipe(Layer.provideMerge(EventsLive))),
     Layer.provideMerge(SecretsRedaction),

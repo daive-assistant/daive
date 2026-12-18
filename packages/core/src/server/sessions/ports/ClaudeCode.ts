@@ -116,6 +116,14 @@ export interface ConversationRequest {
    */
   readonly perTaskStopAffordance?: boolean | undefined
   readonly ask: Ask
+  /**
+   * Called once a call of Claude Code's own `Write`, `Edit` or `MultiEdit` wrote `file` (absolute),
+   * before its result goes back to the model: a line the model reads with that result, or `null`
+   * for none. Absent: nothing is called, nothing is added.
+   */
+  readonly afterWrite?:
+    | ((file: string, toolUseId: string) => Effect.Effect<string | null>)
+    | undefined
 }
 
 /** What can change while a process is open: from its next turn on. */

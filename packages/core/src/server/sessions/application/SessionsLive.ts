@@ -15,6 +15,7 @@ import {
   type QuotaWindow,
   type ReceiptBook,
   Refused,
+  type ReloadNote,
   ResultDeclared,
   RunResult,
   receiptBook,
@@ -72,7 +73,7 @@ import {
 import { contextAfter, withWindow } from "../domain/context.ts"
 import { totalAfter } from "../domain/costs.ts"
 import { foldLastOfTurn } from "../domain/lastWords.ts"
-import { SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
+import { reloadLineOf, SESSION_TOOL_TEXTS } from "../domain/ModelTexts.ts"
 import {
   asked,
   decisionFor,
@@ -121,6 +122,7 @@ import {
   type SessionNoticeLevel,
   SessionNotices,
 } from "../ports/SessionNotices.ts"
+import { WriteNotes } from "../ports/WriteNotes.ts"
 import { type DraftCell, makeDraftCell } from "./Drafts.ts"
 import { HeldSessions } from "./HeldSessions.ts"
 import { PausedTurns } from "./PausedTurns.ts"
@@ -222,6 +224,11 @@ interface Held {
    * its result comes from Claude Code and carries them. In memory only.
    */
   readonly calls: Map<string, ToolCallDetails>
+  /**
+   * What Daive did with each file Claude wrote that belongs to a plugin it reloads, by its
+   * `tool_use` id, until its result comes from Claude Code and carries it. In memory only.
+   */
+  readonly reloads: Map<string, ReloadNote>
   /** Claude Code refused the turn under way for want of quota; told right before its end. */
   refused: TurnRefused | null
   /** The pause the turn under way comes from, until Claude writes or calls something. */
@@ -282,6 +289,7 @@ export const SessionsService = Layer.effectContext(
     const taskBooks = yield* TaskBooks
     const registry = yield* ToolRegistry
     const notices = yield* SessionNotices
+    const writeNotes = yield* WriteNotes
     const preferences = yield* Preferences
     const quota = yield* Quota
     const timing = yield* PauseTiming
@@ -450,6 +458,7 @@ export const SessionsService = Layer.effectContext(
           idleSince: now,
           stopping: false,
           calls: new Map(),
+          reloads: new Map(),
           refused: null,
           resumedFrom: null,
           resuming: false,
@@ -959,11 +968,21 @@ export const SessionsService = Layer.effectContext(
           case "ToolResult": {
             yield* taskBooks.apply(one.session.id, event)
             yield* one.draft.offer(null)
-            // A call of a tool of Daive: what it took and logged goes with its result.
+            // A call of a tool of Daive: what it took and logged goes with its result; a write of
+            // a plugin's file, what Daive did with it.
             const details = one.calls.get(event.id)
-            if (details === undefined) return yield* append(one, event)
+            const reload = one.reloads.get(event.id)
+            if (details === undefined && reload === undefined) return yield* append(one, event)
             one.calls.delete(event.id)
-            return yield* append(one, new ToolResult({ ...event, details }))
+            one.reloads.delete(event.id)
+            return yield* append(
+              one,
+              new ToolResult({
+                ...event,
+                ...(details === undefined ? {} : { details }),
+                ...(reload === undefined ? {} : { reload }),
+              }),
+            )
           }
           case "ToolUse":
             yield* taskBooks.apply(one.session.id, event)
@@ -1135,8 +1154,23 @@ export const SessionsService = Layer.effectContext(
           // Stopping a turn stops the turn alone: its tasks of the background go on.
           perTaskStopAffordance: true,
           ask: ask(one),
+          afterWrite: afterWrite(one),
         } satisfies ConversationRequest
       })
+
+    /**
+     * What Claude reads once it wrote `file` in `one`: what Daive did with it (the swap of the
+     * plugin it belongs to), kept for the call's result to carry; nothing for any other file.
+     */
+    const afterWrite =
+      (one: Held) =>
+      (file: string, toolUseId: string): Effect.Effect<string | null> =>
+        Effect.gen(function* () {
+          const note = yield* writeNotes.noteOf(file, yield* Clock.currentTimeMillis)
+          if (note === null) return null
+          one.reloads.set(toolUseId, note)
+          return reloadLineOf(note, yield* Clock.currentTimeMillis)
+        })
 
     const openProcess = (one: Held) =>
       Effect.gen(function* () {

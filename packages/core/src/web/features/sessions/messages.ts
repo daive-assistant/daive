@@ -113,6 +113,12 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     callInput: "Call",
     callLog: "Log",
     callDuration: (p: { ms: number }, f: Formatters) => `Took ${f.duration(p.ms)}`,
+    chipReloaded: (p: { name: string; ms: number }, f: Formatters) =>
+      `Reloaded ${p.name} in ${f.number(p.ms)} ms`,
+    chipKept: (p: { name: string }) => `${p.name} kept its previous version`,
+    chipHeld: (p: { name: string; first: string }) => `${p.name} reloads once ${p.first} ends`,
+    chipFailed: (p: { name: string }) => `${p.name} could not load`,
+    chipReloading: (p: { name: string }) => `Reloading ${p.name}`,
     group: (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} tool`, other: `${p.count} tools` }),
     groupFailed: (p: { count: number }) => `${p.count} failed`,

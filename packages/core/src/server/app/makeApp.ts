@@ -84,6 +84,7 @@ import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
+import { FillWriteNotes, WriteNotesHolder, WriteNotesLive } from "./WriteNotes.ts"
 
 /**
  * The gate the plugins' code is called through while one is swapped (`PluginGate`): each action
@@ -198,9 +199,10 @@ export const makeApp = <E1, E2>(
   HttpRouter.HttpRouter | PlatformServices
 > => {
   const busy = new BusyCheckoutsHolder()
+  const writes = new WriteNotesHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
-    Layer.provideMerge(DevReloads),
+    Layer.provideMerge(Layer.merge(DevReloads, FillWriteNotes(writes))),
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(Layer.mergeAll(ConditionsLive, QuotaNoticesLive, SessionEventsOfCore)),
@@ -215,7 +217,9 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),
-        Layer.provideMerge(SessionNoticesLive),
+        Layer.provideMerge(
+          Layer.merge(SessionNoticesLive, WriteNotesLive(writes, options.plugins)),
+        ),
       ),
     ),
     Layer.provideMerge(WorkspacesLive.pipe(Layer.provideMerge(BusyCheckoutsLive(busy)))),

@@ -14,6 +14,7 @@ import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
 export { SilentNotices } from "./adapters/SilentNotices.ts"
+export { SilentWriteNotes } from "./adapters/SilentWriteNotes.ts"
 export {
   asks,
   asksPermission,
@@ -89,13 +90,14 @@ export {
   type SessionNoticeLevel,
   SessionNotices,
 } from "./ports/SessionNotices.ts"
+export { AFTER_WRITE_WAIT_MS, WriteNotes } from "./ports/WriteNotes.ts"
 export { SessionHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context: `HeldSessions` (the sessions, whole: the core's own), the
  * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself
  * and the `SessionTasks` of each session.
- * Needs the `ClaudeCode` and `SessionNotices` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
+ * Needs the `ClaudeCode`, `SessionNotices` and `WriteNotes` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
  * `ChildProcessSpawner`.
  */

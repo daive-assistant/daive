@@ -619,4 +619,53 @@ describe("optionsOf", () => {
     assert.deepStrictEqual(some.disallowedTools, ["Grep"])
     assert.deepStrictEqual(some.allowedTools, ["mcp__daive__hello_greet"])
   })
+
+  it("hooks Claude Code's writes only when the request has `afterWrite`", async () => {
+    assert.notProperty(optionsOf(request(), {}, closing, serve), "hooks")
+    const asked: Array<[string, string]> = []
+    const hooked = optionsOf(
+      {
+        ...request(),
+        afterWrite: (file, toolUseId) =>
+          Effect.sync(() => {
+            asked.push([file, toolUseId])
+            return file.endsWith(".ts") ? "Daive reloaded the plugin hello." : null
+          }),
+      },
+      {},
+      closing,
+      serve,
+    )
+    const [matcher] = hooked.hooks?.PostToolUse ?? []
+    assert.strictEqual(matcher?.matcher, "Write|Edit|MultiEdit")
+    const [hook] = matcher?.hooks ?? []
+    assert.isDefined(hook)
+    if (hook === undefined) return
+    const signal = new AbortController().signal
+    const input = (tool: string, file: string) => ({
+      hook_event_name: "PostToolUse" as const,
+      session_id: "s1",
+      transcript_path: "/tmp/t.jsonl",
+      cwd: "/repo",
+      tool_name: tool,
+      tool_input: { file_path: file },
+      tool_response: {},
+      tool_use_id: "tu1",
+    })
+    assert.deepStrictEqual(
+      await hook(input("Edit", "plugins/hello/src/server/x.ts"), "tu1", { signal }),
+      {
+        hookSpecificOutput: {
+          hookEventName: "PostToolUse",
+          additionalContext: "Daive reloaded the plugin hello.",
+        },
+      },
+    )
+    assert.deepStrictEqual(await hook(input("Write", "/repo/README.md"), "tu2", { signal }), {})
+    assert.deepStrictEqual(await hook(input("Read", "/repo/x.ts"), "tu3", { signal }), {})
+    assert.deepStrictEqual(asked, [
+      ["/repo/plugins/hello/src/server/x.ts", "tu1"],
+      ["/repo/README.md", "tu2"],
+    ])
+  })
 })

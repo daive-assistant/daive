@@ -474,21 +474,27 @@ export const ScriptedClaudeCode = {
                     }),
                   )
             },
-            writeFile: (file, content) =>
+            writeFile: (file, content, id) =>
               Effect.gen(function* () {
                 const target = resolve(request.cwd, file)
                 const inside = relative(request.cwd, target)
                 if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
                   return failed(`${file} is outside the working directory.`)
                 }
-                return yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(
-                  Effect.andThen(fs.writeFileString(target, content)),
-                  Effect.as<Outcome>({
-                    isError: false,
-                    text: `File created successfully at: ${target}`,
-                  }),
-                  Effect.catch((error) => Effect.succeed(failed(error.message))),
-                )
+                const written = yield* fs
+                  .makeDirectory(path.dirname(target), { recursive: true })
+                  .pipe(
+                    Effect.andThen(fs.writeFileString(target, content)),
+                    Effect.as<Outcome>({
+                      isError: false,
+                      text: `File created successfully at: ${target}`,
+                    }),
+                    Effect.catch((error) => Effect.succeed(failed(error.message))),
+                  )
+                // As Claude Code's `PostToolUse` hook: what Daive did with it goes with its result.
+                if (written.isError || request.afterWrite === undefined) return written
+                const line = yield* request.afterWrite(target, id)
+                return line === null ? written : { ...written, text: `${written.text}\n\n${line}` }
               }),
             git: (args) =>
               git.run(request.cwd, args, { okExitCodes: [0] }).pipe(
