@@ -29,6 +29,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   settings: ["platform"],
   sessions: ["platform", "settings", "workspaces"],
   events: ["platform"],
+  clock: ["platform", "events"],
   notifications: ["platform", "settings"],
   store: ["platform"],
   catalog: ["workspaces", "sessions"],

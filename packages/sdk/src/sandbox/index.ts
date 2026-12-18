@@ -6,6 +6,7 @@
 
 import {
   Context,
+  type Duration,
   type Effect,
   type FileSystem,
   type Layer,
@@ -83,6 +84,12 @@ export class SandboxControl extends Context.Service<
       conversation: string,
       options?: { readonly action?: string },
     ) => Effect.Effect<void>
+    /**
+     * Moves the sandbox's clock on by `by` (never back; kept with its home), then Daive's clock
+     * looks: what was due by then rings, late as after a sleep of the machine, and whatever is
+     * recorded from then on is dated that much later. Dies for what is not a duration.
+     */
+    readonly advanceClock: (by: Duration.Input) => Effect.Effect<void>
   }
 >()("@daive/sdk/sandbox/SandboxControl") {}
 

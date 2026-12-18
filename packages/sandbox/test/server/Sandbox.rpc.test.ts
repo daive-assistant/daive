@@ -29,6 +29,7 @@ import { HttpRouter, HttpServer } from "effect/http"
 import {
   HEAVY_MANY_TURNS_TITLE,
   HEAVY_ONE_TURN_TITLE,
+  SANDBOX_CLOCK_FILE,
   SANDBOX_FILE,
   SandboxFaults,
   SandboxFile,
@@ -44,6 +45,7 @@ import {
   type SandboxTestAppOptions,
   sandboxClient,
   TestApp,
+  until,
 } from "../../src/testing/index.ts"
 import {
   AUTHORED_SEED_FILE,
@@ -299,6 +301,7 @@ describe("the sandbox", () => {
           [
             ["greeter/visitor", true],
             ["greeter/broken", false],
+            ["core/clock", true],
           ],
         )
         // Its form, from its schema, and the pages it concerns.
@@ -328,6 +331,50 @@ describe("the sandbox", () => {
         )
       }).pipe(Effect.provide(sandbox()), Effect.scoped)
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "moves its clock on with the cue core/clock: what is recorded after is dated later, and stays so",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-clock-" })
+        const HOURS_3 = 3 * 60 * 60 * 1_000
+        yield* Effect.gen(function* () {
+          const client = yield* sandboxClient
+          const core = yield* coreClient
+          const cue = (yield* client.ListCues()).find((one) => one.id === "core/clock")
+          assert.deepStrictEqual(cue?.args, [{ name: "by", required: true, kind: "string" }])
+          const before = Date.now()
+          yield* client.Happen({ cue: "clock", args: { by: "3 hours" } })
+          // The clock looked from the RPC: it saw three hours go by, as a machine that slept.
+          const view = yield* until(
+            core.WatchEvents({ filter: { names: ["core.clock.slept"] } }),
+            (one) => one.events.length > 0,
+          )
+          const slept = view.events[0]
+          assert.isAtLeast(slept?.at ?? 0, before + HOURS_3)
+          assert.isBelow(slept?.at ?? 0, Date.now() + HOURS_3 + 1_000)
+          // What an RPC reads as now moved too.
+          const beat = yield* core.WatchHeartbeat().pipe(Stream.runHead)
+          assert.isAtLeast(Option.getOrThrow(beat).at, before + HOURS_3)
+          const badArgs = yield* Effect.flip(client.Happen({ cue: "clock", args: { by: "soon" } }))
+          assert.strictEqual(
+            (badArgs.message as { readonly key?: string }).key,
+            "core.sandbox.badArgs",
+          )
+        }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
+
+        const kept = JSON.parse(yield* fs.readFileString(join(home, SANDBOX_CLOCK_FILE)))
+        assert.deepStrictEqual(kept, { version: 1, offsetMs: HOURS_3 })
+        // Started again on the same home, its time does not go back.
+        yield* Effect.gen(function* () {
+          const core = yield* coreClient
+          const beat = yield* core.WatchHeartbeat().pipe(Stream.runHead)
+          assert.isAtLeast(Option.getOrThrow(beat).at, Date.now() + HOURS_3 - 1_000)
+        }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 
   it.live("releases a scripted session that waits for a cue, a plugin's or its own", () =>

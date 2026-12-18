@@ -1,3 +1,4 @@
+import { CLOCK_FILE_NAME } from "../clock/index.ts"
 import { EVENTS_FOLDER } from "../events/index.ts"
 import { NOTIFICATIONS_FILE_NAME } from "../notifications/index.ts"
 import { PID_FILE, PLUGINS_DATA_FOLDER } from "../platform/index.ts"
@@ -20,4 +21,5 @@ export const CORE_STATE_NAMES: ReadonlyArray<string> = [
   STORE_FOLDER,
   EVENTS_FOLDER,
   NOTIFICATIONS_FILE_NAME,
+  CLOCK_FILE_NAME,
 ]

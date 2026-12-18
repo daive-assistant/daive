@@ -16,5 +16,7 @@ export const SandboxMessages = defineMessages("core.sandbox", {
       `The plugin ${p.plugin} has no fake remote in this sandbox.`,
     unknownConversation: (p: { conversation: string }) =>
       `The sandbox's scripted Claude Code has no conversation ${p.conversation}.`,
+    "cue.clock":
+      "Moves the sandbox's clock on by a duration (by: 3 hours), never back: what was due by then happens, late.",
   },
 })

@@ -39,3 +39,13 @@ It writes where it listens in `<project>/.daive-sandbox.json`, for `daive happen
 
 - `--args <json>`: the arguments of the cue.
 - `--url <url>` or `--state <file>`: another sandbox than the one the project runs.
+
+Besides the cues of the project's plugins, the sandbox has signals of its own, named `core/<name>`:
+
+- `clock`: moves the sandbox's clock on by `by`, never back, then Daive's clock looks: what was due
+  by then happens, late, as after a sleep of the machine, and whatever is recorded from then on is
+  dated that much later. The sandbox keeps how far it moved with its home.
+
+```sh
+daive happen clock --args '{"by":"3 hours"}'
+```

@@ -5,7 +5,7 @@ import type { RecordFieldType } from "../values/FieldType.ts"
 import { type EventKind, eventOwnerOf } from "./Event.ts"
 import { EventsMessages } from "./messages.ts"
 
-/** The owner of the core's own events: `core.run.*`, `core.session.*`. */
+/** The owner of the core's own events: `core.run.*`, `core.session.*`, `core.clock.*`. */
 export const CORE_EVENTS_OWNER = CORE_SOURCE
 
 type Fields = Readonly<Record<string, RecordFieldType>>
@@ -90,7 +90,8 @@ const session = (
 
 /**
  * The core's own kinds of events, as the core lists its notices: those of its runs (recorded by
- * the server as a run moves) and of its sessions (recorded from what `Sessions` publishes). Their
+ * the server as a run moves), of its sessions (recorded from what `Sessions` publishes) and of its
+ * clock (`core.clock.slept`). Their
  * scope says the run, its root and the session. In the contracts so that a rule may fire on one
  * and a plugin may wait for one. None carries a text: Daive stores no copy of a conversation.
  */
@@ -173,6 +174,12 @@ export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
   session("failed", "A session's last answer ended on an error (its turnFinished says which)."),
   session("interrupted", "A session's answer was cut by a restart of Daive."),
   session("closed", "A session was closed."),
+  kindOf(
+    "clock.slept",
+    "Daive's clock saw the machine sleep (or the server stop answering) between two looks. Data: from and to (epoch milliseconds).",
+    { from: "number", to: "number" },
+    ["from", "to"],
+  ),
 ]
 
 /** The core's kind named `name`, if it is one. */
