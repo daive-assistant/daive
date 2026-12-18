@@ -721,6 +721,47 @@ describe("runs across a restart of Daive", () => {
     ),
   )
 
+  it.live("a run cut while it sleeps until a time still waits for that time, then succeeds", () =>
+    withHome(({ home, workspace, daive }) =>
+      Effect.gen(function* () {
+        /** Sleeps until `at`, unless a first call set its time already. */
+        const nap = (at: number) => (scope: RunScope) =>
+          Effect.asVoid(scope.sleepUntil({ id: "nap", at, reason: literal("Later") }))
+        const [id, until] = yield* Effect.gen(function* () {
+          const at = Date.now() + 5_000
+          yield* registerAcme({ nap: nap(at) })
+          const id = yield* launch(workspace, "nap")
+          const waiting = yield* onDisk(home, id, (it) => it.status === "waiting")
+          assert.deepStrictEqual(
+            waiting.waits.map((wait) => [wait._tag, wait.id, wait._tag === "Kind" && wait.until]),
+            [["Kind", "nap", at]],
+          )
+          assert.isFalse(waiting.waitingForMe)
+          return [id, at] as const
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          // Cut by the stop, never by its finalizer: still waiting, until the same time.
+          const back = yield* runWhen(id)
+          assert.deepStrictEqual(
+            [back.status, back.waits.map((wait) => wait._tag === "Kind" && wait.until)],
+            ["waiting", [until]],
+          )
+          // Followed again, its body asks for a later time: the first one holds.
+          yield* registerAcme({ nap: nap(until) }, { reattach: nap(Date.now() + 60 * 60_000) })
+          const again = yield* runWhen(id, (it) => it.waits.length === 1)
+          assert.deepStrictEqual(
+            again.waits.map((wait) => wait._tag === "Kind" && wait.until),
+            [until],
+          )
+          const done = yield* runWhen(id, (it) => it.status === "succeeded")
+          assert.deepStrictEqual([done.waits, done.error], [[], null])
+          assert.isAtLeast(Date.now(), until)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
+  )
+
   /**
    * A kind that talks as an agent does: its body opens a session, sends its message and follows it
    * to the end of its turn; followed again after a restart, it waits for that end.

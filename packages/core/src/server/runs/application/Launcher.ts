@@ -66,6 +66,7 @@ import {
   OperationFailed,
   RunFailed,
   type RunScope,
+  type RunWait,
   type RunStores,
   type TriggerLaunch,
 } from "@daive/sdk/server"
@@ -134,6 +135,7 @@ import {
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
+import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunStore } from "./RunStore.ts"
@@ -372,6 +374,7 @@ export class Launcher extends Context.Service<
       const sessions = yield* LinkedSessions
       const runLog = yield* RunLog
       const storeReads = yield* RunStoreReads
+      const clock = yield* RunClock
       const preferences = yield* Preferences
       const home = yield* Home
       const redactor = yield* Redactor
@@ -652,6 +655,58 @@ export class Launcher extends Context.Service<
           })
 
       /** What the kind gets for one run. */
+      /** Sets (or replaces, by id) the kind's wait `wait` on the run `id`, keeping its `since`. */
+      const kindWait = (id: string, { id: wait, reason, forMe, until }: RunWait) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis
+          yield* update(id, (current, now) => {
+            const held = current.waits.find((it) => it._tag === "Kind" && it.id === wait)
+            const next: Wait = {
+              _tag: "Kind",
+              id: wait,
+              since: held?.since ?? at,
+              reason,
+              forMe,
+              until: until ?? null,
+            }
+            const waits =
+              held === undefined
+                ? [...current.waits, next]
+                : current.waits.map((it) => (it === held ? next : it))
+            return withWaits(current, waits, now)
+          })
+        })
+
+      /** Takes the kind's wait `wait` away from the run `id`. */
+      const kindUnwait = (id: string, wait: string) =>
+        Effect.asVoid(
+          update(id, (current, now) =>
+            current.waits.some((it) => it._tag === "Kind" && it.id === wait)
+              ? withWaits(
+                  current,
+                  current.waits.filter((it) => !(it._tag === "Kind" && it.id === wait)),
+                  now,
+                )
+              : current,
+          ),
+        )
+
+      /**
+       * The run `id` waits until `at` (`RunScope.sleepUntil`): a wait of the kind that a restart
+       * keeps, whose first `until` wins when the body calls again. It goes once the time came, never
+       * in a finalizer: a body cut by a restart leaves the run `waiting`, for its `reattach`.
+       */
+      const sleepFor = (id: string, wait: { readonly id: string; readonly at: number; readonly reason: Text }) =>
+        Effect.gen(function* () {
+          const current = yield* Effect.orDie(store.get(id))
+          const held = current.waits.find((it) => it._tag === "Kind" && it.id === wait.id)
+          const until = held?._tag === "Kind" && held.until !== null ? held.until : wait.at
+          yield* kindWait(id, { id: wait.id, reason: wait.reason, forMe: false, until })
+          const slept = yield* clock.sleepUntil(until)
+          yield* kindUnwait(id, wait.id)
+          return slept
+        })
+
       const scopeOf = (
         run: Run,
         specs: ReadonlyArray<OutputSpec>,
@@ -726,38 +781,9 @@ export class Launcher extends Context.Service<
                 : withWaits(current, [...current.waits, wait], now),
             )
           }),
-        wait: ({ id, reason, forMe, until }) =>
-          Effect.gen(function* () {
-            const at = yield* Clock.currentTimeMillis
-            yield* update(run.id, (current, now) => {
-              const held = current.waits.find((it) => it._tag === "Kind" && it.id === id)
-              const wait: Wait = {
-                _tag: "Kind",
-                id,
-                since: held?.since ?? at,
-                reason,
-                forMe,
-                until: until ?? null,
-              }
-              const waits =
-                held === undefined
-                  ? [...current.waits, wait]
-                  : current.waits.map((it) => (it === held ? wait : it))
-              return withWaits(current, waits, now)
-            })
-          }),
-        unwait: (id) =>
-          Effect.asVoid(
-            update(run.id, (current, now) =>
-              current.waits.some((it) => it._tag === "Kind" && it.id === id)
-                ? withWaits(
-                    current,
-                    current.waits.filter((it) => !(it._tag === "Kind" && it.id === id)),
-                    now,
-                  )
-                : current,
-            ),
-          ),
+        wait: (wait) => kindWait(run.id, wait),
+        unwait: (id) => kindUnwait(run.id, id),
+        sleepUntil: (wait) => sleepFor(run.id, wait),
         addUsage: (usage) =>
           Effect.asVoid(
             update(run.id, (current, now) => ({

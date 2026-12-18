@@ -190,6 +190,17 @@ export interface RunScope {
   readonly wait: (wait: RunWait) => Effect.Effect<void>
   /** Takes the kind's wait `id` away: the run is `running` again when none is left. */
   readonly unwait: (id: string) => Effect.Effect<void>
+  /**
+   * Waits until `at` without doing anything: the run is `waiting` until then (a wait of the kind,
+   * `id`, not for me, with its `until`), and stays so across a restart. Called again with the same
+   * id (by `reattach`), it keeps its first `at`. The wait goes once the time came, never when the
+   * body is interrupted; `lateMs`: how late it returned (the machine slept, Daive was off).
+   */
+  readonly sleepUntil: (wait: {
+    readonly id: string
+    readonly at: number
+    readonly reason: Text
+  }) => Effect.Effect<{ readonly lateMs: number }>
   /** Adds to the run's usage. */
   readonly addUsage: (usage: Usage) => Effect.Effect<void>
   /** A limit stopped it: its badge, and its line among what waits for me. */

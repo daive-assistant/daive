@@ -86,6 +86,7 @@ import type { CorePorts, PlatformServices } from "./ports.ts"
 import { QuotaNoticesLive } from "./QuotaNoticesLive.ts"
 import { QuotaSpendLive } from "./QuotaSpendLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
+import { RunClockLive } from "./RunClockLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
@@ -200,7 +201,7 @@ export interface MakeAppOptions<E1, E2> {
  * the events (`SessionWakesLive`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
- * the stores through `RunStoreReadsLive`.
+ * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -235,7 +236,13 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       RunsLive.pipe(
         Layer.provideMerge(
-          Layer.mergeAll(RunNoticesLive, RunStoreReadsLive, LinkedSessionsLive, ClaudeLimitLive),
+          Layer.mergeAll(
+            RunNoticesLive,
+            RunStoreReadsLive,
+            LinkedSessionsLive,
+            ClaudeLimitLive,
+            RunClockLive,
+          ),
         ),
       ),
     ),
