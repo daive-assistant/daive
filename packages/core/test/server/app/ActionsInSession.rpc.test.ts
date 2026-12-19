@@ -878,6 +878,141 @@ describe("Claude launches, I confirm", () => {
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live("a call made again after its card was put aside is a new card, never a launch", () =>
+    Effect.gen(function* () {
+      const root = yield* rootWithRepo
+      const asked = { action: "probe:quick", targets: ["thing#1"], why: "Later." }
+      const [id, card] = yield* daiveAt(root, (folder) =>
+        Effect.gen(function* () {
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          // A call before: the card's id is not the one the next process gives its first call.
+          yield* said(id, "call core_runs {}")
+          yield* (yield* coreClient).SendToSession({ id, text: launchCall(asked) })
+          return [id, yield* cardOf(id)] as const
+        }),
+      )
+      yield* daiveAt(root, () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const held = yield* HeldSessions
+          // Claude asks again, the same: a card of its own, the one put aside staying as it was.
+          yield* client.SendToSession({ id, text: launchCall(asked) })
+          const both = yield* first(held.changes, (all) =>
+            all.some(
+              (one) =>
+                one.id === id &&
+                one.pending.some((it) => it.launch !== undefined && it.id !== card.id),
+            ),
+          )
+          const pending = both.find((one) => one.id === id)?.pending ?? []
+          const fresh = pending.find((it) => it.launch !== undefined && it.id !== card.id)
+          if (fresh === undefined) return yield* Effect.die("no new card")
+          assert.isDefined(pending.find((it) => it.id === card.id)?.parkedAt)
+          assert.isUndefined(fresh.parkedAt)
+          assert.lengthOf(yield* runsOfCard(fresh.id), 0)
+
+          // My yes to the one put aside launches under its own id, and answers no call.
+          const put = yield* client.AnswerLaunch({
+            session: id,
+            card: card.id,
+            answer: { _tag: "Launch", requests: asWritten(card) },
+          })
+          assert.lengthOf(put.runs, 1)
+          assert.lengthOf(yield* runsOfCard(fresh.id), 0)
+
+          // My yes to the new one gives Claude's call what it launched.
+          const now = yield* client.AnswerLaunch({
+            session: id,
+            card: fresh.id,
+            answer: { _tag: "Launch", requests: asWritten(fresh) },
+          })
+          assert.lengthOf(now.runs, 1)
+          // The answer of the call made again (the scripted ids start again in a new process).
+          const isAnswer = ({ event }: SessionEntry) =>
+            event._tag === "ToolResult" && event.id === fresh.id && event.text.includes('"changed"')
+          const entries = yield* entriesUntil(id, (seen) => seen.some(isAnswer))
+          const found = entries.find(isAnswer)?.event
+          const result = found?._tag === "ToolResult" ? found : undefined
+          assert.isFalse(result?.isError, result?.text)
+          assert.strictEqual(JSON.parse(result?.text ?? "{}").runs[0].run, now.runs[0]?.id)
+          assert.lengthOf(yield* runsOfCard(card.id), 1)
+          assert.lengthOf(yield* runsOfCard(fresh.id), 1)
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("a card that came back with its runs already launched launches nothing again", () =>
+    Effect.gen(function* () {
+      const root = yield* rootWithRepo
+      const [id, card, launched] = yield* daiveAt(root, (folder) =>
+        Effect.gen(function* () {
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          yield* (yield* coreClient).SendToSession({
+            id,
+            text: launchCall({ action: "probe:quick", targets: ["thing#1"], why: "Go." }),
+          })
+          const card = yield* cardOf(id)
+          // My yes launched, and Daive stopped before the card heard of it.
+          const [run] = yield* (yield* Launcher).launchAll(
+            asWritten(card),
+            { _tag: "Session", session: id, toolUse: card.id, by: "claude" },
+            { tell: "wake", outside: false, grant: ME_GRANT },
+          )
+          return [id, card, run?.id ?? ""] as const
+        }),
+      )
+      yield* daiveAt(root, () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const back = yield* (yield* HeldSessions).get(id)
+          assert.isDefined(back.pending.find((one) => one.id === card.id)?.parkedAt)
+          const { runs } = yield* client.AnswerLaunch({
+            session: id,
+            card: card.id,
+            answer: { _tag: "Launch", requests: asWritten(card) },
+          })
+          assert.deepStrictEqual(
+            runs.map((run) => run.id),
+            [launched],
+          )
+          assert.lengthOf(yield* runsOfCard(card.id), 1)
+          assert.deepStrictEqual((yield* (yield* HeldSessions).get(id)).pending, [])
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("a run the paused queue holds answers the call at once, saying why", () =>
+    withApp((folder) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const preferences = yield* Preferences
+        yield* preferences.set({ runs: { paused: true } })
+        const { id } = yield* opened(folder, { grant: ME_GRANT })
+        const call = yield* Effect.forkChild(
+          said(
+            id,
+            launchCall({ action: "probe:quick", targets: ["thing#1"], why: "Go.", wait: 60 }),
+          ),
+        )
+        const card = yield* cardOf(id)
+        const started = Date.now()
+        yield* client.AnswerLaunch({
+          session: id,
+          card: card.id,
+          answer: { _tag: "Launch", requests: asWritten(card) },
+        })
+        const read = JSON.parse((yield* Fiber.join(call)).text)
+        assert.isBelow(Date.now() - started, 20_000)
+        assert.strictEqual(read.runs[0].status, "queued")
+        assert.strictEqual(read.runs[0].why, "the person paused the queue")
+        assert.strictEqual(read.next, LAUNCH_TEXTS.held("the person paused the queue"))
+        yield* preferences.set({ runs: { paused: false } })
+      }),
+    ),
+  )
 })
 
 /** The entries of the session `id`, from its start, until `done` holds of those seen. */
@@ -901,6 +1036,16 @@ const messagesOf = (entries: ReadonlyArray<SessionEntry>) =>
 /** Whether `entries` hold `count` ends of turns. */
 const turnsEnded = (count: number) => (entries: ReadonlyArray<SessionEntry>) =>
   entries.filter(({ event }) => event._tag === "TurnFinished").length >= count
+
+/** Whether `entries` hold a message `which` takes, and the end of a turn after it. */
+const answered =
+  (which: (text: string) => boolean) =>
+  (entries: ReadonlyArray<SessionEntry>): boolean => {
+    const at = entries.findLastIndex(
+      ({ event }) => event._tag === "UserMessage" && which(event.text),
+    )
+    return at >= 0 && entries.slice(at).some(({ event }) => event._tag === "TurnFinished")
+  }
 
 /** Sends `text` to the session `id`, then waits for its `turn`th turn to end; what Claude got. */
 const sendAndWait = (id: string, text: string, turn: number) =>
@@ -1124,6 +1269,43 @@ describe("The end comes back to Claude", () => {
           assert.deepStrictEqual(runReportOf(sent.at(-1) ?? "")?.report.runs, [
             { id: run.id, label: "quick" },
           ])
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("Claude resumes alone once, and only once, after a restart", () =>
+    Effect.gen(function* () {
+      const root = yield* rootWithRepo
+      const [id, run] = yield* daiveAt(root, (folder) =>
+        Effect.gen(function* () {
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          yield* sendAndWait(id, "hi", 1)
+          // The pause holds the letter alone: Daive stops before it left.
+          yield* (yield* Preferences).set({ automations: { paused: true } })
+          const run = yield* launchFrom(id, "quick", "wake", "claude")
+          yield* endedRun(run.id)
+          yield* Effect.sleep("2500 millis")
+          assert.deepStrictEqual(messagesOf(yield* entriesUntil(id, turnsEnded(1))), ["hi"])
+          return [id, run] as const
+        }),
+      )
+      yield* daiveAt(root, () =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* (yield* Preferences).set({ automations: { paused: false } })
+          const letter = (text: string) => runReportOf(text) !== null
+          yield* entriesUntil(id, answered(letter))
+          yield* first(client.WatchRun({ id: run.id }), (one: Run) => one.tell === "told")
+          // Once: nothing else wakes it, and my next message goes alone.
+          yield* Effect.sleep("3 seconds")
+          yield* client.SendToSession({ id, text: "thanks" })
+          const all = messagesOf(yield* entriesUntil(id, answered((text) => text === "thanks")))
+          assert.deepStrictEqual(
+            all.filter(letter).map((text) => runReportOf(text)?.report.runs),
+            [[{ id: run.id, label: "quick" }]],
+          )
+          assert.strictEqual(all.at(-1), "thanks")
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

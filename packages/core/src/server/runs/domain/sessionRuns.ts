@@ -1,5 +1,6 @@
 import {
   type FieldType,
+  type HoldReason,
   isEnded,
   isRequired,
   type Launchable,
@@ -167,33 +168,99 @@ export const statusForModel = (
   }
 }
 
-/** Why a queued run waits its turn, in English; `null` when it does not. */
+/**
+ * Why each queued run waits now, as the queue's gate deduces it (`admit(...).held`); a run it would
+ * start has none. Absent: what the gate says is not known, and each run's `hold` alone is read.
+ */
+export type HeldReasons = ReadonlyMap<string, ReadonlyArray<HoldReason>>
+
+/** The reasons `run` waits for, by the gate's `held`, else by its own `hold`. */
+const reasonsOf = (
+  run: Pick<RunSummary, "id" | "status" | "hold">,
+  held: HeldReasons | undefined,
+): ReadonlyArray<HoldReason> => {
+  if (run.status !== "queued") return []
+  if (held !== undefined) return held.get(run.id) ?? []
+  const hold = run.hold
+  if (hold === null) return []
+  return [
+    ...(hold.approval ? [{ _tag: "Approval" as const, note: hold.note }] : []),
+    ...(hold.notBefore === null
+      ? []
+      : [{ _tag: "Later" as const, at: hold.notBefore, note: hold.note }]),
+  ]
+}
+
+/** What only the person or time moves: a wait on a run held by one of them is over. */
+const HELD_FOR_LONG: ReadonlySet<HoldReason["_tag"]> = new Set([
+  "Approval",
+  "Quota",
+  "Later",
+  "Paused",
+])
+
+/** One reason a run waits, in English. */
+const reasonEnglish = (reason: HoldReason, { englishOf }: English): string => {
+  const at = (ms: number) => new Date(ms).toISOString()
+  switch (reason._tag) {
+    case "Approval":
+      return "the person's yes to start it"
+    case "Later":
+      return `not before ${at(reason.at)}`
+    case "Paused":
+      if (reason.only === "all") return "the person paused the queue"
+      return reason.until === undefined
+        ? "the person paused the automations"
+        : `the person holds automatic work until ${at(reason.until)}`
+    case "Quota":
+      return reason.yielding === null
+        ? `Claude's usage limit is reached until ${at(reason.resetsAt)}`
+        : `the person's own work goes first until ${at(reason.resetsAt)}`
+    case "Unreachable":
+      return reason.note === null ? "its target does not answer" : englishOf(reason.note)
+    case "KindMissing":
+      return "its plugin is not here"
+    case "Reloading":
+      return "its plugin is being reloaded"
+    case "Target":
+      return `run ${reason.run} works on the same target`
+    case "Folder":
+      return `run ${reason.run} writes in the same folder`
+    case "Slot":
+      return "other runs go first"
+  }
+}
+
+/**
+ * Why a queued run waits its turn, in English (the first reason the gate gives in `held`, else its
+ * own `hold`); `null` when it does not.
+ */
 export const heldWhy = (
-  run: Pick<RunSummary, "status" | "hold">,
-  { englishOf }: English,
+  run: Pick<RunSummary, "id" | "status" | "hold">,
+  english: English,
+  held?: HeldReasons,
 ): string | null => {
   if (run.status !== "queued") return null
-  const hold = run.hold
-  if (hold === null) return "other runs go first"
-  if (hold.approval) return "the person's yes to start it"
-  if (hold.notBefore !== null) return `not before ${new Date(hold.notBefore).toISOString()}`
-  return hold.note === null ? "other runs go first" : englishOf(hold.note)
+  const [first] = reasonsOf(run, held)
+  if (first !== undefined) return reasonEnglish(first, english)
+  const note = run.hold?.note ?? null
+  return note === null ? "other runs go first" : english.englishOf(note)
 }
 
 /**
  * Whether a wait on `runs` is over: each ended or interrupted, or one needs the person, or one
- * waits for something only the person or time moves (their yes, a later start).
+ * is held by what only the person or time moves (their yes, a later start, Claude's limit, the
+ * pause of the automations), as the gate says it in `held`.
  */
 export const waitIsOver = (
-  runs: ReadonlyArray<Pick<RunSummary, "status" | "waitingForMe" | "hold">>,
+  runs: ReadonlyArray<Pick<RunSummary, "id" | "status" | "waitingForMe" | "hold">>,
+  held?: HeldReasons,
 ): boolean =>
   runs.every((run) => isEnded(run.status) || run.status === "interrupted") ||
   runs.some(
     (run) =>
       statusForModel(run) === "needs_person" ||
-      (run.status === "queued" &&
-        run.hold !== null &&
-        (run.hold.approval || run.hold.notBefore !== null)),
+      reasonsOf(run, held).some((reason) => HELD_FOR_LONG.has(reason._tag)),
   )
 
 /**
@@ -214,10 +281,15 @@ const targetOf = (run: Pick<RunSummary, "targets">): string | undefined =>
  * `run` as Claude reads it. Its outputs are given when `room` characters hold their JSON, else
  * left out and the run marked `cut`.
  */
-export const runForModel = (run: Run, english: English, room: number): RunForModel => {
+export const runForModel = (
+  run: Run,
+  english: English,
+  room: number,
+  held?: HeldReasons,
+): RunForModel => {
   const status = statusForModel(run)
   const why =
-    heldWhy(run, english) ?? (status === "needs_person" ? "it waits for the person" : null)
+    heldWhy(run, english, held) ?? (status === "needs_person" ? "it waits for the person" : null)
   const target = targetOf(run)
   const outputs = Object.keys(run.outputs).length === 0 ? null : JSON.stringify(run.outputs)
   const fits = outputs === null || outputs.length <= room
@@ -235,14 +307,18 @@ export const runForModel = (run: Run, english: English, room: number): RunForMod
   }
 }
 
-/** `runs` as `core_runs` gives them: each with its outputs while `OUTPUT_CHARS.read` holds them. */
+/**
+ * `runs` as `core_runs` gives them: each with its outputs while `OUTPUT_CHARS.read` holds them, a
+ * queued one with why it waits (`held`).
+ */
 export const runsForModel = (
   runs: ReadonlyArray<Run>,
   english: English,
+  held?: HeldReasons,
 ): ReadonlyArray<RunForModel> => {
   let room: number = OUTPUT_CHARS.read
   return runs.slice(0, RUNS_AT_MOST).map((run) => {
-    const one = runForModel(run, english, room)
+    const one = runForModel(run, english, room, held)
     if (one.outputs !== undefined) room -= JSON.stringify(one.outputs).length
     return one
   })
