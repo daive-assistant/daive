@@ -85,6 +85,31 @@ wakes it up with a message that says why, and the note Claude left itself.
   does not sleep. A session with tasks still running in its background does not sleep either: those
   tasks wake it already.
 
+## Launching an action from a session
+
+A session you opened gives Claude four tools of Daive's own: `core_find_actions`, `core_launch`,
+`core_runs` and `core_stop_run`. With them Claude can look through the actions you wrote (scripts,
+workflows) and ask to launch one on a target of the conversation, such as a merge request.
+
+- **Claude proposes, you launch.** Every launch is a card in the conversation: the action, the
+  targets, the inputs, and where it runs. You correct what is wrong, then launch it or decline.
+  Claude reads what you changed, and why. Nothing starts before your answer, and an answer given
+  twice, in two tabs, launches once.
+- **The same card follows the run.** It shows the run working, asks what the run needs from you
+  (a write to confirm) on the spot, and opens the run's conversation when it has one.
+- **Claude is told when it ends.** A run that ends within a few seconds answers Claude's call. A slow
+  one lets Claude finish its answer, and its result comes back as a message that starts a turn on
+  its own. If you stopped the session, or Daive restarted, the result waits and goes with your next
+  message; a chip above the composer says so.
+- **What Claude cannot launch.** Your agents (they work in the conversation, as subagents), the
+  test of a script, an action you keep out of the lists, and anything from a session that was
+  itself opened by a run. Claude can stop only the runs it launched, never one you launched. A write
+  asks you as it always does, unless the script you approved declares it.
+- **You can launch too.** `@run-` in the composer lists the same actions and puts the same card above
+  the composer, with a choice: wake Claude when it ends, or give it the result with your next message.
+- **Closing the session** does not stop these runs, and Claude is not told how they end: the close
+  dialog says how many keep going. A session's worktree cannot be removed while a run is working in it.
+
 ## Secrets never reach a session
 
 A secret lives in the vault, never in a session's environment, its transcript or a log. A tool that
