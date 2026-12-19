@@ -10,6 +10,7 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useState } from "react"
+import { RunsWebMessages, runsKeepingGoingOf, sessionRunsAtom } from "../../runs/index.ts"
 import {
   CloseSessionWorktree,
   useSessionWorktree,
@@ -45,6 +46,7 @@ export const CloseSessionDialog = ({
   readonly instead?: CloseInstead | undefined
 }) => {
   const t = useT(SessionsWebMessages)
+  const runsT = useT(RunsWebMessages)
   const [worktree, setWorktree] = useState<WorktreeChoice>("keep")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<Text | null>(null)
@@ -55,6 +57,9 @@ export const CloseSessionDialog = ({
   // what stops them all is here, as it is in the overview.
   const working =
     session.status === "running" || session.status === "waiting" || (session.background ?? 0) > 0
+  // The runs it launched go on without it: their ends have nowhere to go once it is closed.
+  const launched = useAtomValue(sessionRunsAtom(session.id))
+  const keepGoing = AsyncResult.isSuccess(launched) ? runsKeepingGoingOf(launched.value).length : 0
   const close = async () => {
     if (worktree === "review") {
       onOpenChange(false)
@@ -115,6 +120,11 @@ export const CloseSessionDialog = ({
           <p className="text-small text-secondary">{t("closeWorking")}</p>
           <StopEverything session={session.id} />
         </div>
+      ) : null}
+      {keepGoing > 0 ? (
+        <p className="text-small text-secondary" data-testid="close-runs">
+          {runsT("card.close", { count: keepGoing })}
+        </p>
       ) : null}
       {asksWorktree && session.worktree !== null ? (
         current === null ? (

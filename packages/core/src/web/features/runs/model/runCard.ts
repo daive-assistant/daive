@@ -1,4 +1,4 @@
-import { type RunSummary, runWorkState, type WorkState } from "@daive/sdk/contracts"
+import { isRunUnderWay, type RunSummary, runWorkState, type WorkState } from "@daive/sdk/contracts"
 
 /** Past this many runs on one card, the ended ones that went well fold into one line. */
 export const CARD_SHOWN_AT_MOST = 6
@@ -84,3 +84,10 @@ export const nextMessageRunsOf = (
       (run) => tellOf(run) === "owed" && (run.tell === "next" || (run.tell === "wake" && holds)),
     )
     .toSorted((a, b) => (a.endedAt ?? a.updatedAt) - (b.endedAt ?? b.updatedAt))
+
+/**
+ * The runs launched from a session that keep going when it closes: those under way. Closing the
+ * session drops their ends' way to Claude, never the runs. Pure.
+ */
+export const runsKeepingGoingOf = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<RunSummary> =>
+  runs.filter((run) => isRunUnderWay(run.status))

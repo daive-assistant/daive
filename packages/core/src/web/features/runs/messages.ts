@@ -359,6 +359,10 @@ export const RunsWebMessages = defineMessages("web.runs", {
     "card.endedMany": (p: { count: number }) => `${p.count} runs ended · Claude goes on`,
     "card.read": "What Claude read",
     "card.unread": "Hide what Claude read",
+    "card.close": (p: { count: number }) =>
+      p.count === 1
+        ? "1 run it launched keeps going. Claude will not be told."
+        : `${p.count} runs it launched keep going. Claude will not be told.`,
     "card.next": (p: { count: number }) =>
       p.count === 1
         ? "1 result goes to Claude with my next message"

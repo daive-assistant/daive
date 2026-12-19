@@ -38,5 +38,5 @@ export {
   waitingRunsAtom,
 } from "./data/runs.ts"
 export { RunsWebMessages } from "./messages.ts"
-export { nextMessageRunsOf } from "./model/runCard.ts"
+export { nextMessageRunsOf, runsKeepingGoingOf } from "./model/runCard.ts"
 export { movesOf, runRoute, targetSideIdOf } from "./model/runsModel.ts"

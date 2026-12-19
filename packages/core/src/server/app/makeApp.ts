@@ -72,7 +72,12 @@ import { ActionsNowLive } from "./ActionsNowLive.ts"
 import { AloneStillHolder, AloneStillLive, FillAloneStill } from "./AloneStillLive.ts"
 import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
-import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
+import {
+  BusyCheckoutsHolder,
+  BusyCheckoutsLive,
+  FillBusyCheckouts,
+  FillBusyRuns,
+} from "./BusyCheckouts.ts"
 import { CatalogSourcesLive } from "./CatalogSourcesLive.ts"
 import { ClaudeLimitLive } from "./ClaudeLimitLive.ts"
 import { ClockStart } from "./ClockStart.ts"
@@ -86,8 +91,8 @@ import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 import { QuotaNoticesLive } from "./QuotaNoticesLive.ts"
 import { QuotaSpendLive } from "./QuotaSpendLive.ts"
-import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunClockLive } from "./RunClockLive.ts"
+import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
@@ -218,7 +223,9 @@ export const makeApp = <E1, E2>(
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
     // The sleeps' alarms are set again once the plugins declared their kinds of event.
-    Layer.provideMerge(Layer.mergeAll(DevReloads, FillWriteNotes(writes), SessionWakesLive)),
+    Layer.provideMerge(
+      Layer.mergeAll(DevReloads, FillWriteNotes(writes), FillBusyRuns(busy), SessionWakesLive),
+    ),
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),
     Layer.provideMerge(

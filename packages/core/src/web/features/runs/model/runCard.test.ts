@@ -6,6 +6,7 @@ import {
   cardRunsOf,
   cardShownOf,
   nextMessageRunsOf,
+  runsKeepingGoingOf,
   tellOf,
 } from "./runCard.ts"
 
@@ -120,5 +121,20 @@ describe("nextMessageRunsOf", () => {
     const runs = [ended("a", "wake", 1)]
     expect(nextMessageRunsOf(runs, false)).toEqual([])
     expect(nextMessageRunsOf(runs, true).map((one) => one.id)).toEqual(["a"])
+  })
+})
+
+describe("runsKeepingGoingOf", () => {
+  it("keeps the runs under way, never the ended or the interrupted", () => {
+    const runs = [
+      run("queued", { status: "queued" }),
+      run("running"),
+      run("waiting", { status: "waiting" }),
+      run("done", { status: "succeeded" }),
+      run("failed", { status: "failed" }),
+      run("stopped", { status: "cancelled" }),
+      run("broken", { status: "interrupted" }),
+    ]
+    expect(runsKeepingGoingOf(runs).map((one) => one.id)).toEqual(["queued", "running", "waiting"])
   })
 })
