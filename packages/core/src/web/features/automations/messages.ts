@@ -75,6 +75,8 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "firing.on": (p: { event: string }) => `On ${p.event}`,
     "firing.by": (p: { owner: string }) => `Rule of ${p.owner}`,
     "firing.released": "After my go-ahead",
+    /** A firing of a rule that starts at a time that took the place of others waiting for me. */
+    "firing.replaced": (p: { count: number }, f: Formatters) => `${f.number(p.count)} missed`,
     "firing.openLaunch": "Open launch",
     "firing.openLaunchNamed": (p: { rule: string }) => `Open the launch of ${p.rule}`,
     "firing.seeRun": "See the run",
@@ -129,6 +131,11 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "editor.events": "When",
     "editor.eventsHelp":
       "The events it fires on, among everything Daive knows: on what each happened to, when it happened to something.",
+    "editor.trigger": "It starts",
+    "editor.trigger.event": "An event happens",
+    "editor.trigger.schedule": "At a time",
+    "editor.scheduleHelp": "When it starts, and what it does with a time Daive could not keep.",
+    "editor.late": "If missed",
     "editor.action": "Launch",
     "editor.actionHelp": "The action it launches, and the inputs I give it.",
     "editor.where": "Where",
@@ -173,7 +180,9 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "where.label": "Workspace",
     "where.hint":
       "Without one, such an event waits for my go-ahead, unless it happens in a run: then it runs in that run's workspace.",
+    "where.scheduleHint": "A scheduled rule needs a workspace: it runs there at each time.",
     "where.none": "None: it waits for my go-ahead",
+    "where.pick": "Pick a workspace",
     "where.loading": "Loading the workspaces",
     "where.unavailable": "Its folder cannot be found",
     "where.missing": "Workspace not found",
@@ -202,6 +211,10 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
       `For an event on no target, outside a run, it runs in “${p.workspace}”.`,
     "summary.untargetedWaits":
       "For an event on no target, outside a run, it waits for my go-ahead: no workspace is picked.",
+    "summary.schedule": (p: { when: string }) => `${p.when}.`,
+    "summary.scheduleAction": (p: { action: string }) => `“${p.action}”, in its workspace.`,
+    "summary.scheduleWhere": (p: { workspace: string }) => `It runs in “${p.workspace}”.`,
+    "summary.scheduleNowhere": "No workspace is picked yet.",
     "summary.how": "How",
     "summary.ask": "Each launch waits for my go-ahead.",
     "summary.alone": "Alone, within the limits of Settings › Automations.",
@@ -209,6 +222,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
 
     "issue.name": "I give it a name.",
     "issue.events": "I pick at least one event.",
+    "issue.scheduleWorkspace": "A scheduled rule needs a workspace.",
     "issue.unknownEvent": "One of its events is not known to Daive, or its plugin is not listed.",
     "issue.emptyValue": (p: { field: string }) => `The condition on “${p.field}” needs a value.`,
     "issue.action": "I pick the action it launches.",

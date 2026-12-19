@@ -63,3 +63,22 @@ why. Deleting an automation removes from the queue the runs it left there.
 
 A plugin may save rules of its own (`Rules`), for what you set up in the plugin; each launch of
 one asks you first.
+
+### At a time
+
+An automation may start **at a time** instead of on an event: once, every few minutes (between two
+times, on some days), on some days at some times, every month (its last day too), or on a cron
+expression of five fields. It runs in a workspace you pick, which it needs. The times are those of
+your machine, wherever it is: you never set a time zone.
+
+Daive keeps a time only while it is open and the machine is awake. A time missed (Daive was off,
+the machine slept) runs once when Daive sees it, as **If missed** says (by default, if it is less
+than 12 hours late), and its line says why: "Your machine was asleep at 09:00. Ran 40 minutes
+late". Ten missed days make one run, not ten; one too late is skipped, saying so.
+
+Two of its runs never go at once. While the one before still runs, a new time is skipped ("Its last
+run had not ended"). While it waits for your go-ahead, the new time takes its place: five mornings
+without an answer leave one request, the last, which says "4 missed". Changing its time starts it
+again from then: what was already due does not run. Its runs are not counted in the runs of a day
+of **Settings › Automations**; the other limits apply.
+

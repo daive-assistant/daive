@@ -1,5 +1,5 @@
-import type { Firing, Rule, RuleView } from "@daive/sdk/contracts"
-import { TextView, useT } from "@daive/sdk/i18n/react"
+import { type Firing, type Rule, type RuleView, seenOf, whenText } from "@daive/sdk/contracts"
+import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Badge,
   Button,
@@ -10,7 +10,6 @@ import {
   TwoStepButton,
   toast,
 } from "@daive/sdk/ui"
-import { seenOf } from "@daive/sdk/contracts"
 import { causeTextOf, hrefOf, SightChanges } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
@@ -232,6 +231,7 @@ export const RuleItem = ({
   readonly words: AutomationWords
 }) => {
   const t = useT(AutomationsWebMessages)
+  const text = useText()
   const titleId = useId()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [told, setTold] = useState("")
@@ -274,7 +274,11 @@ export const RuleItem = ({
         </div>
         <Facts>
           <Fact term={t("rule.on")}>
-            <EventChips on={rule.on} words={words} />
+            {rule.schedule === undefined ? (
+              <EventChips on={rule.on} words={words} />
+            ) : (
+              <span className="text-primary">{text(whenText(rule.schedule.when))}</span>
+            )}
           </Fact>
           {conditions.length === 0 ? null : (
             <Fact term={t("rule.conditions")}>

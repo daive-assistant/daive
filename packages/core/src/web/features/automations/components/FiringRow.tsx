@@ -1,8 +1,9 @@
-import { type Firing, targetKey } from "@daive/sdk/contracts"
+import { ClockMessages, type Firing, lateText, targetKey } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Button, RelativeTime, Row, StatusBadge } from "@daive/sdk/ui"
 import { hrefOf } from "@daive/sdk/web"
 import { ArrowRight, Play, Radio } from "lucide-react"
+import type { ReactNode } from "react"
 import { launch, TargetChip } from "../../catalog/index.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import { firingStatusKey, isMine, needsLaunch } from "../model/rules.ts"
@@ -11,6 +12,28 @@ import type { AutomationWords } from "./useAutomationWords.ts"
 
 /** The `label` prop of a `TargetChip`, there only once the target's label is read. */
 const optionalLabel = (label: string | undefined) => (label === undefined ? {} : { label })
+
+/**
+ * Why a firing did what it did: its note, and, for a due time of a rule that starts at a time that
+ * ran late, why it was late and how many earlier ones it stands for (a due time too late to run says
+ * so in its note already).
+ */
+const firingDetailsOf = (firing: Firing): ReactNode => {
+  const due = firing.due
+  const late =
+    due === undefined || firing.status !== "launched"
+      ? null
+      : lateText({ dueAt: due.at, lateMinutes: due.lateMinutes, why: due.why, run: true })
+  const missed = due === undefined || due.missed === 0 ? null : due.missed
+  if (firing.note === null && late === null && missed === null) return undefined
+  return (
+    <span className="flex flex-col gap-0.5">
+      {firing.note === null ? null : <TextView text={firing.note} />}
+      {late === null ? null : <TextView text={late} />}
+      {missed === null ? null : <TextView text={ClockMessages.text("missed", { count: missed })} />}
+    </span>
+  )
+}
 
 /** The page of a run. */
 export const runRoute = (run: string) => `/runs/${encodeURIComponent(run)}`
@@ -77,8 +100,11 @@ export const FiringRow = ({
           ? []
           : [<span key="by">{t("firing.by", { owner: words.owner(firing.owner) })}</span>]),
         ...(firing.released === true ? [<span key="released">{t("firing.released")}</span>] : []),
+        ...(firing.replaced === undefined || firing.replaced === 0
+          ? []
+          : [<span key="replaced">{t("firing.replaced", { count: firing.replaced })}</span>]),
       ]}
-      details={firing.note === null ? undefined : <TextView text={firing.note} />}
+      details={firingDetailsOf(firing)}
       trailing={
         <span className="hidden w-24 text-right text-small whitespace-nowrap text-secondary sm:inline">
           <RelativeTime at={firing.settledAt} />

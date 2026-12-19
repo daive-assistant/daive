@@ -5,6 +5,7 @@ import {
   type RuleMode,
   type Text,
   type Workspace,
+  whenText,
 } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import {
@@ -17,22 +18,24 @@ import {
   Input,
   PreviewCard,
   RadioGroup,
+  SegmentedControl,
   Select,
   Step,
   Steps,
   Switch,
 } from "@daive/sdk/ui"
-import { SightView, useEventWords } from "@daive/sdk/web"
-import { FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
+import { LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
+import { Clock, FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
 import type { ReactNode } from "react"
 import { AutomationsWebMessages } from "../messages.ts"
 import {
   conditionCount,
   type Editing,
   type EditorIssue,
-  entityKindsOf,
+  entitiesOf,
   issuesIn,
   launchableOf,
+  type RuleTrigger,
   type SectionId,
   sectionAnchor,
   specOf,
@@ -66,23 +69,87 @@ const DESCRIPTIONS = {
   mode: "editor.modeHelp",
 } as const satisfies Record<SectionId, string>
 
-/** "Where": the workspace it runs in at an event on no target, outside a run. */
+/**
+ * "When": an event happens (its events and their conditions), or at a time (its moment, and what
+ * it does with a time Daive could not keep).
+ */
+const WhenSection = ({
+  editing,
+  setEditing,
+  events,
+  issues,
+}: {
+  readonly editing: Editing
+  readonly setEditing: (next: Editing) => void
+  readonly events: ReactNode
+  readonly issues: ReadonlyArray<Text>
+}) => {
+  const t = useT(AutomationsWebMessages)
+  const text = useText()
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <SegmentedControl<RuleTrigger>
+        aria-label={t("editor.trigger")}
+        value={editing.trigger}
+        onChange={(trigger) => setEditing({ ...editing, trigger })}
+        options={[
+          { value: "event", label: t("editor.trigger.event"), icon: Radio },
+          { value: "schedule", label: t("editor.trigger.schedule"), icon: Clock },
+        ]}
+      />
+      {editing.trigger === "event" ? (
+        events
+      ) : (
+        <>
+          <WhenField
+            value={editing.schedule.when}
+            onChange={(when) => setEditing({ ...editing, schedule: { ...editing.schedule, when } })}
+          />
+          {issues.length === 0 ? null : (
+            <Banner tone="danger" icon={TriangleAlert}>
+              {issues.map((issue) => text(issue)).join(" ")}
+            </Banner>
+          )}
+          <Field label={t("editor.late")}>
+            {(ids) => (
+              <LateField
+                id={ids.id}
+                aria-describedby={ids.describedBy}
+                value={editing.schedule.late}
+                onChange={(late) =>
+                  setEditing({ ...editing, schedule: { ...editing.schedule, late } })
+                }
+              />
+            )}
+          </Field>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** "Where": the workspace it runs in at an event on no target, outside a run, or at a time. */
 const WhereSection = ({
   editing,
   setEditing,
   workspaces,
   failed,
+  issues,
 }: {
   readonly editing: Editing
   readonly setEditing: (next: Editing) => void
   readonly workspaces: ReadonlyArray<Workspace> | null
   readonly failed: boolean
+  readonly issues: ReadonlyArray<Text>
 }) => {
+  const text = useText()
   const t = useT(AutomationsWebMessages)
+  const scheduled = editing.trigger === "schedule"
   const chosen = editing.workspace
   const known = workspaces?.some((one) => one.id === chosen) ?? true
   const options = [
-    { value: "", label: t("where.none") },
+    // At a time, it needs one: there is no "none".
+    ...(scheduled ? [] : [{ value: "", label: t("where.none") }]),
     ...(workspaces ?? []).map((workspace) => ({
       value: workspace.id,
       label: workspace.name,
@@ -107,15 +174,21 @@ const WhereSection = ({
           {t("where.failed")}
         </Banner>
       ) : null}
-      <Field label={t("where.label")} help={t("where.hint")}>
+      <Field
+        label={t("where.label")}
+        help={t(scheduled ? "where.scheduleHint" : "where.hint")}
+        required={scheduled}
+        error={issues.length === 0 ? undefined : issues.map((issue) => text(issue)).join(" ")}
+      >
         {(ids) => (
           <Select<string>
             id={ids.id}
             aria-describedby={ids.describedBy}
-            value={workspaces === null ? null : (chosen ?? "")}
+            invalid={ids.invalid}
+            value={workspaces === null ? null : (chosen ?? (scheduled ? null : ""))}
             options={options}
             disabled={workspaces === null && !failed}
-            placeholder={t("where.loading")}
+            placeholder={t(workspaces === null ? "where.loading" : "where.pick")}
             onChange={(id) => setEditing({ ...editing, workspace: id === "" ? null : id })}
           />
         )}
@@ -171,8 +244,9 @@ const Summary = ({
         : text(launchable.label)
   const fixed = Object.keys(editing.inputs).length
   const workspace = workspaces?.find((one) => one.id === editing.workspace)?.name ?? null
+  const scheduled = editing.trigger === "schedule"
   const sight =
-    editing.subject === null || editing.events.length === 0
+    editing.subject === null || (!scheduled && editing.events.length === 0)
       ? null
       : aloneSightOf(specOf("summary", editing, editing.subject), launchable ?? null)
   if (sight !== null) {
@@ -187,27 +261,41 @@ const Summary = ({
   return (
     <PreviewCard title={t("summary.title")} icon={Sparkles}>
       <Steps>
-        <Step number={1} title={t("summary.when")} muted={labels.length === 0}>
-          {labels.length === 0
-            ? t("summary.noEvents")
-            : t("summary.events", {
-                events: f.list(
-                  labels.map((label) => t("summary.quoted", { label })),
-                  "disjunction",
-                ),
-              })}
-          {conditions === 0 ? null : ` ${t("summary.conditions", { count: conditions })}`}
+        <Step number={1} title={t("summary.when")} muted={!scheduled && labels.length === 0}>
+          {scheduled
+            ? t("summary.schedule", { when: text(whenText(editing.schedule.when)) })
+            : labels.length === 0
+              ? t("summary.noEvents")
+              : t("summary.events", {
+                  events: f.list(
+                    labels.map((label) => t("summary.quoted", { label })),
+                    "disjunction",
+                  ),
+                })}
+          {scheduled || conditions === 0
+            ? null
+            : ` ${t("summary.conditions", { count: conditions })}`}
         </Step>
         <Step number={2} title={t("summary.launch")} muted={action === null}>
-          {action === null ? t("summary.noAction") : t("summary.action", { action })}
+          {action === null
+            ? t("summary.noAction")
+            : scheduled
+              ? t("summary.scheduleAction", { action })
+              : t("summary.action", { action })}
           {fixed === 0 ? null : ` ${t("summary.fixed", { count: fixed })}`}
-          {untargeted
+          {scheduled
             ? ` ${
                 workspace === null
-                  ? t("summary.untargetedWaits")
-                  : t("summary.untargeted", { workspace })
+                  ? t("summary.scheduleNowhere")
+                  : t("summary.scheduleWhere", { workspace })
               }`
-            : null}
+            : untargeted
+              ? ` ${
+                  workspace === null
+                    ? t("summary.untargetedWaits")
+                    : t("summary.untargeted", { workspace })
+                }`
+              : null}
         </Step>
         <HowStep editing={editing} number={3} />
       </Steps>
@@ -255,7 +343,8 @@ export const RuleForm = ({
 }: RuleFormProps) => {
   const t = useT(AutomationsWebMessages)
   const text = useText()
-  const entities = kinds === null ? [] : entityKindsOf(editing.events, kinds)
+  const entities =
+    editing.trigger === "schedule" ? [null] : kinds === null ? [] : entitiesOf(editing, kinds)
   const untargeted = watchesUntargeted(entities)
   const sections: ReadonlyArray<SectionId> = [
     "identity",
@@ -270,7 +359,7 @@ export const RuleForm = ({
       case "identity":
         return editing.name.trim() !== ""
       case "events":
-        return editing.events.length > 0
+        return editing.trigger === "schedule" || editing.events.length > 0
       case "action":
         return editing.subject !== null
       case "where":
@@ -283,7 +372,7 @@ export const RuleForm = ({
     const count = issuesOf(section).length
     if (count > 0) return { issues: count }
     if (filled(section)) return "done"
-    return section === "where" ? "empty" : "pending"
+    return section === "where" && editing.trigger === "event" ? "empty" : "pending"
   }
   const body = (section: SectionId): ReactNode => {
     switch (section) {
@@ -322,12 +411,19 @@ export const RuleForm = ({
         )
       case "events":
         return (
-          <EventsSection
+          <WhenSection
             editing={editing}
             setEditing={setEditing}
-            kinds={kinds}
-            failed={kindsFailed}
             issues={issuesOf("events")}
+            events={
+              <EventsSection
+                editing={editing}
+                setEditing={setEditing}
+                kinds={kinds}
+                failed={kindsFailed}
+                issues={issuesOf("events")}
+              />
+            }
           />
         )
       case "action":
@@ -349,6 +445,7 @@ export const RuleForm = ({
             setEditing={setEditing}
             workspaces={workspaces}
             failed={workspacesFailed}
+            issues={issuesOf("where")}
           />
         )
       case "mode":
@@ -381,7 +478,7 @@ export const RuleForm = ({
     id: sectionAnchor(section),
     title: t(TITLES[section]),
     status: statusOf(section),
-    required: section !== "where" && section !== "mode",
+    required: (section !== "where" || editing.trigger === "schedule") && section !== "mode",
   }))
   return (
     <EditorLayout
@@ -407,8 +504,14 @@ export const RuleForm = ({
           icon={ICONS[section]}
           step={index + 1}
           title={t(TITLES[section])}
-          description={t(DESCRIPTIONS[section])}
-          optional={section === "where"}
+          description={
+            section === "events" && editing.trigger === "schedule"
+              ? t("editor.scheduleHelp")
+              : section === "where" && editing.trigger === "schedule"
+                ? t("where.scheduleHint")
+                : t(DESCRIPTIONS[section])
+          }
+          optional={section === "where" && editing.trigger === "event"}
           status={statusOf(section)}
         >
           {body(section)}

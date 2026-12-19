@@ -10,8 +10,10 @@ import {
   scrollToSection,
   TwoStepButton,
   toast,
+  useNow,
 } from "@daive/sdk/ui"
 import {
+  browserZone,
   catalogAtom,
   causeTextOf,
   eventKindsAtom,
@@ -131,7 +133,12 @@ const Editor = ({
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<ReactNode>(null)
   const dirty = isDirty(editing, initial)
-  const issues = editorIssues(editing, { kinds: data.kinds, launchables: data.launchables })
+  const now = useNow()
+  const issues = editorIssues(editing, {
+    kinds: data.kinds,
+    launchables: data.launchables,
+    clock: { zone: browserZone(), now },
+  })
   const issuesShown = shown ? issues : []
 
   // Saved elsewhere (its switch on the list, another tab): followed while nothing is changed.
