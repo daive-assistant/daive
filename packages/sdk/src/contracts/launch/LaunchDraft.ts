@@ -36,6 +36,11 @@ export const LaunchDraft = Schema.Struct({
   planned: Schema.Array(Schema.Struct({ request: LaunchRequest, placement: PlannedPlacement })),
   /** The session read text written by others: every input goes `outside`. */
   outside: Schema.Boolean,
+  /**
+   * Its kind said the action is not as I approved it when Claude called (`ActionKind.unapproved`,
+   * a script whose folder changed): my yes runs it without approving it, and each write asks me.
+   */
+  unapproved: Schema.optionalKey(Schema.Boolean),
 })
 export type LaunchDraft = typeof LaunchDraft.Type
 

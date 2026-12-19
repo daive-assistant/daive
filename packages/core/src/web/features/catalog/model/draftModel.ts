@@ -1,9 +1,16 @@
 import {
   fingerprint,
+  isRunUnderWay,
   type LabelledRef,
+  type Launchable,
   type LaunchDraft,
+  type PlannedPlacement,
+  type RunSummary,
   type TargetRef,
+  targetKey,
+  subjectKey,
   type Value,
+  type WorkspaceGit,
 } from "@daive/sdk/contracts"
 
 /**
@@ -79,3 +86,43 @@ export const draftChanged = (draft: LaunchDraft, edits: DraftEdits, initial: Dra
   ) ||
   fingerprint(draft.asked.targets.map(refKey)) !== fingerprint(keptTargets(edits).map(refKey)) ||
   (edits.workspace !== initial.workspace && edits.workspace !== null)
+
+/**
+ * How many files are uncommitted in the folder `placement` runs in, as `git` last read its
+ * workspace: its main checkout's, or its worktree's; `null` when git did not say, or for a
+ * checkout of its own.
+ */
+export const uncommittedOf = (
+  placement: Pick<PlannedPlacement, "checkout"> | null | undefined,
+  git: WorkspaceGit | null,
+): number | null => {
+  const checkout = placement?.checkout
+  if (git === null || checkout === undefined) return null
+  switch (checkout._tag) {
+    case "Main":
+      return git.status?.files.length ?? null
+    case "Existing":
+      return git.worktrees.find((one) => one.path === checkout.path)?.dirty ?? null
+    default:
+      return null
+  }
+}
+
+/**
+ * The run under way that holds each target of `launchable` when it is `exclusive` (its claim,
+ * `<subjectKey>@<targetKey>`), by `refKey`: a run of the batch on it waits for that one.
+ */
+export const heldTargetsOf = (
+  launchable: Pick<Launchable, "subject" | "exclusive">,
+  targets: ReadonlyArray<TargetRef>,
+  runs: ReadonlyArray<Pick<RunSummary, "id" | "status" | "claims">>,
+): ReadonlyMap<string, string> => {
+  const held = new Map<string, string>()
+  if (launchable.exclusive !== true) return held
+  for (const target of targets) {
+    const claim = `${subjectKey(launchable.subject)}@${targetKey(target)}`
+    const run = runs.find((one) => one.claims.target === claim && isRunUnderWay(one.status))
+    if (run !== undefined) held.set(refKey(target), run.id)
+  }
+  return held
+}

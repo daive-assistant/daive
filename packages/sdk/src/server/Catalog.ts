@@ -274,6 +274,13 @@ export interface ActionKind {
    */
   readonly unlisted?: Stream.Stream<ReadonlyArray<ActionDef>>
   /**
+   * Whether the definition `name` is not, now, as I approved it (a script whose folder changed
+   * since): a launch I did not write myself (Claude's launch card) runs it without approving it,
+   * and each of its writes asks me. The card of Claude's launch says so. Left out: a kind with
+   * nothing to approve.
+   */
+  readonly unapproved?: (name: string) => Effect.Effect<boolean>
+  /**
    * The body of a run: from `running` until the run ends. Success ends it `succeeded`; `RunFailed`
    * ends it `failed`; `RunInterrupted` ends it `interrupted` (it may be resumed). Stop interrupts
    * it, which closes its Scope. It runs in the core's fiber.
