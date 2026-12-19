@@ -26,6 +26,7 @@ import { RUN_NOTICE_KIND } from "../../../src/server/notifications/index.ts"
 import { Launcher, RUN_NOTICE_KINDS } from "../../../src/server/runs/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
+import { keptAlone } from "../../ruleKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -309,7 +310,7 @@ describe("a launch over WebSocket", () => {
         const firing = { event: "ev-1", depth: 1, target: THING }
 
         // Alone: my default mode, whatever its kind asks for.
-        const alone = yield* launcher.launchByRule(ruleOn(OPEN), firing)
+        const alone = yield* launcher.launchByRule(yield* keptAlone(ruleOn(OPEN)), firing)
         assert.strictEqual(yield* modeOf(alone), "default")
 
         // Released by me: the kind's own.

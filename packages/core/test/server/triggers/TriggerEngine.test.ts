@@ -31,6 +31,7 @@ import {
 } from "effect"
 import { RpcTest } from "effect/rpc"
 import { ActionsNowLive } from "../../../src/server/app/ActionsNowLive.ts"
+import { AloneStillHolder, FillAloneStill } from "../../../src/server/app/AloneStillLive.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Launcher, Runs, ruleRunIdOf } from "../../../src/server/runs/index.ts"
@@ -206,8 +207,11 @@ const triggersApp = (
   workspaces: ReadonlyArray<Workspace>,
   kept = told(),
   launcher: (real: Launcher["Service"]) => Launcher["Service"] = (real) => real,
+  alone = new AloneStillHolder(),
 ) =>
   TriggerHandlers.pipe(
+    // What a rule launched alone is judged again as it leaves the queue, as the app wires it.
+    Layer.provideMerge(FillAloneStill(alone)),
     Layer.provideMerge(TriggersLive),
     Layer.provideMerge(Layer.merge(RecordedAutomationNotices(kept), ActionsNowLive)),
     // The launcher the engine is given: the real one, or one the test changes.
@@ -219,7 +223,7 @@ const triggersApp = (
         }),
       ),
     ),
-    Layer.provideMerge(runsApp(home, workspaces)),
+    Layer.provideMerge(runsApp(home, workspaces, "at once", undefined, alone)),
   )
 
 /** Where the rule `id` of `owner` stands, once `when` holds of it. */
@@ -318,6 +322,64 @@ describe("my yes to a rule starting alone", () => {
           Effect.scoped,
         )
       }),
+  )
+
+  it.live(
+    "is judged again as its run leaves the queue: asked first or changed meanwhile, it waits for me",
+    () =>
+      withHome((home, folder) =>
+        Effect.gen(function* () {
+          const beta: ActionDef = { ...triage, name: "beta", digest: "v1" }
+          const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([beta])
+          const catalog = yield* Catalog
+          yield* catalog.registerTargetKind("acme", issueKind)
+          yield* catalog.registerActionKind("acme", {
+            kind: "acme",
+            label: literal("Acme"),
+            definitions: SubscriptionRef.changes(definitions),
+            start: () => Effect.void,
+          })
+          const spec = rule({ subject: { kind: "acme", name: "beta" } })
+          const rules = yield* Rules
+          const runs = yield* Runs
+          const waitsForMe = (id: string | null) =>
+            eventually(runs.get(id ?? ""), (run) => run.hold?.approval === true)
+
+          // Fired alone while automations are paused: its run waits in the queue, alone.
+          yield* saveAlone("acme", spec)
+          yield* setGuardrails({ paused: true })
+          const held = yield* firingOf(yield* ping())
+          assert.deepStrictEqual([held.outcome, held.mode], ["held", "alone"])
+          // "Asks me first" meanwhile: the pause over, it does not leave alone, it waits for me.
+          yield* rules.askFirst("acme", "r-1")
+          yield* setGuardrails({ paused: false })
+          const asked = yield* waitsForMe(held.run)
+          assert.deepStrictEqual(
+            [asked.status, asked.hold?.approval, keyOf(asked.hold?.note)],
+            ["queued", true, "core.triggers.note.asks"],
+          )
+          // My go-ahead: it leaves, mine.
+          assert.deepStrictEqual(yield* approve(held.run ?? ""), [])
+          yield* succeeded(held.run)
+
+          // Allowed again, fired while paused, then its action changes: it waits for me too.
+          yield* saveAlone("acme", spec)
+          yield* setGuardrails({ paused: true })
+          const second = yield* firingOf(yield* ping(ISSUE_8))
+          assert.deepStrictEqual([second.outcome, second.mode], ["held", "alone"])
+          yield* SubscriptionRef.set(definitions, [{ ...beta, digest: "v2" }])
+          yield* standingOf("acme", "r-1", (one) => one === "changed")
+          yield* setGuardrails({ paused: false })
+          const changed = yield* waitsForMe(second.run)
+          assert.deepStrictEqual(
+            [changed.status, keyOf(changed.hold?.note)],
+            ["queued", "core.triggers.note.changed"],
+          )
+        }).pipe(
+          Effect.provide(triggersApp(home, [workspaceAt("api", folder)])),
+          Effect.scoped,
+        ),
+      ),
   )
 
   it.live("of an older home, in auto, still starts alone, and adopts what it sees then", () =>

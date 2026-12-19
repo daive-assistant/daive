@@ -34,12 +34,14 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { Clock, Effect, FileSystem, Layer, Option, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
+import { type AloneStillHolder, AloneStillLive } from "../../../src/server/app/AloneStillLive.ts"
 import { ClaudeLimitLive } from "../../../src/server/app/ClaudeLimitLive.ts"
 import { LinkedSessionsLive } from "../../../src/server/app/LinkedSessionsLive.ts"
 import { CatalogHandlers, CatalogLive, CatalogSources } from "../../../src/server/catalog/index.ts"
 import { EventKinds, EventsLive } from "../../../src/server/events/index.ts"
 import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
+  AloneStill,
   Gate,
   QueueHandlers,
   RUNS_FOLDER,
@@ -208,6 +210,9 @@ const CoreEventKinds = Layer.effectDiscard(
   }),
 )
 
+/** No rule's yes changes in the runs' own tests: what a rule launched alone still leaves alone. */
+const AloneHolds = Layer.succeed(AloneStill, AloneStill.of({ whyNot: () => Effect.succeed(null) }))
+
 /**
  * The runs context wired by hand, as the app will wire it, with its handlers and the catalog's,
  * on `home`: the real catalog (with the core `workspace` kind), the real sessions over the
@@ -219,6 +224,7 @@ export const runsApp = (
   workspaces: ReadonlyArray<Workspace>,
   placing: Placing = "at once",
   kept: Seen = seen(),
+  alone: AloneStillHolder | null = null,
 ) => {
   const services = RunsLive.pipe(
     Layer.provideMerge(
@@ -228,6 +234,7 @@ export const runsApp = (
         LinkedSessionsLive,
         ClaudeLimitLive,
         PlainRunClock,
+        alone === null ? AloneHolds : AloneStillLive(alone),
       ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(NoSources))),

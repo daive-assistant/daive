@@ -4,16 +4,19 @@
  */
 import {
   type Allowed,
+  aloneSightOf,
   EventCursor,
   Firing,
   type FiringStatus,
   type Hold,
   isDaivePage,
+  type Launchable,
   type LaunchedBy,
   type Need,
   Rule,
   type RuleSpec,
   type RunStatus,
+  standingOf,
   type Text,
   TriggersMessages,
 } from "@daive/sdk/contracts"
@@ -120,6 +123,27 @@ export const savedRuleOf = (
     updatedAt: previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
     allowed: previous?.allowed ?? null,
   }
+}
+
+/** The name of a rule as its notes say it: the person's own, else its id. */
+export const nameOf = (rule: Rule): string => (rule.name.trim() === "" ? rule.id : rule.name)
+
+/**
+ * Why what `rule` launched alone may no longer start alone now, its action being `action` now
+ * (`null`: unknown to Daive), checked again as its run leaves the queue: gone, turned off, back to
+ * asking first, or changed since my yes (S1). `null` when my yes still holds.
+ */
+export const whyNotAlone = (
+  rule: Rule | undefined,
+  action: Pick<Launchable, "digest"> | null,
+): Text | null => {
+  if (rule === undefined) return TriggersMessages.text("release.ruleGone")
+  if (!rule.enabled) return TriggersMessages.text("note.off")
+  const standing = standingOf(rule.allowed, aloneSightOf(rule, action))
+  if (standing === "alone") return null
+  return standing === "ask"
+    ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
+    : TriggersMessages.text("note.changed")
 }
 
 /** The rule `id` of `owner` among `rules`, if it is there. */

@@ -14,6 +14,8 @@ export const TriggersMessages = defineMessages("core.triggers", {
     /** Why the run of a rule that asks first waits for my go-ahead: the rule's name is mine. */
     "note.asks": (p: { rule: string }) => `The automation “${p.rule}” asks first.`,
     "note.changed": "Did not start alone: it changed since my yes.",
+    /** Why the run of a rule turned off while it waited in the queue waits for my go-ahead. */
+    "note.off": "Did not start alone: its automation is off.",
     "note.actionUnknown": "Not launched: its action was not known to Daive at that moment.",
     /** A plugin's Resume of a run launched alone, refused while automations are paused. */
     "note.paused": "Did not start alone: automations are paused.",

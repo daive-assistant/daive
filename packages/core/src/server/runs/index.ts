@@ -3,7 +3,8 @@
  * path (`Launcher`), the logs, what is kept of the runs, and the core's own action kind, `session`. It tells the person through a
  * port (`RunNotices`), reads the plugins' stores through another (`RunStoreReads`) and opens and
  * follows its sessions through a third (`LinkedSessions`); its gate learns Claude's limits through a
- * fourth (`ClaudeLimit`); its bodies wait for a time through a fifth (`RunClock`), all filled by the app.
+ * fourth (`ClaudeLimit`); its bodies wait for a time through a fifth (`RunClock`); its launcher asks
+ * whether a rule's yes still holds through a sixth (`AloneStill`), all filled by the app.
  */
 import { Layer } from "effect"
 import { ChildSessionsLive } from "./application/ChildSessions.ts"
@@ -61,6 +62,7 @@ export { endNoticeOf, noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
 export { INDEX_LIMIT, triggerKeyOf } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
+export { AloneStill } from "./ports/AloneStill.ts"
 export { ClaudeLimit } from "./ports/ClaudeLimit.ts"
 export { LinkedSessions } from "./ports/LinkedSessions.ts"
 export { RunClock } from "./ports/RunClock.ts"
@@ -70,7 +72,7 @@ export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
 
 /**
  * Every service of the context, with the core's `session` action kind registered, the core's tools of the sessions I opened (`SessionRunToolsLive`) and what the runs owe those sessions (`RunReportsLive`). Needs the
- * `RunNotices`, `RunStoreReads`, `LinkedSessions`, `ClaudeLimit` and `RunClock` ports (given by the app from
+ * `RunNotices`, `RunStoreReads`, `LinkedSessions`, `ClaudeLimit`, `RunClock` and `AloneStill` ports (given by the app from
  * the notifications, the store and the sessions),
  * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`,
  * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
