@@ -106,10 +106,7 @@ describe("the quota of a sandbox", () => {
     // Made at 4 h 50 of a window of the clock: the session's is at nothing, not at 96 %.
     const since = Date.parse("2026-12-14T04:50:00Z")
     const [session] = quotaAt(since + 60_000, null, since)
-    assert.deepStrictEqual(
-      [session?.utilization, session?.resetsAt],
-      [0, since + 5 * 3_600_000],
-    )
+    assert.deepStrictEqual([session?.utilization, session?.resetsAt], [0, since + 5 * 3_600_000])
     assert.strictEqual(quotaAt(since + 4 * 3_600_000, null, since)[0]?.utilization, 80)
     assert.strictEqual(quotaAt(since + 5 * 3_600_000, null, since)[0]?.utilization, 0)
   })
