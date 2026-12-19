@@ -318,7 +318,11 @@ const make = Effect.gen(function* () {
   const read = (event: DaiveEvent) =>
     Effect.gen(function* () {
       const firing = (yield* rules.list).filter((rule) => ruleMatches(rule, event))
-      for (const rule of firing) yield* oneAlone(fire(rule, event))
+      for (const rule of firing) {
+        // At the start, its plugin may not be loaded yet: the event waits for it, not skipped.
+        yield* untilKnown(rule.subject)
+        yield* oneAlone(fire(rule, event))
+      }
       yield* rules.advance(cursorOf(event), firing.length > 0)
     }).pipe(
       Effect.catchCause((cause) =>
@@ -328,14 +332,27 @@ const make = Effect.gen(function* () {
       ),
     )
 
+  /** The actions the catalog has had since the engine opened: one gone since is not waited for. */
+  const hadSinceOpened = new Set<string>()
+  yield* actionsNow.changes.pipe(
+    Stream.runForEach((snapshot) =>
+      Effect.sync(() => {
+        for (const one of [...snapshot.launchables, ...snapshot.unlisted]) {
+          hadSinceOpened.add(subjectKey(one.subject))
+        }
+      }),
+    ),
+    Effect.forkScoped,
+  )
+
   /**
    * Waits until the action `subject` is known to the catalog, as the queue's gate waits for the
-   * kinds: `READY_WITHIN_MS` from the start at most.
+   * kinds: `READY_WITHIN_MS` from the start at most, and not at all when its plugin went away.
    */
   const untilKnown = (subject: Rule["subject"]) =>
     Effect.gen(function* () {
       const left = openedAt + READY_WITHIN_MS - (yield* Clock.currentTimeMillis)
-      if (left <= 0) return
+      if (left <= 0 || hadSinceOpened.has(subjectKey(subject))) return
       yield* actionsNow.get(subject).pipe(
         Effect.flatMap((found) => (found === null ? Effect.fail("unknown" as const) : Effect.void)),
         Effect.retry(Schedule.spaced("250 millis")),
