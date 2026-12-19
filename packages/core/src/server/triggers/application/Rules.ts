@@ -156,7 +156,14 @@ export class Rules extends Context.Service<
               message: TriggersMessages.text("refused.id", { id: spec.id }),
             })
           }
-          const wrong = spec.on.find((name) => !isEventName(name))
+          // A rule that starts at a time with no workspace would wait for one at each due time.
+          if (spec.schedule !== undefined && (spec.workspace ?? "") === "") {
+            return yield* new Refused({
+              message: TriggersMessages.text("refused.scheduleWorkspace"),
+            })
+          }
+          const wrong =
+            spec.schedule === undefined ? spec.on.find((name) => !isEventName(name)) : undefined
           if (wrong !== undefined) {
             return yield* new Refused({
               message: EventsMessages.text("refused.name", { name: wrong }),

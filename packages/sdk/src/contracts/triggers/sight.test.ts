@@ -58,6 +58,21 @@ describe("what I see when I let a rule start alone", () => {
     )
   })
 
+  it("holds when a rule starts at a time, and tells it as a change of when", () => {
+    const at9 = {
+      when: { _tag: "Days", days: ["mon"], at: ["09:00"] },
+      late: { run: "once", within: 720 },
+    } as const
+    const at10 = { ...at9, when: { ...at9.when, at: ["10:00"] } } as const
+    // A rule on events is seen as it always was: no `schedule` key.
+    assert.notProperty(sightOf(), "schedule")
+    assert.notStrictEqual(seen({ schedule: at9 }), seen())
+    assert.notStrictEqual(seen({ schedule: at10 }), seen({ schedule: at9 }))
+    assert.deepStrictEqual(sightChanges(sightOf({ schedule: at9 }), sightOf({ schedule: at10 })), [
+      { _tag: "Other", part: "when" },
+    ])
+  })
+
   it("gives the same fingerprint back once a change is undone", () => {
     const before = seen()
     assert.notStrictEqual(seen({ inputs: { tone: "detailed", turns: 40 } }), before)

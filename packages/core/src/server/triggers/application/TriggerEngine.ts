@@ -1,6 +1,9 @@
 import {
+  type AloneSight,
   aloneHeldUntil,
   aloneSightOf,
+  CLOCK_DUE_EVENT,
+  ClockMessages,
   cursorOf,
   type DaiveEvent,
   type EntityRef,
@@ -10,6 +13,7 @@ import {
   type LaunchRefused,
   Refused,
   type Rule,
+  type RuleStanding,
   type Run,
   type RunSummary,
   ruleKeyOf,
@@ -47,6 +51,7 @@ import {
 } from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
+  dueOf,
   heldBackOf,
   isQueuedOfOwner,
   launchedFor,
@@ -54,7 +59,9 @@ import {
   nameOf,
   orphanedRuns,
   RULE_RUNS_WAITING,
+  replacedCountOf,
   ruleIn,
+  ruleRunsBefore,
   settledFiring,
   triggeredOn,
   waitingOfRule,
@@ -195,6 +202,7 @@ const make = Effect.gen(function* () {
     workspace: string | null,
     asks: Text | null,
     again = false,
+    onTarget = true,
   ) =>
     Effect.uninterruptible(
       Effect.gen(function* () {
@@ -208,7 +216,7 @@ const make = Effect.gen(function* () {
             workspace,
             outside: event.trust === "outside",
             // Checked again with the launch: a run of mine started meanwhile is not doubled.
-            notTwice: asks === null && !again,
+            notTwice: asks === null && !again && onTarget,
             approval: asks,
           }),
         )
@@ -241,6 +249,52 @@ const make = Effect.gen(function* () {
       }),
     )
 
+  /**
+   * A due time of `rule`, a rule that starts at a time (`firing`, of `event`, due at `dueAt`): two
+   * of its runs never go at once. The one before still runs, or waits its turn: skipped, naming it.
+   * Those that wait for my go-ahead and never left are cancelled, and this one waits in their
+   * place, counting them (`Firing.replaced`): five mornings without an answer leave one request.
+   * No cap of a day and no check of a target: it runs in its workspace. Then it launches as any
+   * firing, alone or asking me first as the rule stands.
+   */
+  const fireDue = (
+    firing: Firing,
+    rule: Rule,
+    event: DaiveEvent,
+    standing: RuleStanding,
+    sight: AloneSight | null,
+    dueAt: number,
+    skipped: (note: Text, run?: string | null) => Effect.Effect<void>,
+  ) =>
+    Effect.gen(function* () {
+      const before = ruleRunsBefore((yield* runsNow).values(), ruleKeyOf(rule))
+      if (before.underWay !== null) {
+        return yield* skipped(TriggersMessages.text("note.lastRunNotEnded"), before.underWay)
+      }
+      const why = TriggersMessages.text("note.replaced", { at: dueAt })
+      const cancelled: Array<string> = []
+      for (const one of before.waitingForMe) {
+        if (yield* launcher.cancelQueued(one, why)) cancelled.push(one)
+        // My go-ahead came meanwhile: it left the queue, and runs.
+        else return yield* skipped(TriggersMessages.text("note.lastRunNotEnded"), one)
+      }
+      const replacing: Firing =
+        cancelled.length === 0
+          ? firing
+          : { ...firing, replaced: replacedCountOf(yield* rules.firings, cancelled) }
+      const asks =
+        standing === "ask"
+          ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
+          : standing === "changed"
+            ? TriggersMessages.text("note.changed")
+            : null
+      // Allowed before Daive kept what I saw: what it sees now is adopted as what I saw.
+      if (asks === null && rule.allowed?.saw === null && sight !== null) {
+        yield* rules.adopt(rule.owner, rule.id, sight)
+      }
+      yield* launchFiring(replacing, rule, event, rule.workspace ?? null, asks, false, false)
+    })
+
   const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (given: Rule, event: DaiveEvent) {
     const id = firingIdOf(given, event.id)
     const held = yield* rules.firings
@@ -271,10 +325,31 @@ const make = Effect.gen(function* () {
       at: now,
       settledAt: now,
     }
+    // A due time of a rule that starts at a time: what it was, and how late.
+    const due = event.name === CLOCK_DUE_EVENT ? dueOf(event) : null
+    if (event.name === CLOCK_DUE_EVENT && due === null) return
+    const fired: Firing =
+      due === null
+        ? firing
+        : {
+            ...firing,
+            due: { at: due.at, lateMinutes: due.lateMinutes, missed: due.missed, why: due.why },
+          }
     const skipped = (note: Text, run: string | null = null) =>
-      rules.keep(settledFiring(firing, "skipped", now, { note, run }))
+      rules.keep(settledFiring(fired, "skipped", now, { note, run }))
+    // Too late for what it does with a time Daive could not keep: missed, nothing starts.
+    if (due !== null && !due.run) {
+      return yield* skipped(
+        ClockMessages.text("late.tooLate", {
+          why: due.why,
+          at: due.at,
+          minutes: Math.max(0, Math.round(due.lateMinutes)),
+        }),
+      )
+    }
     // Its action is not known now: nothing can be planned.
     if (standing === "unknown") return yield* skipped(TriggersMessages.text("note.actionUnknown"))
+    if (due !== null) return yield* fireDue(fired, rule, event, standing, sight, due.at, skipped)
     let asks: Text | null =
       standing === "ask"
         ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
@@ -382,8 +457,7 @@ const make = Effect.gen(function* () {
           // What would start alone is judged again on my yes and its action of now: turned back
           // to asking first, or changed meanwhile, its run waits for my go-ahead (S1).
           const given = asks(rule)
-          const held =
-            given ?? whyNotAlone(rule, yield* actionsNow.get(rule.subject))
+          const held = given ?? whyNotAlone(rule, yield* actionsNow.get(rule.subject))
           yield* launchFiring(firing, rule, event, workspace, held, true)
         }),
       )

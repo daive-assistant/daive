@@ -91,7 +91,7 @@ const session = (
 /**
  * The core's own kinds of events, as the core lists its notices: those of its runs (recorded by
  * the server as a run moves), of its sessions (recorded from what `Sessions` publishes) and of its
- * clock (`core.clock.slept`). Their
+ * clock (`core.clock.slept`, `core.clock.due`). Their
  * scope says the run, its root and the session. In the contracts so that a rule may fire on one
  * and a plugin may wait for one. None carries a text: Daive stores no copy of a conversation.
  */
@@ -179,6 +179,19 @@ export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
     "Daive's clock saw the machine sleep (or the server stop answering) between two looks. Data: from and to (epoch milliseconds).",
     { from: "number", to: "number" },
     ["from", "to"],
+  ),
+  kindOf(
+    "clock.due",
+    "A due time of an automation that starts at a time, run or missed; its key is <alarm>@<dueAt>. Data: rule (its key, <owner>/<id>), dueAt (epoch milliseconds), lateMinutes, missed (the earlier due times it stands for), why (onTime, off: Daive was off, asleep: the machine slept), run (false: too late to run).",
+    {
+      rule: "string",
+      dueAt: "number",
+      lateMinutes: "number",
+      missed: "number",
+      why: { choice: ["onTime", "off", "asleep"] },
+      run: "boolean",
+    },
+    ["rule", "dueAt", "lateMinutes", "missed", "why", "run"],
   ),
 ]
 
