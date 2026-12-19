@@ -814,10 +814,16 @@ export const SessionsService = Layer.effectContext(
             yield* syncPending(one)
             return decision
           }
-          // Parked, and asked again before anyone answered: the same card, live again.
+          // Parked, and asked again before anyone answered: the same card, live again. A launch
+          // card only by its own call (a restart asks it again): my yes to a parked one launches
+          // on its own, and a call made again is a new card, answered under its own id.
           let id = given.id
           for (const [parkedId, waiting] of one.waits) {
-            if (waiting.wait._tag === "Parked" && same(waiting.wait.request)) {
+            if (
+              (given.launch === undefined || parkedId === given.id) &&
+              waiting.wait._tag === "Parked" &&
+              same(waiting.wait.request)
+            ) {
               id = parkedId
               one.waits.delete(parkedId)
             }

@@ -3,21 +3,26 @@ import {
   type Behind,
   Deny,
   type Grant,
+  type LaunchDraft,
   literal,
   ME_GRANT,
   MODE_ORDER,
   NARROWEST,
+  type PermissionRequest,
   ROOT,
   type Session,
 } from "@daive/sdk/contracts"
 import { definePlugin, tool } from "@daive/sdk/plugin"
 import { OperationFailed, sessionTool, sessionToolOf } from "@daive/sdk/server"
 import { assert, describe, it, layer } from "@effect/vitest"
-import { Cause, Effect, Exit, Schema } from "effect"
+import { Cause, Effect, Exit, Option, Schema } from "effect"
+import type { CoreTool } from "../../../src/server/sessions/application/CoreTool.ts"
 import {
+  guarded,
   mustConfirm,
   refusedForSession,
 } from "../../../src/server/sessions/application/Permissions.ts"
+import { type AskOutcome, PARKED } from "../../../src/server/sessions/ports/ClaudeCode.ts"
 import { ToolRegistry } from "../../../src/server/sessions/index.ts"
 import { coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
 import { conversation, FIXTURE_PLUGINS, first } from "../../helpers.ts"
@@ -334,4 +339,100 @@ layer(TestApp(), { excludeTestServices: true })("the tools of Daive in a session
       }).pipe(Effect.scoped),
     )
   })
+})
+
+describe("a launch card of the core's own tool", () => {
+  const DRAFT: LaunchDraft = {
+    subject: { kind: "script", name: "summarize" },
+    label: literal("Summarize"),
+    why: "Sum it up.",
+    asked: { inputs: {}, targets: [] },
+    planned: [],
+    outside: false,
+  }
+
+  /** `core_launch` as the guard sees it: a draft, and a handler that counts its runs. */
+  const NoArgs = Schema.Struct({})
+
+  const launchTool = (ran: { count: number }): CoreTool<typeof NoArgs.fields> => ({
+    ...sessionTool({
+      name: "launch",
+      description: "Launches an action.",
+      parameters: NoArgs,
+      handler: () =>
+        Effect.sync(() => {
+          ran.count += 1
+          return { launched: true }
+        }),
+    }),
+    draft: () => Effect.succeed(DRAFT),
+    unlaunched: {
+      parked: "PARKED",
+      declined: (reason) => `DECLINED: ${reason}`,
+    },
+  })
+
+  /** Calls the tool once, the person answering `outcome`; what Claude reads, and what was asked. */
+  const callWith = (outcome: AskOutcome, ran: { count: number }) =>
+    Effect.gen(function* () {
+      const asked: Array<PermissionRequest> = []
+      const exit = yield* Effect.exit(
+        guarded({
+          tool: launchTool(ran),
+          mine: true,
+          name: "mcp__daive__core_launch",
+          args: {},
+          call: {
+            caller: "Session",
+            session: { grant: ME_GRANT } as Session,
+            toolUse: "toolu_1",
+          },
+          requestId: "request-1",
+          ask: (request) =>
+            Effect.sync(() => {
+              asked.push(request)
+              return outcome
+            }),
+          markOutside: Effect.void,
+        }),
+      )
+      return { exit, asked }
+    })
+
+  const messageOf = (exit: Exit.Exit<unknown, { readonly message: string }>) => {
+    if (Exit.isSuccess(exit)) return ""
+    const error = Cause.findErrorOption(exit.cause)
+    return Option.isSome(error) ? error.value.message : ""
+  }
+
+  it.effect("asks with the draft and no grant, under the call's own id", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { asked } = yield* callWith(new Allow(), ran)
+      assert.lengthOf(asked, 1)
+      assert.strictEqual(asked[0]?.id, "toolu_1")
+      assert.deepStrictEqual(asked[0]?.launch, DRAFT)
+      assert.deepStrictEqual(asked[0]?.grants, [])
+      assert.isNull(asked[0]?.preview ?? null)
+      assert.strictEqual(ran.count, 1)
+    }),
+  )
+
+  it.effect("launches nothing while nobody answered: the card is put aside", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { exit } = yield* callWith(PARKED, ran)
+      assert.strictEqual(messageOf(exit), "PARKED")
+      assert.strictEqual(ran.count, 0)
+    }),
+  )
+
+  it.effect("tells Claude why I declined, and launches nothing", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { exit } = yield* callWith(new Deny({ reason: "not now" }), ran)
+      assert.strictEqual(messageOf(exit), "DECLINED: not now")
+      assert.strictEqual(ran.count, 0)
+    }),
+  )
 })

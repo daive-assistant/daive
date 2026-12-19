@@ -1,4 +1,11 @@
-import { type Launchable, literal, ME_GRANT, type Run, type RunStatus } from "@daive/sdk/contracts"
+import {
+  type HoldReason,
+  type Launchable,
+  literal,
+  ME_GRANT,
+  type Run,
+  type RunStatus,
+} from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   englishReader,
@@ -184,6 +191,41 @@ describe("the runs Claude reads", () => {
     assert.isTrue(waitIsOver([runOf("running"), runOf("waiting", { waitingForMe: true })]))
     assert.isTrue(waitIsOver([runOf("queued", { hold: { ...HOLD, approval: true } })]))
     assert.isFalse(waitIsOver([runOf("queued", { hold: HOLD })]))
+  })
+
+  it("ends a wait on a run the queue holds for Claude's limit, the pause, a time or my yes", () => {
+    const queued = runOf("queued", { hold: HOLD })
+    const held = (reason: HoldReason) => new Map([[queued.id, [reason]]])
+    assert.isTrue(waitIsOver([queued], held({ _tag: "Quota", resetsAt: 0, yielding: null })))
+    assert.isTrue(waitIsOver([queued], held({ _tag: "Paused", only: "all" })))
+    assert.isTrue(waitIsOver([queued], held({ _tag: "Later", at: 0, note: null })))
+    assert.isTrue(waitIsOver([queued], held({ _tag: "Approval", note: null })))
+    // What moves alone keeps the wait: another run on the same target, a place taken.
+    assert.isFalse(waitIsOver([queued], held({ _tag: "Target", run: "run-9" })))
+    assert.isFalse(
+      waitIsOver([queued], held({ _tag: "Slot", working: 4, atOnce: 4, alone: false })),
+    )
+    // The gate would start it: nothing holds it, whatever its own hold said.
+    assert.isFalse(waitIsOver([{ ...queued, hold: { ...HOLD, notBefore: 1 } }], new Map()))
+  })
+
+  it("says why a queued run waits, as the queue says it", () => {
+    const queued = runOf("queued", { hold: HOLD })
+    const why = (reason: HoldReason) =>
+      runForModel(queued, english, 1000, new Map([[queued.id, [reason]]])).why
+    assert.strictEqual(
+      why({ _tag: "Quota", resetsAt: 0, yielding: null }),
+      "Claude's usage limit is reached until 1970-01-01T00:00:00.000Z",
+    )
+    assert.strictEqual(why({ _tag: "Paused", only: "all" }), "the person paused the queue")
+    assert.strictEqual(
+      why({ _tag: "Target", run: "run-9" }),
+      "run run-9 works on the same target",
+    )
+    assert.strictEqual(
+      nextOf([runForModel(queued, english, 1000, new Map())]),
+      LAUNCH_TEXTS.held("other runs go first"),
+    )
   })
 
   it("bounds a wait: 90 s a call, 180 s in all per run", () => {

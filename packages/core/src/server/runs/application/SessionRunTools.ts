@@ -1,4 +1,4 @@
-import { isEnded, type Run, type RunSummary } from "@daive/sdk/contracts"
+import { admit, isEnded, type Run, type RunSummary } from "@daive/sdk/contracts"
 import { type SessionCall, sessionTool } from "@daive/sdk/server"
 import { Clock, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Catalog } from "../../catalog/index.ts"
@@ -12,6 +12,7 @@ import {
   waitSecondsOf,
 } from "../domain/sessionRuns.ts"
 import { type LaunchTool, LinkedSessions } from "../ports/LinkedSessions.ts"
+import { Gate } from "./Gate.ts"
 import { Launcher } from "./Launcher.ts"
 import { RunStore } from "./RunStore.ts"
 import { Runs } from "./Runs.ts"
@@ -92,11 +93,19 @@ export const SessionRunToolsLive = Layer.effectDiscard(
     const store = yield* RunStore
     const launcher = yield* Launcher
     const launches = yield* SessionLaunches
+    const gate = yield* Gate
     const english = englishReader()
     /** How long a call has already waited on each run, in memory: `WAIT.perRun` bounds it. */
     const spent = new Map<string, number>()
 
     const ofSession = (session: string) => runs.changes({ session, limit: SESSION_RUNS_LOOKED_AT })
+
+    /** Why each queued run waits now, as the queue's gate says it (its quota, its pause…). */
+    const heldNow = Effect.gen(function* () {
+      const view = yield* Stream.runHead(gate.view)
+      if (Option.isNone(view)) return undefined
+      return admit(view.value.state, yield* Clock.currentTimeMillis).held
+    })
 
     /** The runs `ids` among those of `session`, in that order. */
     const picked = (all: ReadonlyArray<RunSummary>, ids: ReadonlyArray<string>) =>
@@ -118,12 +127,17 @@ export const SessionRunToolsLive = Layer.effectDiscard(
         const now = Option.getOrElse(yield* Stream.runHead(ofSession(session)), () => [])
         const most = Math.max(0, ...ids.map((id) => spent.get(id) ?? 0))
         const seconds = waitSecondsOf(asked, fallback, most)
-        if (seconds > 0 && ids.length > 0 && !waitIsOver(picked(now, ids))) {
+        if (seconds > 0 && ids.length > 0 && !waitIsOver(picked(now, ids), yield* heldNow)) {
           const started = yield* Clock.currentTimeMillis
-          // The runs as they change, then read once more at the end: an end between the two is kept.
-          yield* ofSession(session).pipe(
-            Stream.map((all) => picked(all, ids)),
-            Stream.filter(waitIsOver),
+          // The runs and the queue as they change, then read once more at the end: an end
+          // between the two is kept.
+          yield* Stream.zipLatest(ofSession(session), gate.view).pipe(
+            Stream.mapEffect(([all, view]) =>
+              Effect.map(Clock.currentTimeMillis, (at) =>
+                waitIsOver(picked(all, ids), admit(view.state, at).held),
+              ),
+            ),
+            Stream.filter((over) => over),
             Stream.runHead,
             Effect.timeoutOption(`${seconds} seconds`),
           )
@@ -138,7 +152,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
         if (read.some((run) => run.readOutside) && call.markOutside !== undefined) {
           yield* call.markOutside
         }
-        const given = runsForModel(read, english)
+        const given = runsForModel(read, english, yield* heldNow)
         // Claude read these ends: nothing more is owed for them.
         for (const run of read) {
           if (isEnded(run.status) && run.tell !== null && run.tell !== "told") {
@@ -182,7 +196,12 @@ export const SessionRunToolsLive = Layer.effectDiscard(
             let ids: ReadonlyArray<string>
             if (args.runs === undefined) {
               const now = Option.getOrElse(yield* Stream.runHead(ofSession(session)), () => [])
-              ids = now.filter((run) => !isEnded(run.status)).map((run) => run.id)
+              // Still working, or ended and not read yet: an end owed is given here too.
+              ids = now
+                .filter(
+                  (run) => !isEnded(run.status) || run.tell === "wake" || run.tell === "next",
+                )
+                .map((run) => run.id)
             } else {
               const now = Option.getOrElse(yield* Stream.runHead(ofSession(session)), () => [])
               const unknown = args.runs.find((id) => !now.some((run) => run.id === id))
