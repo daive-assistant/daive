@@ -7,6 +7,7 @@ import {
   foundActions,
   nextOf,
   runsForModel,
+  runsToRead,
   WAIT,
   waitIsOver,
   waitSecondsOf,
@@ -196,12 +197,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
             let ids: ReadonlyArray<string>
             if (args.runs === undefined) {
               const now = Option.getOrElse(yield* Stream.runHead(ofSession(session)), () => [])
-              // Still working, or ended and not read yet: an end owed is given here too.
-              ids = now
-                .filter(
-                  (run) => !isEnded(run.status) || run.tell === "wake" || run.tell === "next",
-                )
-                .map((run) => run.id)
+              ids = runsToRead(now)
             } else {
               const now = Option.getOrElse(yield* Stream.runHead(ofSession(session)), () => [])
               const unknown = args.runs.find((id) => !now.some((run) => run.id === id))
