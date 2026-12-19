@@ -27,9 +27,16 @@ export class RunRpcs extends RpcGroup.make(
    * `start` (absent: `InTurn`) is how it leaves the queue, as `SetRunStart` says. A start it cannot
    * take (`Now` while another family holds its folder or target, and `over` is false) leaves it
    * in its turn: the run is launched all the same, and the one sent back says where it is.
+   * `tell` makes it my launch from the session `request.session` (its composer): a root launched
+   * from it (`LaunchedBy.Session`, `by: "me"`) whose end is owed to it, in a turn of its own
+   * (`wake`) or with my next message (`next`).
    */
   Rpc.make("Launch", {
-    payload: { request: LaunchRequest, start: Schema.optionalKey(RunStart) },
+    payload: {
+      request: LaunchRequest,
+      start: Schema.optionalKey(RunStart),
+      tell: Schema.optionalKey(Schema.Literals(["wake", "next"])),
+    },
     success: Schema.Struct({ run: RunSummary }),
     error: LaunchRefused,
   }),

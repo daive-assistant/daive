@@ -974,7 +974,22 @@ describe("The end comes back to Claude", () => {
         const client = yield* coreClient
         const { id } = yield* opened(folder, { grant: ME_GRANT })
         yield* sendAndWait(id, "hi", 1)
-        const run = yield* launchFrom(id, "quick", "next", "me")
+        // My launch from the composer: `Launch` with `tell`, from the session, by me, no card.
+        const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
+        const { run } = yield* client.Launch({ request, tell: "next" })
+        assert.deepStrictEqual(run.launchedBy, {
+          _tag: "Session",
+          session: id,
+          toolUse: null,
+          by: "me",
+        })
+        assert.strictEqual(run.tell, "next")
+        assert.isNull(run.parent)
+        // Owed to no session: refused, nothing launched.
+        const { session: _, ...nowhere } = request
+        assert.isTrue(
+          Exit.isFailure(yield* Effect.exit(client.Launch({ request: nowhere, tell: "wake" }))),
+        )
         yield* endedRun(run.id)
         const notices = yield* first(client.WatchNotifications(), (all) =>
           all.some((one) => one.key === `run:${run.id}`),

@@ -66,8 +66,8 @@ import {
   OperationFailed,
   RunFailed,
   type RunScope,
-  type RunWait,
   type RunStores,
+  type RunWait,
   type TriggerLaunch,
 } from "@daive/sdk/server"
 import {
@@ -711,7 +711,10 @@ export class Launcher extends Context.Service<
        * keeps, whose first `until` wins when the body calls again. It goes once the time came, never
        * in a finalizer: a body cut by a restart leaves the run `waiting`, for its `reattach`.
        */
-      const sleepFor = (id: string, wait: { readonly id: string; readonly at: number; readonly reason: Text }) =>
+      const sleepFor = (
+        id: string,
+        wait: { readonly id: string; readonly at: number; readonly reason: Text },
+      ) =>
         Effect.gen(function* () {
           const current = yield* Effect.orDie(store.get(id))
           const held = current.waits.find((it) => it._tag === "Kind" && it.id === wait.id)
@@ -1694,6 +1697,8 @@ export class Launcher extends Context.Service<
             return yield* createMany(ready, group, true)
           }),
         )
+        // A session I open from a session's composer starts at once, as one launched alone does.
+        for (const run of kept) if (run.subject.kind === SESSION_KIND) yield* startAdmitted(run.id)
         return kept
       })
 
