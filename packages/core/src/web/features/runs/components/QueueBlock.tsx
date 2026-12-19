@@ -271,9 +271,7 @@ const ApprovalRow = ({
           <>
             <AloneAgainButton
               run={run}
-              approve={
-                mine === undefined ? false : () => approve([{ id: line.id, seen: mine }])
-              }
+              approve={mine === undefined ? false : () => approve([{ id: line.id, seen: mine }])}
             />
             <Button
               size="sm"

@@ -129,7 +129,6 @@ export const DeskOverlay = () => {
   }
 
   // On opening only: the queue moves on by itself afterwards.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads is read as it opens.
   useLayoutEffect(() => {
     if (!open) return
     kept.current = keepFocus()

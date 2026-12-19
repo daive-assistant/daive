@@ -22,8 +22,8 @@ import {
   type QueueView,
   type QuotaView,
   type QuotaWindow,
-  type Run,
   type RuleView,
+  type Run,
   type Session,
   type SessionEntry,
   sightChanges,
@@ -367,8 +367,7 @@ describe("the agents plugin in the sandbox", () => {
             until(core.WatchAutomations(), (view) => ruleOf(view.rules)?.standing === want)
           const noticeOf = <N extends { readonly kind: string; readonly key: string | null }>(
             all: ReadonlyArray<N>,
-          ) =>
-            all.find((one) => one.kind === "automation.changed" && one.key === `rule:${KEY}`)
+          ) => all.find((one) => one.kind === "automation.changed" && one.key === `rule:${KEY}`)
           yield* mergeRequestRead
           yield* fixOffered
           // The seed's rule, allowed before Daive kept what I saw: it starts alone.
@@ -401,7 +400,10 @@ describe("the agents plugin in the sandbox", () => {
           const notice = noticeOf(told)
           assert.strictEqual(notice?.href, `/automations?rule=${encodeURIComponent(KEY)}`)
           assert.strictEqual(notice?.readAt, null)
-          assert.notStrictEqual(FIX_THE_PIPELINE_EDITED.limits?.turns, FIX_THE_PIPELINE.limits?.turns)
+          assert.notStrictEqual(
+            FIX_THE_PIPELINE_EDITED.limits?.turns,
+            FIX_THE_PIPELINE.limits?.turns,
+          )
 
           // Reverted: what I saw is back, it starts alone again, and the notice is read.
           yield* sandbox.Happen({ cue: "agents/teammate-reverts-agent" })

@@ -699,7 +699,6 @@ const TurnView = memo(function TurnView({
   // The slices of a long answer drawn; what I ask for is kept in them.
   const slices = useRef<ReadonlyArray<Shown>>([])
   const [asked, ask] = useState(0)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` counts what I asked for, kept in `slices`.
   const drawn = useMemo(() => {
     const next = shownRows(answer, { atBottom, before: slices.current, wanted: hit })
     // Folded short by another density, it is drawn whole; its slices wait for it to be long again.

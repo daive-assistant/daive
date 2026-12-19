@@ -134,8 +134,8 @@ import {
   writeLineOf,
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
-import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { AloneStill } from "../ports/AloneStill.ts"
+import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"

@@ -1300,7 +1300,12 @@ describe("The end comes back to Claude", () => {
           // Once: nothing else wakes it, and my next message goes alone.
           yield* Effect.sleep("3 seconds")
           yield* client.SendToSession({ id, text: "thanks" })
-          const all = messagesOf(yield* entriesUntil(id, answered((text) => text === "thanks")))
+          const all = messagesOf(
+            yield* entriesUntil(
+              id,
+              answered((text) => text === "thanks"),
+            ),
+          )
           assert.deepStrictEqual(
             all.filter(letter).map((text) => runReportOf(text)?.report.runs),
             [[{ id: run.id, label: "quick" }]],
