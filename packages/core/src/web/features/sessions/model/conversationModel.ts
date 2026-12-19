@@ -10,6 +10,7 @@ import {
   ranCommandOf,
   type SentLetter,
   type SessionEntry,
+  SessionsMessages,
   SLEEP_TOOL_NAME,
   type TaskEnded,
   type Text,
@@ -42,6 +43,10 @@ export type Item =
       readonly command?: RanCommand | undefined
       /** A wake-up message (`parseWakeMessage`): when it came, for its card. */
       readonly at?: number | undefined
+      /** A wake-up message: when Claude fell asleep before it (its `sleep_until` call), if known. */
+      readonly sleptAt?: number | undefined
+      /** A wake-up message whose turn opened in my default mode, below the session's own. */
+      readonly lowered?: boolean | undefined
       /**
        * The letters Daive put before it (`lettersOf`): what it owed Claude (a run's end, an
        * event), drawn as lines, never as mine. `text` is then what I wrote after them, maybe "":
@@ -99,6 +104,21 @@ export type ToolItem = Extract<Item, { readonly kind: "tool" }>
 
 /** The core's tool `sleep_until`, as Claude Code names a call of it. */
 export const SLEEP_CALL = `mcp__daive__${SLEEP_TOOL_NAME}`
+
+/** The key of the notice that a wake-up's turn opened in my default mode. */
+const WOKE_LOWERED: string = (() => {
+  const text = SessionsMessages.text("wokeInDefaultMode")
+  return "key" in text ? text.key : ""
+})()
+
+/** When Claude last called `sleep_until` in `items`, if known: when it fell asleep. */
+const lastSleepAt = (items: ReadonlyArray<Item>): number | undefined => {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const item = items[at]
+    if (item?.kind === "tool" && item.use.tool === SLEEP_CALL) return item.at
+  }
+  return undefined
+}
 
 /**
  * A conversation folded into its items, as far as `entries` goes: what `foldOnto` continues from.
@@ -243,7 +263,7 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
         }
         items.push(
           !promptPending && parseWakeMessage(text) !== null
-            ? { kind: "user", seq, text, at: when }
+            ? { kind: "user", seq, text, at: when, sleptAt: lastSleepAt(items) }
             : { kind: promptPending ? "prompt" : "user", seq, text },
         )
         promptPending = false
@@ -324,9 +344,22 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
         toolsInAnswer = 0
         break
       }
-      case "SessionNotice":
+      case "SessionNotice": {
+        // Woken in my default mode: told by the wake-up's card, not as a line of its own.
+        const last = items.at(-1)
+        if (
+          "key" in event.text &&
+          event.text.key === WOKE_LOWERED &&
+          last?.kind === "user" &&
+          last.at !== undefined &&
+          last.letters === undefined
+        ) {
+          setAt(items.length - 1, { ...last, lowered: true })
+          break
+        }
         items.push({ kind: "notice", seq, level: event.level, text: event.text })
         break
+      }
       case "TaskEnded":
         items.push({ kind: "taskEnd", seq, event })
         break

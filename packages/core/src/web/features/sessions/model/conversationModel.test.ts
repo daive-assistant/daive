@@ -9,6 +9,8 @@ import {
   ResultDeclared,
   runReportMessageOf,
   SessionEntry,
+  SessionNotice,
+  SessionsMessages,
   TaskEnded,
   ToolResult,
   ToolUse,
@@ -27,6 +29,7 @@ import {
   liveFrom,
   promptParts,
   runningCallOf,
+  SLEEP_CALL,
   sameValue,
   statedPurpose,
   UNTRUSTED_NOTICE,
@@ -45,6 +48,38 @@ const use = (id: string, tool = "Read", input: unknown = { file_path: `/work/api
 const ok = (id: string, text = "") => new ToolResult({ id, isError: false, text })
 
 describe("itemsOf", () => {
+  it("tells on a wake-up's card how long Claude slept, and that it woke in my default mode", () => {
+    const wake = '<daive-wake id="s1">\nYou asked Daive to wake you up.\n</daive-wake>'
+    const lowered = new SessionNotice({
+      level: "info",
+      text: SessionsMessages.text("wokeInDefaultMode"),
+    })
+    const at = (
+      seq: number,
+      minutes: number,
+      event: ConstructorParameters<typeof SessionEntry>[0]["event"],
+    ) => new SessionEntry({ seq, at: minutes * 60_000, event })
+    const items = itemsOf([
+      at(1, 0, new UserMessage({ text: "fix it" })),
+      at(2, 2, new ToolUse({ id: "z", tool: SLEEP_CALL, input: { minutes: 45 } })),
+      at(3, 2, new TurnFinished({ error: null, costUsd: 0.1, durationMs: 900 })),
+      at(4, 14, new UserMessage({ text: wake })),
+      at(5, 14, lowered),
+      at(6, 20, new UserMessage({ text: wake })),
+    ])
+    assert.deepStrictEqual(
+      items.map((item) => item.kind),
+      ["user", "tool", "end", "user", "user"],
+    )
+    const [first, second] = items.filter((item) => item.kind === "user" && item.at !== undefined)
+    assert.deepStrictEqual(
+      first?.kind === "user" ? [first.at, first.sleptAt, first.lowered] : null,
+      [14 * 60_000, 2 * 60_000, true],
+    )
+    // Not lowered: the session's own mode, and nothing said.
+    assert.strictEqual(second?.kind === "user" ? second.lowered : null, undefined)
+  })
+
   it("shows the report of a task of the background where it came, before Claude goes on", () => {
     const ended = new TaskEnded({
       task: "t1",

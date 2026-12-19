@@ -645,6 +645,20 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     wakeCard: "Claude woke up",
     wokeAt: (p: { time: number }, f: Formatters) => `Woke at ${f.time(p.time)}`,
     woke: "Woke up",
+    /** `wokeAt`, then how long Claude slept, `ms`: in minutes, then hours, then days. */
+    wokeAtAfter: (p: { time: number; ms: number }, f: Formatters) => {
+      const minutes = Math.max(0, Math.round(p.ms / 60_000))
+      const hours = Math.round(minutes / 60)
+      const after =
+        minutes < 120
+          ? f.plural(minutes, { one: "1 minute", other: `${f.number(minutes)} minutes` })
+          : hours < 48
+            ? `${f.number(hours)} hours`
+            : `${f.number(Math.round(hours / 24))} days`
+      return `Woke at ${f.time(p.time)}, after ${after}`
+    },
+    /** The card's title when the wake-up's turn opened in my default mode, below the session's. */
+    wokeInDefaultMode: (p: { title: string }) => `${p.title} · in default mode`,
     wakeShow: "Show",
     wakeHide: "Hide",
     /** Above my message when it cancelled Claude's wait. */

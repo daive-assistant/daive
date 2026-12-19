@@ -38,6 +38,8 @@ export const SessionsMessages = defineMessages("core.sessions", {
       `Still refused at ${f.time(p.at)}. Resumes at ${f.time(p.until)}.`,
     notPaused: "This turn is not waiting for Claude's usage limit.",
     notAsleep: "This session is not asleep.",
+    /** Right after a wake-up message, when its turn opened in my default mode, below the session's. */
+    wokeInDefaultMode: "Claude woke up in my default mode, not in this session's own.",
     /** The notification `session.overslept`: `dueAt` is when it was due (epoch ms). */
     overslept: (p: { dueAt: number }, f: Formatters) =>
       `It was due at ${f.time(p.dueAt)}, while Daive was off or the machine slept. It did not wake up alone.`,

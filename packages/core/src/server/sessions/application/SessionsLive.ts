@@ -1662,6 +1662,8 @@ export const SessionsService = Layer.effectContext(
      */
     const beginWake = (one: Held, mine: boolean) =>
       Effect.gen(function* () {
+        // After a restart, what came before shows first: the wake-up is not read twice.
+        yield* one.load
         const sleep = one.session.sleep ?? null
         if (sleep === null || !isSleeping(sleep)) return null
         const now = yield* Clock.currentTimeMillis
@@ -1677,6 +1679,13 @@ export const SessionsService = Layer.effectContext(
           wakesInARow: mine ? 0 : (one.session.wakesInARow ?? 0) + 1,
         })
         yield* beginTurn(one, text)
+        // Lowered: said right after the wake-up message, which its card reads.
+        if (one.lowered !== null && one.lowered !== one.session.permissionMode) {
+          yield* append(
+            one,
+            new SessionNotice({ level: "info", text: SessionsMessages.text("wokeInDefaultMode") }),
+          )
+        }
         return text
       })
 
