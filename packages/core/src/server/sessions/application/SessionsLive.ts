@@ -1910,9 +1910,10 @@ export const SessionsService = Layer.effectContext(
     /**
      * Sends `text` to `one`: it starts a turn, or waits for the one under way, or for a place
      * (unless `now`). This send answers for its own turn: what it let through for another session
-     * goes on by itself. Mine or a plugin's, it lifts the mark of a queue that waited for my word:
-     * what waited goes first. One sent `now` (my answer's "continue", a live run's body) starts the
-     * turn itself, and what waits stays as it is.
+     * goes on by itself. Mine lifts the mark of a queue that waited for my word: what waited goes
+     * first. A plugin's is not my word: it waits behind what was kept, until Send all, Send now or
+     * my next message. One sent `now` (my answer's "continue", a live run's body) starts the turn
+     * itself, and what waits stays as it is.
      */
     const sendTo = (one: Held, text: string, options?: SendOptions) =>
       Effect.gen(function* () {
@@ -1940,7 +1941,7 @@ export const SessionsService = Layer.effectContext(
           Effect.gen(function* () {
             if (one.turn || !now) {
               one.queue = Queue.enqueue(one.queue, message)
-              if (!now) one.kept = false
+              if (!now && options?.by !== "plugin") one.kept = false
             }
             if (one.turn) {
               yield* update(one, queueShown(one))
