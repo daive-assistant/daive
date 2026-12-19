@@ -619,4 +619,9 @@ export interface ActionLook {
    * a form, a countdown. Without it, the core shows the wait's `reason`.
    */
   readonly WaitCard?: ComponentType<{ readonly run: RunSummary; readonly wait: KindWait }>
+  /**
+   * Where I write a new action of this kind ("New script", a route of the plugin): what the
+   * composer's empty `@run-` list offers.
+   */
+  readonly create?: { readonly label: Text; readonly path: string }
 }

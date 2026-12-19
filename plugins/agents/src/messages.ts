@@ -572,8 +572,6 @@ export const AgentMessages = defineMessages("agents", {
     "draft.copyOf": (p: { name: string }) => `Copy of ${p.name}`,
     "draft.discarded": "Draft discarded",
     "draft.discardFailed": "The draft could not be discarded",
-
-    "mention.label": "Launch one of my agents",
   },
 })
 
