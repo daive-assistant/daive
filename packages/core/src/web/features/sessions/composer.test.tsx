@@ -176,3 +176,94 @@ describe("a plugin writes in a composer", () => {
     assert.notInclude(mounted.container.textContent, "Inserted by")
   })
 })
+
+/** `key` pressed on `element`, with its modifiers, as a person would. */
+const press = (
+  element: Element | null,
+  key: string,
+  modifiers: Partial<Pick<KeyboardEventInit, "metaKey" | "shiftKey" | "ctrlKey">> = {},
+) =>
+  act(async () => {
+    assert.isNotNull(element)
+    ;(element as HTMLElement).focus()
+    element?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }),
+    )
+  })
+
+/** The kind `name` of event, about merge requests, named `label`. */
+const mergeRequestEvent = (name: string, label: string) => ({
+  name,
+  owner: "gitlab",
+  label: { literal: label },
+  description: label,
+  data: { fields: {} },
+  entity: "gitlab.merge_request",
+  version: 1,
+})
+
+describe("Send when…", () => {
+  it("queues my message on an event of what the session works on, from the keyboard alone", async () => {
+    const fake = makeFakeDaive()
+    fake.answer("SendToSession", () => undefined)
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", [])
+    await fake.emit("WatchEventKinds", [
+      mergeRequestEvent("gitlab.merge_request.merged", "Merged"),
+      mergeRequestEvent("gitlab.merge_request.pipelineFinished", "Pipeline finished"),
+    ])
+    await fake.emit("WatchSessionTargets", [
+      {
+        target: {
+          ref: { kind: "gitlab.merge_request", id: "42" },
+          label: "team/api!42",
+          title: "Fix the flaky test",
+          url: null,
+          href: null,
+          stages: [],
+        },
+        certainty: "certain",
+      },
+    ])
+    const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    const field = mounted.container.querySelector<HTMLTextAreaElement>('[data-composer="s1"]')
+    assert.isNotNull(field)
+    if (field === null) return
+
+    // Nothing written: the clock does not open.
+    await press(field, "Enter", { metaKey: true, shiftKey: true })
+    assert.isNull(mounted.container.querySelector('[role="dialog"]'))
+
+    await typeInto(field, "Merge main and run the tests again")
+    await press(field, "Enter", { metaKey: true, shiftKey: true })
+    await settle()
+    const dialog = mounted.container.querySelector('[role="dialog"]')
+    assert.isNotNull(dialog)
+    assert.include(dialog?.textContent ?? "", "team/api!42")
+    assert.include(dialog?.textContent ?? "", "Pipeline finished")
+    // Escape closes it; my message stays.
+    const search = dialog?.querySelector("input") ?? null
+    await press(search, "Escape")
+    assert.isNull(mounted.container.querySelector('[role="dialog"]'))
+    assert.strictEqual(field.value, "Merge main and run the tests again")
+
+    await press(field, "Enter", { ctrlKey: true, shiftKey: true })
+    await settle()
+    const again = mounted.container.querySelector('[role="dialog"] input')
+    await press(again, "ArrowDown")
+    await press(again, "Enter")
+    await settle()
+    const [call] = fake.calls("SendToSession") as ReadonlyArray<{
+      readonly text: string
+      readonly when?: {
+        readonly until: { readonly name: string } | null
+        readonly atDeadline: string
+      }
+    }>
+    assert.strictEqual(call?.text, "Merge main and run the tests again")
+    assert.strictEqual(call?.when?.until?.name, "gitlab.merge_request.pipelineFinished")
+    assert.strictEqual(call?.when?.atDeadline, "ask")
+    assert.strictEqual(field.value, "")
+    assert.isNull(mounted.container.querySelector('[role="dialog"]'))
+  })
+})

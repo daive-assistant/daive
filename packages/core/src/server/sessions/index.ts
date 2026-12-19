@@ -64,6 +64,7 @@ export { SESSION_MODEL_TEXTS, SLEEP_TEXTS } from "./domain/ModelTexts.ts"
 export { isMine } from "./domain/mine.ts"
 export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export { SPEND_WITHIN_MS, type Spend } from "./domain/quotaSpend.ts"
+export { listeningMessages } from "./domain/sendWhen.ts"
 export {
   type SessionCoreEvent,
   sessionEventOf,

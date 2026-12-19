@@ -1,4 +1,4 @@
-import type { Session, SessionOptions } from "@daive/sdk/contracts"
+import type { SendWhenRequest, Session, SessionOptions } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import {
@@ -236,8 +236,10 @@ const Body = ({
     wasWorking.current = working
   }, [working, onTurnEnded])
 
-  const sendText = async (message: string) =>
-    failureTextOf(await send({ payload: { id, text: message } }))
+  const sendText = async (message: string, when?: SendWhenRequest) =>
+    failureTextOf(
+      await send({ payload: { id, text: message, ...(when === undefined ? {} : { when }) } }),
+    )
   const onOptions = async (next: SessionOptions) =>
     setRefused(failureTextOf(await setOptions({ payload: { id, options: next } })))
   const answering = useRequestAnswer(id, { onFailure: setRefused })

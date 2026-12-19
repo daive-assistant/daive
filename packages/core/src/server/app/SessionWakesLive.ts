@@ -3,18 +3,83 @@ import {
   type DaiveEvent,
   EVENT_LIMITS,
   type EventCursor,
+  type EventMatch,
   eventFactsOf,
   eventMatches,
+  type QueuedMessage,
+  type SendWhen,
   type Session,
   type SessionSleep,
 } from "@daive/sdk/contracts"
 import { Clock, Effect, Layer, Stream } from "effect"
 import { Alarms } from "../clock/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
-import { afterCursor, alarmSinceOf, HeldSessions, JournalCursor } from "../sessions/index.ts"
+import {
+  afterCursor,
+  alarmSinceOf,
+  HeldSessions,
+  JournalCursor,
+  listeningMessages,
+} from "../sessions/index.ts"
 
 /** The owner of the sleeps' alarms: `session/<session>/<sleep>`. */
 const OWNER = "session"
+
+/** The owner of the alarms of the messages sent "when": `message/<session>/<message>`. */
+const MESSAGES = "message"
+
+/** The alarm of a message of `session` sent "when": its deadline, from when it was queued. */
+const messageAlarmOf = (session: string, message: QueuedMessage, when: SendWhen): Alarm => ({
+  id: `${MESSAGES}/${session}/${message.id}`,
+  when: { _tag: "Once", at: when.deadline },
+  late: { run: "once", within: null },
+  since: Math.min(message.at, when.deadline - 1),
+})
+
+/** What waits for an event: a sleep (`sleep`) or a message sent "when" (`message`). */
+type Listener =
+  | {
+      readonly _tag: "sleep"
+      readonly session: string
+      readonly id: string
+      readonly from: EventCursor
+      readonly until: EventMatch
+    }
+  | {
+      readonly _tag: "message"
+      readonly session: string
+      readonly id: string
+      readonly from: EventCursor
+      readonly until: EventMatch
+    }
+
+/** What listens to the events now: the sleeps armed or asleep on one, the messages waiting on one. */
+const listenersOf = (sessions: ReadonlyArray<Session>): ReadonlyArray<Listener> =>
+  sessions.flatMap((session) => [
+    ...listening([session]).map(
+      (one): Listener => ({
+        _tag: "sleep",
+        session: one.session,
+        id: one.sleep.id,
+        from: one.sleep.from,
+        until: one.until,
+      }),
+    ),
+    ...listeningMessages(session.queued).flatMap(
+      (message): ReadonlyArray<Listener> =>
+        message.when.until === null
+          ? []
+          : [
+              {
+                _tag: "message",
+                session: session.id,
+                id: message.id,
+                from: message.when.from,
+                until: message.when.until,
+              },
+            ],
+    ),
+  ])
 
 /** The alarm of the sleep of `session`: its deadline, rung however late (`within: null`). */
 const alarmOf = (session: string, sleep: SessionSleep): Alarm => ({
@@ -67,12 +132,15 @@ export const JournalCursorLive = Layer.effect(
 )
 
 /**
- * What wakes Claude's sleeps, wired by the app, since the sessions know neither the clock nor the
- * events: the alarm of each sleep (`session/<session>/<sleep>`, its deadline, from when it fell
- * asleep), whose ring is `HeldSessions.wake`, a short write; and the journal, followed from the
- * oldest point a sleep listens from, each event that one waits for waking it (one seen twice wakes
- * nothing more). An event Daive made happen (`byDaive`) wakes nothing. A kind of event no longer
- * declared leaves the sleeps that wait for it `lost`: their deadline alone wakes them.
+ * What wakes Claude's sleeps and sends my messages sent "when", wired by the app, since the
+ * sessions know neither the clock nor the events: the alarm of each sleep
+ * (`session/<session>/<sleep>`, its deadline, from when it fell asleep), whose ring is
+ * `HeldSessions.wake`, and of each such message (`message/<session>/<message>`, its deadline, from
+ * when it was queued), whose ring is `HeldSessions.release`: short writes, both; and the journal,
+ * followed from the oldest point one of them listens from, each event one waits for waking it or
+ * sending it (one seen twice does nothing more). An event Daive made happen (`byDaive`) does
+ * nothing. A kind of event no longer declared leaves the sleeps that wait for it `lost`: their
+ * deadline alone wakes them.
  */
 export const SessionWakesLive = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -91,24 +159,41 @@ export const SessionWakesLive = Layer.effectDiscard(
       })
     })
 
-    /** The alarm set for each session now, by its id. */
-    const set = new Map<string, string>()
+    yield* alarms.handle(MESSAGES, (ring) => {
+      const [, session, message] = ring.alarm.split("/")
+      if (session === undefined || message === undefined) return Effect.void
+      return sessions.release(session, message, {
+        _tag: "Deadline",
+        lateMs: ring.lateMs,
+        why: ring.why,
+      })
+    })
+
+    /** The alarms set now, by their id: one per sleep asleep, one per message waiting. */
+    const set = new Set<string>()
     const syncAlarms = (all: ReadonlyArray<Session>) =>
       Effect.gen(function* () {
         const wanted = new Map<string, Alarm>()
         for (const session of all) {
           const sleep = session.sleep ?? null
-          if (sleep?.state === "asleep") wanted.set(session.id, alarmOf(session.id, sleep))
+          if (sleep?.state === "asleep") {
+            const alarm = alarmOf(session.id, sleep)
+            wanted.set(alarm.id, alarm)
+          }
+          for (const message of listeningMessages(session.queued)) {
+            const alarm = messageAlarmOf(session.id, message, message.when)
+            wanted.set(alarm.id, alarm)
+          }
         }
-        for (const [session, alarm] of [...set]) {
-          if (wanted.get(session)?.id === alarm) continue
+        for (const alarm of [...set]) {
+          if (wanted.has(alarm)) continue
           yield* alarms.cancel(alarm)
-          set.delete(session)
+          set.delete(alarm)
         }
-        for (const [session, alarm] of wanted) {
-          if (set.has(session)) continue
+        for (const [id, alarm] of wanted) {
+          if (set.has(id)) continue
           yield* alarms.set(alarm)
-          set.set(session, alarm.id)
+          set.add(id)
         }
       })
 
@@ -117,32 +202,36 @@ export const SessionWakesLive = Layer.effectDiscard(
     yield* syncAlarms(now)
     yield* sessions.changes.pipe(Stream.runForEach(syncAlarms), Effect.forkScoped)
 
-    /** What `event` wakes: each sleep that waits for it, from before it. */
+    /** What `event` wakes or sends: each sleep and message that waits for it, from before it. */
     const wakeOn = (event: DaiveEvent) =>
       Effect.gen(function* () {
         if (event.scope?.byDaive === true) return
-        const waiting = listening(yield* sessions.list).filter(
-          (one) => one.until.name === event.name && afterCursor(event.at, one.sleep.from),
+        const waiting = listenersOf(yield* sessions.list).filter(
+          (one) => one.until.name === event.name && afterCursor(event.at, one.from),
         )
         if (waiting.length === 0) return
         const kind = yield* kinds.find(event.name)
         if (kind === null) return
         for (const one of waiting) {
           if (!eventMatches(kind, one.until, event)) continue
-          yield* sessions.wake(one.session, one.sleep.id, {
+          const wake = {
             _tag: "Event",
             id: event.id,
             name: event.name,
             at: event.at,
             facts: eventFactsOf(kind, event.data),
-          })
+          } as const
+          yield* one._tag === "sleep"
+            ? sessions.wake(one.session, one.id, wake)
+            : sessions.release(one.session, one.id, wake)
         }
       })
 
-    // From the oldest point a sleep listens from, or from now: what happened while Daive was off
-    // wakes too. A sleep armed later checked what came before it (`JournalCursor`).
-    const oldest = listening(now)
-      .map((one) => one.sleep.from)
+    // From the oldest point a sleep or a message listens from, or from now: what happened while
+    // Daive was off wakes too. A sleep armed later checked what came before it (`JournalCursor`);
+    // a message queued later listens from then.
+    const oldest = listenersOf(now)
+      .map((one) => one.from)
       .reduce<EventCursor | null>(
         (first, from) => (first === null || from.at < first.at ? from : first),
         null,

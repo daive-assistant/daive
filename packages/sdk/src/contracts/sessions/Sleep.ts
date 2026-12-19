@@ -100,6 +100,34 @@ export const SessionSleep = Schema.Struct({
 })
 export type SessionSleep = typeof SessionSleep.Type
 
+/**
+ * What I ask of a message that leaves later ("Send when…"): the event it waits for (`null`: it
+ * leaves at `deadline` itself), what that is about, for people, the deadline, and what happens
+ * then when its event did not come: it leaves anyway (`send`), or it waits for me (`ask`).
+ */
+export const SendWhenRequest = Schema.Struct({
+  until: Schema.NullOr(EventMatch),
+  about: Schema.NullOr(Schema.String),
+  /** Epoch ms: at most `SLEEP_LIMITS.maxMinutes` from now. */
+  deadline: Schema.Number,
+  atDeadline: Schema.Literals(["send", "ask"]),
+})
+export type SendWhenRequest = typeof SendWhenRequest.Type
+
+/**
+ * A queued message that leaves when something happens, kept on disk with the queue: once its
+ * event comes (or its deadline, with `atDeadline: "send"`), it is a message of mine like any
+ * other. Writing to the session leaves it alone, and so does stopping a turn.
+ */
+export const SendWhen = Schema.Struct({
+  ...SendWhenRequest.fields,
+  /** The events after this point of the journal count. */
+  from: EventCursor,
+  /** Its event did not come in time (or Daive was off a day): it waits for me. */
+  expired: Schema.Boolean,
+})
+export type SendWhen = typeof SendWhen.Type
+
 /** Why a sleep ended without its wake-up message: I wrote, I cancelled or stopped it, its turn failed, tasks still ran. */
 export const SleepCancelledWhy = Schema.Literals([
   "wrote",

@@ -7,6 +7,7 @@ import {
   canSleepOf,
   type DeclaredResult,
   Deny,
+  isConditional,
   isSleeping,
   isTextKey,
   isUnderWay,
@@ -32,6 +33,7 @@ import {
   receiptBook,
   SESSION_DEFAULTS,
   SESSION_TASK_LIMITS,
+  type SendWhenRequest,
   Session,
   type SessionDelay,
   SessionEntry,
@@ -43,6 +45,7 @@ import {
   type SessionSleep,
   SessionSpec,
   SessionsMessages,
+  SLEEP_LIMITS,
   SLEEP_TOOL_NAME,
   SleepCancelled,
   type SleepCancelledWhy,
@@ -127,6 +130,7 @@ import {
   samePause,
 } from "../domain/pause.ts"
 import * as Queue from "../domain/queue.ts"
+import { releaseOf, sendWhenDeadlineOk, sendWhenOf } from "../domain/sendWhen.ts"
 import {
   queuedOf,
   SESSION_QUEUES_FILE_NAME,
@@ -268,6 +272,11 @@ interface Held {
   turnEnded: Deferred.Deferred<void> | null
   /** The messages that wait for the turn under way to end, or for a place (`Session.queued`). */
   queue: Queue.Queue
+  /**
+   * The messages that wait for something to happen ("Send when…", `QueuedMessage.when`), shown
+   * after the others in `Session.queued`: neither a turn, nor Stop, nor my word touches them.
+   */
+  later: Queue.Queue
   /**
    * Its queue waits for my word (`Session.queueKept`): Daive restarted, or the last turn of a
    * session of no run failed. Nothing leaves it until I send, Send now or Send all.
@@ -471,11 +480,11 @@ export const SessionsService = Layer.effectContext(
         })),
       })
       const queues = savedQueuesOf(
-        all.map(({ session, queue, kept }) => ({
+        all.map(({ session, queue, later, kept }) => ({
           session: session.id,
           run: session.run,
           kept,
-          messages: queue,
+          messages: [...queue, ...later],
         })),
         scrub,
       )
@@ -497,7 +506,7 @@ export const SessionsService = Layer.effectContext(
      */
     const queueShown = (one: Held) => {
       if (one.queue.length === 0) one.kept = false
-      return { queued: [...one.queue], queueKept: one.kept }
+      return { queued: [...one.queue, ...one.later], queueKept: one.kept }
     }
 
     /** What `one` shows as waiting for the person, from its waits. */
@@ -590,6 +599,7 @@ export const SessionsService = Layer.effectContext(
           turn: false,
           turnEnded: null,
           queue: [],
+          later: [],
           kept: false,
           waits: new Map(
             parked.map((request) => [
@@ -1852,8 +1862,11 @@ export const SessionsService = Layer.effectContext(
                 now.since === was.since &&
                 now.working === was.working &&
                 now.atOnce === was.atOnce)) &&
-            shown.length === one.queue.length &&
-            shown.every((message, i) => message.id === one.queue[i]?.id)
+            shown.length === one.queue.length + one.later.length &&
+            shown.every(
+              (message, i) =>
+                message === (i < one.queue.length ? one.queue[i] : one.later[i - one.queue.length]),
+            )
           ) {
             continue
           }
@@ -1962,6 +1975,69 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
+     * "Send when…": my `text` waits in the queue of `one`, whatever it does, until what `request`
+     * says happens (`releaseLater`). Nothing else of the session moves: a sleep goes on, and so
+     * does the turn under way.
+     */
+    const sendLater = (one: Held, text: string, request: SendWhenRequest) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis
+        if (!sendWhenDeadlineOk(request.deadline, at)) {
+          return yield* refused(
+            SessionsMessages.text("sendWhenDeadline", {
+              days: SLEEP_LIMITS.maxMinutes / 1_440,
+            }),
+          )
+        }
+        const message: QueuedMessage = {
+          id: crypto.randomUUID(),
+          text,
+          at,
+          when: sendWhenOf(request, at),
+        }
+        one.later = Queue.enqueue(one.later, message)
+        yield* update(one, queueShown(one))
+      })
+
+    /**
+     * What `cause` does to the message `id` that `one` keeps for later: it leaves, a message of
+     * mine like any other (it cancels a sleep, and waits for the turn under way), or it expires
+     * and tells me. Written in memory only before it leaves: Daive stopping meanwhile keeps it
+     * waiting, and its alarm or its event rings again.
+     */
+    const releaseLater = (one: Held, id: string, cause: Wake) =>
+      Effect.gen(function* () {
+        const message = one.later.find((it) => it.id === id)
+        if (message?.when === undefined) return
+        const outcome = releaseOf(message.when, cause)
+        if (outcome === null) return
+        if (outcome === "expire") {
+          const when = { ...message.when, expired: true }
+          one.later = one.later.map((it) => (it.id === id ? { ...message, when } : it))
+          yield* update(one, queueShown(one))
+          return yield* notify(one, "expired", "attention")
+        }
+        one.later = one.later.filter((it) => it.id !== id)
+        yield* Effect.forkIn(
+          sendTo(one, message.text).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A message sent when could not leave.", cause),
+            ),
+          ),
+          scope,
+        )
+      })
+
+    /** Takes the message `id` that `one` keeps for later out, without its condition; `null`: none. */
+    const takeLater = (one: Held, id: string): QueuedMessage | null => {
+      const message = one.later.find((it) => it.id === id)
+      if (message === undefined) return null
+      one.later = one.later.filter((it) => it.id !== id)
+      const { when: _when, ...plain } = message
+      return plain
+    }
+
+    /**
      * Start now (`start`), or in their turn: what `one` queued for a place, or kept for my word
      * (Send all), whose mark it lifts.
      */
@@ -2007,6 +2083,9 @@ export const SessionsService = Layer.effectContext(
      */
     const sendQueuedNow = (one: Held, id: string) =>
       Effect.gen(function* () {
+        // One that waited for something to happen: it leaves now, as any other.
+        const later = takeLater(one, id)
+        if (later !== null) one.queue = Queue.enqueue(one.queue, later)
         const moved = Queue.move(one.queue, id, { _tag: "First" })
         if (moved === null) return yield* refused(SessionsMessages.text("notQueued"))
         yield* one.load
@@ -2222,8 +2301,11 @@ export const SessionsService = Layer.effectContext(
     for (const [id, saved] of Object.entries(savedQueuesRead.queues)) {
       const one = held.get(id)
       if (one === undefined || one.session.run !== null || saved.messages.length === 0) continue
-      one.queue = queuedOf(saved)
-      one.kept = true
+      const messages = queuedOf(saved)
+      // What waits for something to happen waits for it again; the rest waits for my word.
+      one.queue = messages.filter((message) => !isConditional(message))
+      one.later = messages.filter(isConditional)
+      one.kept = one.queue.length > 0
     }
     for (const one of held.values())
       one.session = new Session({ ...one.session, pending: pendingOf(one), ...queueShown(one) })
@@ -2332,6 +2414,20 @@ export const SessionsService = Layer.effectContext(
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
         yield* sendTo(one, text, options)
+      }),
+
+      sendWhen: Effect.fn("sessions.HeldSessions.sendWhen")(function* (id, text, request) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = yield* find(id)
+        if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
+        yield* sendLater(one, text, request)
+      }),
+
+      release: Effect.fn("sessions.HeldSessions.release")(function* (id, message, cause) {
+        yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
+        const one = held.get(id)
+        if (one === undefined) return
+        yield* releaseLater(one, message, cause)
       }),
 
       releaseQueue: Effect.fn("sessions.HeldSessions.releaseQueue")(function* (id, start) {
@@ -2490,13 +2586,18 @@ export const SessionsService = Layer.effectContext(
         const one = yield* find(id)
         if (text.trim() === "") return yield* refused(SessionsMessages.text("emptyMessage"))
         const edited = Queue.edit(one.queue, message, text)
-        if (edited === null) return yield* refused(SessionsMessages.text("notQueued"))
-        one.queue = edited
+        const editedLater = edited === null ? Queue.edit(one.later, message, text) : null
+        if (edited === null && editedLater === null) {
+          return yield* refused(SessionsMessages.text("notQueued"))
+        }
+        if (edited !== null) one.queue = edited
+        if (editedLater !== null) one.later = editedLater
         yield* update(one, queueShown(one))
       }),
 
       removeQueued: Effect.fn("sessions.HeldSessions.removeQueued")(function* (id, message) {
         const one = yield* find(id)
+        if (takeLater(one, message) !== null) return yield* update(one, queueShown(one))
         const left = Queue.remove(one.queue, message)
         if (left === null) return yield* refused(SessionsMessages.text("notQueued"))
         one.queue = left

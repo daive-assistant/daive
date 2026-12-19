@@ -1,4 +1,14 @@
-import type { Session, SessionSleep } from "@daive/sdk/contracts"
+import {
+  type EntityRef,
+  type EventKind,
+  type QueuedMessage,
+  type SendWhenRequest,
+  type Session,
+  type SessionSleep,
+  type SessionTarget,
+  type Text,
+  targetKey,
+} from "@daive/sdk/contracts"
 
 /**
  * What the band above the composer of a session Claude put to sleep says, and what it offers
@@ -90,4 +100,130 @@ export const wakesAtOf = (session: Pick<Session, "sleep">): number | null => {
 export const wakeWhyOf = (text: string): string | null => {
   const found = /Why now: (.+?)\.?\n/.exec(text)
   return found?.[1] ?? null
+}
+
+const HOUR = 3_600_000
+
+/** "At the latest" of "Send when…": how long its event may take. */
+export const LATEST_CHOICES = [
+  { value: "1h", ms: HOUR },
+  { value: "4h", ms: 4 * HOUR },
+  { value: "24h", ms: 24 * HOUR },
+  { value: "7d", ms: 7 * 24 * HOUR },
+] as const
+export type Latest = (typeof LATEST_CHOICES)[number]["value"]
+export const DEFAULT_LATEST: Latest = "24h"
+
+/** "then": what happens at the deadline when the event did not come. */
+export type AtDeadline = SendWhenRequest["atDeadline"]
+export const DEFAULT_AT_DEADLINE: AtDeadline = "ask"
+
+/** One event "Send when…" offers: a kind of event that happens to a target of the session. */
+export interface SendWhenChoice {
+  /** `<target key>|<event name>`. */
+  readonly key: string
+  readonly target: { readonly ref: EntityRef; readonly label: string }
+  readonly event: { readonly name: string; readonly label: Text }
+}
+
+/** The events of one target, under its label. */
+export interface SendWhenGroup {
+  readonly target: { readonly ref: EntityRef; readonly label: string }
+  readonly choices: ReadonlyArray<SendWhenChoice>
+}
+
+/**
+ * What "Send when…" offers: for each target the session works on, the events the plugins declare
+ * for its kind (`EventKind.entity`), whose label, name or target says every word `typed` says
+ * (`labelOf` gives a kind's label as read). No target, or no such event: nothing.
+ */
+export const sendWhenChoicesOf = (
+  targets: ReadonlyArray<SessionTarget>,
+  kinds: ReadonlyArray<EventKind>,
+  typed: string,
+  labelOf: (kind: EventKind) => string,
+): ReadonlyArray<SendWhenGroup> => {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  const seen = new Set<string>()
+  const groups: Array<SendWhenGroup> = []
+  for (const { target: summary } of targets) {
+    const key = targetKey(summary.ref)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const target = { ref: summary.ref, label: summary.label }
+    const choices = kinds
+      .filter((kind) => kind.entity === summary.ref.kind)
+      .filter((kind) => {
+        const said = `${labelOf(kind)} ${kind.name} ${summary.label}`.toLowerCase()
+        return words.every((word) => said.includes(word))
+      })
+      .map(
+        (kind): SendWhenChoice => ({
+          key: `${key}|${kind.name}`,
+          target,
+          event: { name: kind.name, label: kind.label },
+        }),
+      )
+    if (choices.length > 0) groups.push({ target, choices })
+  }
+  return groups
+}
+
+/** What `SendToSession` gets for `choice`: its event on its target, by `now + latest`, then. */
+export const sendWhenRequestOf = (
+  choice: SendWhenChoice,
+  latest: Latest,
+  then: AtDeadline,
+  now: number,
+): SendWhenRequest => ({
+  until: { name: choice.event.name, entity: choice.target.ref, where: "" },
+  about: choice.target.label,
+  deadline: now + (LATEST_CHOICES.find((one) => one.value === latest)?.ms ?? 24 * HOUR),
+  atDeadline: then,
+})
+
+/**
+ * "Edit" of a message sent "when": the choice, the latest and the then it was queued with, to open
+ * "Send when…" on again. Its latest is the nearest of `LATEST_CHOICES`.
+ */
+export const sendWhenAgainOf = (
+  message: QueuedMessage,
+): { readonly choice: string | null; readonly latest: Latest; readonly atDeadline: AtDeadline } => {
+  const when = message.when
+  if (when === undefined) {
+    return { choice: null, latest: DEFAULT_LATEST, atDeadline: DEFAULT_AT_DEADLINE }
+  }
+  const span = when.deadline - message.at
+  const nearest = LATEST_CHOICES.reduce((best, one) =>
+    Math.abs(one.ms - span) < Math.abs(best.ms - span) ? one : best,
+  )
+  const until = when.until
+  return {
+    choice:
+      until === null || until.entity === null ? null : `${targetKey(until.entity)}|${until.name}`,
+    latest: nearest.value,
+    atDeadline: when.atDeadline,
+  }
+}
+
+/** A queued message as its row says it: in its turn, or "when" something happens. */
+export type QueuedLook =
+  | { readonly kind: "turn" }
+  | {
+      readonly kind: "when" | "expired"
+      /** The event's name; `null`: at a time. */
+      readonly event: string | null
+      readonly about: string | null
+      readonly deadline: number
+    }
+
+export const queuedLookOf = (message: QueuedMessage): QueuedLook => {
+  const when = message.when
+  if (when === undefined) return { kind: "turn" }
+  return {
+    kind: when.expired ? "expired" : "when",
+    event: when.until?.name ?? null,
+    about: when.about,
+    deadline: when.deadline,
+  }
 }

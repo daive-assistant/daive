@@ -2,10 +2,11 @@ import type { PermissionRequest, Session } from "@daive/sdk/contracts"
 import { Context, type Effect } from "effect"
 
 /**
- * What a notice about a session says: it waits for the person, its turn ended, it failed, or it
- * slept past its deadline by more than a day and waits for me to wake it.
+ * What a notice about a session says: it waits for the person, its turn ended, it failed, it
+ * slept past its deadline by more than a day and waits for me to wake it, or a message I sent
+ * "when" something happens expired and waits for me (told as `session.overslept`).
  */
-export type SessionNoticeKind = "waiting" | "finished" | "failed" | "overslept"
+export type SessionNoticeKind = "waiting" | "finished" | "failed" | "overslept" | "expired"
 
 /** How much a notice asks of the person. */
 export type SessionNoticeLevel = "attention" | "success" | "error"

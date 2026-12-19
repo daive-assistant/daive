@@ -649,5 +649,36 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     wakeHide: "Hide",
     /** Above my message when it cancelled Claude's wait. */
     wakeCancelledByMe: "My message cancelled Claude's wake-up",
+    /** "Send when…" of the composer: a message that leaves when something happens. */
+    sendWhen: "Send when…",
+    sendWhenEmpty: "Write the message first",
+    sendWhenSearch: "Type an event: merged, pipeline",
+    sendWhenList: "Events to wait for",
+    sendWhenNoTarget:
+      "This session works on nothing Daive follows: there is no event to wait for here.",
+    sendWhenNoMatch: "No event matches. Try merged or pipeline.",
+    sendWhenLatest: "At the latest",
+    sendWhenThen: "then",
+    latest1h: "In 1 hour",
+    latest4h: "In 4 hours",
+    latest24h: "In 24 hours",
+    latest7d: "In 7 days",
+    thenAsk: "Ask me",
+    thenSend: "Send anyway",
+    sendWhenChoose: "choose",
+    sendWhenQueue: "queue",
+    sendWhenClose: "close",
+    /** A queued message that waits for `event` on `about`, or `time` at the latest. */
+    queuedWhen: (p: { event: string; about: string; time: number }, f: Formatters) =>
+      `when ${p.event} on ${p.about}, or ${f.dateTime(p.time)}`,
+    queuedWhenTime: (p: { time: number }, f: Formatters) => `at ${f.dateTime(p.time)}`,
+    queuedWhenLabel: "Waits",
+    /** It did not happen in time: the message waits for me. */
+    queuedExpired: (p: { event: string; about: string; time: number }, f: Formatters) =>
+      `${p.event} on ${p.about} did not happen by ${f.dateTime(p.time)}. Send it anyway?`,
+    queuedExpiredTime: (p: { time: number }, f: Formatters) =>
+      `It was due at ${f.dateTime(p.time)}. Send it anyway?`,
+    queuedExpiredLabel: "Did not happen",
+    editQueuedWhen: "Edit: the message and when it leaves",
   },
 })

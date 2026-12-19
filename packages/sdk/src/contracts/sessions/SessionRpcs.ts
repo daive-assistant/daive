@@ -18,6 +18,7 @@ import {
 import { SessionTasksChange } from "./SessionTask.ts"
 import { SessionTaskOutput } from "./SessionTaskOutput.ts"
 import { SessionTaskThread } from "./SessionTaskThread.ts"
+import { SendWhenRequest } from "./Sleep.ts"
 
 /** The sessions of Claude Code this Daive holds, and their conversations. */
 export class SessionRpcs extends RpcGroup.make(
@@ -39,10 +40,17 @@ export class SessionRpcs extends RpcGroup.make(
   /**
    * Sends `text` to the session `id`. While a turn is under way, Claude reads it once that turn
    * ended. When as many processes work as `Preferences.sessions.atOnce`, it waits for a place in
-   * `Session.queued` (`Session.awaitsPlace`), and the answer comes once it is queued.
+   * `Session.queued` (`Session.awaitsPlace`), and the answer comes once it is queued. With `when`
+   * ("Send when…"), it is queued whatever the session does, and leaves once its event comes, or at
+   * its deadline as `atDeadline` says (`QueuedMessage.when`); a deadline past or more than 7 days
+   * ahead is refused `core.sessions.sendWhenDeadline`.
    */
   Rpc.make("SendToSession", {
-    payload: { id: Schema.String, text: Schema.String },
+    payload: {
+      id: Schema.String,
+      text: Schema.String,
+      when: Schema.optionalKey(SendWhenRequest),
+    },
     error: Refused,
   }),
   /** The conversation of the session `id`: what it holds so far, then each event as it comes. */
