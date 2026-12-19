@@ -68,26 +68,38 @@ export const SleepCallCard = ({ item }: { readonly item: ToolItem }) => {
 }
 
 /**
- * The drawing of the message a session woke up with: when, and why, then « Show » unfolds the
- * exact text Claude received.
+ * The drawing of the message a session woke up with: when, after how long, in my default mode
+ * when its turn was lowered to it, and why; then « Show » unfolds the exact text Claude received.
  */
 export const WakeCard = ({
   text,
   at,
+  sleptAt,
+  lowered,
 }: {
   readonly text: string
   readonly at: number | undefined
+  /** When Claude fell asleep, if known: « after 12 minutes ». */
+  readonly sleptAt?: number | undefined
+  /** Its turn opened in my default mode, below the session's: « in default mode ». */
+  readonly lowered?: boolean | undefined
 }) => {
   const t = useT(SessionsWebMessages)
   const [open, setOpen] = useState(false)
   const body = useId()
   const why = wakeWhyOf(text)
+  const title =
+    at === undefined
+      ? t("woke")
+      : sleptAt === undefined
+        ? t("wokeAt", { time: at })
+        : t("wokeAtAfter", { time: at, ms: at - sleptAt })
   return (
     <section aria-label={t("wakeCard")} className={CARD}>
       <div className="flex items-center gap-2">
         <Sun aria-hidden className="size-3.5 shrink-0 text-secondary" />
         <p className="min-w-0 flex-1 font-medium text-primary">
-          {at === undefined ? t("woke") : t("wokeAt", { time: at })}
+          {lowered === true ? t("wokeInDefaultMode", { title }) : title}
         </p>
         <Button
           size="sm"

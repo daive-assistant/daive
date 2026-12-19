@@ -437,7 +437,7 @@ const ItemRow = ({
               <UserMessage text={wake.rest} />
             </div>
           ) : (
-            <WakeCard text={item.text} at={item.at} />
+            <WakeCard text={item.text} at={item.at} sleptAt={item.sleptAt} lowered={item.lowered} />
           )}
         </Marked>
       )
