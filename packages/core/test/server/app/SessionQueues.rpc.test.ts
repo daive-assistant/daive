@@ -157,6 +157,43 @@ layer(TestApp({ conversations: [FAILS_LATER] }), { excludeTestServices: true })(
       }),
     )
 
+    it.effect("keeps a plugin's message behind what was kept: it is not my word", () =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const hub = yield* Scripted
+        const sessions = yield* HeldSessions
+        const { id } = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
+        yield* client.SendToSession({ id, text: "/conversation failsLater" })
+        yield* client.SendToSession({ id, text: "first" })
+        yield* waitingOn(FAIL_NOW)
+        yield* hub.happen(FAIL_NOW)
+        yield* sessionWhen(id, (one) => one.status === "failed" && one.queueKept === true)
+
+        // A plugin sends to it: its message waits behind mine, and nothing leaves.
+        yield* sessions.send(id, "from a plugin", { by: "plugin" })
+        const behind = yield* sessionWhen(id, (one) => one.queued.length === 2)
+        assert.deepStrictEqual(
+          behind.queued.map((one) => one.text),
+          ["first", "from a plugin"],
+        )
+        assert.isTrue(behind.queueKept)
+        yield* Effect.sleep("100 millis")
+        const still = yield* sessions.get(id)
+        assert.strictEqual(still.queued.length, 2)
+        assert.strictEqual(still.status, "failed")
+
+        // Send all: mine first, then the plugin's.
+        yield* client.ReleaseQueue({ id, start: false })
+        const told = yield* toldOf(id, 3)
+        assert.deepStrictEqual(told.slice(-4), [
+          "UserMessage: first",
+          "AssistantText: Back to work.",
+          "UserMessage: from a plugin",
+          "AssistantText: Back to work.",
+        ])
+      }),
+    )
+
     it.effect("keeps a message written again at its place, and moves one", () =>
       Effect.gen(function* () {
         const client = yield* coreClient
