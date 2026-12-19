@@ -44,5 +44,6 @@ export const EventsMessages = defineMessages("core.events", {
     "kind.session.interrupted": "Session interrupted",
     "kind.session.closed": "Session closed",
     "kind.clock.slept": "Machine asleep",
+    "kind.clock.due": "Automation due",
   },
 })

@@ -11,6 +11,12 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "refused.twice": (p: { id: string }) => `The rule “${p.id}” is given twice.`,
     "refused.seenChanged": "It changed while I was looking. I read it again, then decide.",
     "refused.actionUnknown": "Its action is not known to Daive now: it cannot start alone.",
+    "refused.scheduleWorkspace": "A scheduled rule needs a workspace.",
+    /** A due time of a rule that starts at a time, skipped: its run before had not ended. */
+    "note.lastRunNotEnded": "Its last run had not ended.",
+    /** Why a run of a rule that starts at a time, waiting for my go-ahead, was cancelled. */
+    "note.replaced": (p: { at: number }, f: Formatters) =>
+      `Replaced by the one due at ${f.time(p.at)}.`,
     /** Why the run of a rule that asks first waits for my go-ahead: the rule's name is mine. */
     "note.asks": (p: { rule: string }) => `The automation “${p.rule}” asks first.`,
     "note.changed": "Did not start alone: it changed since my yes.",

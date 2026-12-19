@@ -94,6 +94,7 @@ import { QuotaSpendLive } from "./QuotaSpendLive.ts"
 import { RunClockLive } from "./RunClockLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
+import { ScheduleAlarmsLive } from "./ScheduleAlarmsLive.ts"
 import { SessionEventsOfCore } from "./SessionEventsOfCore.ts"
 import { SessionNoticesLive } from "./SessionNoticesLive.ts"
 import { SessionSleepTool } from "./SessionSleepTool.ts"
@@ -204,7 +205,8 @@ export interface MakeAppOptions<E1, E2> {
  * what happens in the sessions is recorded as the core's events, scoped to the run that opened
  * them (`SessionEventsOfCore`). Claude's sleep is wired here too: its tool (`SessionSleepTool`),
  * what it reads of the journal (`JournalCursorLive`), and what wakes it, the alarms of the clock and
- * the events (`SessionWakesLive`). The catalog reads the rows of a target kind
+ * the events (`SessionWakesLive`); a rule that starts at a time, by an alarm whose ring records
+ * `core.clock.due`, which the firing engine reads as any event (`ScheduleAlarmsLive`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
  * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`;
@@ -222,9 +224,16 @@ export const makeApp = <E1, E2>(
   const alone = new AloneStillHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
-    // The sleeps' alarms are set again once the plugins declared their kinds of event.
+    // The sleeps' alarms are set again once the plugins declared their kinds of event; the alarms
+    // of the rules that start at a time, once the plugins saved theirs.
     Layer.provideMerge(
-      Layer.mergeAll(DevReloads, FillWriteNotes(writes), FillBusyRuns(busy), SessionWakesLive),
+      Layer.mergeAll(
+        DevReloads,
+        FillWriteNotes(writes),
+        FillBusyRuns(busy),
+        SessionWakesLive,
+        ScheduleAlarmsLive,
+      ),
     ),
     Layer.provideMerge(PluginsLive(options.plugins)),
     Layer.provideMerge(PluginEnvLive),

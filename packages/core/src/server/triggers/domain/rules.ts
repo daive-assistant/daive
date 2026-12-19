@@ -5,11 +5,14 @@
 import {
   type Allowed,
   aloneSightOf,
+  type DaiveEvent,
   EventCursor,
   Firing,
+  type FiringDue,
   type FiringStatus,
   type Hold,
   isDaivePage,
+  isRunUnderWay,
   type Launchable,
   type LaunchedBy,
   type Need,
@@ -80,25 +83,38 @@ export const withEditorChecked = (spec: RuleSpec): RuleSpec => {
 
 /**
  * The fields of a `RuleSpec`, and nothing else: what a caller adds to it at run time (an `allowed`,
- * a `mode` of an older SDK) is never kept.
+ * a `mode` of an older SDK) is never kept. A rule that starts at a time fires on no event: its
+ * `on`, `where` and `whereOn` are dropped.
  */
-const specFieldsOf = (spec: RuleSpec): RuleSpec => ({
-  id: spec.id,
-  name: spec.name,
-  enabled: spec.enabled,
-  on: spec.on,
-  where: spec.where,
-  ...(spec.whereOn === undefined ? {} : { whereOn: spec.whereOn }),
-  subject: spec.subject,
-  inputs: spec.inputs,
-  ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
-  ...(spec.editor === undefined ? {} : { editor: spec.editor }),
-})
+const specFieldsOf = (spec: RuleSpec): RuleSpec => {
+  const scheduled = spec.schedule !== undefined
+  return {
+    id: spec.id,
+    name: spec.name,
+    enabled: spec.enabled,
+    on: scheduled ? [] : spec.on,
+    where: scheduled ? {} : spec.where,
+    ...(spec.whereOn === undefined || scheduled ? {} : { whereOn: spec.whereOn }),
+    subject: spec.subject,
+    inputs: spec.inputs,
+    ...(spec.workspace === undefined ? {} : { workspace: spec.workspace }),
+    ...(spec.editor === undefined ? {} : { editor: spec.editor }),
+    ...(spec.schedule === undefined
+      ? {}
+      : { schedule: { when: spec.schedule.when, late: spec.schedule.late } }),
+  }
+}
+
+/** Whether `rule` starts at a time another than `previous`'s (or `previous` started on events). */
+const anotherTime = (previous: Rule, spec: RuleSpec): boolean =>
+  spec.schedule !== undefined &&
+  (previous.schedule === undefined ||
+    JSON.stringify(previous.schedule.when) !== JSON.stringify(spec.schedule.when))
 
 /**
  * `spec` saved by `owner` over `previous` (`undefined`: a new one). It fires only from `now` on
- * when it is new, enabled again, or fires on an event it did not: what already happened fires
- * nothing. My yes to its starting alone is `previous`'s: whoever saves a rule neither keeps one it
+ * when it is new, enabled again, fires on an event it did not, or starts at another time (or at a
+ * time, where it fired on events): what already happened, or was already due, fires nothing. My yes to its starting alone is `previous`'s: whoever saves a rule neither keeps one it
  * did not have nor gives one (`allowedRule` alone does, on my gesture). Removed and saved again,
  * it asks first.
  */
@@ -113,7 +129,8 @@ export const savedRuleOf = (
   const fresh =
     previous === undefined ||
     (!previous.enabled && spec.enabled) ||
-    on.some((name) => !previous.on.includes(name))
+    on.some((name) => !previous.on.includes(name)) ||
+    anotherTime(previous, spec)
   return {
     ...spec,
     on,
@@ -170,6 +187,7 @@ const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
     spec.inputs,
     spec.workspace ?? null,
     spec.editor ?? null,
+    spec.schedule ?? null,
   ])
 
 const sameSpec = (previous: Rule, spec: RuleSpec, on: ReadonlyArray<string>) =>
@@ -307,6 +325,52 @@ export const orphanedRuns = (
     if (by.rule.startsWith(`${owner}/`) && !kept.has(by.rule)) found.push(run.id)
   }
   return found
+}
+
+/**
+ * What a due time of the rule `rule` (`<owner>/<id>`) finds of its runs before it, so that two of
+ * them never go at once: those that wait for my go-ahead and never started (`waitingForMe`: the new
+ * due time takes their place), and one under way otherwise, in the queue for its turn included
+ * (`underWay`: the due time is skipped).
+ */
+export const ruleRunsBefore = (
+  runs: Iterable<{ readonly id: string } & RunOfRule>,
+  rule: string,
+): { readonly waitingForMe: ReadonlyArray<string>; readonly underWay: string | null } => {
+  const waitingForMe: Array<string> = []
+  let underWay: string | null = null
+  for (const run of runs) {
+    const by = run.launchedBy
+    if (by._tag !== "Rule" || by.rule !== rule || !isRunUnderWay(run.status)) continue
+    if (run.status === "queued" && run.startedAt === null && run.hold?.approval === true) {
+      waitingForMe.push(run.id)
+    } else underWay ??= run.id
+  }
+  return { waitingForMe, underWay }
+}
+
+/**
+ * How many earlier firings a firing that takes the place of the runs `replaced` stands for: each
+ * of them, and those each one had taken the place of.
+ */
+export const replacedCountOf = (
+  firings: ReadonlyArray<Firing>,
+  replaced: ReadonlyArray<string>,
+): number =>
+  replaced.reduce(
+    (count, run) => count + 1 + (firings.find((one) => one.run === run)?.replaced ?? 0),
+    0,
+  )
+
+/** A due time as `core.clock.due` says it, and whether it is still run; `null` when it is not one. */
+export const dueOf = (
+  event: Pick<DaiveEvent, "data">,
+): (FiringDue & { readonly run: boolean }) | null => {
+  const { dueAt, lateMinutes, missed, why, run } = event.data
+  if (typeof dueAt !== "number" || typeof lateMinutes !== "number") return null
+  if (typeof missed !== "number" || typeof run !== "boolean") return null
+  if (why !== "onTime" && why !== "off" && why !== "asleep") return null
+  return { at: dueAt, lateMinutes, missed, why, run }
 }
 
 /** Whether `run` is one the rules of `owner` launched, still in the queue: what it may withdraw. */

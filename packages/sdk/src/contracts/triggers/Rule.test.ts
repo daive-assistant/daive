@@ -5,6 +5,7 @@ import type { DaiveEvent } from "../events/Event.ts"
 import { coreCatalogs } from "../index.ts"
 import { TriggersMessages } from "./messages.ts"
 import {
+  CLOCK_DUE_EVENT,
   CORE_RULES_OWNER,
   DEFAULT_RULE_MODE,
   Firing,
@@ -46,6 +47,29 @@ const event = (more: Partial<DaiveEvent> = {}): DaiveEvent => ({
 })
 
 describe("ruleMatches", () => {
+  it("fires a rule that starts at a time on its own due times alone", () => {
+    const daily = rule({
+      on: [],
+      workspace: "api",
+      schedule: {
+        when: { _tag: "Days", days: ["mon"], at: ["09:00"] },
+        late: { run: "once", within: 720 },
+      },
+    })
+    const due = event({
+      name: CLOCK_DUE_EVENT,
+      source: { owner: "core" },
+      data: { rule: "core/fix-ci", dueAt: 200, run: true },
+    })
+    assert.isTrue(ruleMatches(daily, due))
+    assert.isFalse(ruleMatches(daily, { ...due, data: { rule: "core/other" } }))
+    assert.isFalse(ruleMatches({ ...daily, enabled: false }, due))
+    assert.isFalse(ruleMatches(daily, { ...due, at: 99 }))
+    assert.isFalse(ruleMatches(daily, event()))
+    // A rule on events never fires on a due time, even one that names it.
+    assert.isFalse(ruleMatches(rule({ on: [CLOCK_DUE_EVENT] }), due))
+  })
+
   it("fires an enabled rule on one of its events, from its since", () => {
     assert.isTrue(ruleMatches(rule(), event()))
     assert.isTrue(ruleMatches(rule(), event({ at: 100 })))

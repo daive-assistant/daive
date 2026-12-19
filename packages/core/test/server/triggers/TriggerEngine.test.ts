@@ -4,9 +4,11 @@ import {
   type ActionDef,
   aloneSightOf,
   DEFAULT_AUTOMATIONS,
+  DEFAULT_LATE,
   type EntityRef,
   type EventScope,
   type Firing,
+  firingIdOf,
   type LaunchRequest,
   literal,
   type NewNotification,
@@ -14,6 +16,7 @@ import {
   type Subject,
   seenOf,
   TriggerRpcs,
+  WORKSPACE_KIND,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { type ActionKind, RunFailed, type TargetKind } from "@daive/sdk/server"
@@ -32,6 +35,7 @@ import {
 import { RpcTest } from "effect/rpc"
 import { ActionsNowLive } from "../../../src/server/app/ActionsNowLive.ts"
 import { AloneStillHolder, FillAloneStill } from "../../../src/server/app/AloneStillLive.ts"
+import { dueEventOf } from "../../../src/server/app/ScheduleAlarmsLive.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Launcher, Runs, ruleRunIdOf } from "../../../src/server/runs/index.ts"
@@ -375,10 +379,7 @@ describe("my yes to a rule starting alone", () => {
             [changed.status, keyOf(changed.hold?.note)],
             ["queued", "core.triggers.note.changed"],
           )
-        }).pipe(
-          Effect.provide(triggersApp(home, [workspaceAt("api", folder)])),
-          Effect.scoped,
-        ),
+        }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
       ),
   )
 
@@ -1181,6 +1182,194 @@ describe("the firing engine", () => {
         const moved = yield* rules.save("acme", rule({ editor: "/p/acme/rules/r-1" }))
         assert.strictEqual(moved.since, before?.since)
         assert.strictEqual(moved.editor, "/p/acme/rules/r-1")
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+})
+
+/** An action that runs in a workspace: what a rule that starts at a time launches. */
+const DAILY = { kind: "clocky", name: "daily" } as const
+
+/** The action kind `clocky`, whose one action, `daily`, runs `body` in a workspace. */
+const registerDaily = (body: ActionKind["start"]) =>
+  Effect.flatMap(Catalog, (catalog) =>
+    catalog.registerActionKind("clocky", {
+      kind: "clocky",
+      label: literal("Clocky"),
+      definitions: Stream.concat(
+        Stream.make([{ ...triage, name: "daily", bindings: [{ kind: WORKSPACE_KIND }] }]),
+        Stream.never,
+      ),
+      start: body,
+    }),
+  )
+
+/** A rule that launches `daily` every day at 09:00, in the workspace `api`. */
+const daily = (patch: Partial<RuleSpec> = {}): RuleSpec => ({
+  id: "daily",
+  name: "Daily review",
+  enabled: true,
+  on: [],
+  where: {},
+  subject: DAILY,
+  inputs: {},
+  workspace: "api",
+  schedule: {
+    when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], at: ["09:00"] },
+    late: DEFAULT_LATE,
+  },
+  ...patch,
+})
+
+/** The clock's ring of the rule `rule` for `dueAt`, as `ScheduleAlarmsLive` records it; its id. */
+const dueRing = (
+  dueAt: number,
+  patch: Partial<{ lateMinutes: number; missed: number; why: string; run: boolean }> = {},
+  rule = "core/daily",
+) =>
+  Effect.flatMap(Events, (events) =>
+    events.dispatch(
+      dueEventOf({
+        alarm: `rule/${rule}`,
+        dueAt,
+        lateMs: (patch.lateMinutes ?? 0) * 60_000,
+        missed: patch.missed ?? 0,
+        why: (patch.why ?? "onTime") as "onTime",
+        run: patch.run ?? true,
+      }),
+    ),
+  ).pipe(Effect.map((dispatched) => dispatched.event.id))
+
+/** The firing kept for the event `event` of the rule `id` of `owner`, whole. */
+const firingKept = (event: string, id = "daily", owner = "core") =>
+  Effect.gen(function* () {
+    yield* firingOf(event, id, owner)
+    const found = (yield* (yield* Rules).firings).find(
+      (one) => one.id === firingIdOf({ owner, id }, event),
+    )
+    if (found === undefined) return yield* Effect.die(new Error("no firing"))
+    return found
+  })
+
+const NINE = Date.parse("2026-12-18T09:00:00Z")
+const DAY = 86_400_000
+
+describe("a rule that starts at a time", () => {
+  it.live("missed while the machine slept, runs once and says why; too late, it is skipped", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDaily(() => Effect.void)
+        yield* saveAlone("core", daily())
+        // A ring 40 minutes late, standing for two earlier ones: one run, its line says why.
+        const late = yield* dueRing(NINE, { lateMinutes: 40, missed: 2, why: "asleep" })
+        const fired = yield* firingOf(late, "daily", "core")
+        assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+        assert.isNull(fired.target)
+        const kept = yield* firingKept(late)
+        assert.deepStrictEqual(kept.due, { at: NINE, lateMinutes: 40, missed: 2, why: "asleep" })
+        const run = yield* succeeded(fired.run)
+        assert.deepStrictEqual(run.placement.workspace, "api")
+        // The same ring twice records once: one event, one firing.
+        const again = yield* (yield* Events).dispatch(
+          dueEventOf({
+            alarm: "rule/core/daily",
+            dueAt: NINE,
+            lateMs: 40 * 60_000,
+            missed: 2,
+            why: "asleep",
+            run: true,
+          }),
+        )
+        assert.strictEqual(again.event.id, late)
+        // Too late for its policy (Daive was off 14 hours): skipped, saying so.
+        const tooLate = yield* dueRing(NINE + DAY, { lateMinutes: 840, why: "off", run: false })
+        const skipped = yield* firingOf(tooLate, "daily", "core")
+        assert.deepStrictEqual(
+          [skipped.outcome, keyOf(skipped.note)],
+          ["skipped", "core.clock.late.tooLate"],
+        )
+        // A rule on events never fires on a due time, nor a scheduled one on another's.
+        yield* (yield* Rules).save("core", daily({ id: "other" }))
+        yield* (yield* Rules).save("core", rule({ id: "on-events", on: ["core.clock.due"] }))
+        const theirs = yield* dueRing(NINE + 2 * DAY, {}, "core/daily")
+        yield* firingOf(theirs, "daily", "core")
+        const all = yield* (yield* Rules).firings
+        assert.isFalse(all.some((one) => one.rule === "other" || one.rule === "on-events"))
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("never runs twice at once: the one before still runs, the due time is skipped", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>()
+        yield* registerDaily(() => Deferred.await(release))
+        yield* saveAlone("core", daily())
+        const first = yield* firingOf(yield* dueRing(NINE), "daily", "core")
+        assert.strictEqual(first.outcome, "started")
+        yield* waitStatus(first.run ?? "", "running")
+        const second = yield* firingOf(yield* dueRing(NINE + DAY), "daily", "core")
+        assert.deepStrictEqual(
+          [second.outcome, second.run, keyOf(second.note)],
+          ["skipped", first.run, "core.triggers.note.lastRunNotEnded"],
+        )
+        yield* Deferred.succeed(release, undefined)
+        yield* succeeded(first.run)
+        const third = yield* firingOf(yield* dueRing(NINE + 2 * DAY), "daily", "core")
+        assert.strictEqual(third.outcome, "started")
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("five mornings without my answer leave one request, the last, which says 4 missed", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDaily(() => Effect.void)
+        // It asks me first: each morning's run waits for my go-ahead.
+        yield* (yield* Rules).save("core", daily())
+        const runs: Array<string> = []
+        let last: Firing | null = null
+        for (let day = 0; day < 5; day++) {
+          const event = yield* dueRing(NINE + day * DAY)
+          const fired = yield* firingOf(event, "daily", "core")
+          assert.deepStrictEqual([fired.outcome, fired.mode], ["held", "ask"])
+          runs.push(fired.run ?? "")
+          last = yield* firingKept(event)
+        }
+        assert.strictEqual(last?.replaced, 4)
+        // The four before are cancelled, saying which replaced them; the last waits for me.
+        for (const id of runs.slice(0, 4)) {
+          const gone = yield* waitStatus(id, "cancelled")
+          assert.strictEqual(keyOf(gone.error), "core.triggers.note.replaced")
+        }
+        const waits = yield* (yield* Runs).get(runs[4] ?? "")
+        assert.deepStrictEqual([waits.status, waits.hold?.approval], ["queued", true])
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("needs a workspace, and starts again from now when its time changes", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const rules = yield* Rules
+        const { workspace: _, ...nowhere } = daily()
+        const refused = yield* Effect.flip(rules.save("core", nowhere))
+        assert.strictEqual(keyOf(refused.message), "core.triggers.refused.scheduleWorkspace")
+        assert.deepStrictEqual(yield* rules.list, [])
+        // Its events and conditions are dropped: it fires at a time alone.
+        const saved = yield* rules.save("core", daily({ on: ["custom.ping"], where: { a: "b" } }))
+        assert.deepStrictEqual([saved.on, saved.where], [[], {}])
+        yield* Effect.sleep("5 millis")
+        const renamed = yield* rules.save("core", daily({ name: "Renamed" }))
+        assert.strictEqual(renamed.since, saved.since)
+        yield* Effect.sleep("5 millis")
+        const moved = yield* rules.save(
+          "core",
+          daily({
+            schedule: { when: { _tag: "Days", days: ["mon"], at: ["10:00"] }, late: DEFAULT_LATE },
+          }),
+        )
+        assert.isAbove(moved.since, saved.since)
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )

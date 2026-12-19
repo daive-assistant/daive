@@ -19,13 +19,16 @@ import {
 } from "../../../src/server/triggers/domain/notices.ts"
 import {
   allowedRule,
+  dueOf,
   heldBackOf,
   isQueuedOfOwner,
   launchedFor,
   launchedOn,
   orphanedRuns,
   prunedFirings,
+  replacedCountOf,
   replacedRules,
+  ruleRunsBefore,
   savedRuleOf,
   settledAfter,
   stampedFirings,
@@ -405,5 +408,80 @@ describe("the notice that a rule no longer starts alone", () => {
         "core.notifications.notice.changed.body",
       ],
     )
+  })
+})
+
+describe("a rule that starts at a time", () => {
+  const at9 = {
+    when: { _tag: "Days", days: ["mon"], at: ["09:00"] },
+    late: { run: "once", within: 720 },
+  } as const
+  const daily = spec({ workspace: "api", schedule: at9 })
+
+  it("fires on no event, and starts again from now when its time changes", () => {
+    const first = savedRuleOf(undefined, { ...daily, where: { a: "b" } }, "acme", 100)
+    assert.deepStrictEqual([first.on, first.where, first.since], [[], {}, 100])
+    // Late policy changed: what was already due stays due.
+    const later = savedRuleOf(
+      first,
+      { ...daily, schedule: { when: at9.when, late: { run: "skip", within: null } } },
+      "acme",
+      200,
+    )
+    assert.strictEqual(later.since, 100)
+    const moved = savedRuleOf(
+      later,
+      {
+        ...daily,
+        schedule: { ...at9, when: { _tag: "Cron", expression: "0 10 * * 1" } },
+      },
+      "acme",
+      300,
+    )
+    assert.strictEqual(moved.since, 300)
+    // From events to a time: from now.
+    const events = savedRuleOf(undefined, spec(), "acme", 100)
+    assert.strictEqual(savedRuleOf(events, daily, "acme", 400).since, 400)
+  })
+
+  it("finds its runs before: those waiting for me are replaced, one under way skips", () => {
+    const by: LaunchedBy = { _tag: "Rule", rule: "acme/m1", event: "e", depth: 1, name: "R" }
+    const other: LaunchedBy = { ...by, rule: "acme/other" }
+    const asking = { ...HOLD, approval: true }
+    assert.deepStrictEqual(
+      ruleRunsBefore(
+        [
+          run("a", by, "queued", { hold: asking }),
+          run("b", by, "succeeded"),
+          run("c", other, "running", { startedAt: NOW }),
+          run("d", by, "queued", { hold: asking }),
+        ],
+        "acme/m1",
+      ),
+      { waitingForMe: ["a", "d"], underWay: null },
+    )
+    assert.deepStrictEqual(
+      ruleRunsBefore(
+        [run("a", by, "queued", { hold: HOLD }), run("b", by, "running", { startedAt: NOW })],
+        "acme/m1",
+      ),
+      { waitingForMe: [], underWay: "a" },
+    )
+    // What it replaced counts what each of them had replaced.
+    const firings = [firing(1, { run: "a", replaced: 3 }), firing(2, { run: "d" })]
+    assert.strictEqual(replacedCountOf(firings, ["a", "d", "x"]), 4 + 1 + 1)
+  })
+
+  it("reads a due time from its event, and nothing else", () => {
+    const data = { dueAt: 1, lateMinutes: 40, missed: 2, why: "asleep", run: true }
+    assert.deepStrictEqual(dueOf({ data }), {
+      at: 1,
+      lateMinutes: 40,
+      missed: 2,
+      why: "asleep",
+      run: true,
+    })
+    assert.isNull(dueOf({ data: { ...data, why: "late" } }))
+    assert.isNull(dueOf({ data: { ...data, run: "yes" } }))
   })
 })

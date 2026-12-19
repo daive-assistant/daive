@@ -9,6 +9,7 @@
  */
 import { Schema } from "effect"
 import { Subject } from "../actions/Action.ts"
+import { LatePolicy, When } from "../clock/When.ts"
 import { type DaiveEvent, EventName } from "../events/Event.ts"
 import { CORE_SOURCE } from "../notifications/Notification.ts"
 import { EntityRef } from "../store/Entity.ts"
@@ -37,6 +38,16 @@ export const DEFAULT_RULE_MODE: RuleMode = "ask"
 /** A scalar an event's field is compared with: equal, or the rule does not fire. */
 export const RuleScalar = Schema.Union([Schema.String, Schema.Number, Schema.Boolean])
 export type RuleScalar = typeof RuleScalar.Type
+
+/** The name of the event a rule's due time is: `core.clock.due`, its `data.rule` the rule's key. */
+export const CLOCK_DUE_EVENT = `${CORE_SOURCE}.clock.due`
+
+/**
+ * When a rule starts at a time, and what it does with a time Daive could not keep (it was off, the
+ * machine slept): run once if not too late, or skip.
+ */
+export const OnSchedule = Schema.Struct({ when: When, late: LatePolicy })
+export type OnSchedule = typeof OnSchedule.Type
 
 /** What is saved of a rule. */
 export const RuleSpec = Schema.Struct({
@@ -69,6 +80,12 @@ export const RuleSpec = Schema.Struct({
    * page links there, and does not edit it itself. Absent: shown without a link.
    */
   editor: Schema.optionalKey(Schema.String),
+  /**
+   * Starts at a time instead of on an event: `on` is [] and `where` is {}. Needs `workspace`. Two
+   * of its runs never go at once: the one before still runs, a due time is skipped; it waits for my
+   * go-ahead, the new due time takes its place.
+   */
+  schedule: Schema.optionalKey(OnSchedule),
 })
 export type RuleSpec = typeof RuleSpec.Type
 
@@ -89,6 +106,8 @@ export const AloneSight = Schema.Struct({
   where: Schema.Record(Schema.String, RuleScalar),
   whereOn: Schema.Record(Schema.String, Schema.Record(Schema.String, RuleScalar)),
   workspace: Schema.NullOr(Schema.String),
+  /** When a rule that starts at a time starts; absent for a rule on events. */
+  schedule: Schema.optionalKey(OnSchedule),
 })
 export type AloneSight = typeof AloneSight.Type
 
@@ -155,6 +174,18 @@ export const FiringEvent = Schema.Struct({
 })
 export type FiringEvent = typeof FiringEvent.Type
 
+/**
+ * The due time a firing of a rule that starts at a time came of (`core.clock.due`): when it was
+ * due, how late it rang, how many earlier ones it stands for, and why it was late.
+ */
+export const FiringDue = Schema.Struct({
+  at: Schema.Number,
+  lateMinutes: Schema.Number,
+  missed: Schema.Number,
+  why: Schema.Literals(["onTime", "off", "asleep"]),
+})
+export type FiringDue = typeof FiringDue.Type
+
 /** What came of one event for one rule. References and states only, as a run's notices. */
 export const Firing = Schema.Struct({
   /** `<owner>/<rule>@<event>`: a rule fires once per event. */
@@ -180,6 +211,10 @@ export const Firing = Schema.Struct({
   note: Schema.NullOr(Text),
   /** A firing of an older home that waited, launched on my go-ahead: not a start alone. */
   released: Schema.optionalKey(Schema.Boolean),
+  /** How many earlier waiting firings of its rule it took the place of. */
+  replaced: Schema.optionalKey(Schema.Int),
+  /** The due time it came of, for a rule that starts at a time. */
+  due: Schema.optionalKey(FiringDue),
   /** When it fired. */
   at: Schema.Number,
   /** When it reached its status: what its owner reads it from (`Rules.follow`). */
@@ -200,15 +235,21 @@ const holds = (conditions: Readonly<Record<string, RuleScalar>>, event: EventOfR
  * Whether `rule` fires on `event`: enabled, one of its events, from its `since`, its `where` and
  * the conditions it holds that event's name to (`whereOn`) held. Never on what Daive itself made
  * happen (`scope.byDaive`: its own write read back from the service), so that no rule fires on
- * what a run of Daive just did outside.
+ * what a run of Daive just did outside. A rule that starts at a time fires only on its own due
+ * times (`core.clock.due` whose `data.rule` is its key); a rule on events never on one.
  */
-export const ruleMatches = (rule: Rule, event: EventOfRule): boolean =>
-  rule.enabled &&
-  event.scope?.byDaive !== true &&
-  rule.on.includes(event.name) &&
-  event.at >= rule.since &&
-  holds(rule.where, event) &&
-  holds(rule.whereOn?.[event.name] ?? {}, event)
+export const ruleMatches = (rule: Rule, event: EventOfRule): boolean => {
+  if (!rule.enabled || event.scope?.byDaive === true || event.at < rule.since) return false
+  if (event.name === CLOCK_DUE_EVENT) {
+    return rule.schedule !== undefined && event.data.rule === ruleKeyOf(rule)
+  }
+  return (
+    rule.schedule === undefined &&
+    rule.on.includes(event.name) &&
+    holds(rule.where, event) &&
+    holds(rule.whereOn?.[event.name] ?? {}, event)
+  )
+}
 
 /** What the Automations page shows: every rule, and the latest firings, the newest first. */
 export const AutomationsView = Schema.Struct({

@@ -13,7 +13,10 @@ import type { Allowed, AloneSight, RuleSpec, RuleStanding } from "./Rule.ts"
  * known to Daive now (its plugin not loaded yet, or gone).
  */
 export const aloneSightOf = (
-  rule: Pick<RuleSpec, "subject" | "inputs" | "on" | "where" | "whereOn" | "workspace">,
+  rule: Pick<
+    RuleSpec,
+    "subject" | "inputs" | "on" | "where" | "whereOn" | "workspace" | "schedule"
+  >,
   action: Pick<Launchable, "digest"> | null,
 ): AloneSight | null =>
   action === null
@@ -26,6 +29,10 @@ export const aloneSightOf = (
         where: rule.where,
         whereOn: rule.whereOn ?? {},
         workspace: rule.workspace ?? null,
+        // Only for a rule that starts at a time: what I saw of a rule on events stays as it was.
+        ...(rule.schedule === undefined
+          ? {}
+          : { schedule: { when: rule.schedule.when, late: rule.schedule.late } }),
       }
 
 /** The fingerprint of `sight`: what `AllowAlone` takes as `seen`. The order of keys counts for nothing. */
@@ -49,7 +56,7 @@ export const SightChange = Schema.TaggedUnion({
   Action: {},
   /** An input the rule fixes: `null` on the side where it is not fixed. */
   Input: { name: Schema.String, before: Schema.NullOr(Value), after: Schema.NullOr(Value) },
-  /** When it fires (`on`), or where (`where`, `whereOn`, `workspace`). */
+  /** When it fires (`on`, `schedule`), or where (`where`, `whereOn`, `workspace`). */
   Other: { part: Schema.Literals(["when", "where"]) },
 })
 export type SightChange = typeof SightChange.Type
@@ -69,7 +76,9 @@ export const sightChanges = (saw: AloneSight, now: AloneSight): ReadonlyArray<Si
     const after = now.inputs[name] ?? null
     if (!same(before, after)) changes.push({ _tag: "Input", name, before, after })
   }
-  if (!same(saw.on, now.on)) changes.push({ _tag: "Other", part: "when" })
+  if (!same(saw.on, now.on) || !same(saw.schedule, now.schedule)) {
+    changes.push({ _tag: "Other", part: "when" })
+  }
   if (
     !same(saw.where, now.where) ||
     !same(saw.whereOn, now.whereOn) ||
