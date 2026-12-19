@@ -115,6 +115,16 @@ const entries = (id: string, turns: number) =>
 const userTexts = (all: ReadonlyArray<SessionEntry>) =>
   all.flatMap(({ event }) => (event._tag === "UserMessage" ? [event.text] : []))
 
+/** Whether the wake-up of `all` was said to open in my default mode, right after its message. */
+const saidLowered = (all: ReadonlyArray<SessionEntry>) =>
+  all.some(
+    ({ event }, at) =>
+      event._tag === "SessionNotice" &&
+      "key" in event.text &&
+      event.text.key === "core.sessions.wokeInDefaultMode" &&
+      all[at - 1]?.event._tag === "UserMessage",
+  )
+
 layer(
   TestApp({ plugins: [TALLY], conversations: [ON_TICK, ON_DEADLINE, UNKNOWN_EVENT, TOO_LATE] }),
   {
@@ -154,10 +164,13 @@ layer(
         why: "onTime",
       })
       yield* sessionWhen(fell.id, awake(2))
-      const [, woke] = userTexts(yield* entries(fell.id, 2))
+      const all = yield* entries(fell.id, 2)
+      const [, woke] = userTexts(all)
       assert.include(woke, "Why now: the deadline passed (10 minutes).")
       const opened = (yield* ClaudeCodeCalls).opened.filter((one) => one.cwd === FOLDER)
       assert.strictEqual(opened.at(-1)?.permissionMode, "default")
+      // Lowered: the conversation says so, for the wake-up's card.
+      assert.isTrue(saidLowered(all))
       // My message gives it its own mode back, and the count starts again.
       yield* (yield* coreClient).SendToSession({ id: fell.id, text: "go on" })
       yield* sessionWhen(fell.id, awake(3))
@@ -199,14 +212,39 @@ layer(
       const woken = yield* sleeping("sleepsOnDeadline", { permissionMode: "acceptEdits" })
       yield* client.WakeSession({ id: woken.id })
       yield* sessionWhen(woken.id, awake(2))
-      const [, text] = userTexts(yield* entries(woken.id, 2))
+      const wokenAll = yield* entries(woken.id, 2)
+      const [, text] = userTexts(wokenAll)
       assert.include(text, "Why now: the person woke you up.")
       const opened = (yield* ClaudeCodeCalls).opened.filter((one) => one.cwd === FOLDER)
       assert.strictEqual(opened.at(-1)?.permissionMode, "acceptEdits")
+      // Its own mode: nothing lowered, nothing said.
+      assert.isFalse(saidLowered(wokenAll))
       assert.strictEqual(
         keyOf(yield* Effect.flip(client.WakeSession({ id: woken.id }))),
         "core.sessions.notAsleep",
       )
+    }),
+  )
+
+  it.effect("closing a sleeping session takes its wake-up with it", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const sessions = yield* HeldSessions
+      const fell = yield* sleeping("sleepsOnTick")
+      const sleep = fell.sleep
+      if (sleep === null || sleep === undefined) return yield* Effect.die("Not asleep.")
+      const calls = yield* ClaudeCodeCalls
+      const before = calls.opened.length
+      yield* client.CloseSession({ id: fell.id, worktree: "keep" })
+      yield* first(client.WatchSessions(), (all: ReadonlyArray<Session>) =>
+        all.every((one) => one.id !== fell.id),
+      )
+      // Its event, then its deadline ringing: neither wakes what is gone.
+      yield* (yield* pluginClient(Tally)).Record({ name: "tick.added", id: 9, data: {} })
+      yield* sessions.wake(fell.id, sleep.id, { _tag: "Deadline", lateMs: 0, why: "onTime" })
+      yield* Effect.sleep("200 millis")
+      assert.strictEqual(calls.opened.length, before)
+      assert.strictEqual(keyOf(yield* Effect.flip(sessions.get(fell.id))), "core.sessions.unknown")
     }),
   )
 
@@ -344,11 +382,28 @@ layer(TestApp({ conversations: [ON_DEADLINE] }), { excludeTestServices: true })(
             Stream.runDrain,
             Effect.forkChild,
           )
+          // Mine, idle beside them: my message must leave during the wave.
+          const mine = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, title: "mine" })
           for (const id of ids) {
             const sleep = (yield* sessions.get(id)).sleep
             if (sleep === null || sleep === undefined) return yield* Effect.die("Not asleep.")
             yield* sessions.wake(id, sleep.id, { _tag: "Deadline", lateMs: 0, why: "onTime" })
           }
+          yield* first(
+            client.WatchSessions(),
+            (list: ReadonlyArray<Session>) =>
+              ofThem(list).filter((one) => one.status === "running").length === 5,
+          )
+          // Never `tooManyProcesses`: one place is mine.
+          yield* client.SendToSession({ id: mine.id, text: "hello" })
+          const answered = yield* first(client.WatchSessions(), (list: ReadonlyArray<Session>) =>
+            list.some((one) => one.id === mine.id && one.started && one.status === "idle"),
+          )
+          assert.isAbove(
+            ofThem(answered).filter((one) => (one.sleep ?? null) !== null).length,
+            0,
+            "my message left before the wave drained",
+          )
           yield* Fiber.join(watched)
           assert.strictEqual(most, 5)
           const woke = (yield* sessions.list).filter((one) => all.has(one.id))

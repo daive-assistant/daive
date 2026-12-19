@@ -25,8 +25,15 @@ import { Effect, Fiber, FileSystem, Layer, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { PauseTiming } from "../../../src/server/sessions/index.ts"
-import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
-import { eventually, first, keyOf, threadWhen } from "../../helpers.ts"
+import {
+  ClaudeCodeCalls,
+  coreClient,
+  HeldSessions,
+  pluginClient,
+  TestApp,
+} from "../../../src/testing/index.ts"
+import { Tally } from "../../fixtures/plugins/tally/src/shared/plugin.ts"
+import { eventually, first, keyOf, TALLY, threadWhen } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -1086,6 +1093,101 @@ describe("runs across a restart of Daive", () => {
           )
           // The armed one no longer sleeps.
           assert.strictEqual((yield* sessions.get(armed)).sleep ?? null, null)
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    "a due sleep starts once, an overslept one waits for me, an event of while it was off wakes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+        const daive = TestApp({ home, plugins: [TALLY], conversations: [SLEEPS] })
+
+        // Three sessions fall asleep; a tick is added, which none waits for yet; the Daive stops.
+        const ids = yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          const ids = yield* Effect.forEach(["due", "overslept", "event"], (title) =>
+            Effect.gen(function* () {
+              const session = yield* sessions.create({ grant: ME_GRANT, cwd: folder, title })
+              yield* sessions.send(session.id, "/conversation sleepsTenMinutes")
+              yield* eventually(sessions.get(session.id), (now) => now.sleep?.state === "asleep")
+              return session.id
+            }),
+          )
+          yield* (yield* pluginClient(Tally)).Record({
+            name: "tick.added",
+            id: 3,
+            data: { parity: "odd" },
+          })
+          return ids
+        }).pipe(Effect.provide(daive), Effect.scoped)
+        const [due, overslept, onEvent] = ids
+        if (due === undefined || overslept === undefined || onEvent === undefined) return
+        const now = Date.now()
+        // Due when Daive stopped, its message not sent yet.
+        moveSleep(home, due, (sleep) => {
+          sleep.state = "due"
+          sleep.wake = { _tag: "Deadline", lateMs: 0, why: "onTime" }
+        })
+        // Already overslept when Daive stopped.
+        moveSleep(home, overslept, (sleep) => {
+          sleep.state = "overslept"
+          sleep.deadline = now - 25 * 3_600_000
+          sleep.since = now - 26 * 3_600_000
+          sleep.wake = { _tag: "Deadline", lateMs: 25 * 3_600_000, why: "off" }
+        })
+        // It waited for the tick, recorded after it fell asleep: what it heard is read again.
+        moveSleep(home, onEvent, (sleep) => {
+          sleep.until = { name: "tally.tick.added", entity: null, where: "" }
+        })
+
+        yield* Effect.gen(function* () {
+          const sessions = yield* HeldSessions
+          const client = yield* coreClient
+          const wakes = (id: string) =>
+            sessions.watch(id).pipe(
+              Stream.interruptWhen(Effect.sleep("500 millis")),
+              Stream.runCollect,
+              Effect.map((all) =>
+                [...all].flatMap(({ event }) =>
+                  event._tag === "UserMessage" && event.text.startsWith("<daive-wake")
+                    ? [event.text]
+                    : [],
+                ),
+              ),
+            )
+          // The due one starts, once.
+          yield* eventually(
+            sessions.get(due),
+            (one) => (one.sleep ?? null) === null && one.status === "idle",
+          )
+          const dueWakes = yield* wakes(due)
+          assert.strictEqual(dueWakes.length, 1)
+          assert.include(dueWakes[0], "Why now: the deadline passed (10 minutes)")
+          // The one woken by the tick, from where it listened.
+          yield* eventually(
+            sessions.get(onEvent),
+            (one) => (one.sleep ?? null) === null && one.status === "idle",
+          )
+          const eventWakes = yield* wakes(onEvent)
+          assert.strictEqual(eventWakes.length, 1)
+          assert.include(eventWakes[0], "Why now: tally.tick.added")
+          // The overslept one waits for me; then I wake it.
+          assert.strictEqual((yield* sessions.get(overslept)).sleep?.state, "overslept")
+          assert.deepStrictEqual(yield* wakes(overslept), [])
+          assert.strictEqual((yield* sessions.get(overslept)).sleep?.state, "overslept")
+          yield* client.WakeSession({ id: overslept })
+          yield* eventually(
+            sessions.get(overslept),
+            (one) => (one.sleep ?? null) === null && one.status === "idle",
+          )
+          const mine = yield* wakes(overslept)
+          assert.strictEqual(mine.length, 1)
+          assert.include(mine[0], "Daive was not running: this is 25 hours late.")
         }).pipe(Effect.provide(daive), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

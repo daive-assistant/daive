@@ -345,6 +345,27 @@ describe("the sandbox of the GitLab plugin", () => {
             "Why now: gitlab.merge_request.pipelineFinished on 1042 (pipeline: failed)",
           )
           assert.include(woke, "Your note: read the failed jobs, fix, push again")
+
+          // Another one falls asleep the same way; the clock moves on a day and more: it
+          // oversleeps, waits for me, and I am told.
+          const other = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: join(home, "repos", "api"),
+          })
+          const otherWhen = (when: (one: Session) => boolean) =>
+            until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+              all.some((one) => one.id === other.id && when(one)),
+            )
+          yield* core.SendToSession({ id: other.id, text: "/conversation sleeps-on-pipeline" })
+          yield* otherWhen((one) => one.sleep?.state === "asleep" && !one.live)
+          yield* sandbox.Happen({ cue: "clock", args: { by: "25 hours" } })
+          yield* otherWhen((one) => one.sleep?.state === "overslept" && one.status === "idle")
+          const notices = yield* until(core.WatchNotifications(), (all) =>
+            all.some((one) => one.kind === "session.overslept"),
+          )
+          assert.isTrue(
+            notices.some((one) => one.kind === "session.overslept" && one.source === "core"),
+          )
         }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
