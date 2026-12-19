@@ -69,8 +69,6 @@ export const SightChanges = ({ allowed, sight, actions, className }: SightChange
           key: t(change.part === "when" ? "sight.when" : "sight.where"),
           value: t(change.part === "when" ? "changes.when" : "changes.where"),
         }
-      default:
-        return change satisfies never
     }
   })
   return (
