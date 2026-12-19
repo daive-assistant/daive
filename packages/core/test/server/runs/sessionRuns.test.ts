@@ -23,6 +23,7 @@ import {
   reportedRuns,
   runForModel,
   runsForModel,
+  runsToRead,
   statusForModel,
   WAIT,
   waitIsOver,
@@ -218,13 +219,24 @@ describe("the runs Claude reads", () => {
       "Claude's usage limit is reached until 1970-01-01T00:00:00.000Z",
     )
     assert.strictEqual(why({ _tag: "Paused", only: "all" }), "the person paused the queue")
-    assert.strictEqual(
-      why({ _tag: "Target", run: "run-9" }),
-      "run run-9 works on the same target",
-    )
+    assert.strictEqual(why({ _tag: "Target", run: "run-9" }), "run run-9 works on the same target")
     assert.strictEqual(
       nextOf([runForModel(queued, english, 1000, new Map())]),
       LAUNCH_TEXTS.held("other runs go first"),
+    )
+  })
+
+  it("reads, unnamed, the runs still working and the ends not told yet", () => {
+    assert.deepStrictEqual(
+      runsToRead([
+        runOf("running", { id: "working" }),
+        runOf("queued", { id: "queued" }),
+        runOf("succeeded", { id: "owed", tell: "wake" }),
+        runOf("failed", { id: "next", tell: "next" }),
+        runOf("succeeded", { id: "told", tell: "told" }),
+        runOf("succeeded", { id: "nobody", tell: null }),
+      ]),
+      ["working", "queued", "owed", "next"],
     )
   })
 

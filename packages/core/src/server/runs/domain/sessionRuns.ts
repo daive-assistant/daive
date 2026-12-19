@@ -324,6 +324,17 @@ export const runsForModel = (
   })
 }
 
+/**
+ * The runs `core_runs` reads when Claude names none: those still working, and those ended whose
+ * end it was not told yet (`tell` `wake` or `next`).
+ */
+export const runsToRead = (
+  runs: ReadonlyArray<Pick<RunSummary, "id" | "status" | "tell">>,
+): ReadonlyArray<string> =>
+  runs
+    .filter((run) => !isEnded(run.status) || run.tell === "wake" || run.tell === "next")
+    .map((run) => run.id)
+
 /** The sentence that tells Claude what to do next, chosen by the state of `runs`. */
 export const nextOf = (runs: ReadonlyArray<RunForModel>): string => {
   if (runs.some((run) => run.status === "needs_person")) return LAUNCH_TEXTS.needsPerson
