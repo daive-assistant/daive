@@ -1,6 +1,6 @@
 import { CircleHelp, RotateCcw } from "lucide-react"
 import type { ReactNode } from "react"
-import { type AloneSight, type Allowed, sightChanges } from "../contracts/index.ts"
+import { type Allowed, type AloneSight, sightChanges } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import { Banner, KeyValueGrid, type KeyValueGridItem } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
@@ -64,7 +64,7 @@ export const SightChanges = ({ allowed, sight, actions, className }: SightChange
             after: valueWords(change.after),
           }),
         }
-      case "Other":
+      default:
         return {
           key: t(change.part === "when" ? "sight.when" : "sight.where"),
           value: t(change.part === "when" ? "changes.when" : "changes.where"),
