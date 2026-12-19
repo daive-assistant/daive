@@ -6,7 +6,6 @@ import {
   type IconComponent,
   type MentionContext,
   type MentionItem,
-  type MentionProvider,
   useHost,
 } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
@@ -30,6 +29,7 @@ import {
   modeOf,
   pathMention,
 } from "../../model/mentionModel.ts"
+import type { CoreMentionProvider } from "./runMention.ts"
 
 /** What the composer asks of the list while it shows. */
 export interface MentionMenuHandle {
@@ -86,7 +86,8 @@ export const MentionMenu = ({
 }: {
   readonly session: Session
   readonly token: MentionToken
-  readonly providers: ReadonlyArray<Contributed<MentionProvider>>
+  /** The core's own first (`@run-`), then the plugins'. */
+  readonly providers: ReadonlyArray<Contributed<CoreMentionProvider>>
   /** The id of the list, which the field names in `aria-controls`. */
   readonly listId: string
   /** Puts `insert` in place of the `@` word. */
@@ -226,13 +227,20 @@ export const MentionMenu = ({
 
   const heading =
     mode._tag === "Shortcut" ? text(mode.provider.contributed.value.label) : t("mentionPaths")
+  // What a shortcut of the core says of its rows once read ("No action yet.").
+  const notice =
+    provider?.notice !== undefined && settled && AsyncResult.isSuccess(items)
+      ? provider.notice(query, items.value)
+      : null
   const status = AsyncResult.isFailure(found)
     ? t("mentionFailed")
     : searching && rows.length === 0
       ? t("mentionSearching")
-      : rows.length === 0
-        ? t(mode._tag === "Shortcut" ? "mentionNoItem" : "mentionNoPath")
-        : null
+      : notice !== null
+        ? text(notice)
+        : rows.length === 0
+          ? t(mode._tag === "Shortcut" ? "mentionNoItem" : "mentionNoPath")
+          : null
 
   return (
     <div className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col overflow-hidden rounded-xl border border-field-line bg-overlay text-primary shadow-md">

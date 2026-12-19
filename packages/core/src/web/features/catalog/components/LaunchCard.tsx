@@ -8,12 +8,14 @@ import {
   type LaunchPlan,
   LaunchRefused,
   type LaunchRequest,
+  literal,
   type MenuContext,
   type Need,
   type PermissionRequest,
   type PlannedPlacement,
   plan as planLaunch,
   type Session,
+  type Subject,
   subjectKey,
   type TargetLookup,
   type TargetSnapshot,
@@ -41,12 +43,14 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type SetStateAction,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
 import {
   answerLaunchAtom,
+  launchAtom,
   launchDraftAtom,
   parsedTargetsAtom,
   refsKey,
@@ -429,6 +433,7 @@ const DraftForm = ({
   reads,
   plan: { planned, lookups, refresh },
   busy,
+  mine = false,
 }: {
   readonly draft: LaunchDraft
   readonly launchable: Launchable
@@ -439,6 +444,8 @@ const DraftForm = ({
   readonly reads: Reads
   readonly plan: DraftPlan
   readonly busy: boolean
+  /** My own launch (`@run-`): nothing is Claude's, so nothing is "changed" and nothing asks why. */
+  readonly mine?: boolean
 }) => {
   const t = useT(CatalogWebMessages)
   const batch = edits.targets.length > 1
@@ -460,7 +467,7 @@ const DraftForm = ({
           // In a batch, what I type goes to all; what comes from a target is each one's.
           .filter((field) => !batch || typed.has(field.name))
           .map((field) =>
-            inputChanged(draft, edits, field.name)
+            !mine && inputChanged(draft, edits, field.name)
               ? {
                   ...field,
                   help: (
@@ -566,7 +573,7 @@ const DraftForm = ({
       {launchable.effects === "external" ? (
         <p className="text-secondary">{t("actsOutside")}</p>
       ) : null}
-      {changed ? (
+      {changed && !mine ? (
         <Textarea
           aria-label={t("draft.note")}
           placeholder={t("draft.note")}
@@ -820,6 +827,185 @@ const DraftCard = ({
       </div>
       <p aria-live="polite" className="sr-only">
         {launching ? t("draft.launching") : ""}
+      </p>
+      {error === null ? null : (
+        <p role="alert" className="text-danger">
+          <TextView text={error} />
+        </p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * The card of a launch of mine from a session's composer (`@run-`): the same draft as Claude's,
+ * with nothing of Claude's in it (no words, nothing "changed", no note), its target the one of the
+ * session it takes, and `Wake Claude when it ends` (off: the end goes with my next message).
+ * `Launch` (`Mod+Enter`) sends `Launch { tell }` from the session; `Escape` closes it, asking first
+ * when I changed a value, and gives the focus back to the composer (`onClose`).
+ */
+export const MyLaunchCard = ({
+  session,
+  subject,
+  targets,
+  onLaunched,
+  onClose,
+}: {
+  readonly session: string
+  readonly subject: Subject
+  readonly targets: ReadonlyArray<LabelledRef>
+  readonly onLaunched: (runs: ReadonlyArray<string>) => void
+  readonly onClose: () => void
+}) => {
+  const t = useT(CatalogWebMessages)
+  const text = useText()
+  const menu = useMenuContext()
+  const held = useAtomValue(sessionAtom(session))
+  const send = useAtomSet(launchAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<Text | null>(null)
+  const [reads, setReads] = useState<Reads>({})
+  const [wake, setWake] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const launchable =
+    menu?.catalog.launchables.find((one) => subjectKey(one.subject) === subjectKey(subject)) ?? null
+  const draft = useMemo(
+    (): LaunchDraft => ({
+      subject,
+      label: launchable?.label ?? literal(subject.name),
+      why: "",
+      asked: { inputs: {}, targets },
+      planned: [],
+      outside: false,
+    }),
+    [subject, targets, launchable?.label],
+  )
+  const sessionWorkspace = held?.workspace ?? null
+  const initial = useMemo(() => editsOf(draft, sessionWorkspace), [draft, sessionWorkspace])
+  const [stored, setStored] = useState<DraftEdits | null>(null)
+  const edits = stored ?? initial
+  const root = useRef<HTMLElement | null>(null)
+  const plan = useDraftPlan({ launchable, menu, held, edits, reads, setReads })
+  const gone = menu !== null && launchable === null
+  const ready = menu !== null && launchable !== null && held !== undefined
+  const action = text(draft.label)
+  const title = `${t("draft.title")} · ${action}`
+  const [first] = plan.planned ?? []
+  const request = first?.plan.request ?? null
+  const changed = stored !== null && JSON.stringify(stored) !== JSON.stringify(initial)
+
+  // Focused as it opens: from the `@run-` list to `Launch`, by the keyboard alone.
+  useEffect(() => {
+    root.current?.focus()
+  }, [])
+
+  const launch = async () => {
+    if (pending) return
+    if (request === null) {
+      // Something is missing: the cursor goes there.
+      root.current
+        ?.querySelector<HTMLElement>(".field-missing input, .field-missing textarea")
+        ?.focus()
+      return
+    }
+    setPending(true)
+    setError(null)
+    const exit = await send({
+      payload: { request: { ...request, session }, tell: wake ? "wake" : "next" },
+    })
+    setPending(false)
+    const failure = failureOf(exit)
+    setError(failure?.text ?? null)
+    if (failure?.stale === true) plan.refresh()
+    if (Exit.isSuccess(exit)) onLaunched([exit.value.run.id])
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      if (!event.repeat && !gone) void launch()
+      return
+    }
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      if (pending) return
+      if (changed && !confirming) setConfirming(true)
+      else onClose()
+    }
+  }
+
+  return (
+    <section
+      ref={root}
+      aria-label={title}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className="flex flex-col gap-2.5 rounded-xl border border-default bg-raised p-3 text-small shadow-xs outline-hidden focus-visible:border-focus"
+    >
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <Play aria-hidden className="size-4 shrink-0 text-secondary" />
+        <h3 className="font-semibold text-primary">{title}</h3>
+        <span className="ml-auto font-mono text-mono-sm text-tertiary">
+          <TextView text={kindLabelOf(menu?.catalog ?? null, subject)} /> · {subject.name}
+        </span>
+      </header>
+      {ready && menu !== null && launchable !== null ? (
+        <DraftForm
+          draft={draft}
+          launchable={launchable}
+          menu={menu}
+          edits={edits}
+          initial={initial}
+          set={setStored}
+          reads={reads}
+          plan={plan}
+          busy={pending}
+          mine
+        />
+      ) : gone ? null : (
+        <SkeletonText lines={3} />
+      )}
+      {gone ? <Note icon={TriangleAlert}>{t("draft.gone")}</Note> : null}
+      {confirming ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-waiting">
+          <span className="min-w-0 flex-1">{t("draft.discard")}</span>
+          <Button size="sm" variant="secondary" onClick={() => setConfirming(false)}>
+            {t("draft.keep")}
+          </Button>
+          <Button size="sm" variant="ghost" shortcut="Escape" onClick={onClose}>
+            {t("draft.discardYes")}
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Checkbox
+          checked={wake}
+          disabled={pending || gone}
+          label={t("draft.wake")}
+          onChange={(checked) => setWake(checked)}
+        />
+        <span className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="secondary" disabled={pending} onClick={onClose}>
+            {t("draft.close")}
+          </Button>
+          {gone ? null : (
+            <Button
+              variant="success-solid"
+              size="sm"
+              icon={Play}
+              shortcut="Mod+Enter"
+              disabled={pending || !ready || request === null}
+              pending={pending}
+              onClick={() => void launch()}
+            >
+              {pending ? t("draft.launching") : t("draft.launch")}
+            </Button>
+          )}
+        </span>
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {pending ? t("draft.launching") : ""}
       </p>
       {error === null ? null : (
         <p role="alert" className="text-danger">

@@ -21,6 +21,7 @@ import { RegistryProvider } from "@effect/atom-react"
 import { Effect, Layer, PubSub, Stream } from "effect"
 import { act, Profiler, type ReactNode, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { CatalogWebMessages } from "../catalog/index.ts"
 import { RunsWebMessages } from "../runs/index.ts"
 import { WorkspacesWebMessages } from "../workspaces/index.ts"
 import { SessionsWebMessages } from "./messages.ts"
@@ -38,6 +39,7 @@ for (const catalog of [
   ...sdkWebCatalogs,
   SessionsWebMessages,
   RunsWebMessages,
+  CatalogWebMessages,
   WorkspacesWebMessages,
 ]) {
   catalogs.register(catalog)

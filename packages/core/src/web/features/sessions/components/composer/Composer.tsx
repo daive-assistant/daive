@@ -11,7 +11,13 @@ import {
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, IconButton, Input, List, type MovedTo, Tooltip } from "@daive/sdk/ui"
-import { type Completion, eventKindsValueAtom, SdkWebMessages, useSlots } from "@daive/sdk/web"
+import {
+  type Completion,
+  eventKindsValueAtom,
+  SdkWebMessages,
+  useActionLooks,
+  useSlots,
+} from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import {
   AlarmClock,
@@ -34,6 +40,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
@@ -55,7 +62,9 @@ import { useSessionCommands } from "../conversation/Commands.tsx"
 import { useRetryPausedTurn } from "../now/NowDock.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
+import { MyLaunch } from "./MyLaunch.tsx"
 import { ResultsChip } from "./ResultsChip.tsx"
+import { myLaunchAtom, runMentionOf } from "./runMention.ts"
 import { SEND_WHEN_DEFAULTS, SendWhen, type SendWhenStart } from "./SendWhen.tsx"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
@@ -391,6 +400,34 @@ export const Composer = ({
   const empty = text.trim() === ""
   const { mentions, completions, plugins } = useSlots()
   const say = useText()
+  // `@run-`: what I launch from here, on a card above the box, until I close it.
+  const sessionId = session?.id ?? null
+  const [mine, setMine] = useAtom(myLaunchAtom(key))
+  const looks = useActionLooks()
+  const looksNow = useRef(looks)
+  looksNow.current = looks
+  const providers = useMemo(
+    () =>
+      sessionId === null
+        ? mentions
+        : [
+            {
+              plugin: "core",
+              value: runMentionOf({
+                session: sessionId,
+                text: say,
+                looks: () => looksNow.current,
+                onPick: (picked) => setMine({ ...picked, stamp: Date.now(), launched: null }),
+              }),
+            },
+            ...mentions,
+          ],
+    [sessionId, say, setMine, mentions],
+  )
+  const closeMine = () => {
+    setMine(null)
+    field.current?.focus()
+  }
   const menu = useRef<MentionMenuHandle | null>(null)
   const commandMenu = useRef<CommandMenuHandle | null>(null)
   // The message Escape closed the `/` list on: it stays closed until the message changes.
@@ -602,6 +639,18 @@ export const Composer = ({
       }}
     >
       {session === null ? null : <ResultsChip session={session} />}
+      {session === null || mine === null ? null : (
+        <MyLaunch
+          key={mine.stamp}
+          session={session.id}
+          launch={mine}
+          onLaunched={(runs) => {
+            setMine({ ...mine, launched: runs })
+            field.current?.focus()
+          }}
+          onClose={closeMine}
+        />
+      )}
       {queued.length === 0 ? null : (
         <QueueRows
           queued={queued}
@@ -672,7 +721,7 @@ export const Composer = ({
             ref={menu}
             session={session}
             token={token}
-            providers={mentions}
+            providers={providers}
             listId={listId}
             onReplace={replace}
             onClose={() => setDismissed(token.start)}
