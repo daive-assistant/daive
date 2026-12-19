@@ -12,6 +12,7 @@ import {
   type LaunchDraft,
   LaunchMessages,
   LaunchRefused,
+  type LaunchRequest,
   type Refused,
   type Run,
   requestsOf,
@@ -61,6 +62,8 @@ const refusedCard = (message: Text) => new LaunchRefused({ needs: [], message })
  *   the session, its grant narrowed for Claude, `tell: "wake"`; a card whose runs exist already
  *   (a restart at the wrong moment) gives those, never a second launch. `Decline` launches nothing.
  * - `taken`: what my yes launched for a call that still waits, read once by its handler.
+ * - `launchMine`: my own launch from the session's composer (`Launch` with `tell`): a root from the
+ *   session (`by: "me"`, no card), my grant, owing it `tell`.
  */
 export class SessionLaunches extends Context.Service<
   SessionLaunches,
@@ -75,6 +78,10 @@ export class SessionLaunches extends Context.Service<
       answer: LaunchAnswer,
     ) => Effect.Effect<ReadonlyArray<Run>, LaunchRefused | Refused>
     readonly taken: (card: string) => Effect.Effect<Launched | undefined>
+    readonly launchMine: (
+      request: LaunchRequest,
+      tell: "wake" | "next",
+    ) => Effect.Effect<Run, LaunchRefused>
   }
 >()("@daive/core/server/runs/SessionLaunches") {
   static readonly layer = Layer.effect(
@@ -246,9 +253,27 @@ export class SessionLaunches extends Context.Service<
         )
       })
 
+      const launchMine = Effect.fn("runs.SessionLaunches.launchMine")(function* (
+        request: LaunchRequest,
+        tell: "wake" | "next",
+      ) {
+        const session = request.session
+        const gone = refusedCard(LaunchMessages.text("sessionGone"))
+        if (session === undefined) return yield* gone
+        yield* sessions.get(session).pipe(Effect.mapError(() => gone))
+        // I wrote this launch myself: my grant, my inputs as I typed them.
+        const [run] = yield* launcher.launchAll(
+          [request],
+          { _tag: "Session", session, toolUse: null, by: "me" },
+          { tell, outside: false, grant: grantOf({ _tag: "Me" }) },
+        )
+        return run === undefined ? yield* refusedCard(LaunchMessages.text("refused")) : run
+      })
+
       return SessionLaunches.of({
         draftOf,
         answer,
+        launchMine,
         taken: Effect.fn("runs.SessionLaunches.taken")((card: string) =>
           Effect.sync(() => {
             const launched = kept.get(card)

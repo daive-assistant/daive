@@ -16,9 +16,13 @@ export const RunHandlers = RunRpcs.toLayer(
     const gate = yield* Gate
     const launches = yield* SessionLaunches
     return RunRpcs.of({
-      Launch: ({ request, start }) =>
+      Launch: ({ request, start, tell }) =>
         Effect.gen(function* () {
-          const run = yield* launcher.launch(request, { _tag: "Me" })
+          // With `tell`, my launch from a session's composer: the session is owed its end.
+          const run =
+            tell === undefined
+              ? yield* launcher.launch(request, { _tag: "Me" })
+              : yield* launches.launchMine(request, tell)
           if (start === undefined || start._tag === "InTurn") return { run: summaryOf(run) }
           // A start it cannot take leaves it in its turn; the run is sent back as it is now.
           yield* Effect.ignore(gate.setStart(run.id, start))
