@@ -296,6 +296,14 @@ export const makeScriptKind = Effect.gen(function* () {
       Stream.map((all) => all.map(actionDefOfScript)),
     ),
     unlisted: tests.unlisted,
+    // Its folder as it is now, against my approval: what Claude's card warns of. A folder that
+    // cannot be read says nothing here; its run says why.
+    unapproved: (name) =>
+      scripts.reading(name).pipe(
+        Effect.flatMap(({ fingerprints }) => approvals.isApproved(name, fingerprints)),
+        Effect.map((approved) => !approved),
+        Effect.orElseSucceed(() => false),
+      ),
     start,
   }
   return kind

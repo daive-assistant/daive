@@ -178,8 +178,16 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     "draft.deny": "Don't launch",
     "draft.denyWhy": "Tell Claude why (optional)",
     "draft.here": "Runs in this session's folder.",
+    "draft.hereFiles": (p: { count: number }, f: Formatters) =>
+      `Runs in this session's folder: ${f.plural(p.count, {
+        one: "1 uncommitted file is there",
+        other: `${f.number(p.count)} uncommitted files are there`,
+      })}.`,
     "draft.apart": (p: { base: string }) => `Runs in its own worktree, from ${p.base}.`,
     "draft.outside": "Claude read text written by others in this session. Check the values.",
+    "draft.changedScript": "Its folder changed since I approved it: it runs, and each write asks me.",
+    "draft.heldTarget": "Waits for the run on it",
+    "draft.openRun": "Open",
     "draft.parked": "Needs me · Claude went on.",
     "draft.gone": "This action is gone.",
     "draft.stale": "What would run changed. Read it again.",

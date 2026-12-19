@@ -162,6 +162,12 @@ export class SessionLaunches extends Context.Service<
             placement: plan.placement,
           })
         }
+        // Not as I approved it: my yes to Claude's card runs it unapproved, each write asking.
+        const kind = Option.getOrUndefined(
+          yield* Effect.option(catalog.kindOf(launchable.subject)),
+        )
+        const unapproved =
+          kind?.unapproved === undefined ? false : yield* kind.unapproved(launchable.subject.name)
         return {
           subject: launchable.subject,
           label: launchable.label,
@@ -169,6 +175,7 @@ export class SessionLaunches extends Context.Service<
           asked: { inputs, targets },
           planned,
           outside: session.readOutside,
+          ...(unapproved ? { unapproved: true } : {}),
         } satisfies LaunchDraft
       })
 

@@ -723,6 +723,8 @@ describe("my actions, as Claude finds them in a session I opened", () => {
           yield* core.SendToSession({ id: session.id, text: "/conversation delegate" })
           const card = yield* launchCardOf(session.id)
           assert.strictEqual(card.launch?.subject.name, REVIEW_AND_TELL.name)
+          // As I approved it: the card has nothing to warn of.
+          assert.isUndefined(card.launch?.unapproved)
           assert.deepStrictEqual(
             card.launch?.asked.targets.map((one) => one.label),
             ["team/api!42"],
@@ -757,6 +759,56 @@ describe("my actions, as Claude finds them in a session I opened", () => {
             it.waits.some((wait) => wait._tag === "Child"),
           )
           assert.isFalse(started.waits.some((wait) => wait._tag === "Confirm"))
+        }),
+      ),
+  )
+
+  it.live(
+    "runs a folder changed since I approved it on my yes to Claude's card, approving nothing: each write asks",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const [workspace] = yield* until(core.WatchWorkspaces(), (all) => all.length > 0)
+          yield* offered(READY_FOR_REVIEW.name)
+          yield* mergeRequestRead
+          const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
+          // Changed on disk since I approved it (the session rewrote it, a pull).
+          const program = join(home, "authored", "scripts", READY_FOR_REVIEW.name, "script.ts")
+          writeFileSync(program, `${READY_FOR_REVIEW.code}// Changed by Claude.\n`)
+          const approvedBefore = JSON.stringify(approvalsOn(home))
+          const session = yield* core.CreateSession({ workspace: workspace?.id ?? "" })
+          yield* core.SendToSession({
+            id: session.id,
+            text: `call core_launch ${JSON.stringify({
+              action: `script:${READY_FOR_REVIEW.name}`,
+              targets: ["team/api!42"],
+              why: "Put it up for review.",
+              wait: 0,
+            })}`,
+          })
+          const card = yield* launchCardOf(session.id)
+          // The card says it: it runs, and each write asks me.
+          assert.isTrue(card.launch?.unapproved)
+          const { runs } = yield* core.AnswerLaunch({
+            session: session.id,
+            card: card.id,
+            answer: {
+              _tag: "Launch",
+              requests: card.launch?.planned.map((one) => one.request) ?? [],
+            },
+          })
+          const id = runs[0]?.id ?? ""
+          // No card to start it: my yes to Claude's card started it. Its declared write asks.
+          const asked = yield* cardOf(id)
+          assert.strictEqual(asked.preview.operation, "gitlab.add_labels")
+          assert.deepStrictEqual(yield* gitlabWrites, [])
+          assert.strictEqual(JSON.stringify(approvalsOn(home)), approvedBefore)
+          yield* answer(id, asked, false)
+          const done = yield* ended(id)
+          assert.strictEqual(done.status, "failed")
+          assert.deepStrictEqual(yield* gitlabWrites, [])
+          assert.strictEqual(JSON.stringify(approvalsOn(home)), approvedBefore)
         }),
       ),
   )

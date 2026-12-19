@@ -24,7 +24,7 @@ import {
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Checkbox, Input, Select, SkeletonText, Textarea } from "@daive/sdk/ui"
-import { failureTextOf, sessionAtom } from "@daive/sdk/web"
+import { failureTextOf, hrefOf, sessionAtom } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -56,18 +56,22 @@ import {
   refsKey,
   targetsAtom,
 } from "../data/catalog.ts"
+import { runRoute, runsAtom } from "../../runs/index.ts"
+import { noWorkspaceGitAtom, workspaceGitAtom } from "../../workspaces/index.ts"
 import { useMenuContext, useTargets } from "../data/useCatalog.ts"
 import { CatalogWebMessages } from "../messages.ts"
 import {
   type DraftEdits,
   draftChanged,
   editsOf,
+  heldTargetsOf,
   inputChanged,
   keptTargets,
   refKey,
   resetInput,
   swapTarget,
   toggleTarget,
+  uncommittedOf,
 } from "../model/draftModel.ts"
 import {
   actionableNeeds,
@@ -87,19 +91,46 @@ import {
 } from "./LaunchForm.tsx"
 import { TargetChip } from "./TargetChip.tsx"
 
-/** Where a plan runs: this session's folder, its own worktree, or the checkout it names. */
-const placementText = (placement: PlannedPlacement | null | undefined): Text | null => {
+/**
+ * Where a plan runs: this session's folder (with how many files are uncommitted there, when git
+ * says), its own worktree, or the checkout it names.
+ */
+const placementText = (
+  placement: PlannedPlacement | null | undefined,
+  uncommitted: number | null,
+): Text | null => {
   const checkout = placement?.checkout
   if (checkout === undefined) return null
   switch (checkout._tag) {
     case "Main":
     case "Existing":
-      return CatalogWebMessages.text("draft.here")
+      return uncommitted !== null && uncommitted > 0
+        ? CatalogWebMessages.text("draft.hereFiles", { count: uncommitted })
+        : CatalogWebMessages.text("draft.here")
     case "Isolated":
       return CatalogWebMessages.text("draft.apart", { base: checkout.base ?? checkout.branch })
     case "Branch":
       return checkoutText(checkout)
   }
+}
+
+/** How many files are uncommitted in the folder `placement` runs in, as git last read it. */
+const useUncommitted = (placement: PlannedPlacement | null | undefined): number | null => {
+  const workspace = placement?.workspace ?? null
+  const git = useAtomValue(workspace === null ? noWorkspaceGitAtom : workspaceGitAtom(workspace))
+  return uncommittedOf(placement, AsyncResult.isSuccess(git) ? git.value : null)
+}
+
+/** The run under way that holds each target of an `exclusive` action, by `refKey`. */
+const useHeldTargets = (
+  launchable: Launchable,
+  targets: ReadonlyArray<LabelledRef>,
+): ReadonlyMap<string, string> => {
+  const runs = useAtomValue(runsAtom)
+  return useMemo(
+    () => heldTargetsOf(launchable, targets, AsyncResult.isSuccess(runs) ? runs.value : []),
+    [launchable, targets, runs],
+  )
 }
 
 /**
@@ -260,6 +291,7 @@ const TargetRow = ({
   batch,
   kept,
   busy,
+  heldBy,
   launchable,
   onToggle,
   onSwap,
@@ -271,6 +303,8 @@ const TargetRow = ({
   readonly batch: boolean
   readonly kept: boolean
   readonly busy: boolean
+  /** The run under way that holds it, which its own run waits for; `null`: none. */
+  readonly heldBy: string | null
   readonly launchable: Launchable
   readonly onToggle: () => void
   readonly onSwap: (picked: LabelledRef) => void
@@ -308,6 +342,18 @@ const TargetRow = ({
             </Button>
           </span>
         ) : null}
+        {heldBy === null ? null : (
+          <span className="flex flex-wrap items-center gap-x-1.5 text-waiting">
+            <Hourglass aria-hidden className="size-3.5 shrink-0" />
+            {t("draft.heldTarget")} ·
+            <a
+              href={hrefOf(runRoute(heldBy))}
+              className="text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              {t("draft.openRun")}
+            </a>
+          </span>
+        )}
         {busy || swapping ? null : (
           <Button
             size="sm"
@@ -495,7 +541,9 @@ const DraftForm = ({
     (one, index, all) =>
       all.findIndex((other) => JSON.stringify(other) === JSON.stringify(one)) === index,
   )
-  const placement = placementText(first?.plan.placement)
+  const uncommitted = useUncommitted(first?.plan.placement)
+  const placement = placementText(first?.plan.placement, uncommitted)
+  const heldTargets = useHeldTargets(launchable, edits.targets)
   const changed = draftChanged(draft, edits, initial)
   const available = menu.context.workspaces.filter((one) => one.available)
 
@@ -515,6 +563,7 @@ const DraftForm = ({
                 batch={batch}
                 kept={!edits.off.includes(key)}
                 busy={busy}
+                heldBy={batch ? (heldTargets.get(key) ?? null) : null}
                 launchable={launchable}
                 onToggle={() => set(toggleTarget(edits, key))}
                 onSwap={(picked) => set(swapTarget(edits, index, picked))}
@@ -777,6 +826,9 @@ const DraftCard = ({
         <SkeletonText lines={3} />
       )}
       {draft.outside ? <Note icon={TriangleAlert}>{t("draft.outside")}</Note> : null}
+      {draft.unapproved === true ? (
+        <Note icon={TriangleAlert}>{t("draft.changedScript")}</Note>
+      ) : null}
       {gone ? <Note icon={TriangleAlert}>{t("draft.gone")}</Note> : null}
       <div className="flex flex-wrap items-start gap-2">
         <form
