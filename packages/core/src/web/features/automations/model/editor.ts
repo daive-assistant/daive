@@ -5,12 +5,14 @@
 import {
   aloneSightOf,
   bindingFor,
+  DEFAULT_LATE,
   DEFAULT_RULE_MODE,
   type EventKind,
   effectiveBindings,
   type InputSpec,
   isTextType,
   type Launchable,
+  type OnSchedule,
   RULE_ID_PATTERN,
   type Rule,
   type RuleMode,
@@ -24,6 +26,7 @@ import {
   targetFills,
   type Value,
   WORKSPACE_KIND,
+  whenIssue,
 } from "@daive/sdk/contracts"
 import { AutomationsWebMessages } from "../messages.ts"
 
@@ -33,11 +36,24 @@ export interface WatchedEvent {
   readonly where: Readonly<Record<string, RuleScalar>>
 }
 
+/** How an automation starts: when an event happens, or at a time. */
+export type RuleTrigger = "event" | "schedule"
+
+/** The moment a new automation that starts at a time starts with: weekdays at 09:00. */
+export const NEW_SCHEDULE: OnSchedule = {
+  when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["09:00"] },
+  late: DEFAULT_LATE,
+}
+
 /** What the editor holds: a rule of mine, as I write it. */
 export interface Editing {
   readonly name: string
   readonly enabled: boolean
+  /** When an event happens (its `events`), or at a time (its `schedule`). */
+  readonly trigger: RuleTrigger
   readonly events: ReadonlyArray<WatchedEvent>
+  /** Its moment, kept while I look at events: switching back finds it as it was. */
+  readonly schedule: OnSchedule
   /** What it launches; `null` until I pick it. */
   readonly subject: Subject | null
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
@@ -61,7 +77,9 @@ export const NEW_RULE_ROUTE = `/automations/${NEW_RULE_ID}`
 export const newEditing = (): Editing => ({
   name: "",
   enabled: true,
+  trigger: "event",
   events: [],
+  schedule: NEW_SCHEDULE,
   subject: null,
   inputs: {},
   start: DEFAULT_RULE_MODE,
@@ -77,6 +95,8 @@ export const newEditing = (): Editing => ({
 export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Editing => ({
   name: rule.name,
   enabled: rule.enabled,
+  trigger: rule.schedule === undefined ? "event" : "schedule",
+  schedule: rule.schedule ?? NEW_SCHEDULE,
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
@@ -86,9 +106,23 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
 
 /**
  * What `SaveRule` takes, once a subject is picked: each event's conditions in `whereOn` (only
- * those that have some), its name trimmed, its workspace only when one is picked.
+ * those that have some), its name trimmed, its workspace only when one is picked. At a time, its
+ * moment and no event.
  */
 export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec => {
+  if (editing.trigger === "schedule") {
+    return {
+      id,
+      name: editing.name.trim(),
+      enabled: editing.enabled,
+      on: [],
+      where: {},
+      subject,
+      inputs: editing.inputs,
+      ...(editing.workspace === null ? {} : { workspace: editing.workspace }),
+      schedule: editing.schedule,
+    }
+  }
   const whereOn = Object.fromEntries(
     editing.events
       .filter((event) => Object.keys(event.where).length > 0)
@@ -218,6 +252,16 @@ export const entityKindsOf = (
   }
   return found
 }
+
+/**
+ * The kinds of entity a launch of what the editor holds is on: its events' (`entityKindsOf`), or
+ * none at a time (it runs in a workspace). Pure.
+ */
+export const entitiesOf = (
+  editing: Editing,
+  kinds: ReadonlyArray<EventKind>,
+): ReadonlyArray<string | null> =>
+  editing.trigger === "schedule" ? [null] : entityKindsOf(editing.events, kinds)
 
 /** Whether one of its events happens to no entity: it then runs in a workspace. Pure. */
 export const watchesUntargeted = (entities: ReadonlyArray<string | null>): boolean =>
@@ -372,6 +416,8 @@ export interface EditorIssue {
 export interface EditorContext {
   readonly kinds: ReadonlyArray<EventKind> | null
   readonly launchables: ReadonlyArray<Launchable> | null
+  /** The zone and the moment a time is checked in (the browser's); unchecked without them. */
+  readonly clock?: { readonly zone: string; readonly now: number } | undefined
 }
 
 const issue = (section: SectionId, text: Text): EditorIssue => ({ section, text })
@@ -388,15 +434,26 @@ export const editorIssues = (
   const text = AutomationsWebMessages.text
   const found: Array<EditorIssue> = []
   if (editing.name.trim() === "") found.push(issue("identity", text("issue.name")))
-  if (editing.events.length === 0) found.push(issue("events", text("issue.events")))
   const kinds = context.kinds
-  if (kinds !== null && editing.events.some((event) => !kinds.some((k) => k.name === event.name))) {
-    found.push(issue("events", text("issue.unknownEvent")))
-  }
-  for (const event of editing.events) {
-    for (const [field, value] of Object.entries(event.where)) {
-      if (typeof value === "string" && value.trim() === "") {
-        found.push(issue("events", text("issue.emptyValue", { field })))
+  if (editing.trigger === "schedule") {
+    const clock = context.clock
+    const wrong =
+      clock === undefined ? null : whenIssue(editing.schedule.when, clock.zone, clock.now)
+    if (wrong !== null) found.push(issue("events", wrong))
+    if (editing.workspace === null) found.push(issue("where", text("issue.scheduleWorkspace")))
+  } else {
+    if (editing.events.length === 0) found.push(issue("events", text("issue.events")))
+    if (
+      kinds !== null &&
+      editing.events.some((event) => !kinds.some((k) => k.name === event.name))
+    ) {
+      found.push(issue("events", text("issue.unknownEvent")))
+    }
+    for (const event of editing.events) {
+      for (const [field, value] of Object.entries(event.where)) {
+        if (typeof value === "string" && value.trim() === "") {
+          found.push(issue("events", text("issue.emptyValue", { field })))
+        }
       }
     }
   }
@@ -406,7 +463,7 @@ export const editorIssues = (
     const launchable = launchableOf(context.launchables, subject)
     if (launchable === undefined) found.push(issue("action", text("issue.actionGone")))
     else if (kinds !== null) {
-      const entities = entityKindsOf(editing.events, kinds)
+      const entities = entitiesOf(editing, kinds)
       if (offeredLaunchables([launchable], entities).length === 0) {
         found.push(issue("action", text("issue.actionNotOffered")))
       }

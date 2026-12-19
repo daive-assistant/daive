@@ -9,10 +9,12 @@ import {
   type RuleScalar,
   type Subject,
   type Value,
+  whenText,
 } from "../contracts/index.ts"
 import { useFormatters, useT, useText } from "../i18n/react.tsx"
 import { Badge, PreviewCard, Step, Steps } from "../ui/index.ts"
 import { catalogValueAtom } from "./catalog.ts"
+import { useLateWords } from "./clock/LateField.tsx"
 import { workspacesAtom } from "./core.ts"
 import { eventKindsValueAtom } from "./events.ts"
 import { useEventWords } from "./eventWords.ts"
@@ -56,15 +58,37 @@ export const useActionWords = (): ((subject: Subject) => ActionWords) => {
       kind: kind === undefined ? subject.kind : text(kind.label),
       editor: launchable?.editor ?? null,
       digest: launchable?.digest ?? null,
-      inputs: new Map(
-        (launchable?.inputs ?? []).map((input) => [input.name, text(input.label)]),
-      ),
+      inputs: new Map((launchable?.inputs ?? []).map((input) => [input.name, text(input.label)])),
     }
   }
 }
 
-/** When it fires: its events by their labels, then their conditions. */
-const WhenWords = ({ sight }: { readonly sight: AloneSight }) => {
+/** When a rule that starts at a time fires: its moment in a sentence, and what it does if missed. */
+const ScheduleWords = ({
+  schedule,
+}: {
+  readonly schedule: NonNullable<AloneSight["schedule"]>
+}) => {
+  const t = useT(SdkWebMessages)
+  const text = useText()
+  const lateWords = useLateWords()
+  return (
+    <span className="text-primary">
+      {t("sight.schedule", { when: text(whenText(schedule.when)), late: lateWords(schedule.late) })}
+    </span>
+  )
+}
+
+/** When it fires: its moment, or its events by their labels, then their conditions. */
+const WhenWords = ({ sight }: { readonly sight: AloneSight }) =>
+  sight.schedule === undefined ? (
+    <EventWords sight={sight} />
+  ) : (
+    <ScheduleWords schedule={sight.schedule} />
+  )
+
+/** Its events by their labels, then their conditions. */
+const EventWords = ({ sight }: { readonly sight: AloneSight }) => {
   const t = useT(SdkWebMessages)
   const f = useFormatters()
   const kinds = useAtomValue(eventKindsValueAtom)

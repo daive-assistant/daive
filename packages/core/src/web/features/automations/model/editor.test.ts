@@ -15,11 +15,13 @@ import {
   type EditorContext,
   editingOf,
   editorIssues,
+  entitiesOf,
   entityKindsOf,
   fixedControlOf,
   inputOriginOf,
   isDirty,
   NEW_RULE_ID,
+  NEW_SCHEDULE,
   newEditing,
   newRuleId,
   offeredLaunchables,
@@ -286,5 +288,65 @@ describe("what it lacks to be saved", () => {
       subject: { kind: "agent", name: "gone" },
     }
     expect(keys(editing, { kinds: null, launchables: null })).toEqual([])
+  })
+})
+
+describe("an automation that starts at a time", () => {
+  const NOW = Date.parse("2026-12-18T14:20:00Z")
+  const context: EditorContext = {
+    kinds,
+    launchables: [fixCi, onWorkspace],
+    clock: { zone: "UTC", now: NOW },
+  }
+  const scheduled: Editing = {
+    ...newEditing(),
+    name: "Daily review",
+    trigger: "schedule",
+    events: [{ name: FAILED, where: { pipeline: "failed" } }],
+    subject: onWorkspace.subject,
+    workspace: "api",
+  }
+
+  it("is saved with its moment and no event, and read back as it was", () => {
+    const spec = specOf("daily", scheduled, onWorkspace.subject)
+    expect(spec).toMatchObject({ on: [], where: {}, workspace: "api", schedule: NEW_SCHEDULE })
+    expect(spec).not.toHaveProperty("whereOn")
+    const rule: Rule = {
+      ...spec,
+      owner: "core",
+      since: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      allowed: null,
+    }
+    const back = editingOf(rule)
+    expect([back.trigger, back.schedule, back.workspace]).toEqual(["schedule", NEW_SCHEDULE, "api"])
+    // Back to events: its moment waits, as it was.
+    expect(
+      specOf("daily", { ...scheduled, trigger: "event" }, fixCi.subject).schedule,
+    ).toBeUndefined()
+  })
+
+  it("runs in a workspace, whatever its events", () => {
+    expect(entitiesOf(scheduled, kinds)).toEqual([null])
+    expect(entitiesOf({ ...scheduled, trigger: "event" }, kinds)).toEqual([MR])
+  })
+
+  it("needs a workspace and a moment that happens, never an event", () => {
+    const keys = (editing: Editing) =>
+      editorIssues(editing, context).map(
+        (issue) => `${issue.section}:${"key" in issue.text ? issue.text.key : ""}`,
+      )
+    expect(keys(scheduled)).toEqual([])
+    expect(keys({ ...scheduled, workspace: null })).toEqual([
+      "where:web.automations.issue.scheduleWorkspace",
+    ])
+    expect(
+      keys({ ...scheduled, schedule: { ...NEW_SCHEDULE, when: { _tag: "Once", at: NOW - 1 } } }),
+    ).toEqual(["events:core.clock.issue.past"])
+    // An action that does not run in a workspace is not offered.
+    expect(keys({ ...scheduled, subject: fixCi.subject })).toEqual([
+      "action:web.automations.issue.actionNotOffered",
+    ])
   })
 })
