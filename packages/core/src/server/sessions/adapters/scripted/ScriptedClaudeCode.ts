@@ -368,6 +368,8 @@ export const ScriptedClaudeCode = {
         // Its sessions' environment, when the app gives one: where its personal skills are.
         const childEnv = Option.getOrNull(yield* Effect.serviceOption(ChildEnv))
         const played = yield* Effect.orDie(openPlayed(yield* Home))
+        // The session's window of the plan opens now (`quotaAt`), not at an hour of the clock.
+        const quotaSince = yield* Clock.currentTimeMillis
         let toolIds = 0
         // Across processes, as Claude Code's ids: a task of a closed process is never named again.
         let taskIds = 0
@@ -776,7 +778,7 @@ export const ScriptedClaudeCode = {
           quota: Effect.flatMap(Clock.currentTimeMillis, (now) =>
             hub.quotaUnreadable
               ? Effect.fail(new ClaudeCodeError({ message: "The usage could not be read." }))
-              : Effect.succeed(hub.quotaWindows ?? quotaAt(now, hub.quotaReachedUntil)),
+              : Effect.succeed(hub.quotaWindows ?? quotaAt(now, hub.quotaReachedUntil, quotaSince)),
           ),
           transcript: Effect.fn("sessions.ClaudeCode.transcript")((id) =>
             Effect.map(played.get(id), (session) => session?.transcript ?? []),
