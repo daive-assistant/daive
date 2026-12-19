@@ -443,6 +443,35 @@ describe("my yes to a rule starting alone", () => {
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
+
+  it.live("waits at a restart for its plugin to load, instead of skipping what happened", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        const workspaces = [workspaceAt("api", folder)]
+        yield* Effect.gen(function* () {
+          yield* registerAcme(() => Effect.void)
+          yield* saveAlone("acme", rule())
+          yield* (yield* Rules).save("acme", rule({ id: "r-2" }))
+        }).pipe(Effect.provide(triggersApp(home, workspaces)), Effect.scoped)
+
+        // Restarted: the event is read before the plugin registers its kind.
+        yield* Effect.gen(function* () {
+          const event = yield* ping()
+          yield* Effect.sleep("300 millis")
+          assert.isFalse((yield* (yield* Rules).firings).some((one) => one.event.id === event))
+          yield* registerAcme(() => Effect.void)
+          const alone = yield* firingOf(event)
+          assert.deepStrictEqual([alone.outcome, alone.mode], ["started", "alone"])
+          yield* succeeded(alone.run)
+          const asks = yield* firingOf(event, "r-2")
+          assert.deepStrictEqual(
+            [asks.outcome, asks.mode, keyOf(asks.note)],
+            ["held", "ask", "core.triggers.note.asks"],
+          )
+        }).pipe(Effect.provide(triggersApp(home, workspaces)), Effect.scoped)
+      }),
+    ),
+  )
 })
 
 describe("the firing engine", () => {
