@@ -282,7 +282,8 @@ export const QUEUE_PAST_MINUTES: Readonly<Record<string, ReadonlyArray<number>>>
 const QUEUE_CUES = [
   defineCue({
     name: "fix-sleeps",
-    description: "« Fix the pipeline » launched on team/api!42: Claude sleeps until its pipeline fails",
+    description:
+      "« Fix the pipeline » launched on team/api!42: Claude sleeps until its pipeline fails",
     routes: ["/*"],
     run: () =>
       Effect.gen(function* () {

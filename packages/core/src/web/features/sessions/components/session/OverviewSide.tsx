@@ -164,7 +164,6 @@ export const OverviewSide = ({
         ? `${f.duration(usage.answerMs)} · ${t("usageUnderWay")}`
         : f.duration(usage.answerMs)
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the side wherever the focus is in it; its ✕ does the same.
     <aside
       ref={box}
       aria-label={t("overview")}

@@ -131,7 +131,6 @@ export const SendWhen = ({
 
   let index = -1
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes it from any of its fields.
     <div
       role="dialog"
       aria-label={t("sendWhen")}
