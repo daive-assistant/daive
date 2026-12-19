@@ -23,7 +23,7 @@ import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
 import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
-import { isSleeping, SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
+import { isSleeping, SendWhen, SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -325,8 +325,16 @@ export const QueuedMessage = Schema.Struct({
   at: Schema.Number,
   /** Who sent it: a plugin's waits for a place behind mine. Absent: me. */
   by: Schema.optionalKey(Schema.Literals(["me", "plugin"])),
+  /**
+   * It leaves when something happens ("Send when…"), not in its turn: until then it stays after
+   * the others, and neither my messages nor Stop touch it.
+   */
+  when: Schema.optionalKey(SendWhen),
 })
 export type QueuedMessage = typeof QueuedMessage.Type
+
+/** Whether `message` waits for something to happen rather than for its turn. */
+export const isConditional = (message: QueuedMessage): boolean => message.when !== undefined
 
 /**
  * Its next turn waits for a place: `working` processes work, as many as `atOnce`

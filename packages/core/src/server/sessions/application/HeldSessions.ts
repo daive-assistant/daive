@@ -5,6 +5,7 @@ import type {
   PastSession,
   PermissionDecision,
   Refused,
+  SendWhenRequest,
   Session,
   SessionDraft,
   SessionEntry,
@@ -65,6 +66,21 @@ export class HeldSessions extends Context.Service<
      * a place when as many processes work as `Preferences.sessions.atOnce` (unless `now`).
      */
     readonly send: (id: string, text: string, options?: SendOptions) => Effect.Effect<void, Refused>
+    /**
+     * "Send when…": my `text` is queued in the session `id`, whatever it does, and leaves once
+     * what `when` says happens (`release`). A deadline past or more than 7 days ahead is refused.
+     */
+    readonly sendWhen: (
+      id: string,
+      text: string,
+      when: SendWhenRequest,
+    ) => Effect.Effect<void, Refused>
+    /**
+     * What `wake` (its event, its deadline) does to the message `message` the session `id` keeps
+     * for later: it leaves as a message of mine, or it expires, waits for me and tells me. Written
+     * in memory, then it leaves: a short write, called again without effect. Gone: nothing.
+     */
+    readonly release: (id: string, message: string, wake: Wake) => Effect.Effect<void>
     /**
      * The messages of the session `id` that wait for a place, or for my word (`Session.queueKept`,
      * lifted): `start` sends the first one now, past the places (Start now); otherwise they go in

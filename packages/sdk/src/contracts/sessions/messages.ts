@@ -41,6 +41,15 @@ export const SessionsMessages = defineMessages("core.sessions", {
     /** The notification `session.overslept`: `dueAt` is when it was due (epoch ms). */
     overslept: (p: { dueAt: number }, f: Formatters) =>
       `It was due at ${f.time(p.dueAt)}, while Daive was off or the machine slept. It did not wake up alone.`,
+    /**
+     * The notification `session.overslept` of a message sent "when" something happens that did
+     * not happen by `dueAt` (epoch ms): it waits for me.
+     */
+    messageExpired: (p: { dueAt: number }, f: Formatters) =>
+      `A message was waiting for something that did not happen by ${f.time(p.dueAt)}. It did not leave: send it or remove it.`,
+    /** "Send when…" with a deadline already past, or more than `days` ahead. */
+    sendWhenDeadline: (p: { days: number }) =>
+      `The latest time must be in the future, and at most ${p.days} days ahead.`,
     /** The notification `quota.reached`: `until` is when the limit resets (epoch ms). */
     quotaReachedTitle: (p: { until: number }, f: Formatters) =>
       `Claude's usage limit is reached until ${f.time(p.until)}`,

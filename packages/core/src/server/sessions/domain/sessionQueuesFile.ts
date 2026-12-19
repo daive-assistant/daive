@@ -1,4 +1,4 @@
-import type { QueuedMessage } from "@daive/sdk/contracts"
+import { type QueuedMessage, SendWhen } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 export const SESSION_QUEUES_FILE_NAME = "session-queues.json"
@@ -11,6 +11,8 @@ export const SavedMessage = Schema.Struct({
   by: Schema.Literals(["me", "plugin"]),
   /** When it was queued, epoch milliseconds. */
   at: Schema.Number,
+  /** It leaves when something happens ("Send when…"); absent: in its turn. */
+  when: Schema.optionalKey(SendWhen),
 })
 export type SavedMessage = typeof SavedMessage.Type
 
@@ -65,7 +67,15 @@ export const savedQueuesOf = (
     const messages = queue.messages.flatMap(
       (message): ReadonlyArray<SavedMessage> =>
         scrub(message.text) === message.text
-          ? [{ id: message.id, text: message.text, by: message.by ?? "me", at: message.at }]
+          ? [
+              {
+                id: message.id,
+                text: message.text,
+                by: message.by ?? "me",
+                at: message.at,
+                ...(message.when === undefined ? {} : { when: message.when }),
+              },
+            ]
           : [],
     )
     if (messages.length > 0) saved[queue.session] = { kept: queue.kept, messages }
@@ -75,9 +85,10 @@ export const savedQueuesOf = (
 
 /** The messages of `saved` as a session holds them again: mine without `by`, as when I sent them. */
 export const queuedOf = (saved: SavedQueue): ReadonlyArray<QueuedMessage> =>
-  saved.messages.map(({ id, text, by, at }) => ({
+  saved.messages.map(({ id, text, by, at, when }) => ({
     id,
     text,
     at,
     ...(by === "plugin" ? { by } : {}),
+    ...(when === undefined ? {} : { when }),
   }))

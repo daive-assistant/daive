@@ -1,7 +1,17 @@
+import type { EventKind, QueuedMessage, SessionTarget } from "@daive/sdk/contracts"
 import { sessionActivityOf, sessionStatusLookOf, sessionWorkState } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { composerStateOf, listed, openSessions, rowDetailOf, tabCounts } from "./sessionsModel.ts"
-import { sleepActionsOf, sleepStripOf, wakesAtOf, wakeWhyOf } from "./sleepModel.ts"
+import {
+  queuedLookOf,
+  sendWhenAgainOf,
+  sendWhenChoicesOf,
+  sendWhenRequestOf,
+  sleepActionsOf,
+  sleepStripOf,
+  wakesAtOf,
+  wakeWhyOf,
+} from "./sleepModel.ts"
 import { request, session, sleep } from "./testing.ts"
 
 const EVENT = "acme.ticket.closed"
@@ -124,5 +134,99 @@ describe("wakeWhyOf", () => {
       "gitlab.merge_request.pipelineFinished on 4211 (pipeline: failed), 12 minutes after you fell asleep",
     )
     assert.isNull(wakeWhyOf("hello"))
+  })
+})
+
+const kindOf = (name: string, label: string, entity?: string): EventKind => ({
+  name,
+  owner: name.split(".")[0] ?? name,
+  label: { literal: label },
+  description: label,
+  data: { _tag: "Record", fields: {}, required: [] } as unknown as EventKind["data"],
+  ...(entity === undefined ? {} : { entity }),
+  version: 1,
+})
+
+const targetOf = (kind: string, id: string, label: string): SessionTarget => ({
+  target: {
+    ref: { kind, id },
+    label,
+    title: label,
+    url: null,
+    href: null,
+    stages: [],
+  },
+  certainty: "certain" as SessionTarget["certainty"],
+})
+
+const KINDS = [
+  kindOf("gitlab.merge_request.merged", "Merged", "gitlab.merge_request"),
+  kindOf("gitlab.merge_request.pipelineFinished", "Pipeline finished", "gitlab.merge_request"),
+  kindOf("tally.tick.added", "Tick added"),
+]
+const labelOf = (kind: EventKind) => ("literal" in kind.label ? kind.label.literal : kind.name)
+const MR = targetOf("gitlab.merge_request", "42", "team/api!42")
+
+describe("sendWhenChoicesOf", () => {
+  it("offers the events of the kind of each target, found by what I type", () => {
+    const groups = sendWhenChoicesOf([MR, MR], KINDS, "", labelOf)
+    assert.strictEqual(groups.length, 1)
+    assert.deepStrictEqual(
+      groups[0]?.choices.map((one) => one.event.name),
+      ["gitlab.merge_request.merged", "gitlab.merge_request.pipelineFinished"],
+    )
+    const typed = sendWhenChoicesOf([MR], KINDS, "pipe", labelOf)
+    assert.deepStrictEqual(
+      typed[0]?.choices.map((one) => one.key),
+      ["gitlab.merge_request:42|gitlab.merge_request.pipelineFinished"],
+    )
+    assert.deepStrictEqual(sendWhenChoicesOf([MR], KINDS, "nothing like it", labelOf), [])
+  })
+
+  it("offers nothing without a target", () => {
+    assert.deepStrictEqual(sendWhenChoicesOf([], KINDS, "", labelOf), [])
+  })
+})
+
+describe("sendWhenRequestOf and sendWhenAgainOf", () => {
+  it("waits for the event on the target, by the latest chosen, and opens on it again", () => {
+    const [choice] = sendWhenChoicesOf([MR], KINDS, "merged", labelOf)[0]?.choices ?? []
+    if (choice === undefined) return assert.fail("no choice")
+    const request = sendWhenRequestOf(choice, "4h", "send", 1_000)
+    assert.deepStrictEqual(request, {
+      until: {
+        name: "gitlab.merge_request.merged",
+        entity: { kind: "gitlab.merge_request", id: "42" },
+        where: "",
+      },
+      about: "team/api!42",
+      deadline: 1_000 + 4 * 3_600_000,
+      atDeadline: "send",
+    })
+    const queued: QueuedMessage = {
+      id: "m",
+      text: "go",
+      at: 1_000,
+      when: { ...request, from: { at: 1_000, id: "" }, expired: false },
+    }
+    assert.deepStrictEqual(sendWhenAgainOf(queued), {
+      choice: choice.key,
+      latest: "4h",
+      atDeadline: "send",
+    })
+    assert.deepStrictEqual(queuedLookOf(queued), {
+      kind: "when",
+      event: "gitlab.merge_request.merged",
+      about: "team/api!42",
+      deadline: request.deadline,
+    })
+    assert.strictEqual(
+      queuedLookOf({
+        ...queued,
+        when: { ...(queued.when as NonNullable<QueuedMessage["when"]>), expired: true },
+      }).kind,
+      "expired",
+    )
+    assert.deepStrictEqual(queuedLookOf({ id: "n", text: "now", at: 0 }), { kind: "turn" })
   })
 })

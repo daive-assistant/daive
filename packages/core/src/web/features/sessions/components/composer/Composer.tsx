@@ -1,16 +1,20 @@
 import {
+  type EventKind,
+  isConditional,
   isPaused,
   type MoveTo,
   type QueuedMessage,
   ranCommandOf,
+  type SendWhenRequest,
   type Session,
   type Text,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, IconButton, Input, List, type MovedTo, Tooltip } from "@daive/sdk/ui"
-import { type Completion, SdkWebMessages, useSlots } from "@daive/sdk/web"
-import { useAtom, useAtomSet } from "@effect/atom-react"
+import { type Completion, eventKindsValueAtom, SdkWebMessages, useSlots } from "@daive/sdk/web"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import {
+  AlarmClock,
   ArrowUp,
   Clock,
   ListPlus,
@@ -20,6 +24,7 @@ import {
   Send,
   Square,
   SquareTerminal,
+  TriangleAlert,
   X,
 } from "lucide-react"
 import {
@@ -45,15 +50,18 @@ import { mentionAt, replaceMention } from "../../model/mentionModel.ts"
 import { REFUSED_MS } from "../../model/nowModel.ts"
 import { composerStateOf, firstLine, putBack, takeQueued } from "../../model/sessionsModel.ts"
 import { composerCommandOf } from "../../model/shellModel.ts"
+import { queuedLookOf, sendWhenAgainOf } from "../../model/sleepModel.ts"
 import { useSessionCommands } from "../conversation/Commands.tsx"
 import { useRetryPausedTurn } from "../now/NowDock.tsx"
 import { CommandMenu, type CommandMenuHandle } from "./CommandMenu.tsx"
 import { MentionMenu, type MentionMenuHandle } from "./MentionMenu.tsx"
 import { ResultsChip } from "./ResultsChip.tsx"
+import { SEND_WHEN_DEFAULTS, SendWhen, type SendWhenStart } from "./SendWhen.tsx"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
 export interface ComposerActions {
-  readonly send: (text: string) => Promise<Text | null>
+  /** With `when`, it leaves once that happens ("Send when…"). */
+  readonly send: (text: string, when?: SendWhenRequest) => Promise<Text | null>
   readonly stop: () => Promise<Text | null>
   readonly removeQueued: (message: string) => Promise<Text | null>
   /** Writes a queued message again, at its place. */
@@ -126,6 +134,7 @@ const QueueRows = ({
   failed,
   actions,
   onError,
+  onEditWhen,
 }: {
   readonly queued: ReadonlyArray<QueuedMessage>
   /** The turn waits for Claude's usage limit: the first message relaunches it. */
@@ -136,11 +145,15 @@ const QueueRows = ({
   readonly failed: boolean
   readonly actions: ComposerActions
   readonly onError: (why: Text | null) => void
+  /** Edit of a message sent "when": back in the field, with "Send when…" open on its condition. */
+  readonly onEditWhen: (message: QueuedMessage) => void
 }) => {
   const t = useT(SessionsWebMessages)
   const [editing, setEditing] = useState<string | null>(null)
+  const ordinary = queued.filter((message) => !isConditional(message))
+  const later = queued.filter(isConditional)
   const discard = async () => {
-    for (const message of queued) {
+    for (const message of ordinary) {
       const failure = await actions.removeQueued(message.id)
       if (failure !== null) return onError(failure)
     }
@@ -168,67 +181,144 @@ const QueueRows = ({
           </Button>
         </p>
       ) : null}
-      <div className="max-h-32 overflow-y-auto">
-        <List
-          variant="plain"
-          aria-label={t("queuedList")}
-          items={queued}
-          getKey={(message) => message.id}
-          sortable={{
-            nameOf: (message) => queuedLine(message.text),
-            onMove: async (ids, to) => {
-              const [id] = ids
-              return id === undefined ? null : actions.moveQueued(id, queuedMoveOf(to))
-            },
-          }}
-          renderRow={(message, { sort }) => {
-            const index = queued.indexOf(message)
-            return (
-              <div className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-1 text-small">
-                {sort?.handle ?? null}
-                <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
-                <span className="shrink-0 font-medium text-secondary">
-                  {paused && index === 0 ? t("queuedResumes") : t("queued")}
-                </span>
-                {editing === message.id ? (
-                  <QueuedEdit
-                    message={message}
-                    onDone={async (text) => {
-                      setEditing(null)
-                      if (text !== null) onError(await actions.editQueued(message.id, text))
-                    }}
-                  />
-                ) : (
-                  <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
-                    {queuedLine(message.text)}
+      {ordinary.length === 0 ? null : (
+        <div className="max-h-32 overflow-y-auto">
+          <List
+            variant="plain"
+            aria-label={t("queuedList")}
+            items={ordinary}
+            getKey={(message) => message.id}
+            sortable={{
+              nameOf: (message) => queuedLine(message.text),
+              onMove: async (ids, to) => {
+                const [id] = ids
+                return id === undefined ? null : actions.moveQueued(id, queuedMoveOf(to))
+              },
+            }}
+            renderRow={(message, { sort }) => {
+              const index = ordinary.indexOf(message)
+              return (
+                <div className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-1 text-small">
+                  {sort?.handle ?? null}
+                  <Clock aria-hidden className="size-3.5 shrink-0 text-working-dot" />
+                  <span className="shrink-0 font-medium text-secondary">
+                    {paused && index === 0 ? t("queuedResumes") : t("queued")}
                   </span>
-                )}
-                <IconButton
-                  size="sm"
-                  icon={Send}
-                  label={t("sendQueuedNow")}
-                  onClick={async () => onError(await actions.sendQueuedNow(message.id))}
-                />
-                <Tooltip content={t("editQueuedHint")}>
+                  {editing === message.id ? (
+                    <QueuedEdit
+                      message={message}
+                      onDone={async (text) => {
+                        setEditing(null)
+                        if (text !== null) onError(await actions.editQueued(message.id, text))
+                      }}
+                    />
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
+                      {queuedLine(message.text)}
+                    </span>
+                  )}
                   <IconButton
                     size="sm"
-                    icon={Pencil}
-                    label={t("editQueued")}
-                    tooltip={false}
-                    onClick={() => setEditing(message.id)}
+                    icon={Send}
+                    label={t("sendQueuedNow")}
+                    onClick={async () => onError(await actions.sendQueuedNow(message.id))}
                   />
-                </Tooltip>
-                <IconButton
-                  size="sm"
-                  icon={X}
-                  label={t("removeQueued")}
-                  onClick={async () => onError(await actions.removeQueued(message.id))}
-                />
-              </div>
-            )
-          }}
+                  <Tooltip content={t("editQueuedHint")}>
+                    <IconButton
+                      size="sm"
+                      icon={Pencil}
+                      label={t("editQueued")}
+                      tooltip={false}
+                      onClick={() => setEditing(message.id)}
+                    />
+                  </Tooltip>
+                  <IconButton
+                    size="sm"
+                    icon={X}
+                    label={t("removeQueued")}
+                    onClick={async () => onError(await actions.removeQueued(message.id))}
+                  />
+                </div>
+              )
+            }}
+          />
+        </div>
+      )}
+      {later.map((message) => (
+        <LaterRow
+          key={message.id}
+          message={message}
+          actions={actions}
+          onError={onError}
+          onEdit={() => onEditWhen(message)}
         />
-      </div>
+      ))}
+    </div>
+  )
+}
+
+const NO_KINDS: ReadonlyArray<EventKind> = []
+
+/**
+ * A message sent "when" something happens: what it waits for, or, expired, that it did not
+ * happen in time and waits for me. Send now, Edit (its text and its condition) and Remove.
+ */
+const LaterRow = ({
+  message,
+  actions,
+  onError,
+  onEdit,
+}: {
+  readonly message: QueuedMessage
+  readonly actions: ComposerActions
+  readonly onError: (why: Text | null) => void
+  readonly onEdit: () => void
+}) => {
+  const t = useT(SessionsWebMessages)
+  const say = useText()
+  const kinds = useAtomValue(eventKindsValueAtom) ?? NO_KINDS
+  const look = queuedLookOf(message)
+  if (look.kind === "turn") return null
+  const kind = look.event === null ? undefined : kinds.find((one) => one.name === look.event)
+  const event = kind === undefined ? (look.event ?? "") : say(kind.label)
+  const about = look.about ?? ""
+  const expired = look.kind === "expired"
+  const condition =
+    look.event === null
+      ? t(expired ? "queuedExpiredTime" : "queuedWhenTime", { time: look.deadline })
+      : t(expired ? "queuedExpired" : "queuedWhen", { event, about, time: look.deadline })
+  return (
+    <div
+      role={expired ? "alert" : undefined}
+      className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 py-1 pr-1 pl-2.5 text-small"
+    >
+      {expired ? (
+        <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+      ) : (
+        <Clock aria-hidden className="size-3.5 shrink-0 text-secondary" />
+      )}
+      <span className="shrink-0 font-medium text-secondary">
+        {t(expired ? "queuedExpiredLabel" : "queuedWhenLabel")}
+      </span>
+      <span className="min-w-0 flex-1 truncate" title={message.text}>
+        <span className="text-primary">{queuedLine(message.text)}</span>{" "}
+        <span className="text-secondary">{condition}</span>
+      </span>
+      <IconButton
+        size="sm"
+        icon={Send}
+        label={t("sendQueuedNow")}
+        onClick={async () => onError(await actions.sendQueuedNow(message.id))}
+      />
+      {expired ? null : (
+        <IconButton size="sm" icon={Pencil} label={t("editQueuedWhen")} onClick={onEdit} />
+      )}
+      <IconButton
+        size="sm"
+        icon={X}
+        label={t("removeQueued")}
+        onClick={async () => onError(await actions.removeQueued(message.id))}
+      />
     </div>
   )
 }
@@ -290,6 +380,8 @@ export const Composer = ({
   // What a plugin put here, until I type: who did, and `Undo`.
   const [inserted, setInserted] = useAtom(composerInsertedAtom(key))
   const [pending, setPending] = useState<"send" | "stop" | "run" | null>(null)
+  // "Send when…" open, on what it starts with; `null`: closed.
+  const [sendingWhen, setSendingWhen] = useState<SendWhenStart | null>(null)
   const [error, setError] = useState<Text | null>(null)
   const field = useRef<HTMLTextAreaElement | null>(null)
   const state = composerStateOf({ session: session ?? NOT_MADE, connected })
@@ -413,6 +505,32 @@ export const Composer = ({
     if (failure !== null) setText((now) => (now.trim() === "" ? message : now))
   }
 
+  /** Queues my message with `when`: it leaves once that happens. Given back if it failed. */
+  const sendWhen = async (when: SendWhenRequest) => {
+    const message = text.trim()
+    setSendingWhen(null)
+    field.current?.focus()
+    if (message === "" || pending !== null) return
+    setInserted(null)
+    setPending("send")
+    setText("")
+    const failure = await actions.send(message, when)
+    setPending(null)
+    setError(failure)
+    if (failure !== null) setText((now) => (now.trim() === "" ? message : now))
+  }
+
+  /** "Send when…" may open: a session, a message written, not a command, nothing refusing it. */
+  const canSendWhen = session !== null && !empty && shell === null && state.reason === null
+
+  /** Edit of a message sent "when": out of the queue, back in the field, its condition open. */
+  const editWhen = async (message: QueuedMessage) => {
+    const failure = await actions.removeQueued(message.id)
+    if (failure !== null) return setError(failure)
+    setText((now) => putBack([message], now))
+    setSendingWhen(sendWhenAgainOf(message))
+  }
+
   /**
    * Stops the turn; what was queued comes back to the field, never sent, and takes the focus: only
    * what left the queue (one sent meanwhile is not doubled), before what I typed meanwhile.
@@ -420,7 +538,11 @@ export const Composer = ({
   const stop = async () => {
     if (pending !== null) return
     setPending("stop")
-    const taken = await takeQueued(queued, actions.removeQueued)
+    // What waits for something to happen stays: Stop is about this turn.
+    const taken = await takeQueued(
+      queued.filter((message) => !isConditional(message)),
+      actions.removeQueued,
+    )
     const failure = await actions.stop()
     setPending(null)
     setError(failure)
@@ -432,6 +554,12 @@ export const Composer = ({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
+    // ⌘⇧↵ / Ctrl⇧↵: "Send when…", before every other use of Enter.
+    if (event.key === "Enter" && event.shiftKey && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      if (canSendWhen) setSendingWhen(SEND_WHEN_DEFAULTS)
+      return
+    }
     if (mentioning && menu.current?.onKey(event)) {
       event.preventDefault()
       return
@@ -482,6 +610,7 @@ export const Composer = ({
           failed={session?.status === "failed"}
           actions={actions}
           onError={setError}
+          onEditWhen={(message) => void editWhen(message)}
         />
       )}
       {error === null ? null : (
@@ -525,6 +654,17 @@ export const Composer = ({
             }}
             onClose={() => setClosedOn(text)}
             onActive={onActive}
+          />
+        ) : null}
+        {sendingWhen !== null && session !== null ? (
+          <SendWhen
+            session={session}
+            start={sendingWhen}
+            onQueue={(when) => void sendWhen(when)}
+            onClose={() => {
+              setSendingWhen(null)
+              field.current?.focus()
+            }}
           />
         ) : null}
         {mentioning && session !== null ? (
@@ -603,6 +743,25 @@ export const Composer = ({
           />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {session === null || shell !== null ? null : (
+            <Tooltip
+              content={empty ? t("sendWhenEmpty") : t("sendWhen")}
+              shortcut={canSendWhen ? "Mod+Shift+Enter" : undefined}
+            >
+              <button
+                type="button"
+                aria-label={t("sendWhen")}
+                aria-disabled={!canSendWhen || undefined}
+                aria-expanded={sendingWhen !== null}
+                onClick={() => {
+                  if (canSendWhen) setSendingWhen(sendingWhen === null ? SEND_WHEN_DEFAULTS : null)
+                }}
+                className={`${SQUARE} text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent`}
+              >
+                <AlarmClock aria-hidden className="size-4" />
+              </button>
+            </Tooltip>
+          )}
           {shell === null || commands === null ? null : (
             <Tooltip
               content={

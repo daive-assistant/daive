@@ -33,7 +33,8 @@ export const SessionHandlers = SessionRpcs.toLayer(
           Effect.provideService(HeldSessions, sessions),
           Effect.provideService(Workspaces, workspaces),
         ),
-      SendToSession: ({ id, text }) => sessions.send(id, text),
+      SendToSession: ({ id, text, when }) =>
+        when === undefined ? sessions.send(id, text) : sessions.sendWhen(id, text, when),
       WatchSession: ({ id }) => sessions.watch(id),
       AnswerPermission: ({ id, requestId, decision }) => sessions.answer(id, requestId, decision),
       RetryPausedTurn: ({ id }) => pauses.retry(id),

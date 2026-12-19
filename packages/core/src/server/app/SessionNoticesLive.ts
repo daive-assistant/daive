@@ -14,6 +14,14 @@ import { type SessionNoticeKind, SessionNotices } from "../sessions/index.ts"
 
 /** What the notice says of the session: what it waits for, or how its turn ended. */
 const bodyOf = (session: Session, kind: SessionNoticeKind, request?: PermissionRequest): Text => {
+  if (kind === "expired") {
+    const deadlines = session.queued.flatMap((message) =>
+      message.when?.expired === true ? [message.when.deadline] : [],
+    )
+    return SessionsMessages.text("messageExpired", {
+      dueAt: deadlines.length === 0 ? session.updatedAt : Math.max(...deadlines),
+    })
+  }
   if (kind === "overslept") {
     return SessionsMessages.text("overslept", {
       dueAt: session.sleep?.deadline ?? session.updatedAt,
@@ -48,7 +56,8 @@ export const SessionNoticesLive = Layer.effect(
           .notify(
             CORE_SOURCE,
             new NewNotification({
-              kind: sessionNoticeKind(kind),
+              // A message that expired is told as a sleep past its time: both wait for me.
+              kind: sessionNoticeKind(kind === "expired" ? "overslept" : kind),
               title: literal(session.title),
               body: bodyOf(session, kind, request),
               level,
