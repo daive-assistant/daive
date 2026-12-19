@@ -21,6 +21,7 @@ import { EventKinds, Events } from "../../../src/server/events/index.ts"
 import { Launcher, runEventsOf } from "../../../src/server/runs/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first } from "../../helpers.ts"
+import { keptAlone } from "../../ruleKit.ts"
 import { storedRun } from "../runs/runsKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -209,7 +210,7 @@ describe("the core's events in a running Daive", () => {
         const launcher = yield* Launcher
         const target = { kind: WORKSPACE_KIND, id: workspace }
         // A rule fired, two deep, on an event someone else wrote.
-        const top = yield* launcher.launchByRule(ruleOn("lead"), {
+        const top = yield* launcher.launchByRule(yield* keptAlone(ruleOn("lead")), {
           event: "ev-9",
           depth: 2,
           target,

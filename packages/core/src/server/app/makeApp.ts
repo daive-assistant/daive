@@ -69,6 +69,7 @@ import {
 } from "../workspaces/index.ts"
 import { AccessCheckRoute } from "./AccessCheckRoute.ts"
 import { ActionsNowLive } from "./ActionsNowLive.ts"
+import { AloneStillHolder, AloneStillLive, FillAloneStill } from "./AloneStillLive.ts"
 import { AttentionInputsLive } from "./AttentionInputsLive.ts"
 import { AutomationNoticesLive } from "./AutomationNoticesLive.ts"
 import { BusyCheckoutsHolder, BusyCheckoutsLive, FillBusyCheckouts } from "./BusyCheckouts.ts"
@@ -201,7 +202,8 @@ export interface MakeAppOptions<E1, E2> {
  * the events (`SessionWakesLive`). The catalog reads the rows of a target kind
  * "of the store", the stores declared and the kinds of event of each target kind through
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
- * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`.
+ * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`;
+ * a rule's run that leaves alone is judged again on the rules of now through `AloneStillLive`.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -212,6 +214,7 @@ export const makeApp = <E1, E2>(
 > => {
   const busy = new BusyCheckoutsHolder()
   const writes = new WriteNotesHolder()
+  const alone = new AloneStillHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
     // The sleeps' alarms are set again once the plugins declared their kinds of event.
@@ -231,7 +234,10 @@ export const makeApp = <E1, E2>(
     // The tree of the work reads the sessions and the runs.
     Layer.provideMerge(WorkLive),
     Layer.provideMerge(
-      TriggersLive.pipe(Layer.provideMerge(Layer.merge(AutomationNoticesLive, ActionsNowLive))),
+      FillAloneStill(alone).pipe(
+        Layer.provideMerge(TriggersLive),
+        Layer.provideMerge(Layer.merge(AutomationNoticesLive, ActionsNowLive)),
+      ),
     ),
     Layer.provideMerge(
       RunsLive.pipe(
@@ -242,6 +248,7 @@ export const makeApp = <E1, E2>(
             LinkedSessionsLive,
             ClaudeLimitLive,
             RunClockLive,
+            AloneStillLive(alone),
           ),
         ),
       ),

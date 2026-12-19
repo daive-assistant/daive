@@ -21,6 +21,7 @@ import { isolatedUserHome } from "../../../src/server/platform/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { FIXTURE_PLUGINS, first } from "../../helpers.ts"
+import { keptAlone } from "../../ruleKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -115,7 +116,9 @@ const launchByRule = (ctx: Ctx, name: string, owner: string, released: boolean) 
     const launcher = yield* Launcher
     // A rule's run is one per event: the same event again would give the run it made.
     fired += 1
-    const run = yield* launcher.launchByRule(ruleOf(name, owner), {
+    // Alone, it leaves on a rule kept and let start alone, as the engine's rules are.
+    const rule = released ? ruleOf(name, owner) : yield* keptAlone(ruleOf(name, owner))
+    const run = yield* launcher.launchByRule(rule, {
       event: `e-${fired}`,
       depth: 1,
       target: { kind: WORKSPACE_KIND, id: ctx.workspace },

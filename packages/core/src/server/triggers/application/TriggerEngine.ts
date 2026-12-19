@@ -51,12 +51,14 @@ import {
   isQueuedOfOwner,
   launchedFor,
   launchedOn,
+  nameOf,
   orphanedRuns,
   RULE_RUNS_WAITING,
   ruleIn,
   settledFiring,
   triggeredOn,
   waitingOfRule,
+  whyNotAlone,
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
 import { Rules } from "./Rules.ts"
@@ -118,9 +120,6 @@ export class TriggerEngine extends Context.Service<
     Effect.suspend(() => make),
   )
 }
-
-/** The name of a rule as its notes say it: the person's own, else its id. */
-const nameOf = (rule: Rule) => (rule.name.trim() === "" ? rule.id : rule.name)
 
 /** The keys of the notes a firing of an older home may keep as the reason its run waits for me. */
 const KEPT_NOTES = new Set(
@@ -363,7 +362,12 @@ const make = Effect.gen(function* () {
           if (rule === undefined) return yield* skipped("note.ruleGone")
           if (event === undefined) return yield* skipped("note.eventGone")
           const workspace = yield* workspaceOf(rule, event, firing.target)
-          yield* launchFiring(firing, rule, event, workspace, asks(rule), true)
+          // What would start alone is judged again on my yes and its action of now: turned back
+          // to asking first, or changed meanwhile, its run waits for my go-ahead (S1).
+          const given = asks(rule)
+          const held =
+            given ?? whyNotAlone(rule, yield* actionsNow.get(rule.subject))
+          yield* launchFiring(firing, rule, event, workspace, held, true)
         }),
       )
     })

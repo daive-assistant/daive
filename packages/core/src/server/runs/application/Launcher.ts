@@ -135,6 +135,7 @@ import {
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
+import { AloneStill } from "../ports/AloneStill.ts"
 import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"
@@ -388,6 +389,7 @@ export class Launcher extends Context.Service<
       const runLog = yield* RunLog
       const storeReads = yield* RunStoreReads
       const clock = yield* RunClock
+      const aloneStill = yield* AloneStill
       const preferences = yield* Preferences
       const home = yield* Home
       const redactor = yield* Redactor
@@ -2152,6 +2154,35 @@ export class Launcher extends Context.Service<
           return starts
         })
 
+      /** Whether the root run `run` was launched alone by a rule, my go-ahead not given to it. */
+      const aloneByRule = (run: Run) =>
+        run.parent === null &&
+        run.launchedBy._tag === "Rule" &&
+        run.grant.behind === "rule" &&
+        run.hold?.approval !== true
+
+      /**
+       * `false` when the run `id`, launched alone by a rule, may no longer leave alone (`AloneStill`):
+       * it then waits for my go-ahead, saying why. Any other run, `true`.
+       */
+      const stillAlone = (id: string) =>
+        Effect.gen(function* () {
+          const run = (yield* SubscriptionRef.get(store.runs)).get(id)
+          if (run === undefined || run.launchedBy._tag !== "Rule" || !aloneByRule(run)) return true
+          const why = yield* aloneStill.whyNot(run.launchedBy.rule)
+          if (why === null) return true
+          yield* whileQueued(id, (current, now) =>
+            aloneByRule(current)
+              ? withHold(
+                  current,
+                  { ...(current.hold ?? holdOf(current)), approval: true, note: why },
+                  now,
+                )
+              : current,
+          )
+          return false
+        })
+
       const startAdmitted = Effect.fn("runs.Launcher.startAdmitted")(function* (id: string) {
         if (admitting.has(id)) return
         admitting.add(id)
@@ -2171,6 +2202,9 @@ export class Launcher extends Context.Service<
           if (!isStep && now - since > REPLAN_AFTER_MS) {
             if (!(yield* plannedAgain(run))) return
           }
+          // A rule's run that leaves alone leaves on my yes as it holds now, not as it held when
+          // the rule fired: asked to ask first, turned off or changed meanwhile, it waits for me.
+          if (!(yield* stillAlone(id))) return
           // Its move and its body's fork at once: a Stop finds one or the other.
           yield* Effect.uninterruptible(
             Effect.gen(function* () {

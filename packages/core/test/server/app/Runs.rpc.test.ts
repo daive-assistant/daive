@@ -41,6 +41,7 @@ import { Launcher, RunRetention, RunStore } from "../../../src/server/runs/index
 import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf, tasksWhen } from "../../helpers.ts"
+import { keptAlone } from "../../ruleKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
 
@@ -1185,7 +1186,7 @@ describe("the mode of a rule's run launched alone", () => {
         const modesOf = (runs: ReadonlyArray<Run>) => openedBy(opened, runs).map((one) => one?.mode)
 
         // Alone: every session of the tree in my default mode, whatever its kind asks for.
-        const alone = yield* launcher.launchByRule(ruleOn(acme("lead")), firing)
+        const alone = yield* launcher.launchByRule(yield* keptAlone(ruleOn(acme("lead"))), firing)
         const capped = yield* treeOf(ctx, alone.id, 2)
         assert.deepStrictEqual(modesOf(capped), ["default", "default", "default"])
         // The rule behind each of them, down the tree; its writes ask me.

@@ -34,6 +34,7 @@ export {
   FIRINGS_FILE_SPEC,
   RULES_FILE_NAME,
   RULES_FILE_SPEC,
+  whyNotAlone,
 } from "./domain/rules.ts"
 export { ActionsNow } from "./ports/ActionsNow.ts"
 export { AutomationNotices } from "./ports/AutomationNotices.ts"
