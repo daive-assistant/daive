@@ -161,12 +161,19 @@ export class Radar extends Context.Service<
       /** The workspaces whose store holds snapshots, and when each was last measured. */
       const stores = new Map<string, number>()
       const tools = new Map<string, string>()
+      /** What each workspace ignored when it was last read, to read it again when it changes. */
+      const ignores = new Map<string, string>()
 
       // The store is emptied at start: its trees are of another run.
       yield* git.forget(null)
 
-      /** The paths a workspace ignores: the defaults alone, for now. */
-      const ignoreFor = (_workspace: string) => ignoreOf(DEFAULT_RADAR_IGNORE)
+      /** The patterns a workspace adds to the defaults, as its policy says now. */
+      const patternsOf = (workspace: string): ReadonlyArray<string> =>
+        workspacesNow?.find((one) => one.id === workspace)?.radar.ignore ?? []
+
+      /** The paths a workspace ignores: the defaults, then its own, the last to match deciding. */
+      const ignoreFor = (workspace: string) =>
+        ignoreOf([...DEFAULT_RADAR_IGNORE, ...patternsOf(workspace)])
 
       const foldersOf = (workspace: string): ReadonlyArray<FolderRecord> =>
         (watched.folders.get(workspace) ?? []).flatMap((one) => {
@@ -272,7 +279,10 @@ export class Radar extends Context.Service<
           if (sessionsNow === null || workspacesNow === null) return
           const watchedWorkspaces = new Set(
             workspacesNow
-              .filter((workspace) => workspace.kind === "git" && workspace.available)
+              .filter(
+                (workspace) =>
+                  workspace.kind === "git" && workspace.available && workspace.radar.watch,
+              )
               .map((workspace) => workspace.id),
           )
           const list: Array<WatchedSession> = []
@@ -332,6 +342,21 @@ export class Radar extends Context.Service<
                 })
               }
             }
+          }
+          // A workspace whose ignored paths changed: its folders are read again at once, so that
+          // what is ignored closes its collisions, and what is no longer reopens them.
+          const now = yield* Clock.currentTimeMillis
+          for (const workspace of watchedWorkspaces) {
+            const signature = JSON.stringify(patternsOf(workspace))
+            const before = ignores.get(workspace)
+            ignores.set(workspace, signature)
+            if (before === undefined || before === signature) continue
+            for (const record of foldersOf(workspace)) {
+              record.clock = { ...record.clock, confirmAt: now }
+            }
+          }
+          for (const workspace of [...ignores.keys()]) {
+            if (!watchedWorkspaces.has(workspace)) ignores.delete(workspace)
           }
           // A folder no longer held: gone, and its pairs with it.
           for (const key of [...folders.keys()]) if (!present.has(key)) folders.delete(key)
@@ -400,7 +425,9 @@ export class Radar extends Context.Service<
               const theirs = other.snapshot ?? (yield* snapshotOf(other))
               if (mine === null || theirs === null) continue
               const [a, b] = record.folder === pair.a ? [mine, theirs] : [theirs, mine]
-              const key = `${a.tree}:${b.tree}:${a.head}:${b.head}`
+              const key = `${a.tree}:${b.tree}:${a.head}:${b.head}:${JSON.stringify(
+                patternsOf(record.workspace),
+              )}`
               // The same trees and heads as before: no merge again, its finding counts again.
               const reading =
                 pair.key === key && pair.reading !== null

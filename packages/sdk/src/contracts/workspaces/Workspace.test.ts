@@ -3,6 +3,7 @@ import { DEFAULT_WORKTREE_RECIPE } from "./Recipe.ts"
 import {
   branchFor,
   branchSlugOf,
+  DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   remotePathOf,
   type Workspace,
@@ -20,6 +21,7 @@ const workspace = (root: string): Workspace => ({
   available: true,
   worktrees: { root, branch: "{name}" },
   recipe: DEFAULT_WORKTREE_RECIPE,
+  radar: DEFAULT_RADAR_POLICY,
   addedAt: 0,
 })
 

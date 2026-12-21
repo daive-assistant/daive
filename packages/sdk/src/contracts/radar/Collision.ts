@@ -47,6 +47,9 @@ export const DEFAULT_RADAR_IGNORE: ReadonlyArray<string> = [
   "**/*.min.*",
 ]
 
+/** `path` as an ignore pattern that matches it alone: its special characters protected. */
+export const exactIgnorePattern = (path: string): string => path.replace(/[\\*?!]/g, "\\$&")
+
 /** A worktree, or the workspace's own folder, on one side of a collision. */
 export const ClashSide = Schema.Struct({
   /** Its top, as a realpath. */

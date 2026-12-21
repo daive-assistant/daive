@@ -1,4 +1,10 @@
-import { Prepared, WorkspaceId, WorktreePolicy, WorktreeRecipe } from "@daive/sdk/contracts"
+import {
+  Prepared,
+  RadarPolicy,
+  WorkspaceId,
+  WorktreePolicy,
+  WorktreeRecipe,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /** A worktree Daive created, so that it is the only kind ever offered for removal. */
@@ -29,6 +35,8 @@ export const WorkspaceRecord = Schema.Struct({
   worktrees: WorktreePolicy,
   /** What a new worktree gets (absent: the defaults). */
   recipe: Schema.optionalKey(WorktreeRecipe),
+  /** What the collision radar watches of it (absent: all, the defaults ignored). */
+  radar: Schema.optionalKey(RadarPolicy),
   owned: Schema.Array(OwnedWorktree),
 })
 export type WorkspaceRecord = typeof WorkspaceRecord.Type

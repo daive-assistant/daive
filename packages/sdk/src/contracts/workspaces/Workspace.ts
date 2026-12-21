@@ -21,6 +21,18 @@ export const DEFAULT_WORKTREE_POLICY: WorktreePolicy = {
 }
 
 /**
+ * How the collision radar watches a workspace, per machine: `watch` off and it reads nothing of it;
+ * `ignore`, globs from the repository's top, adds to the radar's own defaults
+ * (`DEFAULT_RADAR_IGNORE`), and `!pattern` gives a default back.
+ */
+export const RadarPolicy = Schema.Struct({
+  watch: Schema.Boolean,
+  ignore: Schema.Array(Schema.String),
+})
+export type RadarPolicy = typeof RadarPolicy.Type
+export const DEFAULT_RADAR_POLICY: RadarPolicy = { watch: true, ignore: [] }
+
+/**
  * A folder the person works in: a target (kind `workspace`, id = `id`) and a space (its sessions,
  * runs, worktrees, git state and related targets). Over the wire, with what git says now.
  */
@@ -40,6 +52,8 @@ export const Workspace = Schema.Struct({
   worktrees: WorktreePolicy,
   /** What a new worktree gets: where I disagree with the defaults, its ports, its setup. */
   recipe: WorktreeRecipe,
+  /** What the collision radar watches of it, and what it leaves out. */
+  radar: RadarPolicy,
   addedAt: Schema.Number,
 })
 export type Workspace = typeof Workspace.Type
