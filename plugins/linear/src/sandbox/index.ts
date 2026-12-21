@@ -86,7 +86,7 @@ const ROUTES = ["/*"]
 
 /**
  * Linear in the sandbox: a fake workspace on 127.0.0.1, two teams and sixty issues. `ready` points
- * the plugin at it with a made-up key; `empty` leaves it to be connected.
+ * the plugin at it with a made-up key, writing on; `empty` leaves it to be connected.
  */
 export default defineSandboxPlugin(LinearPlugin, {
   remote: { routes },
@@ -94,7 +94,8 @@ export default defineSandboxPlugin(LinearPlugin, {
     Effect.gen(function* () {
       yield* world
       if (seed.profile !== "ready" || seed.remoteUrl === null) return
-      yield* seed.settings.save({ url: `${seed.remoteUrl}/graphql` })
+      // Writing on, as GitLab's: my changes leave at once, Claude's still ask.
+      yield* seed.settings.save({ url: `${seed.remoteUrl}/graphql`, allowWrites: true })
       yield* seed.settings.secret(LinearPlugin.settings.apiKey, FAKE_KEY)
     }),
   cues: [

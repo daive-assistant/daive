@@ -219,6 +219,75 @@ export const LinearMessages = defineMessages("linear", {
     "palette.openInLinear": "Open in Linear",
     "palette.refresh": "Read Linear again",
 
+    "write.off": "Writing to Linear is off.",
+    "write.readOnly": (p: { team: string }) => `This key cannot write in ${p.team}.`,
+    "write.moved.state": (p: { now: string }) => `Changed in Linear meanwhile: now ${p.now}`,
+    "write.moved.assignee": (p: { now: string }) =>
+      `Changed in Linear meanwhile: now assigned to ${p.now}`,
+    "write.moved.unassigned": "Changed in Linear meanwhile: now unassigned",
+    "write.moved.priority": (p: { priority: number }) =>
+      `Changed in Linear meanwhile: now ${["no priority", "urgent", "high", "medium", "low"][p.priority] ?? "another priority"}`,
+    "write.moved.labels": (p: { now: string }) =>
+      p.now === ""
+        ? "Changed in Linear meanwhile: now without labels"
+        : `Changed in Linear meanwhile: now ${p.now}`,
+    "write.unknown": "Not known: Linear did not answer",
+    "write.limited": "Linear asks to slow down. Nothing was sent.",
+    "write.failed": "Linear refused the change.",
+    "write.unread": "Linear could not be read before writing. Nothing was sent.",
+    "write.tooMany": (p: { max: number }, f: Formatters) =>
+      `Change ${f.number(p.max)} issues at most at once.`,
+    "write.done": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Changed in Linear", other: `${f.number(p.count)} issues changed in Linear` }),
+    "write.partly": (p: { done: number; all: number }, f: Formatters) =>
+      `${f.number(p.done)} of ${f.number(p.all)} issues changed in Linear`,
+    "write.none": "Nothing changed in Linear",
+    "write.undo": "Undo",
+    "write.undone": "Undone in Linear",
+    "write.undoFailed": "Not undone: Linear changed meanwhile",
+
+    "picker.state": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Change the state", other: `Change the state of ${f.number(p.count)} issues` }),
+    "picker.assignee": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Assign", other: `Assign ${f.number(p.count)} issues` }),
+    "picker.priority": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Set the priority", other: `Set the priority of ${f.number(p.count)} issues` }),
+    "picker.labels": "Labels",
+    "picker.search": "Type to search",
+    "picker.loading": "Reading what the team offers",
+    "picker.unreadable": "What the team offers cannot be read.",
+    "picker.apply": "Apply",
+    "picker.nobody": "Nobody",
+    "picker.me": (p: { name: string }) => `${p.name} (me)`,
+
+    "comment.title": (p: { key: string }) => `Comment on ${p.key}`,
+    "comment.placeholder": "Write a comment",
+    "comment.send": "Comment",
+    "comment.sent": (p: { key: string }) => `Commented on ${p.key}`,
+    "comment.empty": "Write a comment first.",
+    "comment.leaves": "Sent to Linear as you wrote it.",
+
+    "create.title": "New issue",
+    "create.team": "Team",
+    "create.titleField": "Title",
+    "create.titlePlaceholder": "What should change",
+    "create.description": "Description",
+    "create.parent": "Sub-issue of",
+    "create.parentPlaceholder": "ENG-31",
+    "create.send": "Create",
+    "create.done": (p: { key: string }) => `Created ${p.key}`,
+    "create.noTitle": "Give the issue a title.",
+    "create.noTeam": "Linear has no team Daive copies yet.",
+
+    "shortcut.state": "Change the state",
+    "shortcut.assignMe": "Assign to me",
+    "shortcut.priority": "Set the priority",
+    "shortcut.comment": "Comment",
+    "shortcut.newIssue": "New issue",
+    "list.newIssue": "New issue",
+    "palette.newIssue": "New Linear issue",
+    "cancel": "Cancel",
+
     "cue.many": "Linear gets 1,200 issues more, half in each team.",
     "cue.rateLimited":
       "Linear has a tenth of its hour left: the plugin slows down for two minutes.",

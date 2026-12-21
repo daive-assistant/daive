@@ -30,7 +30,7 @@ describe("the sandbox of the Linear plugin", () => {
       assert.match(info.remotes.linear ?? "", /^http:\/\/127\.0\.0\.1:\d+$/)
       const check = yield* core.CheckPluginSettings({ plugin: "linear" })
       assert.isTrue(check.ok)
-      assert.strictEqual(textKeyOf(check.summary ?? { literal: "" }), "linear.check.reads")
+      assert.strictEqual(textKeyOf(check.summary ?? { literal: "" }), "linear.check.writes")
       assert.deepStrictEqual(
         (yield* sandbox.ListCues())
           .filter((cue) => cue.plugin === "linear")

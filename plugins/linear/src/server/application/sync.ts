@@ -197,9 +197,11 @@ export const makeSync = (input: {
   readonly pace: Pace
   readonly views: Views
   readonly following: Following
+  /** The teams where the key cannot write, learned from Linear's refusals. */
+  readonly readOnlyTeams: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, views, following } = input
+    const { graphql, connection, pace, views, following, readOnlyTeams } = input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
@@ -595,6 +597,7 @@ export const makeSync = (input: {
         Stream.map(settings.secretsChanges, () => undefined),
         Stream.map(views.changes, () => undefined),
         Stream.map(views.unreadable, () => undefined),
+        Stream.map(SubscriptionRef.changes(readOnlyTeams), () => undefined),
       ],
       { concurrency: "unbounded" },
     ).pipe(
@@ -630,7 +633,10 @@ export const makeSync = (input: {
                 reason: one.reason,
               })),
             linearViews: cursor?.linearViews ?? [],
-            writes: { allowed: allowWrites, readOnlyTeams: [] },
+            writes: {
+              allowed: allowWrites,
+              readOnlyTeams: [...(yield* SubscriptionRef.get(readOnlyTeams))],
+            },
             sync: {
               phase: cursor === null ? "mine" : cursor.phase,
               copied: yield* store.count({ kind: "issue" }),

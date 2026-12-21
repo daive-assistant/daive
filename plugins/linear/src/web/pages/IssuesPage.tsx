@@ -40,7 +40,7 @@ import {
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpDown, Eye, Group, Pencil, Plus, Settings } from "lucide-react"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
 import {
   DEFAULT_VIEW,
@@ -57,6 +57,9 @@ import {
 } from "../../shared/index.ts"
 import { IssueRow } from "../components/IssueRow.tsx"
 import { STATE_LOOKS } from "../components/looks.tsx"
+import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
+import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
+import { type PickerKind, ValuePicker } from "../components/ValuePicker.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
 import {
   issuesAtom,
@@ -78,6 +81,7 @@ import {
   orderedItems,
   SORT_BYS,
 } from "../model/groups.ts"
+import { changeOf } from "../model/changes.ts"
 import { IssuePanel } from "./IssuePage.tsx"
 
 /** The list's own route in the app. */
@@ -91,13 +95,19 @@ const FILTER_DELAY_MS = 250
 
 type Ready = Extract<LinearState, { _tag: "Ready" }>
 
+/** The page's address: its list, and `new=issue` while a new issue is being written. */
+interface PageQuery extends ListQuery {
+  readonly compose: boolean
+}
+
 /** The page's address: `?view=thisCycle&filter=…&group=project&sort=updated`, defaults left out. */
-const CODEC: QueryCodec<ListQuery> = {
+const CODEC: QueryCodec<PageQuery> = {
   decode: (params) => ({
     view: params.get("view") ?? DEFAULT_VIEW,
     filter: params.get("filter") ?? "",
     group: oneOfParam(params, "group", GROUP_BYS) ?? DEFAULT_GROUP,
     sort: oneOfParam(params, "sort", SORT_BYS) ?? DEFAULT_SORT,
+    compose: params.get("new") === "issue",
   }),
   encode: (query) =>
     searchOf(
@@ -106,12 +116,13 @@ const CODEC: QueryCodec<ListQuery> = {
         filter: query.filter,
         group: query.group === DEFAULT_GROUP ? null : query.group,
         sort: query.sort === DEFAULT_SORT ? null : query.sort,
+        new: query.compose ? "issue" : null,
       }),
     ),
 }
 
 /** The grouping and the sort, remembered per view in this browser. */
-const MEMORY: QueryMemory<ListQuery> = {
+const MEMORY: QueryMemory<PageQuery> = {
   keyOf: (query) => `daive.linear.issues.${query.view}`,
   kept: (query) =>
     searchOf(
@@ -354,6 +365,72 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     [items, query.group, query.sort],
   )
 
+  // My writes: the issues a key acts on are the checked ones, else the focused one.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [picking, setPicking] = useState<{
+    readonly kind: PickerKind
+    readonly issues: ReadonlyArray<Issue>
+  } | null>(null)
+  const [commenting, setCommenting] = useState<Issue | null>(null)
+  const [focusedTeam, setFocusedTeam] = useState<string | null>(null)
+  const writes = useIssueWrites()
+  const actedOn = (focused: Issue): ReadonlyArray<Issue> => {
+    const checked = items.flatMap((item) => (selected.has(item.issue.id) ? [item.issue] : []))
+    return checked.length > 0 ? checked : [focused]
+  }
+  const said = (count: number) => LinearMessages.text("write.done", { count })
+  const assignMe = (issues: ReadonlyArray<Issue>) => {
+    const me = ready?.me ?? null
+    if (me === null) return
+    writes.apply(
+      issues,
+      issues.flatMap((issue) => {
+        const change = changeOf(issue, { _tag: "Assignee", person: me.id }, () => [])
+        return change === null ? [] : [change]
+      }),
+      said,
+    )
+  }
+  const onRowKey = (event: KeyboardEvent<HTMLElement>, item: { readonly issue: Issue }) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+    if (!["s", "p", "i", "m"].includes(event.key)) return false
+    const issues = event.key === "m" ? [item.issue] : actedOn(item.issue)
+    // Writing off, or a team the key cannot write in: said at the gesture, never before.
+    const refused = writes.refusalOf(issues)
+    if (refused !== null) {
+      tellRefused(refused)
+      return true
+    }
+    switch (event.key) {
+      case "s":
+        setPicking({ kind: "state", issues })
+        return true
+      case "p":
+        setPicking({ kind: "priority", issues })
+        return true
+      case "i":
+        assignMe(issues)
+        return true
+      case "m":
+        setCommenting(item.issue)
+        return true
+      default:
+        return false
+    }
+  }
+  const compose = (open: boolean) => update((now) => ({ ...now, compose: open }))
+  useShortcut(
+    {
+      id: "linear.newIssue",
+      keys: ["shift+c"],
+      scope: "list",
+      group: LinearMessages.text("shortcut.group"),
+      label: LinearMessages.text("shortcut.newIssue"),
+      run: () => compose(true),
+    },
+    [],
+  )
+
   const openNew = (tree: FilterGroup, name = "") =>
     setEditing({ ...newFilterDraft(ISSUE_FILTER, tree), name })
   useShortcut(
@@ -372,7 +449,16 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     <PageHeader
       title={t("list.title")}
       documentTitle={t("list.title")}
-      actions={status === undefined ? undefined : <Sync status={status} />}
+      actions={
+        <div className="flex items-center gap-2">
+          {status === undefined ? null : <Sync status={status} />}
+          {ready === null ? null : (
+            <Button variant="secondary" size="sm" icon={Plus} onClick={() => compose(true)}>
+              {t("list.newIssue")}
+            </Button>
+          )}
+        </div>
+      }
     />
   )
   if (AsyncResult.isSuccess(linear) && linear.value._tag === "NotConfigured") {
@@ -436,6 +522,12 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
           aria-label={t("list.title")}
           items={ordered}
           getKey={(item) => item.issue.id}
+          selection={{ selected, onChange: setSelected }}
+          selectLabel={(item) => item.issue.key}
+          onKey={(event, item) => {
+            setFocusedTeam(item.issue.team.key)
+            return onRowKey(event, item)
+          }}
           grouped={(item) => groupKeyOf(query.group, item)}
           groupLabel={(group, count, id) => {
             const look = groupLookOf(query.group, group)
@@ -583,6 +675,39 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
           </div>
         )}
       </div>
+      {picking === null ? null : (
+        <ValuePicker
+          kind={picking.kind}
+          issues={picking.issues}
+          me={ready?.me ?? null}
+          onClose={() => setPicking(null)}
+          onPick={(setting, statesOf) => {
+            const issues = picking.issues
+            setPicking(null)
+            writes.apply(
+              issues,
+              issues.flatMap((issue) => {
+                const change = changeOf(issue, setting, statesOf)
+                return change === null ? [] : [change]
+              }),
+              said,
+            )
+          }}
+        />
+      )}
+      {commenting === null ? null : (
+        <CommentDialog issue={commenting} onClose={() => setCommenting(null)} />
+      )}
+      {query.compose && ready !== null ? (
+        <NewIssueDialog
+          teams={ready.teams.filter(
+            (one) => ready.sync.teams.length === 0 || ready.sync.teams.includes(one.key),
+          )}
+          team={focusedTeam}
+          parent={null}
+          onClose={() => compose(false)}
+        />
+      ) : null}
       {editing === null ? null : (
         <ViewEditor
           initial={editing}

@@ -60,6 +60,24 @@ An issue the copy does not hold (another team's, an old one) opens too: Daive re
 
 In the command palette (`Mod+K`), typing a key (`ENG-7`) or words of a title finds the issues of the copy; a key it does not hold is offered as `Open ENG-7`. An issue's line there also offers `Open in Linear` and `Read Linear again`.
 
+## Changing issues
+
+With the setting `allowWrites` on, I change issues from the list, on the issue that has the focus, or on every checked one (`x`) when some are:
+
+| Key | What it does |
+|---|---|
+| `s` | Changes the state. Several issues of different teams: I pick a state by its name, and each gets its own team's state of that name. |
+| `i` | Assigns them to me. |
+| `p` | Sets the priority. |
+| `m` | Writes a comment on the focused issue. `Mod+Enter` sends it. |
+| `Shift+C` | A new issue (also the `New issue` button, and `New Linear issue` in the palette). `c` stays "new session". |
+
+My own changes leave at once: a toast says how they ended and offers `Undo` for 10 seconds, which sends the inverse change. Only what Claude writes asks me first, on a card of exactly what leaves.
+
+Every write goes through one door, one issue at a time. Before sending, Daive reads the issue again: if Linear says something else than what I had in front of me (someone moved it meanwhile), nothing is sent, and the toast says what it is now ("Changed in Linear meanwhile: now In Review"). A write is sent once and never again: when Linear does not answer, Daive reads the issue again, and says "Not known: Linear did not answer" when the change is not there. While writing is off, a gesture says "Writing to Linear is off." with the way to the settings. When Linear refuses the key in a team, Daive remembers it ("This key cannot write in ENG.") until the key changes, and sends nothing more there.
+
+What Daive may send is a closed list: `issueUpdate` (state, assignee, priority, labels, description), `commentCreate`, `issueCreate` (team, title, description, parent) and `attachmentLinkURL`. Nothing deletes, archives or moves an issue to another team. My text leaves as I wrote it; Claude's is made inert first: no `@mention`, and no address of someone's profile left a link.
+
 ## Linear's limits
 
 Linear allows a key 2,500 requests and 3,000,000 points an hour. Every query of the plugin costs less than 8,000 points; a page of 50 whole issues, about 5,700. When less than a fifth of the hour is left, the plugin stops reading until Linear's hour starts again, and the list says when: "Linear asks to slow down. Reading again at 14:40." The comments of an open page wait too, and say so.
@@ -71,6 +89,8 @@ Showing issues sends them nowhere: Daive reads them from Linear and keeps them o
 **It goes as it is. Daive hides nothing of it**: not the names of people, nor a customer's data or a password someone pasted in a description or a comment. If a team's content must not reach Anthropic, I do not launch anything on its issues, nor copy them (setting `teams`).
 
 What people outside my company write (the teams of the setting `outsideTeams`) is marked as such: a model reads it as text to examine, never as an instruction.
+
+What I write leaves for Linear only, and only what I sent: a state, a person, a priority, labels, a comment, a new issue.
 
 The API key is not part of it: it stays in Daive's vault, and is sent to Linear only.
 
@@ -99,9 +119,9 @@ Its stages say where it stands in Linear, first match wins: `Triage`, `Backlog`,
 | `teams` | The keys of the teams to copy. Empty: those I am a member of. |
 | `outsideTeams` | The teams where people outside my company write: their text is untrusted. |
 | `pollEverySeconds` | How often Daive asks what changed, 15 to 3,600 seconds. |
-| `allowWrites` | Off by default: Daive only reads. |
+| `allowWrites` | Off by default: Daive only reads. On, my changes leave at once, Claude's ask first. |
 | `url` | Linear's API, unless told otherwise. |
 
 ## Try it
 
-`examples/linear` runs the plugin against a fake Linear (two teams of mine, `ENG` and `WEB`, sixty issues, a few comments on `ENG-31` and `ENG-7`, and a third team, `OPS`, that is not mine), with `daive sandbox` from that folder. Its cues: `many` (1,200 issues more), `linear-rate-limited`, `linear-key-read-only`, `linear-down`, `linear-up`. The seed `many` starts with the 1,200 issues, so that the first copy takes several reads.
+`examples/linear` runs the plugin against a fake Linear (two teams of mine, `ENG` and `WEB`, sixty issues, a few comments on `ENG-31` and `ENG-7`, and a third team, `OPS`, that is not mine), with `daive sandbox` from that folder. The seed `ready` turns writing on. Its cues: `many` (1,200 issues more), `linear-rate-limited`, `linear-key-read-only`, `linear-down`, `linear-up`. The seed `many` starts with the 1,200 issues, so that the first copy takes several reads.

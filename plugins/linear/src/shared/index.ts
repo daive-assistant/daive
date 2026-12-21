@@ -3,11 +3,14 @@ import { definePlugin } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import {
+  ChangeResult,
+  IssueChange,
   IssueDetail,
   IssuesPage,
   IssuesQuery,
   IssueView,
   LinearState,
+  NewIssue,
   TeamValues,
 } from "./model.ts"
 import { SETTINGS } from "./settings.ts"
@@ -22,8 +25,10 @@ export * from "./stages.ts"
 export * from "./store.ts"
 
 /**
- * The RPCs of the Linear plugin, served on its own socket. Nothing here writes to Linear yet; my
- * views are files of the project. `List…` only reads. The one error, when a call is refused, is `Refused`.
+ * The RPCs of the Linear plugin, served on its own socket. My views are files of the project. My
+ * own writes to Linear (`ApplyIssueChanges`, `AddIssueComment`, `CreateIssue`) leave at once, through
+ * the plugin's one door, which refuses them while writing is off. `List…` only reads. The one
+ * error, when a call is refused, is `Refused`.
  */
 export class LinearRpcs extends RpcGroup.make(
   /** Whether Linear is set up, who I am there, and how the copy goes: on every change. */
@@ -63,6 +68,27 @@ export class LinearRpcs extends RpcGroup.make(
   Rpc.make("ListTeamValues", {
     payload: { team: Schema.String },
     success: TeamValues,
+    error: Refused,
+  }),
+  /**
+   * My changes of issues (state, assignee, priority, labels, a link), 50 at most, each through the
+   * gate: its end, in order. `moved` when Linear says otherwise than what I had in front of me
+   * (nothing is sent then). Refused as a whole while writing is off.
+   */
+  Rpc.make("ApplyIssueChanges", {
+    payload: { changes: Schema.Array(IssueChange) },
+    success: Schema.Array(ChangeResult),
+    error: Refused,
+  }),
+  /** My comment on an issue, as I wrote it. */
+  Rpc.make("AddIssueComment", {
+    payload: { id: Schema.String, body: Schema.String },
+    error: Refused,
+  }),
+  /** A new issue of mine: its key. */
+  Rpc.make("CreateIssue", {
+    payload: NewIssue.fields,
+    success: Schema.Struct({ key: Schema.String }),
     error: Refused,
   }),
 ) {}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { ALL_QUERIES, copyIssuesQuery, ISSUE_FIELDS } from "../src/server/domain/queries.ts"
+import { WRITE_MUTATIONS } from "../src/server/domain/writes.ts"
 import { complexityOf, QUERY_BUDGET, QUERY_POINTS_AT_MOST } from "../src/shared/complexity.ts"
 
 describe("the points of the plugin's queries", () => {
@@ -25,5 +26,9 @@ describe("the points of the plugin's queries", () => {
     const query = "query Q($first: Int) { issues(first: $first) { nodes { id } } }"
     expect(complexityOf(query, { first: 10 })).toBe(11)
     expect(complexityOf("query Q { issues { nodes { id } } }")).toBe(55)
+  })
+
+  it.each(Object.entries(WRITE_MUTATIONS))("the mutation %s reads, and costs little", (_, one) => {
+    expect(complexityOf(one.query)).toBeLessThan(10)
   })
 })

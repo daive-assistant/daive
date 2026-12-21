@@ -342,7 +342,10 @@ const dataOf = (
         issue: {
           id: issue.id,
           comments: {
-            nodes: commentsOf(issue).map((comment) => ({
+            nodes: [
+              ...commentsOf(issue),
+              ...(world.comments ?? []).filter((one) => one.issue === issue.id),
+            ].map((comment) => ({
               id: comment.id,
               body: comment.body,
               createdAt: comment.createdAt,
@@ -391,6 +394,142 @@ const dataOf = (
     }
     default:
       return undefined
+  }
+}
+
+const strings = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []
+
+/**
+ * What a mutation does to the world, and what Linear answers it; `missing` when it names an issue
+ * or a team the world does not have, `unknown` for a mutation Linear would not know.
+ */
+const mutationOf = (
+  world: FakeLinear,
+  operation: string,
+  variables: Readonly<Record<string, unknown>>,
+  now: number,
+): { readonly world: FakeLinear; readonly data: unknown } | "missing" | "unknown" => {
+  const at = new Date(now).toISOString()
+  const input = record(variables.input)
+  const touch = (id: unknown, change: (issue: FakeIssue) => FakeIssue) => {
+    const found = world.issues.find((one) => one.id === id && one.archivedAt === null)
+    if (found === undefined) return null
+    return {
+      ...world,
+      issues: world.issues.map((one) =>
+        one.id === found.id ? { ...change(one), updatedAt: at } : one,
+      ),
+    }
+  }
+  switch (operation) {
+    case "issueUpdate": {
+      const changed = touch(variables.id, (issue) => {
+        const team = teamOf(world, issue)
+        const state =
+          typeof input.stateId === "string"
+            ? team?.states.find((one) => one.id === input.stateId)
+            : undefined
+        const labels = issue.labels
+          .filter((id) => !strings(input.removedLabelIds).includes(id))
+          .concat(strings(input.addedLabelIds).filter((id) => !issue.labels.includes(id)))
+        return {
+          ...issue,
+          ...(state === undefined
+            ? {}
+            : {
+                state: state.id,
+                completedAt: state.type === "completed" ? at : null,
+                canceledAt: state.type === "canceled" ? at : null,
+              }),
+          ...("assigneeId" in input
+            ? { assignee: typeof input.assigneeId === "string" ? input.assigneeId : null }
+            : {}),
+          ...(typeof input.priority === "number" ? { priority: input.priority } : {}),
+          ...(typeof input.description === "string" ? { description: input.description } : {}),
+          labels,
+        }
+      })
+      return changed === null
+        ? "missing"
+        : { world: changed, data: { issueUpdate: { success: true } } }
+    }
+    case "commentCreate": {
+      const changed = touch(input.issueId, (issue) => issue)
+      if (changed === null || typeof input.body !== "string") return "missing"
+      const comments = world.comments ?? []
+      const me = world.users.find((one) => one.id === world.me)
+      return {
+        world: {
+          ...changed,
+          comments: [
+            ...comments,
+            {
+              id: `comment-${comments.length + 1}`,
+              issue: String(input.issueId),
+              body: input.body,
+              createdAt: at,
+              author: me?.name ?? "",
+            },
+          ],
+        },
+        data: { commentCreate: { success: true } },
+      }
+    }
+    case "issueCreate": {
+      const team = world.teams.find((one) => one.id === input.teamId)
+      if (team === undefined || typeof input.title !== "string") return "missing"
+      const number =
+        Math.max(0, ...world.issues.filter((one) => one.team === team.id).map((one) => one.number)) +
+        1
+      const id = typeof input.id === "string" ? input.id : `issue-${team.key.toLowerCase()}-${number}`
+      const state = team.states.find((one) => one.type === "unstarted") ?? team.states[0]
+      const issue: FakeIssue = {
+        id,
+        team: team.id,
+        number,
+        title: input.title,
+        description: typeof input.description === "string" ? input.description : null,
+        priority: 0,
+        state: state?.id ?? "",
+        assignee: null,
+        labels: [],
+        inCycle: false,
+        project: null,
+        parent: typeof input.parentId === "string" ? input.parentId : null,
+        estimate: null,
+        dueDate: null,
+        blockedBy: [],
+        attachments: [],
+        createdAt: at,
+        updatedAt: at,
+        completedAt: null,
+        canceledAt: null,
+        archivedAt: null,
+      }
+      return {
+        world: { ...world, issues: [...world.issues, issue] },
+        data: {
+          issueCreate: { success: true, issue: { id, identifier: `${team.key}-${number}` } },
+        },
+      }
+    }
+    case "attachmentLinkURL": {
+      const url = variables.url
+      if (typeof url !== "string") return "missing"
+      const title = typeof variables.title === "string" ? variables.title : url
+      const changed = touch(variables.issueId, (issue) => ({
+        ...issue,
+        attachments: issue.attachments.some((one) => one.url === url)
+          ? issue.attachments
+          : [...issue.attachments, { url, title }],
+      }))
+      return changed === null
+        ? "missing"
+        : { world: changed, data: { attachmentLinkURL: { success: true } } }
+    }
+    default:
+      return "unknown"
   }
 }
 
@@ -461,10 +600,17 @@ export const answer = (world: FakeLinear, request: FakeRequest): FakeAnswer => {
   const kept = left === null ? counted : { ...counted, copyPagesLeft: left - 1 }
   if (/^\s*mutation\b/.test(query)) {
     if (world.readOnly) return reply(200, errors("FORBIDDEN", "Forbidden"))
-    return {
-      ...reply(200, { data: { [operation]: { success: true } } }),
-      wrote: { operation, variables },
+    if (world.unanswered === "lost") return reply(503, { message: "Service Unavailable" })
+    const done = mutationOf(counted, operation, variables, request.now)
+    if (done === "unknown") {
+      return reply(200, errors("GRAPHQL_VALIDATION_FAILED", "Unknown mutation"))
     }
+    if (done === "missing") return reply(200, errors("ENTITY_NOT_FOUND", "Entity not found"))
+    const wrote = { operation, variables }
+    if (world.unanswered === "kept") {
+      return { ...reply(503, { message: "Service Unavailable" }, done.world), wrote }
+    }
+    return { ...reply(200, { data: done.data }, done.world), wrote }
   }
   try {
     const data = dataOf(world, operation, query, variables)
