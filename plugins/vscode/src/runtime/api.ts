@@ -115,6 +115,28 @@ export interface TextDocumentShowOptions {
   readonly selection?: Range
 }
 
+/** What a click on a status bar item runs. */
+export interface Command {
+  readonly command: string
+  readonly title: string
+  readonly arguments?: Array<unknown>
+}
+
+/** A button of the status bar. */
+export interface StatusBarItem {
+  text: string
+  command: string | Command | undefined
+  show(): void
+  hide(): void
+  dispose(): void
+}
+
+/** How a change of the selection came: `1` the keyboard, `2` the mouse, `3` a command. */
+export interface SelectionChange {
+  readonly textEditor: TextEditor
+  readonly kind?: number | undefined
+}
+
 /** Something to wait for, as VS Code's `Thenable`. */
 export interface Thenable<T> extends PromiseLike<T> {}
 
@@ -138,6 +160,7 @@ export interface VsCodeApi {
     endCharacter: number,
   ) => Range
   readonly ThemeColor: new (id: string) => ThemeColor
+  readonly StatusBarAlignment: { readonly Left: number; readonly Right: number }
   readonly MarkdownString: new (value?: string) => MarkdownString
   readonly Selection: new (
     anchorLine: number,
@@ -155,9 +178,10 @@ export interface VsCodeApi {
       options?: TextDocumentShowOptions,
     ): Thenable<TextEditor>
     setStatusBarMessage(text: string, hideAfterTimeout: number): Disposable
+    createStatusBarItem(alignment?: number, priority?: number): StatusBarItem
     createTextEditorDecorationType(options: DecorationRenderOptions): TextEditorDecorationType
     readonly onDidChangeVisibleTextEditors: Event<ReadonlyArray<TextEditor>>
-    readonly onDidChangeTextEditorSelection: Event<{ readonly textEditor: TextEditor }>
+    readonly onDidChangeTextEditorSelection: Event<SelectionChange>
     readonly onDidChangeWindowState: Event<WindowState>
     readonly onDidChangeActiveTextEditor: Event<TextEditor | undefined>
   }

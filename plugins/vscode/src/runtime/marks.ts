@@ -255,7 +255,9 @@ export interface Trail {
 
 export const EMPTY_TRAIL: Trail = { edits: [], titles: {}, size: 0 }
 
-const keyOf = (edit: WireEdit) => `${edit.session}\u0000${edit.toolUse}\u0000${edit.part}`
+/** What tells one edit from another: its session, its call and its part. */
+export const editKeyOf = (edit: WireEdit) =>
+  `${edit.session}\u0000${edit.toolUse}\u0000${edit.part}`
 
 /**
  * The trail once `message` came: a `reset` forgets what it had of the session first (Daive replays
@@ -271,9 +273,10 @@ export const keepTrail = (
   },
   max: number = TRAIL_KEPT_MAX,
 ): Trail => {
-  const fresh = new Set(message.edits.map(keyOf))
+  const fresh = new Set(message.edits.map(editKeyOf))
   const kept = trail.edits.filter(
-    ({ edit }) => !(message.reset && edit.session === message.session) && !fresh.has(keyOf(edit)),
+    ({ edit }) =>
+      !(message.reset && edit.session === message.session) && !fresh.has(editKeyOf(edit)),
   )
   const all = [
     ...kept,

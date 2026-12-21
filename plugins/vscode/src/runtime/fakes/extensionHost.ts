@@ -9,7 +9,9 @@
  * (`decorated`: the marks an editor shows, their words and hover); what a test asks of it is read
  * from `<user-home>/extension-host-commands.jsonl` (`{ command, args? }` runs a command,
  * `{ focus: true }` gives the window the focus, `{ cursor: <line> }` moves the active editor's
- * cursor), each line once. An open document is read again when its file changes on the disk. It stops when no
+ * cursor, `{ touch: true }` is a key of mine in the active editor, `{ dirty: <file> }` gives a file
+ * text I have not saved, `{ click: <text> }` clicks the status bar item whose text has `<text>`),
+ * each line once. The status bar items it shows are told as `statusItem` events. An open document is read again when its file changes on the disk. It stops when no
  * Daive of its rendezvous (`DAIVE_COMPANION_DIR`) runs anymore, when its folder is gone, and after
  * 15 minutes at most: a test leaves no process behind.
  *
@@ -210,7 +212,7 @@ const contents = new Map<string, { provideTextDocumentContent(uri: Uri): string 
 const windowState = emitter<{ readonly focused: boolean }>()
 const activeEditor = emitter<Editor | undefined>()
 const visibleEditors = emitter<ReadonlyArray<Editor>>()
-const selectionChanged = emitter<{ readonly textEditor: Editor }>()
+const selectionChanged = emitter<{ readonly textEditor: Editor; readonly kind?: number }>()
 const documentChanged = emitter<{ readonly document: Document }>()
 let active: Editor | undefined
 let decorationTypes = 0
@@ -249,6 +251,65 @@ const moveCursor = (editor: Editor, line: number) => {
   selectionChanged.fire({ textEditor: editor })
 }
 
+interface Command {
+  readonly command: string
+  readonly title: string
+  readonly arguments?: ReadonlyArray<unknown>
+}
+
+interface StatusItem {
+  text: string
+  command: string | Command | undefined
+  visible: boolean
+}
+
+const statusItems = new Map<number, StatusItem>()
+let statusItemsMade = 0
+
+/** A button of the status bar: every change of it is told, whole. */
+const makeStatusItem = (): StatusItem & {
+  show(): void
+  hide(): void
+  dispose(): void
+} => {
+  const id = ++statusItemsMade
+  const state: StatusItem = { text: "", command: undefined, visible: false }
+  statusItems.set(id, state)
+  const tell = () => log({ event: "statusItem", id, ...state })
+  return {
+    get text() {
+      return state.text
+    },
+    set text(value: string) {
+      state.text = value
+      tell()
+    },
+    get command() {
+      return state.command
+    },
+    set command(value: string | Command | undefined) {
+      state.command = value
+      tell()
+    },
+    get visible() {
+      return state.visible
+    },
+    show: () => {
+      state.visible = true
+      tell()
+    },
+    hide: () => {
+      state.visible = false
+      tell()
+    },
+    dispose: () => {
+      state.visible = false
+      statusItems.delete(id)
+      tell()
+    },
+  }
+}
+
 const vscode = {
   version: "1.151.0",
   env: { appName: "Visual Studio Code" },
@@ -257,6 +318,7 @@ const vscode = {
   Range,
   ThemeColor,
   MarkdownString,
+  StatusBarAlignment: { Left: 1, Right: 2 },
   window: {
     get activeTextEditor() {
       return active
@@ -291,6 +353,7 @@ const vscode = {
       log({ event: "status", text, for: hideAfterTimeout })
       return { dispose: () => undefined }
     },
+    createStatusBarItem: () => makeStatusItem(),
     createTextEditorDecorationType: (options: unknown) => {
       const key = `decoration-${++decorationTypes}`
       log({ event: "decorationType", key, options })
@@ -359,6 +422,10 @@ const vscode = {
       if (command === "setContext") {
         const [key, value] = rest as [string, unknown]
         log({ event: "context", key, value })
+        return Promise.resolve(undefined)
+      }
+      if (command === "workbench.files.action.compareWithSaved") {
+        log({ event: "compare", file: active?.document.uri.fsPath ?? null })
         return Promise.resolve(undefined)
       }
       if (command === "editor.action.showHover") {
@@ -444,10 +511,43 @@ const runCommands = () => {
       readonly args?: ReadonlyArray<unknown>
       readonly focus?: boolean
       readonly cursor?: number
+      readonly touch?: boolean
+      readonly dirty?: string
+      readonly click?: string
     }
     if (asked.folder !== undefined && asked.folder !== folder) continue
     if (asked.focus === true) windowState.fire({ focused: true })
     if (asked.cursor !== undefined && active !== undefined) moveCursor(active, asked.cursor)
+    // A key of mine: the keyboard moved the selection.
+    if (asked.touch === true && active !== undefined) {
+      selectionChanged.fire({ textEditor: active, kind: 1 })
+    }
+    // Text of mine not saved in a file: the disk's is not read over it.
+    if (asked.dirty !== undefined) {
+      const path = asked.dirty
+      void vscode.workspace.openTextDocument(fileUri(path)).then((document) => {
+        document.isDirty = true
+        document.text += "// mine\n"
+        document.version++
+        documentChanged.fire({ document })
+        log({ event: "dirtied", file: path })
+      })
+    }
+    if (asked.click !== undefined) {
+      const text = asked.click
+      const item = [...statusItems.values()].find(
+        (one) => one.visible && one.command !== undefined && one.text.includes(text),
+      )
+      const command = typeof item?.command === "string" ? { command: item.command } : item?.command
+      if (command !== undefined) {
+        const args = "arguments" in command ? (command.arguments ?? []) : []
+        vscode.commands.executeCommand(command.command, ...args).then(
+          () => log({ event: "ran", command: command.command }),
+          (error: unknown) =>
+            log({ event: "failed", command: command.command, error: String(error) }),
+        )
+      }
+    }
     if (asked.command !== undefined) {
       vscode.commands.executeCommand(asked.command, ...(asked.args ?? [])).then(
         () => log({ event: "ran", command: asked.command }),

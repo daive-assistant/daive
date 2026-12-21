@@ -3,6 +3,7 @@ import { type FSWatcher, lstatSync, readdirSync, readFileSync, watch } from "nod
 import { createConnection, type Socket } from "node:net"
 import { isAbsolute, join } from "node:path"
 import type { Disposable, TextDocument, TextEditor, VsCodeApi } from "./api.ts"
+import { liveEditsOf, startFollow } from "./follow.ts"
 import { EMPTY_TRAIL, keepTrail, linesOfCall, type Trail } from "./marks.ts"
 import { startWhy } from "./why.ts"
 import {
@@ -141,6 +142,8 @@ export interface CompanionOptions {
 interface Link {
   readonly socket: Socket
   welcomed: boolean
+  /** When Daive welcomed this window: what it edited before is history, not followed. */
+  welcomedAt: number
 }
 
 /**
@@ -302,6 +305,7 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
     switch (message._tag) {
       case "Welcome":
         link.welcomed = true
+        link.welcomedAt = Date.now()
         send(link, at())
         return
       case "Bye":
@@ -316,9 +320,13 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
         return
       case "Trail":
         if (!link.welcomed) return
-        trail = keepTrail(trail, message)
-        sessionLinks.set(message.session, key)
-        why.refresh()
+        {
+          const fresh = liveEditsOf(trail.edits, message.edits, link.welcomedAt)
+          trail = keepTrail(trail, message)
+          sessionLinks.set(message.session, key)
+          why.refresh()
+          follow.edits(fresh)
+        }
         return
       default:
         // What a later version says.
@@ -328,7 +336,7 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
 
   const connect = (key: string, socketPath: string) => {
     const socket = createConnection(socketPath)
-    const link: Link = { socket, welcomed: false }
+    const link: Link = { socket, welcomed: false, welcomedAt: 0 }
     links.set(key, link)
     const reader = lineReader()
     socket.on("connect", () => {
@@ -421,8 +429,16 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
     say,
   })
 
+  const follow = startFollow({
+    api,
+    word: (key, params) => wordOf(words, key, params),
+    beside,
+    marksOf: why.marksOf,
+  })
+
   disposables.push(
     why,
+    follow,
     api.commands.registerCommand(MENTION_COMMAND, () => mention(api.window.activeTextEditor)),
     // Beside the conversation, `⌘E` goes back to Daive's composer; in my own window it is not bound.
     api.commands.registerCommand(BACK_COMMAND, () => {

@@ -4,7 +4,7 @@
 
 ## Seeds
 
-- `ready`: a repository `webhooks` whose `src/webhooks.ts` has 60 lines, a branch `feat/webhook-signature`, and the session « Sign the outgoing webhooks » in a worktree of its own. The scripted conversation `signs-webhooks` edits `src/webhooks.ts` twice (the first edit writes its lines 41 to 43) and the test once, waits for `go-on`, then writes twelve lines above the signed ones.
+- `ready`: a repository `webhooks` whose `src/webhooks.ts` has 60 lines, a branch `feat/webhook-signature`, and the session « Sign the outgoing webhooks » in a worktree of its own. The scripted conversation `signs-webhooks` edits `src/webhooks.ts` twice (the first edit writes its lines 41 to 43) and the test once, waits for `go-on`, then writes twelve lines above the signed ones. The conversation `follows-claude` edits a file and another, then one edit after each of three cues: VS Code beside the conversation follows, stops at a key of mine, follows again, and leaves a file with unsaved text alone.
 - `empty`: the fake programs, and nothing else.
 
 ## The fake programs
@@ -17,6 +17,7 @@
 | Cue | What happens |
 |---|---|
 | `go-on` | Claude goes on with the webhooks: twelve lines written above the signed ones. |
+| `edit-while-paused`, `edit-after-resume`, `edit-while-unsaved` | `follows-claude` makes its next edit. |
 | `editor-crashes` | code-server beside the conversation ends at once, badly. The side says `VS Code stopped`; opening it again starts a new one. |
 | `code-server-gone` | code-server is uninstalled: the one that runs ends, and the next start finds none (`VS Code beside the conversation needs code-server`). |
 | `real-code-server` | For the author's own trial alone: the fake code-server runs the real one in its place (the first of `/opt/homebrew/bin/code-server`, `/usr/local/bin/code-server` that exists). |

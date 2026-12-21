@@ -15,6 +15,7 @@ declare module "vscode" {
       readonly Selection: typeof Selection
       readonly Range: typeof Range
       readonly ThemeColor: typeof ThemeColor
+      readonly StatusBarAlignment: typeof StatusBarAlignment
       readonly MarkdownString: typeof MarkdownString
       readonly window: typeof window
       readonly workspace: typeof workspace
