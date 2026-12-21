@@ -1,4 +1,9 @@
-import { pageField, type Workspace, type WorktreePolicy } from "@daive/sdk/contracts"
+import {
+  pageField,
+  type Workspace,
+  type WorktreePolicy,
+  type WorktreeRecipe,
+} from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   Button,
@@ -20,27 +25,32 @@ import { AsyncResult } from "effect/reactivity"
 import { ArrowLeft, FolderGit2, Trash } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import { SettingsFrame } from "../../settings/index.ts"
+import { RecipeFields } from "../components/RecipeFields.tsx"
 import { RemoveWorkspaceDialog } from "../components/RemoveWorkspaceDialog.tsx"
 import { type Refusal, refusalOf } from "../components/refusal.tsx"
 import { WorkspaceIcon } from "../components/WorkspaceIcon.tsx"
 import { updateWorkspaceAtom, workspacesAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
+import { sameRecipe } from "../model/recipeModel.ts"
 import { policyPreviewOf, SAMPLE_NAME } from "../model/workspacesModel.ts"
 
 interface Draft {
   readonly name: string
   readonly worktrees: WorktreePolicy
+  readonly recipe: WorktreeRecipe
 }
 
 const draftOf = (workspace: Workspace): Draft => ({
   name: workspace.name,
   worktrees: workspace.worktrees,
+  recipe: workspace.recipe,
 })
 
 const sameDraft = (a: Draft, b: Draft) =>
   a.name === b.name &&
   a.worktrees.root === b.worktrees.root &&
-  a.worktrees.branch === b.worktrees.branch
+  a.worktrees.branch === b.worktrees.branch &&
+  sameRecipe(a.recipe, b.recipe)
 
 /**
  * What cannot be changed here, read as text and not as a field: the whole value, its middle cut
@@ -100,6 +110,7 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
         id: workspace.id,
         ...(draft.name === saved.name ? {} : { name: draft.name }),
         ...(draft.worktrees === saved.worktrees ? {} : { worktrees: draft.worktrees }),
+        ...(sameRecipe(draft.recipe, saved.recipe) ? {} : { recipe: draft.recipe }),
       },
     })
     setPending(false)
@@ -209,6 +220,13 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
               </span>
             </div>
           </FormSection>
+        )}
+        {workspace.kind !== "git" ? null : (
+          <RecipeFields
+            workspace={workspace}
+            recipe={draft.recipe}
+            onChange={(recipe) => setDraft({ ...draft, recipe })}
+          />
         )}
         <FormActionBar
           persistent

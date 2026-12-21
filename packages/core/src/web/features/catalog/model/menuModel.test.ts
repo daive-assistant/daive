@@ -1,6 +1,7 @@
 import {
   actionsFor,
   DEFAULT_WORKTREE_POLICY,
+  DEFAULT_WORKTREE_RECIPE,
   type Launchable,
   literal,
   type MenuContext,
@@ -46,6 +47,7 @@ const api: Workspace = {
   defaultBranch: "main",
   available: true,
   worktrees: DEFAULT_WORKTREE_POLICY,
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 }
 

@@ -1,6 +1,7 @@
 import {
   type CatalogSnapshot,
   DEFAULT_WORKTREE_POLICY,
+  DEFAULT_WORKTREE_RECIPE,
   type GateRun,
   type Launchable,
   LaunchMessages,
@@ -88,6 +89,7 @@ const workspace = (id: string): Workspace => ({
   defaultBranch: "main",
   available: true,
   worktrees: DEFAULT_WORKTREE_POLICY,
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 })
 

@@ -15,6 +15,7 @@ import { literal } from "../values/Text.ts"
 import type { Trust } from "../values/Trust.ts"
 import type { Value } from "../values/Value.ts"
 import type { WorkspaceChoice } from "../workspaces/Placement.ts"
+import { DEFAULT_WORKTREE_RECIPE } from "../workspaces/Recipe.ts"
 import type { Workspace } from "../workspaces/Workspace.ts"
 import { type Choices, NO_CHOICES, type PlanInput } from "./Launch.ts"
 
@@ -82,6 +83,7 @@ const workspace = (id: string, kind: "git" | "folder", available = true): Worksp
   defaultBranch: kind === "git" ? "main" : null,
   available,
   worktrees: { root: ".claude/worktrees", branch: "{name|lower}" },
+  recipe: DEFAULT_WORKTREE_RECIPE,
   addedAt: 0,
 })
 

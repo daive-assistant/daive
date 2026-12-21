@@ -176,6 +176,7 @@ export * from "./work/WorkState.ts"
 export * from "./workspaces/messages.ts"
 export * from "./workspaces/Placement.ts"
 export * from "./workspaces/Recipe.ts"
+export * from "./workspaces/RecipePreview.ts"
 export * from "./workspaces/Workspace.ts"
 export * from "./workspaces/WorkspaceRpcs.ts"
 

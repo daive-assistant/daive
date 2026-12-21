@@ -1,4 +1,4 @@
-import { VALUE_LIMITS, type Workspace } from "@daive/sdk/contracts"
+import { DEFAULT_WORKTREE_RECIPE, VALUE_LIMITS, type Workspace } from "@daive/sdk/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import { descriptionOf } from "../src/server/application/reader.ts"
 import { baselineOf, changesBetween } from "../src/server/domain/baseline.ts"
@@ -607,6 +607,7 @@ describe("workspaceFor", () => {
     defaultBranch: "main",
     available,
     worktrees: { root: ".claude/worktrees", branch: "{name}" },
+    recipe: DEFAULT_WORKTREE_RECIPE,
     addedAt: 0,
   })
 

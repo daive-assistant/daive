@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
+import { WorktreeRecipe } from "./Recipe.ts"
+import { RecipePreview } from "./RecipePreview.ts"
 import {
   CheckoutDiff,
   FolderListing,
@@ -33,8 +35,19 @@ export class WorkspaceRpcs extends RpcGroup.make(
       id: WorkspaceId,
       name: Schema.optionalKey(Schema.String),
       worktrees: Schema.optionalKey(WorktreePolicy),
+      /** Refused with its issues when a field does not fit. */
+      recipe: Schema.optionalKey(WorktreeRecipe),
     },
     success: Workspace,
+    error: Refused,
+  }),
+  /**
+   * What a new worktree of the workspace could get, read from its main checkout. Not a `List…`: the
+   * probe of the disk writes a file there and deletes it.
+   */
+  Rpc.make("PreviewWorktreeRecipe", {
+    payload: { id: WorkspaceId },
+    success: RecipePreview,
     error: Refused,
   }),
   /** Forgets it; nothing on disk is touched. */

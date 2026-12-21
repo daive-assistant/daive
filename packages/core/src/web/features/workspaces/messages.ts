@@ -1,5 +1,12 @@
 import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
+/** `3 files and 12 folders`, `12 folders`, `1 file`: what is there, without the zeros. */
+const counted = (files: number, folders: number, f: Formatters): string => {
+  const filesText = f.plural(files, { one: "1 file", other: `${files} files` })
+  const foldersText = f.plural(folders, { one: "1 folder", other: `${folders} folders` })
+  return files === 0 ? foldersText : folders === 0 ? filesText : `${filesText} and ${foldersText}`
+}
+
 /**
  * What the workspaces pages say, namespace `web.workspaces`: the list, the Add workspace dialog,
  * the workspace and worktree pages, the Settings tabs and the close-session worktree choice. The
@@ -212,6 +219,36 @@ export const WorkspacesWebMessages = defineMessages("web.workspaces", {
       `No file changed in two copies at once: ${p.count} copies compared.`,
     radarShared: (p: { lots: string }) => `changed in ${p.lots}`,
     fixFolder: "I pick a folder that exists and is not a workspace yet.",
+    recipeSection: "What a new worktree gets",
+    recipeDescription:
+      "Files git ignores in my main checkout. A file is copied, a folder is cloned.",
+    recipeReadAt: (p: { at: number }, f: Formatters) => `Read from main · ${f.time(p.at)}`,
+    recipeReading: "Reading my main checkout",
+    recipeEmpty: "Nothing to bring: my main checkout has no file git ignores.",
+    recipeReadFailed: "My main checkout could not be read",
+    recipeTruncated: "Only the first 5,000 ignored entries were read.",
+    recipeList: "What a new worktree gets",
+    recipeBring: (p: { name: string }) => `Bring ${p.name} into a new worktree`,
+    recipeCount: (p: { files: number; folders: number }, f: Formatters) =>
+      counted(p.files, p.folders, f),
+    recipeSecret: "Secret",
+    recipeSecretHelp:
+      "Secret files go into worktrees I start, and into new branches made from the default one. A rule that checks out another branch gets none.",
+    recipeSettingsLocalHelp: "Daive's sessions read my main checkout's own.",
+    recipeLeftAlone: (p: { count: number }) => `And ${p.count} more, left alone.`,
+    recipeShowOthers: "Show the others",
+    recipeShowFewer: "Show fewer",
+    recipeClones: "This disk clones: a cloned folder shares its data until it changes.",
+    recipeLockSame: (p: { file: string; branch: string }) =>
+      `${p.file} is the same in my main checkout and on ${p.branch}.`,
+    recipeLockDiffers: (p: { file: string; branch: string }) =>
+      `${p.file} differs on ${p.branch}: cloned dependencies are a head start only.`,
+    recipeGets: (p: { files: number; folders: number }, f: Formatters) =>
+      p.files === 0 && p.folders === 0
+        ? "A new worktree gets nothing from my main checkout."
+        : `A new worktree gets ${counted(p.files, p.folders, f)}.`,
+    recipeLast: (p: { ms: number }, f: Formatters) =>
+      `The last one was ready in ${f.number(p.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s.`,
     preparedLabel: "Prepared",
     preparing: "Preparing",
     openRun: "Open the run",

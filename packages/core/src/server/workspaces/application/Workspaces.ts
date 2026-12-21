@@ -2,6 +2,7 @@ import {
   type Checkout,
   type CheckoutDiff,
   DEFAULT_WORKTREE_POLICY,
+  DEFAULT_WORKTREE_RECIPE,
   type PlannedPlacement,
   Refused,
   remotePathOf,
@@ -9,6 +10,7 @@ import {
   type WorkspaceGit,
   WorkspacesMessages,
   type WorktreePolicy,
+  type WorktreeRecipe,
   worktreePathFor,
 } from "@daive/sdk/contracts"
 import { ChildEnv } from "@daive/sdk/server"
@@ -28,6 +30,7 @@ import { workspaceIdOf } from "../domain/slug.ts"
 import { NAME_AT_MOST, type WorkspaceRecord } from "../domain/workspacesFile.ts"
 import { policyIssues } from "../domain/worktreePolicy.ts"
 import { GIT_POLL, GitReads } from "./GitReads.ts"
+import { recipeIssues } from "./recipeIssues.ts"
 import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
 import { type PlaceContext, WorktreePreparation } from "./WorktreePreparation.ts"
@@ -37,6 +40,7 @@ import { Worktrees } from "./Worktrees.ts"
 export interface WorkspacePatch {
   readonly name?: string
   readonly worktrees?: WorktreePolicy
+  readonly recipe?: WorktreeRecipe
 }
 
 /** A checkout made real: its workspace, its checkout and its folder. */
@@ -69,7 +73,7 @@ export class Workspaces extends Context.Service<
       readonly path: string
       readonly name?: string
     }) => Effect.Effect<Workspace, Refused>
-    /** Name, worktree policy. */
+    /** Name, worktree policy, worktree recipe. */
     readonly update: (id: string, patch: WorkspacePatch) => Effect.Effect<Workspace, Refused>
     /** Forgets it; never touches the folder. */
     readonly remove: (id: string) => Effect.Effect<void, Refused>
@@ -131,6 +135,7 @@ export class Workspaces extends Context.Service<
             defaultBranch: facts.defaultBranch,
             available: there && (record.kind === "folder" || facts.repository),
             worktrees: record.worktrees,
+            recipe: record.recipe ?? DEFAULT_WORKTREE_RECIPE,
             addedAt: record.addedAt,
           }
         })
@@ -280,6 +285,16 @@ export class Workspaces extends Context.Service<
                 .check(root)
                 .pipe(Effect.mapError((error) => refused(error.message, "worktrees.root")))
             }
+            if (patch.recipe !== undefined) {
+              const issues = recipeIssues(patch.recipe)
+              if (issues.length > 0) {
+                return yield* new Refused({
+                  message: WorkspacesMessages.text("recipeRefused"),
+                  issues: issues.map((it) => ({ ...it, at: `recipe.${it.at ?? ""}` })),
+                })
+              }
+            }
+            const recipe = patch.recipe
             yield* records.change((current) =>
               current.some((it) => it.id === id)
                 ? Effect.succeed([
@@ -297,6 +312,7 @@ export class Workspaces extends Context.Service<
                                     branch: patch.worktrees.branch.trim(),
                                   },
                                 }),
+                            ...(recipe === undefined ? {} : { recipe }),
                           }
                         : it,
                     ),

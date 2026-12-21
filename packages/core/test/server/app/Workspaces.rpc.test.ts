@@ -1,4 +1,9 @@
-import { Refused, type Workspace, type WorkspaceGit } from "@daive/sdk/contracts"
+import {
+  DEFAULT_WORKTREE_RECIPE,
+  Refused,
+  type Workspace,
+  type WorkspaceGit,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
@@ -130,6 +135,86 @@ describe("workspaces over WebSocket", () => {
         assert.strictEqual(keyOf(unknown), "core.workspaces.unknown")
       }),
     ),
+  )
+
+  it.live(
+    "reads the recipe from the main checkout, saves my switches, and the next worktree follows",
+    () =>
+      withApp((userHome) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const fs = yield* FileSystem.FileSystem
+          yield* commit(`${userHome}/api`, { ".gitignore": "node_modules/\n.env.local\n" }).pipe(
+            Effect.provide(WorkspacePortsAt(`${userHome}/..`)),
+          )
+          yield* write(userHome, {
+            "api/.env.local": "API_KEY=mine\n",
+            "api/node_modules/left-pad/index.js": "export default 1\n",
+          })
+          const api = yield* client.AddWorkspace({ path: "~/api" })
+          assert.deepStrictEqual(api.recipe, DEFAULT_WORKTREE_RECIPE)
+
+          const read = yield* client.PreviewWorktreeRecipe({ id: "api" })
+          assert.deepStrictEqual(
+            read.groups.map((group) => [group.name, group.files, group.folders]),
+            [
+              [".env.local", 1, 0],
+              ["node_modules", 0, 1],
+            ],
+          )
+
+          // Off: saved with the workspace, seen on the stream the pages watch.
+          const recipe = {
+            ...DEFAULT_WORKTREE_RECIPE,
+            choices: [{ name: "node_modules", take: false }],
+          }
+          const saved = yield* client.UpdateWorkspace({ id: "api", recipe })
+          assert.deepStrictEqual(saved.recipe, recipe)
+          const watched = yield* first(client.WatchWorkspaces(), (all) =>
+            all.some((one) => one.id === "api" && one.recipe.choices.length === 1),
+          )
+          assert.deepStrictEqual(watched.find((one) => one.id === "api")?.recipe, recipe)
+
+          const placed = yield* (yield* Workspaces).place(
+            "api",
+            { _tag: "Isolated", name: "next", branch: "next", base: null },
+            BY_ME,
+          )
+          assert.isFalse(yield* fs.exists(`${placed.path}/node_modules`))
+          assert.strictEqual(
+            yield* fs.readFileString(`${placed.path}/.env.local`),
+            "API_KEY=mine\n",
+          )
+        }),
+      ),
+  )
+
+  it.live(
+    "refuses a recipe that does not fit, naming its fields, and previews no plain folder",
+    () =>
+      withApp((userHome) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.AddWorkspace({ path: "~/api" })
+          yield* client.AddWorkspace({ path: `${userHome}/notes` })
+          const refused = yield* Effect.flip(
+            client.UpdateWorkspace({
+              id: "api",
+              recipe: {
+                ...DEFAULT_WORKTREE_RECIPE,
+                env: [{ name: "DAIVE_PORT", value: "1" }],
+                setup: { command: "a\nb", timeoutMinutes: 5 },
+              },
+            }),
+          )
+          assert.strictEqual(keyOf(refused), "core.workspaces.recipeRefused")
+          assert.deepStrictEqual(fieldsOf(refused), ["recipe.env.0.name", "recipe.setup.command"])
+          const folder = yield* Effect.flip(client.PreviewWorktreeRecipe({ id: "notes" }))
+          assert.strictEqual(keyOf(folder), "core.workspaces.notGit")
+          const unknown = yield* Effect.flip(client.PreviewWorktreeRecipe({ id: "nope" }))
+          assert.strictEqual(keyOf(unknown), "core.workspaces.unknown")
+        }),
+      ),
   )
 
   it.live("watches the git of a workspace, then removes a worktree once nothing is lost", () =>
