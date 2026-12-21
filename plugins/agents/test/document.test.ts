@@ -15,6 +15,8 @@ import {
   documentOfTemplate,
   emptyDocument,
   environmentIssues,
+  ISSUE,
+  READ_ISSUE as ISSUE_READ,
   isEnvironmentIssue,
   MERGE_REQUEST,
   modeOf,
@@ -334,10 +336,18 @@ describe("words and names", () => {
 describe("the templates", () => {
   const render = (text: Text) => ("literal" in text ? text.literal : text.key)
 
-  it("are five, each a valid agent with no problem", () => {
+  it("are seven, each a valid agent with no problem", () => {
     assert.deepStrictEqual(
       TEMPLATES.map((one) => one.id),
-      ["review", "fix-ci", "address-threads", "implement", "rebase"],
+      [
+        "review",
+        "fix-ci",
+        "address-threads",
+        "implement",
+        "rebase",
+        "work-on-issue",
+        "refine-issue",
+      ],
     )
     for (const template of TEMPLATES) {
       const document = documentOfTemplate(template, render)
@@ -350,13 +360,44 @@ describe("the templates", () => {
     }
   })
 
-  it("ask before acting, and reach GitLab only through its operations", () => {
+  it("ask before acting, and reach another service only through its operations", () => {
     for (const template of TEMPLATES) {
       assert.strictEqual(template.document.autonomy, "ask", template.id)
       for (const tool of template.document.tools ?? []) {
-        assert.isTrue(tool.startsWith("gitlab."), tool)
+        assert.isTrue(tool === "linear.read_issue" || tool.startsWith("gitlab."), tool)
       }
     }
+  })
+
+  it("read an issue and write nothing on it", () => {
+    for (const id of ["work-on-issue", "refine-issue"]) {
+      const template = templateOf(id)
+      assert.deepStrictEqual(template?.document.tools, [ISSUE_READ])
+      assert.strictEqual(template?.document.effects, "local", id)
+      assert.deepStrictEqual(template?.kinds, [ISSUE], id)
+    }
+  })
+
+  it("bind an issue's fields, and recommend refining at the stage refine", () => {
+    const work = templateOf("work-on-issue")
+    assert.deepStrictEqual(work?.document.bindings[0]?.inputs, {
+      issue: { from: "target" },
+      name: { from: "target", field: "name" },
+      base: { from: "target", field: "base_branch" },
+      description: { from: "target", field: "description" },
+    })
+    assert.deepStrictEqual(work?.document.placement, {
+      _tag: "Isolated",
+      name: "name",
+      base: "base",
+      branch: "target",
+    })
+    const refine = templateOf("refine-issue")
+    assert.deepStrictEqual(refine?.document.bindings[0]?.recommendAt, ["refine"])
+    assert.deepStrictEqual(refine?.document.bindings[0]?.inputs?.description, {
+      from: "target",
+      field: "description",
+    })
   })
 
   it("say they write outside when one of their tools posts", () => {
@@ -386,6 +427,19 @@ describe("the templates", () => {
       "rebase",
     ])
     assert.deepStrictEqual(ids(availableTemplates([])), [])
+  })
+
+  it("show the two issue ones only when the project has the issue kind", () => {
+    const ids = (templates: ReadonlyArray<AgentTemplate>) => templates.map((one) => one.id)
+    assert.deepStrictEqual(ids(availableTemplates(["workspace", "worktree", ISSUE])), [
+      "implement",
+      "work-on-issue",
+      "refine-issue",
+    ])
+    assert.notInclude(
+      ids(availableTemplates(["workspace", "worktree", MERGE_REQUEST])),
+      "refine-issue",
+    )
   })
 
   it("give an input its words as the person read them", () => {
