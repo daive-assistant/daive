@@ -8,6 +8,8 @@ export const RadarHandlers = RadarRpcs.toLayer(
     const radar = yield* Radar
     return RadarRpcs.of({
       WatchRadar: () => radar.changes,
+      ListCollisionBlocks: ({ id }) => radar.blocks(id),
+      TellCollision: ({ id, keeps, seen }) => radar.tell(id, keeps, seen),
     })
   }),
 )
