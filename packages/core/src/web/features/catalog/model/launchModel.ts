@@ -18,6 +18,7 @@ import {
   type LaunchPlan,
   literal,
   type MenuContext,
+  NEW_SESSION,
   type Need,
   NO_CHOICES,
   type PlannedPlacement,
@@ -29,6 +30,7 @@ import {
   rankOf,
   ranksFor,
   readKeyOf,
+  SESSION_ACTION_KIND,
   type Subject,
   subjectKey,
   type TargetRef,
@@ -41,12 +43,6 @@ import {
 import { CatalogWebMessages } from "../messages.ts"
 
 const text = CatalogWebMessages.text
-
-/** The core's own action kind that opens a session. */
-export const SESSION_ACTION_KIND = "session"
-
-/** "New session": the core's session in a workspace's own folder. */
-export const NEW_SESSION: Subject = { kind: SESSION_ACTION_KIND, name: "new" }
 
 /** Whether launching `subject` opens a session I go to at once. */
 export const opensSession = (subject: Subject): boolean => subject.kind === SESSION_ACTION_KIND

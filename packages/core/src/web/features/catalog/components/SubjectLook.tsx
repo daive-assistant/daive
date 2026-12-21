@@ -1,9 +1,8 @@
 import type { Subject } from "@daive/sdk/contracts"
 import { KindIcon, type LucideIcon, type Tint } from "@daive/sdk/ui"
-import { useActionLooks } from "@daive/sdk/web"
+import { SESSION_ACTION_KIND, useActionLooks } from "@daive/sdk/web"
 import { MessagesSquare, Zap } from "lucide-react"
 import { useCallback } from "react"
-import { SESSION_ACTION_KIND } from "../model/launchModel.ts"
 
 /** How a kind of action looks: its icon and its tint. */
 export interface SubjectLook {

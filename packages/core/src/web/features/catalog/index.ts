@@ -30,11 +30,9 @@ export { CatalogWebMessages } from "./messages.ts"
 export {
   checkoutText,
   kindLabelOf,
-  NEW_SESSION,
   needTexts,
   openingOf,
   paletteLaunchables,
-  SESSION_ACTION_KIND,
   type TargetOpening,
 } from "./model/launchModel.ts"
 export { blockedNextStep, needsWorkspace, sharedReasons } from "./model/menuModel.ts"
