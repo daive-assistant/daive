@@ -1,10 +1,12 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { Subject } from "../actions/Action.ts"
 import { MoveTo } from "../queue/rank.ts"
 import { KnownChecks } from "../receipts/checks.ts"
 import { Refused } from "../values/Refused.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
+import { OfferSight, OfferStanding, SessionListen } from "./Listen.ts"
 import { QuotaView } from "./Quota.ts"
 import {
   PastSession,
@@ -286,6 +288,37 @@ export class SessionRpcs extends RpcGroup.make(
   Rpc.make("ListSessionSubagents", {
     payload: { id: Schema.String },
     success: Schema.Array(SubagentInfo),
+    error: Refused,
+  }),
+  /**
+   * Where the offers of `listens` by the action `listener` stand: whether each asks me first or
+   * starts alone as I allowed, and what I would allow now (`sight`, `null` when it offers nothing
+   * Daive knows). Read only.
+   */
+  Rpc.make("ListOfferStandings", {
+    payload: { listener: Subject, listens: Schema.Array(SessionListen) },
+    success: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        standing: OfferStanding,
+        sight: Schema.NullOr(OfferSight),
+      }),
+    ),
+    error: Refused,
+  }),
+  /**
+   * My yes to the offer of `listen` by `listener` starting alone, on what I saw (`seen`,
+   * `offerSeenOf` of its sight): kept on this machine, never in a file. Only `OfferAloneSwitch`
+   * sends it. Refused `core.sessions.offerChanged` when what it would start is no longer what I
+   * saw, `core.sessions.offerUnknown` when Daive does not know the agent it offers.
+   */
+  Rpc.make("AllowOfferAlone", {
+    payload: { listener: Subject, listen: SessionListen, seen: Schema.String },
+    error: Refused,
+  }),
+  /** The offer `id` of `listener` asks me first again, at once, even in a session already open. */
+  Rpc.make("AskOfferFirst", {
+    payload: { listener: Subject, id: Schema.String },
     error: Refused,
   }),
   /** The most recent sessions Claude Code keeps on this machine. */

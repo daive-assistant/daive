@@ -44,6 +44,11 @@ export const EventLetterLine = ({ text }: { readonly text: string }) => {
           ) : null}
         </ul>
         <span aria-hidden className="h-px flex-1 bg-border" />
+        {(letter?.offers ?? []).map((offer) => (
+          <span key={offer.key} className="shrink-0 text-tertiary">
+            {t("letter.offers", { label: offer.label })}
+          </span>
+        ))}
         <Button
           size="sm"
           variant="ghost"

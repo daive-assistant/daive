@@ -2,6 +2,7 @@ import { SessionRpcs } from "@daive/sdk/contracts"
 import { Effect } from "effect"
 import { Workspaces } from "../../workspaces/index.ts"
 import { HeldSessions } from "../application/HeldSessions.ts"
+import { OfferApprovals } from "../application/OfferApprovals.ts"
 import { PathCompletions } from "../application/PathCompletions.ts"
 import { PausedTurns } from "../application/PausedTurns.ts"
 import { Quota } from "../application/Quota.ts"
@@ -16,7 +17,8 @@ import { SessionSubagents } from "../ports/SessionSubagents.ts"
  * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota` (with what Daive
  * spent, `QuotaSpend`), the paths of `@`
  * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`, the tasks to
- * `SessionTasks`, the subagents a session is offered to `SessionSubagents`.
+ * `SessionTasks`, the subagents a session is offered to `SessionSubagents`, my yeses to an offer
+ * starting alone to `OfferApprovals`.
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
@@ -30,6 +32,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const pauses = yield* PausedTurns
     const tasks = yield* SessionTasks
     const subagents = yield* SessionSubagents
+    const offers = yield* OfferApprovals
     return SessionRpcs.of({
       WatchSessions: () => sessions.changes,
       CreateSession: ({ workspace, title }) =>
@@ -56,6 +59,10 @@ export const SessionHandlers = SessionRpcs.toLayer(
             })),
           ),
         ),
+      ListOfferStandings: ({ listener, listens }) =>
+        Effect.forEach(listens, (listen) => offers.standing(listener, listen)),
+      AllowOfferAlone: ({ listener, listen, seen }) => offers.allow(listener, listen, seen),
+      AskOfferFirst: ({ listener, id }) => offers.askFirst(listener, id),
       ResumeSession: ({ id }) => sessions.resume(id),
       WatchSessionDraft: ({ id }) => sessions.drafts(id),
       WatchSessionSlashCommands: ({ id }) => sessions.slashCommands(id),

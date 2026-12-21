@@ -49,12 +49,23 @@ export {
   type SleepCall,
   type SleepOutcome,
 } from "./application/HeldSessions.ts"
+export {
+  OFFER_APPROVALS_FILE_NAME,
+  OfferApprovals,
+  type OfferView,
+} from "./application/OfferApprovals.ts"
 export { PathCompletions } from "./application/PathCompletions.ts"
 export { PausedTurns } from "./application/PausedTurns.ts"
 export { refusedForSession } from "./application/Permissions.ts"
 export { QUOTA_POLL, QUOTA_READINGS_KEPT, Quota } from "./application/Quota.ts"
 export { SessionCommands } from "./application/SessionCommands.ts"
-export { type Letter, SessionInbox, senderOf } from "./application/SessionInbox.ts"
+export {
+  type Letter,
+  type OfferedBecause,
+  type OfferedInLetter,
+  SessionInbox,
+  senderOf,
+} from "./application/SessionInbox.ts"
 export { SessionRequests } from "./application/SessionRequests.ts"
 export { createInWorkspace, PauseTiming, PROCESSES_AT_MOST } from "./application/SessionsLive.ts"
 export { type SentTasks, SessionTasks } from "./application/SessionTasks.ts"
@@ -133,6 +144,8 @@ export { SessionHandlers } from "./rpc/handlers.ts"
  * `SessionRequests` (a request answered by doing something, a launch card's), the
  * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself,
  * the `ReceiptChecks` (what a folder calls its checks) and the `SessionTasks` of each session.
+ * `OfferApprovals` (my yeses to an offer starting alone) is composed by the app, beside the port
+ * `SessionSubagents` it reads.
  * Needs the `ClaudeCode`, `SessionNotices` and `WriteNotes` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
  * the workspaces' `Worktrees` and `GitRunner`, and the platform's file system and
  * `ChildProcessSpawner`.

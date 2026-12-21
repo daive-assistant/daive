@@ -701,6 +701,10 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     "subagent.key": (p: { key: string }) => `agent · ${p.key}`,
     "subagent.on": (p: { target: string }) => `on ${p.target}`,
     "subagent.words": "Claude's words",
+    "subagent.because": (p: { event: string; target: string; time: number }, f: Formatters) =>
+      p.target === ""
+        ? `after “${p.event}” ${f.time(p.time)}`
+        : `after “${p.event}” on ${p.target} ${f.time(p.time)}`,
     "subagent.task": "The task Claude gives it",
     "subagent.reset": "Back to Claude's",
     "subagent.edited": (p: { label: string }) =>
@@ -740,6 +744,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
         : `${p.event} · ${p.target} · ${f.time(p.time)}`,
     "letter.more": (p: { count: number }) => `and ${p.count} more`,
     "letter.read": "What Claude read",
+    "letter.offers": (p: { label: string }) => `Offers ${p.label}`,
     "letter.unread": "Hide what Claude read",
     "letter.next": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, {

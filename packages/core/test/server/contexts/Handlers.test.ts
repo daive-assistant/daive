@@ -13,6 +13,7 @@ import {
 import {
   NoSpend,
   NoSubagents,
+  OfferApprovals,
   ScriptedClaudeCode,
   ScriptedHub,
   SessionHandlers,
@@ -37,6 +38,8 @@ import { WorkspacePortsAt } from "../workspaces/ports.ts"
  */
 const contextsAt = (directory: string) => {
   const services = SessionsLive.pipe(
+    // As `makeApp` composes it, beside the port of the subagents.
+    Layer.provideMerge(OfferApprovals.layer),
     Layer.provideMerge(
       Layer.mergeAll(
         SilentNotices.layer,
