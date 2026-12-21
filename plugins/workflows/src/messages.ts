@@ -345,6 +345,14 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "refused.askUnknown": (p: { step: string; input: string }) =>
       `${p.input} of ${p.step} is not an input of a step that can be asked.`,
 
+    // The templates of New
+    "template.threeReviewers.label": "Three reviewers",
+    "template.threeReviewers.description":
+      "Three reviews of a merge request side by side: security, tests and clarity.",
+    "template.fixUntilGreen.label": "Review, then fix until green",
+    "template.fixUntilGreen.description":
+      "A review, fixes until the pipeline passes, then the comments after my yes.",
+
     // What is wrong with a workflow's file
     "issue.empty": "No step yet.",
     "issue.fileName": (p: { name: string }) =>
