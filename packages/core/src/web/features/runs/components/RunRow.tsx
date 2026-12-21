@@ -6,7 +6,7 @@ import { Folder } from "lucide-react"
 import { TargetChip, useSubjectLook } from "../../catalog/index.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { durationOf, runRoute } from "../model/runsModel.ts"
-import { ExitBadge, LimitBadge, ReadOutsideBadge } from "./RunBadges.tsx"
+import { DryRunBadge, ExitBadge, LimitBadge, ReadOutsideBadge } from "./RunBadges.tsx"
 import { useKindWord } from "./useKindWord.ts"
 
 /**
@@ -46,8 +46,10 @@ export const RunRow = ({
         run.result === null &&
         run.exit === null &&
         run.limit === null &&
-        !run.readOutside ? undefined : (
+        !run.readOutside &&
+        run.shadow !== true ? undefined : (
           <>
+            {run.shadow === true ? <DryRunBadge /> : null}
             {run.result === null ? null : (
               <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
             )}

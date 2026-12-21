@@ -54,6 +54,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
+  FlaskConical,
   FolderPlus,
   Hourglass,
   Play,
@@ -407,12 +408,25 @@ const LaunchBody = ({
       : QueueMessages.text("folderRisk", { action, folder: queueStart.folder })
   }
 
-  /** Launches what is planned; `start` (Start now) is how it leaves the queue. */
-  const submit = async (how?: RunStart) => {
+  /**
+   * Its kind says it can run dry, and it does more than read: "Dry run" is offered, which holds
+   * what it would write through Daive (`LaunchRequest.shadow`).
+   */
+  const dryRunnable =
+    !session &&
+    launchable.effects !== "read" &&
+    catalog.actionKinds.some((one) => one.kind === launchable.subject.kind && one.dryRuns === true)
+
+  /**
+   * Launches what is planned; `start` (Start now) is how it leaves the queue; `dry`, as a dry run,
+   * whose page I read next.
+   */
+  const submit = async (how?: RunStart, dry = false) => {
     if (planned.request === null) return
     setBusy(true)
+    const request = dry ? { ...planned.request, shadow: true as const } : planned.request
     const exit = await start({
-      payload: { request: planned.request, ...(how === undefined ? {} : { start: how }) },
+      payload: { request, ...(how === undefined ? {} : { start: how }) },
     })
     if (Exit.isSuccess(exit)) {
       const run = exit.value.run
@@ -422,11 +436,14 @@ const LaunchBody = ({
       }
       if (pick !== null && pick.value !== null) rememberWorkspace(pick.value)
       // A session I asked for: its page, once the run opened it; the run's otherwise. Asked to
-      // stay, the dialog only closes: the caller shows the new session where it is.
-      const opened = after !== "stay" && session ? await sessionOf(run.id) : null
+      // stay, the dialog only closes: the caller shows the new session where it is. A dry run's
+      // page is the run's: what it held is there.
+      const opened = after !== "stay" && session && !dry ? await sessionOf(run.id) : null
       // A kind whose runs lead to a page of Daive: that page, once it has it.
       const page =
-        after !== "stay" && opensPage(catalog, launchable.subject) ? await pageOf(run.id) : null
+        after !== "stay" && !dry && opensPage(catalog, launchable.subject)
+          ? await pageOf(run.id)
+          : null
       setBusy(false)
       closeLaunch()
       const route = routeAfterLaunch(
@@ -458,7 +475,8 @@ const LaunchBody = ({
   }
 
   // Mod+Enter launches from anywhere in the dialog; Mod+Alt+Enter starts it now (a session I open
-  // starts at once: it launches).
+  // starts at once: it launches); Mod+Shift+Enter is a dry run, read first so that it never
+  // launches for real, and does nothing where no dry run is offered.
   const submitRef = useRef(submit)
   submitRef.current = submit
   const startNowRef = useRef(startNow)
@@ -469,12 +487,14 @@ const LaunchBody = ({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return
       event.preventDefault()
-      if (event.altKey && !session) startNowRef.current()
+      if (event.shiftKey) {
+        if (dryRunnable) void submitRef.current(undefined, true)
+      } else if (event.altKey && !session) startNowRef.current()
       else void submitRef.current()
     }
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
-  }, [ready, session])
+  }, [ready, session, dryRunnable])
 
   const kindLabel = show(kindLabelOf(catalog, launchable.subject))
   const description = show(launchable.description)
@@ -564,6 +584,19 @@ const LaunchBody = ({
           <Button variant="secondary" onClick={closeLaunch}>
             {t("cancel")}
           </Button>
+          {dryRunnable ? (
+            <Button
+              variant="secondary"
+              icon={FlaskConical}
+              title={t("dryRunHint")}
+              disabled={!ready}
+              onClick={() => void submit(undefined, true)}
+              shortcut="mod+shift+enter"
+              showShortcut
+            >
+              {t("dryRun")}
+            </Button>
+          ) : null}
           <Button
             ref={primary}
             variant="primary"

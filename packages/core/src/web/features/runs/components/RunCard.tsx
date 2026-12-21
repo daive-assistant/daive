@@ -24,6 +24,7 @@ import { resumeRunAtom, sessionRunsAtom, stopRunAtom } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { cardCountsOf, cardRunsOf, cardShownOf, tellOf } from "../model/runCard.ts"
 import { againOf, asksMe, durationOf, movesOf, runRoute } from "../model/runsModel.ts"
+import { DryRunBadge } from "./RunBadges.tsx"
 import { useNow } from "./useNow.ts"
 import { WaitList } from "./WaitView.tsx"
 
@@ -180,6 +181,7 @@ const RunLine = ({ run, named }: { readonly run: RunSummary; readonly named: boo
             </>
           )}
         </span>
+        {run.shadow === true ? <DryRunBadge /> : null}
         {run.result === null ? null : (
           <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
         )}

@@ -56,6 +56,34 @@ export const RunsWebMessages = defineMessages("web.runs", {
     readOutside: "Read outside text",
     readOutsideHint:
       "An input or a tool of this run came from people outside. Every write to the outside asks for my consent, unless the action as I approved it declares it.",
+    dryRun: "Dry run",
+    dryRunHint:
+      "Held what it would have written through Daive: nothing of that was sent. What it did otherwise was real.",
+    runForReal: "Run for real",
+    "dryRun.held": (p: { n: number }, f: Formatters) =>
+      `Daive held ${f.plural(p.n, { one: "1 write", other: `${f.number(p.n)} writes` })}. Nothing was sent through Daive.`,
+    "dryRun.notHeldTitle": "What is not held?",
+    "dryRun.heldBody":
+      "Every write through Daive, and everything Claude Code asks permission for. Daive says no and keeps it here.",
+    "dryRun.heldLabel": "Held:",
+    "dryRun.notHeldLabel": "Not held:",
+    "dryRun.notHeldBody":
+      "What a script's own code does (its commands, files and network calls are real), and what Claude Code does without asking.",
+    "dryRun.differentLabel": "Different from a real run:",
+    "dryRun.differentBody":
+      "this session read none of my Claude Code settings (no CLAUDE.md, hooks or MCP servers), and could not edit files or run the commands it asked for.",
+    "dryRun.wouldHave": "Would have",
+    "dryRun.empty": "It would have written nothing.",
+    "dryRun.error": "Could not read what this dry run held.",
+    "dryRun.retry": "Retry",
+    "dryRun.loading": "Reading what this dry run held",
+    "dryRun.dropped": (p: { n: number }, f: Formatters) =>
+      `${f.number(p.n)} more ${p.n === 1 ? "was" : "were"} held and not kept.`,
+    "dryRun.claudeAsked": "Claude Code asked · Daive said no",
+    "dryRun.runCommand": "Run a command",
+    "dryRun.useTool": (p: { tool: string }) => `Use ${p.tool}`,
+    "dryRun.inputCut": "Cut: the request was longer.",
+    "dryRun.step": (p: { step: string }) => `Step ${p.step}`,
     notFoundTitle: "Run not found",
     notFoundDescription: "Daive keeps no run with this ID.",
     backToRuns: "See runs",

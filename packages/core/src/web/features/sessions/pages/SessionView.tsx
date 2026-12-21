@@ -1,6 +1,6 @@
 import { ReceiptsMessages, type Session, type SessionOptions } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { SplitPane } from "@daive/sdk/ui"
+import { Banner, SplitPane } from "@daive/sdk/ui"
 import {
   failureTextOf,
   navigate,
@@ -11,6 +11,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
+import { FlaskConical } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { CheckoutChanges } from "../../workspaces/index.ts"
@@ -493,6 +494,11 @@ export const SessionView = ({
               onPickTurn={showTurn}
               search={search}
             />
+            {session.grant.shadow ? (
+              <Banner tone="info" icon={FlaskConical} variant="page">
+                {t("dryRunSession")}
+              </Banner>
+            ) : null}
             <div className="relative flex min-h-0 flex-1 bg-raised">
               {/* Always split: the conversation is never remounted when a side comes or goes. */}
               <SplitPane
