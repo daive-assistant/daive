@@ -113,6 +113,28 @@ describe("fitsAfter", () => {
     ])
   })
 
+  it("fills the inputs its binding takes from the target with the target, never asked", () => {
+    const bound = action("agent:fix-findings", {
+      inputs: [
+        input("mr", { target: MR }),
+        input("branch", "branch"),
+        input("findings", FINDINGS),
+      ],
+      bindings: [
+        {
+          kind: MR,
+          role: "mr",
+          inputs: { mr: { from: "target" }, branch: { from: "target", field: "source_branch" } },
+        },
+      ],
+    })
+    const [fixed] = fitsAfter(GAVE, MR, [bound])
+    expect(fixed?.ready).toBe(true)
+    expect(fixed?.inputs).toEqual([
+      { input: "findings", taken: "findings", candidates: [], needed: true },
+    ])
+  })
+
   it("does not count an input with a default as missing", () => {
     const withDefault = action("agent:port", {
       inputs: [{ ...input("branch", "branch"), default: "main" }],

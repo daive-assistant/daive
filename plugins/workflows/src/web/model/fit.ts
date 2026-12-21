@@ -61,9 +61,28 @@ const takesKind = (launchable: Launchable, kind: string): boolean =>
 /** Whether `a` and `b` are the very same type. */
 const sameType = (a: FieldType, b: FieldType): boolean => JSON.stringify(a) === JSON.stringify(b)
 
-/** How each required input of `launchable` is filled by `outputs`. */
-const fillsOf = (launchable: Launchable, outputs: ReadonlyArray<Gave>): ReadonlyArray<Filled> =>
-  launchable.inputs.filter(isRequired).map((input) => {
+/** The inputs the binding of `launchable` on a target of `kind` fills from that target. */
+const boundBy = (launchable: Launchable, kind: string | null): ReadonlySet<string> => {
+  if (kind === null) return new Set()
+  const binding =
+    launchable.bindings.find((one) => one.kind === kind) ??
+    launchable.bindings.find((one) => one.kind === ANY_KIND)
+  return new Set(Object.keys(binding?.inputs ?? {}))
+}
+
+/**
+ * How each required input of `launchable` is filled by `outputs`; those its binding fills from the
+ * run's target of kind `target` are the target's, never asked.
+ */
+const fillsOf = (
+  launchable: Launchable,
+  outputs: ReadonlyArray<Gave>,
+  target: string | null,
+): ReadonlyArray<Filled> => {
+  const bound = boundBy(launchable, target)
+  return launchable.inputs
+    .filter((input) => isRequired(input) && !bound.has(input.name))
+    .map((input) => {
     const needed = input.default === undefined
     const named = outputs.find(
       (output) => output.name === input.name && assignable(output.type, input.type),
@@ -82,12 +101,14 @@ const fillsOf = (launchable: Launchable, outputs: ReadonlyArray<Gave>): Readonly
       needed,
     }
   })
+}
 
 /**
  * The actions that may come after a run that gave `outputs` on a target of kind `target` (`null`:
  * none), ranked as `Then` shows them. Each required input is filled by the output of its name
  * that fits its type, else by the output of its very type when it is the only one; a tie leaves
- * it empty, its candidates first. The target passes when the action takes its kind. An action comes when it
+ * it empty, its candidates first. The target passes when the action takes its kind, and fills the
+ * inputs its binding takes from it. An action comes when it
  * takes the target or one output at least; one with an issue never comes.
  *
  * Rank: all filled first, then the number of inputs taken, then how often it was launched after
@@ -105,7 +126,7 @@ export const fitsAfter = (
     const onTarget = target !== null && takesKind(launchable, target)
     // An action that needs a target the run had none of, or another kind of, cannot follow it.
     if (launchable.bindings.length > 0 && !onTarget) continue
-    const inputs = fillsOf(launchable, outputs)
+    const inputs = fillsOf(launchable, outputs, onTarget ? target : null)
     const taken = inputs.filter((one) => one.taken !== null).length
     if (!onTarget && taken === 0) continue
     const missing = inputs.filter((one) => one.taken === null && one.needed).map((one) => one.input)
