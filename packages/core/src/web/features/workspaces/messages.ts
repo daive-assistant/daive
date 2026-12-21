@@ -285,6 +285,23 @@ export const WorkspacesWebMessages = defineMessages("web.workspaces", {
     recipeEnvAdd: "Add",
     recipeEnvRemove: (p: { name: string }) => `Remove ${p.name || "this variable"}`,
     recipeEnvTemplates: "{port}, {port+1} and {name} are filled in for each worktree.",
+    recipeSetup: "Setup command",
+    recipeSetupHelp:
+      "Run by my shell in each new worktree that is mine, before its session opens. Its output goes into the run's log.",
+    recipeSetupMinutes: "Stops after",
+    recipeSetupMinutesUnit: "min",
+    recipeSetupSuggested: (p: { command: string }) => `Suggested: ${p.command}`,
+    recipeSetupUse: "Use this",
+    setupFailed: (p: { code: number }) => `Setup failed: exited with ${p.code}`,
+    setupFailedWhy: "Setup failed:",
+    setupLabel: "Setup",
+    setupCopy: "Copy the setup command",
+    setupDone: (p: { ms: number }, f: Formatters) =>
+      `Done in ${f.number(p.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
+    setupExited: (p: { code: number }) => `Failed: exited with ${p.code}`,
+    setupStopped: "Failed:",
+    setupRunning: "Running",
+    setupNotRun: "Not run:",
     staleLockfile: (p: { file: string }) =>
       `${p.file} differs from the one its dependencies were cloned with: they are a head start only.`,
   },

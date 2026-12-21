@@ -8,6 +8,8 @@ import {
   withChoice,
   withEnv,
   withPorts,
+  withSetup,
+  withSetupMinutes,
 } from "./recipeModel.ts"
 
 const group = (name: string, files: number, folders: number, examples: Array<string> = [name]) => ({
@@ -177,5 +179,23 @@ describe("the ports and the variables of the form", () => {
     ])
     expect(withEnv(two, 0, null).env).toEqual([{ name: "API", value: "x" }])
     expect(DEFAULT_WORKTREE_RECIPE.env).toEqual([])
+  })
+})
+
+describe("the setup command", () => {
+  it("is none while its field is empty, and keeps its minutes as I type", () => {
+    const typed = withSetup(DEFAULT_WORKTREE_RECIPE, "pnpm install")
+    expect(typed.setup).toEqual({ command: "pnpm install", timeoutMinutes: 10 })
+    const longer = withSetupMinutes(typed, "25")
+    expect(withSetup(longer, "pnpm i").setup).toEqual({ command: "pnpm i", timeoutMinutes: 25 })
+    expect(withSetup(longer, "").setup).toBeNull()
+  })
+
+  it("stops after 1 to 60 minutes, and has none without a command", () => {
+    const typed = withSetup(DEFAULT_WORKTREE_RECIPE, "make")
+    expect(withSetupMinutes(typed, "90").setup?.timeoutMinutes).toBe(60)
+    expect(withSetupMinutes(typed, "0").setup?.timeoutMinutes).toBe(1)
+    expect(withSetupMinutes(typed, "").setup?.timeoutMinutes).toBe(1)
+    expect(withSetupMinutes(DEFAULT_WORKTREE_RECIPE, "5")).toBe(DEFAULT_WORKTREE_RECIPE)
   })
 })

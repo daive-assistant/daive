@@ -6,6 +6,7 @@ import {
   isUnderWay,
   remotePathOf,
   type Session,
+  type Text,
   type Workspace,
   type Worktree,
   type WorktreePolicy,
@@ -233,7 +234,8 @@ export const forcedRemovalBlockOf = (
  * The state a worktree's line tells of its preparation; `null`: Daive did not prepare it (not its
  * own, or made before it prepared any).
  * - `preparing`, with the run whose log says where it is;
- * - `ready`, with the time it took and how many paths were left out;
+ * - `ready`, with the time it took, how many paths were left out, and its setup when it failed
+ *   (its exit code, or why it has none), with the run whose log holds what it printed;
  * - `interrupted`: Daive stopped while preparing it; the next launch there finishes it.
  */
 export type PreparedState =
@@ -243,6 +245,11 @@ export type PreparedState =
       readonly ms: number
       readonly leftOut: number
       readonly heldBack: boolean
+      readonly setupFailed: {
+        readonly exitCode: number | null
+        readonly why: Text | null
+        readonly run: string | null
+      } | null
     }
   | { readonly _tag: "interrupted" }
 
@@ -259,6 +266,10 @@ export const preparedStateOf = (prepared: Worktree["prepared"]): PreparedState |
         ms: Math.max(0, (prepared.endedAt ?? prepared.startedAt) - prepared.startedAt),
         leftOut: prepared.skipped.length,
         heldBack: prepared.heldBack,
+        setupFailed:
+          prepared.setup?.state === "failed"
+            ? { exitCode: prepared.setup.exitCode, why: prepared.setup.why, run: prepared.run }
+            : null,
       }
   }
 }

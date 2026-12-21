@@ -42,6 +42,11 @@ export interface ShellRun {
   readonly stop?: Deferred.Deferred<void>
   /** Told what it printed so far, every 250 ms when it changed. */
   readonly onPrinted?: (now: Outputs) => Effect.Effect<void>
+  /**
+   * Told each piece it prints as it comes, either stream, never cut (a worktree's setup, into its
+   * run's log, which keeps its own cap).
+   */
+  readonly onChunk?: (chunk: string) => Effect.Effect<void>
 }
 
 /** The number of each signal, by its name (`SIGTERM` → 15). */
@@ -114,7 +119,7 @@ export class ShellCommands extends Context.Service<
               Ref.update(outputs, (held) => ({
                 ...held,
                 [key]: printedAfter(held[key], chunk, COMMAND_OUTPUT_LIMIT),
-              })),
+              })).pipe(Effect.andThen(input.onChunk?.(chunk) ?? Effect.void)),
             ),
             Effect.ignore,
             Effect.forkScoped,

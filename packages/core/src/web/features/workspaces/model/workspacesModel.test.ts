@@ -365,6 +365,7 @@ describe("a worktree's preparation", () => {
       ms: 1_400,
       leftOut: 0,
       heldBack: false,
+      setupFailed: null,
     })
     expect(
       preparedStateOf({
@@ -372,7 +373,20 @@ describe("a worktree's preparation", () => {
         heldBack: true,
         skipped: [{ path: ".env.local", why: { literal: "not mine" } }],
       }),
-    ).toEqual({ _tag: "ready", ms: 1_400, leftOut: 1, heldBack: true })
+    ).toEqual({ _tag: "ready", ms: 1_400, leftOut: 1, heldBack: true, setupFailed: null })
+  })
+
+  it("tells a setup that failed, with the run whose log holds what it printed", () => {
+    const setup = { command: "make", durationMs: 10, why: null }
+    expect(
+      preparedStateOf({ ...prepared, setup: { ...setup, state: "failed", exitCode: 3 } }),
+    ).toMatchObject({ _tag: "ready", setupFailed: { exitCode: 3, why: null, run: "r1" } })
+    expect(
+      preparedStateOf({ ...prepared, setup: { ...setup, state: "done", exitCode: 0 } }),
+    ).toMatchObject({ setupFailed: null })
+    expect(
+      preparedStateOf({ ...prepared, setup: { ...setup, state: "notRun", exitCode: null } }),
+    ).toMatchObject({ setupFailed: null })
   })
 
   it("tells it is under way, with its run, or interrupted", () => {

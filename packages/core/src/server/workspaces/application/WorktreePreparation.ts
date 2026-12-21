@@ -9,10 +9,11 @@ import {
   type Text,
   takes,
   WorkspacesMessages,
+  type WorktreeRecipe,
   worktreePathFor,
 } from "@daive/sdk/contracts"
-import { Cause, Clock, Context, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
-import { AppInfo, Home, isWithin } from "../../platform/index.ts"
+import { Cause, Clock, Context, Duration, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
+import { AppInfo, Home, isWithin, ShellCommands } from "../../platform/index.ts"
 import {
   bounded,
   groupsOf,
@@ -23,10 +24,15 @@ import {
   nameOf,
   offered,
   type Preparation,
+  type PreparedSetup,
   planRecipe,
   preparationOf,
   probeChildOf,
   secondsOf,
+  setupEndOf,
+  setupLineOf,
+  setupNotMine,
+  suggestedSetupOf,
 } from "../domain/recipe.ts"
 import type { OwnedWorktree } from "../domain/workspacesFile.ts"
 import {
@@ -83,6 +89,8 @@ const NOTHING_GIVEN: WorktreeGiven = { env: {}, told: null }
  * Prepares the worktrees Daive makes: what git ignores in the main checkout and a new worktree
  * takes (`.env*`, `node_modules`) is copied (a file) or cloned (a folder, never copied in full), a
  * secret only into a worktree that is mine (my launch, or a branch Daive made from the default one).
+ * The recipe's setup runs there too, by my shell (`ShellCommands`), only in a worktree that is mine:
+ * what it prints goes into the run's log, and a setup that fails or stops is told, never fatal.
  * It never fails: what went wrong is in the worktree's `Prepared`, and the session opens anyway.
  */
 export class WorktreePreparation extends Context.Service<
@@ -115,6 +123,7 @@ export class WorktreePreparation extends Context.Service<
       const cloner = yield* Cloner
       const busy = yield* BusyCheckouts
       const probe = yield* PortProbe
+      const shell = yield* ShellCommands
       const home = yield* Home
       const range = portRangeOf((yield* AppInfo).mode)
       const fs = yield* FileSystem.FileSystem
@@ -348,6 +357,52 @@ export class WorktreePreparation extends Context.Service<
             ),
           )
 
+      /** The variables a process in the worktree `owned` of `record` gets. */
+      const envOf = (
+        record: { readonly recipe?: WorktreeRecipe | undefined },
+        owned: OwnedWorktree,
+      ): Readonly<Record<string, string>> =>
+        worktreeEnvOf({
+          ports: owned.prepared?.ports ?? null,
+          name: path.basename(owned.path),
+          recipe: record.recipe ?? DEFAULT_WORKTREE_RECIPE,
+          allowed: (name) => !isReservedEnvName(name),
+        })
+
+      /**
+       * The recipe's setup, run by my shell in the worktree `folder` of `id` with its variables,
+       * what it prints into the run's log: how it ended. Never fails, whatever it does.
+       */
+      const runSetup = (
+        id: string,
+        folder: string,
+        setup: NonNullable<WorktreeRecipe["setup"]>,
+        context: PlaceContext,
+      ) =>
+        Effect.gen(function* () {
+          // Read again: its ports were taken just before.
+          const record = yield* records.get(id)
+          const owned = record.owned.find((it) => it.path === folder)
+          const env = owned === undefined ? {} : envOf(record, owned)
+          yield* context.note(`setup: ${setup.command}`)
+          const began = yield* Clock.currentTimeMillis
+          const ran = yield* shell.run({
+            cwd: folder,
+            command: setup.command,
+            limit: Duration.minutes(setup.timeoutMinutes),
+            env,
+            onChunk: context.print,
+          })
+          const ended = setupEndOf(
+            setup.command,
+            ran.end,
+            (yield* Clock.currentTimeMillis) - began,
+            setup.timeoutMinutes,
+          )
+          yield* context.note(setupLineOf(ended))
+          return ended
+        })
+
       const run = (
         id: string,
         folder: string,
@@ -476,7 +531,21 @@ export class WorktreePreparation extends Context.Service<
             )
           }
 
-          // 9. What each copy weighs as Daive leaves it, then ready.
+          // 8. The setup, once, in a worktree that is mine; else held back for my own launch.
+          let setup: PreparedSetup | null = previous.setup
+          let setupHeldBack = false
+          const wanted = recipe.setup
+          if (wanted !== null && previous.setup?.state !== "done") {
+            if (mine) setup = yield* runSetup(id, folder, wanted, context)
+            else {
+              setup = setupNotMine(wanted.command)
+              setupHeldBack = true
+              yield* context.note(setupLineOf(setup))
+            }
+          }
+
+          // 9. What each copy weighs as Daive leaves it (after the setup, which may change them),
+          // then ready.
           const facts = yield* Effect.forEach(copied, (file) =>
             fs.stat(path.join(folder, file)).pipe(
               Effect.map((info) => ({
@@ -521,7 +590,8 @@ export class WorktreePreparation extends Context.Service<
               (what === "secrets" ? previous.more : plan.more) +
               listedCloned.dropped +
               listedSkipped.dropped,
-            heldBack: what === "secrets" ? false : plan.heldBack,
+            heldBack: setupHeldBack || (what === "secrets" ? false : plan.heldBack),
+            setup,
             staleLockfile,
             run: context.run,
           }))
@@ -603,6 +673,12 @@ export class WorktreePreparation extends Context.Service<
           const noClone = yield* cloner.whyNot(own, yield* existingFrom(root))
 
           const defaultBranch = (yield* reads.facts(own)).defaultBranch
+          const rootLockfile = yield* Effect.gen(function* () {
+            for (const file of LOCKFILES) {
+              if (yield* isThere(path.join(own, file))) return file
+            }
+            return null
+          })
           const lockfile = yield* Effect.gen(function* () {
             if (defaultBranch === null) return null
             for (const file of LOCKFILES) {
@@ -633,7 +709,7 @@ export class WorktreePreparation extends Context.Service<
             truncated,
             noClone,
             lockfile,
-            suggestedSetup: null,
+            suggestedSetup: rootLockfile === null ? null : suggestedSetupOf(rootLockfile),
             last: lastReady ?? null,
             readAt: yield* Clock.currentTimeMillis,
           } satisfies RecipePreview
@@ -647,12 +723,7 @@ export class WorktreePreparation extends Context.Service<
             const owned = record.owned.find((it) => it.path === real || it.path === cwd)
             if (owned?.prepared === undefined) continue
             return {
-              env: worktreeEnvOf({
-                ports: owned.prepared.ports,
-                name: path.basename(owned.path),
-                recipe: record.recipe ?? DEFAULT_WORKTREE_RECIPE,
-                allowed: (name) => !isReservedEnvName(name),
-              }),
+              env: envOf(record, owned),
               told: toldOf(owned.prepared),
             } satisfies WorktreeGiven
           }

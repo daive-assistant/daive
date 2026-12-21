@@ -1,5 +1,10 @@
 import { Effect, Layer } from "effect"
-import { AppInfo, ChildEnvIsolated, Confinement } from "../../../src/server/platform/index.ts"
+import {
+  AppInfo,
+  ChildEnvIsolated,
+  Confinement,
+  ShellCommands,
+} from "../../../src/server/platform/index.ts"
 import {
   BusyCheckouts,
   type Cloner,
@@ -30,7 +35,7 @@ export interface PortsOptions {
  * The ports the workspaces context needs, for a test that builds contexts without `makeApp`: real
  * git with an environment that knows nothing of the machine (`<directory>/user-home`), no folder
  * busy nor held unless `options` say so, no bound on paths (`Confinement.none`), the real port
- * probe, and an `AppInfo` of mode `test`.
+ * probe, the shell of a worktree's setup, and an `AppInfo` of mode `test`.
  */
 export const WorkspacePortsAt = (directory: string, options: PortsOptions = {}) => {
   const busy = options.busy ?? (() => false)
@@ -53,6 +58,8 @@ export const WorkspacePortsAt = (directory: string, options: PortsOptions = {}) 
       }),
     ),
     Confinement.none,
+    // A worktree's setup runs in a shell that knows nothing of the machine.
+    ShellCommands.layer,
     options.cloner ?? NodeCloner.layer,
     answering === undefined
       ? NodePortProbe.layer

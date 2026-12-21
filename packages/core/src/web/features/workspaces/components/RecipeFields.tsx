@@ -27,6 +27,8 @@ import {
   withChoice,
   withEnv,
   withPorts,
+  withSetup,
+  withSetupMinutes,
 } from "../model/recipeModel.ts"
 
 const Row = ({
@@ -139,15 +141,83 @@ const Reading = ({
 }
 
 /**
- * The ports each worktree holds, which Claude is told to use, and the variables its processes get
- * beside `DAIVE_PORT`: fields of the form, usable whatever the preview of the checkout says.
+ * The command my shell runs in each new worktree that is mine, and when it is stopped; the one the
+ * lockfile suggests, which is never run unless I take it and save.
  */
-const PortsAndEnv = ({
+const SetupField = ({
   recipe,
+  suggested,
   onChange,
   errorOf,
 }: {
   readonly recipe: WorktreeRecipe
+  readonly suggested: string | null
+  readonly onChange: (recipe: WorktreeRecipe) => void
+  readonly errorOf: (at: string) => ReactNode
+}) => {
+  const t = useT(WorkspacesWebMessages)
+  const command = recipe.setup?.command ?? ""
+  return (
+    <Field
+      label={t("recipeSetup")}
+      help={t("recipeSetupHelp")}
+      error={errorOf("recipe.setup.command") ?? errorOf("recipe.setup")}
+    >
+      {(ids) => (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              className="min-w-0 flex-1 font-mono"
+              spellCheck={false}
+              value={command}
+              invalid={ids.invalid}
+              onChange={(event) => onChange(withSetup(recipe, event.target.value))}
+            />
+            <span className="text-small text-secondary">{t("recipeSetupMinutes")}</span>
+            <Input
+              aria-label={t("recipeSetupMinutes")}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={60}
+              className="w-20"
+              disabled={recipe.setup === null}
+              value={recipe.setup?.timeoutMinutes ?? 10}
+              onChange={(event) => onChange(withSetupMinutes(recipe, event.target.value))}
+            />
+            <span className="text-small text-secondary">{t("recipeSetupMinutesUnit")}</span>
+          </div>
+          {suggested === null || suggested === command ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-mono-sm text-secondary">
+                {t("recipeSetupSuggested", { command: suggested })}
+              </span>
+              <Button size="sm" variant="secondary" onClick={() => onChange(withSetup(recipe, suggested))}>
+                {t("recipeSetupUse")}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </Field>
+  )
+}
+
+/**
+ * The ports each worktree holds, which Claude is told to use, the variables its processes get
+ * beside `DAIVE_PORT` and its setup: fields of the form, usable whatever the preview of the
+ * checkout says.
+ */
+const PortsAndEnv = ({
+  recipe,
+  suggested,
+  onChange,
+  errorOf,
+}: {
+  readonly recipe: WorktreeRecipe
+  readonly suggested: string | null
   readonly onChange: (recipe: WorktreeRecipe) => void
   readonly errorOf: (at: string) => ReactNode
 }) => {
@@ -238,6 +308,7 @@ const PortsAndEnv = ({
           </div>
         )}
       </Field>
+      <SetupField recipe={recipe} suggested={suggested} onChange={onChange} errorOf={errorOf} />
     </div>
   )
 }
@@ -293,7 +364,12 @@ export const RecipeFields = ({
           <Reading workspace={workspace} preview={value} recipe={recipe} onChange={onChange} />
         )}
       </AsyncContent>
-      <PortsAndEnv recipe={recipe} onChange={onChange} errorOf={errorOf} />
+      <PortsAndEnv
+        recipe={recipe}
+        suggested={readAt._tag === "Ready" ? readAt.value.suggestedSetup : null}
+        onChange={onChange}
+        errorOf={errorOf}
+      />
     </FormSection>
   )
 }
