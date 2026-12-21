@@ -64,6 +64,8 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "note.issues": "Not launched: the action has problems to fix.",
     "note.launchFailed": "Not launched: its launch failed unexpectedly.",
     "note.ruleGone": "Not launched: its rule no longer exists.",
+    /** A rule whose owner, a plugin, is not loaded now: it does not start. */
+    "note.ownerGone": "Not launched: the plugin of this automation is not here.",
     "note.eventGone": "Not launched: its event is no longer kept (30 days).",
     /** Why a run of a rule that waited in the queue was cancelled. */
     "note.ruleDeleted": "This automation was deleted.",
@@ -76,6 +78,10 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "notice.changedLabel": "Automation no longer alone",
     "notice.changedHelp":
       "An automation I let start alone changed since my yes, and asks me again.",
+    /** The notice kind `automation.fellBack`, in Settings › Notifications. */
+    "notice.fellBackLabel": "Automation asks first again",
+    "notice.fellBackHelp":
+      "A scheduled automation I let start alone failed 3 times in a row, and asks me first again.",
     /** The notice kind `automation.dryRuns`, in Settings › Notifications. */
     "notice.dryRunsLabel": "Dry runs to look at",
     "notice.dryRunsHelp":

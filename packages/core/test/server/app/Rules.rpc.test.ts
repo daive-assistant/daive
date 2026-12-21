@@ -45,9 +45,10 @@ import {
   changedNoticeKey,
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
+  Rules,
 } from "../../../src/server/triggers/index.ts"
 import { accessHeaders, coreClient, Scripted, TestApp } from "../../../src/testing/index.ts"
-import { first, keyOf } from "../../helpers.ts"
+import { first, keyOf, TALLY } from "../../helpers.ts"
 import { fire } from "../runs/runsKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { makeRepo } from "../workspaces/repos.ts"
@@ -169,14 +170,18 @@ const withApp = <A, E, R>(test: (home: string) => Effect.Effect<A, E, R>) =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 /** The app on `home`, with the workspace `api` (added when it is not there yet) and `probe`. */
-const onApp = <A, E, R>(home: string, test: (workspace: string) => Effect.Effect<A, E, R>) =>
+const onApp = <A, E, R>(
+  home: string,
+  test: (workspace: string) => Effect.Effect<A, E, R>,
+  plugins: ReadonlyArray<string> = [],
+) =>
   Effect.gen(function* () {
     const client = yield* coreClient
     const listed = yield* first(client.WatchWorkspaces())
     const id = listed[0]?.id ?? (yield* client.AddWorkspace({ path: "~/api" })).id
     yield* registerProbe(id)
     return yield* test(id)
-  }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+  }).pipe(Effect.provide(TestApp({ home, plugins })), Effect.scoped)
 
 /** A rule of mine (owner `core`) that launches `name` of `probe` on `custom.ping`. */
 const rule = (name: string, patch: Partial<RuleSpec> = {}): RuleSpec => ({
@@ -971,5 +976,79 @@ describe("the firings of one rule", () => {
         }),
       ),
     ),
+  )
+})
+
+describe("a rule whose plugin is not listed", () => {
+  it.live(
+    "does not start after a restart that leaves its plugin out, and starts once it is back",
+    () =>
+      withApp((home) =>
+        Effect.gen(function* () {
+          /** A due time of Tally's rule `daily`, then what came of it. */
+          const dueOfTally = (dueAt: number) =>
+            Effect.gen(function* () {
+              const event = yield* Effect.flatMap(Events, (events) =>
+                events.dispatch(
+                  dueEventOf({
+                    alarm: "rule/tally/daily",
+                    dueAt,
+                    lateMs: 0,
+                    missed: 0,
+                    why: "onTime",
+                    run: true,
+                  }),
+                ),
+              )
+              const client = yield* triggersClient
+              const firings = client.WatchAutomations().pipe(Stream.map((view) => view.firings))
+              return yield* fire(firings, event.event.id, "daily", "tally", heldNow)
+            })
+          // Tally listed: a rule of its own that I let start alone starts at its due time.
+          const saved = yield* onApp(
+            home,
+            (workspace) =>
+              Effect.gen(function* () {
+                yield* registerClocky
+                const client = yield* triggersClient
+                yield* (yield* Rules).save("tally", dailyRule("daily", workspace))
+                const view = yield* first(client.WatchAutomations(), (it: AutomationsView) =>
+                  it.rules.some((one) => one.owner === "tally" && one.sight !== null),
+                )
+                const sight = view.rules.find((one) => one.owner === "tally")?.sight
+                if (sight == null) return yield* Effect.die(new Error("no sight"))
+                yield* client.AllowAlone({ owner: "tally", rule: "daily", seen: seenOf(sight) })
+                const fired = yield* dueOfTally(NINE)
+                assert.strictEqual(fired.outcome, "started")
+                return (yield* (yield* Rules).list).find((one) => one.owner === "tally")
+              }),
+            [TALLY],
+          )
+          // Tally left out: its rule stays as it was, and its due time does not start it.
+          yield* onApp(home, () =>
+            Effect.gen(function* () {
+              yield* registerClocky
+              const skipped = yield* dueOfTally(NINE + DAY)
+              assert.deepStrictEqual(
+                [skipped.outcome, keyOf(skipped.note)],
+                ["skipped", "core.triggers.note.ownerGone"],
+              )
+              const kept = (yield* (yield* Rules).list).find((one) => one.owner === "tally")
+              assert.deepStrictEqual(kept, saved)
+            }),
+          )
+          // Back: it starts alone again, as I let it.
+          yield* onApp(
+            home,
+            () =>
+              Effect.gen(function* () {
+                yield* registerClocky
+                const fired = yield* dueOfTally(NINE + 2 * DAY)
+                assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+              }),
+            [TALLY],
+          )
+        }),
+      ),
   )
 })

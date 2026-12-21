@@ -11,6 +11,7 @@ import {
   Refused,
   RULE_ID_PATTERN,
   type Rule,
+  type RuleFellBack,
   type RuleSpec,
   type RuleView,
   seenOf,
@@ -34,6 +35,7 @@ import {
   stampedFirings,
   twiceIn,
   withEditorChecked,
+  withFellBack,
   withRule,
   withShadow,
 } from "../domain/rules.ts"
@@ -104,6 +106,18 @@ export class Rules extends Context.Service<
      * moves there, never back. Nothing for a rule that is live. Refused when it is gone.
      */
     readonly seen: (owner: string, id: string, upTo: number) => Effect.Effect<void, Refused>
+    /**
+     * The rule `id` of `owner`, a rule that starts at a time, asks first again after its runs
+     * alone failed in a row (`Rule.fellBack`), as `askFirst` does: my yes given at `allowedAt` is
+     * taken back. Nothing, `false`, when it is gone, or no longer holds that yes (I gave another,
+     * or took it back, meanwhile); `true` when it fell back.
+     */
+    readonly fallBack: (
+      owner: string,
+      id: string,
+      allowedAt: number,
+      fellBack: RuleFellBack,
+    ) => Effect.Effect<boolean>
     /**
      * A rule allowed before Daive kept what I saw (`saw: null`) adopts `saw`, what the engine sees
      * at its first start alone; any other rule is left as it is.
@@ -331,6 +345,24 @@ export class Rules extends Context.Service<
         }
       })
 
+      const fallBack = Effect.fn("triggers.Rules.fallBack")(function* (
+        owner: string,
+        id: string,
+        allowedAt: number,
+        fellBack: RuleFellBack,
+      ) {
+        return yield* changeRules<boolean>((held) => {
+          const rule = ruleIn(held, owner, id)
+          if (rule?.allowed == null || rule.allowed.at !== allowedAt) return [false, null]
+          return [
+            true,
+            changedRule(held, owner, id, (one) =>
+              withFellBack(withShadow({ ...one, allowed: null }, null), fellBack),
+            ),
+          ]
+        })
+      })
+
       const gone = () => new Refused({ message: TriggersMessages.text("release.ruleGone") })
 
       const dryRunAgain = Effect.fn("triggers.Rules.dryRunAgain")(function* (
@@ -455,6 +487,7 @@ export class Rules extends Context.Service<
         save,
         allow,
         askFirst,
+        fallBack,
         dryRunAgain,
         seen,
         adopt,

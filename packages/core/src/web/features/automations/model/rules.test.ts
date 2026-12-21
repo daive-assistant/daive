@@ -19,6 +19,7 @@ import {
   isUnknownRule,
   lastFiringsOf,
   needsLaunch,
+  ownerGoneOf,
   pluginEditorOf,
   ruleConditionsOf,
   rulesByOwner,
@@ -82,6 +83,14 @@ describe("the rules of the Automations page", () => {
     expect(pluginEditorOf(theirs, new Set(["forge"]))).toBe("/p/forge/rules/x")
     expect(pluginEditorOf(theirs, new Set())).toBeUndefined()
     expect(pluginEditorOf(theirs, null)).toBeUndefined()
+  })
+
+  it("says a plugin's rule waits for its plugin when it is not active, never one of mine", () => {
+    const theirs = rule("x", { owner: "forge" })
+    expect(ownerGoneOf(theirs, new Set())).toBe(true)
+    expect(ownerGoneOf(theirs, new Set(["forge"]))).toBe(false)
+    expect(ownerGoneOf(theirs, null)).toBe(false)
+    expect(ownerGoneOf(rule("y", { owner: "core" }), new Set())).toBe(false)
   })
 
   it("says each rule's conditions in words, those on every event first", () => {

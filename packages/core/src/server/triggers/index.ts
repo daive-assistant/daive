@@ -3,8 +3,9 @@
  * them), their firings, and the one engine that fires them on events, and launches what a plugin
  * launches alone, within the guardrails of Settings › Automations. It launches through the runs'
  * `Launcher` alone (what it launches waits in the queue), tells the person which rule no longer
- * starts alone through a port (`AutomationNotices`), and reads the actions of now through another
- * (`ActionsNow`), both filled by the app.
+ * starts alone through a port (`AutomationNotices`), reads the actions of now through another
+ * (`ActionsNow`), and whether a rule's owner is here through a third (`RuleOwners`), all filled
+ * by the app.
  */
 import { Layer } from "effect"
 import { DryRunNoticesLive } from "./application/DryRunNotices.ts"
@@ -20,10 +21,12 @@ export { triggersFacetOf } from "./application/triggersFacet.ts"
 export {
   AUTOMATION_CHANGED_KIND,
   AUTOMATION_DRY_RUNS_KIND,
+  AUTOMATION_FELL_BACK_KIND,
   AUTOMATION_NOTICE_KINDS,
   AUTOMATIONS_PAGE,
   changedNoticeKey,
   dryRunsNoticeKey,
+  fellBackNoticeKey,
   rulePageOf,
 } from "./domain/notices.ts"
 export {
@@ -41,12 +44,14 @@ export {
 } from "./domain/rules.ts"
 export { ActionsNow } from "./ports/ActionsNow.ts"
 export { AutomationNotices } from "./ports/AutomationNotices.ts"
+export { RuleOwners } from "./ports/RuleOwners.ts"
 export { TriggerHandlers } from "./rpc/handlers.ts"
 
 /**
  * The rules, kept in the home, what no longer starts alone and what dry runs wait for me told, and
  * the engine that fires them. Needs the `AutomationNotices` port (given by the app from the notifications),
- * the `ActionsNow` port (given by the app from the catalog), `Home`, `Events`, the runs'
+ * the `ActionsNow` port (given by the app from the catalog), the `RuleOwners` port (given by the
+ * app from the plugins), `Home`, `Events`, the runs'
  * `Launcher`, `Runs` and `RunStore`, and `Preferences`.
  */
 export const TriggersLive = TriggerEngine.layer.pipe(

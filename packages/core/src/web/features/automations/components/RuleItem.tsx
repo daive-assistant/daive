@@ -18,7 +18,9 @@ import {
   CircleOff,
   FlaskConical,
   History,
+  OctagonAlert,
   Pencil,
+  PlugZap,
   Rocket,
   Trash2,
   Zap,
@@ -37,6 +39,7 @@ import {
   conditionLinesOf,
   firingStatusKey,
   isMine,
+  ownerGoneOf,
   pluginEditorOf,
   ruleConditionsOf,
   ruleNameOf,
@@ -303,6 +306,8 @@ export const RuleItem = ({
   const editor = mine ? ruleRoute(rule.id) : pluginEditorOf(rule, words.activePlugins)
   const Icon = rule.enabled ? Zap : ZapOff
   const StandingIcon = STANDING_ICONS[rule.standing]
+  const fellBack = rule.fellBack ?? null
+  const ownerGone = ownerGoneOf(rule, words.activePlugins)
   return (
     <li
       data-testid="automation-rule"
@@ -334,8 +339,27 @@ export const RuleItem = ({
           <Badge icon={StandingIcon} {...(rule.standing === "shadow" ? { tone: "info" } : {})}>
             {t(standingKey(rule.standing))}
           </Badge>
+          {fellBack === null ? null : (
+            <StatusBadge tone="warning" icon={OctagonAlert} label={t("rule.fellBack")} />
+          )}
           {mine ? null : <Badge>{t("rule.ofPlugin", { owner: words.owner(rule.owner) })}</Badge>}
+          {ownerGone ? (
+            <StatusBadge tone="warning" icon={PlugZap} label={t("rule.ownerGone")} />
+          ) : null}
         </div>
+        {ownerGone ? (
+          <p className="text-small text-secondary">
+            {t("rule.ownerGoneWhy", { owner: words.owner(rule.owner) })}
+          </p>
+        ) : null}
+        {fellBack === null ? null : (
+          <p className="flex flex-wrap items-baseline gap-x-2 text-small text-secondary">
+            <span>{t("rule.fellBackWhy")}</span>
+            <a href={hrefOf(runRoute(fellBack.run))} className="text-link hover:underline">
+              {t("rule.fellBackRun")}
+            </a>
+          </p>
+        )}
         <Facts>
           <Fact term={t("rule.on")}>
             {rule.schedule === undefined ? (

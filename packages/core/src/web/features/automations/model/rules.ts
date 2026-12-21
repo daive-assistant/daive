@@ -221,3 +221,12 @@ export const pluginEditorOf = (
   rule: Rule,
   active: ReadonlySet<string> | null,
 ): string | undefined => (active?.has(rule.owner) === true ? rule.editor : undefined)
+
+/**
+ * Whether a plugin's rule waits for its plugin (`active`, the ids of the active plugins): its
+ * plugin is not here, so it does not start. Never one of mine; not known while the plugins are read.
+ */
+export const ownerGoneOf = (
+  rule: { readonly owner: string },
+  active: ReadonlySet<string> | null,
+): boolean => !isMine(rule) && active !== null && !active.has(rule.owner)

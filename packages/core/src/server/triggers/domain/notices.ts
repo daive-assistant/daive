@@ -19,6 +19,12 @@ export const AUTOMATION_CHANGED_KIND = "automation.changed"
 /** The kind of the core's notice that an automation's dry runs wait for me to look at them. */
 export const AUTOMATION_DRY_RUNS_KIND = "automation.dryRuns"
 
+/**
+ * The kind of the core's notice that a scheduled automation I let start alone failed alone too
+ * many times in a row, and asks first again.
+ */
+export const AUTOMATION_FELL_BACK_KIND = "automation.fellBack"
+
 /** The notice kinds the triggers send, as the core declares them (source `core`). */
 export const AUTOMATION_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
   {
@@ -31,6 +37,12 @@ export const AUTOMATION_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     kind: AUTOMATION_DRY_RUNS_KIND,
     label: TriggersMessages.text("notice.dryRunsLabel"),
     help: TriggersMessages.text("notice.dryRunsHelp"),
+    level: "attention",
+  },
+  {
+    kind: AUTOMATION_FELL_BACK_KIND,
+    label: TriggersMessages.text("notice.fellBackLabel"),
+    help: TriggersMessages.text("notice.fellBackHelp"),
     level: "attention",
   },
 ]
@@ -54,6 +66,23 @@ export const changedNoticeOf = (rule: string, name: string): NewNotification =>
     level: "attention",
     href: rulePageOf(rule),
     key: changedNoticeKey(rule),
+  })
+
+/** The key of the notice that the rule `<owner>/<id>` asks first again after its failures. */
+export const fellBackNoticeKey = (rule: string): string => `fellBack:${rule}`
+
+/**
+ * The notice that the rule `rule` (`<owner>/<id>`), named `name`, failed alone too many times in a
+ * row and asks first again. Its page is the rule's.
+ */
+export const fellBackNoticeOf = (rule: string, name: string): NewNotification =>
+  new NewNotification({
+    kind: AUTOMATION_FELL_BACK_KIND,
+    title: NotificationsMessages.text("notice.fellBack.title", { rule: name }),
+    body: NotificationsMessages.text("notice.fellBack.body"),
+    level: "attention",
+    href: rulePageOf(rule),
+    key: fellBackNoticeKey(rule),
   })
 
 /** The key of the notice that the dry runs of the rule `<owner>/<id>` wait for me. */

@@ -69,6 +69,8 @@ export const LaunchedBy = Schema.TaggedUnion({
      * kept without it are named by `rule`.
      */
     name: Schema.optionalKey(Schema.String),
+    /** The rule starts at a time (`RuleSpec.schedule`): this run came of one of its due times. */
+    scheduled: Schema.optionalKey(Schema.Literal(true)),
   },
   /**
    * From the session `session`, always after my yes: `by: "claude"`, Claude proposed it and I said

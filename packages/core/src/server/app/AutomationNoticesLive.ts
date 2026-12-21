@@ -6,7 +6,9 @@ import { AutomationNotices } from "../triggers/index.ts"
 /**
  * The `AutomationNotices` that reaches the person: an automation I let start alone that no longer
  * does is a notification of the core (`automation.changed`), one per rule, read once it does again
- * or asks me first. What waits for my go-ahead is a run, told by the runs (`run.waiting`).
+ * or asks me first; a scheduled one that failed alone 3 times in a row and asks first again is
+ * another (`automation.fellBack`), sent once, read once I let it start alone again. What waits for
+ * my go-ahead is a run, told by the runs (`run.waiting`).
  * The app wires it: the triggers know nothing of notifications.
  */
 export const AutomationNoticesLive = Layer.effect(

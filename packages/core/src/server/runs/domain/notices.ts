@@ -37,10 +37,12 @@ export const runNoticeKey = (id: string): string => `run:${id}`
  * speaks for it. A run launched from a session leads to that session, where its card is; its end
  * says nothing while that session owes it (`tell`): Claude reads it there, and `RunReports` sends
  * `endNoticeOf` itself when nobody will be woken. A dry run a rule launched on its own ends in
- * silence.
+ * silence. A run a rule that starts at a time launched alone tells me only that it failed or waits
+ * for me (`startedAloneAtATime`): an hourly one would tell me 24 times a day that it went well.
  */
 export const noticeOf = (run: Run): NewNotification | null => {
   if (run.parent !== null) return null
+  if (startedAloneAtATime(run) && run.status !== "failed" && !run.waitingForMe) return null
   // A dry run a rule launched on its own ends in silence: its rule's page shows it, and tells me
   // once its dry runs wait for me. A dry run I launch tells me it ended: I wait for it.
   if (
@@ -60,6 +62,16 @@ export const noticeOf = (run: Run): NewNotification | null => {
   }
   return statusNoticeOf(run)
 }
+
+/**
+ * Whether `run` is one a rule that starts at a time launched alone: of one of its due times
+ * (`LaunchedBy.Rule.scheduled`), a firing I did not release, nobody I am behind it.
+ */
+export const startedAloneAtATime = (run: Run): boolean =>
+  run.launchedBy._tag === "Rule" &&
+  run.launchedBy.scheduled === true &&
+  run.launchedBy.released !== true &&
+  run.grant.behind !== "me"
 
 /**
  * The notice of the end of `run`, launched from a session whose letter will not leave alone

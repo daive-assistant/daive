@@ -149,6 +149,16 @@ export type Allowed = typeof Allowed.Type
 export const RuleShadow = Schema.Struct({ since: Schema.Number, seenAt: Schema.Number })
 export type RuleShadow = typeof RuleShadow.Type
 
+/** How many runs in a row a rule that starts at a time may fail alone before it asks first again. */
+export const FAILURES_BEFORE_FALL_BACK = 3
+
+/**
+ * A rule that starts at a time and asks first again (`Rule.fellBack`): its runs started alone
+ * failed `FAILURES_BEFORE_FALL_BACK` times in a row; when, and the last of them.
+ */
+export const RuleFellBack = Schema.Struct({ at: Schema.Number, run: Schema.String })
+export type RuleFellBack = typeof RuleFellBack.Type
+
 /**
  * Where a rule stands now (`standingOf`): `shadow`, it starts on its own as a dry run, its writes
  * held (it wins over the others while `Rule.shadow` is set); `ask`, it asks me first; `alone`, it
@@ -177,6 +187,13 @@ export const Rule = Schema.Struct({
    * `AllowAlone`), which clears it. Written by the core alone; absent: `null`, it is live.
    */
   shadow: Schema.optionalKey(Schema.NullOr(RuleShadow)),
+  /**
+   * It started at a time alone and its runs failed `FAILURES_BEFORE_FALL_BACK` times in a row
+   * (neither interrupted, nor cancelled, nor dry runs): the core took my yes back, as Asks first
+   * does, and says so here until I let it start alone again (`AllowAlone`), which clears it.
+   * Written by the core alone; absent: `null`.
+   */
+  fellBack: Schema.optionalKey(Schema.NullOr(RuleFellBack)),
 })
 export type Rule = typeof Rule.Type
 

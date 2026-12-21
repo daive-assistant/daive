@@ -44,6 +44,15 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "rule.conditions": "Conditions",
     "rule.launches": "Launches",
     "rule.actionGone": "not known to Daive now",
+    /** A scheduled rule whose runs alone failed 3 times in a row: it asks me first again. */
+    "rule.fellBack": "Asks first again",
+    "rule.fellBackWhy":
+      "3 failures in a row while alone. It waits for my go-ahead until I let it start alone again.",
+    "rule.fellBackRun": "Open the run",
+    /** A plugin's rule whose plugin is not here now. */
+    "rule.ownerGone": "Plugin not here",
+    "rule.ownerGoneWhy": (p: { owner: string }) =>
+      `${p.owner} is not here: this automation does not start until it is back.`,
     "rule.lastFiring": "Last firing",
     "rule.neverFired": "None recently",
     "rule.edit": "Edit",
