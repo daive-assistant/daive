@@ -1,4 +1,5 @@
 import {
+  AssistantText,
   coreCatalogs,
   type Receipt,
   type ReceiptCommand,
@@ -14,11 +15,13 @@ import { assert, describe, it } from "@effect/vitest"
 import { itemsOf } from "./conversationModel.ts"
 import {
   checkPartOf,
+  claimPartsOf,
   commandNotesOf,
   editedSoFar,
   fileNoteOf,
   hasReceiptLine,
   lastReceiptKeyOf,
+  lastTextOf,
   linePartsOf,
   rerunOf,
   rerunWhyNot,
@@ -242,5 +245,42 @@ describe("running a check again", () => {
     const parts = linePartsOf(receipt({ signal: "fresh", check: passed })).map(say)
     assert.deepStrictEqual(parts.slice(0, 2), ["by me", "exit 0"])
     assert.strictEqual(parts.length, 3)
+  })
+
+  it("puts Claude's claim that tests pass beside a flag that does not back it", () => {
+    const conversation = entries(
+      new UserMessage({ text: "fix it" }),
+      new ToolUse({ id: "t1", tool: "Bash", input: { command: "pnpm test" } }),
+      new ToolResult({ id: "t1", isError: false, text: "ok" }),
+      new AssistantText({ text: "Let me fix the rounding." }),
+      new ToolUse({ id: "t2", tool: "Edit", input: { file_path: "src/a.ts" } }),
+      new ToolResult({ id: "t2", isError: false, text: "ok" }),
+      new AssistantText({ text: "Fixed. All tests pass." }),
+    )
+    const turns = turnsOf(itemsOf(conversation), { underWay: false, cut: false })
+    const [turn] = turns
+    assert.isDefined(turn)
+    if (turn === undefined) return
+    assert.strictEqual(lastTextOf(turn), "Fixed. All tests pass.")
+    const [stale] = receiptsOf(conversation, turnStartsOf(turns), {
+      folder: "/work",
+      known: VOCABULARY_ONLY,
+    })
+    assert.isDefined(stale)
+    if (stale === undefined) return
+    assert.strictEqual(stale.signal, "stale")
+    assert.deepStrictEqual(claimPartsOf(stale, lastTextOf(turn)).map(say), [
+      "Says tests pass",
+      "no passing check seen after the last edit",
+    ])
+    assert.deepStrictEqual(claimPartsOf(stale, "Fixed the rounding."), [])
+    assert.deepStrictEqual(claimPartsOf(receipt({ signal: "fresh" }), "All tests pass."), [])
+  })
+
+  it("reads no last text in a turn that has none", () => {
+    const conversation = entries(new UserMessage({ text: "hi" }))
+    const [turn] = turnsOf(itemsOf(conversation), { underWay: false, cut: false })
+    assert.isDefined(turn)
+    if (turn !== undefined) assert.isNull(lastTextOf(turn))
   })
 })

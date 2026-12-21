@@ -4,6 +4,7 @@
  */
 import {
   type CheckKind,
+  claimOf,
   literal,
   type Outcome,
   type Receipt,
@@ -144,6 +145,23 @@ export const linePartsOf = (receipt: Receipt): ReadonlyArray<Text> => {
   }
   return parts
 }
+
+/** Claude's last text in `turn`: what it ended its answer on; `null` when it wrote none. */
+export const lastTextOf = (turn: Turn): string | null => {
+  for (let index = turn.answer.length - 1; index >= 0; index--) {
+    const item = turn.answer[index]
+    if (item?.kind === "assistant" && item.text.trim() !== "") return item.text
+  }
+  return null
+}
+
+/**
+ * What the folded line puts right after its flag when Claude's last text (`lastText`) says tests
+ * pass and no passing check came after the last edit: `Says tests pass · no passing check seen
+ * after the last edit`. The fact beside the sentence; I conclude.
+ */
+export const claimPartsOf = (receipt: Receipt, lastText: string | null): ReadonlyArray<Text> =>
+  claimOf(lastText, receipt.signal) === "testsPass" ? [t("claimTestsPass"), t("claimUnbacked")] : []
 
 /** Why an outcome is unclear, in a sentence. */
 export const unclearReasonOf = (command: ReceiptCommand): Text | null => {
