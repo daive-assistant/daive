@@ -1,6 +1,17 @@
-import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { ChildEnv } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
@@ -55,4 +66,80 @@ describe("ChildEnvIsolated", () => {
       assert.strictEqual(homedir(), made)
     }).pipe(Effect.scoped),
   )
+
+  describe("fake programs", () => {
+    /** The fixture program: appends its arguments to `<HOME>/cli-calls.jsonl`. */
+    const RECORD = join(import.meta.dirname, "..", "..", "fixtures", "clis", "record.mjs")
+
+    /** A temporary home, gone with the test. */
+    const tempHome = Effect.acquireRelease(
+      Effect.sync(() => mkdtempSync(join(tmpdir(), "daive-childenv-"))),
+      (home) => Effect.sync(() => rmSync(home, { recursive: true })),
+    )
+
+    it.effect("puts each in the home's bin, where a child finds it by name", () =>
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        const env = yield* ChildEnv.pipe(
+          Effect.provide(
+            ChildEnvIsolated(home, [
+              { name: "record", program: RECORD },
+              { name: "record-url", program: pathToFileURL(RECORD).href },
+            ]),
+          ),
+        )
+        for (const name of ["record", "record-url"]) {
+          const ran = spawnSync(name, ["one", "two words", "it's"], {
+            env: { ...env.base },
+            encoding: "utf8",
+          })
+          assert.strictEqual(ran.status, 0, ran.stderr)
+          assert.strictEqual(ran.stdout, JSON.stringify(["one", "two words", "it's"]))
+        }
+        const calls = readFileSync(join(isolatedUserHome(home), "cli-calls.jsonl"), "utf8")
+        assert.strictEqual(calls.trim().split("\n").length, 2)
+        // Still no real Claude Code on the way.
+        const folders = (env.base.PATH ?? "").split(":")
+        assert.isFalse(folders.some((folder) => existsSync(join(folder, "claude"))))
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect("removes one a start made before that is no longer declared, and nothing else", () =>
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        yield* ChildEnv.pipe(
+          Effect.provide(ChildEnvIsolated(home, [{ name: "record", program: RECORD }])),
+        )
+        writeFileSync(join(home, "bin", "mine"), "#!/bin/sh\n", { mode: 0o755 })
+        yield* ChildEnv.pipe(Effect.provide(ChildEnvIsolated(home)))
+        assert.isFalse(existsSync(join(home, "bin", "record")))
+        assert.isTrue(existsSync(join(home, "bin", "mine")))
+        assert.isTrue(existsSync(join(home, "bin", "node")))
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect("refuses claude, node, a path as a name, two of one name and a missing file", () =>
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        const refused = [
+          [{ name: "claude", program: RECORD }],
+          [{ name: "node", program: RECORD }],
+          [{ name: "../escape", program: RECORD }],
+          [
+            { name: "twice", program: RECORD },
+            { name: "twice", program: RECORD },
+          ],
+          [{ name: "missing", program: join(home, "nowhere.mjs") }],
+          [{ name: "relative", program: "record.mjs" }],
+        ]
+        for (const clis of refused) {
+          const exit = yield* Effect.exit(
+            ChildEnv.pipe(Effect.provide(ChildEnvIsolated(home, clis))),
+          )
+          assert.isTrue(exit._tag === "Failure", JSON.stringify(clis))
+        }
+        assert.isFalse(existsSync(join(home, "bin", "claude")))
+      }).pipe(Effect.scoped),
+    )
+  })
 })

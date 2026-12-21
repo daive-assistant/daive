@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   type CatalogSnapshot,
@@ -27,6 +27,9 @@ import { makeRepo } from "../workspaces/repos.ts"
 
 // Real git, a real process and a real app: slower than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
+
+/** The fake program the tests declare: appends its arguments to `<HOME>/cli-calls.jsonl`. */
+const RECORD = join(import.meta.dirname, "..", "..", "fixtures", "clis", "record.mjs")
 
 /** What macOS itself sets in a process it starts, whatever environment it was given. */
 const SYSTEM_ADDED = ["__CF_USER_TEXT_ENCODING"]
@@ -59,7 +62,15 @@ const withApp = <A, E, R>(test: (ctx: Ctx) => Effect.Effect<A, E, R>) =>
         all.some((one) => one.id === id),
       )
       return yield* test({ client, workspace: id, home })
-    }).pipe(Effect.provide(TestApp({ home, plugins: [join(FIXTURE_PLUGINS, "spawner")] })))
+    }).pipe(
+      Effect.provide(
+        TestApp({
+          home,
+          plugins: [join(FIXTURE_PLUGINS, "spawner")],
+          clis: [{ name: "record", program: RECORD }],
+        }),
+      ),
+    )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const spawner = (name: string): Subject => ({ kind: "spawner", name })
@@ -190,6 +201,20 @@ describe("a plugin's process, targets and who is behind its runs", () => {
           Object.keys(env).filter((name) => !allowed.has(name)),
           [],
         )
+      }),
+    ),
+  )
+
+  it.live("starts a fake program the test declares by its name, in the temporary home", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        const printed = yield* outputOf(ctx, yield* launchAsMe(ctx, "cli"), "printed")
+        assert.strictEqual(printed, JSON.stringify(["from", "a plugin"]))
+        assert.strictEqual(
+          readFileSync(join(isolatedUserHome(ctx.home), "cli-calls.jsonl"), "utf8"),
+          `${JSON.stringify(["from", "a plugin"])}\n`,
+        )
+        assert.isTrue(existsSync(join(ctx.home, "bin", "record")))
       }),
     ),
   )

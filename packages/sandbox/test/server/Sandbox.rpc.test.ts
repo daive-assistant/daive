@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { request } from "node:http"
 import { join } from "node:path"
 import type { Duplex } from "node:stream"
@@ -49,6 +50,7 @@ import {
 } from "../../src/testing/index.ts"
 import {
   AUTHORED_SEED_FILE,
+  GREET_CLI,
   VISITORS_FILE,
 } from "../fixtures/project/plugins/greeter/src/sandbox/index.ts"
 import { AUTHORED_FILE } from "../fixtures/project/plugins/greeter/src/server/index.ts"
@@ -305,6 +307,29 @@ describe("the sandbox", () => {
         }).pipe(Effect.provide(sandbox({ home, seed: "visited" })), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  it.live("puts the fake programs of its plugins' entries in its home's bin, run by name", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" }),
+      )
+      yield* Effect.gen(function* () {
+        yield* (yield* sandboxClient).ListSandboxInfo()
+        const userHome = isolatedUserHome(home)
+        // A child of the sandbox's isolated environment: its bin, the system's folders, its home.
+        const ran = spawnSync(GREET_CLI, ["hello", "there"], {
+          env: { PATH: `${join(home, "bin")}:/usr/bin:/bin`, HOME: userHome },
+          encoding: "utf8",
+        })
+        assert.strictEqual(ran.status, 0, ran.stderr)
+        assert.strictEqual(
+          yield* fs.readFileString(join(userHome, "greet-calls.jsonl")),
+          `${JSON.stringify(["hello", "there"])}\n`,
+        )
+      }).pipe(Effect.provide(sandbox({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live("lets a cue happen, and says what it does not know or cannot do", () =>

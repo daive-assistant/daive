@@ -6,7 +6,7 @@
  */
 import { resolve } from "node:path"
 import { CORE_RPC_PATH, CoreRpcs, pluginRpcPath } from "@daive/sdk/contracts"
-import type { ScriptedConversation } from "@daive/sdk/sandbox"
+import type { SandboxCli, ScriptedConversation } from "@daive/sdk/sandbox"
 import { NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node"
 import { Context, Effect, FileSystem, Layer, Redacted, type Scope } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
@@ -75,6 +75,12 @@ export interface TestAppOptions {
    * asks is reloaded, and answered there. Nobody watches it otherwise.
    */
   readonly dev?: Layer.Layer<DevChannel>
+  /**
+   * Fake programs, as a plugin's sandbox entry declares them (`SandboxPlugin.clis`): each put in
+   * the home's `bin` under its `name`, run by the running node, so that a child a plugin starts
+   * through `ChildEnv` finds it by name. None without.
+   */
+  readonly clis?: ReadonlyArray<SandboxCli>
 }
 
 /** Dies with `message` and the reason: whoever wrote the test gave something that is not there. */
@@ -136,6 +142,7 @@ export const TestApp = (
         mode: "test",
         project,
         webPort: options.webPort ?? null,
+        ...(options.clis === undefined ? {} : { clis: options.clis }),
         scripted: {
           hub,
           pace: 0,

@@ -34,7 +34,7 @@ const definitionOf = (name: string): ActionDef => ({
   label: literal(name),
   description: literal(name),
   inputs: [],
-  outputs: ["behind", "child", "env", "targets"].map((output) => ({
+  outputs: ["behind", "child", "env", "printed", "targets"].map((output) => ({
     name: output,
     type: "string" as const,
     label: literal(output),
@@ -51,6 +51,8 @@ const definitionOf = (name: string): ActionDef => ({
  * - `who`: who is behind it (`behind`).
  * - `parent`: the same, after launching `who` as its child and waiting for its end (`child`).
  * - `spawn`: the environment a process it starts sees (`env`, as JSON).
+ * - `cli`: what the fake program `record` printed, started by its name (`printed`): there only when
+ *   the test declares it.
  * - `targets`: the ids of the targets the catalog holds of three kinds, the plugin's own, the
  *   core's and one nobody registered (`targets`, as JSON).
  */
@@ -96,6 +98,19 @@ export default defineServerPlugin(definePlugin("spawner", {}), {
               ),
             )
             yield* scope.output("env", printed)
+          }),
+        cli: (scope) =>
+          Effect.gen(function* () {
+            const printed = yield* Effect.orDie(
+              spawner.string(
+                ChildProcess.make("record", ["from", "a plugin"], {
+                  cwd: scope.cwd,
+                  env: childEnv.forScript({}),
+                  extendEnv: false,
+                }),
+              ),
+            )
+            yield* scope.output("printed", printed)
           }),
         targets: (scope) =>
           Effect.gen(function* () {

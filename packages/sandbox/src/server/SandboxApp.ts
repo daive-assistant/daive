@@ -60,7 +60,7 @@ export interface SandboxAppOptions {
 
 /**
  * A whole sandbox but its HTTP server: the real app (`isolatedApp`: a home of its own, an isolated
- * child environment, a scripted Claude Code with the plugins' conversations, `LocalOnly` on every
+ * child environment with the plugins' fake programs (`clis`), a scripted Claude Code with the plugins' conversations, `LocalOnly` on every
  * route), the routes of `SandboxRpcs`, the faults, the plugins' fake remotes (each on a server of
  * its own, on `127.0.0.1`), and the seeds of a new home. The home is
  * marked as a sandbox's before anything is written there, and a new one gets the seed's `files/`
@@ -126,6 +126,7 @@ export const SandboxApp = (
           conversations: options.plugins.flatMap(({ entry }) => entry.conversations ?? []),
         },
         vault: options.vault ?? "file",
+        clis: options.plugins.flatMap(({ entry }) => entry.clis ?? []),
         ...(options.reloading === undefined ? {} : { reloading: options.reloading }),
         extraRoutes,
         // Below every service, and handed to the HTTP server with them: the fibers of its RPCs

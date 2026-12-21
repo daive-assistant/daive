@@ -3,6 +3,7 @@ import {
   defineCue,
   defineSandboxPlugin,
   SandboxControl,
+  sourceFile,
   step,
 } from "@daive/sdk/sandbox"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -10,6 +11,9 @@ import { Greeter } from "../shared/plugin.ts"
 
 /** Where the visitors the cue lets in are written, in the sandbox's own user home. */
 export const VISITORS_FILE = "visitors.txt"
+
+/** The name of its fake program, which appends its arguments to `<HOME>/greet-calls.jsonl`. */
+export const GREET_CLI = "greet"
 
 /** What its seed writes in its folder for what the person writes with it. */
 export const AUTHORED_SEED_FILE = "seeded.json"
@@ -59,5 +63,6 @@ export default defineSandboxPlugin(Greeter, {
       run: () => Effect.fail("the door is stuck"),
     }),
   ],
+  clis: [{ name: GREET_CLI, program: sourceFile(import.meta.url, "../runtime/greet") }],
   conversations: [conversation("greets", { turns: [[step.say("Hello from the lobby.")]] })],
 })
