@@ -59,6 +59,9 @@ const nothingNew = (n: number): ReadonlyArray<Step> => [
   step.result({ data: { did: "Looked at the deploy.", learned: "", outcome: "nothing" } }),
 ]
 
+/** What Claude asks of `/loop 5m …` in the sandbox: a loop, with the shop's check. */
+export const SLASH_LOOP_GOAL = "Make the unit tests pass."
+
 /** Only the sandbox loads this: a shop whose tests fail, and the rounds of a scripted Claude. */
 export default defineSandboxPlugin(LoopsPlugin, {
   seed: (seed) =>
@@ -130,6 +133,28 @@ export default defineSandboxPlugin(LoopsPlugin, {
           }),
         ],
         roundTo(0, "Fixed what the pipeline showed."),
+      ],
+    }),
+    // `/loop 5m …` in a conversation of mine: Claude Code's own wake-up is refused (it dies with
+    // the process), and Claude drafts a loop for my card instead.
+    conversation("slash-loop", {
+      plays: { command: "loop" },
+      turns: [
+        [
+          step.say("I'll check the tests every five minutes."),
+          step.tool({
+            tool: "CronCreate",
+            input: { cron: "*/5 * * * *", prompt: "Run the tests and fix what fails." },
+            result: "Scheduled.",
+          }),
+          step.say("That wake-up would die with the process: I start a loop instead."),
+          step.callDaive(coreTools.launch, {
+            action: "loop:new",
+            inputs: { goal: SLASH_LOOP_GOAL, every: 5, check: CHECK, until: UNTIL },
+            why: "Run the tests every five minutes until none fails.",
+            wait: 0,
+          }),
+        ],
       ],
     }),
     // A round that holds until `round-ends`: what lets me write during one.
