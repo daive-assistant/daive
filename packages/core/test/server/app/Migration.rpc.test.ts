@@ -55,6 +55,7 @@ const v1Run = (id: string, launchedBy: unknown, more: Record<string, unknown> = 
     inputs: [],
     outputs: {},
     outputForm: null,
+    declared: null,
     fromParent: null,
     page: null,
     ...more,

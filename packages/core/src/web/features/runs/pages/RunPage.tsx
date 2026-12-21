@@ -673,11 +673,14 @@ const Conversations = ({
 
 /**
  * "Steps": what the run started, as a tree (its steps, its sessions and their tasks), the levels
- * past the second folded; nothing when it started nothing.
+ * past the second folded, and its steps too when its kind has a panel of its own (`RunPanel`);
+ * nothing when it started nothing.
  */
 const RunSteps = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
   const progress = useAtomValue(runProgressAtom(run.id))
+  // A kind that draws its run's steps on its panel: the tree keeps them folded.
+  const panel = useActionLooks().get(run.subject.kind)?.value.RunPanel !== undefined
   if (progress === null) return null
   return (
     <Section title={t("steps")} count={progress.total}>
@@ -685,7 +688,7 @@ const RunSteps = ({ run }: { readonly run: Run }) => {
         data-testid="run-steps"
         className="rounded-xl border border-default bg-raised p-1 shadow-xs"
       >
-        <RunWorkTree run={run.id} label={t("steps")} />
+        <RunWorkTree run={run.id} label={t("steps")} foldSteps={panel} />
       </div>
     </Section>
   )

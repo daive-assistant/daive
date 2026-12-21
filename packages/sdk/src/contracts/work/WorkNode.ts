@@ -12,7 +12,7 @@ import { WorkKind, WorkState } from "./WorkState.ts"
  * - `run:<run>`; `session:<session>`;
  * - `task:<session>/<task>`, a task of a session, and `task:<session>/command`, the command I run
  *   myself in it;
- * - `step:<id>`, a step of a workflow (no source yet).
+ * - `step:<run>/<key>`, a step of a run's journal (`RunStepHead`) that no child run does.
  */
 export type WorkId =
   | `run:${string}`
@@ -35,6 +35,8 @@ export const runWorkId = (run: string): WorkId => `run:${run}`
 export const sessionWorkId = (session: string): WorkId => `session:${session}`
 export const taskWorkId = (session: string, task: string): WorkId => `task:${session}/${task}`
 export const commandWorkId = (session: string): WorkId => taskWorkId(session, COMMAND_TASK)
+/** The node of the step `key` of the run `run`'s journal. */
+export const stepWorkId = (run: string, key: string): WorkId => `step:${run}/${key}`
 
 /**
  * The parts of `id`, or `null` when it is none of the shapes of `WorkId`: never trusted further

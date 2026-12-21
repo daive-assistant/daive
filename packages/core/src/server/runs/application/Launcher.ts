@@ -152,6 +152,7 @@ import { CheckApprovals } from "./CheckApprovals.ts"
 import { Checks } from "./Checks.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunReceipts, sealed } from "./RunReceipts.ts"
+import { RunSteps } from "./RunSteps.ts"
 import { RunStore } from "./RunStore.ts"
 import { stopRunWith } from "./stopRun.ts"
 
@@ -176,6 +177,9 @@ export const ruleRunIdOf = (rule: string, event: string): string => {
  * one repair, after its checks failed (by its check phase alone, never forked).
  */
 type Entry = "start" | "resume" | "reattach" | "cancel" | "checks" | "repair"
+
+/** What a run's end reads of its action: its outputs, and the form they are drawn with. */
+type RunOutputs = Pick<Launchable, "outputs"> & Partial<Pick<Launchable, "output">>
 
 const refusedLaunch = (needs: LaunchRefused["needs"], message: Text) =>
   new LaunchRefused({ needs, message })
@@ -414,6 +418,7 @@ export class Launcher extends Context.Service<
       const workspaces = yield* Workspaces
       const sessions = yield* LinkedSessions
       const runLog = yield* RunLog
+      const runSteps = yield* RunSteps
       const storeReads = yield* RunStoreReads
       const clock = yield* RunClock
       const aloneStill = yield* AloneStill
@@ -655,14 +660,16 @@ export class Launcher extends Context.Service<
 
       /**
        * The launchable of `run`'s subject, for its outputs: the current one, or the one it was
-       * launched with when the catalog no longer has it (a definition I tried, then left).
+       * launched with when the catalog no longer has it (a definition I tried, then left), else
+       * the outputs the run kept when it was made (`Run.declared`), which a restart keeps too.
        */
-      const launchableOf = (run: Run) =>
+      const launchableOf = (run: Run): Effect.Effect<RunOutputs | undefined> =>
         Effect.map(
           Stream.runHead(catalog.snapshot),
           (snapshot) =>
             (Option.isNone(snapshot) ? null : launchableIn(snapshot.value, run.subject)) ??
-            launchedWith.get(run.id),
+            launchedWith.get(run.id) ??
+            (run.declared === null ? undefined : { outputs: run.declared }),
         )
 
       /** A declared output, checked: an unknown name or a wrong type is a bug of the kind. */
@@ -920,6 +927,24 @@ export class Launcher extends Context.Service<
               Option.isNone(found) ? Effect.succeed("") : runLog.tail(id, last),
             ),
         },
+        // Its journal was read before the body was entered: a refusal now is a bug.
+        steps: {
+          all: Effect.orDie(runSteps.all(run.id)),
+          put: (head) => Effect.orDie(runSteps.put(run.id, head)),
+          values: (key, side, values) =>
+            runSteps
+              .values(run.id, key, side, values)
+              .pipe(Effect.catchTag("Refused", (refused) => Effect.die(refused))),
+          read: (key) => Effect.orDie(runSteps.valuesOf(run.id, key)),
+          of: (other) =>
+            Effect.gen(function* () {
+              const found = yield* store.get(other)
+              if (found.id !== run.id && found.grant.behind !== "me") {
+                return yield* new Refused({ message: RunMessages.text("steps.notMine") })
+              }
+              return yield* runSteps.all(other)
+            }),
+        },
       })
 
       /** The run `id`, when it is a child of `parent`. */
@@ -977,6 +1002,9 @@ export class Launcher extends Context.Service<
           if (enter === undefined) {
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
+          // A step journal this Daive cannot read fails the run, with why, before its body.
+          const unreadable = yield* runSteps.broken(run.id)
+          if (unreadable !== null) return yield* new RunFailed({ message: unreadable })
           // A plugin's Resume is never my gesture: nobody is behind the body it enters.
           const behind = byPlugin ? "nobody" : run.grant.behind
           // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
@@ -996,7 +1024,7 @@ export class Launcher extends Context.Service<
        */
       const endedWell = (
         id: string,
-        launchable: Launchable | undefined,
+        launchable: RunOutputs | undefined,
         checked?: Run["checked"],
       ) =>
         Effect.gen(function* () {
@@ -1043,7 +1071,7 @@ export class Launcher extends Context.Service<
        */
       const checkPhase = (
         id: string,
-        launchable: Launchable | undefined,
+        launchable: RunOutputs | undefined,
         behind: Behind,
         entry: Entry,
         byPlugin: boolean,
@@ -1798,6 +1826,8 @@ export class Launcher extends Context.Service<
             changed: null,
             // Its action's checks as they are now: a resumed run keeps its own.
             checks: launchable.checks ?? null,
+            // Its outputs as declared now: checked still when the definition is gone.
+            declared: launchable.outputs,
           }
           return { _tag: "New", run, renumbered } as const
         })
@@ -2637,6 +2667,7 @@ export class Launcher extends Context.Service<
               ...current,
               digest: launchable.digest,
               label: launchable.label,
+              declared: launchable.outputs,
               request: { ...current.request, seen: plan.seen ?? "" },
               targets,
               inputs,

@@ -102,6 +102,7 @@ const run = (more: Partial<Run> = {}): Run => ({
     ],
   },
   outputForm: null,
+  declared: null,
   ...more,
 })
 

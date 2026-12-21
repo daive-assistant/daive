@@ -17,6 +17,7 @@ import { RunLog } from "./application/RunLog.ts"
 import { RunReceipts } from "./application/RunReceipts.ts"
 import { RunReportsLive } from "./application/RunReports.ts"
 import { RunRetention } from "./application/RunRetention.ts"
+import { RunSteps } from "./application/RunSteps.ts"
 import { RunStore } from "./application/RunStore.ts"
 import { Runs } from "./application/Runs.ts"
 import { SessionActionKindLive } from "./application/SessionActionKind.ts"
@@ -46,6 +47,7 @@ export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.
 export { RunReceipts, type RunSeen } from "./application/RunReceipts.ts"
 export { REPORT_AFTER, RunReportsLive } from "./application/RunReports.ts"
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
+export { RunSteps, STEPS_SUFFIX } from "./application/RunSteps.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"
 export { Runs } from "./application/Runs.ts"
 export { RUNS_FOLLOWED, runsFacetOf } from "./application/runsFacet.ts"
@@ -105,6 +107,7 @@ export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe
         Layer.mergeAll(
           RunStore.layer,
           RunLog.layer,
+          RunSteps.layer,
           RunReceipts.layer,
           CheckFiles.layer,
           CheckApprovals.layer,

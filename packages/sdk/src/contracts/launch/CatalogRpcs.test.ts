@@ -42,6 +42,8 @@ describe("the RPCs of the catalog and of the runs", () => {
         "WatchRuns",
         "WatchRun",
         "WatchRunLog",
+        "WatchRunSteps",
+        "ReadRunStep",
         "WatchWouldDos",
         "WatchRunChecks",
         "ReadCheckFreshness",

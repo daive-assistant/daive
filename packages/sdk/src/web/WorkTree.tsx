@@ -43,6 +43,8 @@ export type WorkTreeProps = {
   readonly onStop?: ((node: WorkNode) => Promise<Text | null>) | undefined
   /** A row's own buttons, read when its node changes. */
   readonly actionsOf?: ((node: WorkNode) => ReactNode) | undefined
+  /** The nodes that start folded whatever their level: the steps a kind's panel shows already. */
+  readonly folded?: ((node: WorkNode) => boolean) | undefined
 } & (
   | {
       /** The tree under this root (`WatchWork`), each row reading its own node. */
@@ -77,6 +79,7 @@ interface TreeState {
     readonly onSelect: WorkTreeProps["onSelect"]
     readonly onStop: WorkTreeProps["onStop"]
     readonly actionsOf: WorkTreeProps["actionsOf"]
+    readonly folded: WorkTreeProps["folded"]
   }
   say: (text: string) => void
 }
@@ -218,7 +221,10 @@ const Item = memo(
     if (node === null) return null
     const name = text(node.title)
     const parent = children.length > 0
-    const open = parent && (flags.opened ?? openAtFirst(level, state.latest.open))
+    const open =
+      parent &&
+      (flags.opened ??
+        (openAtFirst(level, state.latest.open) && state.latest.folded?.(node) !== true))
     const { onSelect, onStop, actionsOf } = state.latest
     const choose = () => {
       if (onSelect !== undefined) onSelect(node.id)
@@ -348,6 +354,7 @@ const Frame = ({
   onSelect,
   onStop,
   actionsOf,
+  folded,
 }: {
   readonly label: string
   readonly top: string | null
@@ -357,6 +364,7 @@ const Frame = ({
   readonly onSelect: WorkTreeProps["onSelect"]
   readonly onStop: WorkTreeProps["onStop"]
   readonly actionsOf: WorkTreeProps["actionsOf"]
+  readonly folded: WorkTreeProps["folded"]
 }) => {
   const text = useText()
   const [said, setSaid] = useState<{ readonly n: number; readonly text: string }>({
@@ -369,10 +377,10 @@ const Frame = ({
     selected,
     armed: null,
     listeners: new Map(),
-    latest: { open, onSelect, onStop, actionsOf },
+    latest: { open, onSelect, onStop, actionsOf, folded },
     say: () => undefined,
   }))
-  state.latest = { open, onSelect, onStop, actionsOf }
+  state.latest = { open, onSelect, onStop, actionsOf, folded }
   state.say = (words) => setSaid((before) => ({ n: before.n + 1, text: words }))
   useEffect(() => {
     if (state.selected === selected) return
@@ -517,6 +525,7 @@ export const WorkTree = (props: WorkTreeProps) => {
     onSelect: props.onSelect,
     onStop: props.onStop,
     actionsOf: props.actionsOf,
+    folded: props.folded,
   }
   return "root" in props ? (
     <RootTree {...common} root={props.root} under={props.under ?? null} />

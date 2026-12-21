@@ -252,6 +252,7 @@ const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run 
   page: null,
   checks: null,
   outputForm: null,
+  declared: null,
   ...patch,
 })
 

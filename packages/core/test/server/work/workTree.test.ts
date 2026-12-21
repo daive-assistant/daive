@@ -4,6 +4,7 @@ import {
   PermissionRequest,
   type RunningCommand,
   type RunStatus,
+  type RunStepHead,
   type RunSummary,
   Session,
   SessionHoldup,
@@ -133,7 +134,14 @@ const command = (startedAt = 500): RunningCommand => ({
 })
 
 const treeOf = (from: Partial<WorkSources>) =>
-  workOf({ runs: [], sessions: [], tasks: new Map(), commands: new Map(), ...from })
+  workOf({
+    runs: [],
+    sessions: [],
+    tasks: new Map(),
+    commands: new Map(),
+    steps: new Map(),
+    ...from,
+  })
 
 const tasksOf = (entries: Record<string, TasksOf>) => new Map(Object.entries(entries))
 
@@ -518,6 +526,84 @@ describe("underRoot", () => {
     assert.isTrue(shown.has("task:s1/ended100"))
     assert.isFalse(shown.has("task:s1/ended599"))
     assert.isTrue(shown.has("session:s1"))
+  })
+})
+
+const stepHead = (key: string, more: Partial<RunStepHead> = {}): RunStepHead => ({
+  key,
+  parent: null,
+  title: literal(`Step ${key}`),
+  detail: null,
+  state: "working",
+  run: null,
+  startedAt: 10,
+  endedAt: null,
+  error: null,
+  print: "p",
+  keptFrom: null,
+  costUsd: null,
+  took: null,
+  seen: null,
+  ...more,
+})
+
+const journal = (heads: ReadonlyArray<RunStepHead>) =>
+  new Map(heads.map((head) => [head.key, head] as const))
+
+describe("workOf, with the steps of runs", () => {
+  it("puts each step under its block, a child run under the block of the step it does, titled by it", () => {
+    const { nodes } = treeOf({
+      runs: [run("w", "running"), run("c", "running", { parent: "w" })],
+      steps: new Map([
+        [
+          "w",
+          journal([
+            stepHead("fix"),
+            stepHead("fix[0]", { parent: "fix" }),
+            stepHead("fix[0].review", { parent: "fix[0]", run: "c" }),
+            stepHead("fix[1]", { parent: "fix", state: "done", endedAt: 20 }),
+            stepHead("post", { state: "sending" }),
+            stepHead("skip", { state: "skipped", endedAt: 12 }),
+          ]),
+        ],
+      ]),
+    })
+    assert.strictEqual(nodeOf(nodes, "step:w/fix").parent, "run:w")
+    assert.strictEqual(nodeOf(nodes, "step:w/fix").kind, "step")
+    assert.deepStrictEqual(nodeOf(nodes, "step:w/fix").progress, { done: 1, total: 2 })
+    assert.strictEqual(nodeOf(nodes, "step:w/fix[0]").parent, "step:w/fix")
+    // The child run stands for its step: no node of its own for it.
+    assert.isFalse(nodes.has("step:w/fix[0].review"))
+    assert.strictEqual(nodeOf(nodes, "run:c").parent, "step:w/fix[0]")
+    assert.deepStrictEqual(nodeOf(nodes, "run:c").title, literal("Step fix[0].review"))
+    assert.strictEqual(nodeOf(nodes, "step:w/post").state, "working")
+    assert.strictEqual(nodeOf(nodes, "step:w/skip").state, "done")
+    assert.strictEqual(nodeOf(nodes, "step:w/fix[1]").endedAt, 20)
+    assert.deepStrictEqual(nodeOf(nodes, "step:w/post").can, [])
+    assert.strictEqual(nodeOf(nodes, "step:w/post").href, "/runs/w")
+  })
+
+  it("says a parent that waits works while a child of it works", () => {
+    const { nodes } = treeOf({
+      runs: [run("w", "waiting", { waitingForMe: false }), run("c", "running", { parent: "w" })],
+      steps: new Map([
+        [
+          "w",
+          journal([
+            stepHead("loop", { state: "waiting" }),
+            stepHead("loop[0].fix", { parent: "loop", run: "c" }),
+          ]),
+        ],
+      ]),
+    })
+    assert.strictEqual(nodeOf(nodes, "run:c").parent, "step:w/loop")
+    assert.strictEqual(nodeOf(nodes, "step:w/loop").state, "working")
+    assert.strictEqual(nodeOf(nodes, "run:w").state, "working")
+  })
+
+  it("leaves out the steps of a run it does not show", () => {
+    const { nodes } = treeOf({ steps: new Map([["gone", journal([stepHead("a")])]]) })
+    assert.strictEqual(nodes.size, 0)
   })
 })
 

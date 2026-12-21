@@ -230,6 +230,14 @@ describe("a tree of work", () => {
     expect(focused()).toBe("run:s0")
   })
 
+  it("starts folded the nodes it is told to, whatever their level", async () => {
+    const { container } = await render(
+      <WorkTree label="Steps" nodes={RUN} open={3} folded={(node) => node.id === "run:r"} />,
+    )
+    expect(row(container, "run:r")?.getAttribute("aria-expanded")).toBe("false")
+    expect(items(container)).toHaveLength(1)
+  })
+
   it("opens a row with Enter, and stops one with x twice, saying so", async () => {
     const onSelect = vi.fn()
     const onStop = vi.fn(async (_node: WorkNode): Promise<Text | null> => null)

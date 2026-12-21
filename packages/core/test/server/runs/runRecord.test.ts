@@ -87,6 +87,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   page: null,
   checks: null,
   outputForm: null,
+  declared: null,
   ...patch,
 })
 

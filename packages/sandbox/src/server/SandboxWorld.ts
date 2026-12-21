@@ -184,6 +184,7 @@ const pastRunOf = (
     inputs: [],
     outputs: {},
     outputForm: null,
+    declared: null,
     fromParent: null,
     page: null,
     checks: null,

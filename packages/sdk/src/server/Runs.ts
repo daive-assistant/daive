@@ -12,11 +12,15 @@ import type {
   RunFilter,
   RunLimit,
   RunResult,
+  RunStepHead,
+  RunStepValues,
   RunSummary,
   SessionSpec,
+  StepTooLarge,
   Subject,
   TargetRef,
   Trust,
+  TrustedValue,
   Usage,
   Value,
 } from "../contracts/index.ts"
@@ -172,6 +176,36 @@ export interface RunChildren {
  */
 export type RunBehind = Behind
 
+/**
+ * The step journal of a run (`runs/<run>.steps.jsonl`): what a kind that works in steps keeps of
+ * each, read again after a restart, shown in the tree of the work (`step:<run>/<key>`, or the
+ * title of the child run a step names) and served by `WatchRunSteps` and `ReadRunStep`. Every line
+ * is scrubbed of the vault's values. A journal the core cannot read (a line of a version it does
+ * not know) fails the run, with why, before its body is entered.
+ */
+export interface RunStepJournal {
+  /** Every head of this run, by key, the last written of each. */
+  readonly all: Effect.Effect<ReadonlyMap<string, RunStepHead>>
+  /**
+   * Writes the head of a step (by its `key`): on disk when it returns, forced to the disk when
+   * its state is `sending` (its loss would send twice). A head over 4 KiB dies: a bug of the kind.
+   */
+  readonly put: (head: RunStepHead) => Effect.Effect<void>
+  /**
+   * Its values of one side, once as it begins (`inputs`) and once as it ends (`outputs`): over
+   * 256 KiB a line, or 32 MiB for the run's values in all, they fail with `StepTooLarge`.
+   */
+  readonly values: (
+    key: string,
+    side: "inputs" | "outputs",
+    values: Readonly<Record<string, TrustedValue>>,
+  ) => Effect.Effect<void, StepTooLarge>
+  /** The values of the step `key`, the last written of each side; `{}` when none. */
+  readonly read: (key: string) => Effect.Effect<RunStepValues>
+  /** The heads of another run of mine (one I am behind); refused for any other. */
+  readonly of: (run: string) => Effect.Effect<ReadonlyMap<string, RunStepHead>, Refused>
+}
+
 /** What the core gives an action kind for one run. Every call is recorded on the run at once. */
 export interface RunScope {
   /** The run as it is now (status `running`). */
@@ -284,6 +318,8 @@ export interface RunScope {
   readonly check: (checks: Checks) => Effect.Effect<CheckRound | null>
   /** Runs it launches as its steps (child runs). */
   readonly children: RunChildren
+  /** Its step journal. */
+  readonly steps: RunStepJournal
 }
 
 /** Reading runs, for plugins (an action's stats, "what ran here" on a target's page). */

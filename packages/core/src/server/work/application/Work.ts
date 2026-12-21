@@ -20,7 +20,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Launcher, RunStore } from "../../runs/index.ts"
+import { Launcher, RunSteps, RunStore } from "../../runs/index.ts"
 import { HeldSessions, SessionCommands, SessionTasks } from "../../sessions/index.ts"
 import { underRoot, type WorkSources, type WorkTree, workOf } from "../domain/workTree.ts"
 
@@ -36,7 +36,7 @@ const refused = (key: "unknownNode" | "cannotStop") =>
 const sameNode = (a: WorkNode, b: WorkNode) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * The tree of the work under way, from the runs, the sessions held, their tasks and my commands:
+ * The tree of the work under way, from the runs, their steps, the sessions held, their tasks and my commands:
  * computed once for every reader, and only while there is one; each stream takes its share of it
  * (`underRoot`), sent by key at most 4 times a second. Stop reads the state again before it acts.
  */
@@ -56,6 +56,7 @@ export class Work extends Context.Service<
       const tasks = yield* SessionTasks
       const commands = yield* SessionCommands
       const runs = yield* RunStore
+      const steps = yield* RunSteps
       const launcher = yield* Launcher
       const scope = yield* Effect.scope
 
@@ -66,6 +67,7 @@ export class Work extends Context.Service<
           sessions: yield* sessions.list,
           tasks: yield* SubscriptionRef.get(tasks.all),
           commands: yield* SubscriptionRef.get(commands.all),
+          steps: yield* SubscriptionRef.get(steps.heads),
         }
         return workOf(sources)
       })
@@ -81,11 +83,18 @@ export class Work extends Context.Service<
         SubscriptionRef.changes(runs.runs),
         SubscriptionRef.changes(tasks.all),
         SubscriptionRef.changes(commands.all),
+        SubscriptionRef.changes(steps.heads),
       ).pipe(
-        Stream.runForEach(([held, all, books, running]) =>
+        Stream.runForEach(([held, all, books, running, journals]) =>
           SubscriptionRef.set(
             shared,
-            workOf({ runs: all.values(), sessions: held, tasks: books, commands: running }),
+            workOf({
+              runs: all.values(),
+              sessions: held,
+              tasks: books,
+              commands: running,
+              steps: journals,
+            }),
           ),
         ),
       )
