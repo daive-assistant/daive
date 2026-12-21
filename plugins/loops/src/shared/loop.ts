@@ -338,7 +338,7 @@ const boundReached = (
  *    was blocked;
  * 1. the last measure meets the check → `Done met`;
  * 2. the last round fell asleep, and no round since → `Rest claude` until its deadline (unless a
- *    bound is reached: a round it opens would pass it);
+ *    bound is reached: a round it opens would pass it; or I wrote since, which cancelled it);
  * 3. `blocked`, or three failed rounds in a row → `Ask stuck`; an answer I stopped → `Ask stopped`;
  * 4. two measures without a value in a row, two timeouts, my no or a check that did not start →
  *    `Ask measure`;
@@ -376,7 +376,10 @@ export const nextOf = (
   if (lastMeasure != null && metOf(plan, lastMeasure)) return { _tag: "Done", why: "met" }
 
   const bound = boundReached(plan, loop, now.at)
-  if (lastRound?.sleep != null && lastRound.n > 0 && bound === null) {
+  // A message of mine since it fell asleep cancelled its sleep: that is a conversation.
+  const wroteSince =
+    lastWords !== undefined && lastRound !== undefined && lastWords.at > (lastRound.endedAt ?? 0)
+  if (lastRound?.sleep != null && lastRound.n > 0 && bound === null && !wroteSince) {
     return { _tag: "Rest", until: lastRound.sleep.deadline, why: "claude" }
   }
 

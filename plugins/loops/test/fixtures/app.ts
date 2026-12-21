@@ -39,6 +39,17 @@ export const onReady = <A, E, R>(body: Effect.Effect<A, E, R>) =>
     Effect.provide(NodeServices.layer),
   )
 
+/**
+ * The test `body` on the sandbox of the project started on `home` (seeded `ready` when new): a
+ * Daive stopped then started again on the same home, as after a restart.
+ */
+export const onHome = <A, E, R>(home: string, body: Effect.Effect<A, E, R>) =>
+  body.pipe(
+    Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready", home })),
+    Effect.scoped,
+    Effect.scoped,
+  )
+
 /** The workspace `shop` the plugin's seed adds. */
 export const shop = Effect.gen(function* () {
   const core = yield* coreClient

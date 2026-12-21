@@ -1,4 +1,11 @@
-import { conversation, defineCue, defineSandboxPlugin, type Step, step } from "@daive/sdk/sandbox"
+import {
+  conversation,
+  coreTools,
+  defineCue,
+  defineSandboxPlugin,
+  type Step,
+  step,
+} from "@daive/sdk/sandbox"
 import { Effect } from "effect"
 import { LoopsPlugin } from "../shared/plugin.ts"
 
@@ -41,6 +48,15 @@ const roundTo = (n: number, did: string, learned = ""): ReadonlyArray<Step> => [
   step.writeFile(FAILING, failingOf(n)),
   step.callDaive(LoopsPlugin.tools.check, {}),
   step.result({ data: { did, learned, outcome: "progress" } }),
+]
+
+/** How long Claude sleeps in `loop-sleeps`, in minutes: it waits for the shop's pipeline. */
+export const SLEEP_MINUTES = 30
+
+/** One look of a watch: nothing new. */
+const nothingNew = (n: number): ReadonlyArray<Step> => [
+  step.say(`Look ${n}: the deploy is still green.`),
+  step.result({ data: { did: "Looked at the deploy.", learned: "", outcome: "nothing" } }),
 ]
 
 /** Only the sandbox loads this: a shop whose tests fail, and the rounds of a scripted Claude. */
@@ -86,6 +102,35 @@ export default defineSandboxPlugin(LoopsPlugin, {
     // Chosen by a cue (`playConversation("loop-stuck", { action: "loop:new" })`): stays at 3.
     conversation("loop-stuck", {
       turns: [roundTo(3, "Tried the redirect again.")],
+    }),
+    // A watch (no check): six looks that find nothing, then one that does something.
+    conversation("loop-watch", {
+      turns: [
+        ...[1, 2, 3, 4, 5, 6].map(nothingNew),
+        [
+          step.say("The deploy failed on the lint job: fixed and pushed."),
+          step.result({
+            data: { did: "Fixed the lint job.", learned: "", outcome: "progress" },
+          }),
+        ],
+      ],
+    }),
+    // Claude waits for the shop's pipeline (its round ends asleep), then its wake-up's round fixes all.
+    conversation("loop-sleeps", {
+      turns: [
+        [
+          step.say("The fix needs the pipeline: I wait for it."),
+          step.callDaive(coreTools.sleepUntil, {
+            minutes: SLEEP_MINUTES,
+            about: "the pipeline of shop",
+            note: "Look at the pipeline, then fix what is left.",
+          }),
+          step.result({
+            data: { did: "Pushed the fix.", learned: "", outcome: "progress" },
+          }),
+        ],
+        roundTo(0, "Fixed what the pipeline showed."),
+      ],
     }),
     // A round that holds until `round-ends`: what lets me write during one.
     conversation("loop-held", {
