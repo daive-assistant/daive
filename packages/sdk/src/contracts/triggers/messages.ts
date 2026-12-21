@@ -12,6 +12,8 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "refused.seenChanged": "It changed while I was looking. I read it again, then decide.",
     "refused.actionUnknown": "Its action is not known to Daive now: it cannot start alone.",
     "refused.scheduleWorkspace": "A scheduled rule needs a workspace.",
+    /** A rule on events that names the event of a due time, which only a scheduled rule matches. */
+    "refused.dueOnEvents": "Only a scheduled rule starts at a due time: pick “At a time” instead.",
     /** A due time of a rule that starts at a time, skipped: its run before had not ended. */
     "note.lastRunNotEnded": "Its last run had not ended.",
     /** Why a run of a rule that starts at a time, waiting for my go-ahead, was cancelled. */

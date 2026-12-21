@@ -2,6 +2,7 @@ import {
   type AloneSight,
   type AutomationsView,
   aloneSightOf,
+  CLOCK_DUE_EVENT,
   type EventCursor,
   EventsMessages,
   type Firing,
@@ -177,6 +178,12 @@ export class Rules extends Context.Service<
           if (spec.schedule !== undefined && (spec.workspace ?? "") === "") {
             return yield* new Refused({
               message: TriggersMessages.text("refused.scheduleWorkspace"),
+            })
+          }
+          // A rule on events never matches a due time: only a scheduled one does.
+          if (spec.schedule === undefined && spec.on.includes(CLOCK_DUE_EVENT)) {
+            return yield* new Refused({
+              message: TriggersMessages.text("refused.dueOnEvents"),
             })
           }
           const wrong =
