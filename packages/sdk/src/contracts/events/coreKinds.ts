@@ -5,7 +5,10 @@ import type { RecordFieldType } from "../values/FieldType.ts"
 import { type EventKind, eventOwnerOf } from "./Event.ts"
 import { EventsMessages } from "./messages.ts"
 
-/** The owner of the core's own events: `core.run.*`, `core.session.*`, `core.clock.*`. */
+/**
+ * The owner of the core's own events: `core.run.*`, `core.session.*`, `core.workspace.*`,
+ * `core.clock.*`.
+ */
 export const CORE_EVENTS_OWNER = CORE_SOURCE
 
 type Fields = Readonly<Record<string, RecordFieldType>>
@@ -90,11 +93,32 @@ const session = (
 
 /**
  * The core's own kinds of events, as the core lists its notices: those of its runs (recorded by
- * the server as a run moves), of its sessions (recorded from what `Sessions` publishes) and of its
- * clock (`core.clock.slept`, `core.clock.due`). Their
+ * the server as a run moves), of its sessions (recorded from what `Sessions` publishes), of its
+ * workspaces' collisions (recorded by the radar) and of its clock (`core.clock.slept`, `core.clock.due`). Their
  * scope says the run, its root and the session. In the contracts so that a rule may fire on one
  * and a plugin may wait for one. None carries a text: Daive stores no copy of a conversation.
  */
+/** A collision of two worktrees appeared, as the radar shows it. */
+export const COLLISION_STARTED_EVENT = `${CORE_EVENTS_OWNER}.workspace.collisionStarted`
+/** A collision of two worktrees ended: it was settled, or one of its sides is gone. */
+export const COLLISION_CLEARED_EVENT = `${CORE_EVENTS_OWNER}.workspace.collisionCleared`
+
+/** How many paths a collision's event names at most. */
+export const COLLISION_EVENT_PATHS = 20
+
+/** What both events of a collision say of it: references and counts, and the paths it clashes on. */
+const COLLISION: Fields = {
+  collision: "string",
+  workspace: "string",
+  a: "string",
+  b: "string",
+  files: "number",
+  paths: { list: "string" },
+}
+const COLLISION_REQUIRED = ["collision", "workspace", "a", "b", "files"]
+
+const COLLISION_COMMON = `Data: collision (its id), workspace, a and b (the lead session of each side), files (how many files clash), paths (at most ${COLLISION_EVENT_PATHS} of them, as git gives them). One event per collision, never one per side. Its key is <collision>@<since>:started or :cleared.`
+
 export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
   run("queued", "A run was launched and waits for its turn."),
   run("started", "A run left the queue: it prepares its place, then runs."),
@@ -174,6 +198,18 @@ export const CORE_EVENT_KINDS: ReadonlyArray<EventKind> = [
   session("failed", "A session's last answer ended on an error (its turnFinished says which)."),
   session("interrupted", "A session's answer was cut by a restart of Daive."),
   session("closed", "A session was closed."),
+  kindOf(
+    "workspace.collisionStarted",
+    `Two of my sessions change the same lines in two worktrees of one repository: a merge of their branches would stop on them. ${COLLISION_COMMON}`,
+    COLLISION,
+    COLLISION_REQUIRED,
+  ),
+  kindOf(
+    "workspace.collisionCleared",
+    `A collision of two worktrees ended. ${COLLISION_COMMON} Also reason: resolved (the lines no longer clash) or gone (a side has no worktree or no session left).`,
+    { ...COLLISION, reason: { choice: ["resolved", "gone"] } },
+    [...COLLISION_REQUIRED, "reason"],
+  ),
   kindOf(
     "clock.slept",
     "Daive's clock saw the machine sleep (or the server stop answering) between two looks. Data: from and to (epoch milliseconds).",

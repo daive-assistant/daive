@@ -4,7 +4,13 @@ import { CatalogRegistry, copyIssues } from "../../i18n/index.ts"
 import { coreCatalogs } from "../index.ts"
 import { RunStatus } from "../runs/Run.ts"
 import { RecordType } from "../values/FieldType.ts"
-import { CORE_EVENT_KINDS, CORE_EVENTS_OWNER, coreEventKindOf } from "./coreKinds.ts"
+import {
+  COLLISION_CLEARED_EVENT,
+  COLLISION_STARTED_EVENT,
+  CORE_EVENT_KINDS,
+  CORE_EVENTS_OWNER,
+  coreEventKindOf,
+} from "./coreKinds.ts"
 import { EventKind, isEventName } from "./Event.ts"
 import { EventsMessages } from "./messages.ts"
 
@@ -23,13 +29,22 @@ describe("the core's kinds of events", () => {
     }
   })
 
-  it("are those of a run, of a session and of the clock, and nothing a script would record", () => {
+  it("are those of a run, of a session, of a workspace and of the clock, and nothing a script would record", () => {
     const groups = new Set(CORE_EVENT_KINDS.map((kind) => kind.name.split(".")[1]))
-    assert.deepStrictEqual([...groups].sort(), ["clock", "run", "session"])
+    assert.deepStrictEqual([...groups].sort(), ["clock", "run", "session", "workspace"])
     assert.deepStrictEqual(coreEventKindOf("core.clock.slept")?.data, {
       record: { from: "number", to: "number" },
       required: ["from", "to"],
     })
+  })
+
+  it("say a collision by references, counts and paths, one event for both sides", () => {
+    const started = coreEventKindOf(COLLISION_STARTED_EVENT)
+    const cleared = coreEventKindOf(COLLISION_CLEARED_EVENT)
+    assert.deepStrictEqual(started?.data.required, ["collision", "workspace", "a", "b", "files"])
+    assert.deepStrictEqual(cleared?.data.record.reason, { choice: ["resolved", "gone"] })
+    assert.include(cleared?.data.required ?? [], "reason")
+    assert.deepStrictEqual(started?.data.record.paths, { list: "string" })
   })
 
   it("require only fields they declare", () => {
