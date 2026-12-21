@@ -1,8 +1,11 @@
 import {
   attemptPassed,
   type CheckEnd,
+  type CheckFreshness,
+  type CheckRound,
   ChecksMessages,
   failedNamesOf,
+  isTestFile,
   type Run,
   type RunChecks,
   type RunChecksEvent,
@@ -157,3 +160,88 @@ const UNSHOWN = new RegExp(
 
 /** What a command printed, as the card shows it: plain text, without what would hide or reorder it. */
 export const shownOutput = (text: string): string => text.replace(UNSHOWN, "")
+
+/** A line of the card beside the rounds: its tone, and its words. */
+export interface CheckNote {
+  readonly tone: "neutral" | "warning"
+  readonly text: Text
+}
+
+/** `files` joined, and how many `more` were left out when some were. Pure. */
+export const filesText = (files: ReadonlyArray<string>, more: number): Text => {
+  const joined = files.join(", ")
+  return more > 0 ? ChecksMessages.text("andMore", { files: joined, more }) : { literal: joined }
+}
+
+/**
+ * What the one repair changed, from the stamp after the round that failed to the one before the
+ * next: a test named first, as a warning (did Claude fix the code, or the test?); `null` when it is
+ * not known. Pure.
+ */
+export const repairChangeOf = (
+  changed: NonNullable<RunChecks["repair"]>["changed"],
+): CheckNote | null => {
+  if (changed === null) return null
+  const t = ChecksMessages.text
+  if (changed.files.length === 0 && changed.more === 0) {
+    return { tone: "neutral", text: t("repair.changedNothing") }
+  }
+  const tests = changed.files.filter(isTestFile)
+  if (tests.length === 0) {
+    return {
+      tone: "neutral",
+      text: t("repair.changed", { files: filesText(changed.files, changed.more) }),
+    }
+  }
+  const others = changed.files.filter((file) => !isTestFile(file))
+  const test = t("repair.changedTest", { files: tests.join(", ") })
+  return {
+    tone: "warning",
+    text:
+      others.length === 0 && changed.more === 0
+        ? test
+        : t("andAlso", {
+            first: test,
+            also: t("repair.changedAlso", { files: filesText(others, changed.more) }),
+          }),
+  }
+}
+
+/** What a round says of the files that changed while it ran; `null` when none did. Pure. */
+export const movedNoteOf = (round: Pick<CheckRound, "moved">): CheckNote | null =>
+  round.moved.length === 0
+    ? null
+    : {
+        tone: "warning",
+        text: ChecksMessages.text("moved.files", { files: round.moved.join(", ") }),
+      }
+
+/** Whether the folder is still what the last round saw, in a few words. Pure. */
+export const freshnessNoteOf = (freshness: CheckFreshness): CheckNote => {
+  switch (freshness._tag) {
+    case "Same":
+      return { tone: "neutral", text: ChecksMessages.text("fresh.same") }
+    case "Changed":
+      return {
+        tone: "warning",
+        text: ChecksMessages.text("fresh.changed", {
+          count: freshness.files.length + freshness.more,
+          files: filesText(freshness.files, freshness.more),
+        }),
+      }
+    case "Unknown":
+      return { tone: "neutral", text: freshness.reason }
+  }
+}
+
+/** Whether the card asks if the folder is still what its checks saw: once they ended a round. */
+export const freshnessAsked = (run: Pick<Run, "checked">, kept: RunChecks | null): boolean => {
+  const state = run.checked?.state
+  return (
+    state !== undefined &&
+    state !== "checking" &&
+    state !== "repairing" &&
+    state !== "skipped" &&
+    (kept?.rounds.length ?? 0) > 0
+  )
+}

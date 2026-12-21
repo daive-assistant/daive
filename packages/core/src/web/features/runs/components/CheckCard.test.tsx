@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {
+  type CheckFreshness,
   type CheckRound,
   coreCatalogs,
   literal,
@@ -133,9 +134,21 @@ const ROUND: CheckRound = {
   partial: false,
 }
 
-/** A server whose `WatchRunChecks` sends `events`, or fails with `failure`. */
-const mount = async (watch: Stream.Stream<RunChecksEvent, unknown>, shown: Run) => {
-  const client = (tag: string) => (tag === "WatchRunChecks" ? watch : Effect.never)
+/**
+ * A server whose `WatchRunChecks` sends `events`, or fails with `failure`, and whose
+ * `ReadCheckFreshness` answers `freshness` (never, without one).
+ */
+const mount = async (
+  watch: Stream.Stream<RunChecksEvent, unknown>,
+  shown: Run,
+  freshness?: CheckFreshness,
+) => {
+  const client = (tag: string) =>
+    tag === "WatchRunChecks"
+      ? watch
+      : tag === "ReadCheckFreshness" && freshness !== undefined
+        ? Effect.succeed(freshness)
+        : Effect.never
   const container = document.createElement("div")
   document.body.append(container)
   const root = createRoot(container)
@@ -243,5 +256,52 @@ describe("the card « Checked by Daive »", () => {
   it("says the checks could not be read", async () => {
     const container = await mount(Stream.fail("down"), run())
     expect(container.textContent).toContain("The checks could not be read.")
+  })
+
+  it("warns that the repair changed a test, names it, and says the folder is still what it checked", async () => {
+    const passed: CheckRound = {
+      ...ROUND,
+      n: 2,
+      state: "passed",
+      attempts: ROUND.attempts.map((one) => ({ ...one, end: { _tag: "Exited", code: 0 } })),
+    }
+    const repair = {
+      at: 1,
+      afterRound: 1,
+      session: "s1",
+      failed: ["test"],
+      error: null,
+      changed: { files: ["total.test.mjs", "total.mjs"], more: 0 },
+    }
+    const container = await mount(
+      Stream.concat(
+        Stream.make({ _tag: "Kept", checks: { rounds: [ROUND, passed], repair } } as const),
+        Stream.never,
+      ),
+      run({
+        status: "succeeded",
+        checked: { state: "repaired", why: null, current: null, repairAsked: true },
+      }),
+      { _tag: "Same" },
+    )
+    const text = container.textContent ?? ""
+    expect(text).toContain("The repair changed a test: total.test.mjs. Also total.mjs.")
+    expect(container.querySelector("[data-testid=check-freshness]")?.textContent).toBe(
+      "Still the files it checked",
+    )
+  })
+
+  it("names the files that changed since the last round", async () => {
+    const container = await mount(
+      Stream.concat(
+        Stream.make({ _tag: "Kept", checks: { rounds: [ROUND], repair: null } } as const),
+        Stream.never,
+      ),
+      run(),
+      { _tag: "Changed", files: ["total.mjs", "notes.md"], more: 0 },
+    )
+    expect(container.querySelector("[data-testid=check-freshness]")?.textContent).toBe(
+      "2 files changed since: total.mjs, notes.md",
+    )
   })
 })

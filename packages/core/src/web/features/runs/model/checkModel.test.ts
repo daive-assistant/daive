@@ -3,9 +3,13 @@ import { describe, expect, it } from "vitest"
 import {
   checkStateOf,
   endTextOf,
+  freshnessAsked,
+  freshnessNoteOf,
   heldChecksWith,
+  movedNoteOf,
   NO_HELD_CHECKS,
   openAtFirst,
+  repairChangeOf,
   shownOutput,
 } from "./checkModel.ts"
 
@@ -120,5 +124,51 @@ describe("what the card shows of a command", () => {
     expect(live.live?.stdout).toBe("1")
     const kept = heldChecksWith(live, { _tag: "Kept", checks: checks(round(1, [["test", 0]])) })
     expect([kept.live, kept.kept?.rounds.length]).toEqual([null, 1])
+  })
+
+  it("says what the repair changed: nothing, the code, or a test first, as a warning", () => {
+    expect(repairChangeOf(null)).toBeNull()
+    expect(repairChangeOf({ files: [], more: 0 })).toEqual({
+      tone: "neutral",
+      text: t("repair.changedNothing"),
+    })
+    expect(repairChangeOf({ files: ["total.mjs"], more: 0 })).toEqual({
+      tone: "neutral",
+      text: t("repair.changed", { files: { literal: "total.mjs" } }),
+    })
+    expect(repairChangeOf({ files: ["total.test.mjs"], more: 0 })).toEqual({
+      tone: "warning",
+      text: t("repair.changedTest", { files: "total.test.mjs" }),
+    })
+    expect(repairChangeOf({ files: ["total.test.mjs", "total.mjs"], more: 2 })).toEqual({
+      tone: "warning",
+      text: t("andAlso", {
+        first: t("repair.changedTest", { files: "total.test.mjs" }),
+        also: t("repair.changedAlso", {
+          files: t("andMore", { files: "total.mjs", more: 2 }),
+        }),
+      }),
+    })
+  })
+
+  it("says whether the folder is still what the last round saw, once a round ended", () => {
+    expect(freshnessNoteOf({ _tag: "Same" })).toEqual({ tone: "neutral", text: t("fresh.same") })
+    expect(freshnessNoteOf({ _tag: "Changed", files: ["a.ts", "b.ts"], more: 1 })).toEqual({
+      tone: "warning",
+      text: t("fresh.changed", { count: 3, files: t("andMore", { files: "a.ts, b.ts", more: 1 }) }),
+    })
+    expect(freshnessNoteOf({ _tag: "Unknown", reason: t("fresh.gone") }).text).toEqual(
+      t("fresh.gone"),
+    )
+    const one = checks(round(1, [["test", 0]]))
+    expect(freshnessAsked({ checked: checked("passed") }, one)).toBe(true)
+    expect(freshnessAsked({ checked: checked("checking") }, one)).toBe(false)
+    expect(freshnessAsked({ checked: checked("passed") }, checks())).toBe(false)
+    expect(freshnessAsked({ checked: null }, one)).toBe(false)
+  })
+
+  it("names the files that moved during a round", () => {
+    expect(movedNoteOf({ moved: [] })).toBeNull()
+    expect(movedNoteOf({ moved: ["dist/a.js"] })?.tone).toBe("warning")
   })
 })

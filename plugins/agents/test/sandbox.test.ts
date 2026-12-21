@@ -40,11 +40,13 @@ import sandbox, {
   FIX_THE_PIPELINE_COMMENT,
   FIX_THE_PIPELINE_EDITED,
   FIX_THE_TOTAL,
+  FIX_THE_TOTAL_CHEATS,
   FIX_THEN_REBASE,
   QUEUE_SIX,
   REBASE_TASK,
   seededAgents,
   TOTAL_FIXED,
+  TOTAL_TEST_WEAKENED,
 } from "../src/sandbox/index.ts"
 import { AgentsPlugin, agentIssues, environmentIssues } from "../src/shared/index.ts"
 
@@ -342,7 +344,42 @@ describe("the agents plugin in the sandbox", () => {
             [1, ["test"], null],
           )
           assert.strictEqual(checks?.repair?.session, done.sessions[0])
+          // The stamps say what the repair changed: the code, not the test.
+          assert.deepStrictEqual(checks?.repair?.changed, { files: ["total.mjs"], more: 0 })
           assert.strictEqual(readFileSync(join(folder, "total.mjs"), "utf8"), TOTAL_FIXED)
+          // Nothing moved since: the folder is still what the last round saw.
+          assert.deepStrictEqual(yield* core.ReadCheckFreshness({ run: id }), { _tag: "Same" })
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "`fix-the-total-cheats`: a repair that rewrites the test passes the checks, and they name the test it changed",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          yield* (yield* sandboxClient).Happen({ cue: `agents/${FIX_THE_TOTAL_CHEATS}` })
+          const [one] = yield* until(
+            core.WatchRuns({
+              subject: subjectKey({ kind: "agent", name: FIX_THE_TOTAL.name }),
+              limit: 10,
+            }),
+            (all) => all.length === 1,
+          )
+          const done = yield* until(core.WatchRun({ id: one?.id ?? "" }), ended)
+          assert.deepStrictEqual([done.status, done.checked?.state], ["succeeded", "repaired"])
+          const kept = yield* until(
+            core.WatchRunChecks({ run: done.id }),
+            (event) => event._tag === "Kept" && (event.checks?.rounds.length ?? 0) === 2,
+          )
+          const checks = kept._tag === "Kept" ? kept.checks : null
+          assert.deepStrictEqual(checks?.repair?.changed, { files: ["total.test.mjs"], more: 0 })
+          assert.strictEqual(
+            readFileSync(join(done.placement.path, "total.test.mjs"), "utf8"),
+            TOTAL_TEST_WEAKENED,
+          )
         }),
       ),
     60_000,
