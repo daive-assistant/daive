@@ -23,6 +23,11 @@ export const AttentionMessages = defineMessages("core.attention", {
     "why.sessionCut": "A restart cut its answer",
     "why.sessionFinished": "Its answer is ready",
     "why.runSucceeded": "Its result is ready",
+    /** A result ready whose receipt flags it: what Daive saw, after what it says. */
+    "why.sessionFinishedStale": "Its answer is ready · edited after the last check",
+    "why.sessionFinishedFailed": "Its answer is ready · a check failed",
+    "why.runSucceededStale": "Its result is ready · edited after the last check",
+    "why.runSucceededFailed": "Its result is ready · a check failed",
     /** A run: its action, and the targets it was launched on. */
     "title.run": (p: { action: string; targets: string }) =>
       p.targets === "" ? p.action : `${p.action} on ${p.targets}`,

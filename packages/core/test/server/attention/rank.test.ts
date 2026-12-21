@@ -15,6 +15,8 @@ const Drawn = Schema.Struct({
   group: AttentionGroup,
   since: Schema.Int,
   expiresAt: Schema.NullOr(Schema.Int),
+  /** Flagged by its receipt, or not. */
+  flagged: Schema.Boolean,
   /** Snoozed until then, or not. */
   snooze: Schema.NullOr(Schema.Int),
 })
@@ -35,6 +37,7 @@ const factsOf = (drawn: ReadonlyArray<Drawn>): ReadonlyArray<Fact> =>
     expiresAt: one.group === "answer" ? one.expiresAt : null,
     href: "/",
     done: null,
+    flagged: one.flagged,
   }))
 
 const snoozesOf = (drawn: ReadonlyArray<Drawn>): ReadonlyMap<string, number> =>
@@ -96,16 +99,36 @@ describe("rank", () => {
   })
 
   it.prop("(4) at an equal key, orders by since, then by id", [Facts], ([drawn]) => {
-    const { items } = rank(factsOf(drawn), new Map(), 0)
+    const facts = factsOf(drawn)
+    const flagged = new Map(facts.map((fact) => [fact.id, fact.flagged] as const))
+    const { items } = rank(facts, new Map(), 0)
     for (let at = 1; at < items.length; at++) {
       const before = items[at - 1] as AttentionItem
       const after = items[at] as AttentionItem
       if (before.tier !== after.tier || (before.expiresAt ?? 0) !== (after.expiresAt ?? 0)) continue
+      if (flagged.get(before.id) !== flagged.get(after.id)) continue
       assert.isTrue(
         before.since < after.since || (before.since === after.since && before.id < after.id),
       )
     }
   })
+
+  it.prop(
+    "(4b) puts what is flagged before what is not, at an equal place and an equal stop",
+    [Facts],
+    ([drawn]) => {
+      const facts = factsOf(drawn)
+      const flagged = new Map(facts.map((fact) => [fact.id, fact.flagged] as const))
+      const { items } = rank(facts, new Map(), 0)
+      for (let at = 1; at < items.length; at++) {
+        const before = items[at - 1] as AttentionItem
+        const after = items[at] as AttentionItem
+        if (before.tier !== after.tier || (before.expiresAt ?? 0) !== (after.expiresAt ?? 0))
+          continue
+        assert.isFalse(flagged.get(before.id) === false && flagged.get(after.id) === true)
+      }
+    },
+  )
 
   it.prop(
     "(5) shares the facts between items and snoozed, none lost, none twice",
@@ -167,9 +190,9 @@ describe("rank", () => {
 
   it("orders two facts by themselves alone", () => {
     const [late, soon, parked] = factsOf([
-      { name: "late", group: "answer", since: 1, expiresAt: 900, snooze: null },
-      { name: "soon", group: "answer", since: 2, expiresAt: 300, snooze: null },
-      { name: "parked", group: "answer", since: 0, expiresAt: null, snooze: null },
+      { name: "late", group: "answer", since: 1, expiresAt: 900, flagged: false, snooze: null },
+      { name: "soon", group: "answer", since: 2, expiresAt: 300, flagged: false, snooze: null },
+      { name: "parked", group: "answer", since: 0, expiresAt: null, flagged: false, snooze: null },
     ]) as [Fact, Fact, Fact]
     assert.isBelow(compareFacts(soon, late), 0)
     assert.isBelow(compareFacts(late, parked), 0)
@@ -177,6 +200,20 @@ describe("rank", () => {
       soon.id,
       late.id,
       parked.id,
+    ])
+  })
+
+  it("puts a flagged line before an older one of its place, and no further", () => {
+    const [old, flagged, broken] = factsOf([
+      { name: "old", group: "review", since: 1, expiresAt: null, flagged: false, snooze: null },
+      { name: "flagged", group: "review", since: 9, expiresAt: null, flagged: true, snooze: null },
+      { name: "broken", group: "broken", since: 5, expiresAt: null, flagged: false, snooze: null },
+    ]) as [Fact, Fact, Fact]
+    assert.isBelow(compareFacts(flagged, old), 0)
+    assert.deepStrictEqual(ids(rank([old, flagged, broken], new Map(), 0).items), [
+      broken.id,
+      flagged.id,
+      old.id,
     ])
   })
 })

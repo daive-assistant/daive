@@ -11,13 +11,14 @@ export const TIERS: ReadonlyArray<AttentionTier> = [
 ]
 
 /** The place of a fact: an answer that expires goes first, one that does not blocks. */
-export const tierOf = (fact: Fact): AttentionTier =>
+export const tierOf = (fact: Pick<Fact, "group" | "expiresAt">): AttentionTier =>
   fact.group === "answer" ? (fact.expiresAt === null ? "blocking" : "expiring") : fact.group
 
-/** Two facts alone decide their order: none depends on a third. */
+/** Two facts alone decide their order: none depends on a third. A flagged one goes before its peers. */
 export const compareFacts = (a: Fact, b: Fact): number =>
   TIERS.indexOf(tierOf(a)) - TIERS.indexOf(tierOf(b)) ||
   (a.expiresAt ?? 0) - (b.expiresAt ?? 0) ||
+  Number(b.flagged) - Number(a.flagged) ||
   a.since - b.since ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
@@ -31,14 +32,15 @@ export const rank = (
   snoozes: ReadonlyMap<string, number>,
   now: number,
 ): AttentionView => {
-  const asleepUntil = (fact: Fact): number | null => {
+  const asleepUntil = (fact: Pick<Fact, "id">): number | null => {
     const until = snoozes.get(fact.id)
     return until !== undefined && until > now ? until : null
   }
   const ranked = facts
     .toSorted(compareFacts)
     .map(
-      (fact) => new AttentionItem({ ...fact, tier: tierOf(fact), snoozedUntil: asleepUntil(fact) }),
+      ({ flagged: _flagged, ...fact }) =>
+        new AttentionItem({ ...fact, tier: tierOf(fact), snoozedUntil: asleepUntil(fact) }),
     )
   const items = ranked.filter((item) => item.snoozedUntil === null)
   // A stable sort: the same hour keeps the order above.
