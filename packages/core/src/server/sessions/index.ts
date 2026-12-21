@@ -80,6 +80,13 @@ export { PARK_AFTER_MS, RESUME_MESSAGE } from "./domain/parking.ts"
 export { SPEND_WITHIN_MS, type Spend } from "./domain/quotaSpend.ts"
 export { listeningMessages } from "./domain/sendWhen.ts"
 export {
+  type EditsRead,
+  type FoundEdit,
+  readEdits,
+  startEdits,
+  whyTextOf,
+} from "./domain/sessionEdits.ts"
+export {
   type SessionCoreEvent,
   sessionEventOf,
   sessionStatusEventsOf,

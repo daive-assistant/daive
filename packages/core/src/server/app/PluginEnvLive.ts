@@ -48,6 +48,7 @@ import { Rules, rulesFacetOf, TriggerEngine, triggersFacetOf } from "../triggers
 import { Workspaces } from "../workspaces/index.ts"
 import { heldRequests } from "./heldRequests.ts"
 import { pluginSessionsOf } from "./pluginSessions.ts"
+import { sessionEditsOf } from "./sessionEdits.ts"
 
 /**
  * A file `name` of a plugin's data folder, as the home names it (`data/<id>/<name>`). A name that
@@ -80,7 +81,8 @@ const strayEntityOf = (
  * The SDK's facets, each built per plugin from the core services and bound to the plugin's id:
  * what it knows of itself (`PluginContext`), its own versioned files (`PluginFiles`, files of the
  * home kept as the core keeps its own), the sessions (`Sessions`, `SessionTools`, `SessionRules`),
- * the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
+ * the code Claude writes in them, for a plugin whose manifest declares it (`SessionEdits`, built
+ * on the core's sessions, never on the plugin's facade), the workspaces, read only, its own settings and secrets (`PluginSettings`), its own store
  * (`Store`), the events (`Events`, and `Journal` for those about a row of its store), what it
  * tells the person (`Notifications`), the catalog (`Catalog`: what it registers is its own, by its
  * local names; a target kind "of the store" is published by the catalog from its rows), the runs
@@ -405,13 +407,11 @@ export const PluginEnvLive = Layer.effect(
             const caller = yield* Effect.scope
             const own = yield* Scope.fork(scope)
             yield* Scope.addFinalizer(caller, Scope.close(own, Exit.void))
-            return yield* gates
-              .open(options)
-              .pipe(
-                Scope.provide(own),
-                Effect.onError(() => Scope.close(own, Exit.void)),
-                Effect.annotateSpans({ plugin: id }),
-              )
+            return yield* gates.open(options).pipe(
+              Scope.provide(own),
+              Effect.onError(() => Scope.close(own, Exit.void)),
+              Effect.annotateSpans({ plugin: id }),
+            )
           }),
         })
         /**
@@ -425,13 +425,11 @@ export const PluginEnvLive = Layer.effect(
             const caller = yield* Effect.scope
             const own = yield* Scope.fork(scope)
             yield* Scope.addFinalizer(caller, Scope.close(own, Exit.void))
-            return yield* processes
-              .start(id, options)
-              .pipe(
-                Scope.provide(own),
-                Effect.onError(() => Scope.close(own, Exit.void)),
-                Effect.annotateSpans({ plugin: id }),
-              )
+            return yield* processes.start(id, options).pipe(
+              Scope.provide(own),
+              Effect.onError(() => Scope.close(own, Exit.void)),
+              Effect.annotateSpans({ plugin: id }),
+            )
           }),
         })
         return shared.pipe(
@@ -455,6 +453,13 @@ export const PluginEnvLive = Layer.effect(
                 Effect.map(SubscriptionRef.get(runStore.runs), (runs) => runs.get(run)),
               ownerOfKind: (kind) => Effect.map(Ref.get(declaredKinds), (held) => held.get(kind)),
               mine: Effect.map(preferences.get, (now) => now.sessions.permissionMode),
+            }),
+          ),
+          Context.add(
+            Sdk.SessionEdits,
+            sessionEditsOf(id, plugin.manifest.reads ?? [], {
+              held: sessions,
+              scrub: (text) => Effect.map(redactor.scrub(text), scrubPatterns),
             }),
           ),
           Context.add(Sdk.SessionTools, {
