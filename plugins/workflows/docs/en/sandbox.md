@@ -8,7 +8,7 @@ From `examples/team`:
 
 - `daive happen review-done` launches **Review for correctness** on `team/api!42`. Once it ends with its four findings, **Then** on its run offers **Fix the findings**, ready with them.
 - `daive happen workflow-question` writes **Review, then ask me** as mine and launches it: once the review ends, its question waits for me in **Needs me**.
-- `daive happen workflow-cut` launches **Three reviewers** with its three reviews held at work. Restart the sandbox on its home, then resume the workflow: it asks once about the three steps cut. `daive happen reviews-finish` lets reviews held at work end.
+- `daive happen workflow-cut` launches **Three reviewers** with its three reviews held at work. Restart the sandbox on its home: the workflow picks up on its own and asks once about the three steps cut. `daive happen reviews-finish` lets reviews held at work end.
 - GitLab's cues move the pipeline of a merge request: `pipeline-runs`, `pipeline-passes`, `pipeline-fails`, and `commits-pushed` for a new head commit. `daive happen clock` moves the clock on, for a wait.
 
 Claude docked beside the bench plays a scripted conversation that writes **Review, then ask me** in two answers.

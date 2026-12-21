@@ -82,6 +82,12 @@ export const BUDGET_KEY = "$budget"
 /** The run's wait while some of its leaves wait (children, a time, a state). */
 export const STEPS_WAIT = "steps"
 
+/**
+ * What an action's or a function's head keeps in `took` once I said to act on a target named by
+ * text written by others: a replay reads it back instead of asking again.
+ */
+const ACTS = "act"
+
 /** How often a wait on a state reads its target again, when no event about it woke it before. */
 export const WAIT_EVERY_MS = 2 * 60_000
 
@@ -267,7 +273,11 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
                 : text("wait.steps", { count }),
           })
 
-    /** `effect`, while the leaf `key` waits: the run is `waiting` as long as one leaf is. */
+    /**
+     * `effect`, while the leaf `key` waits: the run is `waiting` as long as one leaf is. A body cut
+     * (Daive stops) leaves the wait as it was, as the core's own sleep does: the run stays
+     * `waiting`, and is reattached after a restart instead of being interrupted.
+     */
     const whileWaiting = <A, E, R>(key: string, title: Text, effect: Effect.Effect<A, E, R>) =>
       Effect.acquireUseRelease(
         Effect.suspend(() => {
@@ -275,8 +285,9 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           return told(waiting.size, waiting.values().next().value)
         }),
         () => effect,
-        () =>
+        (_, exit) =>
           Effect.suspend(() => {
+            if (Exit.hasInterrupts(exit)) return Effect.void
             waiting.delete(key)
             return told(waiting.size, waiting.values().next().value)
           }),
@@ -661,9 +672,21 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return { ref, found: found as Trusted | null }
       })
 
-    /** Whether the step may act on what named its target (`mayActOn`); `true` for the workflow's. */
+    /**
+     * Whether the step may act on what named its target (`mayActOn`); `true` for the workflow's. My
+     * yes is kept in its head (`took: "act"`), and a step that already launched its child had it: a
+     * replay reads it back, and never asks again a question the core forgot once answered.
+     */
     const actsOn = (key: string, named: { readonly found: Trusted | null }) =>
-      named.found === null ? Effect.succeed(true) : mayActOn(key, named.found)
+      Effect.gen(function* () {
+        if (named.found === null) return true
+        const head = heads.get(key)
+        if (head !== undefined && (head.took === ACTS || head.run !== null)) return true
+        const acts = yield* mayActOn(key, named.found)
+        const now = heads.get(key)
+        if (acts && now !== undefined) yield* put({ ...now, took: ACTS })
+        return acts
+      })
 
     // ——— Children ———
 
@@ -1320,8 +1343,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       readers: new Map(),
       keeping: reuse !== null,
     }
+    // Reattached: the wait its leaves left when Daive stopped is told again by those that still
+    // wait as they are replayed; until then, it would say that steps wait that no longer do.
+    const leftWaiting = scope.run.waits.some((one) => one._tag === "Kind" && one.id === STEPS_WAIT)
     const done = yield* Effect.exit(
       Effect.gen(function* () {
+        if (leftWaiting) yield* scope.unwait(STEPS_WAIT)
         yield* askCut
         yield* runSteps(document.steps, top)
       }),

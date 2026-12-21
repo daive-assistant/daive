@@ -333,7 +333,7 @@ const CUES = [
   defineCue({
     name: "workflow-cut",
     description:
-      "« Three reviewers » launched on team/api!42, its three reviews still at work: restart the sandbox and resume it, and it asks once about the three steps cut",
+      "« Three reviewers » launched on team/api!42, its three reviews still at work: restart the sandbox, and it asks once about the three steps cut, on its own",
     routes: ["/*"],
     run: () =>
       Effect.gen(function* () {
@@ -368,8 +368,9 @@ export const SEEDED_WORKFLOWS: ReadonlyArray<{
  * that `Then` is tried at once; `workflow-question` writes « Review, then ask me » and launches it,
  * and its question waits for me once the review ends; `workflow-cut` launches « Three reviewers »
  * with its three reviews held at work (`reviews-finish` lets them end): a restart of the sandbox
- * on its home cuts them, and once I resume it the workflow asks once about the three. Claude docked beside the bench writes
- * « Review, then ask me » (`workflow-author`).
+ * on its home cuts them, and the workflow, which waited on them, is reattached and asks once
+ * about the three. Claude docked beside the bench writes « Review, then ask me »
+ * (`workflow-author`).
  */
 export default defineSandboxPlugin(WorkflowsPlugin, {
   seed: (seed) =>
