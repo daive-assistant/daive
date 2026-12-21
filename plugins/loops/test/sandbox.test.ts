@@ -1,8 +1,9 @@
-import { coreClient, pluginClient, sandboxClient, textKeyOf } from "@daive/sandbox/testing"
-import { isEnded } from "@daive/sdk/contracts"
+import { coreClient, pluginClient, sandboxClient, textKeyOf, until } from "@daive/sandbox/testing"
+import { isEnded, type Session, type SessionEntry } from "@daive/sdk/contracts"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Exit, Stream } from "effect"
-import { CHECK } from "../src/sandbox/index.ts"
+import { CHECK, SLASH_LOOP_GOAL, UNTIL } from "../src/sandbox/index.ts"
+import { REDIRECT_SAY } from "../src/server/index.ts"
 import { LoopsPlugin } from "../src/shared/index.ts"
 import {
   held,
@@ -162,6 +163,71 @@ describe("a loop in the sandbox", () => {
         const going = yield* loopUntil(id, (loop) => roundsOf(loop).length >= 2)
         assert.strictEqual(valuesOf(going)[0], 14)
         assert.notStrictEqual(going.resting?.why, "beside")
+        yield* core.StopRun({ id })
+      }),
+    ),
+  )
+
+  it.live("answers a /loop of mine with the loop's sentence, then drafts a loop for my card", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const session = yield* core.CreateSession({ workspace: (yield* shop).id })
+        yield* core.SendToSession({ id: session.id, text: "/loop 5m run the tests and fix them" })
+        // Claude Code's own wake-up is refused: the core says why, then the plugin says what to call.
+        const refused = yield* until(
+          core.WatchSession({ id: session.id }).pipe(
+            Stream.scan(
+              (): ReadonlyArray<SessionEntry> => [],
+              (all, one) => [...all, one],
+            ),
+          ),
+          (all) => all.some(({ event }) => event._tag === "ToolResult" && event.isError),
+        )
+        const call = refused.find(
+          ({ event }) => event._tag === "ToolUse" && event.tool === "CronCreate",
+        )
+        const answer = refused
+          .map(({ event }) => event)
+          .find((event) => event._tag === "ToolResult" && event.isError)
+        assert.isDefined(call)
+        assert.include(
+          answer?._tag === "ToolResult" ? answer.text : "",
+          "This would die with the process.",
+        )
+        assert.include(answer?._tag === "ToolResult" ? answer.text : "", REDIRECT_SAY)
+        assert.include(REDIRECT_SAY, 'action "loop:new"')
+
+        // Then the card of a launch: a loop on the shop, with what Claude drafted.
+        const waiting = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+          all.some(
+            (one) => one.id === session.id && one.pending.some((it) => it.launch !== undefined),
+          ),
+        )
+        const card = waiting
+          .find((one) => one.id === session.id)
+          ?.pending.find((it) => it.launch !== undefined)
+        assert.strictEqual(card?.launch?.subject.kind, "loop")
+        assert.strictEqual(card?.launch?.subject.name, "new")
+        assert.deepStrictEqual(card?.launch?.asked.inputs, {
+          goal: SLASH_LOOP_GOAL,
+          every: 5,
+          check: CHECK,
+          until: UNTIL,
+        })
+
+        // My yes starts it, and its run says where it is on its card.
+        const { runs } = yield* core.AnswerLaunch({
+          session: session.id,
+          card: card?.id ?? "",
+          answer: {
+            _tag: "Launch",
+            requests: card?.launch?.planned.map((one) => one.request) ?? [],
+          },
+        })
+        const id = runs[0]?.id ?? ""
+        const started = yield* runUntil(id, (run) => run.now !== null)
+        assert.isNotNull(started.now)
         yield* core.StopRun({ id })
       }),
     ),
