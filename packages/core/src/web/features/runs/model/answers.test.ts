@@ -17,6 +17,7 @@ import {
   answersParamOf,
   boundsOf,
   cutAround,
+  isDryRun,
   refShownOf,
 } from "./answers.ts"
 
@@ -228,5 +229,17 @@ describe("what a run may do, unfolded", () => {
       "Its tree may start 1,000 runs at most, 16 launches deep",
       "Each write through Daive asks me, or was approved with its script's folder",
     ])
+  })
+})
+
+describe("a dry run, as its page tells it", () => {
+  it("a grant that asks for one", () => {
+    expect(isDryRun({ ...ME_GRANT, shadow: true })).toBe(true)
+    expect(isDryRun(ME_GRANT)).toBe(false)
+  })
+
+  it("not a grant that could not be read: its page says the unreadable sentence alone", () => {
+    expect(NARROWEST.shadow).toBe(true)
+    expect(isDryRun(NARROWEST)).toBe(false)
   })
 })
