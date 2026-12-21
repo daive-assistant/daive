@@ -127,6 +127,13 @@ export interface SessionRequestProps {
   readonly onRead?: (() => void) | undefined
 }
 
+/** What `Host.SessionGlimpse` shows. */
+export interface SessionGlimpseProps {
+  readonly session: Session
+  /** How many lines it shows at most: the last ones. */
+  readonly rows: number
+}
+
 /** What `Host.RunTile` shows a run with. */
 export interface RunTileProps {
   /** The run's id; one Daive does not know shows a line that says so. */
@@ -212,6 +219,13 @@ export interface Host {
    * request shown, or `Answered elsewhere` for 4 s once another surface answered it.
    */
   readonly SessionRequest: ComponentType<SessionRequestProps>
+  /**
+   * The last things a session did, in the words of its page (what Claude said, the tools it
+   * called, what it asked me), `rows` lines at most, the last ones; its `lastWords` while the
+   * server has none yet; nothing when there is nothing to tell. It reads the server's glimpses
+   * only while it is mounted.
+   */
+  readonly SessionGlimpse: ComponentType<SessionGlimpseProps>
   /**
    * A run in a tile, beside `SessionTile` (`RunTileView`, wired by the app on `runAtom` and
    * `workAtom`): its title and state, the plugins' buttons and the surface's; what it asks me,
@@ -363,6 +377,12 @@ export const SessionTile: Host["SessionTile"] = (props) => {
 /** What a session asks me, compact or whole (`Host.SessionRequest`). */
 export const SessionRequest: Host["SessionRequest"] = (props) => {
   const { SessionRequest: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** The last things a session did (`Host.SessionGlimpse`). */
+export const SessionGlimpse: Host["SessionGlimpse"] = (props) => {
+  const { SessionGlimpse: Component } = useHost()
   return <Component {...props} />
 }
 

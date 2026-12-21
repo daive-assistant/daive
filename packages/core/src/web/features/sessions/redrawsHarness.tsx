@@ -175,6 +175,7 @@ export const quietHost: AppHost = {
   SessionConversation: () => null,
   SessionTile: () => null,
   SessionRequest: () => null,
+  SessionGlimpse: () => null,
   RunTile: () => null,
   SessionClash: () => null,
   CloseSessionDialog: () => null,

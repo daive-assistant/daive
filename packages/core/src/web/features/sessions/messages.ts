@@ -149,6 +149,8 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     /** The request a card showed was answered somewhere else (another tab, the desk). */
     answeredElsewhere: "Answered elsewhere",
     requestAsks: "What Claude asks me",
+    /** The last things a session did, on a tile. */
+    glimpseLabel: "What it did last",
     resolvedAlways: "Always allowed:",
     resolvedDenied: "Denied",
     resolvedDeniedWhy: (p: { reason: string }) => `Denied: ${p.reason}`,
