@@ -333,7 +333,8 @@ export const plan = (input: PlanInput): LaunchPlan => {
   }
 
   // 6. Placement, once the workspace is known.
-  const placement = ws === null ? null : placementOf(rule, ws, targets, inputs, needs, input.here)
+  const placement =
+    ws === null ? null : placementOf(rule, ws, targets, inputs, needs, input.here, input.adopted)
 
   // 7. Seen.
   const anyReading = inputs.some((it) => it.state === "reading")
@@ -518,12 +519,15 @@ const placementOf = (
   inputs: ReadonlyArray<PlannedInput>,
   needs: Array<Need>,
   here: PlanInput["here"],
+  adopted: PlanInput["adopted"],
 ): PlannedPlacement | null => {
   const place = (checkout: Checkout): PlannedPlacement => ({
     workspace: ws.id,
     checkout,
     path: pathOf(ws, checkout),
   })
+  // A trial that adopts a run works in its folder: nothing is made again.
+  if (adopted !== undefined && adopted.workspace === ws.id) return place(adopted.checkout)
   const plannedInput = (name: string) => inputs.find((it) => it.name === name)
   // An isolated copy asked for by a switch: `Here` while it is off.
   const effective: PlacementRule =

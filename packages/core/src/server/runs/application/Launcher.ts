@@ -3,6 +3,8 @@ import { join, resolve } from "node:path"
 import {
   type AskAnswer,
   type AskForm,
+  adoptedPlaceOf,
+  adoptedRunOf,
   askWaitId,
   type Behind,
   busyNeeds,
@@ -53,6 +55,7 @@ import {
   RunMessages,
   type RunSummary,
   ranksFor,
+  reusedRunsOf,
   ruleKeyOf,
   SessionOrigin,
   SessionSpec,
@@ -2019,10 +2022,45 @@ export class Launcher extends Context.Service<
       const launching = yield* Semaphore.make(1)
       const oneAtATime = launching.withPermits(1)
 
+      /** The place of the run `request` adopts (`Reuse.adopt`), when it is kept: where it runs. */
+      const adoptedFor = (request: LaunchRequest) =>
+        Effect.gen(function* () {
+          const id = adoptedRunOf(request.reuse)
+          if (id === null) return undefined
+          const run = Option.getOrUndefined(yield* Effect.option(store.get(id)))
+          return run === undefined ? undefined : adoptedPlaceOf(run.placement)
+        })
+
+      /**
+       * The runs `request.reuse` names, checked before it is planned: refused unless I launch it
+       * (`reuseNotMine`), and `reuseGone` when one of them is not kept, has not ended, or its
+       * folder is gone. Its workspace is checked once the plan says which (`planned`).
+       */
+      const reusedFor = (request: LaunchRequest, by: LaunchedBy["_tag"]) =>
+        Effect.gen(function* () {
+          const reuse = request.reuse ?? null
+          if (reuse === null) return []
+          if (by !== "Me") return yield* refusedLaunch([], LaunchMessages.text("reuseNotMine"))
+          const runs: Array<Run> = []
+          for (const id of reusedRunsOf(reuse)) {
+            const run = Option.getOrUndefined(yield* Effect.option(store.get(id)))
+            const there =
+              run !== undefined &&
+              isEnded(run.status) &&
+              (yield* fs.exists(run.placement.path).pipe(Effect.orElseSucceed(() => false)))
+            if (run === undefined || !there) {
+              return yield* refusedLaunch([], LaunchMessages.text("reuseGone"))
+            }
+            runs.push(run)
+          }
+          return runs
+        })
+
       /**
        * `request` planned for a launch by `by`: refused with what its plan needs, or when it is of
-       * an action its kind does not list and it is not I who launch it. `ancestors`: the runs above
-       * a step (for `Need.Busy`), none for a root.
+       * an action its kind does not list and it is not I who launch it, or when what it reuses is
+       * not mine to reuse or is gone (`reusedFor`). `ancestors`: the runs above a step (for
+       * `Need.Busy`), none for a root.
        */
       const planned = (
         request: LaunchRequest,
@@ -2030,6 +2068,7 @@ export class Launcher extends Context.Service<
         ancestors: ReadonlyArray<Run>,
       ) =>
         Effect.gen(function* () {
+          const reused = yield* reusedFor(request, by)
           // Launched from a session: `Here` is its folder.
           const from =
             request.session === undefined
@@ -2040,6 +2079,7 @@ export class Launcher extends Context.Service<
             undefined,
             ancestors,
             from === undefined ? undefined : hereOf(from),
+            yield* adoptedFor(request),
           )
           if (unlisted && by !== "Me") {
             return yield* refusedLaunch([], LaunchMessages.text("unlistedAction"))
@@ -2049,6 +2089,11 @@ export class Launcher extends Context.Service<
           }
           if (plan.placement === null || plan.role === null) {
             return yield* refusedLaunch([], LaunchMessages.text("refused"))
+          }
+          // What it reuses was done in the workspace it runs in, or it is gone for it.
+          const workspace = plan.placement.workspace
+          if (reused.some((run) => run.placement.workspace !== workspace)) {
+            return yield* refusedLaunch([], LaunchMessages.text("reuseGone"))
           }
           return { plan, launchable, targets, placement: plan.placement, role: plan.role }
         })
@@ -2760,6 +2805,8 @@ export class Launcher extends Context.Service<
             run.request,
             undefined,
             ancestorRunsOf(all, run.id),
+            undefined,
+            yield* adoptedFor(run.request),
           )
           const { plan, launchable } = prepared
           const gone = plan.needs.find((need) => need._tag === "TargetGone")

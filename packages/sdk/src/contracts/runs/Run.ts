@@ -336,7 +336,10 @@ export const Run = Schema.Struct({
    * cannot be read is the narrowest (`StoredGrant`). Not in lists: its page reads it.
    */
   grant: StoredGrant,
-  /** What was confirmed: "Run again" opens the dialog prefilled from it. */
+  /**
+   * What was confirmed: "Run again" opens the dialog prefilled from it. Its `reuse` is what the
+   * body starts again from (`RunScope.run.request.reuse`), read after a restart as well.
+   */
   request: LaunchRequest,
   inputs: Schema.Array(ResolvedInput),
   /** Declared, typed, checked (`RunScope.output`). */

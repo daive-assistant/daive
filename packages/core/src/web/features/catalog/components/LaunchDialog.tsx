@@ -1,4 +1,6 @@
 import {
+  adoptedPlaceOf,
+  adoptedRunOf,
   type CatalogSnapshot,
   ChecksMessages,
   type Choices,
@@ -11,6 +13,7 @@ import {
   pageField,
   plan as planLaunch,
   QueueMessages,
+  type Reuse,
   type RunStart,
   type Subject,
   sessionPolicyOf,
@@ -288,6 +291,7 @@ const LaunchBody = ({
   onRefresh,
   after,
   prefilledStart,
+  reuse,
 }: {
   readonly launchable: Launchable
   readonly snapshots: ReadonlyArray<TargetSnapshot>
@@ -302,6 +306,8 @@ const LaunchBody = ({
   readonly after: LaunchInput["after"]
   /** `LaunchPrefill.start`: how "Launch" leaves the queue, when the caller said. */
   readonly prefilledStart: RunStart | undefined
+  /** `LaunchInput.reuse`: sent with what I confirm; planned in the folder of the run it adopts. */
+  readonly reuse: Reuse | null
 }) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
@@ -318,6 +324,10 @@ const LaunchBody = ({
   const queueRead = useAtomValue(launchQueueAtom)
   const queueView = AsyncResult.isSuccess(queueRead) ? queueRead.value : null
 
+  // The run it adopts: its folder is where it runs, as the server plans it.
+  const adoptedRead = useAtomValue(holderRunAtom(adoptedRunOf(reuse)))
+  const adoptedPlacement = AsyncResult.isSuccess(adoptedRead) ? adoptedRead.value.placement : null
+
   const planned = useMemo(
     () =>
       planLaunch({
@@ -327,8 +337,9 @@ const LaunchBody = ({
         workspaces: context.workspaces,
         reads,
         choices,
+        ...(adoptedPlacement === null ? {} : { adopted: adoptedPlaceOf(adoptedPlacement) }),
       }),
-    [launchable, snapshots, context, reads, choices],
+    [launchable, snapshots, context, reads, choices, adoptedPlacement],
   )
 
   // The reads the plan asks for: each once, marked pending until the server answers.
@@ -438,7 +449,8 @@ const LaunchBody = ({
   const submit = async (how?: RunStart, dry = false) => {
     if (planned.request === null) return
     setBusy(true)
-    const request = dry ? { ...planned.request, shadow: true as const } : planned.request
+    const mine = reuse === null ? planned.request : { ...planned.request, reuse }
+    const request = dry ? { ...mine, shadow: true as const } : mine
     const leaving = startOfLaunch(how, prefilledStart)
     const exit = await start({
       payload: { request, ...(leaving === undefined ? {} : { start: leaving }) },
@@ -968,6 +980,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       onRefresh={refresh}
       after={input.after}
       prefilledStart={input.prefill?.start}
+      reuse={input.reuse ?? null}
     />
   )
 }
@@ -988,7 +1001,7 @@ export const LaunchHost = () => {
     else if (path !== openedAt) closeLaunch()
   }, [input, path, openedAt])
   if (input === null) return null
-  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}`
+  const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}|${input.reuse == null ? "" : JSON.stringify(input.reuse)}`
   return <LaunchDialog key={key} input={input} />
 }
 

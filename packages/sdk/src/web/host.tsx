@@ -6,7 +6,15 @@ import {
   useEffect,
   useMemo,
 } from "react"
-import type { RunStart, Session, Subject, TargetRef, Text, Value } from "../contracts/index.ts"
+import type {
+  Reuse,
+  RunStart,
+  Session,
+  Subject,
+  TargetRef,
+  Text,
+  Value,
+} from "../contracts/index.ts"
 import { PluginScopeContext, type ShortcutSpec } from "./plugin.ts"
 
 /**
@@ -42,6 +50,11 @@ export interface LaunchInput {
    * is the plain one.
    */
   readonly batch?: boolean
+  /**
+   * Start again from kept steps (`LaunchRequest.reuse`): the dialog sends it with what I confirm,
+   * and plans in the folder of the run it adopts. Mine alone: never with `batch`.
+   */
+  readonly reuse?: Reuse | null
 }
 
 /** A toast: references and states only, never what someone wrote. */

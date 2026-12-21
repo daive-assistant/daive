@@ -61,13 +61,16 @@ export class Planner extends Context.Service<
      * definition a run kept). `runs`: for `Need.Busy`, the ancestors of a step, none for a root (the
      * runs context gives them: the catalog does not depend on the runs). Another family holding the
      * target is the queue's to tell, not a need. `here`: the place of the session it is launched
-     * from (`hereOf`), for `Here` (the catalog does not depend on the sessions).
+     * from (`hereOf`), for `Here` (the catalog does not depend on the sessions). `adopted`: the place
+     * of the run a launch with `reuse` adopts (`adoptedPlaceOf`), where it then runs (the runs
+     * context reads it and checks the run).
      */
     readonly prepare: (
       request: LaunchRequest,
       launchable?: Launchable,
       runs?: ReadonlyArray<PlanRun>,
       here?: PlanInput["here"],
+      adopted?: PlanInput["adopted"],
     ) => Effect.Effect<Prepared>
     /** `prepare`'s plan. */
     readonly plan: (request: LaunchRequest) => Effect.Effect<LaunchPlan>
@@ -84,6 +87,7 @@ export class Planner extends Context.Service<
         given?: Launchable,
         runs: ReadonlyArray<PlanRun> = [],
         here?: PlanInput["here"],
+        adopted?: PlanInput["adopted"],
       ) {
         const snapshot = Option.getOrUndefined(yield* Stream.runHead(catalog.snapshot))
         const launchable =
@@ -121,6 +125,7 @@ export class Planner extends Context.Service<
           choices: { inputs: request.inputs, workspace: request.workspace },
           runs,
           ...(here === undefined ? {} : { here }),
+          ...(adopted === undefined ? {} : { adopted }),
         })
         let reads: Record<string, ReadState> = {}
         let planned = plan(input(reads))
