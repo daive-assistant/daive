@@ -20,8 +20,8 @@ A workflow has a budget, `$10` without one. The money spent is what its children
 
 The run picks up from its journal: the steps done are read back, never run again.
 
-- A question or a wait comes back as it was: the same question, the time it waits for kept from the first time.
-- Work that was cut waits for me: resumed, the run asks once, **Resume them** or **Leave them stopped**, for all the steps that were working.
+- A question or a wait comes back as it was: the same question, the time it waits for kept from the first time. A question I already answered is not asked again.
+- A run whose steps waited (on agents at work, on a time, on a pipeline) still waits after the restart and picks up on its own: a wait goes on where it was, and work that was cut asks once, **Resume them** or **Leave them stopped**, for all the steps that were working.
 - A write that may have left before Daive stopped is never sent again in silence: the run asks whether it was sent.
 
 A run keeps a copy of its workflow: changing or deleting the file while it runs changes nothing for it. The agents it calls are read when each of them starts.
