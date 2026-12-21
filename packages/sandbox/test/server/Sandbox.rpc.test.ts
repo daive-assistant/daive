@@ -3,6 +3,7 @@ import { request } from "node:http"
 import { join } from "node:path"
 import type { Duplex } from "node:stream"
 import {
+  Alarms,
   AppInfo,
   AUTHORED_FOLDER,
   isolatedUserHome,
@@ -155,8 +156,15 @@ describe("the sandbox", () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-sandbox-test-" })
 
+        const startedAt = Date.now()
         const first = yield* Effect.gen(function* () {
           assert.strictEqual((yield* AppInfo).mode, "sandbox")
+          // Two weeks of weekdays when Daive ran, written before its clock opened.
+          const ran = (yield* (yield* Alarms).presence(14)).filter((span) => span.to < startedAt)
+          assert.isAtLeast(ran.length, 8)
+          assert.strictEqual(ran[0]?.after, null)
+          // One morning after Daive was not running, the others after the machine slept.
+          assert.strictEqual(ran.filter((span) => span.after === "off").length, 1)
           for (const name of ["api", "web"]) {
             assert.isTrue(yield* fs.exists(join(home, "repos", name, ".git")))
             assert.isTrue(yield* fs.exists(join(home, "remotes", "team", `${name}.git`, "HEAD")))

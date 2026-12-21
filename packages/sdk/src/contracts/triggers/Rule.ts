@@ -52,10 +52,21 @@ export const CLOCK_DUE_EVENT = `${CORE_SOURCE}.clock.due`
 
 /**
  * When a rule starts at a time, and what it does with a time Daive could not keep (it was off, the
- * machine slept): run once if not too late, or skip.
+ * machine slept): run once if not too late, or skip. `notBefore`: nothing rings at or before this
+ * moment (a pause that ends by itself, even when Daive was off then); absent or `null`, nothing
+ * holds it. Not part of what I saw when I let it start alone (`AloneSight`): pausing asks nothing
+ * again.
  */
-export const OnSchedule = Schema.Struct({ when: When, late: LatePolicy })
+export const OnSchedule = Schema.Struct({
+  when: When,
+  late: LatePolicy,
+  notBefore: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+})
 export type OnSchedule = typeof OnSchedule.Type
+
+/** What I see of when a rule that starts at a time starts: its moment, never its pause. */
+export const ScheduleSight = Schema.Struct({ when: When, late: LatePolicy })
+export type ScheduleSight = typeof ScheduleSight.Type
 
 /** What is saved of a rule. */
 export const RuleSpec = Schema.Struct({
@@ -119,8 +130,8 @@ export const AloneSight = Schema.Struct({
   where: Schema.Record(Schema.String, RuleScalar),
   whereOn: Schema.Record(Schema.String, Schema.Record(Schema.String, RuleScalar)),
   workspace: Schema.NullOr(Schema.String),
-  /** When a rule that starts at a time starts; absent for a rule on events. */
-  schedule: Schema.optionalKey(OnSchedule),
+  /** When a rule that starts at a time starts, never its pause; absent for a rule on events. */
+  schedule: Schema.optionalKey(ScheduleSight),
 })
 export type AloneSight = typeof AloneSight.Type
 

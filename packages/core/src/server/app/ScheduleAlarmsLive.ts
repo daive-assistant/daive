@@ -14,14 +14,18 @@ import { Rules } from "../triggers/index.ts"
 /** The owner of the rules' alarms: `rule/<owner>/<id>`. */
 const OWNER = "rule"
 
-/** The alarm of `rule`, a rule that starts at a time and is on; `null` for any other. */
+/**
+ * The alarm of `rule`, a rule that starts at a time and is on; `null` for any other. Nothing rings
+ * before its `since`, nor before its pause ends (`notBefore`): the pause ends by itself, even when
+ * Daive was off then.
+ */
 export const scheduleAlarmOf = (rule: Rule): Alarm | null =>
   rule.enabled && rule.schedule !== undefined
     ? {
         id: `${OWNER}/${ruleKeyOf(rule)}`,
         when: rule.schedule.when,
         late: rule.schedule.late,
-        since: rule.since,
+        since: Math.max(rule.since, rule.schedule.notBefore ?? rule.since),
       }
     : null
 

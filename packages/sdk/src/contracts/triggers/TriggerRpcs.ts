@@ -4,7 +4,10 @@ import { LaunchRefused } from "../launch/Launch.ts"
 import { Refused } from "../values/Refused.ts"
 import { Backtest } from "./Backtest.ts"
 import { DryRuns } from "./DryRuns.ts"
-import { AutomationsView, Rule, RuleSpec } from "./Rule.ts"
+import { AutomationsView, Firing, Rule, RuleSpec } from "./Rule.ts"
+
+/** How many firings `WatchFirings` gives at most. */
+export const WATCH_FIRINGS_LIMIT = 500
 
 /**
  * The firing engine, as the Automations page reads it: every rule and what came of its events, and
@@ -17,6 +20,21 @@ import { AutomationsView, Rule, RuleSpec } from "./Rule.ts"
 export class TriggerRpcs extends RpcGroup.make(
   /** Every rule and the latest firings: then on each change. */
   Rpc.make("WatchAutomations", { success: AutomationsView, stream: true }),
+  /**
+   * The firings kept of one rule (`rule`) or of every rule of `owner`, that fired after `after`,
+   * the newest first, at most `limit` (`WATCH_FIRINGS_LIMIT` at most), each with the due time it
+   * came of (`Firing.due`): at once, then on each change of them.
+   */
+  Rpc.make("WatchFirings", {
+    payload: {
+      owner: Schema.String,
+      rule: Schema.optionalKey(Schema.String),
+      after: Schema.Number,
+      limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: WATCH_FIRINGS_LIMIT })),
+    },
+    success: Schema.Array(Firing),
+    stream: true,
+  }),
   /**
    * Saves a rule of mine (owner `core`): new, or over the one of the same id, and how it starts,
    * in one go. `alone: { seen }`, it starts alone, `seen` being the fingerprint of what I saw

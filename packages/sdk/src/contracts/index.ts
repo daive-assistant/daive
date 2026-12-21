@@ -7,6 +7,7 @@ import { ActionsCatalogs } from "./actions/messages.ts"
 import { AttentionRpcs } from "./attention/AttentionRpcs.ts"
 import { AttentionMessages } from "./attention/messages.ts"
 import { ChecksMessages } from "./checks/messages.ts"
+import { ClockRpcs } from "./clock/ClockRpcs.ts"
 import { ClockMessages } from "./clock/messages.ts"
 import { ConnectionMessages } from "./connections/messages.ts"
 import { DraftMessages } from "./drafts/messages.ts"
@@ -64,6 +65,7 @@ export * from "./attention/messages.ts"
 export * from "./checks/Check.ts"
 export * from "./checks/messages.ts"
 export * from "./checks/RunChecks.ts"
+export * from "./clock/ClockRpcs.ts"
 export * from "./clock/look.ts"
 export * from "./clock/messages.ts"
 export * from "./clock/times.ts"
@@ -211,6 +213,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   RunRpcs,
   QueueRpcs,
   TriggerRpcs,
+  ClockRpcs,
   AttentionRpcs,
   WorkRpcs,
   ReviewRpcs,

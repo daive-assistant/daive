@@ -27,7 +27,15 @@ export {
   webFrom,
 } from "./app/index.ts"
 export { Catalog, Planner } from "./catalog/index.ts"
-export { Alarms } from "./clock/index.ts"
+// What a sandbox writes before the clock opens it (`ready`'s presence): the file's name and shape.
+export {
+  Alarms,
+  CLOCK_FILE_NAME,
+  CLOCK_FILE_VERSION,
+  ClockFile,
+  LocalZone,
+  SystemZone,
+} from "./clock/index.ts"
 export { NotificationCenter } from "./notifications/index.ts"
 export {
   ACCESS_PIPE_FLAG,

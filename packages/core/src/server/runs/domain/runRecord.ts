@@ -316,7 +316,18 @@ export const matches = (filter: RunFilter, summary: RunSummary): boolean =>
   (filter.waitingForMe === undefined || summary.waitingForMe === filter.waitingForMe) &&
   (filter.parent === undefined || summary.parent === filter.parent) &&
   (filter.session === undefined ||
-    (summary.launchedBy._tag === "Session" && summary.launchedBy.session === filter.session))
+    (summary.launchedBy._tag === "Session" && summary.launchedBy.session === filter.session)) &&
+  (filter.rule === undefined || launchedByRule(summary.launchedBy, filter.rule))
+
+/** Whether a run was launched by the rule `rule.id` of `rule.owner`, or by any of its rules. */
+const launchedByRule = (
+  by: RunSummary["launchedBy"],
+  rule: { readonly owner: string; readonly id?: string },
+): boolean =>
+  by._tag === "Rule" &&
+  (rule.id === undefined
+    ? by.rule.startsWith(`${rule.owner}/`)
+    : by.rule === `${rule.owner}/${rule.id}`)
 
 /** Newest first. */
 export const byNewest = (a: RunSummary, b: RunSummary) => b.createdAt - a.createdAt

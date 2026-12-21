@@ -1378,6 +1378,41 @@ describe("a rule that starts at a time", () => {
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
+  it.live("paused and resumed by its owner, it still starts alone: a pause is not what I saw", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDaily(() => Effect.void)
+        const rules = yield* Rules
+        yield* saveAlone("acme", daily())
+        yield* standingOf("acme", "daily", (standing) => standing === "alone")
+        const every9 = {
+          when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["09:00"] },
+          late: DEFAULT_LATE,
+        } as const
+        // Another moment asks me again.
+        const moved = yield* rules.save("acme", daily({ schedule: every9 }))
+        yield* standingOf("acme", "daily", (standing) => standing === "changed")
+        // My yes again, then its plugin pauses it until tomorrow: it still starts alone.
+        yield* rules.allow("acme", "daily", yield* seenNow("acme", "daily"))
+        const paused = yield* rules.save(
+          "acme",
+          daily({ schedule: { ...every9, notBefore: NINE + DAY } }),
+        )
+        assert.strictEqual(paused.schedule?.notBefore, NINE + DAY)
+        assert.strictEqual(paused.since, moved.since)
+        const view = yield* standingOf("acme", "daily", (standing) => standing === "alone")
+        assert.deepStrictEqual(view?.sight?.schedule, every9)
+        // Resumed: its pause is gone from it, and it still starts alone.
+        const resumed = yield* rules.save(
+          "acme",
+          daily({ schedule: { ...every9, notBefore: null } }),
+        )
+        assert.deepStrictEqual(resumed.schedule, every9)
+        assert.strictEqual(resumed.since, paused.since)
+        yield* standingOf("acme", "daily", (standing) => standing === "alone")
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
 })
 
 /** The issue kind and an action kind `acme` that says it can run dry, its one action `triage`. */

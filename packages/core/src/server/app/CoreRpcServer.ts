@@ -3,6 +3,7 @@ import { Layer } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { AttentionHandlers } from "../attention/index.ts"
 import { CatalogHandlers } from "../catalog/index.ts"
+import { ClockHandlers } from "../clock/index.ts"
 import { EventHandlers } from "../events/index.ts"
 import { NotificationHandlers } from "../notifications/index.ts"
 import { PlatformHandlers } from "../platform/index.ts"
@@ -32,6 +33,7 @@ export const CoreHandlers = Layer.mergeAll(
   RunHandlers,
   QueueHandlers,
   TriggerHandlers,
+  ClockHandlers,
   AttentionHandlers,
   WorkHandlers,
   ReviewHandlers,

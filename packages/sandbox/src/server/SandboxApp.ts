@@ -3,9 +3,11 @@ import {
   type HomeFileTooNew,
   type IsolatedAppOptions,
   isolatedApp,
+  LocalZone,
   type PlatformServices,
   type ProjectDescriptor,
   ScriptedHub,
+  SystemZone,
 } from "@daive/core/composition"
 import type { SeedInfo } from "@daive/sdk/contracts"
 import { Clock, Effect, Layer, type Redacted } from "effect"
@@ -17,7 +19,7 @@ import { SandboxFaults, SocketFaultMiddleware } from "./SandboxFaults.ts"
 import { isSeeded, markHome } from "./SandboxFile.ts"
 import type { LoadedSandboxPlugin } from "./SandboxPlugins.ts"
 import { SandboxWorld } from "./SandboxWorld.ts"
-import { copySeedFiles, type Seed, writeHeavySeed } from "./SeedFiles.ts"
+import { copySeedFiles, type Seed, writeHeavySeed, writePresenceSeed } from "./SeedFiles.ts"
 import { Seeds } from "./Seeds.ts"
 
 export interface SandboxAppOptions {
@@ -108,6 +110,13 @@ export const SandboxApp = (
       // `heavy`'s long past, as files the services read when they open them.
       if (options.seed.base === "heavy" && fresh) {
         yield* writeHeavySeed(options.home, yield* Clock.currentTimeMillis, options.heavy)
+      }
+      // When Daive ran these two weeks, in the machine's zone, read by the clock as it opens.
+      if (options.seed.base !== "empty" && fresh) {
+        const zone = yield* Effect.gen(function* () {
+          return yield* (yield* LocalZone).now
+        }).pipe(Effect.provide(SystemZone))
+        yield* writePresenceSeed(options.home, yield* Clock.currentTimeMillis, zone)
       }
       if (options.seed.files !== null && fresh) {
         yield* copySeedFiles(options.seed.files, options.home)

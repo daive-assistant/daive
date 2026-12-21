@@ -1604,3 +1604,39 @@ describe("what Daive saw a run do", () => {
     ),
   )
 })
+
+describe("the runs of a rule", () => {
+  it.live("are listed by the rule, or by every rule of its owner, and no other", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* registerAcme({ quick: () => Effect.void })
+        const launcher = yield* Launcher
+        const firing = (event: string) => ({
+          event,
+          depth: 1,
+          target: { kind: WORKSPACE_KIND, id: ctx.workspace },
+        })
+        const byRule = (rule: Rule, event: string) =>
+          Effect.flatMap(keptAlone(rule), (kept) => launcher.launchByRule(kept, firing(event)))
+        const mine = yield* byRule(ruleOn(acme("quick")), "ev-1")
+        const other = yield* byRule({ ...ruleOn(acme("quick")), id: "r-2" }, "ev-2")
+        const theirs = yield* byRule({ ...ruleOn(acme("quick")), owner: "probe" }, "ev-3")
+        const byMe = yield* launch(ctx, "quick")
+        const all = [mine.id, other.id, theirs.id, byMe]
+        // Every run is there, then each rule's alone.
+        yield* listed(ctx, {}, (ids) => all.every((id) => ids.includes(id)))
+        assert.deepStrictEqual(yield* listed(ctx, { rule: { owner: "core", id: "r-1" } }), [
+          mine.id,
+        ])
+        assert.sameMembers(
+          [...(yield* listed(ctx, { rule: { owner: "core" } }))],
+          [mine.id, other.id],
+        )
+        assert.deepStrictEqual(yield* listed(ctx, { rule: { owner: "probe", id: "r-1" } }), [
+          theirs.id,
+        ])
+        assert.deepStrictEqual(yield* listed(ctx, { rule: { owner: "nobody" } }), [])
+      }),
+    ),
+  )
+})

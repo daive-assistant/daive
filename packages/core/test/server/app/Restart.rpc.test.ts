@@ -12,6 +12,7 @@ import {
   type Run,
   type RunSummary,
   type SessionEntry,
+  type Span,
   type Subject,
   subjectKey,
   type TargetLookup,
@@ -109,6 +110,8 @@ const AGENT_ENDS = conversation("agentEnds", {
     ],
   ],
 })
+
+const HOUR = 60 * 60 * 1000
 
 /** How long a Daive that restarted resumes no paused turn, in these tests. */
 const AFTER_START_MS = 1_500
@@ -1188,6 +1191,64 @@ describe("runs across a restart of Daive", () => {
           const mine = yield* wakes(overslept)
           assert.strictEqual(mine.length, 1)
           assert.include(mine[0], "Daive was not running: this is 25 hours late.")
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    "keeps when Daive ran: the spans before it, those of the last 14 days only, and its own",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-restart-" })
+        const daive = TestApp({ home })
+        const now = Date.now()
+        const old: Span = { from: now - 21 * DAY, to: now - 20 * DAY, after: null }
+        const recent: Span = { from: now - 13 * DAY, to: now - 13 * DAY + HOUR, after: "asleep" }
+        // A clock of an older Daive, which kept two spans.
+        yield* fs.writeFileString(
+          `${home}/clock.json`,
+          JSON.stringify({ version: 2, last: {}, presence: [old, recent] }),
+        )
+        /** When Daive ran, once `when` holds of it. */
+        const presence = (when: (spans: ReadonlyArray<Span>) => boolean) =>
+          Effect.flatMap(coreClient, (client) =>
+            eventually(client.ListPresence({ days: 14 }), when),
+          )
+        /** When the clock last said its presence changed, once it said it. */
+        const changedAt = Effect.flatMap(coreClient, (client) =>
+          first(client.WatchClock(), (view) => view.presenceChangedAt !== null).pipe(
+            Effect.map((view) => view.presenceChangedAt ?? 0),
+            Effect.timeout("5 seconds"),
+          ),
+        )
+
+        const firstRun = yield* Effect.gen(function* () {
+          const spans = yield* presence((all) => all.length === 2)
+          // Older than 14 days: gone. Its own span begins after Daive was not running.
+          assert.deepStrictEqual(spans[0], recent)
+          assert.strictEqual(spans[1]?.after, "off")
+          const at = yield* changedAt
+          assert.strictEqual(at, spans[1]?.from)
+          // One day only: its own span.
+          const client = yield* coreClient
+          const today = yield* client.ListPresence({ days: 1 })
+          assert.deepStrictEqual(
+            today.map((span) => span.from),
+            [spans[1]?.from],
+          )
+          return { span: spans[1], at }
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const spans = yield* presence((all) => all.length === 3)
+          assert.deepStrictEqual(spans[0], recent)
+          // The span of the Daive before is kept, as far as it went.
+          assert.strictEqual(spans[1]?.from, firstRun.span?.from)
+          assert.isAtLeast(spans[1]?.to ?? 0, firstRun.span?.to ?? 0)
+          assert.strictEqual(spans[2]?.after, "off")
+          assert.isAbove(yield* changedAt, firstRun.at)
         }).pipe(Effect.provide(daive), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

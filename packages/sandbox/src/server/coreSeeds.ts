@@ -2,9 +2,12 @@ import {
   AssistantText,
   AssistantThinking,
   ME_GRANT,
+  nextOf,
+  PRESENCE_DAYS,
   type Run,
   Session,
   SessionSpec,
+  type Span,
   ToolResult,
   ToolUse,
   UserMessage,
@@ -106,6 +109,53 @@ export const READY_SESSIONS: ReadonlyArray<{
   { title: "Look around the API", isolated: false },
   { title: "Add a version endpoint", isolated: true },
 ]
+
+/** When Daive starts on a weekday of `ready`'s past, and when it stops. */
+export const READY_DAY = { from: "07:45", to: "18:30" } as const
+
+/**
+ * The two mornings of the last five weekdays when Daive started after 08:00: the older one after
+ * it was not running (`off`), the newer one after the machine slept (`asleep`).
+ */
+export const READY_WAKES: ReadonlyArray<{ readonly at: string; readonly after: "off" | "asleep" }> =
+  [
+    { at: "08:52", after: "off" },
+    { at: "09:10", after: "asleep" },
+  ]
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * When Daive ran over the two weeks before `now` in `zone`, as `ready` keeps it: each weekday from
+ * 07:45 to 18:30, the machine asleep between; on the second and the fourth of the last five
+ * weekdays, it started at 08:52 and 09:10 (`READY_WAKES`). Only days over by `now`. Pure.
+ */
+export const readyPresence = (now: number, zone: string): ReadonlyArray<Span> => {
+  const weekdays = ["mon", "tue", "wed", "thu", "fri"] as const
+  const everyDayAt = (time: string, after: number) =>
+    nextOf(
+      { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], at: [time] },
+      after,
+      zone,
+    )
+  const days: Array<{ readonly from: number; readonly to: number }> = []
+  let at = now - PRESENCE_DAYS * DAY_MS
+  for (;;) {
+    const from = nextOf({ _tag: "Days", days: [...weekdays], at: [READY_DAY.from] }, at, zone)
+    if (from === null || from > now) break
+    const to = everyDayAt(READY_DAY.to, from)
+    if (to === null || to > now) break
+    days.push({ from, to })
+    at = from
+  }
+  const lastFive = days.length - 5
+  return days.map(({ from, to }, index): Span => {
+    const wake =
+      index === lastFive + 1 ? READY_WAKES[0] : index === lastFive + 3 ? READY_WAKES[1] : undefined
+    const start = wake === undefined ? from : (everyDayAt(wake.at, from) ?? from)
+    return { from: start, to, after: index === 0 ? null : (wake?.after ?? "asleep") }
+  })
+}
 
 /**
  * How long a past `heavy` holds, on top of `ready`: what the bench (`pnpm bench`) and the Devtools'
