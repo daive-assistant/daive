@@ -62,6 +62,18 @@ describe("Gallery", () => {
     expect(container.textContent).toContain("Approve the plan of Release the web?")
     // A queue to put in order: a grip per row, each a sortable button.
     expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(5)
+    // A workflow on the canvas: a frame per block, the inner one drawn on the outer one, and the
+    // marks of its cards in words.
+    const blocks = container.querySelector(
+      '[aria-label="A workflow: blocks, insert points and marks"]',
+    )
+    expect(
+      [...(blocks?.querySelectorAll("[data-flow-frame]") ?? [])].map((frame) => frame.textContent),
+    ).toEqual(["For each finding", "Repeat until green, up to 3 times"])
+    expect(blocks?.querySelector('[data-id="review"]')?.getAttribute("aria-label")).toBe(
+      "Review the merge request, Kept",
+    )
+    expect(blocks?.textContent).toContain("Will run · the agent changed")
     // Text from outside stays text.
     expect(container.querySelector("img[src=x]")).toBeNull()
     expect(warnings).toEqual([])

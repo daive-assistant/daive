@@ -65,6 +65,11 @@
   border-color: var(--flow-handle-hover);
 }
 
+/* The frames of the blocks, drawn through the viewport's portal: under the lines and the cards. */
+.daive-flow .react-flow__viewport-portal {
+  z-index: -1;
+}
+
 /* A card the keyboard reached. */
 .daive-flow .react-flow__node:focus-visible {
   outline: 2px solid var(--daive-focus);

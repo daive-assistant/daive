@@ -7,10 +7,12 @@ import {
   MiniMap,
   type OnConnectEnd,
   type OnEdgesChange,
+  type OnNodeDrag,
   type OnNodesChange,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  ViewportPortal,
 } from "@xyflow/react"
 import { Maximize, Wand, ZoomIn, ZoomOut } from "lucide-react"
 import {
@@ -29,15 +31,19 @@ import {
 import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
+import { TINT } from "../primitives/tones.ts"
 import type { LucideIcon, Tint } from "../types.ts"
 import { type FlowActions, FlowContext } from "./context.ts"
 import { type CardNode, FlowCard } from "./FlowCard.tsx"
 import { ArrowMarkers, ArrowScope, FlowLine, type LineEdge, type LineTone } from "./FlowLine.tsx"
 import { FlowPalette, FlowPaletteButton, FlowQuickAdd } from "./FlowPicker.tsx"
 import {
+  type Box,
   CARD_WIDTH,
   cardHeight,
   detourOf,
+  dropEdgeAt,
+  frameBoxes,
   freeSpot,
   homeViewport,
   INPUT_TOP,
@@ -50,6 +56,7 @@ import {
   FLOW_DRAG_TYPE,
   type FlowEdge,
   type FlowFlash,
+  type FlowFrame,
   type FlowNode,
   type FlowPickItem,
   type FlowStatus,
@@ -59,6 +66,8 @@ import {
 export interface FlowCanvasProps {
   readonly nodes: ReadonlyArray<FlowNode>
   readonly edges: ReadonlyArray<FlowEdge>
+  /** Frames drawn around blocks of cards, under them; the page leaves them room. */
+  readonly frames?: ReadonlyArray<FlowFrame> | undefined
   /** `view`: read-only, each card shown with its status. */
   readonly mode: "edit" | "view"
   /** What the canvas is, for screen readers ("Workflow canvas"). */
@@ -89,6 +98,16 @@ export interface FlowCanvasProps {
     | undefined
   /** A card of `type` to add at `position`, connected after `from` when there is one. */
   readonly onAdd?: ((type: string, position: XY, from?: ExitRef) => void) | undefined
+  /**
+   * The "+" in the middle of a line that takes a card (`FlowEdge.insert`), at `anchor`: the page
+   * offers what to put there. Absent: no "+" on the lines.
+   */
+  readonly onInsert?: ((edge: FlowEdge, anchor: DOMRect) => void) | undefined
+  /**
+   * A card dragged alone and let go on a line that takes a card: it moves there, in place of
+   * where it was. The page places it again; `onMove` is not called for that gesture.
+   */
+  readonly onMoveTo?: ((node: string, edge: FlowEdge) => void) | undefined
   /** "Tidy up" laid every card out again. */
   readonly onTidyUp?: ((positions: Readonly<Record<string, XY>>) => void) | undefined
   /** Cards that flash (those Claude just changed): brought into view if out of it. */
@@ -148,6 +167,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
 function Flow({
   nodes,
   edges,
+  frames = [],
   mode,
   label,
   selected,
@@ -158,6 +178,8 @@ function Flow({
   onConnect,
   onDelete,
   onAdd,
+  onInsert,
+  onMoveTo,
   onTidyUp,
   flashed = null,
   overview = 0,
@@ -172,6 +194,9 @@ function Flow({
   const [dragged, setDragged] = useState<Readonly<Record<string, XY>>>({})
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null)
+  /** The line a card dragged alone would move onto, if let go now. */
+  const [dropEdge, setDropEdge] = useState<FlowEdge | null>(null)
+  const dropping = useRef<{ readonly node: string; readonly edge: FlowEdge } | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [paletteChoice, setPaletteChoice] = useState<boolean | null>(null)
@@ -190,9 +215,15 @@ function Flow({
     [nodes, edges, shown, chosen, edit, flashed],
   )
   const lines = useMemo(
-    () => linesOf(nodes, edges, shown, edit, { selected: selectedEdge, hovered: hoveredEdge }),
-    [nodes, edges, shown, selectedEdge, hoveredEdge, edit],
+    () =>
+      linesOf(nodes, edges, shown, edit, {
+        selected: dropEdge?.id ?? selectedEdge,
+        hovered: hoveredEdge,
+        insert: onInsert === undefined ? null : (from, to) => t("flowInsert", { from, to }),
+      }),
+    [nodes, edges, shown, selectedEdge, hoveredEdge, dropEdge, edit, onInsert, t],
   )
+  const boxes = useMemo(() => frameBoxes(frames, nodes, shown), [frames, nodes, shown])
   const help = edit ? t("flowNodeHelpEdit") : t("flowNodeHelpView")
   const aria = useMemo(
     (): Partial<AriaLabelConfig> => ({
@@ -366,9 +397,10 @@ function Flow({
                 y: anchor.top - 16,
               }),
       disconnect: (edge) => onDelete?.({ nodes: [], edges: [edge] }),
+      insert: onInsert ?? null,
       hoverEdge,
     }),
-    [mode, nodes, positions, onDelete, onAdd, palette.length, hoverEdge, openMenu],
+    [mode, nodes, positions, onDelete, onAdd, onInsert, palette.length, hoverEdge, openMenu],
   )
 
   const onFocus = (event: FocusEvent) => {
@@ -400,6 +432,17 @@ function Flow({
         else next.delete(change.id)
       }
     }
+    // Let go on a line that takes it: the card moves there, and its place is the page's again.
+    const drop = dropping.current
+    if (drop !== null && Object.hasOwn(moved, drop.node)) {
+      dropping.current = null
+      setDropEdge(null)
+      delete moved[drop.node]
+      onMoveTo?.(drop.node, drop.edge)
+      setDragged((all) =>
+        Object.fromEntries(Object.entries(all).filter(([id]) => id !== drop.node)),
+      )
+    }
     if (Object.keys(moved).length > 0) {
       onMove?.(moved)
       setDragged((all) =>
@@ -414,6 +457,20 @@ function Flow({
       }
     }
   }
+  const onNodeDrag: OnNodeDrag<CardNode> = (event, node, moving) => {
+    const point = flow.screenToFlowPosition(clientPointOf(event))
+    const edge =
+      onMoveTo === undefined || moving.length !== 1
+        ? null
+        : dropEdgeAt(nodes, edges, shown, node.id, point)
+    dropping.current = edge === null ? null : { node: node.id, edge }
+    if (edge?.id !== dropEdge?.id) setDropEdge(edge)
+  }
+  const onNodeDragStop = () => {
+    dropping.current = null
+    setDropEdge(null)
+  }
+
   const onEdgesChange: OnEdgesChange<LineEdge> = (changes) => {
     for (const change of changes) {
       if (change.type === "select" && change.selected) {
@@ -558,6 +615,8 @@ function Flow({
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
             onEdgesChange={onEdgesChange}
             onDelete={remove}
             // Delete pressed in a dialog over the canvas is not for it.
@@ -608,6 +667,11 @@ function Flow({
               nodeStrokeWidth={36}
               nodeBorderRadius={12}
             />
+            {frames.length > 0 && (
+              <ViewportPortal>
+                <Frames frames={frames} boxes={boxes} />
+              </ViewportPortal>
+            )}
             {children}
           </ReactFlow>
           {menu !== null && (
@@ -650,7 +714,7 @@ const cardsOf = (
       draggable: edit,
       connectable: edit,
       deletable: edit && node.deletable !== false && node.hasInput,
-      ariaLabel: node.label,
+      ariaLabel: node.mark === undefined ? node.label : `${node.label}, ${node.mark.label}`,
     }),
   )
 
@@ -659,12 +723,18 @@ const exitsFrom = (edges: ReadonlyArray<FlowEdge>, node: string, kind: "normal" 
     edge.source === node && (edge.kind ?? "normal") === kind ? [edge.exit] : [],
   )
 
-const linesOf = (
+/** The lines xyflow draws, from the edges of the page. Exported for its tests. */
+export const linesOf = (
   nodes: ReadonlyArray<FlowNode>,
   edges: ReadonlyArray<FlowEdge>,
   positions: Record<string, XY>,
   edit: boolean,
-  pointed: { readonly selected: string | null; readonly hovered: string | null },
+  pointed: {
+    readonly selected: string | null
+    readonly hovered: string | null
+    /** What the "+" of a line that takes a card says; `null`: no "+". */
+    readonly insert: ((from: string, to: string) => string) | null
+  },
 ) => {
   const byId = new Map(nodes.map((node) => [node.id, node]))
   return edges.map((edge): LineEdge => {
@@ -677,6 +747,7 @@ const linesOf = (
       source !== undefined && source.exits.length > 1
         ? `${source.label} (${exit?.label ?? edge.exit})`
         : (source?.label ?? edge.source)
+    const to = target?.label ?? edge.target
     return {
       id: edge.id,
       type: "line",
@@ -689,15 +760,63 @@ const linesOf = (
       selectable: editable,
       deletable: editable,
       focusable: editable,
-      ariaLabel: `${from} → ${target?.label ?? edge.target}`,
+      ariaLabel: `${from} → ${to}`,
       data: {
         edge,
         tone,
         hovered: edge.id === pointed.hovered,
+        ...(edge.insert === true && pointed.insert !== null
+          ? { insert: pointed.insert(from, to) }
+          : {}),
         detour: detourOf(nodes, positions, edge),
       },
     }
   })
+}
+
+/**
+ * The frames of the blocks, in the coordinates of the graph and under the cards: a line around
+ * them and their label above, in words. The outer ones first, so that the inner ones lie on top.
+ */
+function Frames({
+  frames,
+  boxes,
+}: {
+  readonly frames: ReadonlyArray<FlowFrame>
+  readonly boxes: Readonly<Record<string, Box>>
+}) {
+  const outerFirst = [...frames].sort((a, b) => b.nodes.length - a.nodes.length)
+  return (
+    <div className="daive-flow-frames pointer-events-none absolute inset-0">
+      {outerFirst.map((frame) => {
+        const box = boxes[frame.id]
+        if (box === undefined) return null
+        const Icon = frame.icon
+        return (
+          <div
+            key={frame.id}
+            data-flow-frame={frame.id}
+            style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
+            className="absolute rounded-2xl border border-dashed border-strong bg-sunken/50"
+          >
+            <div className="flex h-7 items-center gap-1.5 px-3 text-small font-medium text-secondary">
+              {Icon !== undefined && (
+                <span
+                  className={cx(
+                    "flex size-4 shrink-0 items-center justify-center rounded [&>svg]:size-3",
+                    TINT[frame.tint ?? "zinc"],
+                  )}
+                >
+                  <Icon aria-hidden />
+                </span>
+              )}
+              <span className="truncate">{frame.label}</span>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 function Controls({

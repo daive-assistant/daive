@@ -196,6 +196,8 @@ export const ComponentsMessages = defineMessages("components", {
       `Add after \u201c${p.node}\u201d (${p.exit})`,
     flowAfter: (p: { node: string }) => `After \u201c${p.node}\u201d`,
     flowAfterExit: (p: { node: string; exit: string }) => `After \u201c${p.node}\u201d › ${p.exit}`,
+    flowInsert: (p: { from: string; to: string }) =>
+      `Insert between \u201c${p.from}\u201d and \u201c${p.to}\u201d`,
     flowItems: "Nodes",
     flowSearch: "Search nodes",
     flowNoResult: "No node matches.",

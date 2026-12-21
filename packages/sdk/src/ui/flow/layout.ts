@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre"
 import { foldText } from "../primitives/comboboxOptions.ts"
-import type { ExitRef, FlowEdge, FlowNode, XY } from "./model.ts"
+import type { ExitRef, FlowEdge, FlowFrame, FlowNode, XY } from "./model.ts"
 
 /**
  * The geometry of a card, which `FlowCard` draws: a header with the icon, label and summary
@@ -66,6 +66,27 @@ export const positionsOf = (
   )
 }
 
+/** Where an edge leaves its exit and enters its card; `undefined` when one of them is unknown. */
+const endsOf = (nodes: ReadonlyArray<FlowNode>, positions: Record<string, XY>, edge: FlowEdge) => {
+  const source = nodes.find((node) => node.id === edge.source)
+  const target = nodes.find((node) => node.id === edge.target)
+  const at = positions[edge.source]
+  const to = positions[edge.target]
+  if (source === undefined || target === undefined || at === undefined || to === undefined) {
+    return undefined
+  }
+  const index = Math.max(
+    0,
+    source.exits.findIndex((exit) => exit.id === edge.exit),
+  )
+  return {
+    source,
+    target,
+    start: { x: at.x + CARD_WIDTH, y: at.y + exitTop(source, index) },
+    end: { x: to.x, y: to.y + INPUT_TOP },
+  }
+}
+
 /** How far a detour passes from the cards it goes around. */
 const CLEARANCE = 28
 
@@ -79,19 +100,9 @@ export const detourOf = (
   positions: Record<string, XY>,
   edge: FlowEdge,
 ): number | undefined => {
-  const source = nodes.find((node) => node.id === edge.source)
-  const target = nodes.find((node) => node.id === edge.target)
-  const at = positions[edge.source]
-  const to = positions[edge.target]
-  if (source === undefined || target === undefined || at === undefined || to === undefined) {
-    return undefined
-  }
-  const index = Math.max(
-    0,
-    source.exits.findIndex((exit) => exit.id === edge.exit),
-  )
-  const start = { x: at.x + CARD_WIDTH, y: at.y + exitTop(source, index) }
-  const end = { x: to.x, y: to.y + INPUT_TOP }
+  const ends = endsOf(nodes, positions, edge)
+  if (ends === undefined) return undefined
+  const { source, target, start, end } = ends
   const box = (node: FlowNode) => {
     const { x, y } = positions[node.id] ?? { x: 0, y: 0 }
     return { x, y, right: x + CARD_WIDTH, bottom: y + cardHeight(node) }
@@ -112,6 +123,144 @@ export const detourOf = (
   const above = Math.min(...around.map((card) => card.y)) - CLEARANCE
   const travel = (y: number) => Math.abs(start.y - y) + Math.abs(end.y - y)
   return backward || travel(below) <= travel(above) ? below : above
+}
+
+/** How far from xyflow's curve its control points are, as `getBezierPath` places them. */
+const controlOffset = (distance: number) =>
+  distance >= 0 ? 0.5 * distance : 0.25 * 25 * Math.sqrt(-distance)
+
+/**
+ * The line an edge draws, as points: its curve sampled, or the corners of its detour. Close
+ * enough to the drawing to tell which line is under the pointer.
+ */
+export const edgePoints = (
+  nodes: ReadonlyArray<FlowNode>,
+  positions: Record<string, XY>,
+  edge: FlowEdge,
+): ReadonlyArray<XY> => {
+  const ends = endsOf(nodes, positions, edge)
+  if (ends === undefined) return []
+  const { start, end } = ends
+  const detour = detourOf(nodes, positions, edge)
+  if (detour !== undefined) {
+    return [
+      start,
+      { x: start.x + 20, y: start.y },
+      { x: start.x + 20, y: detour },
+      { x: end.x - 20, y: detour },
+      { x: end.x - 20, y: end.y },
+      end,
+    ]
+  }
+  const offset = controlOffset(end.x - start.x)
+  const one = { x: start.x + offset, y: start.y }
+  const two = { x: end.x - offset, y: end.y }
+  return Array.from({ length: 17 }, (_, index) => {
+    const t = index / 16
+    const u = 1 - t
+    const at = (a: number, b: number, c: number, d: number) =>
+      u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+    return { x: at(start.x, one.x, two.x, end.x), y: at(start.y, one.y, two.y, end.y) }
+  })
+}
+
+/** From `point` to the segment from `a` to `b`. */
+const distanceToSegment = (point: XY, a: XY, b: XY) => {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = dx * dx + dy * dy
+  const t =
+    length === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length))
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
+}
+
+/** How close to a line a card must be let go to move onto it. */
+export const DROP_DISTANCE = 24
+
+/**
+ * The line a card `moving` would move onto if let go at `point`: the nearest one that takes a
+ * card (`insert`) within `DROP_DISTANCE`, never one into or out of the card itself.
+ */
+export const dropEdgeAt = (
+  nodes: ReadonlyArray<FlowNode>,
+  edges: ReadonlyArray<FlowEdge>,
+  positions: Record<string, XY>,
+  moving: string,
+  point: XY,
+): FlowEdge | null => {
+  let best: { edge: FlowEdge; distance: number } | null = null
+  for (const edge of edges) {
+    if (edge.insert !== true || edge.source === moving || edge.target === moving) continue
+    const points = edgePoints(nodes, positions, edge)
+    const distance = Math.min(
+      ...points.slice(1).map((to, index) => distanceToSegment(point, points[index] ?? to, to)),
+    )
+    if (distance <= DROP_DISTANCE && (best === null || distance < best.distance)) {
+      best = { edge, distance }
+    }
+  }
+  return best?.edge ?? null
+}
+
+/** Between a frame and the cards or frames inside it. */
+export const FRAME_PADDING = 16
+/** Above the cards of a frame, the room its label takes. */
+export const FRAME_HEADER = 28
+
+export interface Box extends XY {
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * The box of each frame: around its cards and the frames inside it (those whose cards are some
+ * of its own), with `FRAME_PADDING` on every side and `FRAME_HEADER` above. A frame with no card
+ * placed has no box.
+ */
+export const frameBoxes = (
+  frames: ReadonlyArray<FlowFrame>,
+  nodes: ReadonlyArray<FlowNode>,
+  positions: Record<string, XY>,
+): Record<string, Box> => {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const boxes: Record<string, Box> = {}
+  const inside = (inner: FlowFrame, outer: FlowFrame) =>
+    inner !== outer &&
+    inner.nodes.length < outer.nodes.length &&
+    inner.nodes.every((id) => outer.nodes.includes(id))
+  const boxOf = (frame: FlowFrame): Box | undefined => {
+    if (Object.hasOwn(boxes, frame.id)) return boxes[frame.id]
+    const parts = [
+      ...frame.nodes.flatMap((id) => {
+        const node = byId.get(id)
+        const at = positions[id]
+        return node === undefined || at === undefined
+          ? []
+          : [{ ...at, right: at.x + CARD_WIDTH, bottom: at.y + cardHeight(node) }]
+      }),
+      ...frames.flatMap((other) => {
+        const box = inside(other, frame) ? boxOf(other) : undefined
+        return box === undefined
+          ? []
+          : [{ x: box.x, y: box.y, right: box.x + box.width, bottom: box.y + box.height }]
+      }),
+    ]
+    if (parts.length === 0) return undefined
+    const x = Math.min(...parts.map((part) => part.x)) - FRAME_PADDING
+    const y = Math.min(...parts.map((part) => part.y)) - FRAME_PADDING - FRAME_HEADER
+    const box = {
+      x,
+      y,
+      width: Math.max(...parts.map((part) => part.right)) + FRAME_PADDING - x,
+      height: Math.max(...parts.map((part) => part.bottom)) + FRAME_PADDING - y,
+    }
+    boxes[frame.id] = box
+    return box
+  }
+  for (const frame of frames) boxOf(frame)
+  return boxes
 }
 
 /** The box around `nodes`, in the coordinates of the graph. */

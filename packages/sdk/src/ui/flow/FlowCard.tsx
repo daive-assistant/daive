@@ -13,7 +13,7 @@ import { useEffect } from "react"
 import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
 import { ComponentsMessages } from "../messages.ts"
-import { TINT } from "../primitives/tones.ts"
+import { TINT, TONE_PILL } from "../primitives/tones.ts"
 import { useFlow } from "./context.ts"
 import { CARD_WIDTH, cardHeight, exitTop, INPUT_TOP } from "./layout.ts"
 import type { FlowExit, FlowNode, FlowStatus } from "./model.ts"
@@ -59,7 +59,8 @@ const corner =
 /**
  * A card on the canvas: its icon on its tint, its label and one line of summary, its input on the
  * left and one handle per exit on the right. In a run, its border and badge say where it is, and
- * its badge says it in words for screen readers.
+ * its badge says it in words for screen readers. Its mark, on its top edge, says in words what
+ * becomes of it (`kept`, `will run`).
  */
 export function FlowCard({
   id,
@@ -165,6 +166,17 @@ export function FlowCard({
           joined={joined.includes(exit.id)}
         />
       ))}
+      {node.mark !== undefined && (
+        <span
+          title={node.mark.label}
+          className={cx(
+            "pointer-events-none absolute -top-2.5 left-3 flex h-5 max-w-[calc(100%-3rem)] items-center truncate rounded-full px-2 text-caption font-medium ring-1 ring-inset outline-3 outline-canvas",
+            TONE_PILL[node.mark.tone],
+          )}
+        >
+          <span className="truncate">{node.mark.label}</span>
+        </span>
+      )}
       {status === "running" && <Progress />}
       {status !== undefined && status !== "pending" && <StatusBadge status={status} />}
       {status === undefined && (node.issues ?? 0) > 0 && (
