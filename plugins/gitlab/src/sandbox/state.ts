@@ -116,6 +116,23 @@ export const FakeMergeRequest = Schema.Struct({
   divergedCommits: Schema.optionalKey(Schema.Number),
 })
 export type FakeMergeRequest = typeof FakeMergeRequest.Type
+/** A made-up SHA, 40 hex characters, the same for the same seed. */
+export const shaOf = (seed: string): string => {
+  let hash = 2166136261
+  let out = ""
+  for (let round = 0; out.length < 40; round++) {
+    for (const char of `${seed}:${round}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
+    out += (hash >>> 0).toString(16).padStart(8, "0")
+  }
+  return out.slice(0, 40)
+}
+
+/**
+ * The head commit of `mr`, its newest (made up when it has none): what its diff ends on, and what
+ * a new head pipeline runs on.
+ */
+export const headShaOf = (mr: FakeMergeRequest): string =>
+  mr.commits?.[0]?.sha ?? shaOf(`${mr.id}:head`)
 
 export const FakeWorld = Schema.Struct({
   version: Schema.Literal(1),
