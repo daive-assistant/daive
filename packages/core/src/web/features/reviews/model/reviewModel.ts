@@ -132,6 +132,48 @@ export const notesByPath = <N extends { readonly note: Annotation }>(
   return found
 }
 
+/**
+ * The draft's notes in the order `n` and `p` go through them: the order of the list of files
+ * (`paths`), then the line, a note on the whole file before those on its lines. Notes on files the
+ * list does not show come last, by path.
+ */
+export const notesInOrder = <N extends { readonly note: Annotation }>(
+  paths: ReadonlyArray<string>,
+  notes: ReadonlyArray<N>,
+): ReadonlyArray<N> => {
+  const rank = new Map(paths.map((path, index) => [path, index]))
+  const keyOf = (one: N) => {
+    const path = notePathOf(one.note) ?? ""
+    const anchor = one.note.anchor
+    return {
+      rank: rank.get(path) ?? paths.length,
+      path,
+      line: anchor._tag === "Lines" ? anchor.start : 0,
+    }
+  }
+  return notes.toSorted((a, b) => {
+    const left = keyOf(a)
+    const right = keyOf(b)
+    return (
+      left.rank - right.rank ||
+      (left.path < right.path ? -1 : left.path > right.path ? 1 : 0) ||
+      left.line - right.line
+    )
+  })
+}
+
+/** The note after (`by` 1) or before (`by` -1) the note `current` in `order`, wrapping around. */
+export const stepNote = <N extends { readonly note: Annotation }>(
+  order: ReadonlyArray<N>,
+  current: string | null,
+  by: 1 | -1,
+): N | null => {
+  if (order.length === 0) return null
+  const at = order.findIndex((one) => one.note.id === current)
+  if (at === -1) return (by === 1 ? order[0] : order[order.length - 1]) ?? null
+  return order[(at + by + order.length) % order.length] ?? null
+}
+
 /** A new note's id: 20 characters of a random UUID, as `NoteId` reads it. */
 export const noteIdOf = (uuid: string): string => uuid.replaceAll("-", "").slice(0, 20)
 

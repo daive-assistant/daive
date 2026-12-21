@@ -1,38 +1,82 @@
 import { type Anchor, Annotation, type Text } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Button, Textarea } from "@daive/sdk/ui"
-import { failureTextOf } from "@daive/sdk/web"
+import { failureTextOf, useAutosave } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Replace, X } from "lucide-react"
-import { type KeyboardEvent, useState } from "react"
+import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { saveReviewNoteAtom } from "../data/reviews.ts"
 import { ReviewsWebMessages } from "../messages.ts"
-import { noteIdOf } from "../model/reviewModel.ts"
 
 /**
- * The box a note is written in, under its lines or on its file: kept here until I save it (`⌘↵`),
- * then in the session's draft on the server. `Esc` leaves it as it was. A save that fails keeps
- * the text and says so. On lines of the file as it is now, it may suggest a change: what replaces
- * them, the quoted lines to start from (empty deletes them).
+ * What the page keeps of the open box, without drawing again as I type: the note as the box last
+ * saved it (the box opens on it again when I come back to its file), and the box's flush, which
+ * Send waits for.
+ */
+export interface OpenBox {
+  /** The note `id` as its box last saved it; `undefined` before. */
+  readonly kept: (id: string) => Annotation | undefined
+  readonly keep: (note: Annotation) => void
+  /** The open box gives its flush, and takes it back (`null`) when it goes. */
+  readonly bind: (flush: (() => Promise<boolean>) | null) => void
+  /** Writes what the open box still holds; `true` once nothing is left unsaved. */
+  readonly flush: () => Promise<boolean>
+  /** Forgets what the boxes saved: the draft on the server says it now. */
+  readonly clear: () => void
+}
+
+/**
+ * The page's `OpenBox`, made once. `born` hears of a note the first time a box saves it: the page
+ * counts it before it reads the draft again.
+ */
+export const makeOpenBox = (born?: (note: Annotation) => void): OpenBox => {
+  const notes = new Map<string, Annotation>()
+  let flushOpen: (() => Promise<boolean>) | null = null
+  return {
+    kept: (id) => notes.get(id),
+    keep: (note) => {
+      const first = !notes.has(note.id)
+      notes.set(note.id, note)
+      if (first) born?.(note)
+    },
+    bind: (flush) => {
+      flushOpen = flush
+    },
+    flush: () => (flushOpen === null ? Promise.resolve(true) : flushOpen()),
+    clear: () => notes.clear(),
+  }
+}
+
+/**
+ * The box a note is written in, under its lines or on its file. What I type is saved in the
+ * session's draft on the server a moment after I stop (`useAutosave`), and at once when I leave
+ * the box, press `⌘↵` or `Esc`, or go to another file: a note I wrote is never lost. `⌘↵` and
+ * `Esc` close the box once it is saved; a save that fails keeps the box open and says so. On lines
+ * of the file as it is now, it may suggest a change: what replaces them, the quoted lines to start
+ * from (empty deletes them).
  */
 export const NoteBox = ({
   session,
+  id,
   anchor,
   note,
   title,
   suggesting = false,
+  box,
   onClose,
-  onSaved,
 }: {
   readonly session: string
+  /** The note's id: drawn when the box opened on new lines, or the note's being edited. */
+  readonly id: string
   readonly anchor: Anchor
-  /** The note being edited; none for a new one. */
+  /** The note as it is saved; none for a new one not saved yet. */
   readonly note: Annotation | null
   readonly title: string
   /** It opens on the suggested change (`s` on the lines). */
   readonly suggesting?: boolean
+  readonly box: OpenBox
+  /** Closes the box, its note saved. */
   readonly onClose: () => void
-  readonly onSaved: () => void
 }) => {
   const t = useT(ReviewsWebMessages)
   const save = useAtomSet(saveReviewNoteAtom, { mode: "promiseExit" })
@@ -42,48 +86,65 @@ export const NoteBox = ({
   const [suggestion, setSuggestion] = useState<string | null>(
     note?.suggestion ?? (suggesting && canSuggest ? quoted : null),
   )
-  const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState<Text | null>(null)
+  const [createdAt] = useState(() => note?.createdAt ?? Date.now())
   const blank = body.trim() === ""
+  const offered = canSuggest ? suggestion : null
+  // What the server holds of this note: written again only when what the box holds differs.
+  const kept = useRef(note === null ? null : { body: note.body, suggestion: note.suggestion })
+  const unsaved =
+    !blank &&
+    (kept.current === null ||
+      kept.current.body !== body.trim() ||
+      kept.current.suggestion !== offered)
 
-  const submit = async () => {
-    if (blank || pending) return
-    setPending(true)
+  const write = async (): Promise<boolean> => {
+    const text = body.trim()
+    if (text === "") return true
+    if (kept.current?.body === text && kept.current.suggestion === offered) return true
     const at = Date.now()
-    const exit = await save({
-      payload: {
-        session,
-        note: new Annotation({
-          id: note?.id ?? noteIdOf(crypto.randomUUID()),
-          anchor,
-          body: body.trim(),
-          suggestion: canSuggest ? suggestion : null,
-          ...(note?.follows === undefined ? {} : { follows: note.follows }),
-          createdAt: note?.createdAt ?? at,
-          updatedAt: at,
-        }),
-      },
+    const saved = new Annotation({
+      id,
+      anchor,
+      body: text,
+      suggestion: offered,
+      ...(note?.follows === undefined ? {} : { follows: note.follows }),
+      createdAt,
+      updatedAt: at,
     })
-    setPending(false)
-    const failure = failureTextOf(exit)
+    const failure = failureTextOf(await save({ payload: { session, note: saved } }))
     setFailed(failure)
-    if (failure === null) onSaved()
+    if (failure !== null) return false
+    kept.current = { body: text, suggestion: offered }
+    box.keep(saved)
+    return true
+  }
+  const { state, flush } = useAutosave({
+    key: JSON.stringify([body, offered]),
+    dirty: unsaved,
+    save: write,
+    delay: 400,
+  })
+  useEffect(() => {
+    box.bind(flush)
+    return () => box.bind(null)
+  }, [box, flush])
+
+  const close = async () => {
+    if (await flush()) onClose()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Its keys are its own: the diff's and the page's shortcuts do not see them.
     event.stopPropagation()
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if ((event.key === "Enter" && (event.metaKey || event.ctrlKey)) || event.key === "Escape") {
       event.preventDefault()
-      void submit()
-    } else if (event.key === "Escape") {
-      event.preventDefault()
-      onClose()
+      void close()
     }
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-2">
+    <div data-review-note={id} className="flex max-w-2xl flex-col gap-2">
       <span className="text-caption text-secondary">{title}</span>
       <Textarea
         autoFocus
@@ -94,6 +155,7 @@ export const NoteBox = ({
         autosize={{ minRows: 3, maxRows: 12 }}
         onChange={(event) => setBody(event.target.value)}
         onKeyDown={onKeyDown}
+        onBlur={() => void flush()}
       />
       {suggestion === null ? null : (
         <Textarea
@@ -106,13 +168,20 @@ export const NoteBox = ({
           autosize={{ minRows: 2, maxRows: 16 }}
           onChange={(event) => setSuggestion(event.target.value)}
           onKeyDown={onKeyDown}
+          onBlur={() => void flush()}
         />
       )}
-      {failed === null ? null : (
+      {state === "failed" ? (
         <p role="alert" className="text-small text-danger">
-          {t("notSaved")}. <TextView text={failed} />
+          {t("notSaved")}.
+          {failed === null ? null : (
+            <>
+              {" "}
+              <TextView text={failed} />
+            </>
+          )}
         </p>
-      )}
+      ) : null}
       <div className="flex items-center justify-end gap-2">
         {canSuggest ? (
           <Button
@@ -125,17 +194,17 @@ export const NoteBox = ({
             {suggestion === null ? t("suggest") : t("noSuggestion")}
           </Button>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          {t("cancel")}
+        <Button size="sm" variant="ghost" onClick={() => void close()}>
+          {t("close")}
         </Button>
         <Button
           size="sm"
           variant="primary"
           shortcut="Mod+Enter"
           showShortcut
-          pending={pending}
+          pending={state === "saving"}
           disabled={blank}
-          onClick={() => void submit()}
+          onClick={() => void close()}
         >
           {t("saveNote")}
         </Button>
