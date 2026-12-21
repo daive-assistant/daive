@@ -72,6 +72,7 @@ import { WouldDos } from "../../../src/server/shadow/index.ts"
 import {
   type Cloner,
   GitReads,
+  GitSnapshots,
   Workspaces,
   WorkspacesLive,
   WorktreePreparation,
@@ -282,7 +283,11 @@ export const runsApp = (
         SilentNotices.layer,
         SilentWriteNotes.layer,
         typeof placing === "string"
-          ? Layer.merge(FakeWorkspaces(workspaces, placing, kept), GitReads.layer)
+          ? Layer.mergeAll(
+              FakeWorkspaces(workspaces, placing, kept),
+              GitReads.layer,
+              GitSnapshots.layer,
+            )
           : WorkspacesLive,
       ),
     ),

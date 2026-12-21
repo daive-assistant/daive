@@ -135,6 +135,36 @@ export const isTestFile = (path: string): boolean => {
 }
 
 /**
+ * Files named by a round or a repair (`moved`, `RunChecks.repair.changed`), from what the stamps
+ * say changed: tests first (they are what a repair should not have touched), then by path,
+ * `CHECK_FILES_AT_MOST` at most, `more` counting the others. Pure.
+ */
+export const filesNamed = (
+  paths: Iterable<string>,
+): { readonly files: ReadonlyArray<string>; readonly more: number } => {
+  const all = [...new Set(paths)].sort((a, b) => {
+    const tests = Number(isTestFile(b)) - Number(isTestFile(a))
+    return tests !== 0 ? tests : a < b ? -1 : a > b ? 1 : 0
+  })
+  return {
+    files: all.slice(0, CHECK_FILES_AT_MOST),
+    more: Math.max(0, all.length - CHECK_FILES_AT_MOST),
+  }
+}
+
+/**
+ * Whether the folder is still what the last round of a run's checks saw (`ReadCheckFreshness`):
+ * the same files, files changed since (`CHECK_FILES_AT_MOST` named, `more` beyond), or Daive
+ * cannot tell, with why (no git, too many files to tell, the folder gone).
+ */
+export const CheckFreshness = Schema.TaggedUnion({
+  Same: {},
+  Changed: { files: Schema.Array(Schema.String), more: Schema.Int },
+  Unknown: { reason: Text },
+})
+export type CheckFreshness = typeof CheckFreshness.Type
+
+/**
  * What `WatchRunChecks` sends: what is kept (first, then at each change), and what the command
  * under way printed so far, four times a second at most.
  */

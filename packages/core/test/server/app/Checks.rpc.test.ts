@@ -26,7 +26,7 @@ import { Secrets } from "../../../src/server/settings/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
-import { makeRepo } from "../workspaces/repos.ts"
+import { git, makeRepo } from "../workspaces/repos.ts"
 
 // Real git and real commands on a real repository: slower than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
@@ -376,7 +376,11 @@ describe("the checks of a run", () => {
         const asking = yield* runWhen(id, (run) => run.waits.some((it) => it._tag === "Confirm"))
         const card = asking.waits.find((it) => it._tag === "Confirm")
         assert.deepStrictEqual(
-          [asking.status, asking.checked?.state, card?._tag === "Confirm" && keyOf(card.preview.label)],
+          [
+            asking.status,
+            asking.checked?.state,
+            card?._tag === "Confirm" && keyOf(card.preview.label),
+          ],
           ["waiting", "checking", "core.checks.card.outside"],
         )
         yield* client.AnswerWait({ run: id, wait: card?.id ?? "", allow: false })
@@ -722,4 +726,114 @@ describe("the checks of a run across a restart of Daive", () => {
       }).pipe(Effect.provide(daive), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  describe("with their stamps of the folder, on a real repository", () => {
+    /** The repository's status, refs and index, read with real git from outside the app. */
+    const repoState = (home: string, folder: string) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const index = Buffer.from(yield* fs.readFile(`${folder}/.git/index`)).toString("base64")
+        return {
+          index,
+          status: yield* git(folder, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]),
+          refs: yield* git(folder, ["for-each-ref"]),
+          stash: yield* git(folder, ["stash", "list"]),
+        }
+      }).pipe(Effect.provide(WorkspacePortsAt(home.slice(0, -"/home".length))))
+
+    it.live("name a file written while a command ran, as unsettled, and the run succeeds", () =>
+      withApp(({ workspace }) =>
+        Effect.gen(function* () {
+          yield* registerProbes({ writes: { checks: check("echo built > written.txt") } })
+          const id = yield* launch(workspace, "writes")
+          const done = yield* runWhen(id, ended)
+          assert.deepStrictEqual([done.status, done.checked?.state], ["succeeded", "unsettled"])
+          const round = (yield* keptOf(id))?.rounds[0]
+          assert.deepStrictEqual(
+            [round?.state, round?.moved, round?.partial],
+            ["unsettled", ["written.txt"], false],
+          )
+          assert.match(round?.before ?? "", /^[0-9a-f]{40}$/)
+          assert.notStrictEqual(round?.before, round?.after)
+          // Nothing moved since the round: the same files.
+          const client = yield* coreClient
+          assert.deepStrictEqual(yield* client.ReadCheckFreshness({ run: id }), { _tag: "Same" })
+        }),
+      ),
+    )
+
+    it.live(
+      "try a failed command again on the same files: flaky when it then passes, the repository untouched",
+      () =>
+        withApp(({ workspace, folder, home }) =>
+          Effect.gen(function* () {
+            // A counter outside the repository: the command fails once in two.
+            const counter = `${home}/counter`
+            yield* registerProbes({
+              flaky: {
+                checks: check(
+                  `n=$(cat '${counter}' 2>/dev/null || echo 0); echo $((n + 1)) > '${counter}'; [ $((n % 2)) -eq 1 ]`,
+                ),
+              },
+              broken: { checks: check("exit 4") },
+            })
+            const before = yield* repoState(home, folder)
+            const id = yield* launch(workspace, "flaky")
+            const done = yield* runWhen(id, ended)
+            assert.deepStrictEqual([done.status, done.checked?.state], ["succeeded", "flaky"])
+            const attempt = (yield* keptOf(id))?.rounds[0]?.attempts[0]
+            assert.deepStrictEqual(
+              [attempt?.end, attempt?.second?.end],
+              [
+                { _tag: "Exited", code: 1 },
+                { _tag: "Exited", code: 0 },
+              ],
+            )
+            // Each stamp lives in Daive's own store: no index, ref nor stash of the repository moved.
+            assert.deepStrictEqual(yield* repoState(home, folder), before)
+
+            // Failed twice: the run fails, its repair not spent on a second try that said the same.
+            const broken = yield* launch(workspace, "broken")
+            const failed = yield* runWhen(broken, ended)
+            assert.deepStrictEqual([failed.status, failed.checked?.state], ["failed", "failed"])
+            const again = (yield* keptOf(broken))?.rounds[0]?.attempts[0]
+            assert.deepStrictEqual(again?.second?.end, { _tag: "Exited", code: 4 })
+          }),
+        ),
+    )
+
+    it.live("say what the one repair changed, and which files changed since the last round", () =>
+      withApp(({ workspace, folder }) =>
+        Effect.gen(function* () {
+          const asked = yield* registerProbesAsked({
+            fixes: {
+              checks: check("test -f fixed.test.js"),
+              repair: () =>
+                Effect.sync(() => {
+                  writeFileSync(`${folder}/fixed.test.js`, "ok\n")
+                  writeFileSync(`${folder}/code.js`, "ok\n")
+                }),
+            },
+          })
+          const id = yield* launch(workspace, "fixes")
+          const done = yield* runWhen(id, ended)
+          assert.deepStrictEqual([done.status, done.checked?.state], ["succeeded", "repaired"])
+          assert.strictEqual(asked.repaired.get("fixes")?.length, 1)
+          // The test first: what a repair should not have touched.
+          assert.deepStrictEqual((yield* keptOf(id))?.repair?.changed, {
+            files: ["fixed.test.js", "code.js"],
+            more: 0,
+          })
+          const client = yield* coreClient
+          assert.deepStrictEqual(yield* client.ReadCheckFreshness({ run: id }), { _tag: "Same" })
+          writeFileSync(`${folder}/code.js`, "changed\n")
+          assert.deepStrictEqual(yield* client.ReadCheckFreshness({ run: id }), {
+            _tag: "Changed",
+            files: ["code.js"],
+            more: 0,
+          })
+        }),
+      ),
+    )
+  })
 })

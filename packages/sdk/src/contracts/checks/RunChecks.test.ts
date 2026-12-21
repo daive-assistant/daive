@@ -6,6 +6,7 @@ import {
   type CheckRound,
   checkedStateOf,
   failedNamesOf,
+  filesNamed,
   isTestFile,
   NO_RUN_CHECKS,
   stateOfRound,
@@ -101,5 +102,15 @@ describe("isTestFile", () => {
     for (const path of ["src/total.mjs", "src/testing/kit.ts", "attest.ts", "src/contest_x.js"]) {
       assert.isFalse(isTestFile(path), path)
     }
+  })
+
+  it("names the files that changed, tests first, 20 at most and how many more", () => {
+    assert.deepStrictEqual(filesNamed(["b.ts", "a.ts", "src/a.test.ts", "b.ts"]), {
+      files: ["src/a.test.ts", "a.ts", "b.ts"],
+      more: 0,
+    })
+    const many = Array.from({ length: 25 }, (_, n) => `f${String(n).padStart(2, "0")}.ts`)
+    const named = filesNamed(many)
+    assert.deepStrictEqual([named.files.length, named.files[0], named.more], [20, "f00.ts", 5])
   })
 })
