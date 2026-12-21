@@ -1,7 +1,14 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { Tile } from "../model/seats.ts"
 import { emptyWall, WALL_KEY } from "../model/wall.ts"
-import { readWall, settleWall, type WallStorage } from "./wall.ts"
+import {
+  keepFollow,
+  readFollow,
+  readWall,
+  settleWall,
+  type TabStorage,
+  type WallStorage,
+} from "./wall.ts"
 
 /** One browser's `localStorage`, which counts its writes. */
 const sharedStorage = () => {
@@ -69,5 +76,39 @@ describe("two tabs on one wall", () => {
       open: NOBODY_OPEN,
     })
     assert.deepStrictEqual(calm.wall.seats, ["session:b", "session:a"])
+  })
+})
+
+describe("following, per tab", () => {
+  const tab = (): TabStorage & { readonly kept: Map<string, string> } => {
+    const kept = new Map<string, string>()
+    return {
+      kept,
+      getItem: (key) => kept.get(key) ?? null,
+      setItem: (key, value) => void kept.set(key, value),
+      removeItem: (key) => void kept.delete(key),
+    }
+  }
+
+  it("keeps `1` while on and nothing once off", () => {
+    const storage = tab()
+    assert.isFalse(readFollow(storage))
+    keepFollow(storage, true)
+    assert.deepStrictEqual([...storage.kept], [["daive.multiplex.follow", "1"]])
+    assert.isTrue(readFollow(storage))
+    keepFollow(storage, false)
+    assert.strictEqual(storage.kept.size, 0)
+    assert.isFalse(readFollow(storage))
+  })
+
+  it("is off where a tab keeps nothing", () => {
+    assert.isFalse(readFollow(null))
+    keepFollow(null, true)
+  })
+
+  it("reads anything but `1` as off", () => {
+    const storage = tab()
+    storage.setItem("daive.multiplex.follow", "yes")
+    assert.isFalse(readFollow(storage))
   })
 })

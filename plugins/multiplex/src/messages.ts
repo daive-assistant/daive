@@ -15,6 +15,8 @@ export const MultiplexMessages = defineMessages("multiplex", {
     follow: "Follow",
     followingPaused: "Following, paused",
     followHelp: "The wall opens what needs me, else what moves.",
+    needsMostHere: "Open what needs me most",
+    nothingNeedsMe: "Nothing needs me",
     release: "Release to close",
     enterAllows: "Enter to allow",
     enterAnswers: "Enter to answer",

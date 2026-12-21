@@ -9,6 +9,8 @@ export interface QuietControl {
   readonly moved: (id: string, at: number) => void
   /** The tile `id` is no longer followed: it stopped working, or shows too little to tell. */
   readonly forget: (id: string) => void
+  /** When each tile at work last showed something new, for what Follow opens. */
+  readonly moves: () => ReadonlyArray<{ readonly id: string; readonly at: number }>
 }
 
 const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean =>
@@ -56,6 +58,7 @@ export const useQuiet = (): QuietControl => {
         if (!moved.current.delete(id)) return
         if (shown.current.has(id) || moved.current.size === 0) tick()
       },
+      moves: () => [...moved.current].map(([id, at]) => ({ id, at })),
     }),
     [tick],
   )

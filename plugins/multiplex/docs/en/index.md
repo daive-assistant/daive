@@ -43,6 +43,14 @@ A tile that asks me shows what it asks, under its title. When I can read all a y
 
 An answer goes to the request the tile shows. Answered in another window first, the tile says **Answered elsewhere**. While the connection is lost, nothing can be answered from a tile.
 
+## Following
+
+`f`, or **Follow** in the header, lets the wall open one tile at a time by itself, as a glance. It opens what needs me first, in the order of the desk, and stays there until I answer. Otherwise it opens what moved last in the past minute, for 12 seconds at least. It reads nothing, takes no focus and arms no button: the tile it opens is shown, never read.
+
+The moment I touch the mouse or the keyboard it stops (**Following, paused**), and it comes back after 20 seconds without a touch. `Esc` with no tile of mine open stops it. Each tab follows or not for itself; it is not kept beyond the tab.
+
+`.` opens what needs me most, in the order of the desk, and by my hand: it reads what the tile shows. Again `.`, the next one. A tile that needs me and waits at the wall's door for calm comes in first.
+
 ## What leaves the wall
 
 A session that ended stays 10 minutes after I saw it, 4 hours if I never did, then leaves. `x`, or **Take it off the wall** in its menu, takes a tile off at once: the session goes on, and the line under the wall lists it with **Put back**. A session that needs me cannot be taken off; one taken off comes back when it does.
@@ -64,7 +72,9 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 | `Space` | On the focused tile, as its digit |
 | `Shift` + `1` to `9` | Give that seat to the focused tile |
 | Arrows | Move between tiles |
-| `Esc` | Leave the field, then close the tile I opened |
+| `Esc` | Leave the field, then close the tile I opened, then stop following |
+| `f` | Follow, or stop following |
+| `.` | Open what needs me most; again, the next |
 | `x` | Take the opened or focused tile off the wall |
 | `c` | Start a new session |
 
