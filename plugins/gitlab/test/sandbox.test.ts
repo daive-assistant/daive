@@ -101,6 +101,7 @@ describe("the sandbox of the GitLab plugin", () => {
               "approved",
               "change",
               "commits-pushed",
+              "conflicts",
               "empty",
               "gitlab-down",
               "gitlab-up",

@@ -23,6 +23,7 @@ import {
 import {
   type ActionKind,
   Catalog,
+  Events,
   fakeOwnSession,
   type OwnSession,
   type RunFailed,
@@ -271,11 +272,20 @@ const fakeStore = (document: AgentDocument) => {
   })
 }
 
+/** No kind of event is declared, and nothing happens. */
+const fakeEvents = Events.of({
+  dispatch: () => Effect.die("not used"),
+  view: () => Effect.die("not used"),
+  follow: () => Stream.empty,
+  kinds: Stream.make([]),
+})
+
 const kindWith = (sessions: Sessions["Service"], document: AgentDocument = fixCi) =>
   makeAgentKind.pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(Sessions, sessions),
+        Layer.succeed(Events, fakeEvents),
         Layer.succeed(Catalog, fakeCatalog),
         Layer.succeed(AgentStore, fakeStore(document)),
       ),

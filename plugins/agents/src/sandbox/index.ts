@@ -25,6 +25,9 @@ import {
 } from "../shared/index.ts"
 import { AgentsPlugin } from "../shared/plugin.ts"
 
+/** The event GitLab tells when one of my merge requests starts to conflict: named as text. */
+export const HAS_CONFLICTS = "gitlab.merge_request.conflicts"
+
 /**
  * « Fix the pipeline »: an agent on a merge request whose pipeline failed. It reads the merge
  * request, finds the cause and proposes the fix as a review, which asks me before it leaves. It
@@ -58,6 +61,14 @@ export const FIX_THE_PIPELINE: AgentDocument = {
   ],
   effects: "external",
   tools: [READ_MERGE_REQUEST, POST_REVIEW],
+  // While its session is active, a conflict on its merge request reaches Claude, who may offer Rebase.
+  subscriptions: [
+    {
+      on: HAS_CONFLICTS,
+      say: "{{ target }} now conflicts with its target branch. Finish what you are doing, then offer to rebase it before you push again.",
+      offer: "rebase",
+    },
+  ],
 }
 
 /**
@@ -344,10 +355,15 @@ const actionOf = (name: string) => `agent:${name}`
 export const REBASE_TASK =
   "Rebase fix-login-redirect onto main. Keep my change to ci/build.yml (the cache key of the unit job). Run pnpm test:unit."
 
+/** The cue of the GitLab sandbox that makes `team/api!42` conflict with its target branch. */
+export const CONFLICTS_CUE = "conflicts"
+
 /**
- * « Fix the pipeline » played by a Claude that fixes the job, then proposes « Rebase » as a
- * subagent of the same conversation: a card shows the task it gives it, which I may change, and
- * once I say yes it works in the session's folder, its thread starting with what Daive gave it.
+ * « Fix the pipeline » played by a Claude that fixes the job and ends its run once `team/api!42`
+ * conflicts (`daive happen conflicts`); its session hears it at the end of the run, in a letter,
+ * and Claude proposes « Rebase » as a subagent of the same conversation: a card shows the task it
+ * gives it, which I may change, and once I say yes it works in the session's folder, its thread
+ * starting with what Daive gave it.
  */
 export const FIX_THEN_REBASE = "fix-then-rebase"
 
@@ -356,8 +372,14 @@ const FIX_THEN_REBASE_CONVERSATION = conversation(FIX_THEN_REBASE, {
     [
       step.say("I read the merge request and its failed jobs."),
       readMergeRequest,
+      step.say("The unit job's cache key was stale; my fix is in ci/build.yml."),
+      step.waitCue({ name: CONFLICTS_CUE }),
+      verdict("ok", "Fixed the unit job's cache key."),
+    ],
+    // The letter: !42 conflicts now.
+    [
       step.say(
-        "The unit job's cache key was stale; my fix is in ci/build.yml. !42 is behind main now: Rebase should bring it up to date.",
+        "!42 now conflicts with main in ci/build.yml, where my fix is. Rebase should do it.",
       ),
       step.task({
         kind: "agent",
@@ -375,7 +397,6 @@ const FIX_THEN_REBASE_CONVERSATION = conversation(FIX_THEN_REBASE, {
         end: { state: "done", summary: "Rebased onto main; one conflict kept my side." },
       }),
       step.say("Rebased. The pipeline runs again."),
-      verdict("ok", "Fixed the unit job's cache key, and rebased onto main."),
     ],
   ],
 })
@@ -415,7 +436,7 @@ const QUEUE_CUES = [
   defineCue({
     name: FIX_THEN_REBASE,
     description:
-      "« Fix the pipeline » launched on team/api!42: Claude fixes it, then proposes Rebase as a subagent",
+      "« Fix the pipeline » launched on team/api!42: Claude fixes it; once it conflicts (`conflicts`), Claude proposes Rebase as a subagent",
     routes: ["/*"],
     run: () =>
       Effect.gen(function* () {
@@ -519,8 +540,10 @@ const TOTAL_CUES = [
  * `finish-one`, `quota-full`) fill it, let it move and hold it; `fix-sleeps` launches an agent
  * whose Claude sleeps until the pipeline fails. `teammate-edits-agent` and `teammate-reverts-agent`
  * change « Fix the pipeline » in my agents and put it back, as a teammate's commit pulled then
- * reverted. `fix-then-rebase` launches « Fix the pipeline », whose Claude proposes « Rebase » as a
- * subagent of its session: its card asks me, and its thread starts with what Daive gave it.
+ * reverted. `fix-then-rebase` launches « Fix the pipeline », which listens to the conflicts of its
+ * merge request: once `conflicts` (GitLab's cue) makes `team/api!42` conflict, its run ends and
+ * the letter reaches Claude, who proposes « Rebase » as a subagent of its session: its card asks
+ * me, and its thread starts with what Daive gave it.
  * `fix-the-total-cheats` launches « Fix the total », whose repair rewrites the test instead of the
  * code: the checks pass, and their card says the repair changed a test.
  */

@@ -1,4 +1,4 @@
-import { DraftId, DraftSummary, Issue, Refused } from "@daive/sdk/contracts"
+import { DraftId, DraftSummary, EventKind, Issue, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { AgentDocument } from "./document.ts"
@@ -101,6 +101,14 @@ export class AgentRpcs extends RpcGroup.make(
    * draft `draft`, or the agent `agent`; it writes in that file itself. Without either, the author
    * that reads my agents and proposes one as a card.
    */
+  /**
+   * The kinds of event about the kinds of target `kinds` (`*`: any kind of target), as the plugins
+   * declare them now: what a subscription of an agent bound to them may listen to.
+   */
+  Rpc.make("ListSubscribableEvents", {
+    payload: { kinds: Schema.Array(Schema.String) },
+    success: Schema.Array(EventKind),
+  }),
   Rpc.make("OpenAuthor", {
     payload: {
       agent: Schema.NullOr(Schema.String),

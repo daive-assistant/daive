@@ -18,6 +18,7 @@ import {
   forecast,
   NO_CHOICES,
   type PermissionDecision,
+  parseEventLetter,
   plan,
   type QueueView,
   type QuotaView,
@@ -36,12 +37,14 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Stream } from "effect"
 import sandbox, {
   BILLING,
+  CONFLICTS_CUE,
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
   FIX_THE_PIPELINE_EDITED,
   FIX_THE_TOTAL,
   FIX_THE_TOTAL_CHEATS,
   FIX_THEN_REBASE,
+  HAS_CONFLICTS,
   QUEUE_SIX,
   REBASE_TASK,
   seededAgents,
@@ -386,18 +389,49 @@ describe("the agents plugin in the sandbox", () => {
   )
 
   it.live(
-    "« Fix the pipeline » proposes Rebase as a subagent: I change its task on its card, and its thread shows my task",
+    "« Fix the pipeline » hears its merge request conflict once its run ended, proposes Rebase as a subagent: I change its task on its card, and its thread shows my task",
     () =>
       onReady(
         Effect.gen(function* () {
           const core = yield* coreClient
+          const sandbox = yield* sandboxClient
           yield* fixOffered
           yield* mergeRequestRead
-          yield* (yield* sandboxClient).Happen({ cue: `agents/${FIX_THEN_REBASE}` })
+          yield* sandbox.Happen({ cue: `agents/${FIX_THEN_REBASE}` })
+          // Its session listens to the conflicts of its merge request, copied from its file.
+          const started = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.run !== null && one.status === "running"),
+          )
+          const id = started.find((one) => one.run !== null)?.id ?? ""
+          const transcript = yield* until(
+            core.WatchSession({ id }),
+            (entry) =>
+              entry.event._tag === "AssistantText" && entry.event.text.includes("ci/build.yml"),
+          )
+          assert.isDefined(transcript)
+          // GitLab tells it: !42 conflicts now, and the run ends.
+          yield* sandbox.Happen({ cue: `gitlab/${CONFLICTS_CUE}` })
           const sessions = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
             all.some((one) => one.pending.some((request) => request.subagent !== undefined)),
           )
           const session = sessions.find((one) => one.pending.length > 0)
+          if (session === undefined) return yield* Effect.die("no session")
+          const run = yield* until(core.WatchRun({ id: session.run ?? "" }), ended)
+          assert.strictEqual(run.status, "succeeded")
+          // The letter came after the run's end, in a turn of its own, about its target.
+          const letters = yield* until(
+            core.WatchSession({ id: session.id }),
+            (entry) =>
+              entry.event._tag === "UserMessage" && entry.event.text.startsWith("<daive-events"),
+          )
+          const letter =
+            letters.event._tag === "UserMessage" ? parseEventLetter(letters.event.text) : null
+          // The store's entity of the merge request is the run's target: the same id.
+          assert.deepStrictEqual(
+            letter?.events.map((one) => [one.name, one.target]),
+            [[HAS_CONFLICTS, "team/api!42"]],
+          )
+          assert.isDefined(session.listenedTo)
           const card = session?.pending[0]
           if (session === undefined || card?.subagent === undefined) {
             return yield* Effect.die("no card")

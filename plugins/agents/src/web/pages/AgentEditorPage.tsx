@@ -48,6 +48,7 @@ import {
   History,
   ListChecks,
   Plug,
+  Radio,
   RotateCcw,
   ScrollText,
   ShieldCheck,
@@ -81,6 +82,7 @@ import {
   TargetsSection,
   ToolsSection,
 } from "../components/editor/Sections.tsx"
+import { SubscriptionsSection } from "../components/editor/Subscriptions.tsx"
 import { SECTION_DESCRIPTIONS, SECTION_DOCS, SECTION_TITLES } from "../components/editor/words.ts"
 import {
   agentDraftAtom,
@@ -130,6 +132,7 @@ const ICONS: Readonly<Record<SectionId, typeof Tag>> = {
   instructions: ScrollText,
   output: FileOutput,
   checks: ListChecks,
+  events: Radio,
   model: Cpu,
   autonomy: ShieldCheck,
   tools: Plug,
@@ -426,6 +429,8 @@ const Editor = ({
         return <OutputSection {...props} />
       case "checks":
         return <ChecksSection {...props} />
+      case "events":
+        return <SubscriptionsSection {...props} />
       case "model":
         return <ModelSection {...props} />
       case "autonomy":

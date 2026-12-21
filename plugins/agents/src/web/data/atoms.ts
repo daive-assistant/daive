@@ -88,3 +88,15 @@ export const fileDraftKey = (id: string): string => `draft:${id}`
 
 /** The agent just saved: its row of the list scrolls into view and glows. */
 export const savedAgentAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+
+/**
+ * The kinds of event about the kinds of target `key` names (joined by `,`, as `kindsKey` writes
+ * them): what a subscription of the agent may listen to. Read again when the editor opens.
+ */
+export const subscribableEventsAtom = Atom.family((key: string) =>
+  AgentClient.query("ListSubscribableEvents", { kinds: key === "" ? [] : key.split(",") }),
+)
+
+/** The key of `subscribableEventsAtom` for the kinds of target `kinds`, in a stable order. */
+export const kindsKey = (kinds: ReadonlyArray<string>): string =>
+  [...new Set(kinds)].toSorted().join(",")

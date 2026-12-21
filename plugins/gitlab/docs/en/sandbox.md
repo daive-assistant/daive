@@ -21,6 +21,7 @@ A cue moves the fake's world and has the plugin read again at once. Run one from
 | `pipeline-passes` | A new head pipeline passes. I am told if it failed before. | `reference` |
 | `pipeline-runs` | A new head pipeline runs. It is shown, not told. | `reference` |
 | `approved` | Someone approves a merge request. | `reference`, `by` (a username of the world) |
+| `conflicts` | The merge request now conflicts with its target branch. I am told, and an agent that listens to its conflicts hears it. | `reference` |
 | `merged` | The merge request is merged. It leaves my list. | `reference` |
 | `review-requested` | `team/api!57` is opened by a colleague and I am asked to review it. With arguments, a new merge request is opened as they say. | `title`, `project`, `author`, `iid`, `branch`, `description` |
 | `threads-added` | A colleague opens threads on a merge request (two of Bob's by default). | `reference`, `author`, `threads` |
