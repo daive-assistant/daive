@@ -45,6 +45,7 @@ import {
   countsAtom,
   heldAtom,
   liveWorkAtom,
+  requestsAtom,
   simpleAsksAtom,
   staleAtom,
   tabShownAtom,
@@ -187,6 +188,7 @@ export const MultiplexPage = () => {
   const stale = useAtomValue(staleAtom)
   const reading = useAtomValue(tabShownAtom)
   const simple = useAtomValue(simpleAsksAtom)
+  const requests = useAtomValue(requestsAtom)
   useTabShown()
   const registry = useContext(RegistryContext)
   const retry = useCallback(() => {
@@ -280,20 +282,22 @@ export const MultiplexPage = () => {
   }, [seatNow])
 
   // What needs me, said once per request to a screen reader.
+  // A request is its tile's and its own id: a second one on a tile that still needs me is said too.
   const announced = useRef(new Set<string>())
   useEffect(() => {
     if (list === null) return
-    const needing = list.filter((tile) => tile.state === "needsMe")
-    for (const id of [...announced.current]) {
-      if (!needing.some((tile) => tile.id === id)) announced.current.delete(id)
+    const pending = new Set(requests.values())
+    for (const key of [...announced.current]) {
+      if (!pending.has(key)) announced.current.delete(key)
     }
-    for (const tile of needing) {
+    for (const tile of list) {
+      const key = requests.get(tile.id)
       const seat = seatOf(wall, tile.id)
-      if (seat === null || announced.current.has(tile.id)) continue
-      announced.current.add(tile.id)
+      if (key === undefined || seat === null || announced.current.has(key)) continue
+      announced.current.add(key)
       setSaid(t("seatNeedsMe", { title: text(tile.title), seat }))
     }
-  }, [list, wall, t, text])
+  }, [list, requests, wall, t, text])
 
   /** A change of mine: kept at once, then seated. */
   const change = useCallback(
