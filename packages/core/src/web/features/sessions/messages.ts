@@ -733,5 +733,19 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     "mention.hint": "Runs here, inside this conversation",
     "mention.failed": "Daive could not list the subagents.",
     "mention.shadowed": "Shadowed by a Claude Code agent of the same name",
+    // What a session heard of the events it listens to (spec 26).
+    "letter.heard": (p: { event: string; target: string; time: number }, f: Formatters) =>
+      p.target === ""
+        ? `${p.event} · ${f.time(p.time)}`
+        : `${p.event} · ${p.target} · ${f.time(p.time)}`,
+    "letter.more": (p: { count: number }) => `and ${p.count} more`,
+    "letter.read": "What Claude read",
+    "letter.unread": "Hide what Claude read",
+    "letter.next": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 event goes to Claude with my next message",
+        other: `${p.count} events go to Claude with my next message`,
+      }),
+    "letter.paused": "Automations are paused: Claude hears it when they resume.",
   },
 })
