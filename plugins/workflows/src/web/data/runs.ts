@@ -1,4 +1,11 @@
-import { keyedAfter, type RunStepRead, type RunStepView } from "@daive/sdk/contracts"
+import {
+  keyedAfter,
+  parseTargetKey,
+  type RunStepRead,
+  type RunStepView,
+  type TargetRef,
+  targetKey,
+} from "@daive/sdk/contracts"
 import { DaiveClient, reconnecting, watchStream } from "@daive/sdk/web"
 import { Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
@@ -65,6 +72,25 @@ export const runWorkflowAtom = (run: string) => workflowByRun(run)
 
 /** Stops a run (the core's `StopRun`): it ends `cancelled`. */
 export const stopRunAtom = DaiveClient.mutation("StopRun")
+
+const followedByTarget = Atom.family((key: string) => {
+  const lookup = DaiveClient.query("ListTargets", {
+    refs: [parseTargetKey(key) ?? { kind: key, id: "" }],
+  })
+  return Atom.make((get): boolean | null => {
+    const result = get(lookup)
+    if (!AsyncResult.isSuccess(result)) return null
+    const found = result.value[0]
+    return found === undefined ? null : found._tag === "Found"
+  })
+})
+
+/**
+ * Whether the target `ref` is read from its kind's data (`ListTargets` finds it): a wait on its
+ * state can only watch one that is. `null` while it is not known.
+ */
+export const followedAtom = (ref: TargetRef): Atom.Atom<boolean | null> =>
+  followedByTarget(targetKey(ref))
 
 const valuesByKeys = Atom.family((both: string) =>
   Atom.make((get) => {

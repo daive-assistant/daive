@@ -9,6 +9,13 @@ import { insertAfter, locate, type Slot, stepsAt } from "./edit.ts"
  * canvas that says what a change runs again.
  */
 
+/**
+ * Whether the bench says that `step` cannot watch the target tried: a wait on its state, when its
+ * kind does not read it (`followed` false; `null` while it is not known).
+ */
+export const watchesUnfollowed = (step: Step, followed: boolean | null): boolean =>
+  step.kind === "wait" && step.until !== undefined && followed === false
+
 /** The part of a block an empty block's card stands for (`green$empty`, `which$empty1`). */
 export const slotOfPlaceholder = (id: string): Slot | null => {
   const match = /^(.+)\$empty(\d*)$/.exec(id)
