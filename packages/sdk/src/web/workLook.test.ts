@@ -16,7 +16,7 @@ import {
 } from "../contracts/index.ts"
 import type { LucideIcon } from "../ui/index.ts"
 import { VERDICT_LOOK } from "./runLook.ts"
-import { runMarkOf, sessionMarkOf, WORK_LOOK } from "./workLook.ts"
+import { runMarkOf, sessionDotOf, sessionMarkOf, WORK_LOOK } from "./workLook.ts"
 
 describe("WORK_LOOK", () => {
   it("gives each state its tone, as the table of the shared pieces has it", () => {
@@ -128,6 +128,28 @@ describe("runMarkOf", () => {
       word: { key: "core.run.paused" },
       icon: CirclePause,
     })
+  })
+})
+
+describe("sessionDotOf", () => {
+  const of = (
+    status: "idle" | "running" | "waiting" | "failed" | "interrupted",
+    more: Partial<Parameters<typeof sessionDotOf>[0]> = {},
+  ) => sessionDotOf({ status, pending: [], started: true, ...more })
+
+  it("gives a session's dot the tone of its state, as every other mark has it", () => {
+    assert.deepStrictEqual(of("interrupted"), { tone: "warning", pulse: false })
+    assert.deepStrictEqual(of("running"), { tone: "working", pulse: true })
+    assert.deepStrictEqual(of("failed"), { tone: "danger", pulse: false })
+    assert.deepStrictEqual(of("idle"), { tone: "success", pulse: false })
+    assert.deepStrictEqual(of("idle", { started: false }), { tone: "neutral", pulse: false })
+  })
+
+  it("tells a turn paused for Claude's limit as waiting, without a pulse", () => {
+    assert.deepStrictEqual(
+      of("running", { pause: { window: "session", model: null, since: 0, until: 1, refusals: 0 } }),
+      { tone: WORK_LOOK.waiting.tone, pulse: false },
+    )
   })
 })
 
