@@ -101,14 +101,39 @@ workflows) and ask to launch one on a target of the conversation, such as a merg
   one lets Claude finish its answer, and its result comes back as a message that starts a turn on
   its own. If you stopped the session, or Daive restarted, the result waits and goes with your next
   message; a chip above the composer says so.
-- **What Claude cannot launch.** Your agents (they work in the conversation, as subagents), the
-  test of a script, an action you keep out of the lists, and anything from a session that was
+- **What Claude cannot launch.** Your agents (they work in the conversation, as subagents: see
+  below), the test of a script, an action you keep out of the lists, and anything from a session that was
   itself opened by a run. Claude can stop only the runs it launched, never one you launched. A write
   asks you as it always does, unless the script you approved declares it.
 - **You can launch too.** `@run-` in the composer lists the same actions and puts the same card above
   the composer, with a choice: wake Claude when it ends, or give it the result with your next message.
 - **Closing the session** does not stop these runs, and Claude is not told how they end: the close
   dialog says how many keep going. A session's worktree cannot be removed while a run is working in it.
+
+## Your agents as subagents
+
+Claude cannot launch one of your agents as a run, but it can run it **inside the conversation**, as
+a subagent of the session. The session is offered the agents bound to what it works on, such as the
+merge request of its run.
+
+- **Claude proposes, you run.** A call to a subagent is a card: the agent, its target, Claude's
+  words, and the task Claude gives it, which you may change. It says which folder the agent works
+  in, and warns when that folder is not on the branch the agent expects. Nothing starts before your
+  answer.
+- **You can name one.** `@agent-` in the composer lists the agents of the session. One you name
+  starts at once, once, without a card. The same word in a merge request's title, or in anything
+  Daive fetched from outside, starts nothing.
+- **It has the session's rights, no more.** A subagent works in the session's folder, in its
+  permission mode, with its tools. Daive's own writes still ask you at each call, and its commands
+  follow the session's mode. It is not a run, has no folder of its own and is **not a sandbox**: it
+  acts with your rights, as the session does.
+- **Its thread opens beside the conversation**, under the agent's own title. If Daive restarts while
+  it works, its line says **Cut when Daive restarted**, with **Run again**, which writes the mention
+  in the composer for you to send.
+- **Events can offer one.** A plugin can tell a session what happens to its targets, and an agent can
+  offer another agent for it: a merge request that starts to conflict, Claude proposes `rebase`. You
+  may let such an offer run alone, once per target until you write; that yes is kept on your machine,
+  not in the agent's file. See the Agents plugin's documentation.
 
 ## Secrets never reach a session
 
