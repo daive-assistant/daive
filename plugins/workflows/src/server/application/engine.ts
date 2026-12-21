@@ -1060,6 +1060,11 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const all = Array.isArray(list.value) ? list.value : []
         const items = reuseItems === null ? all : all.slice(0, Math.max(0, reuseItems))
         const trust: Trust = list.trust
+        // The head says how many items there are: the canvas counts them before they start.
+        const held = heads.get(key)
+        if (held !== undefined) {
+          yield* put({ ...held, detail: text("run.items", { count: items.length }) })
+        }
         const frames: ReadonlyArray<Frame> = items.map((value, index) => ({
           prefix: `${key}[${index}].`,
           parent: key,
