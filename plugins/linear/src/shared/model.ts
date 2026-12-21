@@ -1,3 +1,4 @@
+import { Text } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /**
@@ -13,7 +14,14 @@ export const PLUGIN_ID = "linear"
 export const ISSUE_KIND = "linear.issue"
 
 /** Linear's state types, in the order of an issue's life. */
-export const STATE_TYPES = ["triage", "backlog", "unstarted", "started", "completed", "canceled"] as const
+export const STATE_TYPES = [
+  "triage",
+  "backlog",
+  "unstarted",
+  "started",
+  "completed",
+  "canceled",
+] as const
 export type StateType = (typeof STATE_TYPES)[number]
 
 /** The state types of a closed issue. */
@@ -35,7 +43,11 @@ export const IssueState = Schema.Struct({
 export type IssueState = typeof IssueState.Type
 
 /** A person of Linear: `handle` is their display name (`ada`), never an email. */
-export const Person = Schema.Struct({ id: Schema.String, name: Schema.String, handle: Schema.String })
+export const Person = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  handle: Schema.String,
+})
 export type Person = typeof Person.Type
 
 export const Issue = Schema.Struct({
@@ -61,7 +73,11 @@ export const Issue = Schema.Struct({
   branchName: Schema.String,
   attachments: Schema.Array(Schema.Struct({ url: Schema.String, title: Schema.String })),
   blockers: Schema.Array(
-    Schema.Struct({ id: Schema.String, key: Schema.String, stateType: Schema.Literals(STATE_TYPES) }),
+    Schema.Struct({
+      id: Schema.String,
+      key: Schema.String,
+      stateType: Schema.Literals(STATE_TYPES),
+    }),
   ),
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -99,6 +115,14 @@ export const LinearView = Schema.Struct({
   team: Schema.NullOr(Schema.String),
 })
 export type LinearView = typeof LinearView.Type
+
+/** A view I made: a name and a filter, one file each in the project (`views/<id>.json`). */
+export const IssueView = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  filter: Schema.String,
+})
+export type IssueView = typeof IssueView.Type
 
 /** Where the copy stands: kept in a row of the store, written in the same batch as the issues. */
 export const Cursor = Schema.Struct({
@@ -141,9 +165,13 @@ export const LinearState = Schema.TaggedUnion({
     organization: Schema.NullOr(
       Schema.Struct({ id: Schema.String, name: Schema.String, urlKey: Schema.String }),
     ),
-    teams: Schema.Array(Schema.Struct({ id: Schema.String, key: Schema.String, name: Schema.String })),
-    /** My views (12.p2): none yet. */
-    views: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, filter: Schema.String })),
+    teams: Schema.Array(
+      Schema.Struct({ id: Schema.String, key: Schema.String, name: Schema.String }),
+    ),
+    /** My views, files of the project's `linear/views/`, by id. */
+    views: Schema.Array(IssueView),
+    /** The files of `views/` that cannot be read, named and left as they are. */
+    unreadableViews: Schema.Array(Schema.Struct({ file: Schema.String, reason: Text })),
     linearViews: Schema.Array(LinearView),
     writes: Schema.Struct({
       allowed: Schema.Boolean,
@@ -182,5 +210,15 @@ export type IssuesPage = typeof IssuesPage.Type
 /** The most items `WatchIssues` sends. */
 export const ISSUES_AT_MOST = 500
 
-/** The views the list knows until the views of 12.p2: mine, and every issue copied. */
+/** The fixed views of the list: mine, and every issue copied. Ids no view of mine is given. */
 export const LIST_VIEWS = ["mine", "all"] as const
+
+/** The view the list opens on. */
+export const DEFAULT_VIEW = "mine"
+
+/** The most views I may make. */
+export const MAX_VIEWS = 100
+
+/** What the list of a view is asked: the view, and the filter written above it (text, maybe empty). */
+export const IssuesQuery = Schema.Struct({ view: Schema.String, filter: Schema.String })
+export type IssuesQuery = typeof IssuesQuery.Type

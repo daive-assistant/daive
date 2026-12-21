@@ -140,7 +140,10 @@ const costOf = (field: Field): number => {
   const connection = field.children.some(isPage)
   if (!connection) return 1 + sum(field.children)
   const size = field.first ?? DEFAULT_PAGE
-  return field.children.reduce((total, child) => total + (isPage(child) ? size : 1) * costOf(child), 0)
+  return field.children.reduce(
+    (total, child) => total + (isPage(child) ? size : 1) * costOf(child),
+    0,
+  )
 }
 
 const sum = (fields: ReadonlyArray<Field>) => fields.reduce((total, one) => total + costOf(one), 0)

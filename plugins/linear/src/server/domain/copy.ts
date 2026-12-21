@@ -176,7 +176,8 @@ export interface LimitsHeard {
 export const pauseOf = (limits: LimitsHeard, now: number): number | null => {
   const low = (remaining: number | null, limit: number | null, fallback: number) =>
     remaining !== null && remaining < (limit ?? fallback) * SLOW_DOWN_UNDER
-  const until = (reset: number | null) => (reset !== null && reset > now ? reset : now + PAUSE_WITHOUT_RESET_MS)
+  const until = (reset: number | null) =>
+    reset !== null && reset > now ? reset : now + PAUSE_WITHOUT_RESET_MS
   const ends = [
     ...(low(limits.requestsRemaining, limits.requestsLimit, REQUESTS_AN_HOUR)
       ? [until(limits.requestsReset)]

@@ -16,7 +16,7 @@ import {
   WORLD_KEY,
 } from "../src/sandbox/world.ts"
 import { COPY_PAGES } from "../src/server/domain/copy.ts"
-import { type LinearState, LinearPlugin } from "../src/shared/index.ts"
+import { LinearPlugin, type LinearState } from "../src/shared/index.ts"
 
 /** The plugin's folder, as a project lists it. */
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
@@ -98,7 +98,9 @@ describe("the copy of Linear", () => {
       }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN], home: folder })))
 
       // Started again, it asks Linear what changed since its last pass, and copies nothing again.
-      const after = (yield* SubscriptionRef.get(fake.asked)).slice(before).map((one) => one.operation)
+      const after = (yield* SubscriptionRef.get(fake.asked))
+        .slice(before)
+        .map((one) => one.operation)
       assert.include(after, "IssueChanges")
       assert.notInclude(after, "CopyIssues")
       assert.notInclude(after, "Teams")

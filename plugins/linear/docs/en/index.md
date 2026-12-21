@@ -19,6 +19,33 @@ One Linear workspace per project: a key of another workspace replaces the copy o
 
 The first copy reads my own issues first, then the rest in batches of 500. Stopped in the middle (Daive closed, Linear out of reach), it goes on from where it stopped. Once whole, Daive asks Linear only what changed since its last pass, every `pollEverySeconds` (60 by default), and lists every issue again once an hour, to remove what the changes did not say.
 
+## Views and the filter
+
+The list shows a view: `Mine` (the issues assigned to me), `All issues` (every issue copied), or a view I made. Above it, I write a filter (`/` puts me there):
+
+- Words alone (`vat`, `round vat`) look in the title and the key.
+- Conditions read Linear's fields, joined by `AND`, `OR`, `NOT` and parentheses: `team:ENG AND cycle:current AND NOT blocked`.
+
+| Field | What it reads |
+|---|---|
+| `team`, `state`, `label`, `project`, `parent` | A team's key, a state's name, a label, a project's name, the parent's key. |
+| `linear_view` | A view of Linear, by its id: the issues Linear says it holds. |
+| `state_type` | `triage`, `backlog`, `unstarted`, `started`, `completed` or `canceled`. |
+| `priority` | `urgent`, `high`, `medium`, `low` or `none`. |
+| `cycle` | `current` or `none`. |
+| `assignee` | A person's display name in Linear; `me` is me. |
+| `estimate` | A number: `estimate>2`, `estimate:3`. |
+| `blocked`, `overdue` | An open issue blocks it; it is open and its due date is past. |
+| `title`, `key` | A part of the title, of the key. |
+
+Neither the stage nor what happens here is a field: a view shared in git says the same thing for everyone.
+
+A filter that does not read says why under the field, and the list keeps the last one that did. The list follows the filter a quarter of a second after the last key. It is grouped by `State`, `Cycle`, `Project`, `Priority` or `Assignee`, sorted by `Priority`, `Updated`, `Due date` or `Created`: both are in the page's address, and remembered per view.
+
+`v` saves what is shown as a view: a name and the filter, in a file of the project, `linear/views/<id>.json` (`{ "version": 1, "name": "This cycle", "filter": "team:ENG AND cycle:current" }`), its id from its name. It is in git: my team gets it at the next `git pull`, and two people adding a view never conflict. A file that cannot be read (a conflict, a typo) is named on the page, `views/thisCycle.json cannot be read. Fix it in the repository.`, and never written over; the other views work.
+
+`Or follow a view from Linear` makes a view of one of Linear's: its filter is `linear_view:<id>`, which combines with any other condition (`linear_view:… AND NOT blocked`). Daive reads that view's issues (only their ids) once an hour, and in between asks Linear only about the issues that changed. When Linear no longer has it, the page says `This view no longer exists in Linear.` and offers to remove mine.
+
 ## Linear's limits
 
 Linear allows a key 2,500 requests and 3,000,000 points an hour. Every query of the plugin costs less than 8,000 points; a page of 50 whole issues, about 5,700. When less than a fifth of the hour is left, the plugin stops reading until Linear's hour starts again, and the list says when: "Linear asks to slow down. Reading again at 14:40."

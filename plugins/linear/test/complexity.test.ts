@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import {
-  ALL_QUERIES,
-  copyIssuesQuery,
-  ISSUE_FIELDS,
-} from "../src/server/domain/queries.ts"
+import { ALL_QUERIES, copyIssuesQuery, ISSUE_FIELDS } from "../src/server/domain/queries.ts"
 import { complexityOf, QUERY_BUDGET, QUERY_POINTS_AT_MOST } from "../src/shared/complexity.ts"
 
 describe("the points of the plugin's queries", () => {

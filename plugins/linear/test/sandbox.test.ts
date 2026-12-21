@@ -40,7 +40,10 @@ describe("the sandbox of the Linear plugin", () => {
       )
 
       // Its sixty issues, ENG's and WEB's, each placed.
-      const all = yield* until(linear.WatchIssues({ view: "all" }), (page) => page.total === 60)
+      const all = yield* until(
+        linear.WatchIssues({ view: "all", filter: "" }),
+        (page) => page.total === 60,
+      )
       const item = (key: string) => all.items.find((one) => one.issue.key === key)
       assert.strictEqual(item("ENG-41")?.stage, "blocked")
       assert.deepStrictEqual(item("ENG-41")?.blockedBy, ["ENG-40"])
@@ -48,7 +51,10 @@ describe("the sandbox of the Linear plugin", () => {
       assert.strictEqual(item("ENG-1")?.stage, "triage")
       assert.strictEqual(item("ENG-7")?.stage, "started")
       assert.strictEqual(item("ENG-2")?.stage, null)
-      const mine = yield* until(linear.WatchIssues({ view: "mine" }), (page) => page.total > 0)
+      const mine = yield* until(
+        linear.WatchIssues({ view: "mine", filter: "" }),
+        (page) => page.total > 0,
+      )
       assert.isTrue(mine.items.every((one) => one.issue.mine))
 
       // Linear out of reach: the copy stays, the source says why.
@@ -62,7 +68,7 @@ describe("the sandbox of the Linear plugin", () => {
         "core.connections.read.unreachable",
       )
       assert.strictEqual(
-        (yield* until(linear.WatchIssues({ view: "all" }), () => true)).total,
+        (yield* until(linear.WatchIssues({ view: "all", filter: "" }), () => true)).total,
         60,
       )
       yield* sandbox.Happen({ cue: "linear-up" })
@@ -70,7 +76,7 @@ describe("the sandbox of the Linear plugin", () => {
       // 1,200 issues more: the copy takes them, a few reads later.
       yield* sandbox.Happen({ cue: "many" })
       const grown = yield* until(
-        linear.WatchIssues({ view: "all" }),
+        linear.WatchIssues({ view: "all", filter: "" }),
         (page) => page.total === 60 + MANY,
       )
       assert.strictEqual(grown.items.length, 500)

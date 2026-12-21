@@ -124,7 +124,12 @@ export const makeGraphQL = (
           })
         }
         if (response.status >= 400) return yield* remoteErrorOfStatus(response.status)
-        if (answer._tag === "None") return yield* new RemoteError({ reason: "unexpected", status: response.status, code: null })
+        if (answer._tag === "None")
+          return yield* new RemoteError({
+            reason: "unexpected",
+            status: response.status,
+            code: null,
+          })
         return yield* Schema.decodeUnknownEffect(schema)(answer.value.data).pipe(
           Effect.mapError(
             () => new RemoteError({ reason: "unexpected", status: response.status, code: null }),
@@ -138,7 +143,10 @@ export const makeGraphQL = (
       schema: Schema.Codec<A, I>,
       tried: "again" | "once",
     ) =>
-      (tried === "again" ? retryRemote(once(connection, request, schema)) : once(connection, request, schema)).pipe(
+      (tried === "again"
+        ? retryRemote(once(connection, request, schema))
+        : once(connection, request, schema)
+      ).pipe(
         Effect.tapError((error) => Effect.annotateCurrentSpan("code", error.code ?? error.reason)),
         Effect.withSpan("linear.GraphQL.run", { attributes: { operation: request.operation } }),
       )

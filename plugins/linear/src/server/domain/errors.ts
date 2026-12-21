@@ -13,9 +13,7 @@ export type ErrorReason = "limited" | "refused" | "forbidden" | "missing" | "fai
 export const GraphQLErrors = Schema.Array(
   Schema.Struct({
     message: Schema.optionalKey(Schema.String),
-    extensions: Schema.optionalKey(
-      Schema.Struct({ code: Schema.optionalKey(Schema.String) }),
-    ),
+    extensions: Schema.optionalKey(Schema.Struct({ code: Schema.optionalKey(Schema.String) })),
   }),
 )
 export type GraphQLErrors = typeof GraphQLErrors.Type

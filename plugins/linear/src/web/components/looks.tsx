@@ -18,7 +18,9 @@ import type { Issue, StateType } from "../../shared/model.ts"
  */
 
 /** Each state type its own shape, so that it is never told by color alone. */
-export const STATE_LOOKS: Readonly<Record<StateType, { readonly icon: LucideIcon; readonly tone: Tone }>> = {
+export const STATE_LOOKS: Readonly<
+  Record<StateType, { readonly icon: LucideIcon; readonly tone: Tone }>
+> = {
   triage: { icon: Inbox, tone: "waiting" },
   backlog: { icon: CircleDashed, tone: "neutral" },
   unstarted: { icon: Circle, tone: "neutral" },

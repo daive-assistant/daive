@@ -89,6 +89,20 @@ export const notificationsQuery: LinearRequest = {
   query: `query Notifications { notifications(first: 50) { nodes { id type createdAt ... on IssueNotification { issue { id } } } } }`,
 }
 
+/**
+ * The issues a view of Linear holds, by id only: all of them (`filter` null), or among `ids`, those
+ * that changed in the copy since the view was last read.
+ */
+export const viewIssuesQuery = (
+  view: string,
+  ids: ReadonlyArray<string> | null,
+  after: string | null,
+): LinearRequest => ({
+  operation: "ViewIssues",
+  query: `query ViewIssues($view: String!, $filter: IssueFilter, $after: String) { customView(id: $view) { issues(filter: $filter, first: ${ROWS_PAGE}, after: $after) { nodes { id } ${PAGE_INFO} } } }`,
+  variables: { view, filter: ids === null ? null : { id: { in: [...ids] } }, after },
+})
+
 /** Every query, as the complexity test reads them, with their largest variables. */
 export const ALL_QUERIES: ReadonlyArray<LinearRequest> = [
   viewerQuery,
@@ -101,6 +115,7 @@ export const ALL_QUERIES: ReadonlyArray<LinearRequest> = [
   issuesByIdQuery([]),
   issueIdsQuery({}, null),
   notificationsQuery,
+  viewIssuesQuery("view", null, null),
 ]
 
 // The answers, as Linear gives them: only what the plugin reads.
@@ -127,7 +142,12 @@ export const TeamNode = Schema.Struct({
   key: Schema.String,
   name: Schema.String,
   states: Nodes(
-    Schema.Struct({ id: Schema.String, name: Schema.String, type: StateType, position: Schema.Number }),
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      type: StateType,
+      position: Schema.Number,
+    }),
   ),
   activeCycle: Schema.NullOr(Schema.Struct({ id: Schema.String, number: Schema.Number })),
   gitAutomationStates: Nodes(
@@ -231,6 +251,10 @@ export const ChangesAnswer = Schema.Struct({ issues: Paged(ChangeNode) })
 
 export const IdsAnswer = Schema.Struct({
   issues: Paged(Schema.Struct({ id: Schema.String, updatedAt: Schema.String })),
+})
+
+export const ViewIssuesAnswer = Schema.Struct({
+  customView: Schema.Struct({ issues: Paged(Schema.Struct({ id: Schema.String })) }),
 })
 
 export const NotificationsAnswer = Schema.Struct({

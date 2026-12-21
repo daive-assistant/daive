@@ -35,6 +35,9 @@ const OPERATORS = new Set(["eq", "neq", "in", "nin", "gt", "gte", "lt", "lte", "
 
 class UnknownFilter extends Error {}
 
+/** The state types of a closed issue, which no view of the fake holds. */
+const CLOSED: ReadonlySet<string> = new Set(["completed", "canceled"])
+
 const errors = (code: string, message: string) => ({ errors: [{ message, extensions: { code } }] })
 
 const record = (value: unknown): Readonly<Record<string, unknown>> =>
@@ -115,7 +118,8 @@ const userNode = (world: FakeLinear, id: string | null) => {
     : { id: user.id, name: user.name, displayName: user.displayName, isMe: user.id === world.me }
 }
 
-const keyOf = (world: FakeLinear, issue: FakeIssue) => `${teamOf(world, issue)?.key ?? "X"}-${issue.number}`
+const keyOf = (world: FakeLinear, issue: FakeIssue) =>
+  `${teamOf(world, issue)?.key ?? "X"}-${issue.number}`
 
 /** An issue as `ISSUE_FIELDS` asks it: the fake gives every field, whatever was asked. */
 const issueNode = (world: FakeLinear, issue: FakeIssue) => {
@@ -142,7 +146,11 @@ const issueNode = (world: FakeLinear, issue: FakeIssue) => {
     completedAt: issue.completedAt,
     canceledAt: issue.canceledAt,
     archivedAt: issue.archivedAt,
-    state: { id: state?.id ?? issue.state, name: state?.name ?? "?", type: state?.type ?? "backlog" },
+    state: {
+      id: state?.id ?? issue.state,
+      name: state?.name ?? "?",
+      type: state?.type ?? "backlog",
+    },
     team: { id: issue.team, key: team?.key ?? "X" },
     assignee: userNode(world, issue.assignee),
     labels: {
@@ -181,7 +189,11 @@ const firstOf = (query: string, fallback: number) => {
 }
 
 /** One page of `items` after the id `after`, Linear's way. */
-const page = <A extends { readonly id: string }>(items: ReadonlyArray<A>, after: string | null, size: number) => {
+const page = <A extends { readonly id: string }>(
+  items: ReadonlyArray<A>,
+  after: string | null,
+  size: number,
+) => {
   const from = after === null ? 0 : items.findIndex((one) => one.id === after) + 1
   const nodes = items.slice(from, from + size)
   const more = from + size < items.length
@@ -195,12 +207,20 @@ const issuesOf = (world: FakeLinear, filter: unknown, archived: boolean) =>
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
 
 /** What an operation answers, as Linear's `data`. */
-const dataOf = (world: FakeLinear, operation: string, query: string, variables: Readonly<Record<string, unknown>>) => {
+const dataOf = (
+  world: FakeLinear,
+  operation: string,
+  query: string,
+  variables: Readonly<Record<string, unknown>>,
+) => {
   const after = typeof variables.after === "string" ? variables.after : null
   switch (operation) {
     case "Viewer": {
       const me = userNode(world, world.me)
-      return { viewer: { id: me?.id, name: me?.name, displayName: me?.displayName }, organization: world.organization }
+      return {
+        viewer: { id: me?.id, name: me?.name, displayName: me?.displayName },
+        organization: world.organization,
+      }
     }
     case "Teams":
       return {
@@ -212,13 +232,27 @@ const dataOf = (world: FakeLinear, operation: string, query: string, variables: 
             states: { nodes: team.states },
             activeCycle: team.cycle,
             gitAutomationStates: {
-              nodes: [{ event: "start", state: team.states.find((state) => state.type === "started") ?? null }],
+              nodes: [
+                {
+                  event: "start",
+                  state: team.states.find((state) => state.type === "started") ?? null,
+                },
+              ],
             },
           })),
         },
       }
     case "Labels":
-      return { issueLabels: page(world.labels.map((label) => ({ ...label, team: label.team === null ? null : { id: label.team } })), after, 250) }
+      return {
+        issueLabels: page(
+          world.labels.map((label) => ({
+            ...label,
+            team: label.team === null ? null : { id: label.team },
+          })),
+          after,
+          250,
+        ),
+      }
     case "Organization":
       return {
         viewer: {
@@ -242,25 +276,71 @@ const dataOf = (world: FakeLinear, operation: string, query: string, variables: 
       const team = world.teams.find((one) => one.id === variables.team)
       if (team === undefined) return null
       return {
-        team: { members: { nodes: team.members.flatMap((id) => [userNode(world, id)].filter((one) => one !== null)) } },
+        team: {
+          members: {
+            nodes: team.members.flatMap((id) =>
+              [userNode(world, id)].filter((one) => one !== null),
+            ),
+          },
+        },
       }
     }
     case "CopyIssues":
-      return { issues: page(issuesOf(world, variables.filter, false).map((issue) => issueNode(world, issue)), after, firstOf(query, 50)) }
+      return {
+        issues: page(
+          issuesOf(world, variables.filter, false).map((issue) => issueNode(world, issue)),
+          after,
+          firstOf(query, 50),
+        ),
+      }
     case "IssueIds":
       return {
         issues: page(
-          issuesOf(world, variables.filter, false).map((issue) => ({ id: issue.id, updatedAt: issue.updatedAt })),
+          issuesOf(world, variables.filter, false).map((issue) => ({
+            id: issue.id,
+            updatedAt: issue.updatedAt,
+          })),
           after,
           firstOf(query, 250),
         ),
       }
     case "IssueChanges":
-      return { issues: page(issuesOf(world, variables.filter, true).map((issue) => issueNode(world, issue)), after, firstOf(query, 250)) }
+      return {
+        issues: page(
+          issuesOf(world, variables.filter, true).map((issue) => issueNode(world, issue)),
+          after,
+          firstOf(query, 250),
+        ),
+      }
     case "IssuesById":
-      return { issues: { nodes: issuesOf(world, variables.filter, true).slice(0, 50).map((issue) => issueNode(world, issue)) } }
+      return {
+        issues: {
+          nodes: issuesOf(world, variables.filter, true)
+            .slice(0, 50)
+            .map((issue) => issueNode(world, issue)),
+        },
+      }
     case "Notifications":
       return { notifications: { nodes: [] } }
+    case "ViewIssues": {
+      const view = world.views.find((one) => one.id === variables.view)
+      if (view === undefined) return null
+      const held = issuesOf(world, variables.filter, false).filter(
+        (issue) =>
+          !CLOSED.has(stateOf(world, issue)?.type ?? "backlog") &&
+          (view.team === null || teamOf(world, issue)?.key === view.team) &&
+          (view.labels.length === 0 || issue.labels.some((label) => view.labels.includes(label))),
+      )
+      return {
+        customView: {
+          issues: page(
+            held.map((issue) => ({ id: issue.id })),
+            after,
+            firstOf(query, 250),
+          ),
+        },
+      }
+    }
     default:
       return undefined
   }
@@ -282,7 +362,11 @@ const limitHeaders = (used: FakeLinear["used"], complexity: number) => ({
 
 /** What the fake answers `request`. */
 export const answer = (world: FakeLinear, request: FakeRequest): FakeAnswer => {
-  const plain = (status: number, body: unknown, headers: Record<string, string> = {}): FakeAnswer => ({
+  const plain = (
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): FakeAnswer => ({
     status,
     body,
     headers,
@@ -329,11 +413,15 @@ export const answer = (world: FakeLinear, request: FakeRequest): FakeAnswer => {
   const kept = left === null ? counted : { ...counted, copyPagesLeft: left - 1 }
   if (/^\s*mutation\b/.test(query)) {
     if (world.readOnly) return reply(200, errors("FORBIDDEN", "Forbidden"))
-    return { ...reply(200, { data: { [operation]: { success: true } } }), wrote: { operation, variables } }
+    return {
+      ...reply(200, { data: { [operation]: { success: true } } }),
+      wrote: { operation, variables },
+    }
   }
   try {
     const data = dataOf(world, operation, query, variables)
-    if (data === undefined) return reply(200, errors("GRAPHQL_VALIDATION_FAILED", "Unknown operation"))
+    if (data === undefined)
+      return reply(200, errors("GRAPHQL_VALIDATION_FAILED", "Unknown operation"))
     if (data === null) return reply(200, errors("ENTITY_NOT_FOUND", "Entity not found"))
     return reply(200, { data }, kept)
   } catch (error) {
