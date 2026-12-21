@@ -1,7 +1,14 @@
 import { type RunSummary, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Duration, KindIcon, RelativeTime, Row } from "@daive/sdk/ui"
-import { hrefOf, runMarkOf, StateMark, VerdictBadge } from "@daive/sdk/web"
+import {
+  hrefOf,
+  ReceiptMark,
+  receiptMarkOf,
+  runMarkOf,
+  StateMark,
+  VerdictBadge,
+} from "@daive/sdk/web"
 import { Folder } from "lucide-react"
 import { TargetChip, useSubjectLook } from "../../catalog/index.ts"
 import { RunsWebMessages } from "../messages.ts"
@@ -46,6 +53,7 @@ export const RunRow = ({
         run.result === null &&
         run.exit === null &&
         run.limit === null &&
+        receiptMarkOf(run.receipt) === null &&
         !run.readOutside &&
         run.shadow !== true ? undefined : (
           <>
@@ -53,6 +61,9 @@ export const RunRow = ({
             {run.result === null ? null : (
               <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
             )}
+            {/* Beside what Claude declared, what Daive saw: only an edit after the check, or a
+                failed check. */}
+            <ReceiptMark receipt={run.receipt} />
             {run.result !== null || run.exit === null ? null : <ExitBadge exit={run.exit} />}
             {run.limit === null ? null : <LimitBadge limit={run.limit} />}
             {run.readOutside ? <ReadOutsideBadge /> : null}

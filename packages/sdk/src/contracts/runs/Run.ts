@@ -4,6 +4,7 @@ import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
 import { StoredGrant } from "../launch/Grant.ts"
 import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
+import { ReceiptSummary } from "../receipts/Receipt.ts"
 import { LinkCertainty } from "../targets/Link.ts"
 import { TargetRef, TargetSummary, targetKey } from "../targets/Target.ts"
 import { Text } from "../values/Text.ts"
@@ -194,6 +195,18 @@ export const claimsOf = (
 export const RunTell = Schema.Literals(["wake", "next", "told"])
 export type RunTell = typeof RunTell.Type
 
+/**
+ * What git counts in a run's folder since it began (`Run.base`): numbers, never a patch. `files`
+ * counts the new ones too; `untracked`, those new files, whose lines are not counted.
+ */
+export const RunChanges = Schema.Struct({
+  files: Schema.Int,
+  untracked: Schema.Int,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+})
+export type RunChanges = typeof RunChanges.Type
+
 const RunSummaryFields = {
   id: Schema.String,
   subject: Subject,
@@ -258,6 +271,11 @@ const RunSummaryFields = {
    * is ready; `next`, with my next message; `told`, Claude read it. `null`: nobody asked.
    */
   tell: Schema.NullOr(RunTell).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * What Daive saw its sessions do, as one (`mergeReceipts` of their `Session.receipt`), written
+   * when it ends; `null` before, for a run without a session, and from a file kept before receipts.
+   */
+  receipt: Schema.NullOr(ReceiptSummary).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
@@ -305,6 +323,13 @@ export const Run = Schema.Struct({
    * the run's page links to it. `null` for none.
    */
   page: Schema.NullOr(Schema.String),
+  /**
+   * HEAD of its folder as it began to run; `null`: no repository, or its folder had changes
+   * already (a count from there would blame it for them).
+   */
+  base: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What changed in its folder since `base`, by anyone, read by git when it ends; `null` without. */
+  changed: Schema.NullOr(RunChanges).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Run = typeof Run.Type
 

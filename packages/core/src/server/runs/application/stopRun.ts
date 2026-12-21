@@ -2,6 +2,7 @@ import { isEnded, Refused, type Run, RunMessages } from "@daive/sdk/contracts"
 import { Effect, Fiber, SubscriptionRef } from "effect"
 import { moved } from "../domain/runRecord.ts"
 import type { LinkedSessions } from "../ports/LinkedSessions.ts"
+import { type RunReceipts, sealed } from "./RunReceipts.ts"
 import type { RunStore } from "./RunStore.ts"
 
 /**
@@ -10,9 +11,14 @@ import type { RunStore } from "./RunStore.ts"
  * would see the step end and return, ending the run `succeeded`); then it stops the run's live
  * children, each the same way, and halts its linked sessions (`LinkedSessions.halt`: their turns
  * stop, and a process with tasks still alive closes with them; the sessions stay); `stop` then ends
- * it `cancelled`. A run that ended is refused.
+ * it `cancelled`, with what Daive saw its sessions do (`RunReceipts.close`). A run that ended is
+ * refused.
  */
-export const stopRunWith = (store: RunStore["Service"], sessions: LinkedSessions["Service"]) => {
+export const stopRunWith = (
+  store: RunStore["Service"],
+  sessions: LinkedSessions["Service"],
+  receipts: RunReceipts["Service"],
+) => {
   const halt = (run: Run): Effect.Effect<void> =>
     Effect.gen(function* () {
       const fiber = yield* store.fiberOf(run.id)
@@ -36,11 +42,16 @@ export const stopRunWith = (store: RunStore["Service"], sessions: LinkedSessions
         return yield* new Refused({ message: RunMessages.text("ended") })
       }
       yield* halt(run)
+      const seen = yield* receipts.close(yield* store.get(id))
       yield* store.update(id, (current, now) =>
-        moved(current, "cancelled", now, {
-          waits: [],
-          error: RunMessages.text("stopped"),
-        }),
+        sealed(
+          current,
+          moved(current, "cancelled", now, {
+            waits: [],
+            error: RunMessages.text("stopped"),
+          }),
+          seen,
+        ),
       )
     })
   return { halt, stop }

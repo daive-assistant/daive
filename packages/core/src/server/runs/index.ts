@@ -11,6 +11,7 @@ import { ChildSessionsLive } from "./application/ChildSessions.ts"
 import { Gate } from "./application/Gate.ts"
 import { Launcher } from "./application/Launcher.ts"
 import { RunLog } from "./application/RunLog.ts"
+import { RunReceipts } from "./application/RunReceipts.ts"
 import { RunReportsLive } from "./application/RunReports.ts"
 import { RunRetention } from "./application/RunRetention.ts"
 import { RunStore } from "./application/RunStore.ts"
@@ -32,6 +33,7 @@ export {
   type SessionBounds,
 } from "./application/Launcher.ts"
 export { LOG_CAP, LOG_CUT_MARK, NOTES_ROOM, RunLog } from "./application/RunLog.ts"
+export { RunReceipts, type RunSeen } from "./application/RunReceipts.ts"
 export { REPORT_AFTER, RunReportsLive } from "./application/RunReports.ts"
 export { PURGE_EVERY, RunRetention } from "./application/RunRetention.ts"
 export { RUNS_FOLDER, RUNS_INDEX_FILE, RunStore } from "./application/RunStore.ts"
@@ -74,7 +76,7 @@ export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
  * Every service of the context, with the core's `session` action kind registered, the core's tools of the sessions I opened (`SessionRunToolsLive`) and what the runs owe those sessions (`RunReportsLive`). Needs the
  * `RunNotices`, `RunStoreReads`, `LinkedSessions`, `ClaudeLimit`, `RunClock` and `AloneStill` ports (given by the app from
  * the notifications, the store and the sessions),
- * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`,
+ * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`, `GitReads`,
  * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
  */
 export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe(
@@ -88,7 +90,7 @@ export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe
       SessionLaunches.layer,
     ).pipe(
       Layer.provideMerge(Launcher.layer),
-      Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer)),
+      Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer, RunReceipts.layer)),
     ),
   ),
 )

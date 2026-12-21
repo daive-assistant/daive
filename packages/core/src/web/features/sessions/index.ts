@@ -7,6 +7,7 @@
 
 export { ActiveSessionsMenu } from "./components/ActiveSessionsMenu.tsx"
 export { HostCloseSessionDialog } from "./components/CloseSessionDialog.tsx"
+export { SignalIcon, toneClass } from "./components/conversation/ReceiptPanel.tsx"
 export {
   type RequestAnswer,
   useRequestAnswer,

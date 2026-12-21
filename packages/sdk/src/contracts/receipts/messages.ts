@@ -75,6 +75,34 @@ export const ReceiptsMessages = defineMessages("core.receipts", {
     close: "Hide what happened",
     showCall: "Show it in the conversation",
     shortcutToggle: "Show or hide what the last answer did",
+    /** The card of a run that ended, beside what Claude declared: what Daive saw its sessions do. */
+    seenTitle: "Seen by Daive",
+    /** `kind` and `outcome`: words of this catalog; `file`: a path of the folder, plain text. */
+    seenStaleDetail: (p: { file: string; others: number; kind: string; outcome: string }) =>
+      `${p.others === 0 ? p.file : `${p.file} and ${p.others} more`} changed after a ${p.kind} ${p.outcome}.`,
+    seenStaleDetailAt: (
+      p: { file: string; others: number; kind: string; outcome: string; at: number },
+      f: Formatters,
+    ) =>
+      `${p.others === 0 ? p.file : `${p.file} and ${p.others} more`} changed after a ${p.kind} ${p.outcome} at ${f.time(p.at)}.`,
+    sinceRunBegan: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 file since the run began",
+        other: `${f.number(p.count)} files since the run began`,
+      }),
+    lineCounts: (p: { additions: number; deletions: number }, f: Formatters) =>
+      `+${f.number(p.additions)} −${f.number(p.deletions)}`,
+    sinceRunBeganHint: "By anyone in this folder, pulled commits included.",
+    newFilesHint: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 new file, its lines not counted.",
+        other: `${f.number(p.count)} new files, their lines not counted.`,
+      }),
+    editedBySessions: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "1 file edited by its sessions",
+        other: `${f.number(p.count)} files edited by its sessions`,
+      }),
     /** The mark of a row, a tile, a run: short, for the two signals that ask me something. */
     markStale: "Edited after check",
     markFailed: "Check failed",

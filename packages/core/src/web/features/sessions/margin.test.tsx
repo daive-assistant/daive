@@ -329,6 +329,7 @@ describe("the thread of a run Claude launched", () => {
       parent: null,
       paused: false,
       abandoning: false,
+      receipt: null,
       sessions: [],
       status: "running",
       waits: [],

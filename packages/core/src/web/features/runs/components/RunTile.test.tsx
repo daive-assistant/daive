@@ -100,6 +100,7 @@ const run = (more: Partial<Run> = {}): Run =>
     parent: null,
     paused: false,
     abandoning: false,
+    receipt: null,
     sessions: [],
     status: "running",
     waits: [],

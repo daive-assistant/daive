@@ -58,6 +58,7 @@ const summary: RunSummary = {
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
   sessions: [],
   status: "succeeded",
   waits: [],

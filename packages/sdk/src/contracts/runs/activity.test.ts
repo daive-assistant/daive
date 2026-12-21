@@ -21,6 +21,7 @@ const run = (
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
   sessions: [],
   status,
   waits: [],

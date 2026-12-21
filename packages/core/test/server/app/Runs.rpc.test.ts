@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import {
   type ActionDef,
   Allow,
@@ -32,7 +32,17 @@ import {
 } from "@daive/sdk/server"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Context, Deferred, Effect, FileSystem, Option, Queue, Redacted, Stream } from "effect"
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Queue,
+  Redacted,
+  Stream,
+} from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
 import { Redactor } from "../../../src/server/platform/index.ts"
@@ -43,7 +53,7 @@ import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testin
 import { eventually, first, keyOf, tasksWhen } from "../../helpers.ts"
 import { keptAlone } from "../../ruleKit.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
-import { makeRepo } from "../workspaces/repos.ts"
+import { git, makeRepo } from "../workspaces/repos.ts"
 
 // Real git on real repositories, and two apps in some tests: slower than the default under load.
 vi.setConfig({ testTimeout: 60_000 })
@@ -1497,6 +1507,99 @@ describe("a secret of the vault", () => {
         const failed = yield* runWhen(ctx, id, statusIs("failed"))
         assert.notInclude(JSON.stringify(failed.error), SECRET)
         assert.notInclude(yield* failedOnDisk(ctx.home, id), SECRET)
+      }),
+    ),
+  )
+})
+
+describe("what Daive saw a run do", () => {
+  /** A body whose session plays `edit-after-check` to its end, then does `then`. */
+  const editsThen =
+    (then: (scope: RunScope) => Effect.Effect<void>): Body =>
+    (scope) =>
+      Effect.gen(function* () {
+        const session = yield* Effect.orDie(scope.openSession({ permissionMode: "default" }))
+        const ended = yield* Effect.forkChild(
+          session.watch.pipe(
+            Stream.takeUntil((entry) => entry.event._tag === "TurnFinished"),
+            Stream.runDrain,
+            Effect.orDie,
+          ),
+          { startImmediately: true },
+        )
+        yield* Effect.orDie(session.send("/conversation edit-after-check"))
+        yield* Fiber.join(ended)
+        yield* then(scope)
+      })
+
+  const stale = (run: Run) => [run.receipt?.signal, run.receipt?.files, run.receipt?.editedAfter]
+
+  it.live(
+    "a run that ends keeps its sessions' receipt, where its folder began and what changed since",
+    () =>
+      withApp((ctx) =>
+        Effect.gen(function* () {
+          const head = yield* git(ctx.folder, ["rev-parse", "HEAD"]).pipe(
+            Effect.map((out) => out.trim()),
+            Effect.provide(WorkspacePortsAt(ctx.home)),
+          )
+          yield* registerAcme({
+            edits: editsThen(() =>
+              // Someone else in the folder: git counts it, the receipt does not.
+              Effect.sync(() => writeFileSync(`${ctx.folder}/README.md`, "# api, edited\n")),
+            ),
+            stops: editsThen(() => Effect.never),
+            abandons: editsThen(() => Effect.never),
+          })
+
+          const id = yield* launch(ctx, "edits")
+          const done = yield* runWhen(ctx, id, statusIs("succeeded"))
+          assert.deepStrictEqual(stale(done), ["stale", 3, ["billing/invoice.mjs"]])
+          assert.strictEqual(done.base, head)
+          assert.deepStrictEqual(done.changed, {
+            files: 4,
+            untracked: 3,
+            additions: 1,
+            deletions: 1,
+          })
+          // In the lists too, never with a command.
+          const [listed] = yield* first(ctx.client.WatchRuns({ limit: 1 }))
+          assert.deepStrictEqual(listed?.receipt, done.receipt)
+          assert.notInclude(readFileSync(`${ctx.home}/runs/${id}.json`, "utf8"), "node --test")
+
+          // Its folder has changes now: the next run counts nothing from git, and keeps its receipt.
+          const stopped = yield* launch(ctx, "stops")
+          const [session] = (yield* runWhen(ctx, stopped, (run) => run.sessions.length === 1))
+            .sessions
+          yield* eventually(sessionOf(session ?? ""), (held) => held.receipt?.signal === "stale")
+          yield* ctx.client.StopRun({ id: stopped })
+          const cancelled = yield* runWhen(ctx, stopped, statusIs("cancelled"))
+          assert.deepStrictEqual(
+            [cancelled.base, cancelled.changed, ...stale(cancelled)],
+            [null, null, "stale", 3, ["billing/invoice.mjs"]],
+          )
+
+          const abandoned = yield* launch(ctx, "abandons")
+          const opened = yield* runWhen(ctx, abandoned, (run) => run.sessions.length === 1)
+          yield* eventually(
+            sessionOf(opened.sessions[0] ?? ""),
+            (held) => held.receipt?.signal === "stale",
+          )
+          yield* ctx.client.AbandonRun({ id: abandoned })
+          const left = yield* runWhen(ctx, abandoned, statusIs("cancelled"))
+          assert.deepStrictEqual(stale(left), ["stale", 3, ["billing/invoice.mjs"]])
+        }),
+      ),
+  )
+
+  it.live("a run that opened no session has no receipt", () =>
+    withApp((ctx) =>
+      Effect.gen(function* () {
+        yield* registerAcme({ ok: (scope) => scope.log("all good") })
+        const id = yield* launch(ctx, "ok")
+        const done = yield* runWhen(ctx, id, statusIs("succeeded"))
+        assert.deepStrictEqual([done.receipt, done.changed], [null, null])
+        assert.isString(done.base)
       }),
     ),
   )

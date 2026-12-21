@@ -67,6 +67,7 @@ const run = (id: string, status: RunStatus, more: Partial<RunSummary> = {}): Run
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
   sessions: [],
   status,
   waits: [],
