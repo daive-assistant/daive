@@ -1,7 +1,7 @@
 import type { TryOutput } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { parseUntil, type Until, untilFromClick, untilText } from "../../shared/until.ts"
-import { numberContext, TRY_LINES, tryLinesOf, triedValue, verdictOf } from "./tryOutput.ts"
+import { numberContext, TRY_LINES, triedValue, tryLinesOf, verdictOf } from "./tryOutput.ts"
 
 const UNTIL = parseUntil("# failed = 0") as Until
 
@@ -54,10 +54,7 @@ describe("tryLinesOf", () => {
     const lines = tryLinesOf({ stdout: VITEST, stderr: "" })
     const line = lines[2] as (typeof lines)[number]
     const number = line.numbers[0] as (typeof line.numbers)[number]
-    assert.strictEqual(
-      untilText(untilFromClick(VITEST, line.index, number.at)),
-      "# failed = 0",
-    )
+    assert.strictEqual(untilText(untilFromClick(VITEST, line.index, number.at)), "# failed = 0")
   })
 })
 

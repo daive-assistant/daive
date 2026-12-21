@@ -1,4 +1,4 @@
-import { type Session, type WorkNode } from "@daive/sdk/contracts"
+import type { Session, WorkNode } from "@daive/sdk/contracts"
 import { literal } from "@daive/sdk/i18n"
 import { DaiveClient } from "@daive/sdk/web"
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -65,7 +65,10 @@ const wallOn = (sessions: ReadonlyArray<Session>) => {
     tag.startsWith("Watch")
       ? Stream.suspend(() => {
           const stream = watched(tag)
-          return Stream.concat(Stream.fromIterable(stream.current), Stream.fromPubSub(stream.pubsub))
+          return Stream.concat(
+            Stream.fromIterable(stream.current),
+            Stream.fromPubSub(stream.pubsub),
+          )
         })
       : Effect.never
   const registry = AtomRegistry.make({
@@ -118,7 +121,10 @@ describe("what one session's change tells the wall", () => {
 
 describe("what the wall says once per request", () => {
   it("gives a new key to a second request on a tile that still needs me", async () => {
-    const wall = wallOn([sessionOf("s001", { pending: [askToRun("pnpm test")] }), sessionOf("s002")])
+    const wall = wallOn([
+      sessionOf("s001", { pending: [askToRun("pnpm test")] }),
+      sessionOf("s002"),
+    ])
     wall.registry.subscribe(requestsAtom, () => undefined)
     await settle()
     const before = wall.registry.get(requestsAtom)
