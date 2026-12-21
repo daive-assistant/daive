@@ -3,6 +3,7 @@ import { join, resolve } from "node:path"
 import {
   type Behind,
   busyNeeds,
+  type CheckRound,
   ChecksMessages,
   CORE_SOURCE,
   canAbandon,
@@ -122,6 +123,7 @@ import {
 import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
+import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
   failedWith,
@@ -167,9 +169,10 @@ export const ruleRunIdOf = (rule: string, event: string): string => {
 
 /**
  * How a run's body is entered; `cancel`: its kind's abandon path; `checks`: its checks again, its
- * body never (it ended: "Check again", a resume of a run cut while they ran).
+ * body never (it ended: "Check again", a resume of a run cut while they ran); `repair`: its kind's
+ * one repair, after its checks failed (by its check phase alone, never forked).
  */
-type Entry = "start" | "resume" | "reattach" | "cancel" | "checks"
+type Entry = "start" | "resume" | "reattach" | "cancel" | "checks" | "repair"
 
 const refusedLaunch = (needs: LaunchRefused["needs"], message: Text) =>
   new LaunchRefused({ needs, message })
@@ -908,16 +911,22 @@ export class Launcher extends Context.Service<
         )
 
       /**
-       * The body of a run: its kind's `start`, `resume`, `reattach` or `cancel`. `byPlugin`: a
-       * plugin's Resume entered it, with nobody behind it.
+       * The body of a run: its kind's `start`, `resume`, `reattach`, `cancel`, or `repair` with
+       * `message`. `byPlugin`: a plugin's Resume entered it, with nobody behind it.
        */
-      const body = (run: Run, entry: Entry, specs: ReadonlyArray<OutputSpec>, byPlugin = false) =>
+      const body = (
+        run: Run,
+        entry: Entry,
+        specs: ReadonlyArray<OutputSpec>,
+        byPlugin = false,
+        message = "",
+      ) =>
         // In the gate of the plugin its kind is of: counted while it runs, so that the plugin is
         // not swapped under it; its kind looked up inside, the version that runs now.
         gate.within(
           gate.ownerOfKind(run.subject.kind),
           { kind: "run", label: run.subject.name, href: `/runs/${run.id}` },
-          bodyNow(run, entry, specs, byPlugin),
+          bodyNow(run, entry, specs, byPlugin, message),
         )
 
       /** The body of `body`, once in its kind's gate. */
@@ -926,11 +935,13 @@ export class Launcher extends Context.Service<
         entry: Entry,
         specs: ReadonlyArray<OutputSpec>,
         byPlugin: boolean,
+        message: string,
       ) =>
         Effect.gen(function* () {
           const kind: ActionKind = yield* catalog
             .kindOf(run.subject)
             .pipe(Effect.mapError(() => new RunFailed({ message: RunMessages.text("kindGone") })))
+          const repair = kind.repair
           const enter =
             entry === "resume"
               ? kind.resume
@@ -938,7 +949,11 @@ export class Launcher extends Context.Service<
                 ? kind.reattach
                 : entry === "cancel"
                   ? kind.cancel
-                  : kind.start
+                  : entry === "repair"
+                    ? repair === undefined
+                      ? undefined
+                      : (scope: RunScope) => repair(scope, message)
+                    : kind.start
           if (enter === undefined) {
             return yield* new RunFailed({ message: RunMessages.text("notResumable") })
           }
@@ -993,36 +1008,73 @@ export class Launcher extends Context.Service<
       /**
        * What follows a body that ended well: its checks (`Run.checks`), when it has some, then its
        * end. None, or a required output missing: the end of `endedWell`. Claude declared the work
-       * failed, or a dry run (its writes held, nothing to check): `skipped`, and the same end. Launched by another than me (a rule, a plugin, a
-       * plugin's Resume of mine, `behind`), or after text written by others: `skipped` too, for
-       * now. Else `checking` (the run stays `running`), one round, and the round decides: a command
-       * that did not pass fails the run, naming it; else the end of `endedWell`, the round's state
-       * kept. Interrupted (Stop, Pause, a restart), `checked` stays as it was: the page reads the
-       * run's status.
+       * failed, or a dry run (its writes held, nothing to check): `skipped`, and the same end.
+       * Launched by another than me (a rule, a plugin, a plugin's Resume of mine, `behind`), or
+       * after text written by others: `skipped` too, for now. Else `checking` (the run stays
+       * `running`) and one round. A round that failed, of commands that really ran (`worthRepairing`),
+       * gives the work back once (`ActionKind.repair`, unless `checks.repair` is `false`):
+       * `repairAsked` is written before the message leaves, so that nothing, a restart or "Check
+       * again" included, asks a second; then one more round, whatever the repair gave. The last
+       * round decides: a command that did not pass fails the run, naming it; else the end of
+       * `endedWell`, the round's state kept (`repaired` when it passed right after the repair).
+       * Entered once the repair was asked (a repair resumed or reattached after a restart), it
+       * goes straight to that round. "Check again" (`entry` `checks` on a failed run) never
+       * repairs. Interrupted (Stop, Pause, a restart), `checked` stays as it was: the page reads
+       * the run's status.
        */
-      const checkPhase = (id: string, launchable: Launchable | undefined, behind: Behind) =>
+      const checkPhase = (
+        id: string,
+        launchable: Launchable | undefined,
+        behind: Behind,
+        entry: Entry,
+        byPlugin: boolean,
+      ) =>
         Effect.gen(function* () {
           const current = yield* store.get(id)
           const declared = current.checks
-          const missing = (launchable?.outputs ?? []).some(
-            (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
-          )
-          if (declared === null || missing) return yield* endedWell(id, launchable)
+          if (declared === null) return yield* endedWell(id, launchable)
           const repairAsked = current.checked?.repairAsked ?? false
-          const skipped = (why: Text) =>
-            endedWell(id, launchable, { state: "skipped", why, current: null, repairAsked })
-          if (current.result?.verdict === "failed") {
-            return yield* skipped(ChecksMessages.text("why.declaredFailed"))
+          if (!repairAsked) {
+            const missing = (launchable?.outputs ?? []).some(
+              (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
+            )
+            if (missing) return yield* endedWell(id, launchable)
+            const skipped = (why: Text) =>
+              endedWell(id, launchable, { state: "skipped", why, current: null, repairAsked })
+            if (current.result?.verdict === "failed") {
+              return yield* skipped(ChecksMessages.text("why.declaredFailed"))
+            }
+            if (current.grant.shadow) return yield* skipped(ChecksMessages.text("why.dryRun"))
+            if (behind !== "me") return yield* skipped(ChecksMessages.text("why.notMine"))
+            if (current.readOutside) {
+              return yield* skipped(ChecksMessages.text("why.readOutside"))
+            }
           }
-          if (current.grant.shadow) return yield* skipped(ChecksMessages.text("why.dryRun"))
-          if (behind !== "me") return yield* skipped(ChecksMessages.text("why.notMine"))
-          if (current.readOutside) return yield* skipped(ChecksMessages.text("why.readOutside"))
-          const checking = yield* update(id, (now, at) => ({
-            ...now,
-            checked: { state: "checking", why: null, current: null, repairAsked },
-            updatedAt: at,
-          }))
-          const round = yield* checks.round(checking, declared)
+          // "Check again" on a run its checks failed relaunches the commands, never Claude.
+          const mayRepair =
+            !repairAsked && !(entry === "checks" && current.checked?.state === "failed")
+          const kept = yield* checks.kept(id)
+          // The round to come follows the repair at once: no round ended since it was asked.
+          let afterRepair =
+            kept?.repair !== null &&
+            kept?.repair !== undefined &&
+            (kept.rounds.at(-1)?.n ?? 0) === kept.repair.afterRound
+          let round = yield* checkRound(id, declared, repairAsked)
+          if (
+            round.state === "failed" &&
+            mayRepair &&
+            declared.repair !== false &&
+            worthRepairing(round)
+          ) {
+            const kind = yield* Effect.option(catalog.kindOf(current.subject))
+            if (Option.isSome(kind) && kind.value.repair !== undefined) {
+              const repaired = yield* repairOnce(id, round, byPlugin)
+              if (repaired === "stopped") return
+              afterRepair = true
+              round = yield* checkRound(id, declared, true)
+            }
+          }
+          const asked = (yield* store.get(id)).checked?.repairAsked ?? false
           if (round.state === "failed") {
             const names = failedNamesOf(round).join(", ")
             const seen = yield* receipts.close(yield* store.get(id))
@@ -1030,7 +1082,10 @@ export class Launcher extends Context.Service<
               sealed(
                 now,
                 failedWith(
-                  { ...now, checked: { state: "failed", why: null, current: null, repairAsked } },
+                  {
+                    ...now,
+                    checked: { state: "failed", why: null, current: null, repairAsked: asked },
+                  },
                   ChecksMessages.text("runFailed", { names }),
                   at,
                 ),
@@ -1040,12 +1095,74 @@ export class Launcher extends Context.Service<
             return
           }
           yield* endedWell(id, launchable, {
-            state: checkedStateOf(round, false),
+            state: checkedStateOf(round, afterRepair),
             why: null,
             current: null,
-            repairAsked,
+            repairAsked: asked,
           })
         })
+
+      /** One round of `declared` on the run `id`, its checks marked `checking` first. */
+      const checkRound = (id: string, declared: NonNullable<Run["checks"]>, repairAsked: boolean) =>
+        Effect.gen(function* () {
+          const checking = yield* update(id, (now, at) => ({
+            ...now,
+            checked: { state: "checking", why: null, current: null, repairAsked },
+            updatedAt: at,
+          }))
+          return yield* checks.round(checking, declared)
+        })
+
+      /**
+       * The one repair of the run `id` after `round` failed: `repairAsked` written, and the repair
+       * kept, before its kind's `repair` gets the message. Its failure is kept as why it did not
+       * finish, and the checks go on (`done`). Interrupted by Stop or Pause: `stopped`; its kind
+       * said it cannot go on (`RunInterrupted`): the run is `interrupted`, `stopped` too.
+       */
+      const repairOnce = (id: string, round: CheckRound, byPlugin: boolean) =>
+        Effect.gen(function* () {
+          const run = yield* update(id, (now, at) => ({
+            ...now,
+            checked: { state: "repairing", why: null, current: null, repairAsked: true },
+            updatedAt: at,
+          }))
+          const at = yield* Clock.currentTimeMillis
+          const failed = failedNamesOf(round)
+          yield* checks.noteRepair(id, () => ({
+            at,
+            afterRound: round.n,
+            session: run.sessions[0] ?? null,
+            failed: [...failed],
+            error: null,
+            changed: null,
+          }))
+          yield* runLog.note(id, `repair: Claude got what ${failed.join(", ")} printed`)
+          const specs = (yield* launchableOf(run))?.outputs ?? []
+          const ended = yield* Effect.exit(
+            body(run, "repair", specs, byPlugin, repairMessage(round)),
+          )
+          if (Exit.isSuccess(ended)) return "done" as const
+          if (Cause.hasInterruptsOnly(ended.cause)) return "stopped" as const
+          const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
+          const reason =
+            failure?.message ??
+            RunMessages.text("unexpected", {
+              reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
+            })
+          if (failure?._tag === "RunInterrupted") {
+            const seen = yield* receipts.close(yield* store.get(id))
+            yield* update(id, (now, at) =>
+              sealed(now, moved(now, "interrupted", at, { waits: [], error: reason }), seen),
+            )
+            return "stopped" as const
+          }
+          yield* repairFailed(id, reason)
+          return "done" as const
+        })
+
+      /** Keeps why the one repair of the run `id` did not finish. */
+      const repairFailed = (id: string, reason: Text) =>
+        checks.noteRepair(id, (repair) => (repair === null ? null : { ...repair, error: reason }))
 
       /** Runs `id` from where it stands to its end. */
       const execute = (id: string, entry: Entry, byPlugin = false) =>
@@ -1102,8 +1219,10 @@ export class Launcher extends Context.Service<
           // A plugin's Resume is never my gesture: nobody is behind what it enters.
           const behind = byPlugin ? "nobody" : run.grant.behind
           if (entry === "checks") {
-            yield* checkPhase(id, launchable, behind)
+            yield* checkPhase(id, launchable, behind, entry, byPlugin)
           } else {
+            // A repair resumed or followed again after a restart: its body is the repair's.
+            const repairing = run.checked?.state === "repairing"
             const ended = yield* Effect.exit(body(run, entry, specs, byPlugin))
             if (Exit.isFailure(ended)) {
               if (Cause.hasInterruptsOnly(ended.cause)) return
@@ -1118,18 +1237,24 @@ export class Launcher extends Context.Service<
                 RunMessages.text("unexpected", {
                   reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
                 })
-              const seen = yield* receipts.close(yield* store.get(id))
-              yield* update(id, (current, now) =>
-                sealed(
-                  current,
-                  failure?._tag === "RunInterrupted"
-                    ? moved(current, "interrupted", now, { waits: [], error: reason })
-                    : failedWith(current, reason, now),
-                  seen,
-                ),
-              )
+              if (repairing && failure?._tag !== "RunInterrupted") {
+                // The repair did not finish: kept as why, and its checks decide all the same.
+                yield* repairFailed(id, reason)
+                yield* checkPhase(id, launchable, behind, entry, byPlugin)
+              } else {
+                const seen = yield* receipts.close(yield* store.get(id))
+                yield* update(id, (current, now) =>
+                  sealed(
+                    current,
+                    failure?._tag === "RunInterrupted"
+                      ? moved(current, "interrupted", now, { waits: [], error: reason })
+                      : failedWith(current, reason, now),
+                    seen,
+                  ),
+                )
+              }
             } else {
-              yield* checkPhase(id, launchable, behind)
+              yield* checkPhase(id, launchable, behind, entry, byPlugin)
             }
           }
           const done = yield* store.get(id)
@@ -2129,6 +2254,14 @@ export class Launcher extends Context.Service<
         const kind = yield* catalog
           .kindOf(run.subject)
           .pipe(Effect.mapError(() => new Refused({ message: RunMessages.text("kindGone") })))
+        if (run.checked?.state === "repairing" && kind.resume === undefined) {
+          // Its repair was cut and cannot go on: the round that follows it, never a second one.
+          if (byPlugin) return yield* notResumable
+          yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
+          yield* fork(id, "checks", byPlugin)
+          return summaryOf(yield* store.get(id))
+        }
+        // A repair cut: its kind's Resume goes on with it, then its checks decide.
         if (kind.resume === undefined) return yield* notResumable
         yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
         yield* fork(id, "resume", byPlugin)

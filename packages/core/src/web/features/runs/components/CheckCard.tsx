@@ -1,7 +1,7 @@
-import { type CheckAttempt, ChecksMessages, type Run } from "@daive/sdk/contracts"
+import { type CheckAttempt, ChecksMessages, type Run, type RunChecks } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import { Disclosure, ErrorState, LogView, SkeletonText } from "@daive/sdk/ui"
-import { causeTextOf } from "@daive/sdk/web"
+import { causeTextOf, hrefOf } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -159,30 +159,69 @@ const UnderWay = ({ run, held }: { readonly run: Run; readonly held: HeldChecks 
   )
 }
 
-/** Every round the checks kept, the newest last, each command folded but the one to read first. */
+/**
+ * The one repair: which commands Claude got the output of, the link to its session, and why it did
+ * not finish when it did not.
+ */
+const RepairLine = ({ repair }: { readonly repair: NonNullable<RunChecks["repair"]> }) => {
+  const t = useT(ChecksMessages)
+  return (
+    <div className="flex flex-col gap-0.5 text-small">
+      <p className="flex min-w-0 items-center gap-2 text-secondary">
+        <Wrench aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0">{t("repair.asked", { names: repair.failed.join(", ") })}</span>
+        {repair.session === null ? null : (
+          <a
+            href={hrefOf(`/sessions/${encodeURIComponent(repair.session)}`)}
+            className="ml-auto shrink-0 text-link hover:underline"
+          >
+            {t("repair.session")}
+          </a>
+        )}
+      </p>
+      {repair.error === null ? null : (
+        <p className="pl-6 text-warning">
+          <TextView text={ChecksMessages.text("repair.failed", { reason: repair.error })} />
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Every round the checks kept, the newest last, each command folded but the one to read first; the
+ * repair after the round it followed.
+ */
 const Rounds = ({ held }: { readonly held: HeldChecks }) => {
   const f = useFormatters()
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
   const first = openAtFirst(held.kept)
   const rounds = held.kept?.rounds ?? []
-  return rounds.map((round) => (
-    <section key={round.n} className="flex flex-col gap-1">
-      <h4 className="text-small font-medium text-secondary">
-        <TextView text={ChecksMessages.text("round", { n: round.n, at: f.time(round.at) })} />
-      </h4>
-      {round.attempts.map((attempt) => {
-        const key = attemptKey(round.n, attempt.name)
-        return (
-          <AttemptRow
-            key={key}
-            attempt={attempt}
-            open={opened.get(key) ?? key === first}
-            onOpenChange={(open) => setOpened((now) => new Map(now).set(key, open))}
-          />
-        )
-      })}
-    </section>
-  ))
+  const repair = held.kept?.repair ?? null
+  // A repair whose round is no longer kept shows first.
+  const early = repair !== null && !rounds.some((round) => round.n === repair.afterRound)
+  return [
+    early ? <RepairLine key="repair" repair={repair} /> : null,
+    ...rounds.map((round) => (
+      <section key={round.n} className="flex flex-col gap-1">
+        <h4 className="text-small font-medium text-secondary">
+          <TextView text={ChecksMessages.text("round", { n: round.n, at: f.time(round.at) })} />
+        </h4>
+        {round.attempts.map((attempt) => {
+          const key = attemptKey(round.n, attempt.name)
+          return (
+            <AttemptRow
+              key={key}
+              attempt={attempt}
+              open={opened.get(key) ?? key === first}
+              onOpenChange={(open) => setOpened((now) => new Map(now).set(key, open))}
+            />
+          )
+        })}
+        {repair !== null && repair.afterRound === round.n ? <RepairLine repair={repair} /> : null}
+      </section>
+    )),
+  ]
 }
 
 /**
