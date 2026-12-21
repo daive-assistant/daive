@@ -59,6 +59,10 @@ export class HeldSessions extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<Session>>
     /** The session `id`, if it is held. */
     readonly get: (id: string) => Effect.Effect<Session, Refused>
+    /** The session `id` and what it was opened with, if it is held. */
+    readonly opened: (
+      id: string,
+    ) => Effect.Effect<{ readonly session: Session; readonly spec: SessionSpec }, Refused>
     /** Holds a new session; it starts with its first message. */
     readonly create: (spec: SessionSpec) => Effect.Effect<Session, Refused>
     /**

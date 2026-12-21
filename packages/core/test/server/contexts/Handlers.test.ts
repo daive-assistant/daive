@@ -6,6 +6,7 @@ import { RpcTest } from "effect/rpc"
 import { AppInfo, Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import {
   NoSpend,
+  NoSubagents,
   ScriptedClaudeCode,
   ScriptedHub,
   SessionHandlers,
@@ -30,7 +31,15 @@ import { WorkspacePortsAt } from "../workspaces/ports.ts"
  */
 const contextsAt = (directory: string) => {
   const services = SessionsLive.pipe(
-    Layer.provideMerge(Layer.mergeAll(SilentNotices.layer, SilentWriteNotes.layer, NoSpend.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        SilentNotices.layer,
+        SilentWriteNotes.layer,
+        NoSpend.layer,
+        // No catalog here: no session is offered a subagent.
+        NoSubagents.layer,
+      ),
+    ),
     Layer.provideMerge(WorkspacesLive),
     Layer.provideMerge(Layer.merge(SecretsRedaction, WouldDos.layer)),
     Layer.provideMerge(SettingsLive),

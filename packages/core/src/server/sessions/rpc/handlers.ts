@@ -10,12 +10,13 @@ import { SessionCommands } from "../application/SessionCommands.ts"
 import { createInWorkspace } from "../application/SessionsLive.ts"
 import { SessionTasks } from "../application/SessionTasks.ts"
 import { QuotaSpend } from "../ports/QuotaSpend.ts"
+import { SessionSubagents } from "../ports/SessionSubagents.ts"
 
 /**
  * `SessionRpcs`: each handler hands over to `Sessions`, the quota's to `Quota` (with what Daive
  * spent, `QuotaSpend`), the paths of `@`
  * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`, the tasks to
- * `SessionTasks`.
+ * `SessionTasks`, the subagents a session is offered to `SessionSubagents`.
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
@@ -28,6 +29,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const commands = yield* SessionCommands
     const pauses = yield* PausedTurns
     const tasks = yield* SessionTasks
+    const subagents = yield* SessionSubagents
     return SessionRpcs.of({
       WatchSessions: () => sessions.changes,
       CreateSession: ({ workspace, title }) =>
@@ -45,6 +47,12 @@ export const SessionHandlers = SessionRpcs.toLayer(
       InterruptSession: ({ id }) => sessions.interrupt(id),
       RemoveSession: ({ id }) => sessions.remove(id),
       ListPastSessions: ({ limit }) => sessions.past(limit),
+      ListSessionSubagents: ({ id }) =>
+        Effect.flatMap(sessions.opened(id), ({ session, spec }) =>
+          Effect.map(subagents.offered(session, spec), (all) =>
+            all.map(({ look: _look, ...info }) => info),
+          ),
+        ),
       ResumeSession: ({ id }) => sessions.resume(id),
       WatchSessionDraft: ({ id }) => sessions.drafts(id),
       WatchSessionSlashCommands: ({ id }) => sessions.slashCommands(id),

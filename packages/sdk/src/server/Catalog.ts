@@ -2,6 +2,7 @@ import { Context, type Effect, type Scope, type Stream } from "effect"
 import type {
   ActionDef,
   CatalogSnapshot,
+  Effort,
   FieldReadFailed,
   FieldType,
   FilterInfo,
@@ -12,6 +13,7 @@ import type {
   OperationEffect,
   OperationPreview,
   OutputSpec,
+  ResolvedInput,
   StageInfo,
   TargetMissing,
   TargetRef,
@@ -234,6 +236,36 @@ export interface OperationSpec<E> {
 export const operation = <E>(operation: OperationSpec<E>): OperationSpec<E> => operation
 
 /**
+ * How a definition shows to Claude Code as a subagent of a session: in English, for Claude Code.
+ * The core adds what marks it as the person's own.
+ */
+export interface SubagentLook {
+  /** Its name for people, as its author wrote it. */
+  readonly label: string
+  /** What it does, in one sentence: what Claude reads to choose it. */
+  readonly description: string
+  readonly model?: string
+  readonly effort?: Effort
+  /** Turns of one answer before Claude Code stops it. */
+  readonly maxTurns?: number
+}
+
+/**
+ * The definitions of a kind as subagents of a session: one of them works inside the session's
+ * conversation, in its folder and with its rights, never as a run. The core chooses which by the
+ * bindings, and reads the inputs on the session's target.
+ */
+export interface SubagentSide {
+  /** `null`: not offered (a definition with problems, an input it cannot fill). From memory, no read. */
+  readonly look: (def: ActionDef) => Effect.Effect<SubagentLook | null>
+  /** What it is told when called: its instructions with `inputs`, read from its target now. */
+  readonly brief: (
+    def: ActionDef,
+    inputs: ReadonlyArray<ResolvedInput>,
+  ) => Effect.Effect<string, RunFailed>
+}
+
+/**
  * A kind of action a plugin brings (the core's own is `session`). It lists its definitions and
  * runs one launch of them. The core owns everything around: plan, confirm, start, the run record,
  * waits, notifications, stop. A plugin of targets registers none.
@@ -269,6 +301,11 @@ export interface ActionKind {
    * it as `Launchable.editor` when it is a page of Daive.
    */
   readonly editorOf?: (def: ActionDef) => string | null
+  /**
+   * Its definitions as subagents of a session (`SubagentSide`): none without it (the scripts,
+   * which stay runs).
+   */
+  readonly subagent?: SubagentSide
   /** Its definitions, at once and then on every change. */
   readonly definitions: Stream.Stream<ReadonlyArray<ActionDef>>
   /**

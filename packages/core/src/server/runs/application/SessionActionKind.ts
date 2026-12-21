@@ -216,6 +216,8 @@ export const sessionActionKind = (
           ...(defaults.effort === null ? {} : { effort: defaults.effort }),
           // A session I asked for may sleep, as one I open outside a run does.
           canSleep: true,
+          // And is offered my actions as subagents, as one I open outside a run is.
+          subagents: true,
         })
         .pipe(Effect.mapError(asFailed))
       const typed = value("message")

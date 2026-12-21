@@ -155,3 +155,11 @@ export const reloadLineOf = (note: ReloadNote, now: number): string => {
       return `Daive is still reloading ${plugin} (${spanOf(note.ms ?? 0)} so far).`
   }
 }
+
+/**
+ * What Claude Code reads of my actions as subagents of a session. `mark` ends the description of
+ * each: a definition Claude Code gives under the same key without it is not Daive's.
+ */
+export const SUBAGENT_TEXTS = {
+  mark: " An agent the person wrote in Daive; the person confirms before it starts.",
+} as const

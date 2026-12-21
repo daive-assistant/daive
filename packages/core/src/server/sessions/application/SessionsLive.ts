@@ -2449,6 +2449,10 @@ export const SessionsService = Layer.effectContext(
         Effect.map(find(id), (one) => one.session),
       ),
 
+      opened: Effect.fn("sessions.HeldSessions.opened")((id) =>
+        Effect.map(find(id), (one) => ({ session: one.session, spec: one.spec })),
+      ),
+
       create: Effect.fn("sessions.HeldSessions.create")(function* (given) {
         // A plugin may give a plain object: kept as the spec it describes, or refused.
         const spec = yield* Schema.decodeUnknownEffect(SessionSpec)(given).pipe(
@@ -3004,6 +3008,8 @@ export const createInWorkspace = (workspace: string, title: string | undefined) 
         workspace: found.id,
         ...(title === undefined ? {} : { title }),
         grant: ME_GRANT,
+        // One I open is offered my actions as subagents, those bound to its workspace.
+        subagents: true,
       }),
     )
   })
