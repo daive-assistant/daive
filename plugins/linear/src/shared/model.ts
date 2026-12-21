@@ -280,3 +280,54 @@ export type TeamValues = typeof TeamValues.Type
 
 /** How many issues opened outside the copy are kept read at most. */
 export const OPENED_AT_MOST = 50
+
+/** The most changes `ApplyIssueChanges` takes at once. */
+export const CHANGES_AT_MOST = 50
+
+/**
+ * A change I make on an issue (`ApplyIssueChanges`): what I had in front of me, and what to set.
+ * If Linear says otherwise than `expect`, nothing is written. Ids of Linear: a state, a person
+ * (`null`: nobody), labels.
+ */
+export const IssueChange = Schema.Struct({
+  id: Schema.String,
+  /** What I had in front of me: if Linear says otherwise, nothing is written. */
+  expect: Schema.Struct({
+    state: Schema.optionalKey(Schema.String),
+    assignee: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    priority: Schema.optionalKey(Schema.Number),
+    labels: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  /** At least one. */
+  set: Schema.Struct({
+    state: Schema.optionalKey(Schema.String),
+    assignee: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    priority: Schema.optionalKey(Schema.Number),
+    addLabels: Schema.optionalKey(Schema.Array(Schema.String)),
+    removeLabels: Schema.optionalKey(Schema.Array(Schema.String)),
+    attach: Schema.optionalKey(Schema.Struct({ url: Schema.String, title: Schema.String })),
+  }),
+})
+export type IssueChange = typeof IssueChange.Type
+
+/**
+ * How a change ended: `done`; `moved`, Linear said otherwise than I had in front of me and nothing
+ * was sent (`message` says what it says now); `refused`, before anything left or by Linear;
+ * `unknown`, Linear did not answer and reading it again does not show the change.
+ */
+export const ChangeResult = Schema.Struct({
+  id: Schema.String,
+  outcome: Schema.Literals(["done", "moved", "refused", "unknown"]),
+  message: Schema.NullOr(Text),
+})
+export type ChangeResult = typeof ChangeResult.Type
+
+/** A new issue (`CreateIssue`): its team (key or id), a title, a description, its parent's key. */
+export const NewIssue = Schema.Struct({
+  team: Schema.String,
+  title: Schema.String,
+  description: Schema.String,
+  /** The key of its parent: a sub-issue. */
+  parent: Schema.NullOr(Schema.String),
+})
+export type NewIssue = typeof NewIssue.Type

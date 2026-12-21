@@ -101,6 +101,23 @@ export const FakeLinear = Schema.Struct({
   copyPagesLeft: Schema.NullOr(Schema.Number),
   /** `many` was played. */
   many: Schema.Boolean,
+  /**
+   * A mutation gets no answer (a 503): `lost`, it is not taken either; `kept`, it is. For the
+   * tests of a write Linear did not answer.
+   */
+  unanswered: Schema.optionalKey(Schema.Literals(["lost", "kept"])),
+  /** The comments written through the API, beside those `commentsOf` makes up. */
+  comments: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        issue: Schema.String,
+        body: Schema.String,
+        createdAt: Schema.String,
+        author: Schema.String,
+      }),
+    ),
+  ),
 })
 export type FakeLinear = typeof FakeLinear.Type
 

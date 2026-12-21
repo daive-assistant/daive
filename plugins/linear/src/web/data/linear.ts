@@ -1,6 +1,6 @@
 import { DaiveClient, pluginClient, sourceStatusAtom, watchAtom } from "@daive/sdk/web"
-import { Atom } from "effect/reactivity"
-import { LinearPlugin } from "../../shared/index.ts"
+import { AsyncResult, Atom } from "effect/reactivity"
+import { LinearPlugin, type TeamValues } from "../../shared/index.ts"
 
 /** The client of the plugin's RPCs, on its own WebSocket. */
 export const LinearClient = pluginClient(LinearPlugin)
@@ -41,4 +41,34 @@ export const removeViewAtom = LinearClient.mutation("RemoveIssueView")
  */
 export const issueAtom = Atom.family((key: string) =>
   watchAtom(LinearClient, "WatchIssue", { key }),
+)
+
+/** My changes of issues, through the plugin's one door: each one's end, in order. */
+export const applyAtom = LinearClient.mutation("ApplyIssueChanges")
+
+/** My comment on an issue, as I wrote it. */
+export const commentAtom = LinearClient.mutation("AddIssueComment")
+
+/** A new issue of mine: its key. */
+export const createAtom = LinearClient.mutation("CreateIssue")
+
+/** What a team offers its issues (states, labels, members), for the pickers: by its key. */
+export const teamValuesAtom = Atom.family((team: string) =>
+  LinearClient.query("ListTeamValues", { team }),
+)
+
+/** What each of several teams offers (`ENG,WEB`), by key, once all were read. */
+export const teamsValuesAtom = Atom.family((teams: string) =>
+  Atom.make((get) =>
+    AsyncResult.map(
+      AsyncResult.all(teams.split(",").map((team) => get(teamValuesAtom(team)))),
+      (values): ReadonlyMap<string, TeamValues> =>
+        new Map(
+          teams.split(",").flatMap((team, at) => {
+            const one = values[at]
+            return one === undefined ? [] : [[team, one] as const]
+          }),
+        ),
+    ),
+  ),
 )

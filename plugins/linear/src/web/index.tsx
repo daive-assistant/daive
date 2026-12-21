@@ -1,7 +1,7 @@
 import type { TargetSummary } from "@daive/sdk/contracts"
 import { defineWebPlugin, type PaletteItem, type TargetCommand } from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
-import { ExternalLink, ListTodo, RefreshCw } from "lucide-react"
+import { ExternalLink, ListTodo, Plus, RefreshCw } from "lucide-react"
 import { LinearMessages } from "../messages.ts"
 import {
   ISSUE_KIND,
@@ -19,6 +19,9 @@ import { IssuesPage } from "./pages/IssuesPage.tsx"
 
 /** The list and the page of an issue: one frame, so that the list stays as it was. */
 const FRAME = "issues"
+
+/** The list with the dialog of a new issue open (`Shift+C` there). */
+const NEW_ISSUE_ROUTE = `/p/${PLUGIN_ID}?new=issue`
 
 /** The words typed in the palette, as a filter of titles and keys: never a filter's syntax. */
 const paletteFilterOf = (query: string): string => {
@@ -44,9 +47,23 @@ const searchIssues = Atom.family((query: string) =>
           target: { kind: ISSUE_KIND, id: issue.id },
         }),
       )
+      const words = query.trim().toLowerCase()
+      const creates =
+        words.length >= 2 && ["new issue", "create issue"].some((one) => one.startsWith(words))
+          ? [
+              {
+                key: "new-issue",
+                title: LinearMessages.text("palette.newIssue"),
+                icon: Plus,
+                href: NEW_ISSUE_ROUTE,
+              } satisfies PaletteItem,
+            ]
+          : []
       const typed = parseKey(query) ?? parseIssueUrl(query)
-      if (typed === null || page.items.some(({ issue }) => issue.key === typed.key)) return found
+      if (typed === null || page.items.some(({ issue }) => issue.key === typed.key))
+        return [...creates, ...found]
       return [
+        ...creates,
         {
           key: `open:${typed.key}`,
           title: LinearMessages.text("palette.open", { key: typed.key }),
