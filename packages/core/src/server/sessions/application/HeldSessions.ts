@@ -14,6 +14,7 @@ import type {
   SessionSlashCommand,
   SessionSleep,
   SessionSpec,
+  Text,
   Wake,
 } from "@daive/sdk/contracts"
 import type { SessionRelocation } from "@daive/sdk/server"
@@ -26,6 +27,11 @@ export interface SendOptions {
   readonly by?: "me" | "plugin" | undefined
   /** It never waits for a place: the body of a live run sends it. */
   readonly now?: boolean | undefined
+  /**
+   * A plugin's label (`OwnSession.send(text, { label })`, set by its facade alone): the message
+   * leaves in its envelope (`pluginMessageOf`), the one way a message is drawn as a plugin's line.
+   */
+  readonly label?: Text | undefined
 }
 
 /** Claude's call of `sleep_until`, checked by the tool (`app/SessionSleepTool.ts`). */

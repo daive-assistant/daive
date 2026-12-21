@@ -8,6 +8,7 @@ import {
   type DeclaredResult,
   Deny,
   dryRunModeOf,
+  inertPluginMessages,
   isConditional,
   isSleeping,
   isTextKey,
@@ -26,6 +27,7 @@ import {
   type PermissionDecision,
   type PermissionMode,
   PermissionRequest,
+  pluginMessageOf,
   type QueuedMessage,
   type QuotaWindow,
   type ReceiptBook,
@@ -2432,6 +2434,18 @@ export const SessionsService = Layer.effectContext(
       })
 
     /**
+     * What a message sent as `text` says: every header of a plugin's labelled message it holds made
+     * inert, then, for a plugin's labelled send alone, its envelope. The one door to a session's
+     * queue (`sendTo`, `sendLater`), so that no text of mine, pasted or typed, nor any other text
+     * Daive sends, is drawn as a plugin's line. Claude Code keeps it as sent, so a conversation
+     * rebuilt from its transcript reads it the same.
+     */
+    const bodyOf = (text: string, label: Text | undefined): string => {
+      const inert = inertPluginMessages(text)
+      return label === undefined ? inert : pluginMessageOf(inert, label)
+    }
+
+    /**
      * Sends `text` to `one`: it starts a turn, or waits for the one under way, or for a place
      * (unless `now`). This send answers for its own turn: what it let through for another session
      * goes on by itself. Mine lifts the mark of a queue that waited for my word: what waited goes
@@ -2439,9 +2453,10 @@ export const SessionsService = Layer.effectContext(
      * my next message. One sent `now` (my answer's "continue", a live run's body) starts the turn
      * itself, and what waits stays as it is.
      */
-    const sendTo = (one: Held, text: string, options?: SendOptions & { readonly mine?: true }) =>
+    const sendTo = (one: Held, given: string, options?: SendOptions & { readonly mine?: true }) =>
       Effect.gen(function* () {
         yield* one.load
+        const text = bodyOf(given, options?.label)
         // My message: what a restart cut is no longer said (published with what follows).
         one.cut = 0
         // A sleeping session answers me: its wake-up is cancelled, and Claude reads it first.
@@ -2508,7 +2523,7 @@ export const SessionsService = Layer.effectContext(
         }
         const message: QueuedMessage = {
           id: crypto.randomUUID(),
-          text,
+          text: bodyOf(text, undefined),
           at,
           when: sendWhenOf(request, at),
         }
