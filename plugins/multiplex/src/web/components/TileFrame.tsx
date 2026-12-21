@@ -75,6 +75,11 @@ export interface TileFrameProps {
   readonly seats: number
   readonly actions: TileActions
   readonly quiet: QuietControl
+  /**
+   * A glance over another page (`GlanceOverlay`): the tile is there to be looked at and answered,
+   * with no menu and no close of its own; its release gives the page back.
+   */
+  readonly glance?: boolean
 }
 
 const M = MultiplexMessages
@@ -115,6 +120,7 @@ export const TileFrame = memo(function TileFrame({
   seats,
   actions,
   quiet,
+  glance = false,
 }: TileFrameProps) {
   const t = useT(M)
   const close = useT(ComponentsMessages)
@@ -279,7 +285,7 @@ export const TileFrame = memo(function TileFrame({
             <Elapsed from={tile.startedAt} frozen={frozen} />
           ) : null}
         </span>
-        {open ? (
+        {open && !glance ? (
           <IconButton
             icon={X}
             label={close("close")}
@@ -288,7 +294,7 @@ export const TileFrame = memo(function TileFrame({
             onClick={() => actions.close(id)}
           />
         ) : null}
-        {menuButton}
+        {glance ? null : menuButton}
       </div>
       {shown && tile.children.length > 0 ? (
         <div className="flex shrink-0 items-center gap-2 px-3">

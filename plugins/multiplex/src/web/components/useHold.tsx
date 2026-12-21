@@ -59,7 +59,8 @@ export const useHold = (handlers: HoldHandlers): HoldControl => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isHeld(state.current)) return
       const by = target.current?.by
-      const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+      // `⌥` may still be down: a press made with `⌥` + digit ends when `⌥` comes up.
+      const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey
       if (event.key === "Enter" && plain && !event.repeat) {
         const on = target.current
         if (on === null || !told.current.enter(on.id)) {

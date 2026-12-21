@@ -53,6 +53,12 @@ In the field of an open tile, `Esc` leaves the field and does not stop the turn;
 
 `Shift` with a digit gives that seat to the focused tile: the two tiles swap seats.
 
+## The glance on every page
+
+`⌥` with a digit does the same press from any page of Daive, so that "the 5" is the name of a session everywhere. Held, it shows the tile of that seat in the middle of the page, 640 by 560 pixels; `Enter` allows a short request, as on the wall, and releasing the keys gives the page back with the focus it had. Nothing is marked read: the notifications of that session stay unread on the desk. Typed, it goes to the wall with that tile open. A seat nobody holds says `No tile has seat 5`. `Esc` gives the page back too. On the wall itself, `⌥` with a digit is the digit.
+
+If your browser keeps `⌥` with a digit for itself, the glance does not start there.
+
 ## Answering without opening
 
 A tile that asks me shows what it asks, under its title. When I can read all a yes allows there (a command of one to three lines, a file or a search to read), it shows **Allow** and **Deny**; `⌘↵` (`Ctrl+Enter`) on the focused tile allows it too. Anything else (a long command, an edit, a write, a plan, a question, a tool of an MCP server, a run's confirmation) says **Read and answer**, which opens the tile where it can be read whole. **Always allow** is never offered from a tile.
@@ -92,6 +98,7 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 | Keys | What they do |
 | --- | --- |
 | `1` to `9`, held | Look at the tile of that seat until the key is up |
+| `⌥` + `1` to `9` | The same, from any page |
 | `1` to `9`, typed | Open the tile of that seat and write in it; again, close it |
 | `Enter` | Open the focused tile and write in it; while a digit is held, allow a short request, else keep its tile |
 | `⌘↵` | Allow what the focused tile asks, when it is short enough to read whole |
