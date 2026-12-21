@@ -173,7 +173,10 @@ const TryLines = ({
       const next = numbers.findIndex((one, n) => n > from && lineOf(one) !== lineOf(here))
       to = next < 0 ? from : next
     } else if (event.key === "ArrowUp") {
-      const before = numbers.slice(0, from).filter((one) => lineOf(one) !== lineOf(here)).at(-1)
+      const before = numbers
+        .slice(0, from)
+        .filter((one) => lineOf(one) !== lineOf(here))
+        .at(-1)
       to = before === undefined ? from : numbers.indexOf(before)
     }
     if (to === null) return
@@ -206,15 +209,12 @@ const TryLines = ({
   }
 
   return (
-    <ScrollArea
-      className="max-h-64 rounded-lg border border-default bg-sunken"
-      {...(numbers.length === 0 ? { "aria-label": t("try.output") } : {})}
-    >
+    <ScrollArea className="max-h-64 rounded-lg border border-default bg-sunken">
       {/* The arrows move from number to number: one tab stop for them all. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys of the numbers it holds */}
       <div
-        role={numbers.length === 0 ? undefined : "group"}
-        aria-label={numbers.length === 0 ? undefined : t("try.output")}
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset would add a border and a legend to the output
+        role="group"
+        aria-label={t("try.output")}
         onKeyDown={move}
         onFocus={(event) => {
           const id = (event.target as HTMLElement).dataset.number
@@ -288,9 +288,8 @@ export const LoopPreview = ({ plan, choose }: ActionPreviewProps) => {
   const session = plan.request?.session
   const from = useAtomValue(sessionAtom(session ?? ""))
   const beside =
-    session !== undefined &&
-    place !== null &&
-    place.shared &&
+    session &&
+    place?.shared &&
     from !== null &&
     from !== undefined &&
     from.cwd === plan.placement?.path
@@ -359,8 +358,7 @@ export const LoopPreview = ({ plan, choose }: ActionPreviewProps) => {
   const output = said?._tag === "Output" ? said.output : null
   const lines = useMemo(() => (output === null ? [] : tryLinesOf(output)), [output])
   const current = tried !== null && tried.command === check
-  const verdict: TryVerdict | null =
-    output === null || !current ? null : verdictOf(output, until)
+  const verdict: TryVerdict | null = output === null || !current ? null : verdictOf(output, until)
 
   const onChoose = (number: NumberAt) => {
     if (output === null) return
@@ -368,13 +366,12 @@ export const LoopPreview = ({ plan, choose }: ActionPreviewProps) => {
     choose({ until: untilText(clicked) })
   }
 
-  const why =
-    check === "" ? t("try.noCheck") : place === null ? t("try.noPlace") : undefined
+  const why = check === "" ? t("try.noCheck") : place === null ? t("try.noPlace") : undefined
 
-  const notices: Array<{ readonly key: string; readonly text: string; readonly danger?: true }> =
-    []
+  const notices: Array<{ readonly key: string; readonly text: string; readonly danger?: true }> = []
   if (running && slow) notices.push({ key: "slow", text: t("try.slow") })
-  if (verdict?._tag === "NotRun") notices.push({ key: "notRun", text: t("try.notRun"), danger: true })
+  if (verdict?._tag === "NotRun")
+    notices.push({ key: "notRun", text: t("try.notRun"), danger: true })
   if (untilWritten !== "" && until === null) {
     notices.push({ key: "until", text: t("issue.until") })
   } else if (verdict?._tag === "Ended" && verdict.noMatch && until !== null) {
