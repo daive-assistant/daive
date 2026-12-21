@@ -180,6 +180,17 @@ export const placesShown = (
   [...new Set([...sessions.map((id) => `/sessions/${id}`), ...showing])].toSorted()
 
 /**
+ * Whether a notification is quiet because a place shown without being read (`useShowing` with
+ * `glance`, a tile with `marksRead: false`) is about it: only while the window has the focus. It
+ * makes no toast and stays unread; without the focus, it toasts as anywhere else.
+ */
+export const isGlanced = (
+  notification: Notification,
+  glanced: ReadonlyArray<string>,
+  focused: boolean,
+): boolean => focused && glanced.some((place) => isAbout(notification.href, place))
+
+/**
  * The session a notification is about, read from where it leads (`/sessions/<id>`, with or without
  * a query): the core's session notices show the session's status as it is now. `null` for any
  * other place; the id still encoded as the route has it.

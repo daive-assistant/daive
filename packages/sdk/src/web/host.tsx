@@ -106,6 +106,11 @@ export interface SessionTileProps {
   readonly focus?: "request" | "composer" | null
   /** Escape in the field: it leaves the field and calls this, instead of stopping the turn. */
   readonly onEscape?: () => void
+  /**
+   * `false`: the tile is shown without being read (`useShowing` with `glance`): no toast while
+   * the window has the focus, nothing marked read. `true` (the default): it is read as its page is.
+   */
+  readonly marksRead?: boolean
 }
 
 /** What `Host.RunTile` shows a run with. */

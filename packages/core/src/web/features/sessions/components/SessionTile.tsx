@@ -110,6 +110,7 @@ export const SessionTile = ({
   composerId,
   focus = null,
   onEscape,
+  marksRead = true,
 }: SessionTileProps) => {
   const t = useT(SessionsWebMessages)
   const session = useAtomValue(sessionAtom(id))
@@ -125,6 +126,7 @@ export const SessionTile = ({
         composerId={composerId}
         focus={focus}
         onEscape={onEscape}
+        marksRead={marksRead}
       />
     )
   }
@@ -166,6 +168,7 @@ const LiveTile = ({
   composerId,
   focus,
   onEscape,
+  marksRead,
 }: {
   readonly session: Session
   readonly actions: ReactNode
@@ -173,6 +176,7 @@ const LiveTile = ({
   readonly composerId: string | undefined
   readonly focus: "request" | "composer" | null
   readonly onEscape: (() => void) | undefined
+  readonly marksRead: boolean
 }) => {
   const id = session.id
   const t = useT(SessionsWebMessages)
@@ -281,6 +285,7 @@ const LiveTile = ({
             composerId={composerId}
             focus={focus}
             onEscape={onEscape}
+            marksRead={marksRead}
           />
         </div>
       </Frame>

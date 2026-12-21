@@ -8,6 +8,7 @@ import {
   Seen,
   type SessionConversationProps,
   usePageContext,
+  useShowing,
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { ArrowRight } from "lucide-react"
@@ -68,6 +69,11 @@ export interface SessionBodyProps extends Omit<SessionConversationProps, "sessio
   readonly focus?: "request" | "composer" | null | undefined
   /** Escape in the composer's field: called instead of stopping the turn (a tile on a wall). */
   readonly onEscape?: (() => void) | undefined
+  /**
+   * `false`: shown without being read (a tile on a wall I did not open): the session is glanced
+   * (`useShowing` with `glance`) instead of shown (`shownSessionsAtom`). `true` by default.
+   */
+  readonly marksRead?: boolean | undefined
   /**
    * The reading of a surface whose own header moves through the turns and searches them (the
    * page, a tile); read here otherwise.
@@ -151,17 +157,22 @@ export const usePrefill = (
   }, [prefill?.key, setComposer, prefill, input])
 }
 
-/** While it is drawn, the session `id` is looked at: what arrives about it is read, not toasted. */
-const useShown = (id: string) => {
+/**
+ * While it is drawn, the session `id` is looked at: what arrives about it is read, not toasted.
+ * Not `marksRead`: it is glanced instead, quiet while the window has the focus and never read.
+ */
+const useShown = (id: string, marksRead: boolean) => {
   const setShown = useAtomSet(shownSessionsAtom)
+  useShowing(marksRead ? [] : [`/sessions/${id}`], { glance: true })
   useEffect(() => {
+    if (!marksRead) return
     setShown((shown) => [...shown, id])
     return () =>
       setShown((shown) => {
         const at = shown.indexOf(id)
         return at === -1 ? shown : shown.toSpliced(at, 1)
       })
-  }, [id, setShown])
+  }, [id, marksRead, setShown])
 }
 
 /**
@@ -204,7 +215,7 @@ const typingIn = (target: EventTarget | null) =>
 /**
  * A session Daive holds, drawn the same on its page, in a tile and in a plugin's panel: its
  * conversation, the plugins' strips, the line « Now » and its tasks, Claude's sleep, and the composer. It tells that the session shows
- * (`shownSessionsAtom`) wherever it is drawn. The surface around it (a header, a frame) is the
+ * (`shownSessionsAtom`) wherever it is drawn, or that it is glanced (`marksRead: false`). The surface around it (a header, a frame) is the
  * caller's.
  */
 export const SessionBody = (props: SessionBodyProps) => {
@@ -212,7 +223,7 @@ export const SessionBody = (props: SessionBodyProps) => {
   // This session alone: the body is not drawn again when another one moves.
   const session = useAtomValue(sessionAtom(props.session))
   const failed = useAtomValue(sessionsFailedAtom)
-  useShown(props.session)
+  useShown(props.session, props.marksRead ?? true)
   if (session == null) {
     return failed ? (
       <div className="p-4">

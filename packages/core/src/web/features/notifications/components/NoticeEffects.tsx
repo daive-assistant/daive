@@ -1,7 +1,7 @@
 import { CORE_SOURCE } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { dismissToast, toast } from "@daive/sdk/ui"
-import { hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
+import { glancingAtom, hrefOf, showingAtom, usePath, useSlots } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react"
@@ -13,6 +13,7 @@ import { useWorded } from "../data/useNotifications.ts"
 import { NotificationsWebMessages } from "../messages.ts"
 import {
   browserNotices,
+  isGlanced,
   noticePlan,
   placesShown,
   readOnView,
@@ -40,6 +41,8 @@ const browserGranted = (): boolean =>
  *   I look at, which reads it at once; what arrived while Daive was closed stays in the bell;
  * - the desk, when I look at it, already shows what waits for me: a notification that has a line
  *   there makes no toast and stays unread;
+ * - what is shown without being read (`useShowing` with `glance`) makes no toast and stays
+ *   unread while the window has the focus; without it, it toasts as anywhere else;
  * - while Daive is not in front, the browser shows it too, when I asked for it in Settings ›
  *   Notifications and the browser allows it;
  * - the page I look at reads the unread notifications about it, as soon as the tab is visible:
@@ -63,6 +66,9 @@ export const NoticeEffects = () => {
   const showing = useAtomValue(showingAtom)
   const shownKey = placesShown(shownIds, showing).join("\n")
   const shown = useMemo(() => (shownKey === "" ? [] : shownKey.split("\n")), [shownKey])
+  // What is shown without being read (a tile I did not open): quiet while the window has the
+  // focus, never read; apart from what is shown.
+  const glanced = useAtomValue(glancingAtom)
   // What already has a line on the desk, under my eyes on `/` or over the page: no toast for it.
   const deskItems = useAtomValue(deskItemsAtom)
   const deskOver = useAtomValue(deskOverlayAtom)
@@ -83,7 +89,8 @@ export const NoticeEffects = () => {
       shown,
       worded,
       (notification) =>
-        (path === "/" || deskOver) && noticeHasLine(deskItems, notification, things),
+        ((path === "/" || deskOver) && noticeHasLine(deskItems, notification, things)) ||
+        isGlanced(notification, glanced, document.hasFocus()),
     )
     seen.current = plan.seen
     if (plan.read.length > 0) markRead({ payload: { ids: plan.read } })
