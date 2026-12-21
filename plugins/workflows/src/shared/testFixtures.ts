@@ -146,7 +146,5 @@ export const catalog: CatalogSnapshot = {
       exclusive: true,
     }),
   ],
-  unlisted: [
-    launchable("workflow:draft-1", { inputs: [], outputs: [] }),
-  ],
+  unlisted: [launchable("workflow:draft-1", { inputs: [], outputs: [] })],
 }

@@ -1,0 +1,647 @@
+import {
+  type AskAnswer,
+  type AskForm,
+  type CatalogSnapshot,
+  isEnded,
+  type Launchable,
+  literal,
+  ME_GRANT,
+  type Run,
+  type RunStepHead,
+  type RunStepValues,
+  type Subject,
+  type TrustedValue,
+  type Value,
+} from "@daive/sdk/contracts"
+import type { CallRequest, ChildLaunch, RunScope } from "@daive/sdk/server"
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Exit, Stream } from "effect"
+import type { Step, WorkflowDocument } from "../../shared/document.ts"
+import { input, MR, output, catalog as sharedCatalog } from "../../shared/testFixtures.ts"
+import { BUDGET_KEY, runEngine, type WorkflowTarget } from "./engine.ts"
+
+/** A run as the fake core holds it. */
+const runOf = (id: string, subject: Subject, patch: Partial<Run> = {}): Run => ({
+  id,
+  subject,
+  digest: "digest",
+  label: literal(subject.name),
+  targets: {},
+  placement: { workspace: "api", checkout: { _tag: "Main" }, path: "/w/api" },
+  launchedBy: { _tag: "Me" },
+  parent: null,
+  paused: false,
+  abandoning: false,
+  receipt: null,
+  base: null,
+  changed: null,
+  sessions: [],
+  status: "running",
+  waits: [],
+  waitingForMe: false,
+  readOutside: false,
+  result: null,
+  produced: [],
+  error: null,
+  exit: null,
+  limit: null,
+  usage: null,
+  hold: null,
+  claims: { folder: null, target: null, claude: false },
+  group: null,
+  tell: null,
+  checked: null,
+  now: null,
+  createdAt: 0,
+  startedAt: 0,
+  endedAt: null,
+  updatedAt: 0,
+  grant: ME_GRANT,
+  request: { subject, targets: {}, inputs: {}, workspace: null, seen: "" },
+  inputs: [],
+  outputs: {},
+  outputForm: null,
+  declared: null,
+  fromParent: null,
+  page: null,
+  checks: null,
+  ...patch,
+})
+
+/** `agent:echo`: says what it was given, costs $1. */
+const ECHO: Launchable = {
+  subject: { kind: "agent", name: "echo" },
+  digest: "echo#1",
+  label: literal("echo"),
+  description: literal("echo"),
+  inputs: [],
+  outputs: [output("out", "string")],
+  bindings: [{ kind: MR }],
+  placement: { _tag: "Here" },
+  effects: "read",
+  issues: [],
+}
+
+const catalog: CatalogSnapshot = {
+  ...sharedCatalog,
+  launchables: [...sharedCatalog.launchables, ECHO],
+}
+
+const TARGET: WorkflowTarget = {
+  ref: { kind: MR, id: "1042", label: "team/api!42" },
+  fields: { pipeline: { value: "running", trust: "own" } },
+}
+
+/** One line of the fake journal. */
+type Line =
+  | { readonly key: string; readonly head: RunStepHead }
+  | {
+      readonly key: string
+      readonly side: "inputs" | "outputs"
+      readonly values: Readonly<Record<string, TrustedValue>>
+    }
+
+/** A child as the fake core holds it: what it goes through when followed. */
+interface Child {
+  readonly id: string
+  readonly step: string
+  readonly launch: ChildLaunch
+  /** How many journal lines were written when it was launched. */
+  readonly at: number
+  timeline: ReadonlyArray<Run>
+  resumed: number
+}
+
+/** How a child ends: succeeded, saying what it got, at $1. */
+const succeeded = (id: string, launch: ChildLaunch): Run =>
+  runOf(id, launch.subject, {
+    status: "succeeded",
+    outputs: {
+      out: `${launch.subject.name}(${JSON.stringify(
+        Object.fromEntries(Object.entries(launch.inputs).map(([k, v]) => [k, v.value])),
+      )})`,
+    },
+    usage: { costUsd: 1, durationMs: 1, turns: 1 },
+    launchedBy: { _tag: "Run", run: "wf", step: launch.step },
+  })
+
+interface WorldOptions {
+  readonly lines?: ReadonlyArray<Line>
+  readonly children?: ReadonlyArray<Child>
+  /** My answer to the question `id`. */
+  readonly answer?: (id: string, form: AskForm) => AskAnswer | null
+  /** What a new child goes through. */
+  readonly timeline?: (id: string, launch: ChildLaunch) => ReadonlyArray<Run>
+  readonly inputs?: Readonly<Record<string, Value>>
+  /** Stops the body once the journal holds this many lines (a cut). */
+  readonly cutAt?: number
+}
+
+/** A fake core for one run of a workflow: its journal, its children, my answers. */
+const world = (options: WorldOptions = {}) => {
+  const lines: Array<Line> = [...(options.lines ?? [])]
+  const children: Array<Child> = (options.children ?? []).map((one) => ({ ...one }))
+  const asked: Array<string> = []
+  const calls: Array<CallRequest> = []
+  const outputs: Record<string, Value> = {}
+  const waits: Array<string> = []
+  const limits: Array<string> = []
+  const answer =
+    options.answer ?? ((_, form) => ({ choice: form.choices[0]?.name ?? "", values: {} }))
+  const timeline =
+    options.timeline ?? ((id: string, launch: ChildLaunch) => [succeeded(id, launch)])
+  const cut = Effect.suspend(() =>
+    options.cutAt !== undefined && lines.length >= options.cutAt
+      ? Effect.die(new Error("cut"))
+      : Effect.void,
+  )
+  const write = (line: Line) =>
+    Effect.suspend(() => {
+      lines.push(line)
+      return cut
+    })
+  const headsOf = () => {
+    const heads = new Map<string, RunStepHead>()
+    for (const line of lines) if ("head" in line) heads.set(line.key, line.head)
+    return heads
+  }
+  const valuesOf = (key: string): RunStepValues => {
+    const read: { inputs?: Record<string, TrustedValue>; outputs?: Record<string, TrustedValue> } =
+      {}
+    for (const line of lines) {
+      if (line.key === key && "side" in line) read[line.side] = { ...line.values }
+    }
+    return read
+  }
+  const childById = (id: string) => children.find((one) => one.id === id)
+  const inputs = options.inputs ?? {}
+  const run = runOf(
+    "wf",
+    { kind: "workflow", name: "w" },
+    {
+      targets: { target: [TARGET.ref] },
+      inputs: Object.entries(inputs).map(([name, value]) => ({
+        name,
+        value,
+        source: "typed",
+        trust: "own",
+      })),
+    },
+  )
+  const unused = (what: string) => Effect.die(new Error(`${what} is not used here`))
+  const scope: RunScope = {
+    run,
+    behind: "me",
+    inputs: run.inputs,
+    cwd: "/w/api",
+    openSession: () => unused("openSession"),
+    output: (name, value) =>
+      Effect.sync(() => {
+        outputs[name] = value
+      }),
+    result: () => Effect.void,
+    waitForReply: () => Effect.void,
+    wait: (wait) => Effect.sync(() => void waits.push(`wait ${wait.id}`)),
+    unwait: (id) => Effect.sync(() => void waits.push(`unwait ${id}`)),
+    sleepUntil: () => unused("sleepUntil"),
+    ask: ({ id, form }) =>
+      Effect.sync(() => {
+        asked.push(id)
+        return answer(id, form)
+      }),
+    addUsage: () => Effect.void,
+    limitReached: (limit) => Effect.sync(() => void limits.push(limit)),
+    log: () => Effect.void,
+    produced: () => Effect.void,
+    page: () => Effect.void,
+    now: () => Effect.void,
+    call: (request) =>
+      Effect.gen(function* () {
+        calls.push(request)
+        if (request.leaving !== undefined) yield* request.leaving
+        return {
+          outputs: { status: { value: "success", trust: "team" } },
+          preview: null,
+          sent: true,
+        }
+      }),
+    stores: {
+      get: () => unused("stores.get"),
+      rows: () => unused("stores.rows"),
+      count: () => unused("stores.count"),
+      refresh: () => unused("stores.refresh"),
+      refreshRow: () => unused("stores.refreshRow"),
+    },
+    confirm: () => unused("confirm"),
+    markOutside: Effect.void,
+    check: () => unused("check"),
+    children: {
+      launch: (launch) =>
+        Effect.sync(() => {
+          const found = children.find((one) => one.step === launch.step)
+          if (found !== undefined && launch.once === true) {
+            return found.timeline[0] ?? runOf(found.id, launch.subject)
+          }
+          const id = `child-${children.length + 1}`
+          const child: Child = {
+            id,
+            step: launch.step,
+            launch,
+            at: lines.length,
+            timeline: timeline(id, launch),
+            resumed: 0,
+          }
+          children.push(child)
+          return runOf(id, launch.subject)
+        }),
+      // A child still working is followed until it changes: never, here.
+      follow: (id) => {
+        const timeline = childById(id)?.timeline ?? []
+        const last = timeline.at(-1)
+        const goesOn = last !== undefined && !isEnded(last.status) && last.status !== "interrupted"
+        return Stream.concat(Stream.fromIterable(timeline), goesOn ? Stream.never : Stream.empty)
+      },
+      stop: () => Effect.void,
+      resume: (id) =>
+        Effect.sync(() => {
+          const child = childById(id)
+          if (child === undefined) return
+          child.resumed += 1
+          child.timeline = [succeeded(child.id, child.launch)]
+        }),
+      log: () => Effect.succeed(""),
+    },
+    steps: {
+      all: Effect.sync(headsOf),
+      put: (head) => write({ key: head.key, head }),
+      values: (key, side, values) => write({ key, side, values }),
+      read: (key) => Effect.sync(() => valuesOf(key)),
+      of: () => Effect.succeed(new Map()),
+    },
+  }
+  return { scope, lines, children, asked, calls, outputs, waits, limits, heads: headsOf }
+}
+
+type World = ReturnType<typeof world>
+
+const doc = (
+  steps: ReadonlyArray<Step>,
+  more: Partial<WorkflowDocument> = {},
+): WorkflowDocument => ({
+  version: 1,
+  label: "Test",
+  bindings: [{ kind: MR }],
+  steps,
+  ...more,
+})
+
+const run = (w: World, document: WorkflowDocument) =>
+  Effect.exit(runEngine({ scope: w.scope, document, catalog, target: TARGET }))
+
+/** The end of a run: what each step became, and what the workflow gave. */
+const endOf = (w: World) => ({
+  states: Object.fromEntries([...w.heads()].map(([key, head]) => [key, head.state])),
+  outputs: w.outputs,
+})
+
+// ——— Random trees ———
+
+const drawer = (seed: number) => {
+  let state = (Math.abs(seed) % 2_147_483_647) + 1
+  return (n: number): number => {
+    state = (state * 48_271) % 2_147_483_647
+    return state % n
+  }
+}
+
+/**
+ * A random workflow from `seed`: actions, reads, questions, `if`, `parallel` and `each`, blocks
+ * inside blocks, each action given what the steps before it gave.
+ */
+const drawn = (seed: number): WorkflowDocument => {
+  const draw = drawer(seed)
+  let next = 0
+  const ids: Array<string> = []
+  const steps = (depth: number, inEach: boolean): ReadonlyArray<Step> =>
+    Array.from({ length: 1 + draw(3) }, () => step(depth, inEach))
+  const step = (depth: number, inEach: boolean): Step => {
+    const id = `s${next++}`
+    const kind = draw(depth >= 2 ? 3 : 6)
+    const before = ids.at(-1)
+    const made = ((): Step => {
+      switch (kind) {
+        case 0:
+          return {
+            id,
+            kind: "action",
+            action: "agent:echo",
+            inputs: {
+              from: inEach ? "{{ item }}" : before === undefined ? "start" : `{{ ${before}.ok }}`,
+            },
+          }
+        case 1:
+          return { id, kind: "function", function: "gitlab.get_pipeline" }
+        case 2:
+          return {
+            id,
+            kind: "ask",
+            question: "Go on?",
+            choices: [
+              { name: "yes", label: "Yes" },
+              { name: "no", label: "No" },
+            ],
+          }
+        case 3:
+          return {
+            id,
+            kind: "if",
+            cases: [{ when: "input.flag", steps: steps(depth + 1, inEach) }],
+            otherwise: steps(depth + 1, inEach),
+          }
+        case 4:
+          return {
+            id,
+            kind: "parallel",
+            branches: [
+              { label: "A", steps: steps(depth + 1, inEach) },
+              { label: "B", steps: steps(depth + 1, inEach) },
+            ],
+          }
+        default:
+          return {
+            id,
+            kind: "each",
+            of: "{{ input.list }}",
+            atOnce: 1 + draw(3),
+            steps: steps(depth + 1, true),
+          }
+      }
+    })()
+    ids.push(id)
+    return made
+  }
+  const top = steps(0, false)
+  const last = top.at(-1)
+  return doc(top, {
+    inputs: [input("flag", "boolean"), input("list", { list: "string" })],
+    budget: 100,
+    ...(last === undefined ? {} : { outputs: { last: `{{ ${last.id}.ok }}` } }),
+  })
+}
+
+const inputsOf = (seed: number) => ({ flag: seed % 2 === 0, list: ["a", "b", "c"] })
+const INPUTS = inputsOf(0)
+
+describe("the engine", () => {
+  it.effect("runs a workflow's steps once each, and gives its outputs", () =>
+    Effect.gen(function* () {
+      const w = world()
+      const exit = yield* run(
+        w,
+        doc(
+          [
+            { id: "review", kind: "action", action: "agent:echo", inputs: { from: "start" } },
+            {
+              id: "fix",
+              kind: "action",
+              action: "agent:echo",
+              inputs: { from: "{{ review.out }}" },
+            },
+          ],
+          { outputs: { said: "{{ fix.out }}" } },
+        ),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.children.map((one) => one.step)).toEqual(["review", "fix"])
+      expect(w.outputs).toEqual({ said: 'echo({"from":"echo({\\"from\\":\\"start\\"})"})' })
+      // While a child works, the run waits; once none does, it no longer.
+      expect(w.waits).toEqual(["wait steps", "unwait steps", "wait steps", "unwait steps"])
+    }),
+  )
+
+  it.effect(
+    "cut at every line of its journal and replayed, ends the same, with the same children",
+    () =>
+      Effect.gen(function* () {
+        for (let seed = 1; seed <= 40; seed++) {
+          const document = drawn(seed)
+          const inputs = inputsOf(seed)
+          const whole = world({ inputs })
+          const exit = yield* run(whole, document)
+          expect(
+            Exit.isSuccess(exit),
+            `seed ${seed}: ${JSON.stringify(Exit.isFailure(exit) ? exit.cause : null)}`,
+          ).toBe(true)
+          const expected = endOf(whole)
+          for (let at = 0; at <= whole.lines.length; at++) {
+            // The cut came after the line `at`: a child launched then may or may not have left.
+            for (const launchedThen of [false, true]) {
+              const kept = whole.children.filter(
+                (one) => one.at < at || (launchedThen && one.at === at),
+              )
+              const first = world({
+                inputs,
+                lines: whole.lines.slice(0, at),
+                children: kept.map((one) => ({ ...one, timeline: [...one.timeline] })),
+              })
+              const again = yield* run(first, document)
+              expect(Exit.isSuccess(again), `seed ${seed}, cut at ${at}`).toBe(true)
+              expect(endOf(first), `seed ${seed}, cut at ${at}`).toEqual(expected)
+              expect(first.children.length, `seed ${seed}, cut at ${at}`).toBe(
+                whole.children.length,
+              )
+            }
+          }
+        }
+      }),
+  )
+
+  it.effect("cut by a cut in the middle of the body, it goes on from its journal", () =>
+    Effect.gen(function* () {
+      const document = drawn(7)
+      const whole = world({ inputs: INPUTS })
+      yield* run(whole, document)
+      for (let at = 1; at < whole.lines.length; at += 3) {
+        const cut = world({ inputs: INPUTS, cutAt: at })
+        const exit = yield* run(cut, document)
+        expect(Exit.isFailure(exit)).toBe(true)
+        const again = world({
+          inputs: INPUTS,
+          lines: cut.lines,
+          children: cut.children.map((one) => ({ ...one })),
+        })
+        expect(Exit.isSuccess(yield* run(again, document))).toBe(true)
+        expect(endOf(again)).toEqual(endOf(whole))
+        expect(again.children.length).toBe(whole.children.length)
+      }
+    }),
+  )
+
+  it.effect("asks me about a child that was paused, and resumes it", () =>
+    Effect.gen(function* () {
+      const w = world({
+        timeline: (id, launch) => [
+          runOf(id, launch.subject, { status: "running" }),
+          runOf(id, launch.subject, { status: "interrupted" }),
+        ],
+        answer: (id) => (id === "fix:paused" ? { choice: "resume", values: {} } : null),
+      })
+      const exit = yield* run(w, doc([{ id: "fix", kind: "action", action: "agent:echo" }]))
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.asked).toEqual(["fix:paused"])
+      expect(w.children.map((one) => one.resumed)).toEqual([1])
+      expect(w.heads().get("fix")?.state).toBe("done")
+      expect(w.lines.some((line) => "head" in line && line.head.state === "needsMe")).toBe(true)
+    }),
+  )
+
+  it.effect("treats a paused child as failed when I say so, and stops there", () =>
+    Effect.gen(function* () {
+      const w = world({
+        timeline: (id, launch) => [runOf(id, launch.subject, { status: "interrupted" })],
+        answer: () => ({ choice: "fail", values: {} }),
+      })
+      const exit = yield* run(
+        w,
+        doc([
+          { id: "fix", kind: "action", action: "agent:echo" },
+          { id: "after", kind: "action", action: "agent:echo" },
+        ]),
+      )
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(w.heads().get("fix")?.state).toBe("failed")
+      expect(w.children.map((one) => one.step)).toEqual(["fix"])
+    }),
+  )
+
+  it.effect("asks once for every child a restart cut", () =>
+    Effect.gen(function* () {
+      const first = world({
+        timeline: (id, launch) => [runOf(id, launch.subject, { status: "running" })],
+        cutAt: 8,
+      })
+      const document = doc([
+        {
+          id: "all",
+          kind: "parallel",
+          branches: [
+            { label: "A", steps: [{ id: "a", kind: "action", action: "agent:echo" }] },
+            { label: "B", steps: [{ id: "b", kind: "action", action: "agent:echo" }] },
+          ],
+        },
+      ])
+      yield* run(first, document)
+      const again = world({
+        lines: first.lines,
+        children: first.children.map((one) => ({
+          ...one,
+          timeline: [runOf(one.id, one.launch.subject, { status: "interrupted" })],
+        })),
+        answer: (id) => (id === "$cut" ? { choice: "resume", values: {} } : null),
+      })
+      const exit = yield* run(again, document)
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(again.asked).toEqual(["$cut"])
+      expect(again.children.map((one) => one.resumed)).toEqual([1, 1])
+    }),
+  )
+
+  it.effect("asks me before a child leaves past the budget, and stops when I say so", () =>
+    Effect.gen(function* () {
+      const steps: ReadonlyArray<Step> = [
+        { id: "one", kind: "action", action: "agent:echo" },
+        { id: "two", kind: "action", action: "agent:echo" },
+        { id: "three", kind: "action", action: "agent:echo" },
+      ]
+      const stop = world({ answer: () => ({ choice: "stop", values: {} }) })
+      const stopped = yield* run(stop, doc(steps, { budget: 1 }))
+      expect(Exit.isFailure(stopped)).toBe(true)
+      expect(stop.asked).toEqual([`${BUDGET_KEY}:1`])
+      expect(stop.limits).toEqual(["cost"])
+      expect(stop.children.map((one) => one.step)).toEqual(["one"])
+
+      const go = world({ answer: () => ({ choice: "go", values: {} }) })
+      const went = yield* run(go, doc(steps, { budget: 1 }))
+      expect(Exit.isSuccess(went)).toBe(true)
+      // Each « Go on » gives the budget once more, kept in its head.
+      expect(go.asked).toEqual([`${BUDGET_KEY}:1`, `${BUDGET_KEY}:2`])
+      expect(go.heads().get(BUDGET_KEY)?.seen).toEqual({ budget: 3 })
+      expect(go.children).toHaveLength(3)
+    }),
+  )
+
+  it.effect("asks for a write every time, and never sends it again after a cut in sending", () =>
+    Effect.gen(function* () {
+      const write: Step = {
+        id: "post",
+        kind: "function",
+        function: "gitlab.post_review",
+        inputs: { comments: [] },
+      }
+      const w = world({ cutAt: 3 })
+      const cut = yield* run(w, doc([write]))
+      expect(Exit.isFailure(cut)).toBe(true)
+      expect(w.calls).toHaveLength(1)
+      expect(w.calls[0]?.approved).toBeUndefined()
+      expect(w.heads().get("post")?.state).toBe("sending")
+
+      // Replayed: it asks whether it left, and goes on without sending when I say it did.
+      const again = world({ lines: w.lines, answer: () => ({ choice: "sent", values: {} }) })
+      expect(Exit.isSuccess(yield* run(again, doc([write])))).toBe(true)
+      expect(again.asked).toEqual(["post:sent"])
+      expect(again.calls).toHaveLength(0)
+      expect(again.heads().get("post")?.state).toBe("done")
+
+      // Or sends it again, through the core's card, when I ask for it.
+      const resent = world({ lines: w.lines, answer: () => ({ choice: "again", values: {} }) })
+      expect(Exit.isSuccess(yield* run(resent, doc([write])))).toBe(true)
+      expect(resent.calls).toHaveLength(1)
+    }),
+  )
+
+  it.effect("goes on after a failed step that says continue, and stops at one that does not", () =>
+    Effect.gen(function* () {
+      const w = world()
+      const exit = yield* run(
+        w,
+        doc([
+          { id: "gone", kind: "action", action: "agent:nothing", ifFails: "continue" },
+          { id: "next", kind: "action", action: "agent:echo" },
+          { id: "stop", kind: "action", action: "agent:nothing" },
+          { id: "never", kind: "action", action: "agent:echo" },
+        ]),
+      )
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(endOf(w).states).toEqual({ gone: "failed", next: "done", stop: "failed" })
+    }),
+  )
+
+  it.effect("runs each item of a list, and reads the list of their results from outside", () =>
+    Effect.gen(function* () {
+      const w = world({ inputs: INPUTS })
+      const exit = yield* run(
+        w,
+        doc(
+          [
+            {
+              id: "each",
+              kind: "each",
+              of: "{{ input.list }}",
+              steps: [
+                { id: "say", kind: "action", action: "agent:echo", inputs: { x: "{{ item }}" } },
+              ],
+            },
+          ],
+          { outputs: { said: "{{ say.out }}" } },
+        ),
+      )
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(w.outputs.said).toEqual(['echo({"x":"a"})', 'echo({"x":"b"})', 'echo({"x":"c"})'])
+      expect(w.children.map((one) => one.step).toSorted()).toEqual([
+        "each[0].say",
+        "each[1].say",
+        "each[2].say",
+      ])
+    }),
+  )
+})

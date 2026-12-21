@@ -16,6 +16,8 @@
   },
   "exports": {
     "./shared": "./src/shared/index.ts",
+    "./server": "./src/server/index.ts",
+    "./web": "./src/web/index.tsx",
     "./messages": "./src/messages.ts"
   },
   "scripts": {

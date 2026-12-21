@@ -31,7 +31,18 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "page.newFromRun": "From a run",
     "page.templates": "Templates",
     "page.createWithClaude": "Create with Claude",
+    "page.description":
+      "Jobs done once, step by step, kept as recipes that wait, repeat and ask me.",
+    "list.label": "Workflows",
     "list.empty": "No workflow yet. Do it once, keep it.",
+    "list.emptyDescription":
+      "A workflow is a file of the project, workflows/<name>.json: its steps, and what flows between them.",
+    "list.lastCost": (p: { amount: number }, f: Formatters) => `Last run ${f.usd(p.amount)}`,
+    "list.deleted": (p: { name: string }) => `The workflow ${p.name} left the project.`,
+    "list.notFoundDescription": "It may have been deleted or renamed.",
+    "list.back": "Back to the workflows",
+    "workflow.problems": "Problems",
+    "workflow.steps": "Steps",
     "list.pickRun": "Pick a run",
     "list.errorTitle": "Could not read the workflows.",
     "list.tryAgain": "Try again",
@@ -171,8 +182,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "ask.paused": (p: { step: string }) => `The run of “${p.step}” was paused.`,
     "ask.resumeIt": "Resume it",
     "ask.treatAsFailed": "Treat as failed",
-    "ask.maySent": (p: { step: string }) =>
-      `“${p.step}” may have been sent before Daive stopped.`,
+    "ask.maySent": (p: { step: string }) => `“${p.step}” may have been sent before Daive stopped.`,
     "ask.wasSent": "It was sent, go on",
     "ask.sendAgain": "Send it again",
     "ask.namedByOthers": (p: { target: string }) =>
@@ -195,9 +205,32 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "step.heldBack": (p: { step: string }) =>
       `The try stops here: “${p.step}” needs what a write held back would give.`,
     "step.skipped": "Skipped",
+    "step.failed": "The step failed.",
+    "step.notYet": "This kind of step does not run yet.",
+    "step.noTarget": (p: { ref: string }) => `${p.ref} is not a target.`,
+    "step.functionGone": (p: { function: string }) =>
+      `The function ${p.function} is not here any more.`,
+    "step.childLost": "Its run cannot be followed any more.",
+    "step.childEnded": (p: { status: string }) => `Its run ended ${p.status}.`,
+    "step.treatedAsFailed": "Treated as failed.",
+    "step.sentKept": "It was sent: nothing left again.",
+    "step.budget": "Budget",
+    "wait.step": (p: { step: string }) => `Waits for “${p.step}”`,
+    "end.budget": "Stopped at its budget.",
+    "end.outputWrong": (p: { name: string }) =>
+      `The output ${p.name} is not of the type the workflow gives.`,
+    "run.missing": (p: { name: string }) => `The workflow ${p.name} is not in this project.`,
+    "run.invalid": (p: { name: string }) =>
+      `The workflow ${p.name} has problems: fix its file first.`,
+    "run.noCopy": "This run kept no copy of its workflow.",
+    "refused.unknown": (p: { name: string }) => `No workflow is called ${p.name}.`,
+    "refused.remove": (p: { reason: string }) => `The workflow could not be removed: ${p.reason}`,
 
     // What is wrong with a workflow's file
     "issue.empty": "No step yet.",
+    "issue.fileName": (p: { name: string }) =>
+      `${p.name} cannot name a workflow: lower case, digits and dashes only.`,
+    "issue.unreadable": (p: { reason: string }) => `This file is not a workflow: ${p.reason}`,
     "issue.idTaken": (p: { id: string }) => `Two steps are called ${p.id}.`,
     "issue.idReserved": (p: { id: string }) =>
       `${p.id} names what a reference reads: call the step something else.`,
@@ -230,8 +263,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
       `${p.action} comes back to this workflow: a workflow never calls itself.`,
 
     // Worth a word, blocks nothing
-    "advice.sameFolder":
-      "Several steps write in the same folder at once. Give each its own copy.",
+    "advice.sameFolder": "Several steps write in the same folder at once. Give each its own copy.",
     "advice.writeInEach":
       "A write inside For each asks once per item. Draft inside, write once after.",
     "advice.askedTwice": "The write after this question asks too: you would be asked twice.",

@@ -1,3 +1,5 @@
 export * from "./check.ts"
 export * from "./document.ts"
+export * from "./plugin.ts"
 export * from "./refs.ts"
+export * from "./rpcs.ts"
