@@ -216,8 +216,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
             }
           }),
       }),
-      draft: (args: LaunchParameters, call: SessionCall) =>
-        launches.draftOf(args, call.session),
+      draft: (args: LaunchParameters, call: SessionCall) => launches.draftOf(args, call.session),
       unlaunched: { parked: LAUNCH_TEXTS.parked, declined: LAUNCH_TEXTS.declined },
     } satisfies LaunchTool<typeof LaunchParameters.fields>
     // biome-ignore lint/suspicious/noExplicitAny: the registry holds tools of any parameters
