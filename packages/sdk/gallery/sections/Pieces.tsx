@@ -19,6 +19,7 @@ import {
 import { Markdown } from "../../src/ui/content/index.ts"
 import {
   Button,
+  EmptyState,
   IconButton,
   List,
   Menu,
@@ -38,43 +39,64 @@ import { MoreGalleryMessages } from "./messages.ts"
 import {
   LEAVES_AFTER_MS,
   MOVE_ANSWER_MS,
-  QUEUE,
+  type Quantity,
+  type Queued,
+  quantityOf,
+  queueOf,
   startOf,
   WORK_NOW,
-  WORK_ROWS,
-  WORK_TREE,
   WRITING_ANSWER,
   WRITING_EVERY_MS,
   WRITING_STEP,
+  workRowsOf,
+  workTreeOf,
 } from "./pieces.samples.ts"
 
-/** The pieces the app and the plugins share, at two widths. */
+/**
+ * The pieces the app and the plugins share, at two widths, their lists empty, with one of each, or
+ * with 200.
+ */
 export const PiecesSection = () => {
   const t = useT(MoreGalleryMessages)
   const [width, setWidth] = useState<"360" | "900">("900")
+  const [quantity, setQuantity] = useState<Quantity>("1")
   return (
     <Section
       title={t("piecesTitle")}
       actions={
-        <SegmentedControl
-          aria-label={t("piecesWidth")}
-          size="sm"
-          value={width}
-          onChange={setWidth}
-          options={[
-            { value: "360", label: t("piecesNarrow") },
-            { value: "900", label: t("piecesWide") },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            aria-label={t("piecesWidth")}
+            size="sm"
+            value={width}
+            onChange={setWidth}
+            options={[
+              { value: "360", label: t("piecesNarrow") },
+              { value: "900", label: t("piecesWide") },
+            ]}
+          />
+          <SegmentedControl
+            aria-label={t("piecesQuantity")}
+            size="sm"
+            value={quantity}
+            onChange={setQuantity}
+            options={[
+              { value: "0", label: t("piecesNone") },
+              { value: "1", label: t("piecesOneOfEach") },
+              { value: "200", label: t("piecesMany") },
+            ]}
+          />
+        </div>
       }
     >
       <div className="flex max-w-full flex-col gap-4" style={{ width: Number(width) }}>
         <Writing />
         <States />
-        <Rows />
-        <Tree />
-        <Tiles />
-        <Sortable />
+        <Rows quantity={quantity} />
+        {/* A new tree and a new queue per quantity: each keeps what I did to it. */}
+        <Tree key={`tree-${quantity}`} quantity={quantity} />
+        <Tiles quantity={quantity} />
+        <Sortable key={`queue-${quantity}`} quantity={quantity} />
       </div>
     </Section>
   )
@@ -190,46 +212,50 @@ const States = () => {
 }
 
 /** A row of each kind and state, a link or not, with what it may carry. */
-const Rows = () => {
+const Rows = ({ quantity }: { readonly quantity: Quantity }) => {
   const t = useT(MoreGalleryMessages)
+  const rows = workRowsOf(quantity)
   return (
     <div className="flex flex-col gap-2">
       <span className="text-caption text-tertiary">{t("piecesRows")}</span>
-      <div className="flex flex-col rounded-lg border border-default bg-raised p-1">
-        {WORK_ROWS.map((row, index) => (
-          <WorkRow
-            key={row.kind}
-            kind={row.kind}
-            mark={{ state: row.state }}
-            title={literal(row.title)}
-            detail={"detail" in row ? literal(row.detail) : null}
-            why={"why" in row ? literal(row.why) : null}
-            progress={"progress" in row ? row.progress : null}
-            startedAt={"startedAt" in row ? row.startedAt : null}
-            endedAt={"endedAt" in row ? row.endedAt : null}
-            href={index % 2 === 0 ? "#pieces" : null}
-            actions={
-              row.state === "working" || row.state === "needsMe" ? (
-                <IconButton size="sm" variant="ghost" icon={Square} label={t("piecesStop")} />
-              ) : undefined
-            }
-          />
-        ))}
-      </div>
+      {rows.length === 0 ? (
+        <EmptyState size="inline" title={t("piecesNoWork")} />
+      ) : (
+        <div className="flex flex-col rounded-lg border border-default bg-raised p-1">
+          {rows.map((row, index) => (
+            <WorkRow
+              // A row has no id: the list keys it by its place, the samples repeated at 200.
+              key={`${row.kind}-${index}`}
+              kind={row.kind}
+              mark={{ state: row.state }}
+              title={literal(row.title)}
+              detail={"detail" in row ? literal(row.detail) : null}
+              why={"why" in row ? literal(row.why) : null}
+              progress={"progress" in row ? row.progress : null}
+              startedAt={"startedAt" in row ? row.startedAt : null}
+              endedAt={"endedAt" in row ? row.endedAt : null}
+              href={index % 2 === 0 ? "#pieces" : null}
+              actions={
+                row.state === "working" || row.state === "needsMe" ? (
+                  <IconButton size="sm" variant="ghost" icon={Square} label={t("piecesStop")} />
+                ) : undefined
+              }
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
-
-type Queued = (typeof QUEUE)[number]
 
 /**
  * A queue to put in order, against a server of its own that answers after a moment: a selection
  * moves together, the next move can be refused, a row can leave while it is lifted, and the grips
  * go inactive when nothing is connected.
  */
-const Sortable = () => {
+const Sortable = ({ quantity }: { readonly quantity: Quantity }) => {
   const t = useT(MoreGalleryMessages)
-  const [queue, setQueue] = useState<ReadonlyArray<Queued>>(QUEUE)
+  const [queue, setQueue] = useState<ReadonlyArray<Queued>>(() => queueOf(quantity))
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [refuse, setRefuse] = useState(false)
   const [offline, setOffline] = useState(false)
@@ -263,7 +289,7 @@ const Sortable = () => {
           variant="ghost"
           icon={RotateCcw}
           onClick={() => {
-            setQueue(QUEUE)
+            setQueue(queueOf(quantity))
             setSelected(new Set())
           }}
         >
@@ -271,6 +297,7 @@ const Sortable = () => {
         </Button>
       </div>
       <span className="text-small font-medium text-secondary">{t("piecesQueue")}</span>
+      {queue.length === 0 ? <EmptyState size="inline" title={t("piecesNoQueue")} /> : null}
       <List
         aria-label={t("piecesQueue")}
         items={queue}
@@ -338,8 +365,8 @@ const Sortable = () => {
 }
 
 /** The nodes of the sample tree, as `WatchWork` would send them, at a fixed hour. */
-const treeNodes = (): ReadonlyArray<WorkNode> =>
-  WORK_TREE.map((sample, index) => {
+const treeNodes = (quantity: Quantity = "1"): ReadonlyArray<WorkNode> =>
+  workTreeOf(quantity).map((sample, index, all) => {
     const alive = sample.state === "working" || sample.state === "needsMe"
     return {
       id: sample.id,
@@ -349,7 +376,7 @@ const treeNodes = (): ReadonlyArray<WorkNode> =>
       detail: null,
       state: sample.state,
       why: "why" in sample ? literal(sample.why) : null,
-      startedAt: WORK_NOW - (WORK_TREE.length - index) * 60_000,
+      startedAt: WORK_NOW - (all.length - index) * 60_000,
       endedAt: alive || sample.state === "held" ? null : WORK_NOW,
       progress: null,
       usage: null,
@@ -362,9 +389,9 @@ const treeNodes = (): ReadonlyArray<WorkNode> =>
  * A tree of work on three levels, the deeper one folded: a working row stops with `x` twice
  * (or its Stop twice), the next stop is refused.
  */
-const Tree = () => {
+const Tree = ({ quantity }: { readonly quantity: Quantity }) => {
   const t = useT(MoreGalleryMessages)
-  const [nodes, setNodes] = useState(treeNodes)
+  const [nodes, setNodes] = useState(() => treeNodes(quantity))
   const [selected, setSelected] = useState<string | null>(null)
   return (
     <div className="flex flex-col gap-2">
@@ -386,7 +413,12 @@ const Tree = () => {
           }}
         />
       </div>
-      <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setNodes(treeNodes())}>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={RotateCcw}
+        onClick={() => setNodes(treeNodes(quantity))}
+      >
         {t("piecesReplay")}
       </Button>
     </div>
@@ -429,8 +461,19 @@ const runSample = (more: Partial<RunSummary>): RunSummary => ({
   ...more,
 })
 
+/** A tile of each state, at the gallery's quantity. */
+const TILES: ReadonlyArray<{ readonly key: string; readonly run: RunSummary | null | undefined }> =
+  [
+    { key: "read", run: undefined },
+    { key: "unknown", run: null },
+    { key: "working", run: runSample({}) },
+    { key: "asking", run: runSample({ status: "waiting", waitingForMe: true }) },
+    { key: "done", run: runSample({ status: "succeeded", endedAt: WORK_NOW }) },
+    { key: "failed", run: runSample({ status: "failed", endedAt: WORK_NOW }) },
+  ]
+
 /** A run in a tile, in each of its states; the last one too short for its tree. */
-const Tiles = () => {
+const Tiles = ({ quantity }: { readonly quantity: Quantity }) => {
   const t = useT(MoreGalleryMessages)
   const tree = <WorkTree label={t("piecesTreeLabel")} nodes={treeNodes()} />
   const request = (
@@ -442,17 +485,15 @@ const Tiles = () => {
     </div>
   )
   const progress = literal(t("piecesProgress"))
-  const tiles: ReadonlyArray<{
-    readonly key: string
-    readonly run: RunSummary | null | undefined
-  }> = [
-    { key: "read", run: undefined },
-    { key: "unknown", run: null },
-    { key: "working", run: runSample({}) },
-    { key: "asking", run: runSample({ status: "waiting", waitingForMe: true }) },
-    { key: "done", run: runSample({ status: "succeeded", endedAt: WORK_NOW }) },
-    { key: "failed", run: runSample({ status: "failed", endedAt: WORK_NOW }) },
-  ]
+  const tiles = quantityOf(TILES, quantity, (tile, n) => ({ ...tile, key: `${tile.key}-${n}` }))
+  if (tiles.length === 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="text-caption text-tertiary">{t("piecesTiles")}</span>
+        <EmptyState size="inline" title={t("piecesNoRuns")} />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-2">
       <span className="text-caption text-tertiary">{t("piecesTiles")}</span>

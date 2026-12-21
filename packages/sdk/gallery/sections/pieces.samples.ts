@@ -103,7 +103,7 @@ export const QUEUE = [
 
 /** The first of the queue starts at 14:24, each next one 7 minutes later: "14:38". */
 export const startOf = (position: number): string => {
-  const minutes = 14 * 60 + 24 + 7 * position
+  const minutes = (14 * 60 + 24 + 7 * position) % (24 * 60)
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
 }
 
@@ -158,3 +158,65 @@ export const WORK_TREE = [
   },
   { id: "run:notes", parent: "run:release", kind: "step", state: "held", title: "Write the notes" },
 ] as const
+
+/** How many of each list the gallery shows: none, the samples once (one of each), or 200. */
+export type Quantity = "0" | "1" | "200"
+
+/** How many items a list holds at `200`. */
+export const MANY = 200
+
+/**
+ * The samples of a list at a quantity: none, the samples as written, or 200 of them, the samples
+ * again and again; `copy` makes the `n`th copy of a sample its own (its id), the first is kept.
+ */
+export const quantityOf = <A>(
+  samples: ReadonlyArray<A>,
+  quantity: Quantity,
+  copy: (sample: A, n: number) => A,
+): ReadonlyArray<A> => {
+  if (quantity === "0") return []
+  if (quantity === "1") return samples
+  return Array.from({ length: MANY }, (_, index) => {
+    const n = Math.floor(index / samples.length)
+    const sample = samples[index % samples.length] as A
+    return n === 0 ? sample : copy(sample, n)
+  })
+}
+
+/** An item of the queue. */
+export interface Queued {
+  readonly id: string
+  readonly title: string
+}
+
+/** The queue at a quantity: each copy of an item its own id and a number in its title. */
+export const queueOf = (quantity: Quantity): ReadonlyArray<Queued> =>
+  quantityOf<Queued>(QUEUE, quantity, (item, n) => ({
+    id: `${item.id}-${n}`,
+    title: `${item.title} (${n + 1})`,
+  }))
+
+/** A node of the sample tree. */
+export interface TreeSample {
+  readonly id: string
+  readonly parent: string | null
+  readonly kind: (typeof WORK_TREE)[number]["kind"]
+  readonly state: (typeof WORK_TREE)[number]["state"]
+  readonly title: string
+  readonly why?: string
+}
+
+/** The rows of work at a quantity: a row has no id, the list keys it by its place. */
+export const workRowsOf = (quantity: Quantity): ReadonlyArray<(typeof WORK_ROWS)[number]> =>
+  quantityOf(WORK_ROWS, quantity, (row) => row)
+
+/**
+ * The tree at a quantity: each copy of the release hangs under the first one, so that 200 nodes
+ * open folded under one root.
+ */
+export const workTreeOf = (quantity: Quantity): ReadonlyArray<TreeSample> =>
+  quantityOf<TreeSample>(WORK_TREE, quantity, (node, n) => ({
+    ...node,
+    id: `${node.id}-${n}`,
+    parent: node.parent === null ? WORK_TREE[0].id : `${node.parent}-${n}`,
+  }))
