@@ -2,13 +2,16 @@ import { coreClient, pluginClient, sandboxClient, textKeyOf } from "@daive/sandb
 import { isEnded } from "@daive/sdk/contracts"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Exit, Stream } from "effect"
+import { CHECK } from "../src/sandbox/index.ts"
 import { LoopsPlugin } from "../src/shared/index.ts"
 import {
+  held,
   launch,
   loopUntil,
   onReady,
   roundsOf,
   runUntil,
+  shop,
   TESTS_PASS,
   valuesOf,
 } from "./fixtures/app.ts"
@@ -104,6 +107,66 @@ describe("a loop in the sandbox", () => {
     ),
   )
 
+  it.live("stays at 3 through a new tack, and waits for me after the 5th round", () =>
+    onReady(
+      Effect.gen(function* () {
+        const sandbox = yield* sandboxClient
+        // Its first session and the one its new tack opens both stay at 3.
+        yield* sandbox.PlayConversation({ conversation: "loop-stuck", action: "loop:new" })
+        yield* sandbox.PlayConversation({ conversation: "loop-stuck", action: "loop:new" })
+        // A check alone: no round is better while it fails.
+        const id = yield* launch({ goal: "Make the unit tests pass.", check: CHECK })
+        const asking = yield* loopUntil(id, (loop) => loop.ask !== null)
+        assert.strictEqual(asking.ask?.why, "stalled")
+        const rounds = roundsOf(asking)
+        assert.deepStrictEqual(
+          rounds.map((one) => one.n),
+          [0, 1, 2, 3, 4, 5],
+        )
+        // The 4th round took another way, in a session of its own; the 5th still in it.
+        assert.deepStrictEqual(
+          rounds.map((one) => one.newTack),
+          [false, false, false, false, true, false],
+        )
+        assert.notStrictEqual(rounds[4]?.session, rounds[3]?.session)
+        assert.strictEqual(rounds[5]?.session, rounds[4]?.session)
+        const waiting = yield* runUntil(id, (run) => run.status === "waiting")
+        assert.isTrue(waiting.waits.some((wait) => wait._tag === "Kind" && wait.forMe))
+        assert.strictEqual(waiting.sessions.length, 2)
+        yield* (yield* coreClient).StopRun({ id })
+      }),
+    ),
+  )
+
+  it.live("launched from a conversation that works in its folder, its rounds wait for it", () =>
+    onReady(
+      Effect.gen(function* () {
+        const core = yield* coreClient
+        const sandbox = yield* sandboxClient
+        // My conversation in the shop works: its turn holds until `round-ends`.
+        yield* sandbox.PlayConversation({ conversation: "loop-held" })
+        const mine = yield* core.CreateSession({ workspace: (yield* shop).id })
+        yield* core.SendToSession({ id: mine.id, text: "Look at the cart." })
+        yield* held
+        const id = yield* launch(TESTS_PASS, mine)
+        // Not even round 0 is measured while it works beside the loop.
+        const beside = yield* loopUntil(id, (loop) => loop.resting?.why === "beside")
+        assert.deepStrictEqual(valuesOf(beside), [])
+        const waiting = yield* runUntil(id, (run) => run.status === "waiting")
+        assert.isTrue(waiting.waits.some((wait) => wait._tag === "Kind" && !wait.forMe))
+        assert.isFalse(waiting.waitingForMe)
+        assert.strictEqual(waiting.sessions.length, 0)
+
+        // Its turn ends: the loop measures where it starts, then its rounds go on.
+        yield* sandbox.Happen({ cue: "loops/round-ends" })
+        const going = yield* loopUntil(id, (loop) => roundsOf(loop).length >= 2)
+        assert.strictEqual(valuesOf(going)[0], 14)
+        assert.notStrictEqual(going.resting?.why, "beside")
+        yield* core.StopRun({ id })
+      }),
+    ),
+  )
+
   it.live(
     "a watch rests 15 minutes after a look that found nothing, and the clock moves it on",
     () =>
@@ -129,6 +192,24 @@ describe("a loop in the sandbox", () => {
           )
           const last = folded.beats.at(-1)
           assert.deepStrictEqual(last?._tag === "Nothing" ? [last.from, last.to] : null, [1, 2])
+          // Four more looks that find nothing: still one line, of six rounds.
+          for (const to of [3, 4, 5, 6]) {
+            yield* sandbox.Happen({ cue: "core/clock", args: { by: "16 minutes" } })
+            yield* loopUntil(id, (loop) => {
+              const one = loop.beats.at(-1)
+              return loop.resting !== null && one?._tag === "Nothing" && one.to === to
+            })
+          }
+          // The 7th look does something: its own line, after the six folded.
+          yield* sandbox.Happen({ cue: "core/clock", args: { by: "16 minutes" } })
+          const did = yield* loopUntil(id, (loop) => {
+            const one = loop.beats.at(-1)
+            return one?._tag === "Round" && one.n === 7 && one.endedAt !== null
+          })
+          const beats = did.beats.map((beat) =>
+            beat._tag === "Nothing" ? `${beat.from}-${beat.to}` : `${beat.n}:${beat.mark}`,
+          )
+          assert.deepStrictEqual(beats, ["1-6", "7:did"])
           yield* core.StopRun({ id })
         }),
       ),
