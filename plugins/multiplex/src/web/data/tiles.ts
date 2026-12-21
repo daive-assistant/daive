@@ -1,9 +1,10 @@
 import { isSleeping, type Session, type WorkNode, type WorkRoot } from "@daive/sdk/contracts"
 import type { NavBadge } from "@daive/sdk/web"
-import { heldSessionsAtom, workAtom } from "@daive/sdk/web"
+import { askOf, heldSessionsAtom, workAtom } from "@daive/sdk/web"
 import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { MultiplexMessages } from "../../messages.ts"
+import { askingOf } from "../model/asks.ts"
 import {
   heldRunsOf,
   idleOf,
@@ -13,6 +14,7 @@ import {
   withSession,
 } from "../model/roots.ts"
 import { KEPT } from "../model/seats.ts"
+import { sessionOfNode } from "../model/sessionTiles.ts"
 
 /**
  * The wall's clock for what leaves by itself (a session never started): set by the page's one
@@ -22,6 +24,12 @@ export const wallClockAtom = Atom.writable(
   (): number => Date.now(),
   (ctx, now: number) => ctx.setSelf(now),
 ).pipe(Atom.keepAlive)
+
+/**
+ * Whether the wall reads what runs: `false` once its tab was hidden for a while (`useTabShown`),
+ * which closes the tree's stream; the wall then keeps what it showed.
+ */
+export const tabShownAtom = Atom.make(true).pipe(Atom.keepAlive)
 
 /** The tree the wall reads: what lives, and what ended less than `KEPT` ago (a tile never seen). */
 const LIVE: WorkRoot = { _tag: "Live", recentMs: KEPT }
@@ -35,9 +43,15 @@ export interface Roots {
   readonly held: ReadonlyArray<WorkNode>
   /** Kept for this tab only: after a reload it starts again, and a tile stays longer, never less. */
   readonly idle: ReadonlyMap<string, number>
+  /**
+   * What the wall showed before its tab was hidden, kept until the first fresh list: no seat
+   * changes on it.
+   */
+  readonly stale: boolean
 }
 
 const NO_IDLE: ReadonlyMap<string, number> = new Map()
+const NO_ASKS: ReadonlySet<string> = new Set()
 
 /** The tiles of `nodes`, each session's root told what its session says. */
 const tilesNow = (
@@ -58,18 +72,29 @@ const tilesNow = (
  * One tile per root of the work (`tilesOf`), a session's told what its session says: the tree is
  * read once, and the sessions the shell already follows. `idle` is kept here, per tab: the first
  * time a tile was seen waiting on something else than me (an asleep one gives its seat back at
- * once).
+ * once). While its tab is hidden (`tabShownAtom`), it reads nothing and keeps what it showed,
+ * `stale`, until the first fresh list.
  */
 export const rootsAtom = Atom.make((get): AsyncResult.AsyncResult<Roots, unknown> => {
-  const now = get(wallClockAtom)
-  const both = AsyncResult.all([get(liveWorkAtom), get(heldSessionsAtom)] as const)
-  if (!AsyncResult.isSuccess(both)) return both as AsyncResult.AsyncResult<never, unknown>
-  const [work, list] = both.value
-  const before = Option.match(get.self<AsyncResult.AsyncResult<Roots, unknown>>(), {
-    onNone: () => NO_IDLE,
-    onSome: (result) => (AsyncResult.isSuccess(result) ? result.value.idle : NO_IDLE),
+  const previous = Option.match(get.self<AsyncResult.AsyncResult<Roots, unknown>>(), {
+    onNone: () => null,
+    onSome: (result) => (AsyncResult.isSuccess(result) ? result.value : null),
   })
-  const nodes = [...work.values()]
+  const kept = (): AsyncResult.AsyncResult<Roots, unknown> =>
+    previous === null
+      ? AsyncResult.initial(true)
+      : AsyncResult.success(previous.stale ? previous : { ...previous, stale: true })
+  // A tab hidden for a while reads nothing: the tree's stream closes, what showed stays.
+  if (!get(tabShownAtom)) return kept()
+  const now = get(wallClockAtom)
+  const work = get(liveWorkAtom)
+  // Back, it shows what it had until the first fresh list.
+  if (AsyncResult.isInitial(work) && previous !== null) return kept()
+  const both = AsyncResult.all([work, get(heldSessionsAtom)] as const)
+  if (!AsyncResult.isSuccess(both)) return both as AsyncResult.AsyncResult<never, unknown>
+  const [tree, list] = both.value
+  const before = previous?.idle ?? NO_IDLE
+  const nodes = [...tree.values()]
   const sessions = new Map(list.map((session) => [session.id, session] as const))
   const first = tilesNow(nodes, sessions, before, now)
   const asleep = new Set(
@@ -84,8 +109,15 @@ export const rootsAtom = Atom.make((get): AsyncResult.AsyncResult<Roots, unknown
     tiles: idle === before ? first : tilesNow(nodes, sessions, idle, now),
     held: heldRunsOf(nodes),
     idle,
+    stale: false,
   })
 }).pipe(Atom.keepAlive)
+
+/** What the wall shows was read before its tab was hidden: no seat changes on it. */
+export const staleAtom = Atom.make((get): boolean => {
+  const roots = get(rootsAtom)
+  return AsyncResult.isSuccess(roots) && roots.value.stale
+})
 
 /** One tile per root of the work: a session, a run, with what they started inside. */
 export const tilesAtom = Atom.make((get) =>
@@ -152,3 +184,26 @@ export const badgeAtom = Atom.make((get): NavBadge | null => {
   if (counts.needsMe > 0) return { count: counts.needsMe, tone: "waiting" }
   return counts.working > 0 ? { count: counts.working, tone: "neutral" } : null
 })
+
+/** The tiles whose request a compact card shows whole: in the list, their row is taller. */
+export const simpleAsksAtom = Atom.make((get): ReadonlySet<string> => {
+  const both = AsyncResult.all([get(tilesAtom), get(heldSessionsAtom)] as const)
+  if (!AsyncResult.isSuccess(both)) return NO_ASKS
+  const [tiles, list] = both.value
+  const sessions = new Map(list.map((session) => [session.id, session] as const))
+  const read = (id: string | null) => (id === null ? null : (sessions.get(id) ?? null))
+  return new Set(
+    tiles.flatMap((tile) => {
+      const asking = askingOf(
+        read(tile.session),
+        read(tile.face === null ? null : sessionOfNode(tile.face)),
+      )
+      return asking !== null && askOf(asking.request) === "simple" ? [tile.id] : []
+    }),
+  )
+}).pipe(
+  Atom.withEquality(
+    (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+      a === b || (a.size === b.size && [...a].every((id) => b.has(id))),
+  ),
+)

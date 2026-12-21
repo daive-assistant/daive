@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { geometryOf, placeOf } from "../model/cells.ts"
 import { type Opened, openedTracks } from "../model/opened.ts"
 import { bySizeNow, GLIMPSE_FROM, restOf, type Size } from "../model/shape.ts"
@@ -6,52 +6,11 @@ import { LEAST, OPEN, tracksOf } from "../model/tracks.ts"
 import { type TileActions, TileFrame } from "./TileFrame.tsx"
 import type { TileFocus } from "./TileOpen.tsx"
 import type { QuietControl } from "./useQuiet.tsx"
+import { useVisible } from "./useVisible.tsx"
+import { onWallKeyDown, type Placed } from "./wallKeys.ts"
 
 /** The box until it is measured: the wall of the spec's screens. */
 const UNMEASURED: Size = { width: 1330, height: 790 }
-
-/** Where a tile shows on the grid, from 1. */
-interface Placed {
-  readonly id: string
-  readonly seat: number
-  readonly column: number
-  readonly row: number
-}
-
-type Direction = "left" | "right" | "up" | "down"
-
-const DIRECTIONS: Readonly<Record<string, Direction>> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-}
-
-/** The tile an arrow leads to from `from`, on the grid as it shows: the nearest that way. Pure. */
-export const neighbourOf = (
-  placed: ReadonlyArray<Placed>,
-  from: Placed,
-  direction: Direction,
-): Placed | null => {
-  const isAhead: Readonly<Record<Direction, (one: Placed) => boolean>> = {
-    left: (one) => one.column < from.column,
-    right: (one) => one.column > from.column,
-    up: (one) => one.row < from.row,
-    down: (one) => one.row > from.row,
-  }
-  const ahead = placed.filter(isAhead[direction])
-  const along = (one: Placed) =>
-    direction === "left" || direction === "right"
-      ? [Math.abs(one.column - from.column), Math.abs(one.row - from.row)]
-      : [Math.abs(one.row - from.row), Math.abs(one.column - from.column)]
-  return (
-    ahead.toSorted((a, b) => {
-      const [a1 = 0, a2 = 0] = along(a)
-      const [b1 = 0, b2 = 0] = along(b)
-      return a2 - b2 || a1 - b1 || a.seat - b.seat
-    })[0] ?? null
-  )
-}
 
 const px = (tracks: ReadonlyArray<number>) =>
   tracks.map((size) => `${Math.max(0, Math.floor(size))}px`).join(" ")
@@ -64,7 +23,8 @@ const px = (tracks: ReadonlyArray<number>) =>
  *
  * Three tiles or fewer, each at least 400 × 360 at rest, are conversations by their size
  * (`opensAlone`), judged at rest only: one that shrinks because I open another stays mounted. A
- * tile reads what its session did only from 88 px high.
+ * tile reads what its session did only from 88 px high, while it is seen (one
+ * `IntersectionObserver` for the wall, 200 px of margin) and its tab reads (`reading`).
  */
 export const WallGrid = ({
   seats,
@@ -73,6 +33,7 @@ export const WallGrid = ({
   focusIn,
   focused,
   frozen,
+  reading,
   actions,
   quiet,
   onFocusTile,
@@ -86,6 +47,8 @@ export const WallGrid = ({
   readonly focusIn: { readonly id: string; readonly focus: TileFocus } | null
   readonly focused: string | null
   readonly frozen: boolean
+  /** Its tab shows: a tile seen reads what its session did; hidden for a while, none does. */
+  readonly reading: boolean
   readonly actions: TileActions
   readonly quiet: QuietControl
   /** An arrow moved the focus to `id`. */
@@ -146,31 +109,11 @@ export const WallGrid = ({
     focused !== null && placed.some((one) => one.id === focused) ? focused : (placed[0]?.id ?? null)
   const open = new Set([opened.hand, opened.glance])
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement
-    const id = target.getAttribute("data-tile")
-    // Keys of a conversation open in a tile win while the focus is inside it.
-    if (id === null) return
-    const from = placed.find((one) => one.id === id)
-    if (from === undefined) return
-    const direction = DIRECTIONS[event.key]
-    if (direction !== undefined && !event.altKey && !event.metaKey && !event.ctrlKey) {
-      const next = neighbourOf(placed, from, direction)
-      event.preventDefault()
-      if (next !== null) onFocusTile(next.id)
-      return
-    }
-    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
-      event.preventDefault()
-      actions.open(id, "composer")
-      return
-    }
-    const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
-    if (event.code === "Space" && plain) {
-      event.preventDefault()
-      if (!event.repeat) onSpace(id)
-    }
-  }
+  const onKeyDown = onWallKeyDown({ placed, actions, onFocusTile, onSpace })
+  const visible = useVisible(
+    box,
+    useMemo(() => ordered.map((one) => one.id), [ordered]),
+  )
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a CSS grid whose tiles are placed by their seat, which a table cannot do.
@@ -193,7 +136,11 @@ export const WallGrid = ({
           open={open.has(one.id)}
           bySize={bySize.current}
           marksRead={one.id === opened.hand}
-          glimpse={(rows[one.row - 1] ?? 0) >= GLIMPSE_FROM}
+          glimpse={
+            reading &&
+            (visible === null || visible.has(one.id)) &&
+            (rows[one.row - 1] ?? 0) >= GLIMPSE_FROM
+          }
           held={one.id === held}
           focus={focusIn !== null && one.id === focusIn.id ? focusIn.focus : null}
           focused={one.id === tabStop}

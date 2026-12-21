@@ -1,6 +1,6 @@
 # Multiplex
 
-Multiplex is one page, the **wall**: every session Daive holds, each on a tile, at once. It is made to be left open beside my work. Nothing on it moves while I use it.
+Multiplex is one page, the **wall**: every session and every run at work, each on a tile, at once. It is made to be left open beside my work. Nothing on it moves while I use it.
 
 ## Seats
 
@@ -15,6 +15,22 @@ A tile says its seat, its state (an icon and a word, never a color alone), how l
 - **Working**, **Needs me**, **Waiting**, **Done**, **Failed** or **Stopped**: the states of Daive's other lists.
 - A session that needs me has a ring, and a screen reader hears it once.
 - A session never started is **New** for 10 minutes, then leaves.
+
+A tile shows more as it grows, never by a setting: from 88 pixels high, what Claude did last; from 120, its last three gestures, why it waits and a clash with another worktree; from 200, up to eight. A tile at work that said nothing new for two minutes says **quiet 3m**. Three tiles or fewer, each large enough to read, show their whole conversation by their size alone.
+
+## A tile that holds others
+
+A tile is one **root** of the work: a session I started, a run of an agent or a script. What it starts lives inside it, never on a tile of its own: its subagents, its child sessions, the runs it launches. Its header shows a mark per child, in the order they started (eight, then `+12`), and how many are done (**2 of 4 done**). The child that speaks for the tile is the oldest that needs me, else the last one that started working, else the last one that ended; it does not change while the tile is open.
+
+Open, the marks are buttons: a child session shows its conversation in the tile, a subagent or a run opens its page, and a run without a session (a script) shows the run itself.
+
+## The shelf
+
+A line under the wall, absent when it is empty, with three buttons:
+
+- **Up next**: the runs the queue holds, why each waits, **Start now**, and **Open the queue**. A held run takes no seat.
+- **Asleep**: the sessions asleep, and what has waited on something else than me for more than 10 minutes. They give their seat back; woken (**Wake now**), they take the same seat again if it is free.
+- **Off the wall**: what I took off, with **Put back**.
 
 ## Opening a tile
 
@@ -57,6 +73,16 @@ A session that ended stays 10 minutes after I saw it, 4 hours if I never did, th
 
 **Close the session** in a tile's menu closes the session itself, as its page does.
 
+## Small and very large
+
+When a tile at rest would be too small to read (a window under 480 pixels wide, or more than 49 tiles), the wall becomes a **list**: one row per tile, in the order of their seats, from 1. A row is a line high; one that asks me something short enough to read whole is taller, with its **Allow** and **Deny**. Opening a row unfolds it in place, as tall as the window allows. The digits, the arrows (up and down), `Enter`, `Space`, `x` and `Esc` do what they do on the grid, so everything is done with the keyboard on a narrow window.
+
+However many tiles there are, only the rows near what I see are drawn, with the one that has the focus and those open: a wall of 200 tiles costs what one screen of rows costs.
+
+## What it reads
+
+The wall reads what runs and what each session did only while I can see it. A tile out of sight does not read what its session did, and a tab hidden for 10 seconds stops reading altogether: back on it, the wall shows what it showed, unchanged, until the first fresh list, then takes it in at once. While the connection is lost, the wall stays as it was, its header says **As of 10:42**, and nothing can be answered from a tile.
+
 ## Other windows
 
 The seats are kept in this browser, shared by its windows. Two windows of the wall show the same seats once each is calm.
@@ -78,6 +104,8 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 | `x` | Take the opened or focused tile off the wall |
 | `c` | Start a new session |
 
+A seated session makes no toast while the window shows and has the focus: its notifications stay unread on the desk. Only a tile I open by hand (a click, a typed digit, `Enter`) reads them; a glance, Follow or a tile open by its size never does.
+
 ## In a sandbox
 
-The team's project has a seed `wall`: seven sessions, three that work steadily, one that works quietly, one that asks, one that ends and one that fails. The cues `multiplex/wall-arrive` (the next session I open works steadily), `multiplex/wall-ask` (a working session asks), `multiplex/wall-asks-long` and `multiplex/wall-asks-edit` (a session asks to run a command of 30 lines, or to edit a file: never allowed from the tile), `multiplex/wall-seventh` and `multiplex/wall-thirty` add to it.
+The team's project has a seed `wall`: seven sessions, three that work steadily, one that works quietly, one that asks, one that ends and one that fails; the script « List the kinds of targets », already ended; and the agent `review` on a merge request, whose session fans out to four subagents: one tile, four marks. The cues `multiplex/wall-arrive` (the next session I open works steadily), `multiplex/wall-ask` (a working session asks), `multiplex/wall-asks-long` and `multiplex/wall-asks-edit` (a session asks to run a command of 30 lines, or to edit a file: never allowed from the tile), `multiplex/wall-seventh` and `multiplex/wall-thirty` add to it.
