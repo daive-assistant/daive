@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -306,32 +306,40 @@ describe("the agents plugin in the sandbox", () => {
   )
 
   it.live(
-    "fails « Fix the total » on its checks, with what `node --test` printed, until I fix the file and check again",
+    "gives « Fix the total » back once when its checks fail, with what `node --test` printed, and passes after one repair",
     () =>
       onReady(
         Effect.gen(function* () {
           const core = yield* coreClient
           const { id, folder } = yield* launchFixTheTotal
-          const failed = yield* until(core.WatchRun({ id }), ended)
+          const done = yield* until(core.WatchRun({ id }), ended)
           assert.deepStrictEqual(
-            [failed.status, failed.checked?.state, failed.error],
-            ["failed", "failed", { key: "core.checks.runFailed", params: { names: "test" } }],
+            [done.status, done.checked?.state, done.checked?.repairAsked, done.error],
+            ["succeeded", "repaired", true, null],
           )
-          // Claude declared it fixed: the tests say otherwise, as they printed it.
-          assert.strictEqual(failed.result?.verdict, "ok")
           const kept = yield* until(
             core.WatchRunChecks({ run: id }),
-            (event) => event._tag === "Kept",
+            (event) => event._tag === "Kept" && (event.checks?.rounds.length ?? 0) === 2,
           )
-          const attempt = kept._tag === "Kept" ? kept.checks?.rounds[0]?.attempts[0] : undefined
-          assert.deepStrictEqual(attempt?.end, { _tag: "Exited", code: 1 })
-          assert.include(attempt?.stdout ?? "", "rounds the total once, after VAT")
-          assert.include(attempt?.stdout ?? "", "244")
-
-          writeFileSync(join(folder, "total.mjs"), TOTAL_FIXED)
-          yield* core.ResumeRun({ id })
-          const passed = yield* until(core.WatchRun({ id }), (run) => run.status === "succeeded")
-          assert.deepStrictEqual([passed.checked?.state, passed.error], ["passed", null])
+          const checks = kept._tag === "Kept" ? kept.checks : null
+          assert.deepStrictEqual(
+            checks?.rounds.map((round) => [round.n, round.state]),
+            [
+              [1, "failed"],
+              [2, "passed"],
+            ],
+          )
+          // Claude declared it fixed the first time: the tests said otherwise, as they printed it.
+          const first = checks?.rounds[0]?.attempts[0]
+          assert.deepStrictEqual(first?.end, { _tag: "Exited", code: 1 })
+          assert.include(first?.stdout ?? "", "rounds the total once, after VAT")
+          assert.include(first?.stdout ?? "", "244")
+          assert.deepStrictEqual(
+            [checks?.repair?.afterRound, checks?.repair?.failed, checks?.repair?.error],
+            [1, ["test"], null],
+          )
+          assert.strictEqual(checks?.repair?.session, done.sessions[0])
+          assert.strictEqual(readFileSync(join(folder, "total.mjs"), "utf8"), TOTAL_FIXED)
         }),
       ),
     60_000,

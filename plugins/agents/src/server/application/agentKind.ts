@@ -261,6 +261,15 @@ export const makeAgentKind = Effect.gen(function* () {
         yield* session.send(CONTINUE).pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* follow(scope, session, document, from)
       }),
+    // The one repair after its checks failed: as Resume, with the core's message in its place.
+    repair: (scope, message) =>
+      Effect.gen(function* () {
+        const session = yield* sessionOf(scope)
+        const document = yield* documentOrNull(scope)
+        const from = yield* resumeFrom(scope, session)
+        yield* session.send(message).pipe(Effect.mapError((refused) => failed(refused.message)))
+        yield* follow(scope, session, document, from)
+      }),
   }
   return kind
 })
