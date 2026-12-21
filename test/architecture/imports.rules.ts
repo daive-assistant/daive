@@ -12,6 +12,11 @@
  * part's entry only, by its specifier (`@daive/sdk/i18n`) or by a relative import of the entry's
  * file: what a plugin sees of a part is what the other parts see of it.
  *
+ * A plugin's tests may import what its web side may, plus `react-dom/client` and a DOM (happy-dom)
+ * to mount a component: whether a change redraws one tile or nine is seen only on a mounted tree.
+ * Its server and shared code gain nothing: the UI stack stays out of its own dependencies there
+ * (`isUiPackage`).
+ *
  * An allowance may be transitional: it says which file retires it, and once that file exists the
  * allowance is gone and the old import fails. None is today; the mechanism stays for the next move.
  */
@@ -138,6 +143,25 @@ const PLUGIN_SELF = ["src/messages.ts"]
 
 /** A plugin's files, in `plugins/<id>/` or in an example's `plugins/<id>/`. */
 const plugin = (glob: string) => `${PLUGIN_PLACES}/${glob}`
+
+/** What a plugin's web side may import. */
+const PLUGIN_WEB_SIDE = [
+  EFFECT,
+  ATOM_REACT,
+  REACT,
+  LUCIDE,
+  SDK_CONTRACTS,
+  SDK_I18N,
+  SDK_I18N_REACT,
+  SDK_UI,
+  SDK_UI_CONTENT,
+  SDK_PLUGIN,
+  SDK_WEB,
+  PLUGIN_WEB,
+]
+
+/** What a plugin's test mounts a component with: React's DOM root, and a DOM (happy-dom). */
+const MOUNT = [module("react-dom/client"), module("happy-dom")]
 
 export const RULES: ReadonlyArray<Rule> = [
   // The SDK, part by part
@@ -507,41 +531,33 @@ export const RULES: ReadonlyArray<Rule> = [
     relative: ["src/sandbox/**", "src/shared/**", ...PLUGIN_SELF],
   },
   {
+    // A component of its web side drawn by its test (happy-dom): what the web imports, and what
+    // mounts it.
+    name: "plugin, the tests of its web side",
+    files: plugin("src/web/**/*.test.tsx"),
+    allow: [...PLUGIN_WEB_SIDE, ...MOUNT],
+    relative: ["src/web/**", "src/shared/**", "src/*.ts"],
+    absent: "no plugin keeps a component test beside its web code: they live in its test/",
+  },
+  {
     name: "plugin, web",
     files: plugin("src/web/**"),
-    allow: [
-      EFFECT,
-      ATOM_REACT,
-      REACT,
-      LUCIDE,
-      SDK_CONTRACTS,
-      SDK_I18N,
-      SDK_I18N_REACT,
-      SDK_UI,
-      SDK_UI_CONTENT,
-      SDK_PLUGIN,
-      SDK_WEB,
-      PLUGIN_WEB,
-    ],
+    allow: PLUGIN_WEB_SIDE,
     relative: ["src/web/**", "src/shared/**", "src/*.ts"],
   },
   {
-    // The real app on a temporary home (`TestApp`), never the core itself.
+    // The real app on a temporary home (`TestApp`), never the core itself; and the components of
+    // its web side, mounted as the web imports them (happy-dom).
     name: "plugin, tests",
     files: plugin("test/**"),
     allow: [
-      EFFECT,
+      ...PLUGIN_WEB_SIDE,
+      ...MOUNT,
       EFFECT_PACKAGES,
       NODE,
-      SDK_CONTRACTS,
-      SDK_I18N,
-      SDK_I18N_REACT,
-      SDK_PLUGIN,
       SDK_SERVER,
-      SDK_WEB,
       SANDBOX_TESTING,
       PLUGIN_SERVER,
-      PLUGIN_WEB,
     ],
     ownDependencies: true,
   },
