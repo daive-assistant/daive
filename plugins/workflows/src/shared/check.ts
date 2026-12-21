@@ -1,0 +1,365 @@
+import {
+  assignable,
+  type CatalogSnapshot,
+  effectiveBindings,
+  type FieldType,
+  type InputSpec,
+  type Issue,
+  isListType,
+  isRequired,
+  issueOf,
+  type Launchable,
+  launchableIn,
+  type OperationInfo,
+  parseFilter,
+  parseSubjectKey,
+  roleOf,
+  type Text,
+} from "@daive/sdk/contracts"
+import { WorkflowsMessages } from "../messages.ts"
+import {
+  allSteps,
+  childrenOf,
+  DEFAULT_AT_ONCE,
+  type Given,
+  isBlock,
+  LIMITS,
+  type Placed,
+  RESERVED_IDS,
+  type Step,
+  type WorkflowDocument,
+} from "./document.ts"
+import {
+  grammarOf,
+  type Known,
+  knownAt,
+  knownAtEnd,
+  knownInside,
+  knownRef,
+  levelsOf,
+  loneRef,
+  type Ref,
+  refsIn,
+  targetKindOf,
+  waitGrammarOf,
+} from "./refs.ts"
+
+/** A word about a step: it blocks nothing. */
+export interface Advice {
+  readonly step: string
+  readonly text: Text
+}
+
+/** The action a step names, listed or not; `null` when the catalog has none. */
+const actionOf = (
+  catalog: CatalogSnapshot,
+  key: string,
+): { readonly action: Launchable; readonly listed: boolean } | null => {
+  const subject = parseSubjectKey(key)
+  if (subject === null) return null
+  const action = launchableIn(catalog, subject)
+  if (action === null) return null
+  return { action, listed: catalog.launchables.includes(action) }
+}
+
+const functionOf = (catalog: CatalogSnapshot, id: string): OperationInfo | null =>
+  catalog.functions.find((one) => one.id === id) ?? null
+
+/** The step ids, each with the path of its first place. */
+const idsOf = (placed: ReadonlyArray<Placed>): ReadonlyMap<string, string> => {
+  const ids = new Map<string, string>()
+  for (const one of placed) if (!ids.has(one.step.id)) ids.set(one.step.id, one.at)
+  return ids
+}
+
+const kindOfTargetType = (type: FieldType): string | null =>
+  typeof type === "object" && "target" in type ? type.target : null
+
+/**
+ * What is wrong with the workflow `name`, each `Issue` at its place in the document
+ * (`steps.1.steps.0.inputs.findings`): its `workflows.issue.*` codes. Pure: the bench shows them on
+ * the cards as I type, the list shows them by file, and a workflow with any is never launched.
+ */
+export const issuesOf = (
+  name: string,
+  document: WorkflowDocument,
+  catalog: CatalogSnapshot,
+): ReadonlyArray<Issue> => {
+  const found: Array<Issue> = []
+  const add = (text: Text, at: string) => found.push(issueOf(text, at))
+  const text = WorkflowsMessages.text
+  const placed = allSteps(document.steps)
+  const ids = idsOf(placed)
+  const targetKind = targetKindOf(document)
+
+  if (document.steps.length === 0) add(text("issue.empty"), "steps")
+  if (placed.length > LIMITS.steps) add(text("issue.tooMany", { max: LIMITS.steps }), "steps")
+
+  /** What a reference is at the step `id`: known, later, or nothing. */
+  const checkRef = (
+    known: ReadonlyArray<Known>,
+    ref: Ref,
+    at: string,
+  ): Known | null => {
+    const found = knownRef(known, ref)
+    if (found !== null) return found
+    const reached = known.some((one) => one.ref.startsWith(`${ref.head}.`))
+    const later =
+      !reached &&
+      ids.has(ref.head) &&
+      !(RESERVED_IDS as ReadonlyArray<string>).includes(ref.head)
+    add(text(later ? "issue.refLater" : "issue.refUnknown", { ref: ref.text }), at)
+    return null
+  }
+
+  /** Each reference of `given`, checked; the type it gives when it is one lone reference. */
+  const checkGiven = (
+    known: ReadonlyArray<Known>,
+    given: Given,
+    at: string,
+  ): { readonly type: FieldType; readonly sure: boolean } | null => {
+    const lone = typeof given === "string" ? loneRef(given) : null
+    if (lone !== null) {
+      const one = checkRef(known, lone, at)
+      return one === null ? null : { type: one.type, sure: one.sure }
+    }
+    const refs = refsIn(given)
+    for (const ref of refs) checkRef(known, ref, at)
+    return typeof given === "string" && refs.length > 0 ? { type: "text", sure: true } : null
+  }
+
+  /** The inputs of an action or a function: references, types, what is missing. */
+  const checkInputs = (
+    known: ReadonlyArray<Known>,
+    inputs: { readonly [name: string]: Given } | undefined,
+    specs: ReadonlyArray<InputSpec>,
+    filled: ReadonlySet<string>,
+    at: string,
+  ) => {
+    for (const [input, given] of Object.entries(inputs ?? {})) {
+      const where = `${at}.inputs.${input}`
+      const spec = specs.find((one) => one.name === input)
+      const gives = checkGiven(known, given, where)
+      if (spec === undefined || gives === null) continue
+      const lone = typeof given === "string" ? loneRef(given) : null
+      const shown = lone?.text ?? input
+      if (!assignable(gives.type, spec.type)) {
+        add(text("issue.refType", { ref: shown, input }), where)
+      } else if (!gives.sure && isRequired(spec) && spec.default === undefined) {
+        add(text("issue.refMaybe", { ref: shown, input }), where)
+      }
+    }
+    for (const spec of specs) {
+      if (!isRequired(spec) || spec.default !== undefined) continue
+      if (inputs?.[spec.name] !== undefined || filled.has(spec.name)) continue
+      add(text("issue.inputMissing", { input: spec.name }), `${at}.inputs.${spec.name}`)
+    }
+  }
+
+  /** The kind of the target a step names (`target`), checked; the workflow's without one. */
+  const checkTarget = (
+    known: ReadonlyArray<Known>,
+    target: string | undefined,
+    at: string,
+  ): string | null => {
+    if (target === undefined) return targetKind
+    const gives = checkGiven(known, target, `${at}.target`)
+    if (gives === null) return null
+    const kind = kindOfTargetType(gives.type)
+    if (kind === null) add(text("issue.refType", { ref: target, input: "target" }), `${at}.target`)
+    else if (!gives.sure) {
+      add(text("issue.refMaybe", { ref: target, input: "target" }), `${at}.target`)
+    }
+    return kind
+  }
+
+  const checkCondition = (grammar: ReturnType<typeof grammarOf>, condition: string, at: string) => {
+    const parsed = parseFilter(grammar, condition)
+    if (parsed._tag === "Error") {
+      add(text("issue.whenWrong", { reason: parsed.error.message }), at)
+    }
+  }
+
+  for (const { step, at, within } of placed) {
+    if ((RESERVED_IDS as ReadonlyArray<string>).includes(step.id)) {
+      add(text("issue.idReserved", { id: step.id }), `${at}.id`)
+    } else if (ids.get(step.id) !== at) {
+      add(text("issue.idTaken", { id: step.id }), `${at}.id`)
+    }
+    if (isBlock(step) && within.length >= LIMITS.nesting) {
+      add(text("issue.tooDeep", { max: LIMITS.nesting }), at)
+    }
+    for (const child of childrenOf(step)) {
+      if (child.steps.length === 0) add(text("issue.empty"), `${at}.${child.at}`)
+    }
+    if (step.kind === "if" && step.cases.length === 0) add(text("issue.empty"), `${at}.cases`)
+    if (step.kind === "parallel" && step.branches.length === 0) {
+      add(text("issue.empty"), `${at}.branches`)
+    }
+
+    const known = knownAt(document, step.id, catalog)
+    switch (step.kind) {
+      case "action": {
+        if (step.action === `workflow:${name}`) {
+          add(text("issue.cycle", { action: step.action }), `${at}.action`)
+          break
+        }
+        const found = actionOf(catalog, step.action)
+        if (found === null || !found.listed) {
+          add(
+            text("issue.actionGone", { action: step.action, draft: found === null ? 0 : 1 }),
+            `${at}.action`,
+          )
+          break
+        }
+        const kind = checkTarget(known, step.target, at)
+        const bindings = effectiveBindings(found.action.bindings)
+        const binding =
+          kind === null
+            ? undefined
+            : bindings.find((one) => one.kind === kind || one.kind === "*")
+        if (step.target !== undefined && kind !== null && binding === undefined) {
+          add(text("issue.targetKind", { action: step.action, kind }), `${at}.target`)
+        }
+        const filled = new Set([
+          ...Object.keys(binding?.inputs ?? {}),
+          ...(binding === undefined ? [] : [roleOf(binding)]),
+        ])
+        checkInputs(known, step.inputs, found.action.inputs, filled, at)
+        break
+      }
+      case "function": {
+        const fn = functionOf(catalog, step.function)
+        if (fn === null) {
+          add(text("issue.functionGone", { function: step.function }), `${at}.function`)
+          break
+        }
+        if (step.retries !== undefined && fn.effect === "write") {
+          add(text("issue.retryWrite"), `${at}.retries`)
+        }
+        const kind = checkTarget(known, step.target, at)
+        if (fn.targetless !== true) {
+          if (kind === null && step.target === undefined) {
+            add(text("issue.inputMissing", { input: "target" }), `${at}.target`)
+          } else if (kind !== null && kind !== "*" && kind !== fn.kind) {
+            add(text("issue.targetKind", { action: step.function, kind }), `${at}.target`)
+          }
+        }
+        checkInputs(known, step.inputs, fn.inputs, new Set(), at)
+        break
+      }
+      case "ask":
+        checkGiven(known, step.question, `${at}.question`)
+        if (step.show !== undefined) checkGiven(known, step.show, `${at}.show`)
+        break
+      case "wait": {
+        const timed = step.for !== undefined
+        const until = step.until !== undefined
+        if (timed === until || (until && step.upTo === undefined)) {
+          add(text("issue.waitNoLimit"), at)
+        }
+        if (step.until !== undefined) {
+          if (targetKind === null) add(text("issue.waitNoTarget"), `${at}.until`)
+          else checkCondition(waitGrammarOf(known), step.until, `${at}.until`)
+        }
+        if (step.fresh !== undefined) {
+          const level = levelsOf(document.steps, step.id)?.at(-1)
+          const before = level?.steps.slice(0, level.index).map((one) => one.id) ?? []
+          if (!before.includes(step.fresh.since)) {
+            add(text("issue.freshSince", { since: step.fresh.since }), `${at}.fresh.since`)
+          }
+        }
+        break
+      }
+      case "if":
+        step.cases.forEach((one, index) => {
+          checkCondition(grammarOf(known), one.when, `${at}.cases.${index}.when`)
+        })
+        break
+      case "each": {
+        const lone = loneRef(step.of)
+        if (lone === null) {
+          add(text("issue.notAList", { ref: step.of }), `${at}.of`)
+          break
+        }
+        const list = checkRef(known, lone, `${at}.of`)
+        if (list !== null && !isListType(list.type)) {
+          add(text("issue.notAList", { ref: lone.text }), `${at}.of`)
+        }
+        break
+      }
+      case "repeat":
+        checkCondition(grammarOf(knownInside(document, step, catalog)), step.until, `${at}.until`)
+        break
+    }
+  }
+
+  const end = knownAtEnd(document, catalog)
+  for (const [output, given] of Object.entries(document.outputs ?? {})) {
+    checkGiven(end, given, `outputs.${output}`)
+  }
+  return found
+}
+
+/** The steps of a list and the blocks inside them, depth first. */
+const flat = (steps: ReadonlyArray<Step>): ReadonlyArray<Step> =>
+  steps.flatMap((step) => [step, ...childrenOf(step).flatMap((child) => flat(child.steps))])
+
+const isWrite = (catalog: CatalogSnapshot, step: Step): boolean =>
+  step.kind === "function" && functionOf(catalog, step.function)?.effect === "write"
+
+/** Whether an action step writes files in the workflow's own folder. */
+const writesHere = (catalog: CatalogSnapshot, step: Step): boolean => {
+  if (step.kind !== "action") return false
+  const action = actionOf(catalog, step.action)?.action
+  return action !== undefined && action.effects !== "read" && action.placement._tag === "Here"
+}
+
+/**
+ * What is worth a word about a workflow, by step; it blocks nothing. Several steps writing in the
+ * same folder at once; a write inside `each`, which asks once per item; a write right after a
+ * question, which asks twice; an exclusive workflow called for each item on the same target.
+ */
+export const adviceOf = (
+  document: WorkflowDocument,
+  catalog: CatalogSnapshot,
+): ReadonlyArray<Advice> => {
+  const advice: Array<Advice> = []
+  const text = WorkflowsMessages.text
+  const visit = (steps: ReadonlyArray<Step>, inEach: number) => {
+    steps.forEach((step, index) => {
+      if (step.kind === "parallel") {
+        const writing = step.branches.filter((branch) =>
+          flat(branch.steps).some((one) => writesHere(catalog, one)),
+        )
+        if (writing.length > 1) advice.push({ step: step.id, text: text("advice.sameFolder") })
+      }
+      if (step.kind === "each" && (step.atOnce ?? DEFAULT_AT_ONCE) > 1) {
+        if (flat(step.steps).some((one) => writesHere(catalog, one))) {
+          advice.push({ step: step.id, text: text("advice.sameFolder") })
+        }
+      }
+      if (isWrite(catalog, step) && inEach > 0) {
+        advice.push({ step: step.id, text: text("advice.writeInEach") })
+      }
+      const next = steps[index + 1]
+      if (step.kind === "ask" && next !== undefined && isWrite(catalog, next)) {
+        advice.push({ step: step.id, text: text("advice.askedTwice") })
+      }
+      if (step.kind === "each" && (step.atOnce ?? DEFAULT_AT_ONCE) > 1) {
+        for (const one of flat(step.steps)) {
+          if (one.kind !== "action" || one.target !== undefined) continue
+          const action = actionOf(catalog, one.action)?.action
+          if (action?.subject.kind === "workflow" && action.exclusive === true) {
+            advice.push({ step: one.id, text: text("advice.exclusive") })
+          }
+        }
+      }
+      for (const child of childrenOf(step)) {
+        visit(child.steps, inEach + (step.kind === "each" ? 1 : 0))
+      }
+    })
+  }
+  visit(document.steps, 0)
+  return advice
+}

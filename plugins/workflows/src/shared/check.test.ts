@@ -1,0 +1,316 @@
+import { describe, expect, it } from "@effect/vitest"
+import { catalog, MR } from "./testFixtures.ts"
+import { WorkflowsMessages } from "../messages.ts"
+import { adviceOf, issuesOf } from "./check.ts"
+import type { Step, WorkflowDocument } from "./document.ts"
+
+const doc = (steps: ReadonlyArray<Step>, more: Partial<WorkflowDocument> = {}): WorkflowDocument => ({
+  version: 1,
+  label: "Test",
+  bindings: [{ kind: MR }],
+  steps,
+  ...more,
+})
+
+const review: Step = { id: "review", kind: "action", action: "agent:review" }
+const fix = (findings: string): Step => ({
+  id: "fix",
+  kind: "action",
+  action: "agent:fix-findings",
+  inputs: { findings },
+})
+const post: Step = {
+  id: "post",
+  kind: "function",
+  function: "gitlab.post_review",
+  inputs: { comments: "{{ review.findings }}" },
+}
+
+/** The codes of the issues of `document`, by place. */
+const issues = (document: WorkflowDocument, name = "test") =>
+  issuesOf(name, document, catalog).map((one) => [one.code.replace("workflows.issue.", ""), one.at])
+
+const codes = (document: WorkflowDocument, name = "test") =>
+  issues(document, name).map(([code]) => code)
+
+/** `fix-until-green`, whose conditions read in the grammar of the catalog. */
+const fixUntilGreen = doc(
+  [
+    review,
+    {
+      id: "green",
+      kind: "repeat",
+      until: "ci.pipeline:success",
+      upTo: 3,
+      steps: [
+        {
+          id: "fix",
+          kind: "action",
+          action: "agent:fix-findings",
+          inputs: { findings: "{{ review.findings }}", focus: "{{ input.focus }}" },
+        },
+        {
+          id: "ci",
+          kind: "wait",
+          until: "target.pipeline:success OR target.pipeline:failed",
+          fresh: { field: "pipeline_sha", since: "fix" },
+          upTo: "2 hours",
+        },
+      ],
+    },
+    post,
+  ],
+  {
+    inputs: [{ name: "focus", type: "string", label: { literal: "What to look at" } }],
+    outputs: { posted: "{{ post.posted }}" },
+  },
+)
+
+describe("issuesOf", () => {
+  it("finds nothing wrong with fix-until-green", () => {
+    expect(issues(fixUntilGreen)).toEqual([])
+    expect(adviceOf(fixUntilGreen, catalog)).toEqual([])
+  })
+
+  it("empty: no step, or a block without steps", () => {
+    expect(issues(doc([]))).toEqual([["empty", "steps"]])
+    expect(issues(doc([{ id: "x", kind: "each", of: "{{ review.findings }}", steps: [] }]))).toContainEqual([
+      "empty",
+      "steps.0.steps",
+    ])
+  })
+
+  it("idTaken: two steps of the same id", () => {
+    expect(issues(doc([review, { ...review }]))).toEqual([["idTaken", "steps.1.id"]])
+  })
+
+  it("idReserved: a step called as a reference's head", () => {
+    expect(issues(doc([{ id: "item", kind: "ask", question: "Go?" }]))).toEqual([
+      ["idReserved", "steps.0.id"],
+    ])
+  })
+
+  it("actionGone: an action not in the project, or a draft, which asks to save it first", () => {
+    expect(issues(doc([{ id: "a", kind: "action", action: "agent:missing" }]))).toEqual([
+      ["actionGone", "steps.0.action"],
+    ])
+    const [draft] = issuesOf(
+      "test",
+      doc([{ id: "a", kind: "action", action: "workflow:draft-1" }]),
+      catalog,
+    )
+    expect(draft?.code).toBe("workflows.issue.actionGone")
+    expect(draft?.params).toEqual({ action: "workflow:draft-1", draft: 1 })
+    const sentence = WorkflowsMessages.messages.en["issue.actionGone"]({
+      action: "workflow:draft-1",
+      draft: 1,
+    })
+    expect(sentence).toContain("Save it first.")
+  })
+
+  it("functionGone: a function not in the project", () => {
+    expect(issues(doc([{ id: "a", kind: "function", function: "gitlab.nope" }]))).toEqual([
+      ["functionGone", "steps.0.function"],
+    ])
+  })
+
+  it("refUnknown: a reference to nothing", () => {
+    expect(issues(doc([review, fix("{{ nothing.here }}")]))).toEqual([
+      ["refUnknown", "steps.1.inputs.findings"],
+    ])
+    expect(issues(doc([review, fix("{{ review.nothing }}")]))).toEqual([
+      ["refUnknown", "steps.1.inputs.findings"],
+    ])
+  })
+
+  it("refLater: a reference to a step done after", () => {
+    expect(issues(doc([fix("{{ review.findings }}"), review]))).toEqual([
+      ["refLater", "steps.0.inputs.findings"],
+    ])
+  })
+
+  it("refType: a value of another type than the input takes", () => {
+    expect(issues(doc([review, fix("{{ review.report }}")]))).toEqual([
+      ["refType", "steps.1.inputs.findings"],
+    ])
+  })
+
+  it("refMaybe: a value maybe empty given to a required input", () => {
+    expect(
+      issues(
+        doc([
+          { id: "check", kind: "if", cases: [{ when: "target.draft", steps: [review] }] },
+          fix("{{ review.findings }}"),
+        ]),
+      ),
+    ).toEqual([["refMaybe", "steps.1.inputs.findings"]])
+  })
+
+  it("inputMissing: a required input given nothing", () => {
+    expect(issues(doc([{ id: "fix", kind: "action", action: "agent:fix-findings" }]))).toEqual([
+      ["inputMissing", "steps.0.inputs.findings"],
+    ])
+  })
+
+  it("targetKind: an action that does not take the target it is given", () => {
+    expect(
+      codes(
+        doc([
+          {
+            id: "triage",
+            kind: "action",
+            action: "agent:triage",
+            target: "{{ target }}",
+            inputs: { note: "x" },
+          },
+        ]),
+      ),
+    ).toEqual(["targetKind"])
+  })
+
+  it("whenWrong: a condition that cannot be read", () => {
+    expect(
+      issues(doc([{ id: "check", kind: "if", cases: [{ when: "nothing:1", steps: [review] }] }])),
+    ).toEqual([["whenWrong", "steps.0.cases.0.when"]])
+  })
+
+  it("notAList: For each of what is not a list", () => {
+    expect(
+      issues(
+        doc([
+          review,
+          {
+            id: "each",
+            kind: "each",
+            of: "{{ review.report }}",
+            steps: [{ id: "a", kind: "ask", question: "Go?" }],
+          },
+        ]),
+      ),
+    ).toEqual([["notAList", "steps.1.of"]])
+  })
+
+  it("waitNoTarget: a wait on a state, in a workflow without a target", () => {
+    expect(
+      codes(
+        doc([{ id: "ci", kind: "wait", until: "target.pipeline:success", upTo: "1 hour" }], {
+          bindings: [],
+        }),
+      ),
+    ).toEqual(["waitNoTarget"])
+  })
+
+  it("waitNoLimit: a wait on a state without Up to, or a wait on nothing", () => {
+    expect(issues(doc([{ id: "ci", kind: "wait", until: "target.pipeline:success" }]))).toEqual([
+      ["waitNoLimit", "steps.0"],
+    ])
+    expect(codes(doc([{ id: "ci", kind: "wait" }]))).toEqual(["waitNoLimit"])
+  })
+
+  it("freshSince: since a step that is not before the wait in its block", () => {
+    expect(
+      issues(
+        doc([
+          {
+            id: "ci",
+            kind: "wait",
+            until: "target.pipeline:success",
+            fresh: { field: "pipeline_sha", since: "review" },
+            upTo: "1 hour",
+          },
+          review,
+        ]),
+      ),
+    ).toEqual([["freshSince", "steps.0.fresh.since"]])
+  })
+
+  it("retryWrite: a write tried again", () => {
+    expect(issues(doc([review, { ...post, retries: 2 } as Step]))).toEqual([
+      ["retryWrite", "steps.1.retries"],
+    ])
+  })
+
+  it("tooMany: more than 100 steps", () => {
+    const many = Array.from(
+      { length: 101 },
+      (_, index): Step => ({ id: `s${index}`, kind: "ask", question: "Go?" }),
+    )
+    expect(codes(doc(many))).toEqual(["tooMany"])
+  })
+
+  it("tooDeep: more than 4 blocks inside each other", () => {
+    const nested = (depth: number): Step =>
+      depth === 0
+        ? { id: "leaf", kind: "ask", question: "Go?" }
+        : { id: `r${depth}`, kind: "repeat", until: "turn>1", upTo: 2, steps: [nested(depth - 1)] }
+    expect(codes(doc([nested(4)]))).toEqual([])
+    expect(issues(doc([nested(5)]))).toEqual([["tooDeep", "steps.0.steps.0.steps.0.steps.0.steps.0"]])
+  })
+
+  it("cycle: a workflow that calls itself", () => {
+    expect(
+      issues(doc([{ id: "again", kind: "action", action: "workflow:self" }]), "self"),
+    ).toEqual([["cycle", "steps.0.action"]])
+  })
+
+  it("checks the workflow's outputs at the end", () => {
+    expect(issues(doc([review], { outputs: { report: "{{ review.nothing }}" } }))).toEqual([
+      ["refUnknown", "outputs.report"],
+    ])
+  })
+})
+
+describe("adviceOf", () => {
+  const advice = (document: WorkflowDocument) =>
+    adviceOf(document, catalog).map((one) => [one.step, one.text])
+
+  it("says when several steps write in the same folder at once", () => {
+    expect(
+      advice(
+        doc([
+          {
+            id: "both",
+            kind: "parallel",
+            branches: [
+              { label: "One", steps: [review] },
+              { label: "Two", steps: [{ ...review, id: "again" }] },
+            ],
+          },
+        ]),
+      ),
+    ).toEqual([["both", WorkflowsMessages.text("advice.sameFolder")]])
+  })
+
+  it("says that a write inside For each asks once per item", () => {
+    expect(
+      advice(
+        doc([
+          review,
+          { id: "each", kind: "each", of: "{{ review.findings }}", atOnce: 1, steps: [post] },
+        ]),
+      ),
+    ).toEqual([["post", WorkflowsMessages.text("advice.writeInEach")]])
+  })
+
+  it("says that a write right after a question asks twice", () => {
+    expect(advice(doc([review, { id: "sure", kind: "ask", question: "Post?" }, post]))).toEqual([
+      ["sure", WorkflowsMessages.text("advice.askedTwice")],
+    ])
+  })
+
+  it("says that an exclusive workflow for each item on the same target goes one at a time", () => {
+    expect(
+      advice(
+        doc([
+          review,
+          {
+            id: "each",
+            kind: "each",
+            of: "{{ review.findings }}",
+            steps: [{ id: "three", kind: "action", action: "workflow:three-reviewers" }],
+          },
+        ]),
+      ),
+    ).toEqual([["three", WorkflowsMessages.text("advice.exclusive")]])
+  })
+})
