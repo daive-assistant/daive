@@ -10,7 +10,7 @@ import { MultiplexMessages } from "../../messages.ts"
 import { LINGER, type Tile, type TileState } from "./seats.ts"
 
 /** How much of a title a tile shows. */
-const TITLE_MAX = 120
+export const TITLE_MAX = 120
 
 /** What a tile shows of its node, beyond what the seating reads. */
 export interface WallTile extends Tile {
@@ -19,10 +19,18 @@ export interface WallTile extends Tile {
   readonly detail: Text | null
   /** Why it waits, fails or stopped, as Daive says it. */
   readonly why: Text | null
-  /** Its direct children (the roots of the work, later): none for a session alone. */
+  /**
+   * Its direct children, in the order they started: what a run or a session started under it; a
+   * run's own session stands for the run, its children for the run's. None for a session alone.
+   */
   readonly children: ReadonlyArray<WorkNode>
   /** The child that speaks for the tile; `null`: the node itself. */
   readonly face: string | null
+  /**
+   * The session it speaks with when it opens: its own (a session's tile), the one a run opened
+   * for itself; `null` for a run without one (a script), which opens as a run.
+   */
+  readonly session: string | null
   /** Its page. */
   readonly href: string
   /** A word of its own for its state (`New`), else its state's. */
@@ -78,10 +86,13 @@ export const sessionTileOf = (session: Session, now: number): WallTile | null =>
     why: null,
     children: [],
     face: null,
+    session: session.id,
     href: `/sessions/${encodeURIComponent(session.id)}`,
   } satisfies Omit<WallTile, "state" | "endedAt">
   const activity = sessionActivityOf(session)
-  if (!session.started && activity !== "waiting") {
+  const awaits = session.awaitsPlace ?? null
+  // A first message that waits for a place is no new session: it waits, and says why.
+  if (!session.started && activity !== "waiting" && awaits === null) {
     const until = session.createdAt + LINGER
     if (now >= until) return null
     return {
@@ -92,7 +103,6 @@ export const sessionTileOf = (session: Session, now: number): WallTile | null =>
       until,
     }
   }
-  const awaits = session.awaitsPlace ?? null
   switch (activity) {
     case "waiting":
       return { ...base, state: "needsMe", endedAt: null }

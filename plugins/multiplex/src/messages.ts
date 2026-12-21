@@ -32,6 +32,11 @@ export const MultiplexMessages = defineMessages("multiplex", {
     off: "Off the wall",
     putBack: "Put back",
     openQueue: "Open the queue",
+    /** Why a run waits in `Up next`, in the queue page's words (the spec's list has none). */
+    placesTaken: (p: { count: number }) =>
+      p.count === 1 ? "The one place is taken" : `All ${p.count} places are taken`,
+    wakeNow: "Wake now",
+    startNow: "Start now",
     openPage: "Open its page",
     swapSeat: "Swap seat",
     takeOff: "Take it off the wall",
