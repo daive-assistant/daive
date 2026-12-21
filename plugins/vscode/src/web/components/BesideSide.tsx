@@ -24,6 +24,7 @@ import {
   stopBesideAtom,
 } from "../data/editors.ts"
 import { registerSide } from "../data/places.ts"
+import { startsWhenShown, stoppedWhileLooking } from "../model/beside.ts"
 import { BesideState } from "./BesideState.tsx"
 import { EditorPlace } from "./EditorPlace.tsx"
 
@@ -74,18 +75,15 @@ export const BesideBody = ({
   }, [start, open])
 
   useEffect(() => {
-    const now = beside?._tag ?? null
-    if (previous.current === "Ready" && now === "Stopped") setStoppedHere(true)
-    previous.current = now
-    // Stopped while nobody looked: showing it starts it again.
-    if (
-      beside?._tag === "Stopped" &&
-      beside.idle &&
-      !stoppedHere &&
-      document.visibilityState === "visible"
-    ) {
-      start(null)
+    if (stoppedWhileLooking(previous.current, beside)) setStoppedHere(true)
+    previous.current = beside?._tag ?? null
+    // Stopped while nobody looked: showing it starts it again, now or when the page is seen again.
+    const restart = () => {
+      if (startsWhenShown(beside, stoppedHere, document.visibilityState === "visible")) start(null)
     }
+    restart()
+    document.addEventListener("visibilitychange", restart)
+    return () => document.removeEventListener("visibilitychange", restart)
   }, [beside, start, stoppedHere])
 
   const inWindow = () => openEditor(registry, host, folder, openAtOf(open), "window")
