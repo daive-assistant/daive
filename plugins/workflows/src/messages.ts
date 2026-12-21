@@ -1,0 +1,243 @@
+import { defineMessages, type Formatters } from "@daive/sdk/i18n"
+
+/**
+ * The sentences of the workflows plugin: its list, its bench, a run as it goes, `Then`, the
+ * questions a run asks me, and what is wrong with a workflow's file (`workflows.issue.*`) or worth
+ * a word (`advice.*`). What a model reads (a tool's description) is English in the code, never here.
+ */
+export const WorkflowsMessages = defineMessages("workflows", {
+  en: {
+    nav: "Workflows",
+    kind: "Workflow",
+    kindPlural: "Workflows",
+
+    // The kinds of step, as the editor offers them
+    "step.action": "Action",
+    "step.function": "Function",
+    "step.ask": "Ask me",
+    "step.if": "If",
+    "step.parallel": "In parallel",
+    "step.each": "For each",
+    "step.repeat": "Repeat",
+    "step.wait": "Wait until",
+    "step.otherwise": "Otherwise",
+    "step.forEachOf": (p: { name: string }) => `For each ${p.name}`,
+    "step.repeatUntil": (p: { what: string }) => `Repeat until ${p.what}`,
+
+    // The list, and the keyboard
+    "page.title": "Workflows",
+    "page.new": "New",
+    "page.newEmpty": "Empty",
+    "page.newFromRun": "From a run",
+    "page.templates": "Templates",
+    "page.createWithClaude": "Create with Claude",
+    "list.empty": "No workflow yet. Do it once, keep it.",
+    "list.pickRun": "Pick a run",
+    "list.errorTitle": "Could not read the workflows.",
+    "list.tryAgain": "Try again",
+    "list.notFound": (p: { name: string }) => `No workflow is called ${p.name}.`,
+    "list.noTarget": "no target",
+    "list.steps": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} step`, other: `${p.count} steps` }),
+    "list.draftsOpen": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} draft open`, other: `${p.count} drafts open` }),
+    "list.problems": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} problem`, other: `${p.count} problems` }),
+    "list.claudeWriting": "Claude is writing",
+    "list.delete": "Delete",
+    "list.deleteConfirm": (p: { name: string }) =>
+      `Delete the workflow ${p.name}? Its file leaves the project.`,
+
+    // Then
+    "then.button": "Then",
+    "then.tooltip": "Add a next step",
+    "then.title": "Then, with what it gave",
+    "then.after": "After",
+    "then.search": "Search the actions",
+    "then.ready": "Ready with what it gave",
+    "then.oneMore": "Needs one more thing",
+    "then.or": "Or",
+    "then.youGive": (p: { name: string }) => `you give ${p.name}`,
+    "then.asksFirst": "asks first",
+    "then.takes": (p: { input: string; output: string }) => `${p.input} ← its ${p.output}`,
+    "then.keys": "↑↓ choose · ↵ add it · esc close",
+    "then.nothing": "Nothing takes what it gave. Pick any action, and fill it by hand.",
+    "then.error": "Could not read what comes next.",
+    "then.estimate": (p: { amount: number }, f: Formatters) => `≈ ${f.usd(p.amount)}`,
+
+    // The bench
+    "bench.draft": "Draft",
+    "bench.saved": "saved",
+    "bench.on": (p: { target: string }) => `On ${p.target}`,
+    "bench.runAll": "Run all",
+    "bench.runToHere": "Run to here",
+    "bench.dryRun": "Try it without writing",
+    "bench.save": "Save",
+    "bench.open": "Open",
+    "bench.gets": "Gets",
+    "bench.gave": "Gave",
+    "bench.lastTry": (p: { at: string }) => `last try, ${p.at}`,
+    "bench.ifFails": "If it fails",
+    "bench.ifFailsStop": "Stop",
+    "bench.ifFailsContinue": "Go on",
+    "bench.empty": "Start from a run you did, or add a first step.",
+    "bench.addStep": "Add a step",
+    "bench.neverRun": "No data yet. Run to here to see it.",
+    "bench.unknownAction": (p: { action: string }) => `${p.action} is not in this project.`,
+    "bench.pickAnother": "Pick another",
+    "bench.forgotten": "The last try is gone: every step will run.",
+    "bench.notFollowed": (p: { target: string }) =>
+      `${p.target} is not followed: its pipeline cannot be watched. Open it in GitLab's page, or wait a time instead.`,
+    "bench.changing": (p: { step: string; count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        zero: `Changing “${p.step}” runs it.`,
+        one: `Changing “${p.step}” runs it and 1 step after it.`,
+        other: `Changing “${p.step}” runs it and ${p.count} steps after it.`,
+      }),
+    "bench.kept": (p: { step: string }) => `“${p.step}” is kept.`,
+    "bench.filesStay": "Files stay as the last try left them.",
+    "bench.ignoreOld": (p: { step: string }) =>
+      `Ignore what was already there when “${p.step}” began`,
+    "bench.triesOne": (p: { count: number }) => `Tries 1 of ${p.count} items`,
+    "bench.runOthers": (p: { count: number }) => `Run the other ${p.count}`,
+    "bench.trueNow": (p: { condition: string }) => `${p.condition} · true now`,
+    "bench.falseNow": (p: { condition: string }) => `${p.condition} · false now`,
+    "bench.valueNow": (p: { condition: string; value: string }) =>
+      `${p.condition} · now ${p.value}`,
+    "bench.stopFirst": "A try of this draft is still running. Stop it and start this one?",
+    "bench.moreItems": (p: { count: number }) => `${p.count} more`,
+
+    // What will happen to a step on the next try
+    "fate.kept": "kept",
+    "fate.runs": "will run",
+    "fate.actionChanged": "will run · the agent changed",
+    "fate.changed": "will run · after a change",
+
+    // Keep it
+    "keep.title": "Keep it as a workflow",
+    "keep.name": "Name",
+    "keep.startsFrom": "It starts from",
+    "keep.triedOn": (p: { target: string }) => `(you tried it on ${p.target})`,
+    "keep.noTarget": "nothing: it is launched by itself",
+    "keep.budget": "Budget",
+    "keep.perRun": (p: { amount: number }, f: Formatters) => `${f.usd(p.amount)} a run`,
+    "keep.lastCost": (p: { amount: number }, f: Formatters) =>
+      `(a whole run cost ${f.usd(p.amount)} on the last try)`,
+    "keep.askEachTime": "Ask each time",
+    "keep.otherwise": "otherwise it keeps the value",
+    "keep.inputOf": (p: { input: string; step: string }) => `${p.input} of “${p.step}”`,
+    "keep.cancel": "Cancel",
+    "keep.confirm": "Keep the workflow",
+
+    // A run, as it goes
+    "run.working": (p: { duration: string; spent: number; budget: number }, f: Formatters) =>
+      `Working · ${p.duration} · ${f.usd(p.spent)} of ${f.usd(p.budget)}`,
+    "run.stop": "Stop",
+    "run.edit": "Edit",
+    "run.tryAgain": "Try again",
+    "run.eachOf": (p: { count: number; name: string; atOnce: number }) =>
+      `For each of ${p.count} ${p.name} · ${p.atOnce} at once`,
+    "run.progress": (p: { done: number; working: number }) =>
+      `${p.done} done · ${p.working} working`,
+    "run.failed": (p: { count: number }) => `${p.count} failed`,
+    "run.needsMe": (p: { count: number }) => `${p.count} needs me`,
+    "run.pending": "pending",
+    "items.needsMe": "Needs me",
+    "items.failed": "Failed",
+    "items.working": "Working",
+    "items.showDone": (p: { count: number }) => `Show the ${p.count} done`,
+    "items.showAll": "Show all",
+    "items.paused": "Its run was paused",
+    "items.none": "0 of 0",
+
+    // What a run asks me
+    "ask.budget": (p: { spent: number; budget: number }, f: Formatters) =>
+      `Spent ${f.usd(p.spent)} of ${f.usd(p.budget)}. Go on with ${f.usd(p.budget)} more?`,
+    "ask.budgetDetail": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        zero: "An estimate by Claude Code.",
+        one: "An estimate by Claude Code. 1 item is left.",
+        other: `An estimate by Claude Code. ${p.count} items are left.`,
+      }),
+    "ask.stopHere": "Stop here",
+    "ask.goOn": "Go on",
+    "ask.cut": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Daive stopped while 1 step was working.",
+        other: `Daive stopped while ${p.count} steps were working.`,
+      }),
+    "ask.resumeThem": "Resume them",
+    "ask.leaveThem": "Leave them stopped",
+    "ask.paused": (p: { step: string }) => `The run of “${p.step}” was paused.`,
+    "ask.resumeIt": "Resume it",
+    "ask.treatAsFailed": "Treat as failed",
+    "ask.maySent": (p: { step: string }) =>
+      `“${p.step}” may have been sent before Daive stopped.`,
+    "ask.wasSent": "It was sent, go on",
+    "ask.sendAgain": "Send it again",
+    "ask.namedByOthers": (p: { target: string }) =>
+      `Act on ${p.target}? It was named by text written by others.`,
+    "ask.actOnIt": "Act on it",
+    "ask.skipIt": "Skip it",
+
+    // Why a step waits, ends or fails as it runs
+    "wait.until": (p: { what: string; now: string; read: string; upTo: string }) =>
+      `Waits until ${p.what} · now ${p.now}, read ${p.read} ago · gives up at ${p.upTo}`,
+    "wait.steps": (p: { count: number }) => `Waits for ${p.count} steps`,
+    "wait.time": (p: { at: string }) => `Waits until ${p.at}`,
+    "step.notGreen": (p: { turns: number }) => `Not green after ${p.turns} turns.`,
+    "step.tooManyItems": (p: { max: number; count: number }) =>
+      `${p.max} at most, it got ${p.count}. Filter the list before.`,
+    "step.alreadySent": "already sent, kept",
+    "step.notFollowed": (p: { target: string }) => `${p.target} is not followed.`,
+    "step.actionGone": (p: { action: string }) => `The action ${p.action} is not here any more.`,
+    "step.conditionWrong": (p: { reason: string }) => `The condition cannot be read: ${p.reason}`,
+    "step.heldBack": (p: { step: string }) =>
+      `The try stops here: “${p.step}” needs what a write held back would give.`,
+    "step.skipped": "Skipped",
+
+    // What is wrong with a workflow's file
+    "issue.empty": "No step yet.",
+    "issue.idTaken": (p: { id: string }) => `Two steps are called ${p.id}.`,
+    "issue.idReserved": (p: { id: string }) =>
+      `${p.id} names what a reference reads: call the step something else.`,
+    "issue.actionGone": (p: { action: string; draft: number }) =>
+      p.draft === 1
+        ? `${p.action} is a draft: a step calls only what is kept. Save it first.`
+        : `${p.action} is not in this project.`,
+    "issue.functionGone": (p: { function: string }) =>
+      `The function ${p.function} is not in this project.`,
+    "issue.refUnknown": (p: { ref: string }) => `Nothing is called ${p.ref} here.`,
+    "issue.refLater": (p: { ref: string }) =>
+      `${p.ref} comes later: a step reads only what is done before it.`,
+    "issue.refType": (p: { ref: string; input: string }) =>
+      `${p.ref} is not of the type ${p.input} takes.`,
+    "issue.refMaybe": (p: { ref: string; input: string }) =>
+      `${p.ref} may be empty, and ${p.input} needs a value.`,
+    "issue.inputMissing": (p: { input: string }) => `${p.input} needs a value.`,
+    "issue.targetKind": (p: { action: string; kind: string }) =>
+      `${p.action} does not take a target of the kind ${p.kind}.`,
+    "issue.whenWrong": (p: { reason: string }) => `This condition cannot be read: ${p.reason}`,
+    "issue.notAList": (p: { ref: string }) => `${p.ref} is not a list.`,
+    "issue.waitNoTarget": "The workflow starts from no target: there is nothing to wait on.",
+    "issue.waitNoLimit": "A wait says how long: a time, or a condition with Up to.",
+    "issue.freshSince": (p: { since: string }) =>
+      `${p.since} is not a step before this wait, in the same block.`,
+    "issue.retryWrite": "A write is never tried again.",
+    "issue.tooMany": (p: { max: number }) => `More than ${p.max} steps.`,
+    "issue.tooDeep": (p: { max: number }) => `More than ${p.max} blocks inside each other.`,
+    "issue.cycle": (p: { action: string }) =>
+      `${p.action} comes back to this workflow: a workflow never calls itself.`,
+
+    // Worth a word, blocks nothing
+    "advice.sameFolder":
+      "Several steps write in the same folder at once. Give each its own copy.",
+    "advice.writeInEach":
+      "A write inside For each asks once per item. Draft inside, write once after.",
+    "advice.askedTwice": "The write after this question asks too: you would be asked twice.",
+    "advice.exclusive":
+      "This workflow is exclusive: inside For each on the same target, its runs go one at a time. Mark it shared.",
+  },
+})
+
+export default [WorkflowsMessages]

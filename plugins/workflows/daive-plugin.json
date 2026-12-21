@@ -1,0 +1,7 @@
+{
+  "id": "workflows",
+  "name": "Workflows",
+  "description": "A job done once, step by step, kept as a workflow that waits, repeats, asks me and survives a restart.",
+  "category": "automations",
+  "actionKinds": ["workflow"]
+}

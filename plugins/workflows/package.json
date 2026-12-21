@@ -1,0 +1,43 @@
+{
+  "name": "@daive/plugin-workflows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workflows for Daive: a job done once, step by step, on real data, kept as a recipe that waits, repeats, asks and survives a restart.",
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/workflows"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./shared": "./src/shared/index.ts",
+    "./messages": "./src/messages.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@daive/sandbox": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  }
+}
