@@ -116,6 +116,22 @@ describe("who answers for a run", () => {
     expect(refShownOf(answers.ref as AnswersRef, { _tag: "Reading" }).link).toBe(false)
   })
 
+  it("a plugin's run past its cap, after my go-ahead: I am behind it", () => {
+    const released: Grant = { ...ROOT, behind: "me", maxMode: "auto", gesture: true }
+    const of = run({ _tag: "Trigger", trigger: "gitlab/pipeline-watch" }, { grant: released })
+    expect(answersOf(of)).toEqual({
+      key: "pluginReleased",
+      icon: "plugin",
+      ref: { _tag: "Plugin", plugin: "gitlab" },
+    })
+    expect(sentenceOf(of, "gitlab")).toBe(
+      "The gitlab plugin started it, after my go-ahead. Daive writes nothing outside for it without my yes.",
+    )
+    expect(boundsOf(released, (mode) => ({ literal: mode }))).not.toContainEqual(
+      RunsWebMessages.text("bounds.refused"),
+    )
+  })
+
   it("a step names its parent", () => {
     const of = run({ _tag: "Run", run: "r-1", step: "agent#1" }, { parent: "r-1" })
     const answers = answersOf(of)
