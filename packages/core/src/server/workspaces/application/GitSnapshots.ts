@@ -170,9 +170,17 @@ export class GitSnapshots extends Context.Service<
           const copy = `${dir}/tmp-${randomUUID()}.index`
           const options = { objects: { store: `${dir}/objects`, alternate: objects, index: copy } }
           return yield* Effect.gen(function* () {
-            // The checkout's index, copied: the real one is never written.
+            // The checkout's index, copied: the real one is never written. The copy keeps its
+            // times: git trusts an entry written before the index file, so a fresh time on the
+            // copy would hide a file rewritten at its size in the second the index was written.
             if (yield* fs.exists(index).pipe(Effect.orElseSucceed(() => false))) {
               yield* Effect.orDie(fs.copyFile(index, copy))
+              const info = yield* Effect.orDie(fs.stat(index))
+              if (Option.isSome(info.mtime)) {
+                const mtime = info.mtime.value
+                const atime = Option.getOrElse(info.atime, () => mtime)
+                yield* Effect.orDie(fs.utimes(copy, atime, mtime))
+              }
             }
             const listed = yield* git.run(
               root,

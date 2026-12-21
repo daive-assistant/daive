@@ -117,6 +117,31 @@ describe("snapshots of a checkout (GitSnapshots)", () => {
     ),
   )
 
+  it.live(
+    "see a file rewritten at its size in the second the index was written (a racy entry)",
+    () =>
+      withApi((repo) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const snapshots = yield* GitSnapshots
+          // One second for the file, its entry in the index and the index itself, as when a
+          // repository is made and its file rewritten at once: only the content tells them apart.
+          const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000)
+          yield* write(repo, { "total.txt": "245\n" })
+          yield* fs.utimes(`${repo}/total.txt`, second, second)
+          yield* git(repo, ["add", "total.txt"])
+          yield* git(repo, ["commit", "--quiet", "--message", "Total"])
+          const start = yield* snapshots.take(repo, "s1")
+          yield* write(repo, { "total.txt": "244\n" })
+          yield* fs.utimes(`${repo}/total.txt`, second, second)
+          yield* fs.utimes(`${repo}/.git/index`, second, second)
+          const now = yield* snapshots.take(repo, "s1")
+          const changed = yield* snapshots.changedFiles(repo, "s1", start.tree, now.tree)
+          assert.deepStrictEqual([...changed], ["total.txt"])
+        }),
+      ),
+  )
+
   it.live("take a file gone between the list and the write out of the tree", () =>
     withApi(
       (repo) =>
