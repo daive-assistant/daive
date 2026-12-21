@@ -236,6 +236,41 @@ describe("the import rules reject", () => {
     assert.match(test("@daive/sandbox/main")[0] ?? "", /may not import @daive\/sandbox\/main/)
   })
 
+  it("a plugin's tests mounting its components, and its other sides gaining nothing", () => {
+    const mounting = [
+      "react",
+      "react-dom/client",
+      "happy-dom",
+      "@effect/atom-react",
+      "lucide-react",
+      "@daive/sdk/ui",
+      "@daive/sdk/web",
+    ]
+    const at = (path: string, specifier: string) =>
+      run(empty, folder(`${PLUGIN}/${path}`, `import { x } from "${specifier}"`))
+    for (const specifier of mounting) {
+      assert.deepStrictEqual(at("test/renders.test.tsx", specifier), [], specifier)
+      assert.deepStrictEqual(at("src/web/components/Tile.test.tsx", specifier), [], specifier)
+    }
+    assert.match(
+      at("test/renders.test.tsx", "react-dom/server")[0] ?? "",
+      /plugin, tests may not import react-dom\/server/,
+    )
+    assert.match(
+      at("src/web/components/Tile.test.tsx", "../../server/index.ts")[0] ?? "",
+      /may not import src\/server\/index\.ts/,
+    )
+    assert.match(
+      at("src/web/components/Tile.tsx", "react-dom/client")[0] ?? "",
+      /plugin, web may not import react-dom\/client/,
+    )
+    for (const side of ["src/server/a.ts", "src/shared/a.ts"]) {
+      for (const specifier of ["react", "react-dom/client", "happy-dom"]) {
+        assert.isDefined(at(side, specifier)[0], `${side}: ${specifier}`)
+      }
+    }
+  })
+
   it("a plugin importing another plugin it does not declare", () => {
     const [message] = run(
       empty,
