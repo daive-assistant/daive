@@ -27,7 +27,14 @@ const readZip = (zip: Uint8Array): ReadonlyMap<string, string> => {
   return entries
 }
 
-const WORDS = { description: "Opens lines.", "command.mention": "Add these lines" }
+const WORDS = {
+  description: "Opens lines.",
+  "command.mention": "Add these lines",
+  "command.why": "Why",
+  "command.show": "Show",
+  "command.change": "Change",
+  "command.ask": "Ask",
+}
 
 describe("the package of the extension", () => {
   it("is a zip VS Code reads: its manifests, and the extension's files under extension/", () => {

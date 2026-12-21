@@ -5,9 +5,11 @@
  * comparison, and the git extension's `toGitUri`. No hook of `node:module`: `extension.cjs` runs as
  * CommonJS does, with a `require` that gives `vscode` the fake.
  *
- * What it does goes to `<user-home>/extension-host.jsonl`, one JSON object a line with its folder;
- * what a test asks of it is read from `<user-home>/extension-host-commands.jsonl` (`{ command }`
- * runs a command, `{ focus: true }` gives the window the focus), each line once. It stops when no
+ * What it does goes to `<user-home>/extension-host.jsonl`, one JSON object a line with its folder
+ * (`decorated`: the marks an editor shows, their words and hover); what a test asks of it is read
+ * from `<user-home>/extension-host-commands.jsonl` (`{ command, args? }` runs a command,
+ * `{ focus: true }` gives the window the focus, `{ cursor: <line> }` moves the active editor's
+ * cursor), each line once. An open document is read again when its file changes on the disk. It stops when no
  * Daive of its rendezvous (`DAIVE_COMPANION_DIR`) runs anymore, when its folder is gone, and after
  * 15 minutes at most: a test leaves no process behind.
  *
@@ -99,57 +101,168 @@ class Selection extends Range {
 interface Uri {
   readonly scheme: string
   readonly fsPath: string
+  readonly query: string
   toString(): string
 }
 
 const fileUri = (path: string): Uri => ({
   scheme: "file",
   fsPath: path,
+  query: "",
   toString: () => `file://${path}`,
 })
+
+/** `scheme:path?query`, as `Uri.parse` reads it. */
+const parseUri = (value: string): Uri => {
+  const colon = value.indexOf(":")
+  const rest = value.slice(colon + 1)
+  const question = rest.indexOf("?")
+  const path = decodeURI(question === -1 ? rest : rest.slice(0, question))
+  return {
+    scheme: value.slice(0, colon),
+    fsPath: path,
+    query: question === -1 ? "" : rest.slice(question + 1),
+    toString: () => value,
+  }
+}
+
+class ThemeColor {
+  readonly id: string
+  constructor(id: string) {
+    this.id = id
+  }
+}
+
+/** Text as Markdown: `appendText` escapes what Markdown would read. */
+class MarkdownString {
+  value: string
+  isTrusted?: boolean | { readonly enabledCommands: ReadonlyArray<string> }
+  constructor(value = "") {
+    this.value = value
+  }
+  appendText(value: string): MarkdownString {
+    this.value += value.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, "\\$&")
+    return this
+  }
+  appendMarkdown(value: string): MarkdownString {
+    this.value += value
+    return this
+  }
+  appendCodeblock(value: string, language = ""): MarkdownString {
+    this.value += `\n\`\`\`${language}\n${value}\n\`\`\`\n`
+    return this
+  }
+}
 
 interface Document {
   readonly uri: Uri
   isDirty: boolean
+  version: number
+  text: string
   readonly lineCount: number
   lineAt(line: number): { readonly text: string }
   getText(): string
 }
 
 const documentOf = (path: string): Document => {
-  const text = readFileSync(path, "utf8")
-  const lines = text.split(/\r?\n/)
-  return {
+  const document: Document = {
     uri: fileUri(path),
     isDirty: false,
-    lineCount: lines.length,
-    lineAt: (line) => ({ text: lines[line] ?? "" }),
-    getText: () => text,
+    version: 1,
+    text: readFileSync(path, "utf8"),
+    get lineCount() {
+      return this.text.split(/\r?\n/).length
+    },
+    lineAt(line) {
+      return { text: this.text.split(/\r?\n/)[line] ?? "" }
+    },
+    getText() {
+      return this.text
+    },
   }
+  return document
+}
+
+interface DecorationType {
+  readonly key: string
+  dispose(): void
+}
+
+interface DecorationOptions {
+  readonly range: Range
+  readonly renderOptions?: { readonly after?: { readonly contentText?: string } }
+  readonly hoverMessage?: MarkdownString
 }
 
 interface Editor {
   readonly document: Document
   selection: Selection
   revealRange(range: Range, revealType?: number): void
+  setDecorations(type: DecorationType, options: ReadonlyArray<DecorationOptions | Range>): void
 }
 
 const linesOfRange = (range: Range) => ({ from: range.start.line + 1, to: range.end.line + 1 })
 
 const documents = new Map<string, Document>()
+const editors = new Map<string, Editor>()
 const commands = new Map<string, (...args: Array<unknown>) => unknown>()
+const contents = new Map<string, { provideTextDocumentContent(uri: Uri): string | undefined }>()
 const windowState = emitter<{ readonly focused: boolean }>()
 const activeEditor = emitter<Editor | undefined>()
+const visibleEditors = emitter<ReadonlyArray<Editor>>()
+const selectionChanged = emitter<{ readonly textEditor: Editor }>()
+const documentChanged = emitter<{ readonly document: Document }>()
 let active: Editor | undefined
+let decorationTypes = 0
+
+const editorOf = (document: Document): Editor => {
+  const known = editors.get(document.uri.fsPath)
+  if (known !== undefined) return known
+  const editor: Editor = {
+    document,
+    selection: new Selection(0, 0, 0, 0),
+    revealRange: (range) => log({ event: "revealed", ...linesOfRange(range) }),
+    setDecorations: (type, options) =>
+      log({
+        event: "decorated",
+        file: document.uri.fsPath,
+        type: type.key,
+        marks: options.map((option) =>
+          option instanceof Range
+            ? { ...linesOfRange(option), text: null, hover: null }
+            : {
+                ...linesOfRange(option.range),
+                text: option.renderOptions?.after?.contentText ?? null,
+                hover: option.hoverMessage?.value ?? null,
+                trusted: option.hoverMessage?.isTrusted ?? null,
+              },
+        ),
+      }),
+  }
+  editors.set(document.uri.fsPath, editor)
+  return editor
+}
+
+/** Moves the cursor of `editor` to `line` (from 1). */
+const moveCursor = (editor: Editor, line: number) => {
+  editor.selection = new Selection(line - 1, 0, line - 1, 0)
+  selectionChanged.fire({ textEditor: editor })
+}
 
 const vscode = {
   version: "1.151.0",
   env: { appName: "Visual Studio Code" },
-  Uri: { file: fileUri },
+  Uri: { file: fileUri, parse: parseUri },
   Selection,
+  Range,
+  ThemeColor,
+  MarkdownString,
   window: {
     get activeTextEditor() {
       return active
+    },
+    get visibleTextEditors() {
+      return active === undefined ? [] : [active]
     },
     state: { focused: true },
     terminals: [] as ReadonlyArray<unknown>,
@@ -157,28 +270,36 @@ const vscode = {
       document: Document,
       options?: { readonly selection?: Selection; readonly preserveFocus?: boolean },
     ) => {
-      const selection = options?.selection ?? new Selection(0, 0, 0, 0)
-      const editor: Editor = {
-        document,
-        selection,
-        revealRange: (range) => log({ event: "revealed", ...linesOfRange(range) }),
-      }
+      const editor = editorOf(document)
+      editor.selection = options?.selection ?? new Selection(0, 0, 0, 0)
+      const changed = active !== editor
       active = editor
       log({
         event: "shown",
         file: document.uri.fsPath,
-        ...linesOfRange(selection),
+        ...linesOfRange(editor.selection),
         focus: options?.preserveFocus !== true,
       })
-      activeEditor.fire(editor)
+      if (changed) {
+        activeEditor.fire(editor)
+        visibleEditors.fire([editor])
+      }
+      selectionChanged.fire({ textEditor: editor })
       return Promise.resolve(editor)
     },
     setStatusBarMessage: (text: string, hideAfterTimeout: number) => {
       log({ event: "status", text, for: hideAfterTimeout })
       return { dispose: () => undefined }
     },
+    createTextEditorDecorationType: (options: unknown) => {
+      const key = `decoration-${++decorationTypes}`
+      log({ event: "decorationType", key, options })
+      return { key, dispose: () => undefined }
+    },
     onDidChangeWindowState: windowState.event,
     onDidChangeActiveTextEditor: activeEditor.event,
+    onDidChangeVisibleTextEditors: visibleEditors.event,
+    onDidChangeTextEditorSelection: selectionChanged.event,
   },
   workspace: {
     workspaceFolders: [{ uri: fileUri(folder) }],
@@ -187,6 +308,8 @@ const vscode = {
     },
     openTextDocument: (uri: Uri) => {
       try {
+        const known = documents.get(uri.fsPath)
+        if (known !== undefined) return Promise.resolve(known)
         const document = documentOf(uri.fsPath)
         documents.set(uri.fsPath, document)
         return Promise.resolve(document)
@@ -194,8 +317,15 @@ const vscode = {
         return Promise.reject(error)
       }
     },
+    registerTextDocumentContentProvider: (
+      scheme: string,
+      provider: { provideTextDocumentContent(uri: Uri): string | undefined },
+    ) => {
+      contents.set(scheme, provider)
+      return { dispose: () => contents.delete(scheme) }
+    },
     onDidChangeWorkspaceFolders: emitter<unknown>().event,
-    onDidChangeTextDocument: emitter<unknown>().event,
+    onDidChangeTextDocument: documentChanged.event,
     onDidSaveTextDocument: emitter<Document>().event,
   },
   commands: {
@@ -211,12 +341,25 @@ const vscode = {
           string,
           { readonly selection?: Range } | undefined,
         ]
+        const contentOf = (uri: Uri) =>
+          uri.scheme === "file"
+            ? null
+            : (contents.get(uri.scheme)?.provideTextDocumentContent(uri) ?? null)
         log({
           event: "diff",
           left: left.toString(),
           file: right.fsPath,
           title,
+          leftText: contentOf(left),
+          rightText: contentOf(right),
           ...(options?.selection === undefined ? {} : linesOfRange(options.selection)),
+        })
+        return Promise.resolve(undefined)
+      }
+      if (command === "editor.action.showHover") {
+        log({
+          event: "hover",
+          line: active === undefined ? null : active.selection.active.line + 1,
         })
         return Promise.resolve(undefined)
       }
@@ -239,6 +382,7 @@ const vscode = {
                 toGitUri: (uri: Uri, ref: string): Uri => ({
                   scheme: "git",
                   fsPath: uri.fsPath,
+                  query: ref,
                   toString: () => `git:${uri.fsPath}?${ref}`,
                 }),
               }),
@@ -292,12 +436,15 @@ const runCommands = () => {
     const asked = JSON.parse(line) as {
       readonly folder?: string
       readonly command?: string
+      readonly args?: ReadonlyArray<unknown>
       readonly focus?: boolean
+      readonly cursor?: number
     }
     if (asked.folder !== undefined && asked.folder !== folder) continue
     if (asked.focus === true) windowState.fire({ focused: true })
+    if (asked.cursor !== undefined && active !== undefined) moveCursor(active, asked.cursor)
     if (asked.command !== undefined) {
-      vscode.commands.executeCommand(asked.command).then(
+      vscode.commands.executeCommand(asked.command, ...(asked.args ?? [])).then(
         () => log({ event: "ran", command: asked.command }),
         (error: unknown) => log({ event: "failed", command: asked.command, error: String(error) }),
       )
@@ -351,8 +498,27 @@ Promise.resolve(loaded.exports.activate?.(context)).then(
   },
 )
 
+/** Reads again each open document whose file changed on the disk, as VS Code does. */
+const readAgain = () => {
+  for (const document of documents.values()) {
+    if (document.isDirty) continue
+    let text: string
+    try {
+      text = readFileSync(document.uri.fsPath, "utf8")
+    } catch {
+      continue
+    }
+    if (text === document.text) continue
+    document.text = text
+    document.version++
+    log({ event: "changed", file: document.uri.fsPath, version: document.version })
+    documentChanged.fire({ document })
+  }
+}
+
 setInterval(() => {
   const alive = daiveAlive()
+  if (alive) readAgain()
   if (alive) runCommands()
   if (alive) seenDaive = true
   if (!folderThere()) void stop()

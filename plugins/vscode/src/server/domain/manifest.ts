@@ -16,10 +16,21 @@ export const COMPANION_NAME = "daive-companion"
 export const COMPANION_ENGINE = "^1.90.0"
 
 /** The modules of `src/runtime/` the package carries; never `fakes/`. */
-export const RUNTIME_FILES = ["main", "api", "wire", "client"] as const
+export const RUNTIME_FILES = ["main", "api", "wire", "client", "marks", "why"] as const
 
 /** The command `⌥D` runs: the runtime's `MENTION_COMMAND`. */
 export const MENTION_COMMAND = "daive.mention"
+
+/**
+ * The commands of « Why is this line here? » (the runtime's `why.ts`), each with the key of its
+ * title: `⌥⇧D` opens the « why » of the cursor's line; the three others are the hover's links.
+ */
+export const WHY_COMMANDS = [
+  { command: "daive.why", title: "command.why" },
+  { command: "daive.show", title: "command.show" },
+  { command: "daive.showChange", title: "command.change" },
+  { command: "daive.ask", title: "command.ask" },
+] as const
 
 /**
  * The entry VS Code loads: it requires the API and hands it to `main.js`, an ES module, by an
@@ -102,7 +113,7 @@ export const wordsOf = (catalog: AnyCatalog): Readonly<Record<string, string>> =
 }
 
 /** The words VS Code itself reads from the package (`%key%` of its `package.json`). */
-const NLS_KEYS = ["description", "command.mention"] as const
+const NLS_KEYS = ["description", "command.mention", ...WHY_COMMANDS.map(({ title }) => title)]
 
 /** The extension's `package.json`: what VS Code reads of it, and its hash (`daive.hash`). */
 export const packageJsonOf = (hash: string): string =>
@@ -120,12 +131,21 @@ export const packageJsonOf = (hash: string): string =>
       extensionKind: ["workspace"],
       daive: { hash },
       contributes: {
-        commands: [{ command: MENTION_COMMAND, title: "%command.mention%" }],
+        commands: [
+          { command: MENTION_COMMAND, title: "%command.mention%" },
+          ...WHY_COMMANDS.map(({ command, title }) => ({ command, title: `%${title}%` })),
+        ],
         keybindings: [
           {
             command: MENTION_COMMAND,
             key: "alt+d",
             mac: "alt+d",
+            when: "editorTextFocus",
+          },
+          {
+            command: "daive.why",
+            key: "alt+shift+d",
+            mac: "alt+shift+d",
             when: "editorTextFocus",
           },
         ],

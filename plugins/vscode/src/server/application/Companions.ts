@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto"
 import { Refused, type SessionSummary } from "@daive/sdk/contracts"
-import { Sessions, Workspaces } from "@daive/sdk/server"
+import { SessionEdits, Sessions, Workspaces } from "@daive/sdk/server"
 import {
   type Cause,
   Context,
   Deferred,
   Effect,
+  FiberMap,
   FileSystem,
   Layer,
   Option,
@@ -27,6 +28,7 @@ import {
   sessionsIn,
   takerOf,
 } from "../domain/asks.ts"
+import { trailMessagesOf } from "../domain/trail.ts"
 import { CompanionPackage } from "./CompanionPackage.ts"
 
 /** How long an `Open` may wait for its answer before it is a failure. */
@@ -37,6 +39,9 @@ const CONNECT_WITHIN = 5_000
 const PAGE_WITHIN = 3_000
 /** How often what waits looks again. */
 const LOOK_EVERY = "100 millis"
+/** The edits of a session sent together: those that came within this, or this many. */
+const TRAIL_WITHIN = "50 millis"
+const TRAIL_AT_ONCE = 256
 
 /** The word of `vscode.companion` a window says when no page of Daive takes its ask. */
 export const SAY_OPEN_DAIVE_FIRST = "openDaiveFirst"
@@ -99,6 +104,7 @@ export class Companions extends Context.Service<
       const companion = yield* CompanionPackage
       const workspaces = yield* Workspaces
       const sessions = yield* Sessions
+      const edits = yield* SessionEdits
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const scope = yield* Effect.scope
@@ -109,6 +115,8 @@ export class Companions extends Context.Service<
         { readonly window: number; readonly answer: Deferred.Deferred<Answer> }
       >()
       const clients = new Map<string, Client>()
+      /** What follows each connected window's sessions, by connection. */
+      const followers = yield* FiberMap.make<number>()
       let order = 0
       const nextOrder = () => ++order
 
@@ -209,7 +217,57 @@ export class Companions extends Context.Service<
             }),
           )
           yield* connection.send({ _tag: "Welcome", v: 1, project: socket.project })
+          yield* FiberMap.run(followers, connection.id, follow(connection, folder))
         })
+
+      /**
+       * The edits of `session` for one window: replayed by the core, then as they come, in `Trail`
+       * messages of 512 KiB at most, `reset` on the first. Nothing is kept here.
+       */
+      const trailOf = (
+        connection: CompanionConnection,
+        session: string,
+        titles: ReadonlyMap<string, string>,
+      ) =>
+        Effect.gen(function* () {
+          let reset = true
+          yield* edits.watch(session).pipe(
+            Stream.groupedWithin(TRAIL_AT_ONCE, TRAIL_WITHIN),
+            Stream.runForEach((group) =>
+              Effect.gen(function* () {
+                const messages = trailMessagesOf(session, titles.get(session) ?? "", group, reset)
+                reset = false
+                for (const message of messages) yield* connection.send(message)
+              }),
+            ),
+          )
+        }).pipe(Effect.ignore)
+
+      /**
+       * Follows the sessions held in `folder` (4 at most, the latest first) for one window: a trail
+       * for each, started as a session comes, stopped as it leaves.
+       */
+      const follow = (connection: CompanionConnection, folder: string) =>
+        Effect.gen(function* () {
+          const trails = yield* FiberMap.make<string>()
+          const titles = new Map<string, string>()
+          yield* sessions.changes.pipe(
+            Stream.runForEach((all) =>
+              Effect.gen(function* () {
+                for (const session of all) titles.set(session.id, session.title)
+                const held = sessionsIn(folder, yield* placesOf(all))
+                for (const [id] of [...trails]) {
+                  if (!held.includes(id)) yield* FiberMap.remove(trails, id)
+                }
+                for (const id of held) {
+                  yield* FiberMap.run(trails, id, trailOf(connection, id, titles), {
+                    onlyIfMissing: true,
+                  })
+                }
+              }),
+            ),
+          )
+        }).pipe(Effect.scoped)
 
       const message = (connection: CompanionConnection, message: FromEditor) =>
         Effect.gen(function* () {
@@ -271,12 +329,15 @@ export class Companions extends Context.Service<
         })
 
       const closed = (connection: CompanionConnection) =>
-        SubscriptionRef.update(windows, (all) => {
-          if (!all.has(connection.id)) return all
-          const next = new Map(all)
-          next.delete(connection.id)
-          return next
-        })
+        Effect.andThen(
+          FiberMap.remove(followers, connection.id),
+          SubscriptionRef.update(windows, (all) => {
+            if (!all.has(connection.id)) return all
+            const next = new Map(all)
+            next.delete(connection.id)
+            return next
+          }),
+        )
 
       yield* socket.serve({ message, closed })
 

@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto"
 import { type FSWatcher, lstatSync, readdirSync, readFileSync, watch } from "node:fs"
 import { createConnection, type Socket } from "node:net"
 import { isAbsolute, join } from "node:path"
-import type { Disposable, TextEditor, VsCodeApi } from "./api.ts"
+import type { Disposable, TextDocument, TextEditor, VsCodeApi } from "./api.ts"
+import { EMPTY_TRAIL, keepTrail, linesOfCall, type Trail } from "./marks.ts"
+import { startWhy } from "./why.ts"
 import {
   type FromEditor,
   lineOf,
@@ -14,7 +16,12 @@ import {
 } from "./wire.ts"
 
 /** The words of `vscode.companion` the runtime says itself: each is in the package's `words.json`. */
-export const RUNTIME_WORDS = ["noSession", "openDaiveFirst", "command.mention"] as const
+export const RUNTIME_WORDS = [
+  "noSession",
+  "openDaiveFirst",
+  "command.mention",
+  "linesGone",
+] as const
 
 /** The command that adds the selection, or the line, to my message (`⌥D`). */
 export const MENTION_COMMAND = "daive.mention"
@@ -27,6 +34,9 @@ const AT_AFTER = 200
 const SCAN_EVERY = 5_000
 /** `TextEditorRevealType.InCenter`. */
 const IN_CENTER = 2
+/** How long an `Open` of an edit's lines waits for the trail to know that edit. */
+const TRAIL_WITHIN = 1_000
+const TRAIL_EVERY = 50
 
 /** What a Daive puts in the rendezvous. */
 interface RendezvousFile {
@@ -143,6 +153,9 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
   const disposables: Array<Disposable> = []
   const watchers: Array<FSWatcher> = []
   let latestOpen = -1
+  let trail: Trail = EMPTY_TRAIL
+  /** The Daive (its socket) each session's trail came from: where its asks go back. */
+  const sessionLinks = new Map<string, string>()
   let atTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
 
@@ -197,6 +210,36 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
     return gitApi.toGitUri(file, ref)
   }
 
+  /** Whether the trail knows the call `toolUse`; waits a moment for it when it does not yet. */
+  const knows = async (toolUse: string): Promise<boolean> => {
+    const deadline = Date.now() + TRAIL_WITHIN
+    while (true) {
+      if (trail.edits.some(({ edit }) => edit.toolUse === toolUse)) return true
+      if (Date.now() >= deadline || disposed) return false
+      await new Promise((resolve) => setTimeout(resolve, TRAIL_EVERY))
+    }
+  }
+
+  /**
+   * Where `target` is in `document` now: the lines of its edit (`toolUse`) where they are now,
+   * even moved; `gone` when the trail knows that edit and none of its lines is left. Else its line.
+   */
+  const whereNow = async (
+    document: TextDocument,
+    target: WireOpenAt,
+  ): Promise<{
+    readonly line: number
+    readonly endLine: number | null
+    readonly gone: boolean
+  }> => {
+    const given = { line: target.line ?? 1, endLine: target.endLine, gone: false }
+    if (target.toolUse === null || !(await knows(target.toolUse))) return given
+    const lines = linesOfCall(why.marksOf(document), target.toolUse)
+    return lines === null
+      ? { ...given, gone: true }
+      : { line: lines.from, endLine: lines.to, gone: false }
+  }
+
   const open = async (link: Link, n: number, target: WireOpenAt, focus: boolean) => {
     latestOpen = n
     const answer = (ok: boolean, gone: boolean) => send(link, { _tag: "Opened", n, ok, gone })
@@ -207,16 +250,20 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
       const document = await api.workspace.openTextDocument(uri)
       // A later request came meanwhile: it wins.
       if (n !== latestOpen) return answer(true, false)
-      const line = target.line ?? 1
-      const gone = line > document.lineCount
+      const now = await whereNow(document, target)
+      if (n !== latestOpen) return answer(true, false)
+      const line = now.line
+      const endLine = now.endLine
+      const gone = now.gone || line > document.lineCount
+      if (gone) say("linesGone")
       const first = Math.max(0, Math.min(line, document.lineCount) - 1)
       const last =
-        target.endLine === null || gone
+        endLine === null || gone
           ? first
-          : Math.max(first, Math.min(target.endLine, document.lineCount) - 1)
+          : Math.max(first, Math.min(endLine, document.lineCount) - 1)
       const column = Math.max(0, (target.column ?? 1) - 1)
       const selection =
-        target.endLine === null || gone
+        endLine === null || gone
           ? new api.Selection(first, gone ? 0 : column, first, gone ? 0 : column)
           : new api.Selection(first, 0, last, document.lineAt(last).text.length)
       if (target.diffWith !== null && !gone) {
@@ -261,8 +308,14 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
       case "Say":
         say(message.key, message.params)
         return
+      case "Trail":
+        if (!link.welcomed) return
+        trail = keepTrail(trail, message)
+        sessionLinks.set(message.session, key)
+        why.refresh()
+        return
       default:
-        // The trail and what a later version says: not this step's.
+        // What a later version says.
         return
     }
   }
@@ -347,7 +400,23 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
     if (!sent) say("noSession")
   }
 
+  const why = startWhy({
+    api,
+    word: (key, params) => wordOf(words, key, params),
+    trail: () => trail,
+    send: (session, message) => {
+      const link = links.get(sessionLinks.get(session) ?? "")
+      if (link?.welcomed === true) {
+        send(link, message)
+        return true
+      }
+      return sendToWelcomed(message)
+    },
+    say,
+  })
+
   disposables.push(
+    why,
     api.commands.registerCommand(MENTION_COMMAND, () => mention(api.window.activeTextEditor)),
     api.window.onDidChangeWindowState((state) => {
       if (state.focused) scan()

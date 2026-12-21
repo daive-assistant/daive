@@ -415,4 +415,158 @@ describe("the sandbox of the VS Code example", () => {
         }).pipe(Effect.timeout("5 seconds"))
       }),
   )
+
+  it.live(
+    "Why is this line here: turn 1's sentence follows its moved lines, and brings the page back to it",
+    () =>
+      Effect.gen(function* () {
+        const sandbox = yield* sandboxClient
+        const sessions = yield* HeldSessions
+        const hub = yield* SandboxScripted
+        const client = yield* pluginClient(VsCode)
+        const { home } = yield* sandbox.ListSandboxInfo()
+        const userHome = join(home, USER_HOME)
+        const folder = join(home, "repos", REPO)
+        const file = join(folder, WEBHOOKS_FILE)
+        const ask = (asked: Readonly<Record<string, unknown>>) =>
+          appendFileSync(join(userHome, HOST_COMMANDS), `${JSON.stringify(asked)}\n`)
+
+        yield* client.AddCompanion()
+        yield* until(client.WatchEditors(), (state) => state.mine?.companion === "current")
+        yield* sandbox.PlayConversation({ conversation: "signs-webhooks" })
+        const session = yield* sessions.create({
+          cwd: folder,
+          title: "Sign the outgoing webhooks",
+          grant: ME_GRANT,
+        })
+        yield* sessions.send(session.id, "Sign the webhooks, and check the receivers.")
+        yield* Effect.gen(function* () {
+          while (!hub.waitedFor.includes("go-on")) yield* Effect.sleep("5 millis")
+        }).pipe(Effect.timeout("10 seconds"))
+        const first = yield* sessions.watch(session.id).pipe(
+          Stream.filter(({ event }) => event._tag === "ToolUse" && event.tool === "Edit"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.timeout("10 seconds"),
+        )
+        if (first.event._tag !== "ToolUse") return assert.fail("not an edit")
+        const toolUse = first.event.id
+        const input = first.event.input as {
+          readonly file_path: string
+          readonly old_string: string
+          readonly new_string: string
+        }
+        const openAt = (line: number | null, find: ReturnType<typeof findOf> | null) =>
+          client.OpenEditor({
+            folder,
+            at: {
+              file: WEBHOOKS_FILE,
+              line,
+              column: null,
+              endLine: line === null ? null : line + 2,
+              find,
+              diffWith: null,
+              toolUse,
+            },
+            where: "window",
+          })
+        yield* openAt(null, findOf(input))
+
+        // The kinds of decoration: the bar on the lines, the words at the end of the cursor's.
+        const types = yield* eventually(() => {
+          const made = hostEvents(userHome).filter((event) => event.event === "decorationType")
+          return made.length >= 2 ? made : undefined
+        })
+        const bar = types.find(
+          (event) => (event.options as { isWholeLine?: boolean }).isWholeLine === true,
+        )?.key
+        const words = types.find((event) => event.key !== bar)?.key
+        interface Painted {
+          readonly from: number
+          readonly to: number
+          readonly text: string | null
+          readonly hover: string | null
+          readonly trusted: { readonly enabledCommands: ReadonlyArray<string> } | null
+        }
+        /** What the editor of the file shows last of a kind of decoration. */
+        const painted = (type: unknown): ReadonlyArray<Painted> | undefined => {
+          const last = hostEvents(userHome)
+            .filter(
+              (event) => event.event === "decorated" && event.type === type && event.file === file,
+            )
+            .at(-1)
+          return last === undefined ? undefined : (last.marks as ReadonlyArray<Painted>)
+        }
+        const sentence =
+          "The body is sent unsigned from one place. I sign it there with the shared secret."
+        const signed = yield* eventually(() =>
+          painted(bar)?.find((mark) => mark.from === 41 && mark.to === 43),
+        )
+        assert.include(signed.hover ?? "", "command:daive.show?")
+        assert.include(signed.hover ?? "", "Claude · turn 1 · ")
+        assert.deepStrictEqual(signed.trusted?.enabledCommands, [
+          "daive.show",
+          "daive.showChange",
+          "daive.ask",
+        ])
+        const shown = yield* eventually(() =>
+          hostEvents(userHome).find((event) => event.event === "shown"),
+        )
+        assert.deepStrictEqual([shown.from, shown.to], [41, 43])
+        const atCursor = yield* eventually(() =>
+          painted(words)?.find((mark) => mark.text !== null && mark.from === 43),
+        )
+        assert.strictEqual(atCursor.text, `Claude · turn 1 · ${sentence.slice(0, 59).trimEnd()}…`)
+
+        // Twelve lines written above: the bar and the sentence follow the signed lines.
+        yield* sandbox.Happen({ cue: "go-on" })
+        const moved = yield* eventually(() =>
+          painted(bar)?.find((mark) => mark.from === 53 && mark.to === 55),
+        )
+        assert.include(moved.hover ?? "", "Claude · turn 1 · ")
+        assert.isUndefined(painted(bar)?.find((mark) => mark.from === 41 && mark.to === 43))
+        ask({ cursor: 54 })
+        const followed = yield* eventually(() =>
+          painted(words)?.find((mark) => mark.text !== null && mark.from === 54),
+        )
+        assert.include(followed.text ?? "", "Claude · turn 1 · The body is sent unsigned")
+
+        // `⧉` of the edit goes where its lines are now, even from the line it had.
+        const before = hostEvents(userHome).filter((event) => event.event === "shown").length
+        yield* openAt(41, null)
+        const again = yield* eventually(() => {
+          const all = hostEvents(userHome).filter((event) => event.event === "shown")
+          return all.length > before ? all.at(-1) : undefined
+        })
+        assert.deepStrictEqual([again.file, again.from, again.to], [file, 53, 55])
+
+        // The hover's links: the page goes to the sentence, my message gets the lines.
+        const asks = yield* Ref.make<ReadonlyArray<EditorAsk>>([])
+        const listening = yield* client.WatchEditorAsks({ client: "page" }).pipe(
+          Stream.runForEach((one) => Ref.update(asks, (all) => [...all, one])),
+          Effect.forkScoped,
+        )
+        yield* Effect.sleep("300 millis")
+        yield* client.Focused({ client: "page" })
+        ask({ command: "daive.show", args: [{ file, line: 54 }] })
+        const show = yield* eventually(() => Effect.runSync(Ref.get(asks))[0])
+        if (show._tag !== "Show") return assert.fail("not a show")
+        assert.deepStrictEqual([show.session, show.seq], [session.id, first.seq])
+        ask({ command: "daive.ask" })
+        const mention = yield* eventually(() => Effect.runSync(Ref.get(asks))[1])
+        if (mention._tag !== "Mention") return assert.fail("not a mention")
+        assert.strictEqual(mention.text, "@src/webhooks.ts#53-55 (turn 1) ")
+        yield* Fiber.interrupt(listening)
+
+        // Show the change: the file against itself, the edit put back to what it replaced.
+        ask({ command: "daive.showChange" })
+        const change = yield* eventually(() =>
+          hostEvents(userHome).find((event) => event.event === "diff"),
+        )
+        assert.match(String(change.left), /^daive-before:/)
+        assert.strictEqual(change.file, file)
+        assert.notInclude(String(change.leftText), "const stamp")
+        assert.include(String(change.leftText), "export const verify")
+      }).pipe(Effect.provide(SandboxTestApp({ project: PROJECT, seed: "ready" })), Effect.scoped),
+  )
 })
