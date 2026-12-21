@@ -180,6 +180,40 @@ export const LoopsMessages = defineMessages("loops", {
 
     "shortcut.group": "Loop",
 
+    "try.button": "Try it",
+    "try.stop": "Stop",
+    "try.before": "Try the check once: Daive shows what it says now.",
+    "try.noCheck": "Write a check to try it.",
+    "try.noPlace": "Choose where it runs to try it.",
+    "try.running": "Running",
+    "try.exit": (p: { code: number; duration: string }) => `Exit ${p.code} · ${p.duration}`,
+    "try.timedOut": (p: { duration: string }) => `Timed out · ${p.duration}`,
+    "try.notStarted": "Did not start",
+    "try.stopped": "Stopped",
+    "try.slow": "Still running. I can launch without waiting.",
+    "try.notRun": "The check did not run. Fix the command first.",
+    "try.passes": "It already passes. There is nothing to loop on yet.",
+    "try.noMatch": (p: { words: string }) => `No number matches “${p.words}” in this output.`,
+    "try.empty": "It printed nothing.",
+    "try.output": "What the check said. Each number can be the goal.",
+    "try.number": (p: { text: string; context: string }) =>
+      `${p.text}, in “${p.context}”. Use as the goal.`,
+    "try.failed": "The check could not be tried.",
+    "try.beside": "Works beside this conversation: rounds wait while it works.",
+
+    "sum.starts": (p: { value: string }) => `Starts at ${p.value}.`,
+    "sum.doneAt": (p: { goal: string }) => `Done at ${p.goal}.`,
+    "sum.doneAtMost": (p: { goal: string }) => `Done at ${p.goal} or less.`,
+    "sum.doneAtLeast": (p: { goal: string }) => `Done at ${p.goal} or more.`,
+    "sum.asks": (p: { n: number }, f: Formatters) =>
+      `Asks me after ${f.number(p.n)} rounds without a better number.`,
+    "sum.noNumber": (p: { n: number }, f: Formatters) =>
+      `Without a number, it asks me after ${f.number(p.n)} rounds that do not pass. Point at a number to follow progress.`,
+    "sum.claude": "Claude reruns the check through Daive; other commands it runs ask me first.",
+    "sum.claudeAuto": "Claude reruns the check through Daive.",
+    "sum.holds": (p: { workspace: string }) =>
+      `It holds ${p.workspace} until it ends: other runs there wait.`,
+
     "order.notWaiting": "This loop is not waiting.",
     "order.notForMe": "This loop is not waiting for me.",
     "order.ended": "This loop has ended.",
