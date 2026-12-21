@@ -1,4 +1,4 @@
-import { Issue, Refused } from "@daive/sdk/contracts"
+import { Issue, LaunchRequest, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { WorkflowDocument } from "./document.ts"
@@ -40,6 +40,31 @@ export const RunWorkflow = Schema.Struct({
   bench: Schema.NullOr(Schema.String),
 })
 export type RunWorkflow = typeof RunWorkflow.Type
+
+/**
+ * What a bench keeps of its last try (`traces/<id>.json` of the plugin's data, beside its draft,
+ * never in git): how it was launched, the run whose kept steps the next try starts again from,
+ * the finished runs it adopts by step, and how many items each `each` tries.
+ */
+export const Trace = Schema.Struct({
+  version: Schema.Literal(1),
+  request: Schema.NullOr(LaunchRequest),
+  run: Schema.NullOr(Schema.String),
+  adopt: Schema.Record(Schema.String, Schema.String),
+  items: Schema.NullOr(Schema.Int),
+})
+export type Trace = typeof Trace.Type
+
+/**
+ * What the next try does with a step, and why (`fatesOf`): `kept`, the same as the last try
+ * (`same`); or it `runs`, because it changed, its action changed, a step before it runs
+ * (`after`), it failed last time, or it never ran (or cannot be kept: a read, a question, a wait).
+ */
+export const Fate = Schema.Struct({
+  fate: Schema.Literals(["kept", "runs"]),
+  why: Schema.Literals(["same", "changed", "actionChanged", "after", "failed", "never"]),
+})
+export type Fate = typeof Fate.Type
 
 /** What the workflows' pages ask the plugin's server side. */
 export class WorkflowRpcs extends RpcGroup.make(
