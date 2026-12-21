@@ -8,6 +8,7 @@ import {
   heldSessionsAtom,
   useHost,
   useShortcut,
+  useShowing,
 } from "@daive/sdk/web"
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
@@ -19,6 +20,7 @@ import { Shelf } from "../components/Shelf.tsx"
 import type { TileActions } from "../components/TileFrame.tsx"
 import { useHand } from "../components/useHand.tsx"
 import { useHold } from "../components/useHold.tsx"
+import { useQuiet } from "../components/useQuiet.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
 import { countsAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
 import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
@@ -97,7 +99,9 @@ const useLate = (waiting: boolean): boolean => {
  * grid; what ended leaves 10 minutes after I saw it, 4 hours if I never did, on one timer. A
  * digit held (or Space on a tile) shows its tile for a glance and gives the wall back on release;
  * typed, Enter and a click open a tile to write in; `⇧` + digit gives the focused tile that seat;
- * `x` takes it off the wall, `c` starts a new session.
+ * `x` takes it off the wall, `c` starts a new session. A seated session is glanced at: while the
+ * window shows and has the focus, it makes no toast and its notifications stay unread on the desk;
+ * only a tile my hand opens reads them.
  */
 export const MultiplexPage = () => {
   const t = useT(M)
@@ -119,6 +123,7 @@ export const MultiplexPage = () => {
   const [lostAt, setLostAt] = useState<number | null>(null)
   const [said, setSaid] = useState("")
   const container = useRef<HTMLDivElement | null>(null)
+  const quiet = useQuiet()
 
   const list: ReadonlyArray<WallTile> | null = AsyncResult.isSuccess(tiles) ? tiles.value : null
   // No seat changes while the connection is lost: what shows is as of then.
@@ -393,6 +398,16 @@ export const MultiplexPage = () => {
   )
 
   const present = useMemo(() => new Set((list ?? []).map((tile) => tile.id)), [list])
+  // Seated, a session is shown without being read: no toast while the window has the focus.
+  const seatedPaths = useMemo(
+    () =>
+      wall.seats.flatMap((id) => {
+        const session = id === null || !present.has(id) ? null : sessionOfNode(id)
+        return session === null ? [] : [`/sessions/${session}`]
+      }),
+    [wall.seats, present],
+  )
+  useShowing(seatedPaths, { glance: true })
   const off = wall.off.filter((id) => present.has(id))
   const seatedCount = wall.seats.filter((id) => id !== null && present.has(id)).length
   const late = useLate(list === null && !AsyncResult.isFailure(tiles))
@@ -423,6 +438,7 @@ export const MultiplexPage = () => {
         focused={focused}
         frozen={!fresh}
         actions={actions}
+        quiet={quiet}
         onFocusTile={focusTile}
         onSpace={(id) => hold.down(id, "space")}
       />

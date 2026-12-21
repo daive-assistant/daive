@@ -1,60 +1,107 @@
-import { plainLine, type Session } from "@daive/sdk/contracts"
-import { useText } from "@daive/sdk/i18n/react"
-import { SessionClash } from "@daive/sdk/web"
+import type { Session } from "@daive/sdk/contracts"
+import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
+import { SessionClash, SessionGlimpse } from "@daive/sdk/web"
+import { useAtomValue } from "@effect/atom-react"
+import { useEffect, useRef } from "react"
+import { MultiplexMessages } from "../../messages.ts"
+import { quietOfAtom } from "../data/quiet.ts"
 import type { WallTile } from "../model/sessionTiles.ts"
+import type { QuietControl } from "./useQuiet.tsx"
 
-/** How much of a line from Claude a tile shows. */
-const LINE_MAX = 200
+/** The most lines of what a session did a tile shows: from 200 px high. */
+const GLIMPSE_ROWS = 8
 
-/** What a session did last, as one plain line: its tool and what it acted on. */
-const lastActionOf = (session: Session): string | null =>
-  session.lastTool === null
-    ? null
-    : plainLine(
-        session.lastTool.target === null
-          ? session.lastTool.tool
-          : `${session.lastTool.tool}  ${session.lastTool.target}`,
-        LINE_MAX,
-      )
+/**
+ * Which of the glimpse's lines show, by the tile's height (`@container`), never by a state: the
+ * last one from 88 px, the last three from 120 px, all eight from 200 px.
+ */
+const GLIMPSE_DENSITY = [
+  "[&_li]:hidden",
+  "[&_li:last-child]:flex",
+  "[@container(min-height:120px)]:[&_li:nth-last-child(-n+3)]:flex",
+  "[@container(min-height:200px)]:[&_li:nth-last-child(-n+8)]:flex",
+].join(" ")
+
+/**
+ * What a session did, followed for `quiet`: mounted, it tells the wall's quiet timer; each change
+ * of its lines is something new.
+ */
+const Glimpse = ({
+  id,
+  session,
+  follow,
+  quiet,
+}: {
+  readonly id: string
+  readonly session: Session
+  /** It works: its silence is told. */
+  readonly follow: boolean
+  readonly quiet: QuietControl
+}) => {
+  const box = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const element = box.current
+    if (!follow || element === null) return
+    quiet.moved(id, Date.now())
+    if (typeof MutationObserver === "undefined") return () => quiet.forget(id)
+    const observer = new MutationObserver(() => quiet.moved(id, Date.now()))
+    observer.observe(element, { childList: true, subtree: true, characterData: true })
+    return () => {
+      observer.disconnect()
+      quiet.forget(id)
+    }
+  }, [id, follow, quiet])
+  return (
+    <div ref={box} className={`flex min-h-0 flex-col justify-end overflow-hidden ${GLIMPSE_DENSITY}`}>
+      <SessionGlimpse session={session} rows={GLIMPSE_ROWS} />
+    </div>
+  )
+}
 
 /**
  * A tile at rest, the summary and the live one in one component: the density is the tile's height
- * (`@container`), never a state. Under 88 px: its title and where it works; from 88 px, what it did
- * last; from 120 px, Claude's last words or why it waits, and a clash with another worktree. Text
- * from outside goes through `plainLine`.
+ * (`@container`), never a state. Under 88 px: its title and where it works, and nothing is read;
+ * from 88 px, what it did last (`Host.SessionGlimpse`, mounted only then: `glimpse`); from 120 px,
+ * the last three, why it waits, and a clash with another worktree; from 200 px, up to eight. At
+ * work and with nothing new for two minutes, it says `quiet 3m`. Text from outside goes through
+ * `plainLine`.
  */
 export const TileFace = ({
   tile,
   session,
+  glimpse,
+  quiet,
 }: {
   readonly tile: WallTile
   readonly session: Session | null
+  /** The tile is 88 px high or more: what its session did is read and shown. */
+  readonly glimpse: boolean
+  readonly quiet: QuietControl
 }) => {
+  const t = useT(MultiplexMessages)
   const text = useText()
-  const action = session === null ? null : lastActionOf(session)
-  const words =
-    session?.lastWords === null || session === null ? null : plainLine(session.lastWords, LINE_MAX)
+  const f = useFormatters()
+  const working = tile.state === "working"
+  const quietFor = useAtomValue(quietOfAtom(tile.id))
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden px-3 pb-2">
       <p className="truncate text-small font-medium text-primary">{text(tile.title)}</p>
       {tile.detail === null ? null : (
         <p className="truncate text-caption text-tertiary">{text(tile.detail)}</p>
       )}
-      {action === null ? null : (
-        <p className="hidden truncate font-mono text-caption text-secondary [@container(min-height:88px)]:block">
-          {action}
-        </p>
-      )}
       {tile.why === null ? null : (
         <p className="hidden text-caption text-secondary [@container(min-height:120px)]:block">
           {text(tile.why)}
         </p>
       )}
-      {words === null ? null : (
-        <p className="hidden line-clamp-3 text-caption text-secondary [@container(min-height:120px)]:block">
-          “{words}”
+      {glimpse && session !== null ? (
+        <Glimpse id={tile.id} session={session} follow={working} quiet={quiet} />
+      ) : null}
+      {working && glimpse && quietFor !== null ? (
+        <p className="shrink-0 text-caption text-tertiary">
+          {t("quiet", { for: f.duration(quietFor) })}
         </p>
-      )}
+      ) : null}
       {session === null ? null : (
         <div className="hidden pt-1 [@container(min-height:120px)]:block">
           <SessionClash session={session.id} compact />
