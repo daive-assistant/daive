@@ -43,8 +43,10 @@ import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   ActionsNow,
   AUTOMATION_CHANGED_KIND,
+  AUTOMATION_DRY_RUNS_KIND,
   AutomationNotices,
   changedNoticeKey,
+  dryRunsNoticeKey,
   FIRINGS_FILE_NAME,
   RULES_FILE_NAME,
   Rules,
@@ -1370,6 +1372,181 @@ describe("a rule that starts at a time", () => {
           }),
         )
         assert.isAbove(moved.since, saved.since)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+})
+
+/** The issue kind and an action kind `acme` that says it can run dry, its one action `triage`. */
+const registerDry = (body: ActionKind["start"]) =>
+  Effect.gen(function* () {
+    const catalog = yield* Catalog
+    yield* catalog.registerTargetKind("acme", issueKind)
+    yield* catalog.registerActionKind("acme", {
+      kind: "acme",
+      label: literal("Acme"),
+      definitions: Stream.concat(Stream.make([triage]), Stream.never),
+      dryRuns: true,
+      start: body,
+    })
+  })
+
+/** The issue `id` of the tracker. */
+const issue = (id: number): EntityRef => ({ kind: "acme.issue", id: String(id) })
+
+describe("a rule that starts as a dry run", () => {
+  it.live(
+    "starts on its own as a dry run, skips what comes while five wait for me, tells me once",
+    () =>
+      withHome((home, folder) => {
+        const kept = told()
+        return Effect.gen(function* () {
+          yield* registerDry(() => Effect.void)
+          const client = yield* RpcTest.makeClient(TriggerRpcs)
+          const saved = yield* client.SaveRule({ rule: rule({ start: "shadow" }) })
+          assert.isNotNull(saved.shadow ?? null)
+          assert.isUndefined((saved as { start?: unknown }).start)
+          yield* standingOf("core", "r-1", (one) => one === "shadow")
+
+          const runs: Array<string> = []
+          for (const n of [1, 2, 3, 4, 5]) {
+            const fired = yield* firingOf(yield* ping(issue(n)), "r-1", "core")
+            assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "shadow"])
+            const run = yield* succeeded(fired.run)
+            // A dry run, the rule behind it: what it would write is held, never sent.
+            assert.deepStrictEqual([run.grant.shadow, run.grant.behind], [true, "rule"])
+            runs.push(run.id)
+          }
+          // Five I have not looked at: the sixth is skipped, never left to wait for me.
+          const sixth = yield* firingOf(yield* ping(issue(6)), "r-1", "core")
+          assert.deepStrictEqual(
+            [sixth.outcome, keyOf(sixth.note)],
+            ["skipped", "core.triggers.note.dryRunsToReview"],
+          )
+          yield* eventually(
+            Effect.sync(() => kept.notices.filter((one) => one.kind === AUTOMATION_DRY_RUNS_KIND)),
+            (told) => told.length > 0,
+          )
+          const notices = kept.notices.filter((one) => one.kind === AUTOMATION_DRY_RUNS_KIND)
+          assert.deepStrictEqual(
+            notices.map((one) => [one.key, one.href]),
+            [[dryRunsNoticeKey("core/r-1"), "/automations?rule=core%2Fr-1"]],
+          )
+
+          const listed = yield* client.ListDryRuns({ owner: "core", rule: "r-1" })
+          assert.deepStrictEqual(
+            [listed.total, listed.unseen, listed.failed, listed.held],
+            [5, 5, 0, 0],
+          )
+          assert.deepStrictEqual(listed.runs.map((one) => one.run.id).toSorted(), runs.toSorted())
+          assert.isTrue(listed.runs.every((one) => one.run.shadow === true))
+
+          // I look at them: it starts again, and its notice is read.
+          const newest = Math.max(...listed.runs.map((one) => one.run.createdAt))
+          yield* client.SeenDryRuns({ owner: "core", rule: "r-1", upTo: newest })
+          const looked = yield* client.ListDryRuns({ owner: "core", rule: "r-1" })
+          assert.strictEqual(looked.unseen, 0)
+          yield* eventually(
+            Effect.sync(() => kept.ended),
+            (ended) => ended.includes(dryRunsNoticeKey("core/r-1")),
+          )
+          const seventh = yield* firingOf(yield* ping(issue(7)), "r-1", "core")
+          assert.deepStrictEqual([seventh.outcome, seventh.mode], ["started", "shadow"])
+          assert.strictEqual(
+            kept.notices.filter((one) => one.kind === AUTOMATION_DRY_RUNS_KIND).length,
+            1,
+          )
+          // What is gone is refused.
+          const gone = yield* client.ListDryRuns({ owner: "core", rule: "nope" }).pipe(Effect.flip)
+          assert.strictEqual(keyOf(gone.message), "core.triggers.release.ruleGone")
+        }).pipe(
+          Effect.provide(triggersApp(home, [workspaceAt("api", folder)], kept)),
+          Effect.scoped,
+        )
+      }),
+  )
+
+  it.live("counts its dry runs of the day apart; goes live both ways, and back with Undo", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDry(() => Effect.void)
+        yield* setGuardrails({ perRuleDay: 2 })
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        yield* client.SaveRule({ rule: rule({ start: "shadow" }) })
+        for (const n of [1, 2]) {
+          const fired = yield* firingOf(yield* ping(issue(n)), "r-1", "core")
+          yield* succeeded(fired.run)
+        }
+        const capped = yield* firingOf(yield* ping(issue(3)), "r-1", "core")
+        assert.deepStrictEqual(
+          [capped.outcome, keyOf(capped.note)],
+          ["skipped", "core.triggers.note.dryRunCap"],
+        )
+
+        // Go live, alone: the cap of the day is not eaten by its dry runs.
+        yield* client.AllowAlone({ owner: "core", rule: "r-1", seen: yield* seenNow("core") })
+        const live = yield* standingOf("core", "r-1", (one) => one === "alone")
+        assert.isNull(live.shadow ?? null)
+        const alone = yield* firingOf(yield* ping(issue(4)), "r-1", "core")
+        assert.deepStrictEqual([alone.outcome, alone.mode], ["started", "alone"])
+        const real = yield* succeeded(alone.run)
+        assert.isFalse(real.grant.shadow)
+
+        // Undo: a dry run again, my yes dropped; its dry runs of the day still counted.
+        yield* client.DryRunRule({ owner: "core", rule: "r-1" })
+        const again = yield* standingOf("core", "r-1", (one) => one === "shadow")
+        assert.isNull(again.allowed)
+        const still = yield* firingOf(yield* ping(issue(5)), "r-1", "core")
+        assert.deepStrictEqual(
+          [still.outcome, keyOf(still.note)],
+          ["skipped", "core.triggers.note.dryRunCap"],
+        )
+
+        // Go live, asking first: its next run waits for my go-ahead.
+        yield* client.AskFirst({ owner: "core", rule: "r-1" })
+        yield* standingOf("core", "r-1", (one) => one === "ask")
+        const asks = yield* firingOf(yield* ping(issue(6)), "r-1", "core")
+        assert.deepStrictEqual([asks.outcome, asks.mode], ["held", "ask"])
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("a plugin's new rule may start as a dry run; saving it again changes nothing", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDry(() => Effect.void)
+        const facet = rulesFacetOf(yield* Rules, yield* TriggerEngine, yield* Preferences, "acme")
+        const [born] = yield* facet.replace([rule({ start: "shadow" })])
+        assert.isNotNull(born?.shadow ?? null)
+        // `start` is read when it is created, never after.
+        const [kept] = yield* facet.replace([rule({ start: "ask", name: "Renamed" })])
+        assert.deepStrictEqual(kept?.shadow, born?.shadow)
+        const fired = yield* firingOf(yield* ping())
+        assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "shadow"])
+
+        // I let it go live, alone: what it saves again keeps my choice.
+        yield* (yield* Rules).allow("acme", "r-1", yield* seenNow("acme"))
+        const [live] = yield* facet.replace([rule({ start: "shadow", name: "Again" })])
+        assert.isNull(live?.shadow ?? null)
+        assert.isNotNull(live?.allowed ?? null)
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
+    ),
+  )
+
+  it.live("Dry run again makes a run that waits for my go-ahead a dry run", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDry(() => Effect.void)
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        yield* client.SaveRule({ rule: rule() })
+        const waits = yield* firingOf(yield* ping(), "r-1", "core")
+        assert.strictEqual(waits.outcome, "held")
+        yield* client.DryRunRule({ owner: "core", rule: "r-1" })
+        const shadowed = yield* (yield* Runs).get(waits.run ?? "")
+        assert.isTrue(shadowed.grant.shadow)
+        yield* approve(waits.run ?? "")
+        const ran = yield* succeeded(waits.run)
+        assert.deepStrictEqual([ran.grant.shadow, ran.grant.behind], [true, "me"])
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )

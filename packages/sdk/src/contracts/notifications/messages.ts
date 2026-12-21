@@ -32,5 +32,9 @@ export const NotificationsMessages = defineMessages("core.notifications", {
     /** An automation I let start alone no longer does: the rule's name is the person's own. */
     "notice.changed.title": (p: { rule: string }) => `“${p.rule}” no longer starts alone`,
     "notice.changed.body": "Its action changed since my yes.",
+    /** An automation that starts as a dry run stopped: its dry runs wait for me to look. */
+    "notice.dryRuns.title": (p: { rule: string; count: number }) =>
+      `“${p.rule}” has ${p.count} dry runs to look at`,
+    "notice.dryRuns.body": "It skips what happens until I look at them.",
   },
 })

@@ -154,7 +154,16 @@ describe("rules and firings", () => {
   it("serves the rules of the core beside the firings", () => {
     assert.deepStrictEqual(
       [...TriggerRpcs.requests.keys()],
-      ["WatchAutomations", "SaveRule", "AllowAlone", "AskFirst", "DeleteRule"],
+      [
+        "WatchAutomations",
+        "SaveRule",
+        "AllowAlone",
+        "AskFirst",
+        "DeleteRule",
+        "ListDryRuns",
+        "SeenDryRuns",
+        "DryRunRule",
+      ],
     )
   })
 })

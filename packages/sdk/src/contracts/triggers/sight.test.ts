@@ -83,6 +83,13 @@ describe("what I see when I let a rule start alone", () => {
 describe("where a rule stands", () => {
   const yes = (saw: AloneSight | null): Allowed => ({ at: 1, saw })
 
+  it("is a dry run while it starts as one, whatever my yes and its action", () => {
+    const shadow = { since: 1, seenAt: 1 }
+    assert.strictEqual(standingOf(null, sightOf(), shadow), "shadow")
+    assert.strictEqual(standingOf(yes(sightOf()), null, shadow), "shadow")
+    assert.strictEqual(standingOf(yes(sightOf()), sightOf(), null), "alone")
+  })
+
   it("asks without my yes, even with its action unknown", () => {
     assert.strictEqual(standingOf(null, sightOf()), "ask")
     assert.strictEqual(standingOf(null, null), "ask")

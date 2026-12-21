@@ -36,10 +36,21 @@ export const runNoticeKey = (id: string): string => `run:${id}`
  * waits `forMe: false`) says nothing either, nor does a run I paused, nor a child run: its parent
  * speaks for it. A run launched from a session leads to that session, where its card is; its end
  * says nothing while that session owes it (`tell`): Claude reads it there, and `RunReports` sends
- * `endNoticeOf` itself when nobody will be woken.
+ * `endNoticeOf` itself when nobody will be woken. A dry run a rule launched on its own ends in
+ * silence.
  */
 export const noticeOf = (run: Run): NewNotification | null => {
   if (run.parent !== null) return null
+  // A dry run a rule launched on its own ends in silence: its rule's page shows it, and tells me
+  // once its dry runs wait for me. A dry run I launch tells me it ended: I wait for it.
+  if (
+    run.grant.shadow &&
+    run.launchedBy._tag === "Rule" &&
+    run.launchedBy.released !== true &&
+    (run.status === "succeeded" || run.status === "failed")
+  ) {
+    return null
+  }
   if (
     run.launchedBy._tag === "Session" &&
     run.tell !== null &&

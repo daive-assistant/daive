@@ -260,6 +260,17 @@ describe("noticeOf", () => {
     assert.strictEqual(noticeOf(runOf("succeeded"))?.kind, "run.succeeded")
   })
 
+  it("says nothing of a dry run a rule launched on its own once it ends; mine tells me", () => {
+    const by = { _tag: "Rule", rule: "core/r-1", event: "e", depth: 1 } as const
+    const dry = { launchedBy: by, grant: { ...runOf("succeeded").grant, shadow: true } }
+    assert.isNull(noticeOf(runOf("succeeded", dry)))
+    assert.isNull(noticeOf(runOf("failed", dry)))
+    const released = { ...dry, launchedBy: { ...by, released: true } }
+    assert.strictEqual(noticeOf(runOf("succeeded", released))?.kind, "run.succeeded")
+    const mine = { grant: dry.grant }
+    assert.strictEqual(noticeOf(runOf("succeeded", mine))?.kind, "run.succeeded")
+  })
+
   it("says that a run gave its output, never what it is", () => {
     const outputForm = { form: { form: "text" as const }, specs: [], version: null }
     const notice = noticeOf(

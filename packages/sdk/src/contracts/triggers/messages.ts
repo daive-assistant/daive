@@ -45,6 +45,15 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "note.depth": (p: { depth: number }) =>
       `Not launched: ${p.depth} automations in a row, the limit.`,
     "note.busy": "Not launched: the same action already runs on this target.",
+    /** A dry run of a rule skipped: its dry runs of the day reached the cap. */
+    "note.dryRunCap": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Not launched: this automation made 1 dry run today, the cap.",
+        other: `Not launched: this automation made ${p.count} dry runs today, the cap.`,
+      }),
+    /** A dry run of a rule skipped: the dry runs before it still wait for me to look. */
+    "note.dryRunsToReview": (p: { count: number }) =>
+      `Not launched: ${p.count} dry runs wait for me to look at them.`,
     "note.crowded": (p: { count: number }, f: Formatters) =>
       `Not launched: ${f.number(p.count)} runs of this automation already wait.`,
     "note.workspace": "Not launched: the workspace it runs in must be chosen.",
@@ -65,5 +74,9 @@ export const TriggersMessages = defineMessages("core.triggers", {
     "notice.changedLabel": "Automation no longer alone",
     "notice.changedHelp":
       "An automation I let start alone changed since my yes, and asks me again.",
+    /** The notice kind `automation.dryRuns`, in Settings › Notifications. */
+    "notice.dryRunsLabel": "Dry runs to look at",
+    "notice.dryRunsHelp":
+      "An automation that starts as a dry run made 5 I have not looked at, and skips what happens until I do.",
   },
 })

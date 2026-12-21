@@ -6,6 +6,7 @@ import {
   type Allowed,
   aloneSightOf,
   type DaiveEvent,
+  DRY_RUNS_BEFORE_REVIEW,
   EventCursor,
   Firing,
   type FiringDue,
@@ -17,6 +18,8 @@ import {
   type LaunchedBy,
   type Need,
   Rule,
+  type RuleMode,
+  type RuleShadow,
   type RuleSpec,
   type RunStatus,
   standingOf,
@@ -112,11 +115,22 @@ const anotherTime = (previous: Rule, spec: RuleSpec): boolean =>
     JSON.stringify(previous.schedule.when) !== JSON.stringify(spec.schedule.when))
 
 /**
+ * `rule` starting as a dry run (`shadow`), or live (`null`): the key is left out when it is live,
+ * as a rule kept before dry runs reads.
+ */
+export const withShadow = (rule: Rule, shadow: RuleShadow | null): Rule => {
+  const { shadow: _, ...rest } = rule
+  return shadow === null ? rest : { ...rest, shadow }
+}
+
+/**
  * `spec` saved by `owner` over `previous` (`undefined`: a new one). It fires only from `now` on
  * when it is new, enabled again, fires on an event it did not, or starts at another time (or at a
- * time, where it fired on events): what already happened, or was already due, fires nothing. My yes to its starting alone is `previous`'s: whoever saves a rule neither keeps one it
- * did not have nor gives one (`allowedRule` alone does, on my gesture). Removed and saved again,
- * it asks first.
+ * time, where it fired on events): what already happened, or was already due, fires nothing. My
+ * yes to its starting alone is `previous`'s: whoever saves a rule neither keeps one it did not
+ * have nor gives one (`allowedRule` alone does, on my gesture). So is whether it starts as a dry
+ * run: `spec.start` is read only when it is new (`shadow`: a dry run from `now`), never kept.
+ * Removed and saved again, it starts as `spec.start` says.
  */
 export const savedRuleOf = (
   previous: Rule | undefined,
@@ -131,15 +145,24 @@ export const savedRuleOf = (
     (!previous.enabled && spec.enabled) ||
     on.some((name) => !previous.on.includes(name)) ||
     anotherTime(previous, spec)
-  return {
-    ...spec,
-    on,
-    owner,
-    since: fresh ? now : previous.since,
-    createdAt: previous?.createdAt ?? now,
-    updatedAt: previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
-    allowed: previous?.allowed ?? null,
-  }
+  const shadow =
+    previous === undefined
+      ? given.start === "shadow"
+        ? { since: now, seenAt: now }
+        : null
+      : (previous.shadow ?? null)
+  return withShadow(
+    {
+      ...spec,
+      on,
+      owner,
+      since: fresh ? now : previous.since,
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
+      allowed: previous?.allowed ?? null,
+    },
+    shadow,
+  )
 }
 
 /** The name of a rule as its notes say it: the person's own, else its id. */
@@ -167,14 +190,28 @@ export const whyNotAlone = (
 export const ruleIn = (rules: ReadonlyArray<Rule>, owner: string, id: string): Rule | undefined =>
   rules.find((rule) => rule.owner === owner && rule.id === id)
 
-/** `rules` with the rule `id` of `owner` given my yes `allowed` (`null`: it asks first). */
+/**
+ * `rules` with the rule `id` of `owner` given my yes `allowed` (`null`: it asks first): either way
+ * it is live, no longer a dry run (Go live has these two ways out).
+ */
 export const allowedRule = (
   rules: ReadonlyArray<Rule>,
   owner: string,
   id: string,
   allowed: Allowed | null,
 ): ReadonlyArray<Rule> =>
-  rules.map((rule) => (rule.owner === owner && rule.id === id ? { ...rule, allowed } : rule))
+  rules.map((rule) =>
+    rule.owner === owner && rule.id === id ? withShadow({ ...rule, allowed }, null) : rule,
+  )
+
+/** `rules` with the rule `id` of `owner` changed by `f`. */
+export const changedRule = (
+  rules: ReadonlyArray<Rule>,
+  owner: string,
+  id: string,
+  f: (rule: Rule) => Rule,
+): ReadonlyArray<Rule> =>
+  rules.map((rule) => (rule.owner === owner && rule.id === id ? f(rule) : rule))
 
 const specOf = (spec: RuleSpec, on: ReadonlyArray<string>) =>
   JSON.stringify([
@@ -238,28 +275,40 @@ export const twiceIn = (specs: ReadonlyArray<RuleSpec>): string | undefined =>
 const ofRule = (firing: Firing, rule: { readonly owner: string; readonly id: string }) =>
   firing.owner === rule.owner && firing.rule === rule.id
 
-/**
- * Whether `firing` is a launch alone: what the caps of a day and of a run count. One whose run
- * waits for my go-ahead (`ask`), or that I released in an older home, is not.
- */
-const isLaunchAlone = (firing: Firing): boolean =>
-  firing.status === "launched" && firing.mode === "alone" && firing.released !== true
+/** How a rule starts on its own: live (`alone`), or as a dry run (`shadow`). */
+export type OnItsOwn = Exclude<RuleMode, "ask">
 
-/** How many times `rule` started alone on the day `day`. */
+/**
+ * Whether `firing` is a launch on its own of `mode`: what the caps of a day and of a run count,
+ * the dry runs apart from the live ones (going live in the afternoon finds the cap of the day as
+ * the live runs left it). One whose run waits for my go-ahead (`ask`), or that I released in an
+ * older home, is not.
+ */
+const isLaunchOnItsOwn = (firing: Firing, mode: OnItsOwn = "alone"): boolean =>
+  firing.status === "launched" && firing.mode === mode && firing.released !== true
+
+/** How many times `rule` started on its own as `mode` (`alone` by default) on the day `day`. */
 export const launchedOn = (
   firings: ReadonlyArray<Firing>,
   rule: Rule,
   day: string,
   dayOf: (at: number) => string,
+  mode: OnItsOwn = "alone",
 ): number =>
   firings.filter(
-    (firing) => ofRule(firing, rule) && isLaunchAlone(firing) && dayOf(firing.at) === day,
+    (firing) => ofRule(firing, rule) && isLaunchOnItsOwn(firing, mode) && dayOf(firing.at) === day,
   ).length
 
-/** How many times `rule` started alone on an event of the run tree `root`. */
-export const launchedFor = (firings: ReadonlyArray<Firing>, rule: Rule, root: string): number =>
-  firings.filter((firing) => ofRule(firing, rule) && isLaunchAlone(firing) && firing.root === root)
-    .length
+/** How many times `rule` started on its own as `mode` (`alone` by default) for the run tree `root`. */
+export const launchedFor = (
+  firings: ReadonlyArray<Firing>,
+  rule: Rule,
+  root: string,
+  mode: OnItsOwn = "alone",
+): number =>
+  firings.filter(
+    (firing) => ofRule(firing, rule) && isLaunchOnItsOwn(firing, mode) && firing.root === root,
+  ).length
 
 /** A run as the guardrails read it. */
 interface RunOfRule {
@@ -268,7 +317,8 @@ interface RunOfRule {
   readonly status: RunStatus
   readonly startedAt: number | null
   readonly hold: Hold | null
-  readonly grant: { readonly behind: string }
+  readonly grant: { readonly behind: string; readonly shadow?: boolean }
+  readonly parent?: string | null
 }
 
 /**
@@ -307,6 +357,41 @@ export const waitingOfRule = (runs: Iterable<RunOfRule>, rule: string): number =
   }
   return count
 }
+
+/**
+ * The dry runs the rule `rule` (`<owner>/<id>`) launched on its own among `runs`, the newest
+ * first: roots, of a firing I did not release (`LaunchedBy.Rule.released`), dry runs
+ * (`grant.shadow`). The dry runs I launch myself on an event (`DryRunOn`) are released: they are
+ * not its own.
+ */
+export const dryRunsOfRule = <R extends RunOfRule>(
+  runs: Iterable<R>,
+  rule: string,
+): ReadonlyArray<R> => {
+  const found: Array<R> = []
+  for (const run of runs) {
+    const by = run.launchedBy
+    if (by._tag !== "Rule" || by.rule !== rule || by.released === true) continue
+    if (run.grant.shadow !== true || (run.parent ?? null) !== null) continue
+    found.push(run)
+  }
+  return found.toSorted((a, b) => b.createdAt - a.createdAt)
+}
+
+/**
+ * How many of the dry runs of a rule (`dryRunsOfRule`) I have not looked at yet: launched after my
+ * last look (`seenAt`), or still under way.
+ */
+export const unseenDryRuns = (dryRuns: Iterable<RunOfRule>, seenAt: number): number => {
+  let count = 0
+  for (const run of dryRuns) {
+    if (run.createdAt > seenAt || isRunUnderWay(run.status)) count += 1
+  }
+  return count
+}
+
+/** Whether the rule whose unseen dry runs are `unseen` stops until I look at them. */
+export const dryRunsDue = (unseen: number): boolean => unseen >= DRY_RUNS_BEFORE_REVIEW
 
 /**
  * The ids of `runs` that rules of `owner` launched and that wait in the queue, whose rule is not
@@ -389,7 +474,7 @@ export const settledFiring = (
 
 /**
  * What is kept, the newest first: every firing whose launch is under way; of the last
- * `FIRINGS_KEPT.days` days, every launch alone of the last two days (what the caps of the day and
+ * `FIRINGS_KEPT.days` days, every launch on its own (alone or as a dry run) of the last two days (what the caps of the day and
  * of a run count: however many other firings come, they are never dropped), and of the others the
  * newest `FIRINGS_KEPT.count`. Two days, as a day of the clock may last 25 hours.
  */
@@ -401,7 +486,8 @@ export const prunedFirings = (
   return firings.filter((firing) => {
     if (firing.status === "launching") return true
     if (now - firing.at > FIRINGS_KEPT.days * DAY) return false
-    if (isLaunchAlone(firing) && now - firing.at <= 2 * DAY) return true
+    const counted = isLaunchOnItsOwn(firing, "alone") || isLaunchOnItsOwn(firing, "shadow")
+    if (counted && now - firing.at <= 2 * DAY) return true
     others += 1
     return others <= FIRINGS_KEPT.count
   })

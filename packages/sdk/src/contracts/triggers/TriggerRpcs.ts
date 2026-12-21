@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
+import { DryRuns } from "./DryRuns.ts"
 import { AutomationsView, Rule, RuleSpec } from "./Rule.ts"
 
 /**
@@ -30,7 +31,7 @@ export class TriggerRpcs extends RpcGroup.make(
     error: Refused,
   }),
   /**
-   * The rule `rule` of `owner`, whoever owns it, starts alone: `seen` is the fingerprint of what I
+   * The rule `rule` of `owner`, whoever owns it, starts alone (a dry run, it goes live so): `seen` is the fingerprint of what I
    * saw (`seenOf`), checked against what it is now. Refused with why (gone, its action unknown,
    * what I saw no longer what it is).
    */
@@ -38,7 +39,10 @@ export class TriggerRpcs extends RpcGroup.make(
     payload: { owner: Schema.String, rule: Schema.String, seen: Schema.String },
     error: Refused,
   }),
-  /** The rule `rule` of `owner`, whoever owns it, asks me first again. Refused when it is gone. */
+  /**
+   * The rule `rule` of `owner`, whoever owns it, asks me first again; a dry run, it goes live so.
+   * Refused when it is gone.
+   */
   Rpc.make("AskFirst", {
     payload: { owner: Schema.String, rule: Schema.String },
     error: Refused,
@@ -48,4 +52,30 @@ export class TriggerRpcs extends RpcGroup.make(
    * the queue are cancelled, saying it was deleted.
    */
   Rpc.make("DeleteRule", { payload: { id: Schema.String }, error: Refused }),
+  /**
+   * The dry runs the rule `rule` of `owner` launched on its own, kept now: the newest, and what
+   * they add up to. Refused when the rule is gone.
+   */
+  Rpc.make("ListDryRuns", {
+    payload: { owner: Schema.String, rule: Schema.String },
+    success: DryRuns,
+    error: Refused,
+  }),
+  /**
+   * I looked at the dry runs of the rule `rule` of `owner` launched up to `upTo` (a run's
+   * `createdAt`): they no longer hold it back, and its notice is read. Refused when it is gone.
+   */
+  Rpc.make("SeenDryRuns", {
+    payload: { owner: Schema.String, rule: Schema.String, upTo: Schema.Number },
+    error: Refused,
+  }),
+  /**
+   * The rule `rule` of `owner`, whoever owns it, starts as a dry run again ("Dry run again", the
+   * Undo of Go live): its runs that wait for my go-ahead become dry runs too. Refused when it is
+   * gone.
+   */
+  Rpc.make("DryRunRule", {
+    payload: { owner: Schema.String, rule: Schema.String },
+    error: Refused,
+  }),
 ) {}

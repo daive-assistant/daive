@@ -6,7 +6,7 @@ import { Schema } from "effect"
 import type { Launchable } from "../actions/Action.ts"
 import { canonicalJson, fingerprint } from "../values/fingerprint.ts"
 import { Value } from "../values/Value.ts"
-import type { Allowed, AloneSight, RuleSpec, RuleStanding } from "./Rule.ts"
+import type { Allowed, AloneSight, RuleShadow, RuleSpec, RuleStanding } from "./Rule.ts"
 
 /**
  * What would start alone of `rule`, its action being `action` now: `null` when the action is not
@@ -39,11 +39,17 @@ export const aloneSightOf = (
 export const seenOf = (sight: AloneSight): string => fingerprint(sight as unknown as Value)
 
 /**
- * Where a rule stands, given my yes (`allowed`) and what it would start alone now (`sight`), in this
- * order: no yes, it asks; its action unknown, `unknown`; a yes given before Daive kept what I saw,
- * alone; else alone when what I saw is what it is now, `changed` otherwise.
+ * Where a rule stands, given my yes (`allowed`), what it would start alone now (`sight`) and
+ * whether it starts as a dry run (`shadow`), in this order: a dry run, `shadow`; no yes, it asks;
+ * its action unknown, `unknown`; a yes given before Daive kept what I saw, alone; else alone when
+ * what I saw is what it is now, `changed` otherwise.
  */
-export const standingOf = (allowed: Allowed | null, sight: AloneSight | null): RuleStanding => {
+export const standingOf = (
+  allowed: Allowed | null,
+  sight: AloneSight | null,
+  shadow: RuleShadow | null = null,
+): RuleStanding => {
+  if (shadow !== null) return "shadow"
   if (allowed === null) return "ask"
   if (sight === null) return "unknown"
   if (allowed.saw === null) return "alone"
