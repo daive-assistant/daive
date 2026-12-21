@@ -1,0 +1,127 @@
+import {
+  type BlockPlace,
+  type ClashFile,
+  type Collision,
+  collisionsOf,
+  isRealClash,
+  type RadarState,
+} from "@daive/sdk/contracts"
+
+/**
+ * What the radar's chips and card show of its state. Pure.
+ */
+
+/** How long a chip says "No longer clashes" once its last collision ended. */
+export const CLEARED_SHOWN_MS = 60_000
+
+/** One collision as a session's chip reads it: its side, and the other side's sessions. */
+export interface ChipClash {
+  readonly id: string
+  readonly side: "a" | "b"
+  /** The sessions of the other side, the lead first. */
+  readonly others: ReadonlyArray<string>
+  readonly told: boolean
+}
+
+/** A session's chip: the collisions it is on a side of (never `checkedAt`, which moves alone). */
+export interface ChipView {
+  readonly clashes: ReadonlyArray<ChipClash>
+}
+
+/** The chip of `session`; `null` when it clashes with nothing. */
+export const chipOf = (state: RadarState, session: string): ChipView | null => {
+  const clashes = collisionsOf(state, session).map(
+    ({ collision, side }): ChipClash => ({
+      id: collision.id,
+      side,
+      others: (side === "a" ? collision.b : collision.a).sessions,
+      told: collision.told !== null,
+    }),
+  )
+  return clashes.length === 0 ? null : { clashes }
+}
+
+/** Whether two chips show the same. */
+export const sameChip = (a: ChipView | null, b: ChipView | null): boolean =>
+  JSON.stringify(a) === JSON.stringify(b)
+
+/** The leads of the other sides, each once: who the session clashes with. */
+export const othersOf = (chip: ChipView): ReadonlyArray<string> => [
+  ...new Set(chip.clashes.flatMap((clash) => clash.others.slice(0, 1))),
+]
+
+/** Whether every collision of the chip was told. */
+export const allTold = (chip: ChipView): boolean => chip.clashes.every((clash) => clash.told)
+
+/** The sessions on a side of a collision now. */
+export const clashingSessionsOf = (state: RadarState): ReadonlySet<string> =>
+  new Set(
+    state.collisions.flatMap((collision) => [...collision.a.sessions, ...collision.b.sessions]),
+  )
+
+/** Which sessions clash now, and when each one's last collision ended. */
+export interface ClashMemory {
+  readonly clashing: ReadonlySet<string>
+  readonly ended: ReadonlyMap<string, number>
+}
+
+export const NO_MEMORY: ClashMemory = { clashing: new Set(), ended: new Map() }
+
+/**
+ * The memory after the state `state` at `now`: a session that clashed and no longer does ended
+ * now; one that clashes again forgets its end; ends older than a minute are dropped.
+ */
+export const rememberedWith = (
+  memory: ClashMemory,
+  state: RadarState,
+  now: number,
+): ClashMemory => {
+  const clashing = clashingSessionsOf(state)
+  const ended = new Map(
+    [...memory.ended].filter(
+      ([session, at]) => !clashing.has(session) && now - at < CLEARED_SHOWN_MS,
+    ),
+  )
+  for (const session of memory.clashing) if (!clashing.has(session)) ended.set(session, now)
+  return { clashing, ended }
+}
+
+/** The lines a block takes in one side's file, "41–43" or "41"; `null` when not found. */
+export const linesOf = (place: BlockPlace): string | null => {
+  if (place.line === null) return null
+  return place.lines <= 1 ? String(place.line) : `${place.line}–${place.line + place.lines - 1}`
+}
+
+/** What a collision counts: its files, its blocks, those where both only added lines. */
+export const countsOf = (
+  collision: Collision,
+): { readonly files: number; readonly blocks: number; readonly bothAdded: number } => {
+  const blocks = collision.files.flatMap((file) => file.blocks)
+  return {
+    files: collision.files.length + collision.moreFiles,
+    blocks: blocks.length,
+    bothAdded: blocks.filter((block) => block.bothAdded).length,
+  }
+}
+
+/** The file's real blocks first, then those where both only added lines (folded). */
+export const blocksInOrder = (file: ClashFile) => {
+  const indexed = file.blocks.map((block, index) => ({ block, index }))
+  return {
+    real: indexed.filter(({ block }) => !block.bothAdded),
+    added: indexed.filter(({ block }) => block.bothAdded),
+  }
+}
+
+/** Whether the file raises the chip. */
+export const raises = (file: ClashFile): boolean => isRealClash(file)
+
+/** The first line of a file's first real block on `side`, to open it there; `null`: none. */
+export const firstLineOf = (file: ClashFile, side: "a" | "b"): number | null => {
+  const block = file.blocks.find((one) => !one.bothAdded) ?? file.blocks[0]
+  return block?.[side].line ?? null
+}
+
+/** The path of `file` in `folder`, for a side that opens it. */
+export const absoluteIn = (folder: string, path: string): string =>
+  `${folder.replace(/\/+$/, "")}/${path}`
