@@ -62,6 +62,15 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
       "It launches by itself, within the limits of Settings › Automations; beyond them, the launch waits in the queue. My yes holds for what I see here: if its action, inputs, events or place change, it asks me again. A write outside Daive still asks me, each time, unless the action as I approved it declares it.",
     "mode.changed": "Asks me again",
     "mode.unknown": "Action not found",
+    "mode.shadow": "Dry run",
+    "mode.shadowHelp":
+      "It starts by itself and keeps what it would have written, without sending it, for me to look at. After 5 dry runs I have not looked at, it skips what happens until I do. I go live when the proofs are there. Only what goes through Daive is held.",
+    "mode.shadowUnavailable": "This kind of action cannot run as a dry run.",
+    "rule.goLive": "Go live",
+    "rule.goLiveNamed": (p: { name: string }) => `Go live: ${p.name}`,
+    "rule.dryRunAgain": "Dry run again",
+    "rule.dryRunAgainNamed": (p: { name: string }) => `Make ${p.name} a dry run again`,
+    "rule.dryRunAgainDone": (p: { name: string }) => `“${p.name}” is a dry run again`,
     "changed.again": "Let it start alone again",
     "changed.againNamed": (p: { name: string }) => `Let ${p.name} start alone again`,
     "changed.runAgain": "Run, and let it start alone again",
@@ -218,6 +227,7 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "summary.how": "How",
     "summary.ask": "Each launch waits for my go-ahead.",
     "summary.alone": "Alone, within the limits of Settings › Automations.",
+    "summary.shadow": "A dry run: it starts by itself and holds its writes until I go live.",
     "summary.disabled": "It is disabled: it fires on nothing.",
 
     "issue.name": "I give it a name.",

@@ -7,8 +7,9 @@ import type { TriggerEngine } from "./TriggerEngine.ts"
 /**
  * The SDK's `Rules` facet of the plugin `owner`: its own rules and firings only, saved under its
  * id; the guardrails as Settings › Automations holds them, each change once. It cannot say how a
- * rule starts: a new one asks me first, and one I let start alone keeps my yes, which holds for
- * what I saw (`Rules.allow`, mine alone to call). A rule it removes cancels the runs it left in the
+ * rule starts but when it is new: it asks me first, or starts as a dry run (`RuleSpec.start`); one
+ * I let start alone keeps my yes, which holds for what I saw (`Rules.allow`, mine alone to call),
+ * and saving it again never changes how it starts (`savedRuleOf`). A rule it removes cancels the runs it left in the
  * queue; it withdraws only the runs its own rules launched, still in the queue.
  */
 export const rulesFacetOf = (

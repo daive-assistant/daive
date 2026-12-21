@@ -16,6 +16,9 @@ export const allowAloneAtom = DaiveClient.mutation("AllowAlone")
 /** Saves a rule of mine (owner `core`), new or over the one of its id. */
 export const saveRuleAtom = DaiveClient.mutation("SaveRule")
 
+/** A rule, whoever owns it, starts as a dry run again ("Dry run again", the Undo of Go live). */
+export const dryRunRuleAtom = DaiveClient.mutation("DryRunRule")
+
 /** Removes a rule of mine; the runs it left in the queue are cancelled with it. */
 export const deleteRuleAtom = DaiveClient.mutation("DeleteRule")
 

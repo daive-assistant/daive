@@ -328,6 +328,63 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "alone.confirmed": (p: { rule: string }) => `“${p.rule}” starts alone`,
     "alone.asksFirst": (p: { rule: string }) => `“${p.rule}” asks me first`,
     "alone.failed": "How it starts could not be changed: Daive did not answer.",
+    /** A rule that starts as a dry run: its mark, its section, Go live (`DryRunsTab`, `GoLiveDialog`). */
+    "dryRuns.mark": "Dry run",
+    "dryRuns.markHelp": "Starts on its own, its writes are held",
+    "dryRuns.title": "Dry runs",
+    "dryRuns.summary": (
+      p: { total: number; held: number; failed: number; cost: number; since: number },
+      f: Formatters,
+    ) =>
+      [
+        f.plural(p.total, { one: "1 dry run", other: `${f.number(p.total)} dry runs` }) +
+          (p.since === 0 ? "" : ` since ${f.date(p.since)}`),
+        f.plural(p.held, { one: "1 write held", other: `${f.number(p.held)} writes held` }),
+        `${f.number(p.failed)} failed`,
+        f.usd(p.cost),
+      ].join(" · "),
+    "dryRuns.toLook": (p: { count: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 dry run", other: `${f.number(p.count)} dry runs` })} to look at. What happens meanwhile is skipped.`,
+    "dryRuns.seen": "Seen",
+    "dryRuns.seenDone": (p: { event: string }) => `Seen. It starts again at the next “${p.event}”.`,
+    "dryRuns.seenFailed": "Could not mark them seen: Daive did not answer.",
+    "dryRuns.empty": (p: { event: string }) =>
+      `No dry run yet. It starts at the next “${p.event}”.`,
+    "dryRuns.loading": "Reading its dry runs",
+    "dryRuns.error": "Could not read its dry runs.",
+    "dryRuns.retry": "Retry",
+    "dryRuns.heldCount": (p: { count: number }, f: Formatters) =>
+      p.count === 0 ? "nothing held" : `${f.number(p.count)} held`,
+    "dryRuns.open": (p: { when: string }) => `Show what the dry run of ${p.when} held`,
+    "dryRuns.close": (p: { when: string }) => `Hide what the dry run of ${p.when} held`,
+    "dryRuns.seeRun": "See the run",
+    "dryRuns.nothing": "It would have written nothing.",
+    "dryRuns.more": (p: { count: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 more was", other: `${f.number(p.count)} more were` })} held and not kept.`,
+    "dryRuns.heldError": "Could not read what this dry run held.",
+    "dryRuns.runCommand": (p: { command: string }) => `Run ${p.command}`,
+    "dryRuns.useTool": (p: { tool: string }) => `Use ${p.tool}`,
+    "dryRuns.shownMore": (p: { count: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 older dry run is", other: `${f.number(p.count)} older dry runs are` })} kept and not shown.`,
+    "goLive.open": "Go live",
+    "goLive.title": (p: { rule: string }) => `Go live: ${p.rule}`,
+    "goLive.noneYet": "No dry run yet.",
+    "goLive.changed": "The action changed since its last dry run.",
+    "goLive.lastWould": "Its last dry run would have:",
+    "goLive.lastNothing": "Its last dry run would have written nothing.",
+    "goLive.from": "From now on",
+    "goLive.ask": "Ask me before each run",
+    "goLive.alone": "Alone",
+    "goLive.aloneGone": "Its action is not known to Daive now.",
+    "goLive.stillAsks": "Claude's writes outside still ask me each time.",
+    "goLive.cancel": "Cancel",
+    "goLive.confirm": "Go live",
+    "goLive.done": "Live. Its next run writes for real.",
+    "goLive.undo": "Undo",
+    "goLive.undone": "A dry run again.",
+    "goLive.undoFailed": "It could not become a dry run again: Daive did not answer.",
+    "goLive.shortcutGroup": "Automations",
+    "goLive.shortcut": "Go live",
   },
 })
 

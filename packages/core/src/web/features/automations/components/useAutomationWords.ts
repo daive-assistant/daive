@@ -19,6 +19,8 @@ export interface AutomationWords {
   readonly conditions: ConditionWording
   /** The ids of the active plugins, `null` while they are read: a plugin's pages open only then. */
   readonly activePlugins: ReadonlySet<string> | null
+  /** Whether the runs of the kind of action `kind` can be dry runs (`ActionKindInfo.dryRuns`). */
+  readonly dryRuns: (kind: string) => boolean
 }
 
 /** The words of the page, from the plugins, the kinds of event and the catalog, as each is read. */
@@ -68,5 +70,7 @@ export const useAutomationWords = (): AutomationWords => {
       event: (name) => event(name) ?? t("event.unknown"),
     },
     activePlugins,
+    dryRuns: (wanted) =>
+      catalog?.actionKinds.some((one) => one.kind === wanted && one.dryRuns === true) === true,
   }
 }

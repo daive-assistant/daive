@@ -6,7 +6,6 @@ import {
   aloneSightOf,
   bindingFor,
   DEFAULT_LATE,
-  DEFAULT_RULE_MODE,
   type EventKind,
   effectiveBindings,
   type InputSpec,
@@ -18,6 +17,7 @@ import {
   type RuleMode,
   type RuleScalar,
   type RuleSpec,
+  type RuleStanding,
   type RuleView,
   type Subject,
   seenOf,
@@ -59,8 +59,9 @@ export interface Editing {
   /** The inputs I fixed, by name; the others come from the target and the defaults. */
   readonly inputs: Readonly<Record<string, Value>>
   /**
-   * How it starts, as I choose it: saved with it, out of what is saved of it (`SaveRule.alone`).
-   * Alone, my yes holds for what I save: what the editor shows.
+   * How it starts, as I choose it: saved with it, out of what is saved of it (`SaveRule.alone`,
+   * `RuleSpec.start`, `DryRunRule`). Alone, my yes holds for what I save: what the editor shows.
+   * A dry run, it starts by itself and holds its writes until I let it go live.
    */
   readonly start: RuleMode
   /** Where it runs at an event on no target, outside a run; `null`: it waits for me then. */
@@ -73,7 +74,7 @@ export const NEW_RULE_ID = "new"
 /** The editor of a new automation: the palette's "New automation". */
 export const NEW_RULE_ROUTE = `/automations/${NEW_RULE_ID}`
 
-/** A new automation: enabled, asking me first, nothing picked yet. */
+/** A new automation: enabled, a dry run (`DryRunsTab` until I let it go live), nothing picked yet. */
 export const newEditing = (): Editing => ({
   name: "",
   enabled: true,
@@ -82,7 +83,7 @@ export const newEditing = (): Editing => ({
   schedule: NEW_SCHEDULE,
   subject: null,
   inputs: {},
-  start: DEFAULT_RULE_MODE,
+  start: "shadow",
   workspace: null,
 })
 
@@ -90,7 +91,7 @@ export const newEditing = (): Editing => ({
  * A saved rule as the editor holds it. The conditions on every event (`where`) join those of each
  * event (`whereOn`): the rule holds an event to both, so the meaning is kept. It starts alone only
  * when it does now (`standing`, when known; my yes otherwise, as `SaveRule` gives it back): changed
- * since my yes, or its action unknown, it asks me first until I say.
+ * since my yes, or its action unknown, it asks me first until I say. A dry run stays one.
  */
 export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Editing => ({
   name: rule.name,
@@ -100,7 +101,7 @@ export const editingOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): Edi
   events: rule.on.map((name) => ({ name, where: { ...rule.where, ...rule.whereOn?.[name] } })),
   subject: rule.subject,
   inputs: rule.inputs,
-  start: (rule.standing ?? (rule.allowed === null ? "ask" : "alone")) === "alone" ? "alone" : "ask",
+  start: startNowOf(rule),
   workspace: rule.workspace ?? null,
 })
 
@@ -149,6 +150,7 @@ export const specOfRule = (rule: Rule | RuleView): RuleSpec => {
     createdAt: _created,
     updatedAt: _updated,
     allowed: _allowed,
+    shadow: _shadow,
     ...rest
   } = rule
   const {
@@ -157,6 +159,43 @@ export const specOfRule = (rule: Rule | RuleView): RuleSpec => {
     ...spec
   } = rest as typeof rest & Partial<Pick<RuleView, "standing" | "sight">>
   return spec
+}
+
+/** How a saved rule starts now, as the editor chooses it. */
+const startNowOf = (rule: Rule & Partial<Pick<RuleView, "standing">>): RuleMode => {
+  const standing =
+    rule.standing ??
+    ((rule.shadow ?? null) !== null ? "shadow" : rule.allowed === null ? "ask" : "alone")
+  return standing === "alone" || standing === "shadow" ? standing : "ask"
+}
+
+/**
+ * How what the editor holds is saved, as `spec`: what `SaveRule` takes (`alone`, absent when how
+ * it starts is kept, or, new, `start` says it: `RuleSpec.start`), and whether it is made a dry run
+ * again once saved (`DryRunRule`), a live rule I turned to one. `before`: where the rule stands,
+ * `null` for a new one. `undefined` when it would start alone but its action is not known.
+ */
+export const saveStartOf = (
+  editing: Editing,
+  spec: RuleSpec,
+  launchable: Launchable | undefined,
+  before: RuleStanding | null,
+):
+  | {
+      readonly spec: RuleSpec
+      readonly alone?: { readonly seen: string } | null
+      readonly dryRunAfter: boolean
+    }
+  | undefined => {
+  const created =
+    before === null
+      ? ({ ...spec, start: editing.start === "shadow" ? "shadow" : "ask" } as const)
+      : spec
+  if (editing.start === "shadow") {
+    return { spec: created, dryRunAfter: before !== null && before !== "shadow" }
+  }
+  const alone = startOf(editing, spec, launchable)
+  return alone === undefined ? undefined : { spec: created, alone, dryRunAfter: false }
 }
 
 /**
@@ -169,7 +208,7 @@ export const startOf = (
   spec: RuleSpec,
   launchable: Launchable | undefined,
 ): { readonly seen: string } | null | undefined => {
-  if (editing.start === "ask") return null
+  if (editing.start !== "alone") return null
   const sight = aloneSightOf(spec, launchable ?? null)
   return sight === null ? undefined : { seen: seenOf(sight) }
 }

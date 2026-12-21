@@ -31,7 +31,12 @@ import { workspacesAtom } from "../../workspaces/index.ts"
 import { RuleForm } from "../components/RuleForm.tsx"
 import { ruleHistoryRoute, ruleRoute } from "../components/RuleItem.tsx"
 import { useAutomationWords } from "../components/useAutomationWords.ts"
-import { automationsAtom, deleteRuleAtom, saveRuleAtom } from "../data/automations.ts"
+import {
+  automationsAtom,
+  deleteRuleAtom,
+  dryRunRuleAtom,
+  saveRuleAtom,
+} from "../data/automations.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import {
   type Editing,
@@ -42,9 +47,9 @@ import {
   NEW_RULE_ID,
   newEditing,
   newRuleId,
+  saveStartOf,
   sectionAnchor,
   specOf,
-  startOf,
 } from "../model/editor.ts"
 import { isMine, ruleNameOf } from "../model/rules.ts"
 
@@ -73,7 +78,12 @@ const useEditorData = () => {
   const kinds = useAtomValue(eventKindsAtom)
   const catalog = useAtomValue(catalogAtom)
   const workspaces = useAtomValue(workspacesAtom)
+  const actionKinds = AsyncResult.isSuccess(catalog) ? catalog.value.actionKinds : null
   return {
+    dryRuns:
+      actionKinds === null
+        ? null
+        : (kind: string) => actionKinds.some((one) => one.kind === kind && one.dryRuns === true),
     kinds: AsyncResult.isSuccess(kinds) ? kinds.value : null,
     kindsFailed: AsyncResult.isFailure(kinds),
     launchables: AsyncResult.isSuccess(catalog) ? catalog.value.launchables : null,
@@ -125,6 +135,7 @@ const Editor = ({
   const data = useEditorData()
   const words = useAutomationWords()
   const save = useAtomSet(saveRuleAtom, { mode: "promiseExit" })
+  const dryRunAgain = useAtomSet(dryRunRuleAtom, { mode: "promiseExit" })
   const [initial, setInitial] = useState<Editing>(() =>
     rule === null ? newEditing() : editingOf(rule),
   )
@@ -164,18 +175,32 @@ const Editor = ({
     const spec = specOf(id, editing, editing.subject)
     // Alone, my yes holds for what the form shows: the action as the catalog has it now.
     const launchable = launchableOf(data.launchables ?? [], editing.subject)
-    const alone = startOf(editing, spec, launchable)
-    if (alone === undefined) {
+    const start = saveStartOf(editing, spec, launchable, rule?.standing ?? null)
+    if (start === undefined) {
       setShown(true)
       setFailure(t("editor.aloneUnknown"))
       return
     }
     setPending(true)
     setFailure(null)
-    const exit = await save({ payload: { rule: spec, alone } })
+    const exit = await save({
+      payload: {
+        rule: start.spec,
+        ...(start.alone === undefined ? {} : { alone: start.alone }),
+      },
+    })
+    // A live rule I turned to a dry run: it is one once saved.
+    const again =
+      Exit.isSuccess(exit) && start.dryRunAfter
+        ? await dryRunAgain({ payload: { owner: CORE_RULES_OWNER, rule: exit.value.id } })
+        : null
     setPending(false)
     if (Exit.isFailure(exit)) {
       setFailure(<TextView text={causeTextOf(exit.cause)} />)
+      return
+    }
+    if (again !== null && Exit.isFailure(again)) {
+      setFailure(<TextView text={causeTextOf(again.cause)} />)
       return
     }
     toast({ tone: "success", title: t("editor.saved", { name: ruleNameOf(exit.value) }) })
@@ -183,7 +208,8 @@ const Editor = ({
       navigate(ruleRoute(exit.value.id), { replace: true })
       return
     }
-    const next = editingOf(exit.value)
+    const saved = editingOf(exit.value)
+    const next: Editing = start.dryRunAfter ? { ...saved, start: "shadow" } : saved
     setInitial(next)
     setEditing(next)
     setShown(false)
@@ -221,6 +247,7 @@ const Editor = ({
         kindLabel={words.kind}
         workspaces={data.workspaces}
         workspacesFailed={data.workspacesFailed}
+        dryRuns={data.dryRuns}
         issues={issuesShown}
         footer={
           <FormActionBar
