@@ -9,7 +9,10 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
  * `@daive/sdk/web` a plugin may put in its page), and my yes holds for what I saw: when the plugin
  * saves the rule again with another action, inputs, events, conditions or workspace, it asks me
  * again by itself. Saving it again as it was keeps my yes; removing it loses it. Each firing that
- * waits for my go-ahead launches, on it, as a launch of mine. So save a rule only for what the
+ * waits for my go-ahead launches, on it, as a launch of mine. A new rule may also start as a dry run
+ * (`RuleSpec.start: "shadow"`, read when it is created only): it then starts on its own, its writes
+ * held and shown, never sent, until I let it go live (`GoLiveDialog`, `DryRunsTab`); saving it again
+ * never changes how it starts. So save a rule only for what the
  * person saved themself in an editor of the plugin, never for what a model proposes: a proposal
  * stays the plugin's until they save it.
  *
@@ -21,7 +24,10 @@ import type { Automations, Firing, Refused, Rule, RuleSpec } from "../contracts/
 export class Rules extends Context.Service<
   Rules,
   {
-    /** Saves a rule: new, or over the one of the same id; my yes to its starting alone is kept. */
+    /**
+     * Saves a rule: new (a dry run when `start` says so), or over the one of the same id; my yes to
+     * its starting alone, and whether it is a dry run, are kept.
+     */
     readonly save: (rule: RuleSpec) => Effect.Effect<Rule, Refused>
     /** The plugin's rules become `rules`, my yes kept on each: those not given are removed. */
     readonly replace: (

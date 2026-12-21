@@ -1486,7 +1486,7 @@ describe("a rule that starts as a dry run", () => {
         // Go live, alone: the cap of the day is not eaten by its dry runs.
         yield* client.AllowAlone({ owner: "core", rule: "r-1", seen: yield* seenNow("core") })
         const live = yield* standingOf("core", "r-1", (one) => one === "alone")
-        assert.isNull(live.shadow ?? null)
+        assert.isNull(live?.shadow ?? null)
         const alone = yield* firingOf(yield* ping(issue(4)), "r-1", "core")
         assert.deepStrictEqual([alone.outcome, alone.mode], ["started", "alone"])
         const real = yield* succeeded(alone.run)
@@ -1495,7 +1495,7 @@ describe("a rule that starts as a dry run", () => {
         // Undo: a dry run again, my yes dropped; its dry runs of the day still counted.
         yield* client.DryRunRule({ owner: "core", rule: "r-1" })
         const again = yield* standingOf("core", "r-1", (one) => one === "shadow")
-        assert.isNull(again.allowed)
+        assert.isNull(again?.allowed)
         const still = yield* firingOf(yield* ping(issue(5)), "r-1", "core")
         assert.deepStrictEqual(
           [still.outcome, keyOf(still.note)],

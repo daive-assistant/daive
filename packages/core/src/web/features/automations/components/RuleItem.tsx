@@ -10,12 +10,27 @@ import {
   TwoStepButton,
   toast,
 } from "@daive/sdk/ui"
-import { causeTextOf, hrefOf, SightChanges } from "@daive/sdk/web"
+import { causeTextOf, GoLiveDialog, hrefOf, SightChanges } from "@daive/sdk/web"
 import { useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
-import { CircleCheck, CircleOff, History, Pencil, Trash2, Zap, ZapOff } from "lucide-react"
+import {
+  CircleCheck,
+  CircleOff,
+  FlaskConical,
+  History,
+  Pencil,
+  Rocket,
+  Trash2,
+  Zap,
+  ZapOff,
+} from "lucide-react"
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
-import { allowAloneAtom, deleteRuleAtom, saveRuleAtom } from "../data/automations.ts"
+import {
+  allowAloneAtom,
+  deleteRuleAtom,
+  dryRunRuleAtom,
+  saveRuleAtom,
+} from "../data/automations.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import { specOfRule } from "../model/editor.ts"
 import {
@@ -216,6 +231,53 @@ const AgainButton = ({
   )
 }
 
+/** "Go live", for a rule that starts as a dry run: its proofs, then how it starts from now on. */
+const GoLiveButton = ({ rule }: { readonly rule: RuleView }) => {
+  const t = useT(AutomationsWebMessages)
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={Rocket}
+        aria-label={t("rule.goLiveNamed", { name: ruleNameOf(rule) })}
+        onClick={() => setOpen(true)}
+      >
+        {t("rule.goLive")}
+      </Button>
+      <GoLiveDialog owner={rule.owner} rule={rule.id} open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+/** "Dry run again", without a confirmation: the careful way. */
+const DryRunAgainButton = ({ rule }: { readonly rule: RuleView }) => {
+  const t = useT(AutomationsWebMessages)
+  const again = useAtomSet(dryRunRuleAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const name = ruleNameOf(rule)
+  const onClick = async () => {
+    setPending(true)
+    const exit = await again({ payload: { owner: rule.owner, rule: rule.id } })
+    setPending(false)
+    if (Exit.isSuccess(exit)) toast({ tone: "info", title: t("rule.dryRunAgainDone", { name }) })
+    else toast({ tone: "danger", title: <TextView text={causeTextOf(exit.cause)} /> })
+  }
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={FlaskConical}
+      pending={pending}
+      aria-label={t("rule.dryRunAgainNamed", { name })}
+      onClick={() => void onClick()}
+    >
+      {t("rule.dryRunAgain")}
+    </Button>
+  )
+}
+
 /**
  * One rule: on or off, how it starts, its events, its conditions, what it launches, its last
  * firing. Mine are switched, edited and deleted here; a plugin's is read here and edited in its
@@ -269,7 +331,9 @@ export const RuleItem = ({
             icon={rule.enabled ? CircleCheck : CircleOff}
             label={t(rule.enabled ? "rule.enabled" : "rule.disabled")}
           />
-          <Badge icon={StandingIcon}>{t(standingKey(rule.standing))}</Badge>
+          <Badge icon={StandingIcon} {...(rule.standing === "shadow" ? { tone: "info" } : {})}>
+            {t(standingKey(rule.standing))}
+          </Badge>
           {mine ? null : <Badge>{t("rule.ofPlugin", { owner: words.owner(rule.owner) })}</Badge>}
         </div>
         <Facts>
@@ -318,6 +382,11 @@ export const RuleItem = ({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        {rule.standing === "shadow" ? (
+          <GoLiveButton rule={rule} />
+        ) : rule.standing !== "unknown" && words.dryRuns(rule.subject.kind) ? (
+          <DryRunAgainButton rule={rule} />
+        ) : null}
         {mine ? <EnabledSwitch rule={rule} /> : null}
         {last === undefined ? null : (
           <Button

@@ -16,8 +16,12 @@ const allowAloneAtom = DaiveClient.mutation("AllowAlone")
 /** The rule asks me first again. */
 const askFirstAtom = DaiveClient.mutation("AskFirst")
 
-/** How a rule starts now, as its choice shows it: alone only while it does. */
-const startOf = (rule: RuleView): RuleMode => (rule.standing === "alone" ? "alone" : "ask")
+/**
+ * How a rule starts now, as its choice shows it: alone only while it does; a dry run, neither card
+ * (choosing one is going live so).
+ */
+const startOf = (rule: RuleView): RuleMode =>
+  rule.standing === "alone" ? "alone" : rule.standing === "shadow" ? "shadow" : "ask"
 
 /** The name of a rule as shown: its id when it has none. */
 const nameOf = (rule: RuleView): string => (rule.name.trim() === "" ? rule.id : rule.name)

@@ -25,6 +25,7 @@ import {
   newEditing,
   newRuleId,
   offeredLaunchables,
+  saveStartOf,
   specOf,
   specOfRule,
   startOf,
@@ -103,8 +104,13 @@ const rule = (more: Partial<Rule> = {}): Rule => ({
 })
 
 describe("the editor of an automation", () => {
-  it("starts a new one enabled, asking me first, with nothing picked", () => {
-    expect(newEditing()).toMatchObject({ enabled: true, start: "ask", subject: null, events: [] })
+  it("starts a new one enabled, as a dry run, with nothing picked", () => {
+    expect(newEditing()).toMatchObject({
+      enabled: true,
+      start: "shadow",
+      subject: null,
+      events: [],
+    })
   })
 
   it("joins a rule's conditions on every event to each event's own, and saves them per event", () => {
@@ -140,6 +146,7 @@ describe("the editor of an automation", () => {
     expect(specOfRule(rule())).toEqual(spec)
     const view = { ...rule({ allowed: { at: 1, saw: null } }), standing: "alone", sight: null }
     expect(specOfRule(view as RuleView)).toEqual(spec)
+    expect(specOfRule(rule({ shadow: { since: 1, seenAt: 1 } }))).toEqual(spec)
   })
 
   it("starts alone only when the rule does now, else asks me first", () => {
@@ -150,6 +157,34 @@ describe("the editor of an automation", () => {
     // As `SaveRule` gives it back: by my yes.
     expect(editingOf(allowed).start).toBe("alone")
     expect(editingOf(rule()).start).toBe("ask")
+    // A dry run stays one.
+    const shadow = rule({ shadow: { since: 1, seenAt: 1 } })
+    expect(editingOf({ ...shadow, standing: "shadow" }).start).toBe("shadow")
+    expect(editingOf(shadow).start).toBe("shadow")
+  })
+
+  it("saves a new dry run by its start, keeps one, and turns a live rule into one after", () => {
+    const editing: Editing = { ...editingOf(rule()), start: "shadow" }
+    const spec = specOf("fix-ci", editing, fixCi.subject)
+    expect(saveStartOf(editing, spec, fixCi, null)).toEqual({
+      spec: { ...spec, start: "shadow" },
+      dryRunAfter: false,
+    })
+    expect(saveStartOf(editing, spec, fixCi, "shadow")).toEqual({ spec, dryRunAfter: false })
+    expect(saveStartOf(editing, spec, fixCi, "alone")).toEqual({ spec, dryRunAfter: true })
+    // Asking first, new: it is born asking; a dry run I set to ask goes live so.
+    const asking: Editing = { ...editing, start: "ask" }
+    expect(saveStartOf(asking, spec, fixCi, null)).toEqual({
+      spec: { ...spec, start: "ask" },
+      alone: null,
+      dryRunAfter: false,
+    })
+    expect(saveStartOf(asking, spec, fixCi, "shadow")).toEqual({
+      spec,
+      alone: null,
+      dryRunAfter: false,
+    })
+    expect(saveStartOf({ ...editing, start: "alone" }, spec, undefined, "shadow")).toBeUndefined()
   })
 
   it("sends what I see when it starts alone, nothing to see when its action is unknown", () => {

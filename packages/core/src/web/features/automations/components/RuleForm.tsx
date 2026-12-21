@@ -26,7 +26,7 @@ import {
 } from "@daive/sdk/ui"
 import { LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
 import { Clock, FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect } from "react"
 import { AutomationsWebMessages } from "../messages.ts"
 import {
   conditionCount,
@@ -202,7 +202,11 @@ const HowStep = ({ editing, number }: { readonly editing: Editing; readonly numb
   const t = useT(AutomationsWebMessages)
   return (
     <Step number={number} title={t("summary.how")}>
-      {editing.start === "alone" ? t("summary.alone") : t("summary.ask")}
+      {editing.start === "alone"
+        ? t("summary.alone")
+        : editing.start === "shadow"
+          ? t("summary.shadow")
+          : t("summary.ask")}
       {editing.enabled ? null : ` ${t("summary.disabled")}`}
     </Step>
   )
@@ -321,6 +325,11 @@ export interface RuleFormProps {
   readonly issues: ReadonlyArray<EditorIssue>
   /** Under the sections: "Save", and what goes with it. */
   readonly footer: ReactNode
+  /**
+   * Whether the runs of a kind of action can be dry runs; `null` while the catalog is read. A kind
+   * that cannot greys "Dry run" out, saying why, and "Asks me first" is chosen.
+   */
+  readonly dryRuns: ((kind: string) => boolean) | null
 }
 
 /**
@@ -340,9 +349,16 @@ export const RuleForm = ({
   workspacesFailed,
   issues,
   footer,
+  dryRuns,
 }: RuleFormProps) => {
   const t = useT(AutomationsWebMessages)
   const text = useText()
+  const kind = editing.subject?.kind ?? null
+  const noDryRun = kind !== null && dryRuns !== null && !dryRuns(kind)
+  // Its kind of action cannot run dry: it asks me first instead.
+  useEffect(() => {
+    if (noDryRun && editing.start === "shadow") setEditing({ ...editing, start: "ask" })
+  }, [noDryRun, editing.start])
   const entities =
     editing.trigger === "schedule" ? [null] : kinds === null ? [] : entitiesOf(editing, kinds)
   const untargeted = watchesUntargeted(entities)
@@ -453,10 +469,17 @@ export const RuleForm = ({
           <RadioGroup<RuleMode>
             aria-label={t("editor.mode")}
             variant="cards"
-            columns={2}
+            columns={3}
             value={editing.start}
             onChange={(start) => setEditing({ ...editing, start })}
             options={[
+              {
+                value: "shadow",
+                label: t("mode.shadow"),
+                description: t("mode.shadowHelp"),
+                icon: MODE_ICONS.shadow,
+                ...(noDryRun ? { disabledReason: t("mode.shadowUnavailable") } : {}),
+              },
               {
                 value: "ask",
                 label: t("mode.ask"),

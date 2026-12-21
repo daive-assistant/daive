@@ -14,6 +14,7 @@ import {
   Select,
 } from "@daive/sdk/ui"
 import {
+  DryRunsTab,
   hrefOf,
   loadableOf,
   navigate,
@@ -245,8 +246,21 @@ const AutomationsBody = ({
       />
     )
   }
+  // One rule's page: its dry runs first.
+  const shown =
+    rule === null ? undefined : view.rules.find((one) => `${one.owner}/${one.id}` === rule)
+  const firstEvent = shown?.on[0]
   return (
     <div className="flex flex-col gap-10">
+      {shown === undefined ? null : (
+        <DryRunsTab
+          owner={shown.owner}
+          rule={shown.id}
+          eventLabel={
+            firstEvent === undefined ? undefined : (words.event(firstEvent) ?? firstEvent)
+          }
+        />
+      )}
       <RulesSections view={view} words={words} />
       <HistorySection history={history} words={words} labels={labels} filter={filter} />
     </div>
