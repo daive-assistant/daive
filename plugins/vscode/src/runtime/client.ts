@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path"
 import type { Disposable, TextDocument, TextEditor, VsCodeApi } from "./api.ts"
 import { liveEditsOf, startFollow } from "./follow.ts"
 import { EMPTY_TRAIL, keepTrail, linesOfCall, type Trail } from "./marks.ts"
+import { startProblems } from "./problems.ts"
 import { startWhy } from "./why.ts"
 import {
   type FromEditor,
@@ -307,6 +308,7 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
         link.welcomed = true
         link.welcomedAt = Date.now()
         send(link, at())
+        problems.again()
         return
       case "Bye":
         if (message.reason === "folder") refused.add(key)
@@ -325,6 +327,7 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
           trail = keepTrail(trail, message)
           sessionLinks.set(message.session, key)
           why.refresh()
+          problems.refresh()
           follow.edits(fresh)
         }
         return
@@ -436,9 +439,12 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
     marksOf: why.marksOf,
   })
 
+  const problems = startProblems({ api, marksOf: why.marksOf, send: sendToWelcomed })
+
   disposables.push(
     why,
     follow,
+    problems,
     api.commands.registerCommand(MENTION_COMMAND, () => mention(api.window.activeTextEditor)),
     // Beside the conversation, `⌘E` goes back to Daive's composer; in my own window it is not bound.
     api.commands.registerCommand(BACK_COMMAND, () => {

@@ -44,6 +44,20 @@ export interface TextDocument {
   getText(): string
 }
 
+/** A problem a language server found in a file (`languages.getDiagnostics`). */
+export interface Diagnostic {
+  readonly range: Range
+  readonly message: string
+  /** `DiagnosticSeverity`: `Error` is the gravest. */
+  readonly severity: number
+  readonly source?: string | undefined
+}
+
+/** The files whose problems changed. */
+export interface DiagnosticChange {
+  readonly uris: ReadonlyArray<Uri>
+}
+
 /** A theme's color, by its id: opaque. */
 export type ThemeColor = object
 
@@ -162,6 +176,7 @@ export interface VsCodeApi {
   readonly ThemeColor: new (id: string) => ThemeColor
   readonly StatusBarAlignment: { readonly Left: number; readonly Right: number }
   readonly MarkdownString: new (value?: string) => MarkdownString
+  readonly DiagnosticSeverity: { readonly Error: number }
   readonly Selection: new (
     anchorLine: number,
     anchorCharacter: number,
@@ -200,6 +215,10 @@ export interface VsCodeApi {
   readonly commands: {
     registerCommand(command: string, callback: (...args: Array<unknown>) => unknown): Disposable
     executeCommand(command: string, ...rest: Array<unknown>): Thenable<unknown>
+  }
+  readonly languages: {
+    getDiagnostics(resource: Uri): ReadonlyArray<Diagnostic>
+    readonly onDidChangeDiagnostics: Event<DiagnosticChange>
   }
   readonly extensions: {
     getExtension(extensionId: string): Extension | undefined

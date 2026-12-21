@@ -16,7 +16,16 @@ export const COMPANION_NAME = "daive-companion"
 export const COMPANION_ENGINE = "^1.90.0"
 
 /** The modules of `src/runtime/` the package carries; never `fakes/`. */
-export const RUNTIME_FILES = ["main", "api", "wire", "client", "marks", "why", "follow"] as const
+export const RUNTIME_FILES = [
+  "main",
+  "api",
+  "wire",
+  "client",
+  "marks",
+  "why",
+  "follow",
+  "problems",
+] as const
 
 /** The command `⌥D` runs: the runtime's `MENTION_COMMAND`. */
 export const MENTION_COMMAND = "daive.mention"
