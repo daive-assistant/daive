@@ -161,7 +161,15 @@ const ReviewBar = ({
     const failure = !(await flushOpen())
       ? ReviewsWebMessages.text("notSaved")
       : ((await keepSummary()) ??
-        failureTextOf(await send({ payload: { session, tree: review.tree } })))
+        failureTextOf(
+          await send({
+            payload: {
+              session,
+              base: review.base.used === "seen" ? "seen" : "all",
+              tree: review.tree,
+            },
+          }),
+        ))
     setFailed(failure)
     if (failure === null) {
       last.current = ""

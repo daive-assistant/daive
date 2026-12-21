@@ -115,7 +115,11 @@ export class Reviews extends Context.Service<
     readonly removeNote: (session: string, note: string) => Effect.Effect<void, Refused>
     readonly saveSummary: (session: string, text: string) => Effect.Effect<void, Refused>
     readonly discard: (session: string) => Effect.Effect<void, Refused>
-    readonly send: (session: string, tree: string | null) => Effect.Effect<ReviewRound, Refused>
+    readonly send: (
+      session: string,
+      base: ReviewBase,
+      tree: string | null,
+    ) => Effect.Effect<ReviewRound, Refused>
     readonly restore: (session: string, round: string) => Effect.Effect<void, Refused>
     /** Marks `tree`, what the page showed, as my last look at `session`'s changes. */
     readonly markSeen: (session: string, tree: string) => Effect.Effect<void, Refused>
@@ -313,6 +317,15 @@ export class Reviews extends Context.Service<
           }),
         )
 
+      /** Where the changes against `base` start from: my last look, the start, or neither. */
+      const baseOf = (root: string, content: ReviewFile, base: ReviewBase) => {
+        const seen = content.seen?.root === root ? content.seen : null
+        const start = content.baseline?.root === root ? content.baseline : null
+        const from = base === "seen" && seen !== null ? seen : start
+        const used = from === null ? null : from === seen ? ("seen" as const) : ("start" as const)
+        return { from, used }
+      }
+
       /**
        * The changes of `root` against `base`: since the start of the session ("all") or my last
        * look ("seen", the start when I never looked), from a snapshot of now. Against HEAD when
@@ -322,10 +335,7 @@ export class Reviews extends Context.Service<
         Effect.gen(function* () {
           const now = yield* takeNow(id, root)
           if (now !== null) remember(id, now)
-          const seen = content.seen?.root === root ? content.seen : null
-          const start = content.baseline?.root === root ? content.baseline : null
-          const from = base === "seen" && seen !== null ? seen : start
-          const used = from === null ? null : from === seen ? ("seen" as const) : ("start" as const)
+          const { from, used } = baseOf(root, content, base)
           if (now !== null && from !== null && used !== null) {
             const diff = yield* Effect.option(snapshots.diff(root, id, from.tree, now.tree))
             if (diff._tag === "Some") {
@@ -546,7 +556,32 @@ export class Reviews extends Context.Service<
           yield* lockOf(id).withPermits(1)(file.update(change))
         })
 
-      const send = Effect.fn("reviews.Reviews.send")(function* (id: string, tree: string | null) {
+      /**
+       * The files in the order the page listed them: the changes against `base` up to `tree`, what
+       * it showed; against HEAD when it showed no tree or that diff cannot be read.
+       */
+      const shownPaths = (
+        id: string,
+        root: string,
+        content: ReviewFile,
+        base: ReviewBase,
+        tree: string | null,
+      ) =>
+        Effect.gen(function* () {
+          const { from } = baseOf(root, content, base)
+          if (tree !== null && from !== null) {
+            const shown = yield* Effect.option(snapshots.changedFiles(root, id, from.tree, tree))
+            if (shown._tag === "Some") return [...shown.value]
+          }
+          const diff = yield* git.diff(root, {})
+          return diff.files.map((one) => one.path)
+        })
+
+      const send = Effect.fn("reviews.Reviews.send")(function* (
+        id: string,
+        base: ReviewBase,
+        tree: string | null,
+      ) {
         return yield* lockOf(id).withPermits(1)(
           Effect.gen(function* () {
             const session = yield* held(id)
@@ -560,13 +595,9 @@ export class Reviews extends Context.Service<
               return yield* refused(ReviewsMessages.text("tooManyNotes", { count: notes.length }))
             }
             const root = yield* rootOf(session)
-            const diff = yield* git.diff(root, {})
             const reader = yield* readerOf(root)
             const places = yield* placed(notes, reader)
-            const numbered = numberNotes(
-              places,
-              diff.files.map((one) => one.path),
-            )
+            const numbered = numberNotes(places, yield* shownPaths(id, root, content, base, tree))
             const bytes = crypto.getRandomValues(new Uint8Array(10))
             const roundId = roundIdOf(bytes)
             const number = nextRoundNumber(content)

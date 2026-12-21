@@ -36,10 +36,11 @@ export class ReviewRpcs extends RpcGroup.make(
   Rpc.make("DiscardReview", { payload: { session }, error: Refused }),
   /**
    * Sends the draft to the session in one message: it starts a turn, or waits for the one under
-   * way. `tree`: what the page showed (step 2), marked as seen.
+   * way. `tree`: what the page showed (step 2), marked as seen; `base`: the changes it showed,
+   * whose files' order numbers the notes.
    */
   Rpc.make("SendReview", {
-    payload: { session, tree: Schema.NullOr(TreeId) },
+    payload: { session, base: ReviewBase, tree: Schema.NullOr(TreeId) },
     success: ReviewRound,
     error: Refused,
   }),
