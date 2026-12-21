@@ -609,7 +609,7 @@ export class WorktreePreparation extends Context.Service<
             const me = context.behind === "me"
             const working =
               me && prepared.state === "ready" && prepared.heldBack
-                ? yield* busy.busy(folder)
+                ? yield* busy.busy(folder, context.run)
                 : false
             const what = preparationOf(prepared, { me, busy: working })
             if (what === "none") return

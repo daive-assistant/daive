@@ -8,8 +8,11 @@ import { Context, type Effect } from "effect"
 export class BusyCheckouts extends Context.Service<
   BusyCheckouts,
   {
-    /** A session works in `path` now: under way, or its process open. */
-    readonly busy: (path: string) => Effect.Effect<boolean>
+    /**
+     * A session works in `path` now (under way, or its process open), or a run under way is placed
+     * there, but the run `exceptRun` (the one being placed there, which is not in its own way).
+     */
+    readonly busy: (path: string, exceptRun?: string | null) => Effect.Effect<boolean>
     /**
      * A session Daive holds, in any state, has `path` for its folder or its worktree, but the
      * session `except` (the one being closed): its next message would find the folder gone.

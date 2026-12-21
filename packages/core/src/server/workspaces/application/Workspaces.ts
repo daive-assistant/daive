@@ -360,7 +360,7 @@ export class Workspaces extends Context.Service<
         }),
       )
 
-      const place = (id: string, checkout: Checkout) =>
+      const place = (id: string, checkout: Checkout, run: string | null) =>
         Effect.gen(function* () {
           const workspace = yield* fresh(id)
           if (!workspace.available) {
@@ -411,7 +411,7 @@ export class Workspaces extends Context.Service<
               return placed(made.path)
             }
             case "Branch": {
-              const made = yield* worktrees.checkoutBranch(id, checkout.branch)
+              const made = yield* worktrees.checkoutBranch(id, checkout.branch, run)
               return placed(made.path)
             }
           }
@@ -499,7 +499,7 @@ export class Workspaces extends Context.Service<
           ),
         ),
         place: Effect.fn("workspaces.Workspaces.place")((id, checkout, context) =>
-          Effect.tap(place(id, checkout), (placed) =>
+          Effect.tap(place(id, checkout, context.run), (placed) =>
             Effect.andThen(
               placed.checkout._tag === "Main"
                 ? Effect.void
