@@ -1,6 +1,8 @@
 import { useT } from "@daive/sdk/i18n/react"
 import { Chip, PriorityIcon, TONE_DOT_TEXT, type Tone, tintOf } from "@daive/sdk/ui"
+import type { StageLook } from "@daive/sdk/web"
 import {
+  Ban,
   Circle,
   CircleCheck,
   CircleDashed,
@@ -8,9 +10,10 @@ import {
   CircleX,
   Inbox,
   type LucideIcon,
+  PencilLine,
 } from "lucide-react"
 import { LinearMessages } from "../../messages.ts"
-import type { Issue, StateType } from "../../shared/model.ts"
+import type { Issue, StageId, StateType } from "../../shared/model.ts"
 
 /**
  * How Linear's states and priorities look here: a shape per state type, a word and a tone, never
@@ -27,6 +30,16 @@ export const STATE_LOOKS: Readonly<
   started: { icon: CircleDot, tone: "working" },
   completed: { icon: CircleCheck, tone: "success" },
   canceled: { icon: CircleX, tone: "neutral" },
+}
+
+/** How each stage looks where the core draws it (a recommendation's chips, a workspace's list). */
+export const STAGE_LOOKS: Readonly<Record<StageId, StageLook>> = {
+  triage: { icon: Inbox, tone: "warn" },
+  backlog: { icon: CircleDashed, tone: "neutral" },
+  refine: { icon: PencilLine, tone: "warn" },
+  ready: { icon: Circle, tone: "ok" },
+  started: { icon: CircleDot, tone: "info" },
+  blocked: { icon: Ban, tone: "danger" },
 }
 
 /** A state: its type's shape and tone, and its name in its team. */

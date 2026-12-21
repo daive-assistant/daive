@@ -5,7 +5,8 @@ import { STATE_TYPES } from "../shared/model.ts"
  * The fake Linear's world, kept by the sandbox in its home (`FakeStore`): a workspace of two teams,
  * `ENG` and `WEB`, sixty issues, a chain of blockers (`ENG-40` blocks `ENG-41`, which blocks
  * `ENG-43`), a parent issue (`ENG-31`), an issue without a description (`ENG-44`) and two views.
- * I am Ada, a member of both teams.
+ * I am Ada, a member of both teams. A third team, `OPS`, is not mine: the copy does not hold its
+ * issues, one of which (`OPS-3`) is a sub-issue of `ENG-31`.
  */
 
 /** The made-up key the seed saves, and the one the fake accepts. */
@@ -218,6 +219,7 @@ const issueOf = (spec: Spec, at: number, now: number): FakeIssue => {
 export const initialWorld = (now: number): FakeLinear => {
   const eng = teamOf("ENG", "Engineering", [ADA, ANA, BOB], 12)
   const web = teamOf("WEB", "Web", [ADA, ANA], 7)
+  const ops = teamOf("OPS", "Operations", [ANA, BOB], 3)
   const named: Record<number, Omit<Spec, "team" | "number">> = {
     1: { title: "Crash when the list is empty", state: "triage", assignee: null, priority: 1 },
     2: { title: "Rename the export button", state: "done", assignee: ADA, closedDaysAgo: 5 },
@@ -284,6 +286,21 @@ export const initialWorld = (now: number): FakeLinear => {
     issues.push(issueOf({ team: web, number, ...spec }, at, now))
     at++
   }
+  // Not a team of mine: never copied, read when its page is opened.
+  issues.push({
+    ...issueOf(
+      {
+        team: ops,
+        number: 3,
+        title: "Serve the exports from a bucket",
+        state: "todo",
+        assignee: BOB,
+      },
+      at,
+      now,
+    ),
+    parent: issueIdOf(eng, 31),
+  })
   return {
     me: ADA,
     organization: { id: "org-acme", name: "Acme", urlKey: "acme" },
@@ -292,7 +309,7 @@ export const initialWorld = (now: number): FakeLinear => {
       { id: ANA, name: "Ana Pérez", displayName: "ana" },
       { id: BOB, name: "Bob Martin", displayName: "bob" },
     ],
-    teams: [eng, web],
+    teams: [eng, web, ops],
     labels: [
       { id: "label-bug", name: "bug", team: null },
       { id: "label-api", name: "api", team: eng.id },
@@ -315,14 +332,16 @@ export const initialWorld = (now: number): FakeLinear => {
   }
 }
 
-/** `many`: 1,200 issues more, half in each team, nobody's, never closed. Played once. */
+/** `many`: 1,200 issues more, half in each of my teams, nobody's, never closed. Played once. */
 export const many = (world: FakeLinear, now: number): FakeLinear => {
   if (world.many) return world
   const added: Array<FakeIssue> = []
+  // My teams' alone: those the copy reads.
+  const mine = world.teams.filter((team) => team.members.includes(world.me))
   for (let n = 0; n < MANY; n++) {
-    const team = world.teams[n % world.teams.length]
+    const team = mine[n % mine.length]
     if (team === undefined) break
-    const number = 100 + Math.floor(n / world.teams.length)
+    const number = 100 + Math.floor(n / mine.length)
     added.push(
       issueOf(
         {
@@ -356,3 +375,47 @@ export const rateLimited = (world: FakeLinear, now: number): FakeLinear => ({
 export const down = (world: FakeLinear): FakeLinear => ({ ...world, down: true })
 export const up = (world: FakeLinear): FakeLinear => ({ ...world, down: false })
 export const readOnly = (world: FakeLinear): FakeLinear => ({ ...world, readOnly: true })
+
+/** A comment of the fake: on an issue, by someone, at a time. */
+export interface FakeComment {
+  readonly id: string
+  readonly body: string
+  readonly createdAt: string
+  readonly author: string
+}
+
+/**
+ * The comments of an issue: a few on `ENG-31` and `ENG-7`, none elsewhere. Made from the issue
+ * alone, so that a world kept by a sandbox before them has them too.
+ */
+export const commentsOf = (issue: FakeIssue): ReadonlyArray<FakeComment> => {
+  const at = (minutes: number) =>
+    new Date(Date.parse(issue.updatedAt) + minutes * 60_000).toISOString()
+  if (issue.id === "issue-eng-31") {
+    return [
+      {
+        id: "comment-eng-31-1",
+        body: "Which columns do we export? The visible ones, I think.",
+        createdAt: at(-120),
+        author: "Bob Martin",
+      },
+      {
+        id: "comment-eng-31-2",
+        body: "We dropped CSV for this cycle: Excel first.",
+        createdAt: at(-1),
+        author: "Ana Pérez",
+      },
+    ]
+  }
+  if (issue.id === "issue-eng-7") {
+    return [
+      {
+        id: "comment-eng-7-1",
+        body: "Rounding per line, not on the total: see the accountant's note.",
+        createdAt: at(-30),
+        author: "Ana Pérez",
+      },
+    ]
+  }
+  return []
+}

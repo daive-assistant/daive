@@ -16,7 +16,8 @@ import { LinearMessages as M } from "../messages.ts"
  * Its data source `synced`, one instance (`SYNCED_KEY`), parameters `{ teams }`: changing the teams
  * starts the copy again, telling nobody. Its data source `view`, one instance per Linear view one
  * of my views names (`linear_view:<id>`), parameters `{ id }`: opened and closed as the views' files
- * change.
+ * change. Its data source `opened`, one instance per issue whose page I opened and that the copy
+ * does not hold, by the issue's id, parameters `{ id }`: 50 at most, closed after a day unwatched.
  */
 export const LINEAR_STORE = defineStore({
   version: 1,
@@ -49,6 +50,10 @@ export const LINEAR_STORE = defineStore({
       label: M.text("source.view"),
       kinds: ["view"],
     },
+    opened: {
+      label: M.text("source.opened"),
+      kinds: ["issue"],
+    },
   },
 })
 
@@ -65,6 +70,11 @@ export interface SyncedParams {
 
 /** The parameters of `view`: the Linear view it follows. */
 export interface ViewParams {
+  readonly id: string
+}
+
+/** The parameters of `opened`: the issue it keeps read. */
+export interface OpenedParams {
   readonly id: string
 }
 

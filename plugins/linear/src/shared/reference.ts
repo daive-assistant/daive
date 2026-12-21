@@ -40,5 +40,8 @@ export const parseIssueUrl = (text: string): IssueKey | null => {
   return parseKey(parts[2] ?? "")
 }
 
-/** The page of an issue in Daive, under the plugin's routes. */
-export const issueRoute = (key: string): string => `/issue/${key}`
+/** The page of an issue, under the plugin's own routes (`pages`). */
+export const ISSUE_PATH = "/issue/:key"
+
+/** The page of an issue in Daive: a route of the app. */
+export const issueRoute = (key: string): string => `/p/linear/issue/${key}`

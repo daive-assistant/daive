@@ -34,3 +34,11 @@ export const saveViewAtom = LinearClient.mutation("SaveIssueView")
 
 /** Removes a view of mine. */
 export const removeViewAtom = LinearClient.mutation("RemoveIssueView")
+
+/**
+ * The page of an issue by its key: the issue from the copy at once, its comments once read, kept
+ * current while shown. The server keeps an issue outside the copy read meanwhile.
+ */
+export const issueAtom = Atom.family((key: string) =>
+  watchAtom(LinearClient, "WatchIssue", { key }),
+)

@@ -1,11 +1,103 @@
-import { defineWebPlugin } from "@daive/sdk/web"
-import { ListTodo } from "lucide-react"
+import type { TargetSummary } from "@daive/sdk/contracts"
+import { defineWebPlugin, type PaletteItem, type TargetCommand } from "@daive/sdk/web"
+import { AsyncResult, Atom } from "effect/reactivity"
+import { ExternalLink, ListTodo, RefreshCw } from "lucide-react"
 import { LinearMessages } from "../messages.ts"
-import { LinearPlugin } from "../shared/index.ts"
+import {
+  ISSUE_KIND,
+  ISSUE_PATH,
+  issueRoute,
+  LinearPlugin,
+  PLUGIN_ID,
+  parseIssueUrl,
+  parseKey,
+} from "../shared/index.ts"
+import { STAGE_LOOKS } from "./components/looks.tsx"
+import { issuesAtom, issuesKeyOf, refreshAtom, syncAtom } from "./data/linear.ts"
+import { IssueBeside } from "./pages/IssuePage.tsx"
 import { IssuesPage } from "./pages/IssuesPage.tsx"
 
+/** The list and the page of an issue: one frame, so that the list stays as it was. */
+const FRAME = "issues"
+
+/** The words typed in the palette, as a filter of titles and keys: never a filter's syntax. */
+const paletteFilterOf = (query: string): string => {
+  const words = query.replace(/["\\]/g, " ").trim()
+  return words === "" ? "" : `title:"${words}" OR key:"${words}"`
+}
+
+/**
+ * One palette atom per query: the issues the copy holds whose key or title match; and a key typed
+ * whole (or a link of Linear), opened by its page even when the copy does not hold it.
+ */
+const searchIssues = Atom.family((query: string) =>
+  Atom.map(issuesAtom(issuesKeyOf("all", paletteFilterOf(query))), (result) =>
+    AsyncResult.map(result, (page) => {
+      const found = page.items.slice(0, 20).map(
+        ({ issue }): PaletteItem => ({
+          key: issue.id,
+          title: issue.title,
+          meta: issue.key,
+          icon: ListTodo,
+          keywords: [issue.key, issue.title],
+          href: issueRoute(issue.key),
+          target: { kind: ISSUE_KIND, id: issue.id },
+        }),
+      )
+      const typed = parseKey(query) ?? parseIssueUrl(query)
+      if (typed === null || page.items.some(({ issue }) => issue.key === typed.key)) return found
+      return [
+        {
+          key: `open:${typed.key}`,
+          title: LinearMessages.text("palette.open", { key: typed.key }),
+          icon: ListTodo,
+          href: issueRoute(typed.key),
+        },
+        ...found,
+      ]
+    }),
+  ),
+)
+
+/** An issue's own lines in the palette, beside its actions: its page in Linear, and a read now. */
+const paletteCommands = (target: TargetSummary): ReadonlyArray<TargetCommand> => [
+  ...(target.url === null
+    ? []
+    : [
+        {
+          key: "linear",
+          title: LinearMessages.text("palette.openInLinear"),
+          icon: ExternalLink,
+          url: target.url,
+        },
+      ]),
+  {
+    key: "refresh",
+    title: LinearMessages.text("palette.refresh"),
+    icon: RefreshCw,
+    run: (registry) => {
+      for (const status of registry.get(syncAtom)) {
+        registry.set(refreshAtom, { payload: { id: status.id } })
+      }
+    },
+  },
+]
+
 export default defineWebPlugin(LinearPlugin, {
-  pages: [{ path: "/", component: IssuesPage, title: LinearMessages.text("list.title") }],
+  pages: [
+    {
+      path: "/",
+      component: IssuesPage,
+      title: LinearMessages.text("list.title"),
+      frame: FRAME,
+    },
+    {
+      path: ISSUE_PATH,
+      component: IssuesPage,
+      title: LinearMessages.text("list.title"),
+      frame: FRAME,
+    },
+  ],
   navigation: [
     {
       label: LinearMessages.text("nav.issues"),
@@ -13,6 +105,24 @@ export default defineWebPlugin(LinearPlugin, {
       category: "work",
       order: 15,
       path: "/",
+    },
+  ],
+  targetLooks: {
+    [ISSUE_KIND]: {
+      icon: ListTodo,
+      listPath: () => "/",
+      stages: STAGE_LOOKS,
+      paletteCommands,
+      detail: IssueBeside,
+    },
+  },
+  palette: [
+    {
+      id: `${PLUGIN_ID}.issue`,
+      group: LinearMessages.text("palette.group"),
+      icon: ListTodo,
+      minQuery: 1,
+      search: searchIssues,
     },
   ],
 })

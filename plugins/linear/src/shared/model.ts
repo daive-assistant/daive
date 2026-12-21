@@ -1,4 +1,4 @@
-import { Text } from "@daive/sdk/contracts"
+import { Text, WorkspaceChoice } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /**
@@ -222,3 +222,61 @@ export const MAX_VIEWS = 100
 /** What the list of a view is asked: the view, and the filter written above it (text, maybe empty). */
 export const IssuesQuery = Schema.Struct({ view: Schema.String, filter: Schema.String })
 export type IssuesQuery = typeof IssuesQuery.Type
+
+/** A comment of an issue, as its page shows it: who wrote it (a person, a bot or someone outside). */
+export const IssueComment = Schema.Struct({
+  id: Schema.String,
+  body: Schema.String,
+  createdAt: Schema.String,
+  url: Schema.String,
+  author: Schema.String,
+  /** Written from outside the workspace (`externalUser`) or by an integration (`botActor`). */
+  by: Schema.Literals(["person", "bot", "outside"]),
+})
+export type IssueComment = typeof IssueComment.Type
+
+/**
+ * A sub-issue: from the copy when it holds it (its title and state then), else by its key alone
+ * until Linear said more (a team the copy does not hold).
+ */
+export const SubIssue = Schema.Struct({
+  id: Schema.String,
+  key: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  state: Schema.NullOr(Schema.Struct({ name: Schema.String, type: Schema.Literals(STATE_TYPES) })),
+  /** The copy holds it: its page opens at once. */
+  copied: Schema.Boolean,
+})
+export type SubIssue = typeof SubIssue.Type
+
+/**
+ * The page of an issue (`WatchIssue`): the issue from the copy (so that it opens offline), its
+ * sub-issues, its comments as Linear last gave them (`null` before they were read), why they
+ * could not be read now, and the folder a `Start` on it goes to.
+ */
+export const IssueDetail = Schema.Struct({
+  item: IssueItem,
+  subIssues: Schema.Array(SubIssue),
+  comments: Schema.NullOr(Schema.Array(IssueComment)),
+  /** When the comments were read, epoch ms. */
+  commentsAt: Schema.NullOr(Schema.Number),
+  /** Why the last read of the comments failed (`Comments not read: Linear cannot be reached.`). */
+  commentsFailed: Schema.NullOr(Text),
+  folder: WorkspaceChoice,
+  /** The folder rule that chose it, by its file: none until the rules come. */
+  folderRule: Schema.NullOr(Schema.String),
+})
+export type IssueDetail = typeof IssueDetail.Type
+
+/** What a team offers its issues: the pickers' values (`ListTeamValues`). */
+export const TeamValues = Schema.Struct({
+  states: Schema.Array(IssueState),
+  labels: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  members: Schema.Array(Person),
+  projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  cycles: Schema.Array(Schema.Struct({ id: Schema.String, number: Schema.Number })),
+})
+export type TeamValues = typeof TeamValues.Type
+
+/** How many issues opened outside the copy are kept read at most. */
+export const OPENED_AT_MOST = 50

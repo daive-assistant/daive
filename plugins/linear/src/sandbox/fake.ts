@@ -1,5 +1,5 @@
 import { complexityOf, QUERY_POINTS_AT_MOST } from "../shared/complexity.ts"
-import { FAKE_KEY, type FakeIssue, type FakeLinear } from "./world.ts"
+import { commentsOf, FAKE_KEY, type FakeIssue, type FakeLinear } from "./world.ts"
 
 /**
  * The fake Linear's answers, as pure functions of its world and a request: `POST /graphql`,
@@ -84,6 +84,8 @@ const passes = (world: FakeLinear, issue: FakeIssue, filter: unknown): boolean =
         return Array.isArray(condition) && condition.some((one) => passes(world, issue, one))
       case "id":
         return compare(issue.id, condition)
+      case "number":
+        return compare(issue.number, condition)
       case "updatedAt":
       case "completedAt":
       case "canceledAt":
@@ -320,6 +322,52 @@ const dataOf = (
             .map((issue) => issueNode(world, issue)),
         },
       }
+    case "IssueByKey":
+      return {
+        issues: {
+          nodes: issuesOf(world, variables.filter, false)
+            .slice(0, 1)
+            .map((issue) => issueNode(world, issue)),
+        },
+      }
+    case "Comments": {
+      const issue = world.issues.find(
+        (one) =>
+          one.archivedAt === null &&
+          (one.id === variables.id || keyOf(world, one) === variables.id),
+      )
+      if (issue === undefined) return null
+      const key = keyOf(world, issue)
+      return {
+        issue: {
+          id: issue.id,
+          comments: {
+            nodes: commentsOf(issue).map((comment) => ({
+              id: comment.id,
+              body: comment.body,
+              createdAt: comment.createdAt,
+              url: `https://linear.app/${world.organization.urlKey}/issue/${key}#comment-${comment.id}`,
+              user: { name: comment.author },
+              botActor: null,
+              externalUser: null,
+            })),
+          },
+          children: {
+            nodes: world.issues
+              .filter((one) => one.parent === issue.id && one.archivedAt === null)
+              .map((one) => {
+                const state = stateOf(world, one)
+                return {
+                  id: one.id,
+                  identifier: keyOf(world, one),
+                  title: one.title,
+                  state: { name: state?.name ?? "?", type: state?.type ?? "backlog" },
+                }
+              }),
+          },
+        },
+      }
+    }
     case "Notifications":
       return { notifications: { nodes: [] } }
     case "ViewIssues": {
