@@ -11,8 +11,11 @@
     "@daive/plugin-agents": "workspace:*",
     "@daive/plugin-gitlab": "workspace:*",
     "@daive/plugin-linear": "workspace:*",
+    "@daive/plugin-loops": "workspace:*",
+    "@daive/plugin-multiplex": "workspace:*",
     "@daive/plugin-schedules": "workspace:*",
-    "@daive/plugin-scripts": "workspace:*"
+    "@daive/plugin-scripts": "workspace:*",
+    "@daive/plugin-workflows": "workspace:*"
   },
   "devDependencies": {
     "@daive/sandbox": "workspace:*",
