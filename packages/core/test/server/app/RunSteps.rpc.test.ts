@@ -240,6 +240,38 @@ describe("the step journal of a run", () => {
   )
 
   it.live(
+    "a run reads the heads and the values of another run I launched, never of an unknown one",
+    () =>
+      withHome(({ workspace, daive }) =>
+        Effect.gen(function* () {
+          const earlier: { id: string | null } = { id: null }
+          const reads: Body = (scope) =>
+            Effect.gen(function* () {
+              const other = earlier.id ?? "none"
+              const heads = yield* scope.steps.of(other)
+              assert.deepStrictEqual([...heads.keys()], ["review", "fix", "fix[0].do", "fix[1].do"])
+              assert.deepStrictEqual(yield* scope.steps.valuesOf(other, "review"), {
+                inputs: { text: { value: "Look", trust: "own" } },
+                outputs: { findings: { value: 4, trust: "own" } },
+              })
+              assert.deepStrictEqual(yield* scope.steps.valuesOf(other, "fix"), {})
+              const unknown = yield* Effect.flip(scope.steps.valuesOf("nope", "review"))
+              assert.strictEqual(keyOf(unknown), "core.run.unknown")
+            }).pipe(Effect.orDie)
+          yield* registerStepper([definition("work"), definition("reads")], {
+            work: writesSteps,
+            reads,
+          })
+          earlier.id = yield* launch(workspace, "work")
+          assert.strictEqual((yield* runWhen(earlier.id, ended)).status, "succeeded")
+          const reader = yield* runWhen(yield* launch(workspace, "reads"), ended)
+          assert.strictEqual(reader.status, "succeeded", JSON.stringify(reader.error))
+          assert.isFalse(reader.readOutside)
+        }).pipe(Effect.provide(daive), Effect.scoped),
+      ),
+  )
+
+  it.live(
     "a run whose definition is gone still checks its outputs; one whose journal it cannot read fails, with why",
     () =>
       withHome(({ home, workspace, daive }) =>

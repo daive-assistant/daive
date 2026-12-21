@@ -15,7 +15,7 @@ On any finished run (its page's header, or its tile), **Then** (`t`) offers what
 ## Trying it
 
 - **Run to here** (`⌘↵`) runs up to the step I picked; **Run all** (`⇧⌘↵`) runs every step; **Try it without writing** (`⌥⌘↵`) runs it as a dry run, where a write is held back.
-- A step whose inputs and action did not change since the last try is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept.
+- A step whose inputs and action did not change since the last try is **kept**: its card says `kept`, and it does not run again. A step I changed, or whose agent changed, says `will run`, with why. A step that failed is never kept. A kept read, question or wait gives what it gave the last time (my answer is not asked again), and a kept write is not sent again: `already sent, kept`.
 - In a try, **For each** runs one item only: a prompt is tuned on one case, not on 200. **Run the other 199** runs the rest, and says beforehand what it should cost.
 - A second try of the same draft offers to stop the first.
 

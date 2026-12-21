@@ -6,6 +6,7 @@ import {
   type Launchable,
   literal,
   ME_GRANT,
+  Refused,
   type Reuse,
   type Run,
   type RunStepHead,
@@ -147,6 +148,8 @@ interface WorldOptions {
   readonly reuse?: Reuse
   /** The heads of the run `reuse.run` names (`steps.of`). */
   readonly before?: ReadonlyMap<string, RunStepHead>
+  /** The values of the run `reuse.run` names, by step (`steps.valuesOf`); `null`: refused. */
+  readonly beforeValues?: (key: string) => RunStepValues | null
   /** Other runs, as `readRun` reads them: those of an earlier try, an adopted one. */
   readonly runs?: ReadonlyArray<Run>
   /** The prefix of its children's ids: `child` by default. */
@@ -307,6 +310,13 @@ const world = (options: WorldOptions = {}) => {
       values: (key, side, values) => write({ key, side, values }),
       read: (key) => Effect.sync(() => valuesOf(key)),
       of: () => Effect.succeed(new Map(options.before ?? [])),
+      valuesOf: (_, key) =>
+        Effect.suspend(() => {
+          const found = options.beforeValues?.(key)
+          return found === null
+            ? Effect.fail(new Refused({ message: literal("Not mine") }))
+            : Effect.succeed(found ?? {})
+        }),
     },
   }
   const readTarget = () =>
@@ -336,6 +346,7 @@ const world = (options: WorldOptions = {}) => {
     limits,
     sleeps,
     heads: headsOf,
+    valuesOf,
     readTarget,
     reads: () => readCount,
   }
@@ -936,6 +947,7 @@ const after = (first: World, reuse: Partial<Reuse> = {}, more: WorldOptions = {}
   world({
     reuse: { run: FIRST, adopt: {}, until: null, items: null, ...reuse },
     before: first.heads(),
+    beforeValues: first.valuesOf,
     runs: [
       runOf(FIRST, { kind: "workflow", name: "w" }, { status: "succeeded" }),
       ...first.children.flatMap((one) => one.timeline.at(-1) ?? []),
@@ -1042,6 +1054,10 @@ describe("the engine, started again from a try", () => {
         keptFrom: FIRST,
         detail: { key: "workflows.step.alreadySent" },
       })
+      // It gives what it gave when it left.
+      expect(second.valuesOf("post").outputs).toEqual({
+        status: { value: "success", trust: "team" },
+      })
       const dry = after(
         first,
         {},
@@ -1061,6 +1077,61 @@ describe("the engine, started again from a try", () => {
       )
       expect(Exit.isSuccess(yield* run(dry, posting))).toBe(true)
       expect(dry.calls).toHaveLength(1)
+    }),
+  )
+
+  it.effect("a read, a question and a wait kept give back what they gave, none done again", () =>
+    Effect.gen(function* () {
+      const steps = (focus: string) =>
+        doc([
+          { id: "ci", kind: "function", function: "gitlab.get_pipeline" },
+          {
+            id: "go",
+            kind: "ask",
+            question: "Go on?",
+            choices: [
+              { name: "yes", label: "Yes" },
+              { name: "no", label: "No" },
+            ],
+          },
+          { id: "later", kind: "wait", for: "10 minutes" },
+          echo("fix", { from: "{{ ci.status }} {{ go.choice }} {{ later.met }}", focus }),
+        ])
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, steps("all")))).toBe(true)
+      expect(first.calls).toHaveLength(1)
+      expect(first.asked).toHaveLength(1)
+      expect(first.sleeps).toHaveLength(1)
+      const second = after(first)
+      expect(Exit.isSuccess(yield* run(second, steps("tests")))).toBe(true)
+      expect(second.calls).toHaveLength(0)
+      expect(second.asked).toHaveLength(0)
+      expect(second.sleeps).toHaveLength(0)
+      for (const key of ["ci", "go", "later"]) {
+        expect(second.heads().get(key)).toMatchObject({ state: "done", keptFrom: FIRST })
+      }
+      expect(second.children.map((one) => one.step)).toEqual(["fix"])
+      expect(second.children[0]?.launch.inputs.from).toEqual(first.children[0]?.launch.inputs.from)
+      // Their trust comes back with them: the pipeline's status is the team's.
+      expect(second.valuesOf("ci").outputs?.status).toEqual({ value: "success", trust: "team" })
+    }),
+  )
+
+  it.effect("a kept leaf whose values cannot be read runs again, but a kept write never", () =>
+    Effect.gen(function* () {
+      const reading = doc([
+        { id: "post", kind: "function", function: "gitlab.post_review" },
+        { id: "ci", kind: "function", function: "gitlab.get_pipeline" },
+      ])
+      const first = world()
+      expect(Exit.isSuccess(yield* run(first, reading))).toBe(true)
+      const second = after(first, {}, { beforeValues: () => null })
+      expect(Exit.isSuccess(yield* run(second, reading))).toBe(true)
+      // The write is not sent again, with nothing to give; the read runs again.
+      expect(second.calls.map((one) => one.function)).toEqual(["gitlab.get_pipeline"])
+      expect(second.heads().get("post")).toMatchObject({ state: "done", keptFrom: FIRST })
+      expect(second.valuesOf("post").outputs).toEqual({})
+      expect(second.heads().get("ci")?.keptFrom).toBeNull()
     }),
   )
 

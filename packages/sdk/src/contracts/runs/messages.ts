@@ -74,7 +74,7 @@ export const RunMessages = defineMessages("core.run", {
     /** `StepTooLarge`, for the values of the whole run. */
     "steps.runTooLarge": (p: { max: string }) =>
       `The values of this run's steps are over ${p.max}.`,
-    /** `RunScope.steps.of` on a run I am not behind. */
+    /** `RunScope.steps.of` or `valuesOf` on a run I am not behind. */
     "steps.notMine": "Only the steps of a run I launched can be read.",
     /** A launch refused by its tree's `Grant.depth`. */
     "limit.depth": (p: { n: number }) => `Too many launches in a row: ${p.n}, the limit.`,

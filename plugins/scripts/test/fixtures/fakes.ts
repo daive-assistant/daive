@@ -214,6 +214,7 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
       values: () => unused("steps.values"),
       read: () => Effect.succeed({}),
       of: () => Effect.succeed(new Map()),
+      valuesOf: () => Effect.succeed({}),
     },
   }
   const of = <T extends ScopeCall["_tag"]>(tag: T) =>

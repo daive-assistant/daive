@@ -43,11 +43,14 @@ describe("an Isolated workflow tried twice", () => {
         Effect.gen(function* () {
           const home = yield* homeOf
           place(home, "isolated", ISOLATED)
+          // The second keeps the first's answer: it asks nothing.
           const tried = (reuse?: Reuse) =>
             Effect.gen(function* () {
               const run = yield* launch("isolated", reuse)
-              yield* question(run, "done")
-              yield* answer(run, "done", "yes")
+              if (reuse === undefined) {
+                yield* question(run, "done")
+                yield* answer(run, "done", "yes")
+              }
               const end = yield* ended(run)
               assert.strictEqual(end.status, "succeeded", JSON.stringify(end.error))
               return end
