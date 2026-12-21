@@ -25,7 +25,8 @@ export const OUTCOME_MS = 4_000
 
 /** Why an answer was refused: the request no longer waits for one (another surface answered it). */
 const NOT_ASKED = SessionsMessages.text("notAsked")
-const notAsked = (failure: Text): boolean => "key" in failure && "key" in NOT_ASKED && failure.key === NOT_ASKED.key
+const notAsked = (failure: Text): boolean =>
+  "key" in failure && "key" in NOT_ASKED && failure.key === NOT_ASKED.key
 
 /**
  * What became of the request shown: my yes went through (`allowed`), another surface answered it
@@ -201,7 +202,9 @@ const CompactCard = ({
   }
   return (
     <section
-      aria-label={subject === null ? t("requestAsks") : t("permissionTitle", { tool: request.tool })}
+      aria-label={
+        subject === null ? t("requestAsks") : t("permissionTitle", { tool: request.tool })
+      }
       tabIndex={-1}
       onKeyDown={onKeyDown}
       className="flex flex-col gap-1.5 rounded-lg border border-waiting-line bg-raised px-2.5 py-1.5 text-small outline-hidden"

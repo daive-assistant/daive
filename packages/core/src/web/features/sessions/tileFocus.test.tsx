@@ -66,7 +66,7 @@ const asking = numbered([
 ])
 
 /** Escape pressed in `element`, as the keyboard sends it. */
-const escape = (element: Element | null) =>
+const pressEscape = (element: Element | null) =>
   act(async () => {
     assert.isNotNull(element)
     ;(element as HTMLElement).focus()
@@ -110,10 +110,7 @@ describe("a session tile a surface opens", () => {
         new PermissionAsked({ request: edit }),
       ]),
     )
-    const mounted = await mountOn(
-      fake,
-      <SessionTile session="s1" actions={null} focus="request" />,
-    )
+    const mounted = await mountOn(fake, <SessionTile session="s1" actions={null} focus="request" />)
     await settle()
     const card = mounted.container.querySelector("#request-p1")
     assert.isNotNull(card, "the request's card is drawn in the tile")
@@ -124,10 +121,7 @@ describe("a session tile a surface opens", () => {
     const fake = makeFakeDaive()
     await fake.setSessions([session({ status: "waiting", pending: [request] })])
     await fake.addEntries("s1", asking)
-    const mounted = await mountOn(
-      fake,
-      <SessionTile session="s1" actions={null} focus="request" />,
-    )
+    const mounted = await mountOn(fake, <SessionTile session="s1" actions={null} focus="request" />)
     await settle()
     const allow = mounted.container.querySelector("#request-p1 [data-request-allow]")
     assert.isNotNull(allow, "the card's Allow is drawn")
@@ -173,7 +167,7 @@ describe("a session tile a surface opens", () => {
       />,
     )
     const field = mounted.container.querySelector("textarea")
-    await escape(field)
+    await pressEscape(field)
     await settle()
     assert.strictEqual(escaped, 1)
     assert.notStrictEqual(document.activeElement, field, "the field is left")
@@ -191,7 +185,7 @@ describe("a session tile a surface opens", () => {
     await fake.addEntries("s1", working)
     fake.answer("InterruptSession", () => undefined)
     const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
-    await escape(mounted.container.querySelector("textarea"))
+    await pressEscape(mounted.container.querySelector("textarea"))
     await settle()
     assert.deepStrictEqual(fake.calls("InterruptSession"), [{ id: "s1" }])
   })

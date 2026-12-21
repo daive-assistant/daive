@@ -1,10 +1,5 @@
 // @vitest-environment happy-dom
-import {
-  ME_GRANT,
-  PermissionRequest,
-  Session,
-  SessionsMessages,
-} from "@daive/sdk/contracts"
+import { ME_GRANT, PermissionRequest, Session, SessionsMessages } from "@daive/sdk/contracts"
 import { afterEach, assert, describe, it, vi } from "@effect/vitest"
 import { act } from "react"
 import { SessionRequest } from "./components/SessionRequest.tsx"
