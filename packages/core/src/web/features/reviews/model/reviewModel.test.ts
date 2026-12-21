@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest"
 import {
   belowKeyOf,
   filesOf,
+  isChangedVerdict,
   isGenerated,
   noteIdOf,
   othersInCheckout,
   quotedOf,
   type ReviewDiffLine,
+  verdictOf,
+  warningOf,
 } from "./reviewModel.ts"
 
 const added = (line: number, text: string): ReviewDiffLine => ({
@@ -141,5 +144,91 @@ describe("othersInCheckout", () => {
       ]),
     ).toBe(2)
     expect(othersInCheckout(at("e", "/repo", "/trees/feat"), [mine, at("b", "/repo")])).toBe(0)
+  })
+})
+
+describe("the verdict of a note of a round", () => {
+  const lines = (side: "new" | "old", suggestion: string | null = null) => {
+    const anchor = new LinesAnchor({
+      path: "src/invoice.ts",
+      side,
+      start: 11,
+      end: 11,
+      quote: ["  const cents = Math.round(net * (1 + 0.2))"],
+      before: ["  const net = sum(lines)"],
+      after: ["  return cents"],
+    })
+    return {
+      note: new Annotation({
+        id: "note-0001",
+        anchor,
+        body: "VAT per country.",
+        suggestion,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      from: anchor,
+    }
+  }
+  const file = {
+    note: new Annotation({
+      id: "note-0002",
+      anchor: new FileAnchor({ path: "src/invoice.test.ts" }),
+      body: "Test the rounding.",
+      suggestion: null,
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+    from: new FileAnchor({ path: "src/invoice.test.ts" }),
+  }
+  const here = { _tag: "Here", start: 11, end: 11, near: false } as const
+  const changedTo = (now: ReadonlyArray<string>) =>
+    ({ _tag: "Changed", start: 11, end: 11, now }) as const
+
+  it("tells each line of the table", () => {
+    const suggested = lines("new", "  const cents = Math.round(net * (1 + vatOf(country)))")
+    expect(
+      verdictOf(
+        suggested,
+        changedTo(["  const cents = Math.round(net * (1 + vatOf(country)))  "]),
+        true,
+      ),
+    ).toBe("applied")
+    expect(verdictOf(lines("new", ""), { _tag: "Gone" }, true)).toBe("applied")
+    expect(verdictOf(suggested, changedTo(["  const cents = 0"]), true)).toBe("changed")
+    expect(verdictOf(lines("new"), changedTo(["  const cents = 0"]), true)).toBe("changed")
+    expect(verdictOf(lines("new"), { ...here, near: true }, true)).toBe("changedAround")
+    expect(verdictOf(lines("new"), here, true)).toBe("untouched")
+    expect(verdictOf(lines("new"), here, false)).toBe("untouched")
+    expect(verdictOf(lines("new"), { _tag: "Gone" }, true)).toBe("removed")
+    expect(verdictOf(lines("old"), { _tag: "Back", start: 11, end: 11 }, true)).toBe("restored")
+    expect(verdictOf(lines("old"), here, true)).toBe("untouched")
+    expect(verdictOf({ ...lines("new"), from: null }, { _tag: "Gone" }, true)).toBe("removed")
+    expect(
+      verdictOf(lines("new"), { _tag: "Unread", reason: { literal: "too large" } }, null),
+    ).toBe("unread")
+    expect(verdictOf(file, { ...here, start: 1 }, true)).toBe("changed")
+    expect(verdictOf(file, { ...here, start: 1 }, false)).toBe("untouched")
+    expect(verdictOf(file, { _tag: "Gone" }, true)).toBe("removed")
+  })
+
+  it("warns when Claude says done of untouched lines: orange when the file did not move", () => {
+    const done = { said: "done", words: "", at: 1 } as const
+    expect(warningOf("untouched", done, false)).toBe("unchangedFile")
+    expect(warningOf("untouched", done, true)).toBe("linesUntouched")
+    expect(warningOf("untouched", done, null)).toBeNull()
+    expect(warningOf("changed", done, true)).toBeNull()
+    expect(warningOf("untouched", { ...done, said: "notDone" }, false)).toBeNull()
+    expect(warningOf("untouched", null, false)).toBeNull()
+  })
+
+  it("counts as changed what the code moved", () => {
+    expect(
+      (["applied", "changed", "changedAround", "removed", "restored"] as const).every(
+        isChangedVerdict,
+      ),
+    ).toBe(true)
+    expect(isChangedVerdict("untouched")).toBe(false)
+    expect(isChangedVerdict("unread")).toBe(false)
   })
 })

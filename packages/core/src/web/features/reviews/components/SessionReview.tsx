@@ -31,6 +31,7 @@ import {
 import { ReviewsWebMessages } from "../messages.ts"
 import { filesOf, notesByPath } from "../model/reviewModel.ts"
 import { type Editing, ReviewFile } from "./ReviewFile.tsx"
+import { RoundPanel } from "./RoundPanel.tsx"
 
 type Round = Review["rounds"][number]
 
@@ -242,7 +243,8 @@ const MarkSeen = ({
  * first message, or those since my last look (a review sent, or Mark as seen), committed or not;
  * against HEAD when the start could not be read. My notes on its lines and files are kept as a
  * draft on the server, and the bar sends them in one message. Read again when a turn ends, unless
- * a box is open. It opens on my last look when I have one.
+ * a box is open. It opens on my last look when I have one. Above the diff, what Claude did with
+ * the notes of each round it got (`RoundPanel`).
  */
 export const SessionReview = ({
   session,
@@ -316,6 +318,7 @@ export const SessionReview = ({
     (entry) => entry.delivery === "lost" && entry.round.restoredAt === null,
   )
   const queued = value?.rounds.filter((entry) => entry.delivery === "queued")
+  const delivered = value?.rounds.filter((entry) => entry.delivery === "delivered") ?? []
 
   return (
     <section aria-label={t("title")} className="flex min-h-0 flex-1 flex-col">
@@ -388,6 +391,12 @@ export const SessionReview = ({
           {t("queued")}
         </Banner>
       ))}
+      <RoundPanel
+        session={session}
+        entries={delivered}
+        onSelect={setSelected}
+        onChanged={refresh}
+      />
       <div className="flex min-h-0 flex-1 flex-col">
         <AsyncContent
           state={loadableOf(review)}
