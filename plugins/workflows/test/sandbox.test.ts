@@ -256,7 +256,7 @@ describe("the workflows' sandbox entry", () => {
   )
 
   it.live(
-    "workflow-cut leaves three reviews at work: a restart cuts them, and resumed, the workflow asks once",
+    "workflow-cut leaves three reviews at work: a restart cuts them, and the workflow, reattached, asks once",
     () =>
       withHome((home) =>
         Effect.gen(function* () {
@@ -276,19 +276,20 @@ describe("the workflows' sandbox entry", () => {
           )
           yield* onReady(
             Effect.gen(function* () {
-              // The restart cut the workflow too: my Resume brings it back, and it asks first.
+              // The restart cut its children, never the workflow: it waited, it is reattached, and
+              // it asks on its own, without my Resume.
               const core = yield* coreClient
               const cut = yield* until(
                 core.WatchRuns({ parent: run, limit: 10 }),
                 (all: ReadonlyArray<RunSummary>) => all.length === 3,
               )
               assert.isTrue(cut.every((one) => one.status === "interrupted"))
-              yield* core.ResumeRun({ id: run })
               const asked = yield* question(run, "$cut")
               assert.strictEqual(asked.id, "ask:$cut")
               // One question for the three: no step of the workflow asks anything else.
               const asking = yield* runWhen(run, (it) => it.waits.length > 0)
               assert.lengthOf(asking.waits, 1)
+              assert.strictEqual(asking.status, "waiting")
             }),
             home,
           )

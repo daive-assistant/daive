@@ -16,7 +16,7 @@ import {
 } from "@daive/sdk/contracts"
 import type { CallRequest, ChildLaunch, RunScope } from "@daive/sdk/server"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Exit, Stream } from "effect"
+import { Effect, Exit, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
 import { input, MR, output, catalog as sharedCatalog } from "../../shared/testFixtures.ts"
@@ -613,6 +613,64 @@ describe("the engine", () => {
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(again.asked).toEqual(["$cut"])
       expect(again.children.map((one) => one.resumed)).toEqual([1, 1])
+    }),
+  )
+
+  it.effect("cut while a child works, it leaves its wait: the run stays waiting, reattached", () =>
+    Effect.gen(function* () {
+      const w = world({
+        timeline: (id, launch) => [runOf(id, launch.subject, { status: "running" })],
+      })
+      const fiber = yield* Effect.forkChild(
+        run(w, doc([{ id: "fix", kind: "action", action: "agent:echo" }])),
+      )
+      for (let i = 0; i < 100 && !w.waits.includes("wait steps"); i++) yield* Effect.yieldNow
+      yield* Fiber.interrupt(fiber)
+      expect(w.waits).toEqual(["wait steps"])
+    }),
+  )
+
+  it.effect("asks once before acting on a target others named, and reads my yes on replay", () =>
+    Effect.gen(function* () {
+      const document = doc([
+        { id: "fix", kind: "action", action: "agent:echo", target: "{{ input.mr }}" },
+      ])
+      const named = {
+        name: "mr",
+        value: { kind: MR, id: "1057", label: "team/api!57" },
+        source: "typed" as const,
+        trust: "outside" as const,
+      }
+      const alone = (w: World): World => ({
+        ...w,
+        scope: { ...w.scope, behind: "nobody", inputs: [named] },
+      })
+      // Asked once, my yes launched the child; Daive stops while it works.
+      const first = alone(
+        world({ timeline: (id, launch) => [runOf(id, launch.subject, { status: "running" })] }),
+      )
+      const fiber = yield* Effect.forkChild(run(first, document))
+      for (let i = 0; i < 100 && first.children.length === 0; i++) yield* Effect.yieldNow
+      yield* Fiber.interrupt(fiber)
+      expect(first.asked).toEqual(["fix:target"])
+      expect(first.heads().get("fix")?.took).toBe("act")
+
+      // Replayed: the question the core forgot once answered is not asked again.
+      const again = alone(
+        world({
+          lines: first.lines,
+          children: first.children.map((one) => ({
+            ...one,
+            timeline: [succeeded(one.id, one.launch)],
+          })),
+          answer: (id, form) =>
+            id === "fix:target" ? { choice: "skip", values: {} } : { choice: form.choices[0]?.name ?? "", values: {} },
+        }),
+      )
+      expect(Exit.isSuccess(yield* run(again, document))).toBe(true)
+      expect(again.asked).toEqual([])
+      expect(again.heads().get("fix")?.state).toBe("done")
+      expect(again.children).toHaveLength(1)
     }),
   )
 
