@@ -155,5 +155,31 @@ export const ReviewsWebMessages = defineMessages("web.reviews", {
     "planVerdict.changedAround": "Changed around",
     "planVerdict.changed": "Changed",
     "planVerdict.removed": "Removed",
+    runTab: "Review",
+    runTabs: "Run or its review",
+    runReview: "One review for this run",
+    runReviewHint:
+      "Each folder's changes once, whichever of the run's sessions made them. Each folder's notes go to the session you choose.",
+    folder: "Folder",
+    recipient: "Send to",
+    recipientHint:
+      "The session that gets this folder's notes. The last one the run opened unless you choose.",
+    sendAll: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `Send ${p.count} review`, other: `Send ${p.count} reviews` }),
+    queueAll: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `Queue ${p.count} review`, other: `Queue ${p.count} reviews` }),
+    sentOf: (p: { sent: number; total: number }, f: Formatters) =>
+      `Sent ${p.sent} of ${f.plural(p.total, { one: `${p.total} review`, other: `${p.total} reviews` })}. A review not sent says why under its folder.`,
+    sentAll: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: `${p.count} review sent`, other: `${p.count} reviews sent` }),
+    sendFailed: "Couldn't send this review.",
+    noRunSessions: "No session of this run is still open on a folder",
+    noRunSessionsHint:
+      "A review goes to a session Daive still holds. Open a closed session again from its page to review its changes.",
+    leftOut: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} session of this run is closed or has no folder: its changes are not here.`,
+        other: `${p.count} sessions of this run are closed or have no folder: their changes are not here.`,
+      }),
   },
 })

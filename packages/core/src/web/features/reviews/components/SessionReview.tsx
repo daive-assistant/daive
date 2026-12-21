@@ -81,17 +81,36 @@ const LostRound = ({
   )
 }
 
+/**
+ * A review sent with others (a run's, one per folder): its bar keeps the overall note and Discard,
+ * and tells the page what it would send; the page's one button sends them all.
+ */
+export interface JointReview {
+  /** What this session's review would send now; `null` once it is no longer shown. */
+  readonly report: (session: string, entry: JointEntry | null) => void
+}
+
+/** One review among those a page sends together. */
+export interface JointEntry {
+  /** It has notes or an overall note. */
+  readonly ready: boolean
+  /** Keeps the overall note, then sends what the page shows: the refusal, or `null`. */
+  readonly send: () => Promise<Text | null>
+}
+
 /** The overall note, the counts, Discard and Send: what leaves in one message. */
 const ReviewBar = ({
   session,
   review,
   working,
   onChanged,
+  joint,
 }: {
   readonly session: string
   readonly review: Review
   readonly working: boolean
   readonly onChanged: () => void
+  readonly joint: JointReview | undefined
 }) => {
   const t = useT(ReviewsWebMessages)
   const saveSummary = useAtomSet(saveReviewSummaryAtom, { mode: "promiseExit" })
@@ -120,31 +139,48 @@ const ReviewBar = ({
     return failure
   }
 
-  const submit = async () => {
-    if (blank || pending) return
-    setPending(true)
+  /** Keeps the overall note and sends what shows; says the refusal here, and gives it back. */
+  const sendNow = async (): Promise<Text | null> => {
     const failure =
       (await keepSummary()) ??
       failureTextOf(await send({ payload: { session, tree: review.tree } }))
-    setPending(false)
     setFailed(failure)
     if (failure === null) {
       last.current = ""
       setSummary("")
     }
     onChanged()
+    return failure
   }
+
+  const submit = async () => {
+    if (blank || pending) return
+    setPending(true)
+    await sendNow()
+    setPending(false)
+  }
+
+  // Sent with others: the page sends it, with the latest of what shows here.
+  const report = joint?.report
+  // `sendNow` is new each render: it is given again whenever what it reads changes.
+  useEffect(() => {
+    report?.(session, { ready: !blank, send: sendNow })
+  }, [report, session, blank, summary, review])
+  useEffect(
+    () => (report === undefined ? undefined : () => report(session, null)),
+    [report, session],
+  )
 
   useShortcut(
     {
       id: "reviews.send",
-      keys: ["mod+shift+enter"],
+      keys: joint === undefined ? ["mod+shift+enter"] : [],
       scope: "target",
       group: ReviewsWebMessages.text("title"),
       label: ReviewsWebMessages.text("send"),
       run: () => void submit(),
     },
-    [summary, review, pending],
+    [summary, review, pending, joint],
   )
 
   return (
@@ -179,18 +215,20 @@ const ReviewBar = ({
             onChanged()
           }}
         />
-        <Button
-          size="sm"
-          variant="primary"
-          icon={Send}
-          shortcut="Mod+Shift+Enter"
-          showShortcut
-          pending={pending}
-          disabledReason={blank ? t("nothingYet") : undefined}
-          onClick={() => void submit()}
-        >
-          {working ? t("queue") : t("send")}
-        </Button>
+        {joint === undefined ? (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={Send}
+            shortcut="Mod+Shift+Enter"
+            showShortcut
+            pending={pending}
+            disabledReason={blank ? t("nothingYet") : undefined}
+            onClick={() => void submit()}
+          >
+            {working ? t("queue") : t("send")}
+          </Button>
+        ) : null}
       </div>
     </div>
   )
@@ -251,6 +289,7 @@ export const SessionReview = ({
   working,
   turnEnd,
   others,
+  joint,
 }: {
   readonly session: string
   /** Claude is in a turn: the changes may still move, a review waits for its end. */
@@ -259,6 +298,8 @@ export const SessionReview = ({
   readonly turnEnd: number
   /** How many other open sessions work in the same checkout: their changes show here too. */
   readonly others: number
+  /** Sent with other reviews by the page (a run's): no Send of its own. */
+  readonly joint?: JointReview | undefined
 }) => {
   const t = useT(ReviewsWebMessages)
   // "seen" falls back on the start while I never looked: the page opens on my last look if any.
@@ -294,24 +335,25 @@ export const SessionReview = ({
   useShortcut(
     {
       id: "reviews.nextFile",
-      keys: ["j"],
+      // Several reviews on one page (a run's): their files are not one list.
+      keys: joint === undefined ? ["j"] : [],
       scope: "list",
       group,
       label: ReviewsWebMessages.text("nextFile"),
       run: () => step(1),
     },
-    [files, selected],
+    [files, selected, joint],
   )
   useShortcut(
     {
       id: "reviews.previousFile",
-      keys: ["k"],
+      keys: joint === undefined ? ["k"] : [],
       scope: "list",
       group,
       label: ReviewsWebMessages.text("previousFile"),
       run: () => step(-1),
     },
-    [files, selected],
+    [files, selected, joint],
   )
 
   const lost = value?.rounds.filter(
@@ -456,7 +498,13 @@ export const SessionReview = ({
         </AsyncContent>
       </div>
       {value === null ? null : (
-        <ReviewBar session={session} review={value} working={working} onChanged={refresh} />
+        <ReviewBar
+          session={session}
+          review={value}
+          working={working}
+          onChanged={refresh}
+          joint={joint}
+        />
       )}
     </section>
   )
