@@ -81,7 +81,7 @@ import {
   SquareArrowOutUpRight,
   X,
 } from "lucide-react"
-import { type ReactNode, useState } from "react"
+import { Fragment, type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { RunReview } from "../../reviews/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
@@ -107,6 +107,12 @@ import {
 } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
 import { isDryRun } from "../model/answers.ts"
+import {
+  bodyOrderOf,
+  type RunBodySlot,
+  type RunPageChoice,
+  shownSessionsOf,
+} from "../model/runPageModel.ts"
 import {
   againOf,
   asksMe,
@@ -621,11 +627,18 @@ const PageCard = ({ run }: { readonly run: Run }) => {
  * did, its tools, its requests answered in place, without leaving; the session's page a click
  * away.
  */
-const Conversations = ({ run }: { readonly run: Run }) => {
+const Conversations = ({
+  run,
+  choice,
+}: {
+  readonly run: Run
+  /** What the run's kind says of its page (`ActionLook.runPage`). */
+  readonly choice?: RunPageChoice | undefined
+}) => {
   const t = useT(RunsWebMessages)
   const sessions = useAtomValue(sessionsAtom)
   const known = AsyncResult.isSuccess(sessions) ? sessions.value : []
-  return run.sessions.map((id) => {
+  return shownSessionsOf(run.sessions, choice).map((id) => {
     const session = known.find((one) => one.id === id)
     return (
       <section
@@ -711,18 +724,12 @@ const RunBody = ({ run }: { readonly run: Run }) => {
       ),
     },
   })
-  return (
-    <div className="flex flex-col gap-6">
-      <AnswersLine run={run} />
-      {run.abandoning ? <AbandoningBanner /> : null}
-      <StateBanner run={run} />
-      {isDryRun(run.grant) ? (
-        <>
-          <DryRunBanner run={run} />
-          <WouldDoList run={run} />
-        </>
-      ) : null}
-      {run.checks !== null ? (
+  const look = useActionLooks().get(run.subject.kind)
+  const choice = look?.value.runPage
+  const order = bodyOrderOf(choice, look?.value.RunPanel !== undefined)
+  const slots: Record<RunBodySlot, ReactNode> = {
+    results:
+      run.checks !== null ? (
         // What Claude declared beside what Daive checked, which takes the place of what Daive
         // saw: side by side from 900 px.
         <div
@@ -742,13 +749,15 @@ const RunBody = ({ run }: { readonly run: Run }) => {
           )}
           <SeenCard run={run} />
         </div>
-      )}
-      {run.outputForm === null || run.status !== "succeeded" ? null : (
+      ),
+    output:
+      run.outputForm === null || run.status !== "succeeded" ? null : (
         <OutputCard run={run} drawn={run.outputForm} />
-      )}
-      <PageCard run={run} />
-      <Conversations run={run} />
-      {run.outputForm !== null || Object.keys(run.outputs).length === 0 ? null : (
+      ),
+    page: <PageCard run={run} />,
+    conversations: <Conversations run={run} choice={choice} />,
+    outputs:
+      run.outputForm !== null || Object.keys(run.outputs).length === 0 ? null : (
         <Section title={t("outputs")}>
           <KeyValueGrid
             tone="output"
@@ -759,10 +768,25 @@ const RunBody = ({ run }: { readonly run: Run }) => {
             }))}
           />
         </Section>
-      )}
-      <KindPanel run={run} />
-      <RunSteps run={run} />
-      <RunLog run={run} />
+      ),
+    panel: <KindPanel run={run} />,
+    steps: <RunSteps run={run} />,
+    log: <RunLog run={run} />,
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <AnswersLine run={run} />
+      {run.abandoning ? <AbandoningBanner /> : null}
+      <StateBanner run={run} />
+      {isDryRun(run.grant) ? (
+        <>
+          <DryRunBanner run={run} />
+          <WouldDoList run={run} />
+        </>
+      ) : null}
+      {order.map((slot) => (
+        <Fragment key={slot}>{slots[slot]}</Fragment>
+      ))}
     </div>
   )
 }

@@ -628,6 +628,12 @@ export interface TargetCommand {
   readonly run?: (registry: AtomRegistry.AtomRegistry) => void
 }
 
+/** What `ActionLook.runPage` says of the run's page of a kind. */
+export interface RunPageLook {
+  readonly panelFirst?: boolean
+  readonly conversations?: "all" | "latest"
+}
+
 /** How the actions of a kind look. */
 export interface ActionLook {
   readonly icon: IconComponent
@@ -637,6 +643,12 @@ export interface ActionLook {
   readonly Preview?: ComponentType<{ readonly def: ActionDef; readonly plan: LaunchPlan }>
   /** A section of the run's page. */
   readonly RunPanel?: ComponentType<{ readonly run: Run }>
+  /**
+   * How the run's page is laid out for this kind. `panelFirst`: the kind's `RunPanel` comes just
+   * under the header and the core's state banner, before the conversations. `conversations`:
+   * `"latest"` shows only the run's latest session; `"all"` (the default) shows each one.
+   */
+  readonly runPage?: RunPageLook
   /**
    * One of its own waits, where the core lists what a run waits on (its page, "Waiting for me"):
    * a form, a countdown. Without it, the core shows the wait's `reason`.
