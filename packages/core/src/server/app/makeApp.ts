@@ -27,6 +27,7 @@ import {
   ShellCommands,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
+import { type DryMerges, type Radar, RadarLive } from "../radar/index.ts"
 import {
   type Baselines,
   ReviewBaselinesLive,
@@ -179,6 +180,8 @@ export type CoreServices =
   | Reviews
   | ReviewStore
   | Baselines
+  | Radar
+  | DryMerges
 
 export interface MakeAppOptions<E1, E2> {
   readonly home: Layer.Layer<Home, E1, PlatformServices>
@@ -288,8 +291,8 @@ export const makeApp = <E1, E2>(
       ),
     ),
     Layer.provideMerge(CatalogLive.pipe(Layer.provideMerge(CatalogSourcesLive))),
-    // My reviews of the sessions read them whole, and git.
-    Layer.provideMerge(ReviewsLive),
+    // My reviews of the sessions read them whole, and git; so does the radar of collisions.
+    Layer.provideMerge(Layer.merge(ReviewsLive, RadarLive)),
     Layer.provideMerge(
       FillBusyCheckouts(busy).pipe(
         Layer.provideMerge(SessionsLive),

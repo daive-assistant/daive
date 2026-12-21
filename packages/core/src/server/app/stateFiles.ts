@@ -3,6 +3,7 @@ import { CLOCK_FILE_NAME } from "../clock/index.ts"
 import { EVENTS_FOLDER } from "../events/index.ts"
 import { NOTIFICATIONS_FILE_NAME } from "../notifications/index.ts"
 import { PID_FILE, PLUGINS_DATA_FOLDER } from "../platform/index.ts"
+import { RADAR_FILE_NAME } from "../radar/index.ts"
 import { REVIEWS_FOLDER } from "../reviews/index.ts"
 import { SESSIONS_FILE_NAME } from "../sessions/index.ts"
 import { SECRETS_FILE_NAME, SETTINGS_FILE_NAME } from "../settings/index.ts"
@@ -27,4 +28,5 @@ export const CORE_STATE_NAMES: ReadonlyArray<string> = [
   ATTENTION_FILE_NAME,
   REVIEWS_FOLDER,
   SNAPSHOTS_FOLDER,
+  RADAR_FILE_NAME,
 ]

@@ -23,6 +23,8 @@ import { PluginsMessages } from "./plugins/messages.ts"
 import { PluginRpcs } from "./plugins/Plugin.ts"
 import { QueueMessages } from "./queue/messages.ts"
 import { QueueRpcs } from "./queue/QueueRpcs.ts"
+import { RadarMessages } from "./radar/messages.ts"
+import { RadarRpcs } from "./radar/RadarRpcs.ts"
 import { ReceiptsMessages } from "./receipts/messages.ts"
 import { ReviewsMessages } from "./reviews/messages.ts"
 import { ReviewRpcs } from "./reviews/ReviewRpcs.ts"
@@ -106,6 +108,9 @@ export * from "./queue/Queue.ts"
 export * from "./queue/QueueRpcs.ts"
 export * from "./queue/quotaLimits.ts"
 export * from "./queue/rank.ts"
+export * from "./radar/Collision.ts"
+export * from "./radar/messages.ts"
+export * from "./radar/RadarRpcs.ts"
 export * from "./receipts/book.ts"
 export * from "./receipts/checks.ts"
 export * from "./receipts/claims.ts"
@@ -206,6 +211,7 @@ export const CoreRpcs = PlatformRpcs.merge(
   AttentionRpcs,
   WorkRpcs,
   ReviewRpcs,
+  RadarRpcs,
 )
 
 /** The core's message catalogs, to register in the web's and the server's `CatalogRegistry`. */
@@ -235,4 +241,5 @@ export const coreCatalogs: ReadonlyArray<AnyCatalog> = [
   ChecksMessages,
   WorkMessages,
   ReviewsMessages,
+  RadarMessages,
 ]
