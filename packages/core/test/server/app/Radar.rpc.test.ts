@@ -3,7 +3,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
-import { first } from "../../helpers.ts"
+import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 import { commit, git, makeRepo } from "../workspaces/repos.ts"
 
@@ -140,12 +140,64 @@ describe("the collision radar", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live("closes the collision once one side puts the lines of the base back", () =>
+  it.live(
+    "closes the collision once the side told to give way puts the lines of the base back",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "daive-radar-" }),
+        )
+        const repo = yield* repoAt(root)
+        yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.AddWorkspace({ path: repo })
+          const sessions = yield* HeldSessions
+          const fix = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/fix`,
+            workspace: "api",
+          })
+          const sso = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/sso`,
+            workspace: "api",
+          })
+          yield* client.SendToSession({ id: fix.id, text: "/conversation clash-a" })
+          yield* client.SendToSession({ id: sso.id, text: "/conversation clash-b" })
+          const collision = yield* collisionWhen()
+
+          // Tell both: `clash-a` keeps its lines, and the message to `clash-b` waits for its turn
+          // to end. Its second turn puts the base back; two clean readings close the collision.
+          const keeps = collision.a.sessions.includes(fix.id) ? "a" : "b"
+          const told = yield* client.TellCollision({
+            id: collision.id,
+            keeps,
+            seen: collision.seen,
+          })
+          assert.deepStrictEqual(told.failed, [])
+          yield* release("clash-settle", 2)
+          yield* first(
+            client.WatchRadar(undefined),
+            (state: RadarState) => !state.collisions.some((one) => one.id === collision.id),
+          )
+          const kept = JSON.parse(yield* fs.readFileString(`${root}/home/radar.json`))
+          assert.deepStrictEqual(kept.collisions, [])
+        }).pipe(
+          Effect.provide(TestApp({ home: `${root}/home` })),
+          Effect.provide(WorkspacePortsAt(root)),
+          Effect.scoped,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("gives the blocks, tells both sides who keeps the lines, and refuses a stale view", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "daive-radar-" }))
       const repo = yield* repoAt(root)
-      yield* Effect.gen(function* () {
+      const daive = TestApp({ home: `${root}/home` })
+      const opened = yield* Effect.gen(function* () {
         const client = yield* coreClient
         yield* client.AddWorkspace({ path: repo })
         const sessions = yield* HeldSessions
@@ -153,30 +205,70 @@ describe("the collision radar", () => {
           grant: ME_GRANT,
           cwd: `${root}/fix`,
           workspace: "api",
+          title: "Fix token refresh",
         })
         const sso = yield* sessions.create({
           grant: ME_GRANT,
           cwd: `${root}/sso`,
           workspace: "api",
+          title: "Add SSO login",
         })
         yield* client.SendToSession({ id: fix.id, text: "/conversation clash-a" })
         yield* client.SendToSession({ id: sso.id, text: "/conversation clash-b" })
         const collision = yield* collisionWhen()
 
-        // The second turn of `clash-b` puts the base back; two clean readings close it.
-        yield* release("clash-settle", 2)
-        yield* client.SendToSession({ id: sso.id, text: "Put yours back." })
-        yield* first(
-          client.WatchRadar(undefined),
-          (state: RadarState) => !state.collisions.some((one) => one.id === collision.id),
+        // The blocks' three parts, as the last check read them.
+        const read = yield* client.ListCollisionBlocks({ id: collision.id })
+        assert.strictEqual(read.seen, collision.seen)
+        const index = read.blocks.find((block) => block.path === "src/index.js")
+        assert.isDefined(index)
+        const fixSide = collision.a.sessions.includes(fix.id) ? "a" : "b"
+        const ssoSide = fixSide === "a" ? "b" : "a"
+        assert.include(index?.[fixSide].text ?? "", "uptime")
+        assert.include(index?.[ssoSide].text ?? "", "version")
+        assert.strictEqual(index?.base?.text, 'export const health = () => ({ status: "ok" })')
+
+        // A view of other blocks is refused, and tells nobody.
+        const stale = yield* Effect.flip(
+          client.TellCollision({ id: collision.id, keeps: fixSide, seen: "stale" }),
         )
+        assert.strictEqual(keyOf(stale), "core.radar.changed")
+        const unknown = yield* Effect.flip(client.ListCollisionBlocks({ id: "api:nothing" }))
+        assert.strictEqual(keyOf(unknown), "core.radar.gone")
+        assert.deepStrictEqual((yield* sessions.get(sso.id)).queued, [])
+
+        // Fix keeps its lines: SSO is asked to put its own back, both while their turn goes on.
+        const told = yield* client.TellCollision({
+          id: collision.id,
+          keeps: fixSide,
+          seen: collision.seen,
+        })
+        assert.deepStrictEqual(told, { told: [sso.id, fix.id], failed: [] })
+        const [toSso] = (yield* sessions.get(sso.id)).queued
+        assert.include(
+          toSso?.text ?? "",
+          'in another worktree of this repository: "Fix token refresh", on the branch fix.',
+        )
+        assert.include(toSso?.text ?? "", '"src/index.js", your lines 1\n```\n<<<<<<< yours\n')
+        assert.include(toSso?.text ?? "", ">>>>>>> Fix token refresh\n```")
+        const [toFix] = (yield* sessions.get(fix.id)).queued
+        assert.include(toFix?.text ?? "", "You keep these lines: go on.")
+        assert.notInclude(toFix?.text ?? "", "uptime")
+        const marked = yield* collisionWhen((one) => one.id === collision.id && one.told !== null)
+        assert.strictEqual(marked.told?.keeps, fixSide)
         const kept = JSON.parse(yield* fs.readFileString(`${root}/home/radar.json`))
-        assert.deepStrictEqual(kept.collisions, [])
-      }).pipe(
-        Effect.provide(TestApp({ home: `${root}/home` })),
-        Effect.provide(WorkspacePortsAt(root)),
-        Effect.scoped,
-      )
+        assert.deepStrictEqual(kept.collisions, [
+          { id: collision.id, since: collision.since, told: marked.told },
+        ])
+        return marked
+      }).pipe(Effect.provide(daive), Effect.provide(WorkspacePortsAt(root)), Effect.scoped)
+
+      // After a restart, the collision comes back with its `since` and its `told`.
+      yield* Effect.gen(function* () {
+        const again = yield* collisionWhen((collision) => collision.id === opened.id)
+        assert.deepStrictEqual(again.told, opened.told)
+        assert.strictEqual(again.since, opened.since)
+      }).pipe(Effect.provide(daive), Effect.provide(WorkspacePortsAt(root)), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

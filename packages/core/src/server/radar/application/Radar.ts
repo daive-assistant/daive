@@ -1,13 +1,18 @@
 import {
+  type ClashBlockText,
   type Collision,
   DEFAULT_RADAR_IGNORE,
   isRealClash,
   isUnderWay,
   type RadarFolder,
+  RadarMessages,
   type RadarState,
   type RadarStatus,
+  Refused,
   type Session,
   type SessionEvent,
+  type TellResult,
+  type Text,
   type Told,
   type Workspace,
 } from "@daive/sdk/contracts"
@@ -27,6 +32,7 @@ import {
   type PairState,
 } from "../domain/pairState.ts"
 import { RADAR_FILE_NAME, RADAR_FILE_SPEC, type RadarFile } from "../domain/radarFile.ts"
+import { type TellSide, tellMessages } from "../domain/tell.ts"
 import {
   isActive,
   isCompared,
@@ -107,6 +113,24 @@ export class Radar extends Context.Service<
   {
     /** What the radar sees, at once and on every change. */
     readonly changes: Stream.Stream<RadarState>
+    /** The blocks' texts of the collision `id`, as the last check read them: no git runs. */
+    readonly blocks: (
+      id: string,
+    ) => Effect.Effect<
+      { readonly seen: string; readonly blocks: ReadonlyArray<ClashBlockText> },
+      Refused
+    >
+    /**
+     * Tells the lead session of each side of the collision `id` who keeps the lines: the other
+     * side first, then `keeps`. Refused when `seen` is no longer the collision's; a session that
+     * cannot be told goes in `failed` and stops nothing. `told` is kept once the side that gives
+     * way was told.
+     */
+    readonly tell: (
+      id: string,
+      keeps: "a" | "b",
+      seen: string,
+    ) => Effect.Effect<TellResult, Refused>
   }
 >()("@daive/core/server/radar/Radar") {
   static readonly layer = Layer.effect(
@@ -514,7 +538,100 @@ export class Radar extends Context.Service<
       yield* Effect.forkScoped(loop)
       yield* publish
 
+      /** The pair of the collision `id` as shown now; refused when it no longer is. */
+      const shownPair = (id: string) =>
+        Effect.gen(function* () {
+          const pair = pairs.get(id)
+          if (pair === undefined || !isShown(pair.state) || pair.clash === null) {
+            return yield* new Refused({ message: RadarMessages.text("gone") })
+          }
+          return { pair, clash: pair.clash }
+        })
+
+      const blocks = Effect.fn("radar.Radar.blocks")(function* (id: string) {
+        const { clash } = yield* shownPair(id)
+        return { seen: clash.seen, blocks: clash.texts }
+      })
+
+      /** The session `id` as held now; `null` when it is no longer. */
+      const sessionNow = (id: string | undefined) =>
+        id === undefined ? null : (sessionsNow?.find((session) => session.id === id) ?? null)
+
+      const tell = Effect.fn("radar.Radar.tell")(function* (
+        id: string,
+        keeps: "a" | "b",
+        seen: string,
+      ) {
+        const { pair, clash } = yield* lock.withPermits(1)(shownPair(id))
+        if (clash.seen !== seen) {
+          return yield* new Refused({ message: RadarMessages.text("changed") })
+        }
+        const gives: "a" | "b" = keeps === "a" ? "b" : "a"
+        const recordOf = (side: "a" | "b") =>
+          folders.get(folderKey(pair.workspace, side === "a" ? pair.a : pair.b))
+        const leadOf = (side: "a" | "b") => recordOf(side)?.sessions[0]
+        const sideOf = (side: "a" | "b"): TellSide => {
+          const record = recordOf(side)
+          const session = sessionNow(leadOf(side))
+          const folder = side === "a" ? pair.a : pair.b
+          return {
+            title: session?.title ?? folder.slice(folder.lastIndexOf("/") + 1),
+            branch: record?.snapshot?.branch ?? null,
+            readOutside: session?.readOutside ?? false,
+          }
+        }
+        const messages = tellMessages({
+          keeps,
+          a: sideOf("a"),
+          b: sideOf("b"),
+          files: clash.files,
+          moreFiles: clash.moreFiles,
+          texts: clash.texts,
+        })
+        const told: Array<string> = []
+        const failed: Array<{ session: string; reason: Text }> = []
+        const sendTo = (side: "a" | "b", text: string) =>
+          Effect.gen(function* () {
+            const lead = leadOf(side)
+            if (lead === undefined || sessionNow(lead) === null) {
+              failed.push({
+                session: lead ?? "",
+                reason: RadarMessages.text("noSession"),
+              })
+              return false
+            }
+            const refused = yield* held.send(lead, text).pipe(
+              Effect.as(null),
+              Effect.catchTag("Refused", (error) => Effect.succeed(error.message)),
+            )
+            if (refused !== null) {
+              failed.push({ session: lead, reason: refused })
+              return false
+            }
+            told.push(lead)
+            return true
+          })
+        // The side that gives way first: once it was told, so is the collision.
+        if (yield* sendTo(gives, messages.yields)) {
+          const at = yield* Clock.currentTimeMillis
+          yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const now = pairs.get(id)
+              if (now === undefined) return
+              if (now.state._tag !== "Open" && now.state._tag !== "Clearing") return
+              now.state = { ...now.state, told: { at, keeps } }
+              yield* persist
+              yield* publish
+            }),
+          )
+        }
+        yield* sendTo(keeps, messages.keeps)
+        return { told, failed } satisfies TellResult
+      })
+
       return Radar.of({
+        blocks,
+        tell,
         changes: SubscriptionRef.changes(published).pipe(
           Stream.filter((state): state is RadarState => state !== null),
         ),
