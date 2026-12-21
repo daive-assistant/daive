@@ -61,7 +61,7 @@ import {
 } from "../../../src/server/sessions/index.ts"
 import { MemoryVault, SecretsRedaction, SettingsLive } from "../../../src/server/settings/index.ts"
 import { WouldDos } from "../../../src/server/shadow/index.ts"
-import { Workspaces, Worktrees } from "../../../src/server/workspaces/index.ts"
+import { GitReads, Workspaces, Worktrees } from "../../../src/server/workspaces/index.ts"
 import { eventually } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
 
@@ -245,6 +245,7 @@ export const runsApp = (
         SilentNotices.layer,
         SilentWriteNotes.layer,
         FakeWorkspaces(workspaces, placing, kept),
+        GitReads.layer,
       ),
     ),
     Layer.provideMerge(
@@ -528,6 +529,9 @@ export const storedRun = (
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
+  base: null,
+  changed: null,
   sessions: [],
   status,
   waits: [],

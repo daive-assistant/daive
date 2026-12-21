@@ -141,6 +141,7 @@ import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
 import { RunLog } from "./RunLog.ts"
+import { RunReceipts, sealed } from "./RunReceipts.ts"
 import { RunStore } from "./RunStore.ts"
 import { stopRunWith } from "./stopRun.ts"
 
@@ -400,7 +401,8 @@ export class Launcher extends Context.Service<
       const wouldDos = yield* WouldDos
       const gate = yield* PluginGate
       const fs = yield* FileSystem.FileSystem
-      const { halt, stop: stopNow } = stopRunWith(store, sessions)
+      const receipts = yield* RunReceipts
+      const { halt, stop: stopNow } = stopRunWith(store, sessions, receipts)
       const layerScope = yield* Effect.scope
 
       /** Whether every run of the kind of `subject` opens a session of Claude (`Claims.claude`). */
@@ -974,6 +976,9 @@ export class Launcher extends Context.Service<
               )
               return
             }
+            // Where its folder stands as it begins, so that its end counts what changed since.
+            const base =
+              run.subject.kind === SESSION_KIND ? null : yield* receipts.begin(placed.value.path)
             // Its real placement; marked once it read outside text: a marked parent's child, an
             // input written outside.
             run = yield* update(id, (current, now) => {
@@ -982,6 +987,7 @@ export class Launcher extends Context.Service<
                 ? current
                 : {
                     ...next,
+                    base,
                     readOutside:
                       next.readOutside || next.inputs.some((input) => input.trust === "outside"),
                   }
@@ -1005,27 +1011,37 @@ export class Launcher extends Context.Service<
               RunMessages.text("unexpected", {
                 reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
               })
+            const seen = yield* receipts.close(yield* store.get(id))
             yield* update(id, (current, now) =>
-              failure?._tag === "RunInterrupted"
-                ? moved(current, "interrupted", now, { waits: [], error: reason })
-                : failedWith(current, reason, now),
+              sealed(
+                current,
+                failure?._tag === "RunInterrupted"
+                  ? moved(current, "interrupted", now, { waits: [], error: reason })
+                  : failedWith(current, reason, now),
+                seen,
+              ),
             )
           } else {
+            const seen = yield* receipts.close(yield* store.get(id))
             yield* update(id, (current, now) => {
               const missing = specs.find(
                 (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
               )
-              return missing === undefined
-                ? {
-                    ...moved(current, "succeeded", now, { waits: [] }),
-                    // What its output is drawn with, as its action says it now.
-                    outputForm: drawnOutputOf(launchable, current.outputs),
-                  }
-                : failedWith(
-                    current,
-                    RunMessages.text("outputMissing", { name: missing.name }),
-                    now,
-                  )
+              return sealed(
+                current,
+                missing === undefined
+                  ? {
+                      ...moved(current, "succeeded", now, { waits: [] }),
+                      // What its output is drawn with, as its action says it now.
+                      outputForm: drawnOutputOf(launchable, current.outputs),
+                    }
+                  : failedWith(
+                      current,
+                      RunMessages.text("outputMissing", { name: missing.name }),
+                      now,
+                    ),
+                seen,
+              )
             })
           }
           const done = yield* store.get(id)
@@ -1068,8 +1084,13 @@ export class Launcher extends Context.Service<
               yield* loggable(ended.cause),
             )
           }
+          const seen = yield* receipts.close(yield* store.get(id))
           yield* update(id, (current, now) =>
-            moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+            sealed(
+              current,
+              moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+              seen,
+            ),
           )
           const done = yield* store.get(id)
           yield* catalog.refresh([...targetRefsOf(done), ...done.produced])
@@ -1398,6 +1419,9 @@ export class Launcher extends Context.Service<
             fromParent: made.fromParent,
             page: null,
             outputForm: null,
+            receipt: null,
+            base: null,
+            changed: null,
           }
           return { _tag: "New", run, renumbered } as const
         })
@@ -2033,8 +2057,13 @@ export class Launcher extends Context.Service<
       const endNow = (run: Run, error: Text) =>
         Effect.gen(function* () {
           yield* halt(run)
+          const seen = yield* receipts.close(yield* store.get(run.id))
           yield* update(run.id, (current, now) =>
-            moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+            sealed(
+              current,
+              moved(current, "cancelled", now, { waits: [], error, abandoning: false }),
+              seen,
+            ),
           )
         })
 

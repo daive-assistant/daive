@@ -82,6 +82,7 @@ import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { DryRunBadge, LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
 import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
+import { SeenCard } from "../components/SeenCard.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
 import { useNow } from "../components/useNow.ts"
 import { WaitList } from "../components/WaitView.tsx"
@@ -661,8 +662,15 @@ const RunBody = ({ run }: { readonly run: Run }) => {
           <WouldDoList run={run} />
         </>
       ) : null}
-      {run.result === null ? null : (
-        <VerdictCard result={run.result} byClaude={run.sessions.length > 0} />
+      {run.result === null && run.receipt === null ? null : (
+        // What Claude declared beside what Daive saw: side by side, one under the other when
+        // the room is short.
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] items-start gap-3">
+          {run.result === null ? null : (
+            <VerdictCard result={run.result} byClaude={run.sessions.length > 0} />
+          )}
+          <SeenCard run={run} />
+        </div>
       )}
       {run.outputForm === null || run.status !== "succeeded" ? null : (
         <OutputCard run={run} drawn={run.outputForm} />

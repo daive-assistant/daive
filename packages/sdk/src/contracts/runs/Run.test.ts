@@ -144,6 +144,7 @@ describe("the run record", () => {
     error: null,
     paused: false,
     abandoning: false,
+    receipt: null,
     exit: null,
     limit: null,
     usage: null,
@@ -158,6 +159,8 @@ describe("the run record", () => {
   }
   const run: Run = {
     ...summary,
+    base: null,
+    changed: null,
     grant: { ...ME_GRANT, behind: "rule", maxMode: "default", gesture: false },
     request: {
       subject: summary.subject,

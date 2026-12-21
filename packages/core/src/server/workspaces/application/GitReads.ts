@@ -2,6 +2,7 @@ import {
   type CheckoutDiff,
   type GitStatus,
   Refused,
+  type RunChanges,
   remotePathOf,
   WorkspacesMessages,
 } from "@daive/sdk/contracts"
@@ -108,6 +109,14 @@ export class GitReads extends Context.Service<
      * from even when `path` is a sub-folder of it; `null` when `path` is in no git work tree.
      */
     readonly root: (path: string) => Effect.Effect<string | null>
+    /** The commit HEAD of the checkout at `path` names; `null` when git cannot tell. */
+    readonly head: (path: string) => Effect.Effect<string | null>
+    /**
+     * What changed in the checkout at `path` since the commit `base`, committed or not, by anyone:
+     * files (the new ones included), new files, added and removed lines of the tracked ones.
+     * Numbers, never a patch; `null` when git cannot tell.
+     */
+    readonly changedSince: (path: string, base: string) => Effect.Effect<RunChanges | null>
   }
 >()("@daive/core/server/workspaces/GitReads") {
   static readonly layer = Layer.effect(
@@ -331,6 +340,38 @@ export class GitReads extends Context.Service<
         ),
         root: Effect.fn("workspaces.GitReads.root")((path) =>
           line(path, ["rev-parse", "--show-toplevel"]),
+        ),
+        head: Effect.fn("workspaces.GitReads.head")((path) =>
+          line(path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+        ),
+        changedSince: Effect.fn("workspaces.GitReads.changedSince")((path, base) =>
+          Effect.gen(function* () {
+            if (!/^[0-9a-f]{4,64}$/i.test(base)) return null
+            const counted = yield* git.run(path, [
+              "diff",
+              base,
+              "--numstat",
+              "-z",
+              ...DIFF_ARGS,
+              "--",
+            ])
+            const untracked = yield* git.run(path, [
+              "ls-files",
+              "--others",
+              "--exclude-standard",
+              "-z",
+            ])
+            if (counted.truncated || untracked.truncated) return null
+            const counts = parseNumstat(counted.stdout)
+            let additions = 0
+            let deletions = 0
+            for (const lines of counts.values()) {
+              additions += lines?.additions ?? 0
+              deletions += lines?.deletions ?? 0
+            }
+            const added = untracked.stdout.split("\0").filter((one) => one !== "").length
+            return { files: counts.size + added, untracked: added, additions, deletions }
+          }).pipe(Effect.orElseSucceed(() => null)),
         ),
       })
     }),

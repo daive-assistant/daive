@@ -39,6 +39,7 @@ const summary = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
   sessions: [],
   status: "succeeded",
   waits: [],
@@ -279,6 +280,8 @@ describe("a run", () => {
       fromParent: null,
       page: null,
       outputForm: null,
+      base: null,
+      changed: null,
     }
     expect(againOf(run)).toEqual({
       targets: [{ kind: "gitlab.merge_request", id: "team/api!42" }],

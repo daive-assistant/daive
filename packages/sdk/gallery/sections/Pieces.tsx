@@ -405,6 +405,7 @@ const runSample = (more: Partial<RunSummary>): RunSummary => ({
   parent: null,
   paused: false,
   abandoning: false,
+  receipt: null,
   sessions: [],
   status: "running",
   waits: [],
