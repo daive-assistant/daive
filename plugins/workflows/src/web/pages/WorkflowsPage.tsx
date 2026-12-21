@@ -15,6 +15,7 @@ import {
   PageNotFound,
 } from "@daive/sdk/ui"
 import {
+  ClaudeWriting,
   catalogAtom,
   causeTextOf,
   DraftsSection,
@@ -37,6 +38,7 @@ import {
   History,
   LayoutTemplate,
   Plus,
+  Sparkles,
   Trash2,
   TriangleAlert,
   Workflow,
@@ -46,6 +48,7 @@ import { WorkflowsMessages } from "../../messages.ts"
 import { allSteps } from "../../shared/document.ts"
 import type { WorkflowEntry } from "../../shared/rpcs.ts"
 import { TEMPLATES } from "../../shared/templates.ts"
+import { useDraftsBeingWritten } from "../components/AuthorDock.tsx"
 import { RunPicker } from "../components/RunPicker.tsx"
 import {
   benchesAtom,
@@ -92,9 +95,12 @@ const FirstIssue = ({ issues }: { readonly issues: ReadonlyArray<Issue> }) => {
 /** One workflow of the list: its label, what it starts from, its steps, its last cost or problems. */
 const WorkflowRow = ({
   entry,
+  writing,
   onDelete,
 }: {
   readonly entry: WorkflowEntry
+  /** Claude is in a turn in the draft open on it. */
+  readonly writing: boolean
   readonly onDelete: (entry: WorkflowEntry) => void
 }) => {
   const t = useT(WorkflowsMessages)
@@ -120,6 +126,7 @@ const WorkflowRow = ({
               {t("list.draftsOpen", { count: 1 })}
             </span>
           )}
+          {writing ? <ClaudeWriting /> : null}
         </span>
       </span>
       {entry.issues.length === 0 ? null : (
@@ -198,6 +205,7 @@ export const WorkflowsPage = () => {
   const [deleting, setDeleting] = useState<WorkflowEntry | null>(null)
   const [picking, setPicking] = useState(false)
   const [menu, setMenu] = useState(false)
+  const beingWritten = useDraftsBeingWritten()
   useShortcut(
     {
       id: "workflows.new",
@@ -261,18 +269,27 @@ export const WorkflowsPage = () => {
           documentTitle={t("page.title")}
           description={t("page.description")}
           actions={
-            <Menu
-              aria-label={t("page.new")}
-              open={menu}
-              onOpenChange={setMenu}
-              align="end"
-              items={items}
-              trigger={
-                <Button variant="primary" iconEnd={ChevronDown} shortcut="n" showShortcut>
-                  {t("page.new")}
-                </Button>
-              }
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                icon={Sparkles}
+                onClick={() => navigate(newRoute({ claude: true }))}
+              >
+                {t("page.createWithClaude")}
+              </Button>
+              <Menu
+                aria-label={t("page.new")}
+                open={menu}
+                onOpenChange={setMenu}
+                align="end"
+                items={items}
+                trigger={
+                  <Button variant="primary" iconEnd={ChevronDown} shortcut="n" showShortcut>
+                    {t("page.new")}
+                  </Button>
+                }
+              />
+            </div>
           }
         />
       }
@@ -291,6 +308,7 @@ export const WorkflowsPage = () => {
             void discard({ payload: { id } })
           }}
           icon={FilePen}
+          writing={(id) => beingWritten.has(id)}
         />
         <AsyncContent
           state={loadableOf(workflows)}
@@ -309,9 +327,18 @@ export const WorkflowsPage = () => {
                 </Button>
               }
               secondary={
-                <Button variant="secondary" icon={Plus} onClick={() => navigate(newRoute())}>
-                  {t("page.newEmpty")}
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="secondary" icon={Plus} onClick={() => navigate(newRoute())}>
+                    {t("page.newEmpty")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    icon={Sparkles}
+                    onClick={() => navigate(newRoute({ claude: true }))}
+                  >
+                    {t("page.createWithClaude")}
+                  </Button>
+                </div>
               }
             />
           }
@@ -323,7 +350,13 @@ export const WorkflowsPage = () => {
               items={all}
               getKey={(entry) => entry.name}
               onOpen={(entry) => void open(entry)}
-              renderRow={(entry) => <WorkflowRow entry={entry} onDelete={setDeleting} />}
+              renderRow={(entry) => (
+                <WorkflowRow
+                  entry={entry}
+                  writing={entry.draft !== null && beingWritten.has(entry.draft)}
+                  onDelete={setDeleting}
+                />
+              )}
             />
           )}
         </AsyncContent>

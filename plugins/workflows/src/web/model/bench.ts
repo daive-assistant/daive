@@ -96,17 +96,4 @@ export const recapOf = (
   return { changed, after, kept, filesStay: kept !== null && runs }
 }
 
-/**
- * The key of the step `id` in a try's journal: under an `each`, its first item's (`[0]`), under a
- * `repeat`, its first turn's (`[1]`), what a try of the bench runs first. `null`: no such step.
- */
-export const keyOfStep = (document: WorkflowDocument, id: string): string | null => {
-  const placed = allSteps(document.steps).find(({ step }) => step.id === id)
-  if (placed === undefined) return null
-  const prefix = placed.within
-    .map((block) =>
-      block.kind === "each" ? `${block.id}[0].` : block.kind === "repeat" ? `${block.id}[1].` : "",
-    )
-    .join("")
-  return `${prefix}${id}`
-}
+export { keyOfStep } from "../../shared/bench.ts"

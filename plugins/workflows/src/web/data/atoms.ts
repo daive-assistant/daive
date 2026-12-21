@@ -32,6 +32,8 @@ export const openBenchAtom = WorkflowsClient.mutation("OpenBench")
 export const writeBenchAtom = WorkflowsClient.mutation("WriteBench")
 export const keepBenchAtom = WorkflowsClient.mutation("KeepBench")
 export const discardBenchAtom = WorkflowsClient.mutation("DiscardBench")
+/** Claude beside the bench of a draft: its latest conversation still held, or a new one. */
+export const openAuthorAtom = WorkflowsClient.mutation("OpenAuthor")
 
 /** The last runs that ended, any action's: what « From a run » offers to start a bench from. */
 export const endedRunsAtom = watchAtom(DaiveClient, "WatchRuns", {

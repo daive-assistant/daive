@@ -151,6 +151,20 @@ export class WorkflowRpcs extends RpcGroup.make(
   }),
   /** Throws the bench's draft away, and its trace. */
   Rpc.make("DiscardBench", { payload: { id: Schema.String }, error: Refused }),
+  /**
+   * Opens Claude beside the bench of the draft `draft`, writing its `workflow.json` itself: the
+   * latest conversation still held about it, or a new one (`fresh`). `title`: its name, in the
+   * person's words. Refused without a draft: Claude writes in one, never in the project.
+   */
+  Rpc.make("OpenAuthor", {
+    payload: {
+      draft: Schema.NullOr(Schema.String),
+      fresh: Schema.optionalKey(Schema.Boolean),
+      title: Schema.optionalKey(Schema.String),
+    },
+    success: Schema.Struct({ session: Schema.String }),
+    error: Refused,
+  }),
   /** The frozen copy a run of a workflow runs: refused for a run that has none. */
   Rpc.make("ReadRunWorkflow", {
     payload: { run: Schema.String },

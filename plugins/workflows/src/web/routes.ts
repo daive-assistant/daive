@@ -14,11 +14,14 @@ export const benchRoute = (id: string): string =>
 
 /**
  * « New »: the bench of a draft not made yet (my first change makes it), empty or from a
- * template.
+ * template; `claude`: with Claude unfolded beside it (« Create with Claude »).
  */
-export const newRoute = (options: { readonly template?: string } = {}): string => {
+export const newRoute = (
+  options: { readonly template?: string; readonly claude?: boolean } = {},
+): string => {
   const query = new URLSearchParams()
   if (options.template !== undefined) query.set("template", options.template)
+  if (options.claude === true) query.set("claude", "1")
   const search = query.toString()
   return pluginRoute(PLUGIN_ID, search === "" ? "/new" : `/new?${search}`)
 }

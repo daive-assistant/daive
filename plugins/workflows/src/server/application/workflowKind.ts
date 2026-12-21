@@ -1,7 +1,9 @@
-import type { CatalogSnapshot, TargetRef, Trust } from "@daive/sdk/contracts"
+import type { CatalogSnapshot, RunStepValues, TargetRef, Trust } from "@daive/sdk/contracts"
 import { type ActionKind, Catalog, Events, RunFailed, type RunScope, Runs } from "@daive/sdk/server"
 import { Effect, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
+import { keyOfStep } from "../../shared/bench.ts"
+import { allSteps, type WorkflowDocument } from "../../shared/document.ts"
 import type { Trusted } from "../../shared/refs.ts"
 import type { RunWorkflow } from "../../shared/rpcs.ts"
 import { defsChanges, WORKFLOW_KIND, type WorkflowDef } from "../domain/defs.ts"
@@ -88,12 +90,23 @@ export const makeWorkflowKind = Effect.gen(function* () {
       return copy
     })
 
-  /** The heads of a bench's try, kept beside its trace once it stops, while it is its last. */
-  const keepTried = (scope: RunScope, bench: string) =>
+  /**
+   * The heads of a bench's try, kept beside its trace once it stops, while it is its last; and
+   * the values of each step at the key the bench reads it by, for Claude (`read_last_try`).
+   */
+  const keepTried = (scope: RunScope, bench: string, document: WorkflowDocument) =>
     Effect.gen(function* () {
       const trace = yield* traces.read(bench)
       if (trace.run !== scope.run.id) return
-      yield* traces.writeTried(bench, scope.run.id, yield* scope.steps.all)
+      const heads = yield* scope.steps.all
+      yield* traces.writeTried(bench, scope.run.id, heads)
+      const values: Record<string, RunStepValues> = {}
+      for (const { step } of allSteps(document.steps)) {
+        const key = keyOfStep(document, step.id)
+        if (key === null || !heads.has(key)) continue
+        values[key] = yield* scope.steps.read(key)
+      }
+      yield* traces.writeTriedValues(bench, scope.run.id, values)
     })
 
   /**
@@ -155,7 +168,9 @@ export const makeWorkflowKind = Effect.gen(function* () {
         readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
       })
       const bench = copy.bench
-      yield* bench === null ? engine : Effect.ensuring(engine, keepTried(scope, bench))
+      yield* bench === null
+        ? engine
+        : Effect.ensuring(engine, keepTried(scope, bench, copy.document))
     })
 
   const kind: ActionKind = {
