@@ -28,8 +28,8 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Cause, Effect, Exit, Fiber, FileSystem, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
-import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
 import { RUNS_AT_MOST } from "../../../src/server/runs/domain/sessionRuns.ts"
+import { LAUNCH_TEXTS, Launcher } from "../../../src/server/runs/index.ts"
 import { SessionInbox } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import { ClaudeCodeCalls, coreClient, HeldSessions, TestApp } from "../../../src/testing/index.ts"
@@ -52,9 +52,7 @@ const FIND = conversation("find", {
   turns: [[step.callDaive(coreTools.findActions, {}), step.say("Found.")]],
 })
 const FIND_SLOW = conversation("find-slow", {
-  turns: [
-    [step.callDaive(coreTools.findActions, { query: "SLOW" }), step.say(".")],
-  ],
+  turns: [[step.callDaive(coreTools.findActions, { query: "SLOW" }), step.say(".")]],
 })
 const RUNS_NOW = conversation("runs-now", {
   turns: [[step.callDaive(core<{ wait?: number }>("runs"), {}), step.say("Read.")]],
@@ -566,30 +564,35 @@ describe("Claude launches, I confirm", () => {
     ),
   )
 
-  it.live("refuses a launch from a session nobody is behind, or a dry run's, and makes no run", () =>
-    withApp((folder) =>
-      Effect.gen(function* () {
-        const client = yield* coreClient
-        const launcher = yield* Launcher
-        for (const grant of [
-          { ...ME_GRANT, behind: "nobody", maxMode: "default", gesture: false },
-          { ...ME_GRANT, shadow: true },
-        ] satisfies ReadonlyArray<Grant>) {
-          const { id } = yield* opened(folder, { grant })
-          const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
-          const refused = yield* Effect.flip(
-            launcher.launchAll(
-              [request],
-              { _tag: "Session", session: id, toolUse: "t-1", by: "claude" },
-              { tell: "wake", outside: false, grant },
-            ),
-          )
-          assert.strictEqual(refused._tag, "LaunchRefused")
-          assert.deepStrictEqual(refused.message, LaunchMessages.text("nobodyBehind"))
-        }
-        assert.lengthOf(yield* first(client.WatchRuns({ limit: 100 })), 0)
-      }),
-    ),
+  it.live(
+    "refuses a launch from a session nobody is behind, or a dry run's, and makes no run",
+    () =>
+      withApp((folder) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const launcher = yield* Launcher
+          for (const grant of [
+            { ...ME_GRANT, behind: "nobody", maxMode: "default", gesture: false },
+            { ...ME_GRANT, shadow: true },
+          ] satisfies ReadonlyArray<Grant>) {
+            const { id } = yield* opened(folder, { grant })
+            const request = {
+              ...(yield* requestFor({ kind: "probe", name: "quick" })),
+              session: id,
+            }
+            const refused = yield* Effect.flip(
+              launcher.launchAll(
+                [request],
+                { _tag: "Session", session: id, toolUse: "t-1", by: "claude" },
+                { tell: "wake", outside: false, grant },
+              ),
+            )
+            assert.strictEqual(refused._tag, "LaunchRefused")
+            assert.deepStrictEqual(refused.message, LaunchMessages.text("nobodyBehind"))
+          }
+          assert.lengthOf(yield* first(client.WatchRuns({ limit: 100 })), 0)
+        }),
+      ),
   )
 
   it.live("from a session in plan, what Claude launches opens its sessions in plan at most", () =>
@@ -1282,52 +1285,54 @@ describe("The end comes back to Claude", () => {
     ),
   )
 
-  it.live("core_runs tells the ends it gives, and those past its last go with my next message", () =>
-    withApp((folder) =>
-      Effect.gen(function* () {
-        const client = yield* coreClient
-        const { id } = yield* opened(folder, { grant: ME_GRANT })
-        // The turn reads the runs a moment after my message, once they all ended.
-        yield* client.SendToSession({ id, text: "/conversation runs-later" })
-        const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
-        const launched: Array<Run> = []
-        for (let i = 0; i < RUNS_AT_MOST + 2; i++) {
-          const [run] = yield* (yield* Launcher).launchAll(
-            [request],
-            { _tag: "Session", session: id, toolUse: null, by: "me" },
-            { tell: "next", outside: false, grant: ME_GRANT },
+  it.live(
+    "core_runs tells the ends it gives, and those past its last go with my next message",
+    () =>
+      withApp((folder) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const { id } = yield* opened(folder, { grant: ME_GRANT })
+          // The turn reads the runs a moment after my message, once they all ended.
+          yield* client.SendToSession({ id, text: "/conversation runs-later" })
+          const request = { ...(yield* requestFor({ kind: "probe", name: "quick" })), session: id }
+          const launched: Array<Run> = []
+          for (let i = 0; i < RUNS_AT_MOST + 2; i++) {
+            const [run] = yield* (yield* Launcher).launchAll(
+              [request],
+              { _tag: "Session", session: id, toolUse: null, by: "me" },
+              { tell: "next", outside: false, grant: ME_GRANT },
+            )
+            if (run !== undefined) launched.push(run)
+          }
+          assert.lengthOf(launched, RUNS_AT_MOST + 2)
+          for (const run of launched) yield* endedRun(run.id)
+          const results = (yield* entriesUntil(id, turnsEnded(1))).flatMap(({ event }) =>
+            event._tag === "ToolResult" ? [event.text] : [],
           )
-          if (run !== undefined) launched.push(run)
-        }
-        assert.lengthOf(launched, RUNS_AT_MOST + 2)
-        for (const run of launched) yield* endedRun(run.id)
-        const results = (yield* entriesUntil(id, turnsEnded(1))).flatMap(({ event }) =>
-          event._tag === "ToolResult" ? [event.text] : [],
-        )
-        const read = JSON.parse(results.at(-1) ?? "{}")
-        const given: ReadonlyArray<string> = read.runs.map((one: { run: string }) => one.run)
-        assert.lengthOf(given, RUNS_AT_MOST)
-        assert.isTrue(read.runs.every((one: { status: string }) => one.status === "succeeded"))
-        const rest = launched.map((run) => run.id).filter((run) => !given.includes(run))
-        assert.lengthOf(rest, 2)
-        // Only the ends Claude read are told; those past its last are still owed.
-        const all = yield* first(client.WatchRuns({ limit: 100 }))
-        for (const run of all.filter((one) => launched.some((it) => it.id === one.id))) {
-          assert.strictEqual(run.tell, given.includes(run.id) ? "told" : "next", run.id)
-        }
-        // They go with my next message, and only they.
-        yield* Effect.sleep("3 seconds")
-        const sent = yield* sendAndWait(id, "and now?", 2)
-        assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "and now?")
-        assert.sameMembers(
-          runReportOf(sent.at(-1) ?? "")?.report.runs.map((run) => run.id) ?? [],
-          rest,
-        )
-        for (const run of rest) {
-          yield* first(client.WatchRun({ id: run }), (one: Run) => one.tell === "told")
-        }
-      }),
-    ),
+          const read = JSON.parse(results.at(-1) ?? "{}")
+          const given: ReadonlyArray<string> = read.runs.map((one: { run: string }) => one.run)
+          assert.lengthOf(given, RUNS_AT_MOST)
+          assert.isTrue(read.runs.every((one: { status: string }) => one.status === "succeeded"))
+          const rest = launched.map((run) => run.id).filter((run) => !given.includes(run))
+          assert.lengthOf(rest, 2)
+          // Only the ends Claude read are told; those past its last are still owed.
+          const all = yield* first(client.WatchRuns({ limit: 100 }))
+          for (const run of all.filter((one) => launched.some((it) => it.id === one.id))) {
+            assert.strictEqual(run.tell, given.includes(run.id) ? "told" : "next", run.id)
+          }
+          // They go with my next message, and only they.
+          yield* Effect.sleep("3 seconds")
+          const sent = yield* sendAndWait(id, "and now?", 2)
+          assert.strictEqual(lettersOf(sent.at(-1) ?? "")?.rest, "and now?")
+          assert.sameMembers(
+            runReportOf(sent.at(-1) ?? "")?.report.runs.map((run) => run.id) ?? [],
+            rest,
+          )
+          for (const run of rest) {
+            yield* first(client.WatchRun({ id: run }), (one: Run) => one.tell === "told")
+          }
+        }),
+      ),
   )
 
   it.live("a stopped session is not woken: its end goes with my next message", () =>
