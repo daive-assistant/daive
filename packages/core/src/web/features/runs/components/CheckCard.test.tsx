@@ -217,6 +217,29 @@ describe("the card « Checked by Daive »", () => {
     expect(container.querySelector("a")?.getAttribute("href")).toContain("/sessions/s1")
   })
 
+  it("ends with what Daive saw of its sessions, since it takes the place of their card", async () => {
+    const container = await mount(
+      Stream.never,
+      run({
+        receipt: {
+          signal: "fresh",
+          files: 2,
+          ran: 6,
+          failed: 1,
+          editedAfter: [],
+          editedAfterCount: 0,
+          check: null,
+        },
+      }),
+    )
+    const facts = container.querySelector("[data-testid=run-seen-facts]")
+    expect(facts?.textContent).toContain("6 commands")
+    expect(facts?.textContent).toContain("2 files")
+    // Its facts only: the flag of the receipt is the checks' to say.
+    expect(container.querySelector("[data-signal]")).toBeNull()
+    expect(container.querySelector("section")?.lastElementChild).toBe(facts)
+  })
+
   it("says the checks could not be read", async () => {
     const container = await mount(Stream.fail("down"), run())
     expect(container.textContent).toContain("The checks could not be read.")

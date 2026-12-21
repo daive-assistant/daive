@@ -29,6 +29,7 @@ import {
   openAtFirst,
   shownOutput,
 } from "../model/checkModel.ts"
+import { SeenLine } from "./SeenCard.tsx"
 import { useNow } from "./useNow.ts"
 
 /** The icon of each look of the checks: never their color alone. */
@@ -227,7 +228,8 @@ const Rounds = ({ held }: { readonly held: HeldChecks }) => {
 /**
  * « Checked by Daive »: where the checks of a run stand, and each round they ran, with what each
  * command printed as plain text (the first that did not pass in the last round unfolded); the
- * command under way with what it prints as it runs. Only for a run whose action declares checks.
+ * command under way with what it prints as it runs; what Daive saw of its sessions as its last line,
+ * since it takes the place of « Seen by Daive ». Only for a run whose action declares checks.
  */
 export const CheckCard = ({ run }: { readonly run: Run }) => {
   const t = useT(ChecksMessages)
@@ -285,6 +287,7 @@ export const CheckCard = ({ run }: { readonly run: Run }) => {
           </>
         ),
       })}
+      <SeenLine run={run} />
     </section>
   )
 }

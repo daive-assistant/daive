@@ -63,6 +63,7 @@ import {
   Ellipsis,
   History,
   Hourglass,
+  ListChecks,
   OctagonX,
   Pause,
   Pencil,
@@ -532,11 +533,14 @@ const VerdictCard = ({
   result,
   byClaude,
   checked = false,
+  editor,
 }: {
   readonly result: NonNullable<Run["result"]>
   readonly byClaude: boolean
   /** Daive checks it beside: it says so, under its own title. */
   readonly checked?: boolean
+  /** The action's editor, where a check is added; absent when its kind has none. */
+  readonly editor?: string | undefined
 }) => {
   const t = useT(RunsWebMessages)
   const tc = useT(ChecksMessages)
@@ -564,8 +568,18 @@ const VerdictCard = ({
         )}
       </div>
       {byClaude ? (
-        <p className="text-caption text-tertiary">
+        <p className="flex flex-wrap items-center gap-x-2 text-caption text-tertiary">
           {checked ? tc("declaredHint") : <TextView text={RunMessages.text("verdictHint")} />}
+          {checked || editor === undefined ? null : (
+            <a
+              href={hrefOf(editor)}
+              data-testid="run-add-check"
+              className="flex items-center gap-1 font-medium text-link hover:underline"
+            >
+              <ListChecks aria-hidden className="size-3.5" />
+              {tc("addCheck")}
+            </a>
+          )}
         </p>
       ) : null}
     </div>
@@ -669,6 +683,10 @@ const AbandoningBanner = () => {
 
 const RunBody = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
+  const catalog = useAtomValue(catalogValueAtom)
+  // Where a check is added, for an action that has none yet.
+  const launchable = catalog === null ? undefined : launchableIn(catalog, run.subject)
+  const editor = launchable?.checks === undefined ? launchable?.editor : undefined
   // The page's subject, once the run is read: what ran, on what, and where it stands.
   usePageContext({
     owner: "core",
@@ -713,7 +731,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
         // the room is short.
         <div className="grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] items-start gap-3">
           {run.result === null ? null : (
-            <VerdictCard result={run.result} byClaude={run.sessions.length > 0} />
+            <VerdictCard result={run.result} byClaude={run.sessions.length > 0} editor={editor} />
           )}
           <SeenCard run={run} />
         </div>

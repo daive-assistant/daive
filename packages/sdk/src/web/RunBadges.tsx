@@ -1,5 +1,20 @@
-import { CircleCheck, type LucideIcon, OctagonPause, OctagonX } from "lucide-react"
-import { RunMessages, type RunResult, type RunStatus } from "../contracts/index.ts"
+import {
+  CircleCheck,
+  type LucideIcon,
+  OctagonPause,
+  OctagonX,
+  ShieldCheck,
+  ShieldExclamationPoint,
+  ShieldX,
+} from "lucide-react"
+import {
+  type Checked,
+  ChecksMessages,
+  RunMessages,
+  type RunResult,
+  type RunStatus,
+  type Text,
+} from "../contracts/index.ts"
 import { useText } from "../i18n/react.tsx"
 import { StatusBadge } from "../ui/index.ts"
 import { VERDICT_LOOK } from "./runLook.ts"
@@ -87,5 +102,74 @@ export const VerdictBadge = ({
       label={text(look.label)}
       hint={byClaude ? text(RunMessages.text("verdictHint")) : undefined}
     />
+  )
+}
+
+/** What a run's line says of its checks: its word, its sentence, its tone and its icon. */
+export interface CheckMarkLook {
+  readonly state: "passed" | "repaired" | "flaky" | "unsettled" | "failed"
+  readonly tone: "success" | "warning" | "danger"
+  readonly icon: LucideIcon
+  readonly word: Text
+  readonly hint: Text
+}
+
+/**
+ * The mark of a run's checks (`RunSummary.checked`) on its line: `Checked`, `Repaired`, `Flaky`,
+ * `Unsettled` or `Check failed`. Nothing while they run or are repaired (its status says it), nor
+ * when they were skipped: an absence of proof takes no room in a list.
+ */
+export const checkMarkOf = (checked: Checked | null): CheckMarkLook | null => {
+  const t = ChecksMessages.text
+  switch (checked?.state) {
+    case "passed":
+    case "repaired":
+      return {
+        state: checked.state,
+        tone: "success",
+        icon: ShieldCheck,
+        word: t(`mark.${checked.state}`),
+        hint: t(`mark.${checked.state}Hint`),
+      }
+    case "flaky":
+    case "unsettled":
+      return {
+        state: checked.state,
+        tone: "warning",
+        icon: ShieldExclamationPoint,
+        word: t(`mark.${checked.state}`),
+        hint: t(`mark.${checked.state}Hint`),
+      }
+    case "failed":
+      return {
+        state: "failed",
+        tone: "danger",
+        icon: ShieldX,
+        word: t("mark.failed"),
+        hint: t("mark.failedHint"),
+      }
+    default:
+      return null
+  }
+}
+
+/**
+ * The compact mark of a run's checks, beside its verdict on its line: its icon and its word, never
+ * its color alone; nothing for what `checkMarkOf` keeps quiet about. Where a run shows it, it
+ * shows no other mark of what Daive saw.
+ */
+export const CheckMark = ({ checked }: { readonly checked: Checked | null }) => {
+  const text = useText()
+  const look = checkMarkOf(checked)
+  if (look === null) return null
+  return (
+    <span data-check-mark={look.state} className="inline-flex">
+      <StatusBadge
+        tone={look.tone}
+        icon={look.icon}
+        label={text(look.word)}
+        hint={text(look.hint)}
+      />
+    </span>
   )
 }

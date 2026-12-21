@@ -119,7 +119,7 @@ export const AgentDocument = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * The commands Daive runs in its folder once it ended well, in my shell: they decide whether it
-   * succeeded (`core.checks`). Written by hand for now.
+   * succeeded (`core.checks`). Written by the editor's « Checks », or by hand.
    */
   checks: Schema.optionalKey(Checks),
   /** The template it was made from, if any. */

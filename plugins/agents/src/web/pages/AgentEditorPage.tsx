@@ -46,6 +46,7 @@ import {
   FolderGit2,
   Gauge,
   History,
+  ListChecks,
   Plug,
   RotateCcw,
   ScrollText,
@@ -67,6 +68,7 @@ import { FilePreview, LaunchPreview } from "../components/editor/Aside.tsx"
 import { FileIssues } from "../components/editor/parts.tsx"
 import {
   AutonomySection,
+  ChecksSection,
   IdentitySection,
   InputsSection,
   InstructionsSection,
@@ -127,6 +129,7 @@ const ICONS: Readonly<Record<SectionId, typeof Tag>> = {
   placement: FolderGit2,
   instructions: ScrollText,
   output: FileOutput,
+  checks: ListChecks,
   model: Cpu,
   autonomy: ShieldCheck,
   tools: Plug,
@@ -421,6 +424,8 @@ const Editor = ({
         return <InstructionsSection {...props} editor={instructionsRef} />
       case "output":
         return <OutputSection {...props} />
+      case "checks":
+        return <ChecksSection {...props} />
       case "model":
         return <ModelSection {...props} />
       case "autonomy":
