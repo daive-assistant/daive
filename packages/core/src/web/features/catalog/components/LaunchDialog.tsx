@@ -1,5 +1,6 @@
 import {
   type CatalogSnapshot,
+  ChecksMessages,
   type Choices,
   type Launchable,
   LaunchRefused,
@@ -36,6 +37,7 @@ import {
   Select,
   SkeletonText,
   serverNow,
+  Tooltip,
   toast,
 } from "@daive/sdk/ui"
 import {
@@ -58,6 +60,7 @@ import {
   FolderPlus,
   Hourglass,
   Play,
+  ShieldCheck,
   ShieldMinus,
   TriangleAlert,
   Zap,
@@ -782,6 +785,7 @@ const LaunchBody = ({
             <TextView text={dryRunKind.dryRunNotice.before} />
           </LaunchNote>
         ) : null}
+        <ThenChecks launchable={launchable} />
         {refused === null ? null : (
           <Banner tone="danger" icon={CircleAlert}>
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -972,4 +976,28 @@ export const LaunchHost = () => {
   if (input === null) return null
   const key = `${refsKey(input.targets)}|${input.subject === undefined ? "" : subjectKey(input.subject)}|${input.batch === true ? "batch" : ""}`
   return <LaunchDialog key={key} input={input} />
+}
+
+/**
+ * "Then checks: test, types": the commands Daive runs once Claude says it is done, by name, the
+ * commands themselves in its tooltip. Nothing for an action without checks.
+ */
+const ThenChecks = ({ launchable }: { readonly launchable: Launchable }) => {
+  const t = useT(ChecksMessages)
+  const commands = launchable.checks?.commands ?? []
+  if (commands.length === 0) return null
+  return (
+    <Tooltip content={commands.map((one) => one.run).join("\n")}>
+      <p
+        data-testid="launch-checks"
+        // Focusable, so that the keyboard reads the commands of its tooltip too.
+        {...{ tabIndex: 0 }}
+        className="flex items-center gap-1.5 self-start pt-1 text-small text-secondary"
+      >
+        <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+        <span>{t("launchThen", { names: commands.map((one) => one.name).join(", ") })}</span>
+        <span className="sr-only">{commands.map((one) => one.run).join("; ")}</span>
+      </p>
+    </Tooltip>
+  )
 }

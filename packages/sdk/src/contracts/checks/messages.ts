@@ -3,8 +3,8 @@ import { defineMessages } from "../../i18n/index.ts"
 /**
  * What the checks of a run say, namespace `core.checks`: the save-time issues of an action's
  * `checks`, why a run was not checked, the card that asks before its commands run, the error of a
- * run its checks failed, and the words of the card « Checked by Daive » (its states, how a command
- * ended, its rounds).
+ * run its checks failed, the words of the card « Checked by Daive » (its states, how a command
+ * ended, its rounds), the compact mark of a run's line, and the launch dialog's line.
  */
 export const ChecksMessages = defineMessages("core.checks", {
   en: {
@@ -59,5 +59,18 @@ export const ChecksMessages = defineMessages("core.checks", {
     checkAgain: "Check again",
     checkAgainHint: "Runs the checks again on the folder as it is now. Claude is not called.",
     checkingAgain: "Checking again",
+    "mark.passed": "Checked",
+    "mark.repaired": "Repaired",
+    "mark.flaky": "Flaky",
+    "mark.unsettled": "Unsettled",
+    "mark.failed": "Check failed",
+    "mark.passedHint": "Daive ran the action's checks: they passed.",
+    "mark.repairedHint": "The checks passed after one repair by Claude.",
+    "mark.flakyHint": "A check passed on a second try, on the same files.",
+    "mark.unsettledHint": "The checks passed, but files changed while they ran.",
+    "mark.failedHint": "A check of the action failed.",
+    addCheck: "Add a check",
+    /** The launch dialog's line: the commands are in its tooltip. */
+    launchThen: (p: { names: string }) => `Then checks: ${p.names}`,
   },
 })

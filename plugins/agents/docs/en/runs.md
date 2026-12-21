@@ -10,7 +10,7 @@ An automation can launch an agent too, when an event happens (a pipeline fails):
 
 ## Checks
 
-An agent may declare **checks**: commands Daive runs in the run's folder once Claude has declared that it is done, such as `node --test` or `pnpm test --filter billing`. For now I write them by hand in the agent's file:
+An agent may declare **checks**: commands Daive runs in the run's folder once Claude has declared that it is done, such as `node --test` or `pnpm test --filter billing`. I write them in the editor's [Checks](editor.md#checks) section, which keeps them in the agent's file:
 
 ```json
 "checks": {
@@ -25,7 +25,8 @@ A name is lower case letters, digits and dashes; five checks at most; each stops
 
 - The commands run one after the other, in my own shell, with my rights, on the code Claude just wrote. **It is not a sandbox**: a check can do anything I can do. Write only commands I would run myself in that folder.
 - The commands decide, not Claude's verdict. A command that does not exit with `0` fails the run (`Checks failed: test.`), even when Claude declared **OK**.
-- The run's page shows **Checked by Daive** beside **Declared by Claude**: each command, how it ended and how long it took, and what it printed, as plain text. What a command prints shows as it runs. A value of my vault is hidden everywhere it would show.
+- The run's page shows **Checked by Daive** beside **Declared by Claude**, in the place of **Seen by Daive**, whose facts (the commands its sessions ran, the files changed) become its last line: each command, how it ended and how long it took, and what it printed, as plain text. What a command prints shows as it runs. A value of my vault is hidden everywhere it would show. In the list of runs, its line says **Checked**, **Repaired**, **Flaky**, **Unsettled** or **Check failed**; nothing when the checks were skipped. The launch dialog says **Then checks: test, types**, the commands in its tooltip.
+- An agent without checks says **Declared by Claude, not checked** under its verdict, with **Add a check**, which opens its editor.
 - When Claude declared **Failed**, the commands do not run: there is nothing to check.
 - **One repair.** When a command fails, Claude gets the work back **once**: Daive sends it what the failed commands printed (30 000 characters in all), and tells it not to weaken a test. Whatever its answer, the commands run again and decide: **Passed after one repair**, or **Checks failed · after one repair**. Never a second repair, not after a restart, not with **Check again**. A command not found is not Claude's fault: no repair is spent on it. To fail at once instead, add `"repair": false` to `checks`.
 - **Without me.** What I approve is the command in that workspace, not the code it runs. My own launch approves its commands there, and so does my yes to an automation that starts alone on that very agent file. A run an automation or a plugin launched alone runs only commands I approved in that workspace; for any other, a card asks me first (**Run these checks?**), and my yes approves them. **Skip the checks** ends the run as Claude declared it, **Not checked**.

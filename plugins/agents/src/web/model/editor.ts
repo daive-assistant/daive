@@ -4,6 +4,8 @@ import {
   bindingsWithInputRenamed,
   bindingsWithoutInput,
   bindingsWithStage,
+  CHECKS_AT_MOST,
+  type CheckSpec,
   canonicalJson,
   guessSource,
   type InputSpec,
@@ -392,6 +394,108 @@ export const removeInput = (draft: Draft, index: number): Draft => {
 export const isFilledByTarget = (document: AgentDocument, name: string): boolean =>
   document.bindings.some((binding) => binding.inputs?.[name] !== undefined)
 
+// ── Checks ─────────────────────────────────────────────────────────────────────────────────
+
+/** Its checks as the section shows them: none without the key. */
+export const checksOf = (document: AgentDocument): ReadonlyArray<CheckSpec> =>
+  document.checks?.commands ?? []
+
+/** Whether a failed check gives the work back once: `true` without the key. */
+export const repairsOf = (document: AgentDocument): boolean => document.checks?.repair !== false
+
+/**
+ * The draft with these commands, in this order; the key `checks` goes when the list is empty, and
+ * `repair` is written only when it is off.
+ */
+export const setChecks = (
+  draft: Draft,
+  commands: ReadonlyArray<CheckSpec>,
+  repair: boolean = repairsOf(draft.document),
+): Draft => {
+  const { checks: _, ...rest } = draft.document
+  if (commands.length === 0) return withDocument(draft, rest)
+  return withDocument(draft, {
+    ...rest,
+    checks: { commands, ...(repair ? {} : { repair: false }) },
+  })
+}
+
+/** The names a new check takes, in order, the first that is free. */
+const CHECK_NAMES = ["test", "types", "lint", "build"] as const
+
+/** A free name for a new check: `test`, `types`, `lint`, `build`, then `check-2`, `check-3`… */
+export const newCheckName = (commands: ReadonlyArray<CheckSpec>): string => {
+  const taken = new Set(commands.map((one) => one.name))
+  const named = CHECK_NAMES.find((name) => !taken.has(name))
+  if (named !== undefined) return named
+  let n = 2
+  while (taken.has(`check-${n}`)) n += 1
+  return `check-${n}`
+}
+
+/** Adds a check, named and without a command yet; nothing past `CHECKS_AT_MOST`. */
+export const addCheck = (draft: Draft): Draft => {
+  const commands = checksOf(draft.document)
+  if (commands.length >= CHECKS_AT_MOST) return draft
+  return setChecks(draft, [...commands, { name: newCheckName(commands), run: "" }])
+}
+
+/** A check's name as typed: lower case, spaces become dashes. */
+export const typedCheckName = (typed: string): string => typed.toLowerCase().replace(/\s/g, "-")
+
+/**
+ * Changes the check at `index`. A `timeout` typed empty goes from the file (the default applies);
+ * otherwise it is a number, checked by `checksIssues`.
+ */
+export const updateCheck = (
+  draft: Draft,
+  index: number,
+  change: { readonly name?: string; readonly run?: string; readonly timeout?: string },
+): Draft => {
+  const commands = checksOf(draft.document)
+  const before = commands[index]
+  if (before === undefined) return draft
+  const { timeout: _, ...base } = before
+  const timeout =
+    change.timeout === undefined
+      ? before.timeout
+      : change.timeout.trim() === ""
+        ? undefined
+        : Number(change.timeout.trim())
+  const after: CheckSpec = {
+    ...base,
+    ...(change.name === undefined ? {} : { name: change.name }),
+    ...(change.run === undefined ? {} : { run: change.run }),
+    ...(timeout === undefined ? {} : { timeout }),
+  }
+  return setChecks(
+    draft,
+    commands.map((one, at) => (at === index ? after : one)),
+  )
+}
+
+/** Removes the check at `index`: the key goes with the last one. */
+export const removeCheck = (draft: Draft, index: number): Draft =>
+  setChecks(
+    draft,
+    checksOf(draft.document).filter((_, at) => at !== index),
+  )
+
+/** The checks put in the order `order` gives, by their places now (`[1, 0]` swaps two). */
+export const reorderChecks = (draft: Draft, order: ReadonlyArray<number>): Draft => {
+  const commands = checksOf(draft.document)
+  const next = order.flatMap((at) => {
+    const one = commands[at]
+    return one === undefined ? [] : [one]
+  })
+  if (next.length !== commands.length) return draft
+  return setChecks(draft, next)
+}
+
+/** Turns "Give the work back once" on or off; nothing without a check. */
+export const setRepair = (draft: Draft, repair: boolean): Draft =>
+  checksOf(draft.document).length === 0 ? draft : setChecks(draft, checksOf(draft.document), repair)
+
 // ── Sections, issues and the outline ───────────────────────────────────────────────────────
 
 /** The sections of the editor, in the order of the page. */
@@ -403,6 +507,7 @@ export const SECTIONS = [
   "placement",
   "instructions",
   "output",
+  "checks",
   "model",
   "autonomy",
   "tools",
@@ -442,6 +547,8 @@ export const sectionOfPath = (at: string | undefined): SectionId => {
     case "output":
     case "outputs":
       return "output"
+    case "checks":
+      return "checks"
     case "limits":
     case "effects":
       return "limits"
@@ -526,6 +633,8 @@ export const isFilled = (document: AgentDocument, section: SectionId): boolean =
       return (document.tools?.length ?? 0) > 0
     case "output":
       return document.output !== undefined
+    case "checks":
+      return checksOf(document).length > 0
     case "limits":
       return document.limits?.turns !== undefined || document.effects !== undefined
   }
@@ -545,12 +654,13 @@ export const countBySection = (issues: ReadonlyArray<Issue>): ReadonlyMap<Sectio
 export const fieldOf = (issue: Issue): string => (issue.at ?? "").split(".")[0] ?? ""
 
 /**
- * The element an issue points at, as precisely as the page has one: an input's own field
- * (`inputs.2.name`), else its field (`instructions`). A key of `data-field` on the page.
+ * The element an issue points at, as precisely as the page has one: an input's or a check's own
+ * field (`inputs.2.name`, `checks.commands.1.run`), else its field (`instructions`). A key of `data-field` on the page.
  */
 export const anchorOf = (issue: Issue): string => {
   const at = issue.at ?? ""
   if (/^inputs\.\d+\.(name|label|type)$/.test(at)) return at
+  if (/^checks\.commands\.\d+\.(name|run|timeout)$/.test(at)) return at
   const field = fieldOf(issue)
   return field === "" ? "label" : field === "effort" ? "model" : field
 }

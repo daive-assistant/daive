@@ -202,6 +202,9 @@ export const AgentMessages = defineMessages("agents", {
     "section.instructionsDescription": "What Claude reads when the session starts.",
     "section.output": "Output",
     "section.outputDescription": "What the agent gives back at the end: fields or a text.",
+    "section.checks": "Checks",
+    "section.checksDescription":
+      "Commands Daive runs in the run’s folder once Claude says it is done.",
     "section.model": "Model and effort",
     "section.modelDescription": "The session's model, and how hard it thinks.",
     "section.autonomy": "Autonomy",
@@ -438,6 +441,32 @@ export const AgentMessages = defineMessages("agents", {
       "Cost is shown, never limited. The verdict is Claude's declaration, never checked.",
     "docs.output.1":
       "Claude declares its output with its verdict. Without valid data, Daive asks it again twice, then the run fails.",
+
+    "docs.checks.1":
+      "The commands decide, not Claude's verdict: one that does not exit with 0 fails the run.",
+    "docs.checks.2":
+      "When one fails, Claude gets what it printed and one turn to repair; then the commands decide.",
+    "docs.checks.3":
+      "What I approve is the command in that workspace, not the code it runs. A run I did not launch asks me first.",
+
+    "checks.none": "No checks: Claude's verdict is not checked.",
+    "checks.list": "Checks",
+    "checks.add": "Add a check",
+    "checks.count": (p: { n: number; max: number }) => `${p.n} of ${p.max}`,
+    "checks.name": "Name",
+    "checks.nameOf": (p: { n: number }) => `Name of check ${p.n}`,
+    "checks.run": "Command",
+    "checks.runOf": (p: { name: string }) => `Command of ${p.name}`,
+    "checks.runPlaceholder": "pnpm test",
+    "checks.timeoutOf": (p: { name: string }) => `Seconds before ${p.name} is stopped`,
+    "checks.timeoutUnit": "s",
+    "checks.remove": (p: { name: string }) => `Remove the check ${p.name}`,
+    "checks.unnamed": "unnamed",
+    "checks.repair": "Give the work back once when a check fails",
+    "checks.repairHelp":
+      "Claude gets what the failed commands printed, and one turn to fix the cause.",
+    "checks.notSandbox":
+      "They run in my own shell, with my rights, on the code Claude just wrote. Not a sandbox.",
 
     "issue.nameEmpty": "The name is empty.",
     "issue.nameInvalid":

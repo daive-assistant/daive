@@ -2,6 +2,8 @@ import { type RunSummary, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Duration, KindIcon, RelativeTime, Row } from "@daive/sdk/ui"
 import {
+  CheckMark,
+  checkMarkOf,
   hrefOf,
   ReceiptMark,
   receiptMarkOf,
@@ -44,6 +46,8 @@ export const RunRow = ({
   // A run I paused is not in trouble: its reason is said plainly.
   const failed = (run.status === "failed" || run.status === "interrupted") && !run.paused
   const by = run.launchedBy
+  // Its checks ran: their mark alone says what Daive found, never beside the receipt's.
+  const checkedRun = run.checked !== null
   return (
     <Row
       href={hrefOf(runRoute(run.id))}
@@ -53,7 +57,7 @@ export const RunRow = ({
         run.result === null &&
         run.exit === null &&
         run.limit === null &&
-        receiptMarkOf(run.receipt) === null &&
+        (checkedRun ? checkMarkOf(run.checked) === null : receiptMarkOf(run.receipt) === null) &&
         !run.readOutside &&
         run.shadow !== true ? undefined : (
           <>
@@ -61,9 +65,13 @@ export const RunRow = ({
             {run.result === null ? null : (
               <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
             )}
-            {/* Beside what Claude declared, what Daive saw: only an edit after the check, or a
-                failed check. */}
-            <ReceiptMark receipt={run.receipt} />
+            {/* Beside what Claude declared, what Daive checked; without checks, what it saw:
+                only an edit after the check, or a failed check. */}
+            {checkedRun ? (
+              <CheckMark checked={run.checked} />
+            ) : (
+              <ReceiptMark receipt={run.receipt} />
+            )}
             {run.result !== null || run.exit === null ? null : <ExitBadge exit={run.exit} />}
             {run.limit === null ? null : <LimitBadge limit={run.limit} />}
             {run.readOutside ? <ReadOutsideBadge /> : null}

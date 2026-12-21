@@ -1,4 +1,7 @@
 import {
+  CHECK_SECONDS,
+  CHECKS_AT_MOST,
+  type CheckSpec,
   type Effort,
   effectsText,
   type InputSpec,
@@ -21,6 +24,8 @@ import {
   Field,
   IconButton,
   Input,
+  List,
+  movedTo,
   RadioGroup,
   Select,
   Switch,
@@ -33,19 +38,24 @@ import {
   SessionToolsPicker,
 } from "@daive/sdk/web"
 import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
-import { type RefObject, useId, useState } from "react"
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react"
 import { AgentMessages } from "../../../messages.ts"
 import { type Autonomy, MODELS, nameOf } from "../../../shared/document.ts"
 import { subagentStandingOf } from "../../../shared/subagent.ts"
 import {
+  addCheck,
   autonomyOf,
+  checksOf,
   countsOf,
   type Draft,
   declareInputs,
   inputNameProblem,
   insertAt,
   placementOf,
+  removeCheck,
   removeInput,
+  reorderChecks,
+  repairsOf,
   setAutonomy,
   setButton,
   setEffects,
@@ -56,10 +66,13 @@ import {
   setName,
   setOutput,
   setPlacement,
+  setRepair,
   setTools,
   setTurns,
+  typedCheckName,
   typedInputName,
   undeclaredOf,
+  updateCheck,
   updateInput,
   usageOf,
   withBindings,
@@ -932,6 +945,185 @@ export const OutputSection = ({ draft, change, issues }: SectionProps) => {
         issues={outputIssues}
         onChange={(form, outputs) => change(setOutput(draft, form, outputs), "output")}
       />
+    </Anchor>
+  )
+}
+
+// ── Checks ─────────────────────────────────────────────────────────────────────────────────
+
+/** One check: its grip, its name, its command, its timeout and its bin, each issue under it. */
+const CheckRow = ({
+  check,
+  index,
+  handle,
+  props,
+  onRemove,
+}: {
+  readonly check: CheckSpec
+  readonly index: number
+  readonly handle: ReactNode
+  readonly props: SectionProps
+  readonly onRemove: () => void
+}) => {
+  const t = useT(AgentMessages)
+  const { draft, change, issues } = props
+  const at = `checks.commands.${index}`
+  const name = check.name === "" ? t("checks.unnamed") : check.name
+  const rowIssues = [
+    ...(issues.get(`${at}.name`) ?? []),
+    ...(issues.get(`${at}.run`) ?? []),
+    ...(issues.get(`${at}.timeout`) ?? []),
+  ]
+  return (
+    <div className="flex flex-col gap-1.5 px-3 py-2">
+      <div className="grid grid-cols-[1.5rem_minmax(0,8rem)_minmax(0,1fr)_6.5rem_auto] items-center gap-2">
+        {handle ?? <span aria-hidden className="size-6" />}
+        <Anchor field={`${at}.name`} className="min-w-0">
+          <Input
+            className="font-mono"
+            aria-label={t("checks.nameOf", { n: index + 1 })}
+            value={check.name}
+            invalid={issues.has(`${at}.name`)}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) =>
+              change(
+                updateCheck(draft, index, { name: typedCheckName(event.target.value) }),
+                `${at}.name`,
+              )
+            }
+          />
+        </Anchor>
+        <Anchor field={`${at}.run`} className="min-w-0">
+          <Input
+            className="font-mono"
+            aria-label={t("checks.runOf", { name })}
+            placeholder={t("checks.runPlaceholder")}
+            value={check.run}
+            invalid={issues.has(`${at}.run`)}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) =>
+              change(updateCheck(draft, index, { run: event.target.value }), `${at}.run`)
+            }
+          />
+        </Anchor>
+        <Anchor field={`${at}.timeout`} className="min-w-0">
+          <Input
+            type="number"
+            inputMode="numeric"
+            aria-label={t("checks.timeoutOf", { name })}
+            placeholder={String(CHECK_SECONDS.default)}
+            min={CHECK_SECONDS.min}
+            max={CHECK_SECONDS.max}
+            trailing={<span className="text-small text-tertiary">{t("checks.timeoutUnit")}</span>}
+            value={check.timeout === undefined ? "" : String(check.timeout)}
+            invalid={issues.has(`${at}.timeout`)}
+            onChange={(event) =>
+              change(updateCheck(draft, index, { timeout: event.target.value }), `${at}.timeout`)
+            }
+          />
+        </Anchor>
+        <IconButton size="sm" icon={X} label={t("checks.remove", { name })} onClick={onRemove} />
+      </div>
+      <Issues issues={rowIssues.length === 0 ? undefined : rowIssues} />
+    </div>
+  )
+}
+
+/**
+ * « Checks »: the commands Daive runs once Claude says it is done, in an order I set (the grip,
+ * `Alt+↑` and `Alt+↓`, or the row's menu), five at most; whether a failure gives the work back
+ * once; and that they run with my rights. The key `checks` goes with the last one.
+ */
+export const ChecksSection = (props: SectionProps) => {
+  const t = useT(AgentMessages)
+  const { draft, change } = props
+  const commands = checksOf(draft.document)
+  // Each row keeps its key through a move or a removal: the focus follows the row, not its place.
+  const seq = useRef(0)
+  const keys = useRef<Array<string>>([])
+  while (keys.current.length < commands.length) {
+    seq.current += 1
+    keys.current.push(`check-${seq.current}`)
+  }
+  if (keys.current.length > commands.length) keys.current = keys.current.slice(0, commands.length)
+  const rows = commands.map((check, index) => ({
+    key: keys.current[index] ?? `check-${index}`,
+    check,
+    index,
+  }))
+  const full = commands.length >= CHECKS_AT_MOST
+  return (
+    <Anchor field="checks" className="flex flex-col gap-3">
+      {rows.length === 0 ? (
+        <p className={EMPTY_BOX}>{t("checks.none")}</p>
+      ) : (
+        <List
+          aria-label={t("checks.list")}
+          items={rows}
+          getKey={(row) => row.key}
+          sortable={{
+            nameOf: (row) => (row.check.name === "" ? t("checks.unnamed") : row.check.name),
+            onMove: async (moving, to) => {
+              const order = movedTo(
+                rows.map((row) => row.key),
+                moving,
+                to.index,
+              )
+              keys.current = [...order]
+              change(
+                reorderChecks(
+                  draft,
+                  order.map((key) => rows.findIndex((row) => row.key === key)),
+                ),
+                "checks",
+              )
+              return null
+            },
+          }}
+          renderRow={(row, { sort }) => (
+            <CheckRow
+              check={row.check}
+              index={row.index}
+              handle={sort?.handle ?? null}
+              props={props}
+              onRemove={() => {
+                keys.current = keys.current.filter((key) => key !== row.key)
+                change(removeCheck(draft, row.index), "checks")
+              }}
+            />
+          )}
+        />
+      )}
+      <div className="flex items-center justify-between gap-3">
+        <Button
+          variant="secondary"
+          icon={Plus}
+          disabled={full}
+          onClick={() => change(addCheck(draft), "checks")}
+        >
+          {t("checks.add")}
+        </Button>
+        {rows.length === 0 ? null : (
+          <span className="text-small text-tertiary tabular-nums">
+            {t("checks.count", { n: commands.length, max: CHECKS_AT_MOST })}
+          </span>
+        )}
+      </div>
+      {rows.length === 0 ? null : (
+        <Switch
+          checked={repairsOf(draft.document)}
+          onChange={(repair) => change(setRepair(draft, repair), "checks")}
+          label={t("checks.repair")}
+          description={t("checks.repairHelp")}
+        />
+      )}
+      <p className="flex items-start gap-1.5 text-small text-warning">
+        <ShieldAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+        <span>{t("checks.notSandbox")}</span>
+      </p>
+      <Issues issues={props.issues.get("checks")} />
     </Anchor>
   )
 }

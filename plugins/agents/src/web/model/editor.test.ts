@@ -11,8 +11,10 @@ import { AgentMessages } from "../../messages.ts"
 import { emptyDocument } from "../../shared/document.ts"
 import { documentOfTemplate, templateOf } from "../../shared/templates.ts"
 import {
+  addCheck,
   anchorOf,
   changedSections,
+  checksOf,
   countBySection,
   countsOf,
   type Draft,
@@ -29,7 +31,11 @@ import {
   isFilled,
   isFilledByTarget,
   issuesByAnchor,
+  newCheckName,
+  removeCheck,
   removeInput,
+  reorderChecks,
+  repairsOf,
   SECTIONS,
   sectionOfPath,
   sectionsShown,
@@ -40,13 +46,16 @@ import {
   setName,
   setOutput,
   setPlacement,
+  setRepair,
   setTools,
   setTurns,
   shownIssues,
   toggleStage,
+  typedCheckName,
   typedInputName,
   typeOfName,
   undeclaredOf,
+  updateCheck,
   updateInput,
   usageOf,
   withBindings,
@@ -509,5 +518,76 @@ describe("changedSections", () => {
       "targets",
       "recommend",
     ])
+  })
+})
+
+describe("the checks of an agent", () => {
+  const twoChecks = () => {
+    const added = addCheck(addCheck(draftOfNew()))
+    return updateCheck(updateCheck(added, 0, { run: "pnpm test" }), 1, {
+      run: "pnpm typecheck",
+      timeout: "300",
+    })
+  }
+
+  it("are added named, two of them in order, five at most", () => {
+    const draft = twoChecks()
+    assert.deepStrictEqual(draft.document.checks, {
+      commands: [
+        { name: "test", run: "pnpm test" },
+        { name: "types", run: "pnpm typecheck", timeout: 300 },
+      ],
+    })
+    let full = draft
+    for (let n = 0; n < 6; n += 1) full = addCheck(full)
+    assert.strictEqual(checksOf(full.document).length, 5)
+    assert.deepStrictEqual(
+      checksOf(full.document).map((one) => one.name),
+      ["test", "types", "lint", "build", "check-2"],
+    )
+    assert.strictEqual(
+      newCheckName([{ name: "check-2", run: "" }, ...checksOf(full.document)]),
+      "check-3",
+    )
+  })
+
+  it("move, and the file follows the order", () => {
+    const moved = reorderChecks(twoChecks(), [1, 0])
+    assert.deepStrictEqual(
+      checksOf(moved.document).map((one) => one.name),
+      ["types", "test"],
+    )
+    // An order that does not name every check changes nothing.
+    assert.strictEqual(reorderChecks(moved, [0]), moved)
+  })
+
+  it("leave the file with the last one, and with it whether it repairs", () => {
+    const off = setRepair(twoChecks(), false)
+    assert.isFalse(repairsOf(off.document))
+    assert.strictEqual(off.document.checks?.repair, false)
+    assert.isUndefined(setRepair(off, true).document.checks?.repair)
+    const gone = removeCheck(removeCheck(off, 0), 0)
+    assert.notProperty(gone.document, "checks")
+    assert.isFalse(isDirty({ ...gone, saved: draftOfNew().document }))
+    assert.strictEqual(setRepair(gone, false), gone)
+  })
+
+  it("forget a timeout typed empty, and type names as keys", () => {
+    const draft = updateCheck(twoChecks(), 1, { timeout: " " })
+    assert.notProperty(checksOf(draft.document)[1] ?? {}, "timeout")
+    assert.strictEqual(typedCheckName("Unit Tests"), "unit-tests")
+  })
+
+  it("say their issues under the field of their row, in their own section", () => {
+    const draft = updateCheck(twoChecks(), 1, { name: "test" })
+    const { blocking } = editorIssues(draft, { targetKinds: [], operations: [] })
+    const duplicate = blocking.find((issue) => issue.at === "checks.commands.1.name")
+    if (duplicate === undefined) throw new Error("no issue for a name given twice")
+    assert.strictEqual(anchorOf(duplicate), "checks.commands.1.name")
+    assert.strictEqual(sectionOfPath(duplicate.at), "checks")
+    assert.strictEqual(anchorOf({ ...duplicate, at: "checks.commands" }), "checks")
+    assert.isTrue(isFilled(draft.document, "checks"))
+    assert.isFalse(isFilled(draftOfNew().document, "checks"))
+    assert.deepStrictEqual(changedSections(draftOfNew().document, draft.document), ["checks"])
   })
 })
