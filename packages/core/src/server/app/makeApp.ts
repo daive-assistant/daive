@@ -25,6 +25,7 @@ import {
   PluginGate,
   LoopbackGates,
   Redactor,
+  ServedProcesses,
   ShellCommands,
 } from "../platform/index.ts"
 import { type Plugins, PluginsLive } from "../plugins/index.ts"
@@ -335,6 +336,8 @@ export const makeApp = <E1, E2>(
     // The redactor knows every secret before anything is served.
     Layer.provideMerge(Layer.merge(SecretsRedaction, ClaudeSettingsRedaction)),
     Layer.provideMerge(SettingsLive),
+    // The long processes of the plugins: those a Daive that died left behind are stopped first.
+    Layer.provideMerge(ServedProcesses.layer),
     // The redactor knows the access token too: nothing the app keeps ever holds it.
     Layer.provideMerge(AccessToken.layer(options.access)),
     Layer.provideMerge(

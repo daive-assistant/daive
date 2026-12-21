@@ -36,6 +36,7 @@ import {
   LoopbackGates,
   PLUGINS_DATA_FOLDER,
   Redactor,
+  ServedProcesses,
   scrubPatterns,
 } from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
@@ -87,8 +88,8 @@ const strayEntityOf = (
  * id), the `Redactor`, an `HttpClient` whose requests carry no trace header and that holds its
  * requests while a service asks to wait (`heldRequests`), the children's
  * environment (`ChildEnv`, isolated in the sandbox and the tests) with the platform's
- * `ChildProcessSpawner`, its doors on `127.0.0.1` (`LoopbackGate`, closed with its scope), and the
- * platform's `FileSystem` and `Path`. Several facets share a name
+ * `ChildProcessSpawner`, its doors on `127.0.0.1` (`LoopbackGate`, closed with its scope), its long
+ * processes (`ServedProcess`, stopped with its scope), and the platform's `FileSystem` and `Path`. Several facets share a name
  * with a core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower
  * shape: the SDK's come as `Sdk.*`.
  *
@@ -120,6 +121,7 @@ export const PluginEnvLive = Layer.effect(
     const checks = yield* SettingsChecks
     const redactor = yield* Redactor
     const gates = yield* LoopbackGates
+    const processes = yield* ServedProcesses
     const noticeKinds = yield* NoticeKinds
     const center = yield* NotificationCenter
     const eventKinds = yield* EventKinds
@@ -412,6 +414,26 @@ export const PluginEnvLive = Layer.effect(
               )
           }),
         })
+        /**
+         * A long process of the plugin's (`ServedProcess`): stopped with the scope it is started
+         * in, or with the plugin's own when that closes first (its reload, the server's stop).
+         */
+        const served = Sdk.ServedProcess.of({
+          start: Effect.fn("app.ServedProcess.start")(function* (
+            options: Sdk.ServedProcessOptions,
+          ) {
+            const caller = yield* Effect.scope
+            const own = yield* Scope.fork(scope)
+            yield* Scope.addFinalizer(caller, Scope.close(own, Exit.void))
+            return yield* processes
+              .start(id, options)
+              .pipe(
+                Scope.provide(own),
+                Effect.onError(() => Scope.close(own, Exit.void)),
+                Effect.annotateSpans({ plugin: id }),
+              )
+          }),
+        })
         return shared.pipe(
           // A plugin's own door: one that is limited holds no other.
           Context.add(HttpClient.HttpClient, heldRequests(http)),
@@ -424,6 +446,7 @@ export const PluginEnvLive = Layer.effect(
           }),
           Context.add(Sdk.PluginFiles, files),
           Context.add(Sdk.LoopbackGate, gate),
+          Context.add(Sdk.ServedProcess, served),
           Context.add(
             Sdk.Sessions,
             pluginSessionsOf(id, {
