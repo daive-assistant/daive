@@ -8,6 +8,7 @@ import {
   type Notification,
   type PermissionRequest,
   plainLine,
+  type ReceiptSummary,
   type Run,
   requestKindOf,
   type Session,
@@ -16,8 +17,12 @@ import {
   type Wait,
 } from "@daive/sdk/contracts"
 
-/** A line before it is ranked: an `AttentionItem` without its place nor its snooze. */
-export type Fact = Omit<AttentionItem, "tier" | "snoozedUntil">
+/**
+ * A line before it is ranked: an `AttentionItem` without its place nor its snooze. `flagged`: what
+ * Daive saw of the work asks to be read first (its receipt says `stale` or `failed`); it puts the
+ * line ahead of the others of its place, and goes no further.
+ */
+export type Fact = Omit<AttentionItem, "tier" | "snoozedUntil"> & { readonly flagged: boolean }
 
 /** What the desk is computed from: the sessions held, the runs, the core's unread notices. */
 export interface AttentionInputsValue {
@@ -118,6 +123,21 @@ const waitsOnASession = (runs: ReadonlyMap<string, Run>, run: Run, depth: number
     return child !== undefined && depth < CHILD_DEPTH && waitsOnASession(runs, child, depth + 1)
   })
 
+/** Whether what Daive saw of the work asks to be read first: an edit after the last check, a check that failed. */
+const flaggedBy = (receipt: ReceiptSummary | null): boolean =>
+  receipt !== null && (receipt.signal === "stale" || receipt.signal === "failed")
+
+/** The `why` of a result ready to be read, with the reason its receipt adds when it flags it. */
+const whyOfResult = (
+  base: "sessionFinished" | "runSucceeded",
+  receipt: ReceiptSummary | null,
+): Text =>
+  receipt?.signal === "stale"
+    ? AttentionMessages.text(`why.${base}Stale`)
+    : receipt?.signal === "failed"
+      ? AttentionMessages.text(`why.${base}Failed`)
+      : AttentionMessages.text(`why.${base}`)
+
 /** The id `key` names after `prefix`, `null` when it is not one of those. */
 const afterPrefix = (key: string | null, prefix: string): string | null =>
   key?.startsWith(prefix) === true ? key.slice(prefix.length) : null
@@ -135,6 +155,8 @@ const afterPrefix = (key: string | null, prefix: string): string | null =>
  * 5. A session whose last answer failed (its unread notice), or that a restart cut (unless I hid
  *    it, `hidden`).
  * 6. What is done and unread: a run's result, a session's answer (while it does not work again).
+ *    A result whose receipt says `stale` or `failed` says so in its `why` and is `flagged`: it
+ *    goes ahead of the others of its place.
  * 7. Rules 4 to 6 give a session nothing when its root run has a line or works still; a thing
  *    with a request has no line of rules 5 and 6.
  */
@@ -175,6 +197,7 @@ export const factsOf = (
         expiresAt,
         href: `${sessionHref(session.id)}?request=${encodeURIComponent(request.id)}`,
         done: null,
+        flagged: false,
       })
     }
   }
@@ -199,6 +222,7 @@ export const factsOf = (
           expiresAt: null,
           href: runHref(leaf.id),
           done: null,
+          flagged: false,
         })
       }
       if (leaves.length === 0 && !waitsOnASession(runs, run, 0)) {
@@ -214,6 +238,7 @@ export const factsOf = (
           expiresAt: null,
           href: runHref(run.id),
           done: null,
+          flagged: false,
         })
       }
     }
@@ -230,6 +255,7 @@ export const factsOf = (
         expiresAt: null,
         href: runHref(run.id),
         done: null,
+        flagged: false,
       })
     }
     if ((run.status === "failed" || run.status === "interrupted") && run.waitingForMe) {
@@ -246,6 +272,7 @@ export const factsOf = (
         expiresAt: null,
         href: runHref(run.id),
         done: "dismiss",
+        flagged: false,
       })
     }
   }
@@ -265,11 +292,12 @@ export const factsOf = (
       source: { _tag: "Run", id: run.id, wait: null },
       title: titleOfRun(run),
       context: null,
-      why: AttentionMessages.text("why.runSucceeded"),
+      why: whyOfResult("runSucceeded", run.receipt),
       since: notice.at,
       expiresAt: null,
       href: notice.href ?? runHref(run.id),
       done: "read",
+      flagged: flaggedBy(run.receipt),
     })
   }
 
@@ -283,8 +311,9 @@ export const factsOf = (
   }
   const sessionLine = (
     session: Session,
-    fact: Pick<Fact, "id" | "group" | "why" | "since" | "done">,
+    fact: Pick<Fact, "id" | "group" | "why" | "since" | "done"> & { readonly flagged?: boolean },
   ): Fact => ({
+    flagged: false,
     ...fact,
     source: { _tag: "Session", id: session.id },
     title: titleOfSession(session),
@@ -315,9 +344,10 @@ export const factsOf = (
         sessionLine(session, {
           id: `notice:${notice.id}`,
           group: "review",
-          why: AttentionMessages.text("why.sessionFinished"),
+          why: whyOfResult("sessionFinished", session.receipt),
           since: notice.at,
           done: "read",
+          flagged: flaggedBy(session.receipt),
         }),
       )
     }

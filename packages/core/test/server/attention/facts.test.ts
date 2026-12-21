@@ -4,6 +4,7 @@ import {
   ME_GRANT,
   Notification,
   PermissionRequest,
+  type ReceiptSummary,
   type Run,
   type RunStatus,
   Session,
@@ -259,6 +260,73 @@ describe("factsOf", () => {
     assert.deepStrictEqual(ids(facts), ["notice:n1"])
     assert.strictEqual(facts[0]?.group, "review")
     assert.strictEqual(facts[0]?.done, "read")
+  })
+
+  it("flags a result whose receipt says stale or failed, and says why", () => {
+    const seen = (signal: ReceiptSummary["signal"]): ReceiptSummary => ({
+      signal,
+      files: 2,
+      ran: 1,
+      failed: 0,
+      editedAfter: [],
+      editedAfterCount: 0,
+      check: null,
+    })
+    const line = (signal: ReceiptSummary["signal"] | null) =>
+      factsOf(
+        inputs({
+          sessions: [session("s", { receipt: signal === null ? null : seen(signal) })],
+          notices: [notice("n", "session.finished", "session:s")],
+        }),
+      )[0]
+    const stale = line("stale")
+    assert.isTrue(stale?.flagged)
+    assert.deepStrictEqual(stale?.why, AttentionMessages.text("why.sessionFinishedStale"))
+    const failed = line("failed")
+    assert.isTrue(failed?.flagged)
+    assert.deepStrictEqual(failed?.why, AttentionMessages.text("why.sessionFinishedFailed"))
+    for (const signal of ["fresh", "unchecked", "unclear", "quiet", null] as const) {
+      assert.isFalse(line(signal)?.flagged)
+      assert.deepStrictEqual(line(signal)?.why, AttentionMessages.text("why.sessionFinished"))
+    }
+    const finished = factsOf(
+      inputs({
+        sessions: [session("t", { run: "r" })],
+        runs: [run("r", "succeeded", { sessions: ["t"], endedAt: 25, receipt: seen("stale") })],
+        notices: [notice("n", "run.succeeded", "run:r")],
+      }),
+    )
+    assert.isTrue(finished[0]?.flagged)
+    assert.deepStrictEqual(finished[0]?.why, AttentionMessages.text("why.runSucceededStale"))
+  })
+
+  it("puts a flagged answer before an older one in the same place", () => {
+    const flaggedSeen: ReceiptSummary = {
+      signal: "failed",
+      files: 1,
+      ran: 1,
+      failed: 1,
+      editedAfter: [],
+      editedAfterCount: 0,
+      check: null,
+    }
+    const view = rank(
+      factsOf(
+        inputs({
+          sessions: [session("old"), session("new", { receipt: flaggedSeen })],
+          notices: [
+            notice("n1", "session.finished", "session:old", 10),
+            notice("n2", "session.finished", "session:new", 20),
+          ],
+        }),
+      ),
+      new Map(),
+      100,
+    )
+    assert.deepStrictEqual(
+      view.items.map((item) => item.id),
+      ["notice:n2", "notice:n1"],
+    )
   })
 
   it("gives a broken run a line until I dismiss it", () => {
