@@ -207,3 +207,38 @@ export const simpleAsksAtom = Atom.make((get): ReadonlySet<string> => {
       a === b || (a.size === b.size && [...a].every((id) => b.has(id))),
   ),
 )
+
+const NO_REQUESTS: ReadonlyMap<string, string> = new Map()
+
+/**
+ * What each tile that needs me asks, by its tile: the request it shows (`<tile> <request id>`),
+ * or the tile itself for a run's own wait. A new request on a tile that already needed me is a
+ * new key, so that it is said again; changed only when one comes or goes.
+ */
+export const requestsAtom = Atom.make((get): ReadonlyMap<string, string> => {
+  const both = AsyncResult.all([get(tilesAtom), get(heldSessionsAtom)] as const)
+  if (!AsyncResult.isSuccess(both)) return NO_REQUESTS
+  const [tiles, list] = both.value
+  const sessions = new Map(list.map((session) => [session.id, session] as const))
+  const read = (id: string | null) => (id === null ? null : (sessions.get(id) ?? null))
+  return new Map(
+    tiles.flatMap((tile): ReadonlyArray<readonly [string, string]> => {
+      if (tile.state !== "needsMe") return []
+      const asking = askingOf(
+        read(tile.session),
+        read(tile.face === null ? null : sessionOfNode(tile.face)),
+      )
+      return [
+        [
+          tile.id,
+          asking === null ? tile.id : `${tile.id} ${asking.session.id} ${asking.request.id}`,
+        ],
+      ]
+    }),
+  )
+}).pipe(
+  Atom.withEquality(
+    (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>) =>
+      a === b || (a.size === b.size && [...a].every(([id, key]) => b.get(id) === key)),
+  ),
+)
