@@ -1,8 +1,5 @@
-import { constants } from "node:os"
 import {
   COMMAND_MINUTES,
-  COMMAND_OUTPUT_LIMIT,
-  type CommandEnd,
   commandMessageOf,
   Deny,
   isUnderWay,
@@ -13,51 +10,28 @@ import {
   SessionsMessages,
   type Text,
 } from "@daive/sdk/contracts"
-import { ChildEnv } from "@daive/sdk/server"
 import {
   Clock,
   Context,
   Deferred,
   Duration,
   Effect,
-  Fiber,
   FileSystem,
   Layer,
   Option,
-  Ref,
   Stream,
   SubscriptionRef,
 } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { Redactor } from "../../platform/index.ts"
 import {
-  NOTHING_PRINTED,
+  type CommandRan,
+  type Outputs,
   type Printed,
-  printedAfter,
   printedText,
-  shellCallOf,
-} from "../domain/commandOutput.ts"
+  Redactor,
+  ShellCommands,
+} from "../../platform/index.ts"
 import { SESSION_MODEL_TEXTS } from "../domain/ModelTexts.ts"
 import { HeldSessions } from "./HeldSessions.ts"
-
-/** How often what a command printed is shown again while it runs. */
-const SHOW_EVERY = Duration.millis(250)
-/** How long a command gets to end after SIGTERM, before SIGKILL. */
-const KILL_GRACE = Duration.seconds(2)
-/** How long what a command left in the background may keep its output open once it exited. */
-const DRAIN_GRACE = Duration.seconds(1)
-
-/** What a stream of a command printed so far, both of them. */
-interface Outputs {
-  readonly stdout: Printed
-  readonly stderr: Printed
-}
-
-/** How a command ended, and what it printed. */
-interface Ended {
-  readonly end: CommandEnd
-  readonly outputs: Outputs
-}
 
 /** How the session stood when a command started: a turn under way, and its last `updatedAt`. */
 interface Standing {
@@ -80,12 +54,9 @@ const commandOfRequest = (session: Session, requestId: string): string | null =>
 
 const refused = (message: Text) => new Refused({ message })
 
-/** The number of each signal, by its name (`SIGTERM` → 15). */
-const signalNumbers = constants.signals as Readonly<Record<string, number>>
-
 /**
  * The commands I run myself in a session ("Run it myself"): in my own shell
- * (`domain/commandOutput.ts`), in the session's folder, without a terminal, stdin closed, one at a
+ * (`ShellCommands`), in the session's folder, without a terminal, stdin closed, one at a
  * time per session, stopped by me or after `COMMAND_MINUTES`. What it prints is cleaned, capped
  * and scrubbed, shown as it comes; once it ends, Claude gets it in Claude Code's format for a `!`
  * command: as the answer to the Bash call it asked for, when I ran it from that request's card,
@@ -109,8 +80,7 @@ export class SessionCommands extends Context.Service<
     SessionCommands,
     Effect.gen(function* () {
       const sessions = yield* HeldSessions
-      const childEnv = yield* ChildEnv
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const shell = yield* ShellCommands
       const fs = yield* FileSystem.FileSystem
       const redactor = yield* Redactor
       const scope = yield* Effect.scope
@@ -149,8 +119,8 @@ export class SessionCommands extends Context.Service<
         })
 
       /**
-       * Runs `command` in `cwd` until it ends, is stopped or runs too long; shows what it prints as
-       * `run` (its command scrubbed).
+       * Runs `command` in `cwd` until it ends, is stopped or runs too long (`ShellCommands`);
+       * shows what it prints as `run` (its command scrubbed).
        */
       const execute = (
         id: string,
@@ -159,110 +129,13 @@ export class SessionCommands extends Context.Service<
         command: string,
         stop: Deferred.Deferred<void>,
       ) =>
-        Effect.gen(function* () {
-          const outputs = yield* Ref.make<Outputs>({
-            stdout: NOTHING_PRINTED,
-            stderr: NOTHING_PRINTED,
-          })
-          const call = shellCallOf(childEnv.base.SHELL, command)
-          const spawned = yield* spawner
-            .spawn(
-              ChildProcess.make(call.command, [...call.args], {
-                cwd,
-                // My own shell rebuilds my environment from my profile; no terminal to draw on.
-                env: childEnv.forScript({ TERM: "dumb" }),
-                extendEnv: false,
-                detached: true,
-                stdin: "ignore",
-                killSignal: "SIGTERM",
-                forceKillAfter: KILL_GRACE,
-              }),
-            )
-            .pipe(Effect.result)
-          if (spawned._tag === "Failure") {
-            // Why, as the system says it: what Claude and I read in stderr.
-            const stderr = printedAfter(
-              NOTHING_PRINTED,
-              spawned.failure.message,
-              COMMAND_OUTPUT_LIMIT,
-            )
-            return {
-              end: { _tag: "NotStarted" },
-              outputs: { stdout: NOTHING_PRINTED, stderr },
-            } satisfies Ended
-          }
-          const handle = spawned.success
-
-          const read = (stream: typeof handle.stdout, key: keyof Outputs) =>
-            stream.pipe(
-              Stream.decodeText(),
-              Stream.runForEach((chunk) =>
-                Ref.update(outputs, (held) => ({
-                  ...held,
-                  [key]: printedAfter(held[key], chunk, COMMAND_OUTPUT_LIMIT),
-                })),
-              ),
-              Effect.ignore,
-              Effect.forkScoped,
-            )
-          const readers = [
-            yield* read(handle.stdout, "stdout"),
-            yield* read(handle.stderr, "stderr"),
-          ]
-          // Shown again only when it printed something since.
-          let last: Outputs | null = null
-          yield* Stream.tick(SHOW_EVERY).pipe(
-            Stream.runForEach(() =>
-              Effect.gen(function* () {
-                const now = yield* Ref.get(outputs)
-                if (now === last) return
-                last = now
-                yield* show(id, run, now)
-              }),
-            ),
-            Effect.forkScoped,
-          )
-
-          const exited = handle.exitStatus.pipe(
-            Effect.map(
-              (status): CommandEnd =>
-                status._tag === "Exited"
-                  ? { _tag: "Exited", code: Number(status.code) }
-                  : // Killed by someone else than me: as a shell tells it, 128 + the signal.
-                    { _tag: "Exited", code: 128 + (signalNumbers[status.signal] ?? 0) },
-            ),
-            Effect.orElseSucceed((): CommandEnd => ({ _tag: "Exited", code: 1 })),
-          )
-          const end = yield* Effect.raceAll([
-            exited,
-            Deferred.await(stop).pipe(Effect.as<CommandEnd>({ _tag: "Stopped" })),
-            Effect.sleep(Duration.minutes(COMMAND_MINUTES)).pipe(
-              Effect.as<CommandEnd>({ _tag: "TimedOut", minutes: COMMAND_MINUTES }),
-            ),
-          ])
-          if (end._tag !== "Exited") {
-            yield* handle
-              .kill({ killSignal: "SIGTERM", forceKillAfter: KILL_GRACE })
-              .pipe(Effect.ignore)
-          }
-          // What it left in the background gets the drain grace, then the whole group goes.
-          const drained = yield* Fiber.joinAll(readers).pipe(Effect.timeoutOption(DRAIN_GRACE))
-          if (Option.isNone(drained)) {
-            yield* handle.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore)
-            yield* Fiber.interruptAll(readers)
-          }
-          // The process's span: how it ended, never the command, which the person wrote.
-          yield* Effect.annotateCurrentSpan(
-            end._tag === "Exited" ? { "process.exitCode": end.code } : { "process.end": end._tag },
-          )
-          return { end, outputs: yield* Ref.get(outputs) } satisfies Ended
-        }).pipe(
-          Effect.scoped,
-          Effect.withSpan("sessions.SessionCommands.process", {
-            kind: "client",
-            attributes: { "process.command": "shell", session: id },
-          }),
-        )
+        shell.run({
+          cwd,
+          command,
+          limit: Duration.minutes(COMMAND_MINUTES),
+          stop,
+          onPrinted: (now) => show(id, run, now),
+        })
 
       /**
        * Gives Claude what `run` printed: as the answer to its request, if it still waits on it, else
@@ -271,7 +144,7 @@ export class SessionCommands extends Context.Service<
        * command started or since (`updatedAt` moves only at a turn's start or end, or a
        * relocation). An answer to a request takes the place of its call: never overlapped.
        */
-      const deliver = (id: string, run: RunningCommand, { end, outputs }: Ended) =>
+      const deliver = (id: string, run: RunningCommand, { end, outputs }: CommandRan) =>
         Effect.gen(function* () {
           const ran: RanCommand = {
             command: run.command,

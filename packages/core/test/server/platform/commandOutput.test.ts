@@ -7,7 +7,7 @@ import {
   printedAfter,
   printedText,
   shellCallOf,
-} from "../../../../src/server/sessions/domain/commandOutput.ts"
+} from "../../../src/server/platform/commandOutput.ts"
 
 describe("the shell of a command I run", () => {
   it("is my zsh as a login and interactive shell, which reads ~/.zshrc", () => {

@@ -74,6 +74,7 @@ const summary: RunSummary = {
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 0,
   startedAt: null,
   endedAt: null,

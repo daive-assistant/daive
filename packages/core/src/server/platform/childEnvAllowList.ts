@@ -43,6 +43,18 @@ const allowed = (name: string, allow: ReadonlyArray<string | RegExp>) =>
   allow.some((rule) => (typeof rule === "string" ? rule === name : rule.test(name)))
 
 /**
+ * `extra` without any name `BASE_ALLOW` covers (`PATH` first): what a caller adds to a child's
+ * environment never replaces what the base holds, a `PATH` with relative folders least of all.
+ */
+export const beyondBase = (extra: Environment): Record<string, string> => {
+  const kept: Record<string, string> = {}
+  for (const [name, value] of Object.entries(extra)) {
+    if (value !== undefined && !allowed(name, BASE_ALLOW)) kept[name] = value
+  }
+  return kept
+}
+
+/**
  * The absolute folders of `path`. A relative one (`./node_modules/.bin`, which `pnpm exec` puts
  * first) or an empty one (the current folder) is found from the child's own folder: a worktree
  * whose branch commits `node_modules/.bin/git` would run in place of git.

@@ -1,12 +1,16 @@
 import { createHash, randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 import {
+  type Behind,
   busyNeeds,
+  ChecksMessages,
   CORE_SOURCE,
   canAbandon,
   canPause,
+  checkedStateOf,
   checkValue,
   claimsOf,
+  failedNamesOf,
   type GateRun,
   type Grant,
   type Hold,
@@ -140,6 +144,7 @@ import { AloneStill } from "../ports/AloneStill.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
+import { Checks } from "./Checks.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunReceipts, sealed } from "./RunReceipts.ts"
 import { RunStore } from "./RunStore.ts"
@@ -160,8 +165,11 @@ export const ruleRunIdOf = (rule: string, event: string): string => {
   return `run-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 }
 
-/** How a run's body is entered; `cancel`: its kind's abandon path. */
-type Entry = "start" | "resume" | "reattach" | "cancel"
+/**
+ * How a run's body is entered; `cancel`: its kind's abandon path; `checks`: its checks again, its
+ * body never (it ended: "Check again", a resume of a run cut while they ran).
+ */
+type Entry = "start" | "resume" | "reattach" | "cancel" | "checks"
 
 const refusedLaunch = (needs: LaunchRefused["needs"], message: Text) =>
   new LaunchRefused({ needs, message })
@@ -402,6 +410,7 @@ export class Launcher extends Context.Service<
       const gate = yield* PluginGate
       const fs = yield* FileSystem.FileSystem
       const receipts = yield* RunReceipts
+      const checks = yield* Checks
       const { halt, stop: stopNow } = stopRunWith(store, sessions, receipts)
       const layerScope = yield* Effect.scope
 
@@ -945,6 +954,99 @@ export class Launcher extends Context.Service<
           )
         })
 
+      /**
+       * The end of a run whose body ended well, as it is without checks: `failed` when a required
+       * output is missing, else `succeeded`, its output drawn with what its action says now.
+       * `checked`, when given, is written in the same change.
+       */
+      const endedWell = (
+        id: string,
+        launchable: Launchable | undefined,
+        checked?: Run["checked"],
+      ) =>
+        Effect.gen(function* () {
+          const seen = yield* receipts.close(yield* store.get(id))
+          return yield* update(id, (current, now) => {
+            const specs = launchable?.outputs ?? []
+            const missing = specs.find(
+              (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
+            )
+            const marked = checked === undefined ? current : { ...current, checked }
+            return sealed(
+              current,
+              missing === undefined
+                ? {
+                    ...moved(marked, "succeeded", now, { waits: [] }),
+                    // What its output is drawn with, as its action says it now.
+                    outputForm: drawnOutputOf(launchable, current.outputs),
+                  }
+                : failedWith(
+                    marked,
+                    RunMessages.text("outputMissing", { name: missing.name }),
+                    now,
+                  ),
+              seen,
+            )
+          })
+        })
+
+      /**
+       * What follows a body that ended well: its checks (`Run.checks`), when it has some, then its
+       * end. None, or a required output missing: the end of `endedWell`. Claude declared the work
+       * failed, or a dry run (its writes held, nothing to check): `skipped`, and the same end. Launched by another than me (a rule, a plugin, a
+       * plugin's Resume of mine, `behind`), or after text written by others: `skipped` too, for
+       * now. Else `checking` (the run stays `running`), one round, and the round decides: a command
+       * that did not pass fails the run, naming it; else the end of `endedWell`, the round's state
+       * kept. Interrupted (Stop, Pause, a restart), `checked` stays as it was: the page reads the
+       * run's status.
+       */
+      const checkPhase = (id: string, launchable: Launchable | undefined, behind: Behind) =>
+        Effect.gen(function* () {
+          const current = yield* store.get(id)
+          const declared = current.checks
+          const missing = (launchable?.outputs ?? []).some(
+            (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
+          )
+          if (declared === null || missing) return yield* endedWell(id, launchable)
+          const repairAsked = current.checked?.repairAsked ?? false
+          const skipped = (why: Text) =>
+            endedWell(id, launchable, { state: "skipped", why, current: null, repairAsked })
+          if (current.result?.verdict === "failed") {
+            return yield* skipped(ChecksMessages.text("why.declaredFailed"))
+          }
+          if (current.grant.shadow) return yield* skipped(ChecksMessages.text("why.dryRun"))
+          if (behind !== "me") return yield* skipped(ChecksMessages.text("why.notMine"))
+          if (current.readOutside) return yield* skipped(ChecksMessages.text("why.readOutside"))
+          const checking = yield* update(id, (now, at) => ({
+            ...now,
+            checked: { state: "checking", why: null, current: null, repairAsked },
+            updatedAt: at,
+          }))
+          const round = yield* checks.round(checking, declared)
+          if (round.state === "failed") {
+            const names = failedNamesOf(round).join(", ")
+            const seen = yield* receipts.close(yield* store.get(id))
+            yield* update(id, (now, at) =>
+              sealed(
+                now,
+                failedWith(
+                  { ...now, checked: { state: "failed", why: null, current: null, repairAsked } },
+                  ChecksMessages.text("runFailed", { names }),
+                  at,
+                ),
+                seen,
+              ),
+            )
+            return
+          }
+          yield* endedWell(id, launchable, {
+            state: checkedStateOf(round, false),
+            why: null,
+            current: null,
+            repairAsked,
+          })
+        })
+
       /** Runs `id` from where it stands to its end. */
       const execute = (id: string, entry: Entry, byPlugin = false) =>
         Effect.gen(function* () {
@@ -997,52 +1099,38 @@ export class Launcher extends Context.Service<
               moved(current, "running", now, { error: null }),
             )
           }
-          const ended = yield* Effect.exit(body(run, entry, specs, byPlugin))
-          if (Exit.isFailure(ended)) {
-            if (Cause.hasInterruptsOnly(ended.cause)) return
-            const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
-            // A defect: the record keeps its first line, the log its whole cause; both scrubbed
-            // (the record by the store).
-            if (failure === undefined) {
-              yield* Effect.logError("A run died on a defect", yield* loggable(ended.cause))
-            }
-            const reason =
-              failure?.message ??
-              RunMessages.text("unexpected", {
-                reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
-              })
-            const seen = yield* receipts.close(yield* store.get(id))
-            yield* update(id, (current, now) =>
-              sealed(
-                current,
-                failure?._tag === "RunInterrupted"
-                  ? moved(current, "interrupted", now, { waits: [], error: reason })
-                  : failedWith(current, reason, now),
-                seen,
-              ),
-            )
+          // A plugin's Resume is never my gesture: nobody is behind what it enters.
+          const behind = byPlugin ? "nobody" : run.grant.behind
+          if (entry === "checks") {
+            yield* checkPhase(id, launchable, behind)
           } else {
-            const seen = yield* receipts.close(yield* store.get(id))
-            yield* update(id, (current, now) => {
-              const missing = specs.find(
-                (spec) => isRequired(spec) && (current.outputs[spec.name] ?? null) === null,
+            const ended = yield* Effect.exit(body(run, entry, specs, byPlugin))
+            if (Exit.isFailure(ended)) {
+              if (Cause.hasInterruptsOnly(ended.cause)) return
+              const failure = Option.getOrUndefined(Exit.findErrorOption(ended))
+              // A defect: the record keeps its first line, the log its whole cause; both scrubbed
+              // (the record by the store).
+              if (failure === undefined) {
+                yield* Effect.logError("A run died on a defect", yield* loggable(ended.cause))
+              }
+              const reason =
+                failure?.message ??
+                RunMessages.text("unexpected", {
+                  reason: Cause.pretty(ended.cause).split("\n")[0] ?? "",
+                })
+              const seen = yield* receipts.close(yield* store.get(id))
+              yield* update(id, (current, now) =>
+                sealed(
+                  current,
+                  failure?._tag === "RunInterrupted"
+                    ? moved(current, "interrupted", now, { waits: [], error: reason })
+                    : failedWith(current, reason, now),
+                  seen,
+                ),
               )
-              return sealed(
-                current,
-                missing === undefined
-                  ? {
-                      ...moved(current, "succeeded", now, { waits: [] }),
-                      // What its output is drawn with, as its action says it now.
-                      outputForm: drawnOutputOf(launchable, current.outputs),
-                    }
-                  : failedWith(
-                      current,
-                      RunMessages.text("outputMissing", { name: missing.name }),
-                      now,
-                    ),
-                seen,
-              )
-            })
+            } else {
+              yield* checkPhase(id, launchable, behind)
+            }
           }
           const done = yield* store.get(id)
           yield* Effect.annotateCurrentSpan("run.status", done.status)
@@ -1409,6 +1497,7 @@ export class Launcher extends Context.Service<
             claims,
             group: null,
             tell: made.tell ?? null,
+            checked: null,
             createdAt: now,
             startedAt: null,
             endedAt: null,
@@ -1422,6 +1511,8 @@ export class Launcher extends Context.Service<
             receipt: null,
             base: null,
             changed: null,
+            // Its action's checks as they are now: a resumed run keeps its own.
+            checks: launchable.checks ?? null,
           }
           return { _tag: "New", run, renumbered } as const
         })
@@ -2025,6 +2116,14 @@ export class Launcher extends Context.Service<
           if (run.status !== "interrupted") return yield* notResumable
           yield* update(id, (current, now) => moved(current, "preparing", now, { error: null }))
           yield* fork(id, "start", byPlugin)
+          return summaryOf(yield* store.get(id))
+        }
+        if (run.checked?.state === "checking" || run.checked?.state === "failed") {
+          // Its body ended: its checks run again, on the folder as it is now, never its body. Only
+          // my gesture: a plugin's Resume would find nobody behind it, and skip what failed it.
+          if (byPlugin) return yield* notResumable
+          yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
+          yield* fork(id, "checks", byPlugin)
           return summaryOf(yield* store.get(id))
         }
         const kind = yield* catalog

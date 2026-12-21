@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -35,11 +35,14 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Stream } from "effect"
 import sandbox, {
+  BILLING,
   FIX_THE_PIPELINE,
   FIX_THE_PIPELINE_COMMENT,
   FIX_THE_PIPELINE_EDITED,
+  FIX_THE_TOTAL,
   QUEUE_SIX,
   seededAgents,
+  TOTAL_FIXED,
 } from "../src/sandbox/index.ts"
 import { AgentsPlugin, agentIssues, environmentIssues } from "../src/shared/index.ts"
 
@@ -193,12 +196,43 @@ const resultOf = (events: ReadonlyArray<SessionEntry["event"]>, tool: string) =>
   return result?._tag === "ToolResult" ? result : undefined
 }
 
+/** Launches « Fix the total » on the workspace `billing`, as the launch dialog does: its run's id. */
+const launchFixTheTotal = Effect.gen(function* () {
+  const core = yield* coreClient
+  const subject = { kind: "agent", name: FIX_THE_TOTAL.name }
+  const snapshot = yield* until(core.WatchCatalog(), (it: CatalogSnapshot) =>
+    it.launchables.some((one) => subjectKey(one.subject) === subjectKey(subject)),
+  )
+  const launchable = snapshot.launchables.find(
+    (one) => subjectKey(one.subject) === subjectKey(subject),
+  )
+  if (launchable === undefined) return yield* Effect.die("« Fix the total » is not offered")
+  const workspaces = yield* until(core.WatchWorkspaces(), (all) =>
+    all.some((one) => one.name === BILLING),
+  )
+  const billing = workspaces.find((one) => one.name === BILLING)
+  const found = yield* core.ListTargets({ refs: [{ kind: WORKSPACE_KIND, id: billing?.id ?? "" }] })
+  const planned = plan({
+    launchable,
+    targets: found.flatMap((one) => (one._tag === "Found" ? [one.snapshot] : [])),
+    kinds: snapshot.targetKinds,
+    workspaces,
+    reads: {},
+    choices: NO_CHOICES,
+  })
+  if (planned.request === null) return yield* Effect.die(JSON.stringify(planned.needs))
+  return {
+    id: (yield* core.Launch({ request: planned.request })).run.id,
+    folder: billing?.path ?? "",
+  }
+})
+
 describe("the agents plugin in the sandbox", () => {
   it("seeds agents with no problem, each played by a conversation that ends with a verdict", () => {
     const agents = seededAgents()
     assert.deepStrictEqual(
       agents.map((one) => one.name),
-      ["fix-the-pipeline", "review"],
+      ["fix-the-pipeline", "fix-the-total", "review"],
     )
     for (const agent of agents) {
       assert.deepStrictEqual(agentIssues(agent), [], agent.name)
@@ -208,8 +242,8 @@ describe("the agents plugin in the sandbox", () => {
       assert.strictEqual(played?.turns.at(-1)?.at(-1)?._tag, "Result", agent.name)
     }
     // The review copied from its template, in English, as the person would have copied it.
-    assert.strictEqual(agents[1]?.label, "Review a merge request")
-    assert.strictEqual(agents[1]?.template, "review")
+    assert.strictEqual(agents[2]?.label, "Review a merge request")
+    assert.strictEqual(agents[2]?.template, "review")
   })
 
   it.live(
@@ -220,11 +254,12 @@ describe("the agents plugin in the sandbox", () => {
           const agents = yield* pluginClient(AgentsPlugin)
           const core = yield* coreClient
           const { home } = yield* (yield* sandboxClient).ListSandboxInfo()
-          const listed = yield* until(agents.WatchAgents(), (all) => all.length === 2)
+          const listed = yield* until(agents.WatchAgents(), (all) => all.length === 3)
           assert.deepStrictEqual(
             listed.map((one) => [one.name, one.issues.length]),
             [
               ["fix-the-pipeline", 0],
+              ["fix-the-total", 0],
               ["review", 0],
             ],
           )
@@ -265,6 +300,38 @@ describe("the agents plugin in the sandbox", () => {
             [review?.where.wants, review?.where.apart, review?.shadowed],
             ["fix-login-redirect", true, false],
           )
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    "fails « Fix the total » on its checks, with what `node --test` printed, until I fix the file and check again",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const { id, folder } = yield* launchFixTheTotal
+          const failed = yield* until(core.WatchRun({ id }), ended)
+          assert.deepStrictEqual(
+            [failed.status, failed.checked?.state, failed.error],
+            ["failed", "failed", { key: "core.checks.runFailed", params: { names: "test" } }],
+          )
+          // Claude declared it fixed: the tests say otherwise, as they printed it.
+          assert.strictEqual(failed.result?.verdict, "ok")
+          const kept = yield* until(
+            core.WatchRunChecks({ run: id }),
+            (event) => event._tag === "Kept",
+          )
+          const attempt = kept._tag === "Kept" ? kept.checks?.rounds[0]?.attempts[0] : undefined
+          assert.deepStrictEqual(attempt?.end, { _tag: "Exited", code: 1 })
+          assert.include(attempt?.stdout ?? "", "rounds the total once, after VAT")
+          assert.include(attempt?.stdout ?? "", "244")
+
+          writeFileSync(join(folder, "total.mjs"), TOTAL_FIXED)
+          yield* core.ResumeRun({ id })
+          const passed = yield* until(core.WatchRun({ id }), (run) => run.status === "succeeded")
+          assert.deepStrictEqual([passed.checked?.state, passed.error], ["passed", null])
         }),
       ),
     60_000,

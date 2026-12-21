@@ -67,6 +67,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 1,
   startedAt: status === "queued" || status === "preparing" ? null : 2,
   endedAt: null,
@@ -83,6 +84,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   outputs: { summary: SECRET_TEXT },
   fromParent: null,
   page: null,
+  checks: null,
   outputForm: null,
   ...patch,
 })

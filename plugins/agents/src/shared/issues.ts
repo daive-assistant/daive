@@ -1,5 +1,6 @@
 import {
   type CatalogSnapshot,
+  checksIssues,
   type EventKind,
   eventGrammar,
   InputName,
@@ -145,6 +146,7 @@ export const agentIssues = (document: AgentDocument): ReadonlyArray<Issue> => {
     }
     pairs.add(pair)
   })
+  if (document.checks !== undefined) found.push(...checksIssues(document.checks))
   return found
 }
 

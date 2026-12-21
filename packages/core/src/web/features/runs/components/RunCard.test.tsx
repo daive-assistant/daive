@@ -67,6 +67,7 @@ const run = (id: string, more: Partial<RunSummary> = {}): RunSummary => ({
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: "wake",
+  checked: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: null,

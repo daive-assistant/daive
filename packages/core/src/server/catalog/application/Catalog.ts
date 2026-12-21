@@ -268,7 +268,10 @@ const snapshotOfRegistry = (
       ...(editor === undefined ? {} : { editor }),
       ...(added.length === 0 ? {} : { bindings: [...added, ...effectiveBindings(own.bindings)] }),
     }
-    const extra = launchableIssues(launchable, context)
+    // What the kind said already (an agent checks its own checks too) is said once.
+    const extra = launchableIssues(launchable, context).filter(
+      (issue) => !launchable.issues.some((own) => own.code === issue.code && own.at === issue.at),
+    )
     return extra.length === 0
       ? launchable
       : { ...launchable, issues: [...launchable.issues, ...extra] }

@@ -7,6 +7,8 @@
  * whether a rule's yes still holds through a sixth (`AloneStill`), all filled by the app.
  */
 import { Layer } from "effect"
+import { CheckFiles } from "./application/CheckFiles.ts"
+import { Checks } from "./application/Checks.ts"
 import { ChildSessionsLive } from "./application/ChildSessions.ts"
 import { Gate } from "./application/Gate.ts"
 import { Launcher } from "./application/Launcher.ts"
@@ -21,6 +23,8 @@ import { SessionLaunches } from "./application/SessionLaunches.ts"
 import { SessionRunToolsLive } from "./application/SessionRunTools.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
+export { CHECK_FILE_SPEC, CheckFiles, checkFileOf } from "./application/CheckFiles.ts"
+export { Checks } from "./application/Checks.ts"
 export { GATE_EVERY, Gate, READY_WITHIN_MS } from "./application/Gate.ts"
 export {
   Launcher,
@@ -73,11 +77,11 @@ export { RunStoreReads } from "./ports/RunStoreReads.ts"
 export { QueueHandlers, RunHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context, with the core's `session` action kind registered, the core's tools of the sessions I opened (`SessionRunToolsLive`) and what the runs owe those sessions (`RunReportsLive`). Needs the
+ * Every service of the context (the checks of its runs, `Checks`, run through `ShellCommands`), with the core's `session` action kind registered, the core's tools of the sessions I opened (`SessionRunToolsLive`) and what the runs owe those sessions (`RunReportsLive`). Needs the
  * `RunNotices`, `RunStoreReads`, `LinkedSessions`, `ClaudeLimit`, `RunClock` and `AloneStill` ports (given by the app from
  * the notifications, the store and the sessions),
  * the catalog (`Catalog`, `Links`, `Operations`, `Planner`), `LinkedSessions`, `Workspaces`, `GitReads`,
- * `Preferences`, `Events`, `Home`, `Redactor` and the file system.
+ * `Preferences`, `Events`, `Home`, `Redactor`, `ShellCommands` and the file system.
  */
 export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe(
   Layer.provideMerge(
@@ -90,7 +94,10 @@ export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe
       SessionLaunches.layer,
     ).pipe(
       Layer.provideMerge(Launcher.layer),
-      Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer, RunReceipts.layer)),
+      Layer.provideMerge(Checks.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(RunStore.layer, RunLog.layer, RunReceipts.layer, CheckFiles.layer),
+      ),
     ),
   ),
 )

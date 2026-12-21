@@ -152,6 +152,7 @@ describe("the run record", () => {
     claims: { folder: null, target: null, claude: false },
     group: null,
     tell: null,
+    checked: null,
     createdAt: 1,
     startedAt: 2,
     endedAt: null,
@@ -174,6 +175,7 @@ describe("the run record", () => {
     outputForm: null,
     fromParent: null,
     page: null,
+    checks: null,
   }
 
   it("goes to its file and back as it is", () => {

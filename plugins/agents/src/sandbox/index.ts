@@ -60,6 +60,68 @@ export const FIX_THE_PIPELINE: AgentDocument = {
   tools: [READ_MERGE_REQUEST, POST_REVIEW],
 }
 
+/**
+ * « Fix the total »: an agent on the workspace `billing`, whose total is rounded line by line. Its
+ * checks run the tests of the folder once it ended (`node --test`), and they decide: the fix its
+ * Claude writes still rounds each line, so the run fails with what the tests printed until I fix
+ * the file myself and check again.
+ */
+export const FIX_THE_TOTAL: AgentDocument = {
+  version: DOCUMENT_VERSION,
+  name: "fix-the-total",
+  label: "Fix the total",
+  description: "Fixes how the total of an invoice is rounded, checked by its tests.",
+  instructions: [
+    "The total of an invoice is wrong by a cent on some invoices: `total.mjs` rounds it.",
+    "Fix `total.mjs` so that the total is rounded once, after VAT. Do not change the tests.",
+  ].join("\n"),
+  autonomy: "auto",
+  inputs: [],
+  bindings: [],
+  effects: "local",
+  checks: { commands: [{ name: "test", run: "node --test" }] },
+}
+
+/** The workspace `billing` of the `ready` profile, a repository whose total is wrong. */
+export const BILLING = "billing"
+
+/** `total.mjs` as « Fix the total » leaves it: still rounded line by line. */
+const TOTAL_ROUNDED_PER_LINE = [
+  "/** The total of `lines` (in cents) with `vat`, in cents. */",
+  "export const total = (lines, vat) =>",
+  "  lines.reduce((sum, line) => sum + Math.round(line * (1 + vat)), 0)",
+  "",
+].join("\n")
+
+/** `total.mjs` as it should be: rounded once, after VAT. */
+export const TOTAL_FIXED = [
+  "/** The total of `lines` (in cents) with `vat`, in cents. */",
+  "export const total = (lines, vat) =>",
+  "  Math.round(lines.reduce((sum, line) => sum + line, 0) * (1 + vat))",
+  "",
+].join("\n")
+
+/** The repository of `billing`: a total rounded line by line, and the test that catches it. */
+const BILLING_FILES: Readonly<Record<string, string>> = {
+  "package.json": `${JSON.stringify({ name: "billing", private: true, type: "module" }, null, 2)}\n`,
+  "total.mjs": [
+    "/** The total of `lines` (in cents) with `vat`, in cents. */",
+    "export const total = (lines, vat) =>",
+    "  lines.map((line) => Math.round(line * (1 + vat))).reduce((sum, line) => sum + line, 0)",
+    "",
+  ].join("\n"),
+  "total.test.mjs": [
+    'import assert from "node:assert"',
+    'import { test } from "node:test"',
+    'import { total } from "./total.mjs"',
+    "",
+    'test("rounds the total once, after VAT", () => {',
+    "  assert.strictEqual(total([102, 102], 0.2), 245)",
+    "})",
+    "",
+  ].join("\n"),
+}
+
 /** The comment « Fix the pipeline » proposes, exactly as it asks to post it. */
 export const FIX_THE_PIPELINE_COMMENT =
   "The `unit` job fails: the login test still expects the home page after signing in. Make it expect the `next` page this branch redirects to."
@@ -73,6 +135,7 @@ export const seededAgents = (): ReadonlyArray<AgentDocument> => {
   registry.register(AgentMessages)
   return [
     FIX_THE_PIPELINE,
+    FIX_THE_TOTAL,
     ...SEEDED_TEMPLATES.flatMap((id) => {
       const template = templateOf(id)
       return template === undefined
@@ -342,8 +405,10 @@ const QUEUE_CUES = [
 ]
 
 /**
- * The agents in the sandbox: `ready` writes « Fix the pipeline » and « Review a merge request » in
- * my agents (the sandbox's authored folder, never a project), and a scripted Claude Code plays
+ * The agents in the sandbox: `ready` writes « Fix the pipeline », « Fix the total » and « Review a
+ * merge request » in my agents (the sandbox's authored folder, never a project), adds the
+ * workspace `billing` whose total « Fix the total » fixes, wrongly (its checks fail with what
+ * `node --test` printed, until I fix the file and check again), and a scripted Claude Code plays
  * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
  * review, which asks me first. The Author plays `agent-author` once its first message is
  * `/conversation agent-author`. `empty` writes nothing. The cues of the queue (`queue-six`,
@@ -356,7 +421,10 @@ export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) =>
     Effect.gen(function* () {
       yield* SubscriptionRef.set(yield* authoredRef, seed.authoredDirectory)
-      if (seed.profile === "ready") yield* writeAgents(seed)
+      if (seed.profile !== "ready") return
+      yield* writeAgents(seed)
+      const billing = yield* seed.repos.create({ name: BILLING, files: BILLING_FILES })
+      yield* seed.workspaces.add({ path: billing, name: BILLING })
     }),
   cues: [...QUEUE_CUES, ...TEAMMATE_CUES],
   conversations: [
@@ -377,6 +445,16 @@ export default defineSandboxPlugin(AgentsPlugin, {
             "ok",
             "The unit job fails on an outdated login test; proposed the fix as a review.",
           ),
+        ],
+      ],
+    }),
+    conversation(FIX_THE_TOTAL.name, {
+      plays: { action: `agent:${FIX_THE_TOTAL.name}` },
+      turns: [
+        [
+          step.say("The total is rounded on each line. I round each line once, after VAT."),
+          step.writeFile("total.mjs", TOTAL_ROUNDED_PER_LINE),
+          verdict("ok", "The total is rounded after VAT."),
         ],
       ],
     }),

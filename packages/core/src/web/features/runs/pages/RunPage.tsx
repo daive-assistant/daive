@@ -1,4 +1,5 @@
 import {
+  ChecksMessages,
   isDaivePage,
   isRunUnderWay,
   launchableIn,
@@ -68,6 +69,7 @@ import {
   Play,
   Quote,
   RotateCcw,
+  ShieldCheck,
   ShieldQuestionMark,
   Square,
   SquareArrowOutUpRight,
@@ -77,6 +79,7 @@ import { type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { AnswersLine } from "../components/AnswersLine.tsx"
+import { CheckCard } from "../components/CheckCard.tsx"
 import { DryRunBanner, WouldDoList } from "../components/DryRun.tsx"
 import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
@@ -311,6 +314,26 @@ const Moves = ({ run }: { readonly run: Run }) => {
   )
 }
 
+/**
+ * "Check again": the checks of a run they failed run again on its folder as it is now, its body
+ * never (`ResumeRun`).
+ */
+const CheckAgain = ({ run }: { readonly run: Run }) => {
+  const t = useT(ChecksMessages)
+  const resume = useAtomSet(resumeRunAtom, { mode: "promiseExit" })
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      icon={ShieldCheck}
+      title={t("checkAgainHint")}
+      onClick={async () => tell(await resume({ payload: { id: run.id } }), t("checkingAgain"))}
+    >
+      {t("checkAgain")}
+    </Button>
+  )
+}
+
 /** What stops it or what it waits for, each wait answered in place: interrupted, failed, waiting, queued. */
 const StateBanner = ({ run }: { readonly run: Run }) => {
   const t = useT(RunsWebMessages)
@@ -337,7 +360,11 @@ const StateBanner = ({ run }: { readonly run: Run }) => {
       )
     case "failed":
       return (
-        <Banner tone="danger" icon={OctagonX}>
+        <Banner
+          tone="danger"
+          icon={OctagonX}
+          actions={movesOf(run).checkAgain ? <CheckAgain run={run} /> : undefined}
+        >
           <span className="font-medium">{t("failedTitle")}</span>{" "}
           {run.error === null ? null : <TextView text={run.error} />}
         </Banner>
@@ -497,20 +524,28 @@ const KindPanel = ({ run }: { readonly run: Run }) => {
   )
 }
 
-/** The verdict, its summary and its link; declared by Claude in one of its sessions, never checked. */
+/**
+ * The verdict, its summary and its link; declared by Claude in one of its sessions, never checked
+ * by itself: when the action has checks, « Checked by Daive » stands beside it.
+ */
 const VerdictCard = ({
   result,
   byClaude,
+  checked = false,
 }: {
   readonly result: NonNullable<Run["result"]>
   readonly byClaude: boolean
+  /** Daive checks it beside: it says so, under its own title. */
+  readonly checked?: boolean
 }) => {
   const t = useT(RunsWebMessages)
+  const tc = useT(ChecksMessages)
   return (
     <div
       data-testid="run-verdict"
-      className="flex flex-col gap-1.5 rounded-xl border border-default bg-raised px-4 py-3 shadow-xs"
+      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-default bg-raised px-4 py-3 shadow-xs"
     >
+      {checked ? <h3 className="text-small font-medium text-tertiary">{tc("declared")}</h3> : null}
       <div className="flex min-w-0 items-start gap-2">
         <VerdictBadge verdict={result.verdict} byClaude={byClaude} />
         <p className="min-w-0 flex-1 text-body whitespace-pre-wrap text-primary">
@@ -530,7 +565,7 @@ const VerdictCard = ({
       </div>
       {byClaude ? (
         <p className="text-caption text-tertiary">
-          <TextView text={RunMessages.text("verdictHint")} />
+          {checked ? tc("declaredHint") : <TextView text={RunMessages.text("verdictHint")} />}
         </p>
       ) : null}
     </div>
@@ -662,7 +697,18 @@ const RunBody = ({ run }: { readonly run: Run }) => {
           <WouldDoList run={run} />
         </>
       ) : null}
-      {run.result === null && run.receipt === null ? null : (
+      {run.checks !== null ? (
+        // What Claude declared beside what Daive checked, which takes the place of what Daive
+        // saw: side by side from 900 px.
+        <div
+          className={`grid items-start gap-3 ${run.result === null ? "" : "min-[900px]:grid-cols-2"}`}
+        >
+          {run.result === null ? null : (
+            <VerdictCard result={run.result} byClaude={run.sessions.length > 0} checked />
+          )}
+          <CheckCard run={run} />
+        </div>
+      ) : run.result === null && run.receipt === null ? null : (
         // What Claude declared beside what Daive saw: side by side, one under the other when
         // the room is short.
         <div className="grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] items-start gap-3">

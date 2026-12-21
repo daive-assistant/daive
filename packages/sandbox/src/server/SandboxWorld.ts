@@ -172,6 +172,7 @@ const pastRunOf = (
     claims: { folder: null, target: null, claude: false },
     group: null,
     tell: null,
+    checked: null,
     createdAt: startedAt - 1_000,
     startedAt,
     endedAt,
@@ -182,6 +183,7 @@ const pastRunOf = (
     outputForm: null,
     fromParent: null,
     page: null,
+    checks: null,
   }
 }
 

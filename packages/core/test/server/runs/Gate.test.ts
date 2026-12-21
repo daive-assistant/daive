@@ -232,6 +232,7 @@ const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run 
   claims: { folder: "api", target: null, claude: true },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 2,
   startedAt: status === "queued" ? null : 2,
   endedAt: null,
@@ -248,6 +249,7 @@ const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run 
   outputs: {},
   fromParent: null,
   page: null,
+  checks: null,
   outputForm: null,
   ...patch,
 })

@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { type Launchable, Subject, subjectKey } from "../actions/Action.ts"
 import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
+import { Checked, Checks } from "../checks/Check.ts"
 import { StoredGrant } from "../launch/Grant.ts"
 import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
 import { ReceiptSummary } from "../receipts/Receipt.ts"
@@ -276,6 +277,12 @@ const RunSummaryFields = {
    * when it ends; `null` before, for a run without a session, and from a file kept before receipts.
    */
   receipt: Schema.NullOr(ReceiptSummary).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * Where its checks stand (`Checked`): never a command nor its output. `null` while its body has
+   * not ended well, and for an action without checks. Not `null` means its body ended: it is never
+   * entered again, a Resume checks again.
+   */
+  checked: Schema.NullOr(Checked).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
@@ -330,6 +337,11 @@ export const Run = Schema.Struct({
   base: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** What changed in its folder since `base`, by anyone, read by git when it ends; `null` without. */
   changed: Schema.NullOr(RunChanges).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * The checks of its action as they were when it was made (`ActionDef.checks`): a resumed run
+   * keeps its own. `null` for none. Not in lists.
+   */
+  checks: Schema.NullOr(Checks).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Run = typeof Run.Type
 

@@ -1,3 +1,4 @@
+import { checksIssues } from "../checks/Check.ts"
 import { BUILTIN_FIELDS, builtinFields, type TargetKindInfo } from "../targets/Target.ts"
 import {
   ANY_KIND,
@@ -31,7 +32,7 @@ const WORKSPACE_FIELD_TYPE: FieldType = "string"
  * placement and sources, each `Issue` with its `at`. Pure; runs where definitions are listed (the
  * catalog) and where they are saved (editors, the server). The core codes are Text keys under
  * `core.def`, `core.output`, `core.binding`, `core.placement` and `core.template` (the last one
- * checked by the kind, with `renderTemplate`).
+ * checked by the kind, with `renderTemplate`); its checks' under `core.checks` (`checksIssues`).
  */
 export const launchableIssues = (
   launchable: Launchable,
@@ -59,6 +60,9 @@ export const launchableIssues = (
 
   // The form of its output.
   issues.push(...outputIssues(launchable.output, launchable.outputs))
+
+  // Its checks.
+  if (launchable.checks !== undefined) issues.push(...checksIssues(launchable.checks))
 
   // Placement of the launchable.
   placementIssues(launchable.placement, launchable.inputs, "placement", add)

@@ -11,6 +11,7 @@ import { EventsLive } from "../../../src/server/events/index.ts"
 import { Home, PluginGate, Redactor } from "../../../src/server/platform/index.ts"
 import { indexLineOf } from "../../../src/server/runs/domain/runRecord.ts"
 import {
+  CheckFiles,
   RUNS_FOLDER,
   RUNS_INDEX_FILE,
   RunLog,
@@ -75,7 +76,7 @@ const DAY = 24 * 60 * 60 * 1000
  */
 const retentionAt = (home: string) =>
   RunRetention.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer)),
+    Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer, CheckFiles.layer)),
     Layer.provideMerge(
       Layer.mergeAll(
         Links.layer,

@@ -57,6 +57,7 @@ const v1Run = (patch: Record<string, unknown> = {}) => ({
   outputForm: null,
   fromParent: null,
   page: null,
+  checks: null,
   ...patch,
 })
 

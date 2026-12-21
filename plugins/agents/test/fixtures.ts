@@ -34,6 +34,7 @@ export const runOf = (
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 0,
   startedAt: 0,
   endedAt: null,
@@ -51,6 +52,7 @@ export const runOf = (
   outputForm: null,
   fromParent: null,
   page: null,
+  checks: null,
 })
 
 export const MR_42: LabelledRef = { kind: "gitlab.merge_request", id: "1:42", label: "team/api!42" }

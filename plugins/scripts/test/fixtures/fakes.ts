@@ -89,6 +89,7 @@ export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({
   claims: { folder: null, target: null, claude: false },
   group: null,
   tell: null,
+  checked: null,
   createdAt: 0,
   startedAt: 0,
   endedAt: null,
@@ -107,6 +108,7 @@ export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({
   outputForm: null,
   fromParent: null,
   page: null,
+  checks: null,
   ...patch,
 })
 

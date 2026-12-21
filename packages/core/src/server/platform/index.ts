@@ -1,8 +1,9 @@
 /**
  * The platform context: what every other context builds on. The home and its versioned files,
  * the allow-listed child environments, what the server is, `LocalOnly`, the `Redactor` that
- * scrubs secrets out of text, what a model is told (`MODEL_TEXTS`), and the checks the real entry
- * runs on its state root before it makes anything.
+ * scrubs secrets out of text, what a model is told (`MODEL_TEXTS`), the one way a command runs in
+ * my own shell (`ShellCommands`), and the checks the real entry runs on its state root before it
+ * makes anything.
  */
 export {
   type AccessHeaders,
@@ -33,6 +34,7 @@ export { Confinement } from "./Confinement.ts"
 export {
   absolutePath,
   BASE_ALLOW,
+  beyondBase,
   CLAUDE_CODE_ALLOW,
   claudeCodeEnvOf,
   FORCED_GIT_CONFIG,
@@ -40,6 +42,16 @@ export {
   pick,
 } from "./childEnvAllowList.ts"
 export { claudeFolderOf } from "./claudeFolder.ts"
+export {
+  cleanOutput,
+  NOTHING_PRINTED,
+  OUTPUT_CUT,
+  type Printed,
+  printedAfter,
+  printedText,
+  type ShellCall,
+  shellCallOf,
+} from "./commandOutput.ts"
 export { DevChannel } from "./DevChannel.ts"
 export {
   AUTHORED_FOLDER,
@@ -66,6 +78,7 @@ export {
   scrubWith,
 } from "./Redactor.ts"
 export { HEARTBEAT_EVERY, PlatformHandlers } from "./rpc/PlatformHandlers.ts"
+export { type CommandRan, type Outputs, ShellCommands, type ShellRun } from "./ShellCommands.ts"
 export {
   checkNotSandboxHome,
   checkStateIgnored,
