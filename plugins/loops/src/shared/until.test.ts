@@ -20,9 +20,12 @@ const VITEST = [
 
 const PYTEST = "=========== 3 failed, 41 passed in 1.23s ==========="
 
-const ESLINT = ["/src/a.ts", "  3:1  error  'x' is unused", "", "✖ 1 problem (1 error, 0 warnings)"].join(
-  "\n",
-)
+const ESLINT = [
+  "/src/a.ts",
+  "  3:1  error  'x' is unused",
+  "",
+  "✖ 1 problem (1 error, 0 warnings)",
+].join("\n")
 
 const TSC = "src/a.ts(3,1): error TS2304: Cannot find name 'x'.\n\nFound 1 error in src/a.ts:3"
 
@@ -41,6 +44,7 @@ const COVERAGE = [
 
 /** The click on the `text` of the line `line` (its first occurrence). */
 const click = (output: string, line: number, text: string): Until => {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the very characters it removes
   const lines = output.replace(/\u001b\[[0-9;]*m/g, "").split("\n")
   const at = (lines[line] ?? "").indexOf(text)
   return untilFromClick(output, line, at)

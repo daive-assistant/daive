@@ -106,7 +106,11 @@ export const readNumber = (output: string, until: Until): number | null =>
   readingsOf(withoutAnsi(output), until.words).at(-1)?.value ?? null
 
 export const meets = (until: Until, value: number): boolean =>
-  until.op === "=" ? value === until.goal : until.op === "<=" ? value <= until.goal : value >= until.goal
+  until.op === "="
+    ? value === until.goal
+    : until.op === "<="
+      ? value <= until.goal
+      : value >= until.goal
 
 /**
  * The value a measure keeps. A missing number is not always a failure: when the check exits with
