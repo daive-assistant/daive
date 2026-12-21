@@ -75,6 +75,13 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "then.nothing": "Nothing takes what it gave. Pick any action, and fill it by hand.",
     "then.error": "Could not read what comes next.",
     "then.estimate": (p: { amount: number }, f: Formatters) => `≈ ${f.usd(p.amount)}`,
+    "then.gave": (p: { what: string }) => `gave ${p.what}`,
+    "then.gaveNothing": "gave nothing",
+    "then.count": (p: { count: number; name: string }) => `${p.count} ${p.name}`,
+    "then.anyAction": "Any action",
+    "then.choices": "What comes next",
+    "then.adding": "Adding it to the bench",
+    "then.failed": "It could not be added to the bench.",
 
     // The bench
     "bench.draft": "Draft",
