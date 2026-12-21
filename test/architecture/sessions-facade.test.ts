@@ -69,5 +69,6 @@ describe("the sessions a plugin sees", () => {
       "1: AnswerPermission",
       "2: AskFirst",
     ])
+    assert.deepStrictEqual(forbiddenNamesIn('client.mutation("AnswerLaunch")'), ["1: AnswerLaunch"])
   })
 })

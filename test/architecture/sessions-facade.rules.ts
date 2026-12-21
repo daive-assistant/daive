@@ -32,6 +32,7 @@ export const OWN_SESSION_KEYS = [
 /** The core's RPCs that are mine alone, which a plugin's sources never name. */
 export const FORBIDDEN_NAMES = [
   "AnswerPermission",
+  "AnswerLaunch",
   "AnswerWait",
   "ApproveRuns",
   "AllowAlone",
