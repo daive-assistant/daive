@@ -11,7 +11,13 @@ import {
   TargetLinks,
 } from "../features/catalog/index.ts"
 import { SessionClash } from "../features/radar/index.ts"
-import { ActivityBadge, RecentRuns, RunTile, WhatRanHere } from "../features/runs/index.ts"
+import {
+  ActivityBadge,
+  RecentRuns,
+  RunTile,
+  RunWaits,
+  WhatRanHere,
+} from "../features/runs/index.ts"
 import {
   HostCloseSessionDialog,
   makeAppComposer,
@@ -28,7 +34,7 @@ import { toastOf } from "./toastOf.tsx"
  * The core UI the SDK declares and plugins use (`Host`), built from the features' components:
  * each feature owns its component, this file only gathers them. The session components are the
  * sessions feature's; the actions, targets and the launch dialog the catalog's; what ran on a
- * target and a run's tile the runs'; a session's clash the radar's; the composers the sessions', on
+ * target, a run's tile and its cards the runs'; a session's clash the radar's; the composers the sessions', on
  * the app's registry of atoms.
  */
 const host: Omit<AppHost, "composer"> = {
@@ -46,6 +52,7 @@ const host: Omit<AppHost, "composer"> = {
   SessionRequest,
   SessionGlimpse,
   RunTile,
+  RunWaits,
   SessionClash,
   CloseSessionDialog: HostCloseSessionDialog,
   toast: (input) => {

@@ -398,21 +398,37 @@ describe("the waits of a run", () => {
           ["waiting", true, PREVIEW, literal("Post"), null],
         )
         const wrong = yield* Effect.flip(
-          client.AnswerWait({ run: denied, wait: "confirm:other", allow: true }),
+          client.AnswerWait({
+            run: denied,
+            wait: "confirm:other",
+            answer: { _tag: "Confirm", allow: true },
+          }),
         )
         assert.strictEqual(keyOf(wrong), "core.run.noSuchWait")
-        yield* client.AnswerWait({ run: denied, wait: confirm.id, allow: false })
+        yield* client.AnswerWait({
+          run: denied,
+          wait: confirm.id,
+          answer: { _tag: "Confirm", allow: false },
+        })
         const no = yield* runWhen(ctx, denied, statusIs("succeeded"))
         assert.deepStrictEqual([no.outputs, no.waits], [{ summary: "deny" }, []])
         // Answered once: the same answer again is refused.
         const twice = yield* Effect.flip(
-          client.AnswerWait({ run: denied, wait: confirm.id, allow: true }),
+          client.AnswerWait({
+            run: denied,
+            wait: confirm.id,
+            answer: { _tag: "Confirm", allow: true },
+          }),
         )
         assert.strictEqual(keyOf(twice), "core.run.noSuchWait")
 
         const allowed = yield* launch(ctx, "post")
         const again = (yield* asking(allowed)).waits.find((wait) => wait._tag === "Confirm")
-        yield* client.AnswerWait({ run: allowed, wait: again?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: allowed,
+          wait: again?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         const yes = yield* runWhen(ctx, allowed, statusIs("succeeded"))
         assert.deepStrictEqual(yes.outputs, { summary: "allow" })
       }),

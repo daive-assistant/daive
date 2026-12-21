@@ -392,6 +392,32 @@ describe("factsOf", () => {
     assert.deepStrictEqual(facts[0]?.why, { key: "core.attention.why.runConfirm" })
   })
 
+  it("gives each question of a run one line to answer, gone once I answered it", () => {
+    const ask = (id: string, answered: boolean): Wait => ({
+      _tag: "Ask",
+      id: `ask:${id}`,
+      since: 9,
+      form: { title: literal(`Question ${id}`), show: null, fields: [], choices: [] },
+      answer: answered ? { choice: "go", values: {} } : null,
+    })
+    const facts = factsOf(
+      inputs({
+        runs: [
+          run("r", "waiting", {
+            waitingForMe: true,
+            waits: [ask("budget", false), ask("cut", false), ask("sent", true)],
+          }),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(ids(facts), ["run:r:ask:budget", "run:r:ask:cut"])
+    assert.strictEqual(facts[0]?.group, "answer")
+    assert.deepStrictEqual(facts[0]?.source, { _tag: "Run", id: "r", wait: "ask:budget" })
+    assert.deepStrictEqual(facts[0]?.why, { key: "core.attention.why.runAsk" })
+    assert.deepStrictEqual(facts[0]?.context, literal("Question budget"))
+    assert.strictEqual(facts[0]?.since, 9)
+  })
+
   it("gives a run that waits on nothing listed one line, which opens its page", () => {
     const facts = factsOf(inputs({ runs: [run("r", "waiting", { waitingForMe: true })] }))
     assert.deepStrictEqual(ids(facts), ["run:r:waiting"])

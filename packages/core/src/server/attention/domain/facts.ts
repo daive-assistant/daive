@@ -108,9 +108,11 @@ const whyOfRequest = (request: PermissionRequest): Text => {
 const whyOfWait = (wait: Exclude<Wait, { readonly _tag: "Session" | "Child" }>): Text =>
   wait._tag === "Confirm"
     ? AttentionMessages.text("why.runConfirm")
-    : wait._tag === "Reply"
-      ? AttentionMessages.text("why.runReply")
-      : AttentionMessages.text("why.runKind")
+    : wait._tag === "Ask"
+      ? AttentionMessages.text("why.runAsk")
+      : wait._tag === "Reply"
+        ? AttentionMessages.text("why.runReply")
+        : AttentionMessages.text("why.runKind")
 
 /** The id of the run of which `id` is a step, as far as the runs held say, else `id`. */
 const rootIdOf = (runs: ReadonlyMap<string, Run>, id: string): string => {
@@ -247,7 +249,8 @@ export const factsOf = (
           group: "answer",
           source: { _tag: "Run", id: leaf.id, wait: wait.id },
           title: titleOfRun(run),
-          context: null,
+          // A question says what it asks.
+          context: wait._tag === "Ask" ? wait.form.title : null,
           why: whyOfWait(wait),
           since: wait.since,
           expiresAt: null,

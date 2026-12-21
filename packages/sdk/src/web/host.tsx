@@ -144,6 +144,14 @@ export interface RunTileProps {
   readonly fills?: boolean | undefined
 }
 
+/** What `Host.RunWaits` shows: what one run asks of me. */
+export interface RunWaitsProps {
+  /** The run whose waits are drawn: a child's are read on the child. */
+  readonly run: string
+  /** Less room between the cards, and a shorter rendering of what a question shows. */
+  readonly compact?: boolean
+}
+
 /** Another way out of the close dialog, beside closing (a tile's "Remove the tile"). */
 export interface CloseInstead {
   readonly label: Text
@@ -233,6 +241,14 @@ export interface Host {
    * went.
    */
   readonly RunTile: ComponentType<RunTileProps>
+  /**
+   * The core's cards for what `run` asks of me: a write that waits for my yes (`Confirm`) and a
+   * question (`Ask`: its title, what it shows as Markdown with who wrote it, its fields, its
+   * choices, `1` … `9` picking one), answered through `AnswerWait`, which a plugin never calls
+   * itself. Every wait of `run` of those two; a child run's are read on the child. Nothing when
+   * it asks nothing.
+   */
+  readonly RunWaits: ComponentType<RunWaitsProps>
   /**
    * The session's clash with another worktree (the collision radar), as a chip that opens its
    * card; nothing when there is none. `compact`: its one word, `Clash`.
@@ -389,6 +405,12 @@ export const SessionGlimpse: Host["SessionGlimpse"] = (props) => {
 /** A run in a tile (`Host.RunTile`). */
 export const RunTile: Host["RunTile"] = (props) => {
   const { RunTile: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** What a run asks of me, answered by the core's cards (`Host.RunWaits`). */
+export const RunWaits: Host["RunWaits"] = (props) => {
+  const { RunWaits: Component } = useHost()
   return <Component {...props} />
 }
 

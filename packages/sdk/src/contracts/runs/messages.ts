@@ -43,6 +43,14 @@ export const RunMessages = defineMessages("core.run", {
     /** The reason of a `Child` wait: the child run, by its action's label. */
     childWaits: (p: { action: string }) => `“${p.action}” waits for me`,
     noSuchWait: "This request no longer waits for an answer.",
+    /** `AnswerWait` with an answer of another kind than its wait (a yes to a question). */
+    wrongAnswer: "This answer does not fit what the run asks.",
+    /** `AnswerWait` to a question someone answered first (another tab). */
+    answeredAlready: "This was answered already.",
+    /** An answer whose values do not fit the question's fields. */
+    "ask.invalid": "This answer does not fit the question.",
+    "ask.unknownChoice": "This is not one of the answers the question offers.",
+    "ask.unknownField": "The question has no such field.",
     /** The reason of a run I paused (`Run.error` while `paused`). */
     paused: "Paused by me",
     notPausable: "Only a running or waiting run can be paused.",

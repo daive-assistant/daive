@@ -1,5 +1,7 @@
 import { Context, type Effect, Schema, type Stream } from "effect"
 import type {
+  AskAnswer,
+  AskForm,
   Behind,
   CheckRound,
   Checks,
@@ -316,6 +318,19 @@ export interface RunScope {
    * `"allow"` once I said yes, `"deny"` when I said no.
    */
   readonly confirm: (request: ConfirmRequest) => Effect.Effect<"allow" | "deny">
+  /**
+   * Asks me, and waits days if it must: an `Ask` wait on the run (`ask:<id>`), the core's card
+   * (`Host.RunWaits`) and its line in « Needs me », answered through `AnswerWait`, whose values are
+   * checked against `form.fields`. The same `id` after a restart is the same question: an answer
+   * I gave while no body listened is given back at once. Once the body has the answer, the wait
+   * goes. `withdrawn`, when it ends first, takes the question away: `null`. Stop and a restart cut
+   * it without taking it away (a restart keeps it for `reattach`).
+   */
+  readonly ask: (ask: {
+    readonly id: string
+    readonly form: AskForm
+    readonly withdrawn?: Effect.Effect<void>
+  }) => Effect.Effect<AskAnswer | null>
   /**
    * The body read text written outside on its own (a child that read some, a target's field, an
    * event): marks the run `readOutside` until it ends, so that the sessions and the children it

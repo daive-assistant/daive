@@ -255,7 +255,7 @@ const cardOf = (ctx: Ctx, id: string) =>
   )
 
 const answer = (ctx: Ctx, run: string, wait: ConfirmWait, allow: boolean) =>
-  ctx.client.AnswerWait({ run, wait: wait.id, allow })
+  ctx.client.AnswerWait({ run, wait: wait.id, answer: { _tag: "Confirm", allow } })
 
 /** What the run `id` logged, once it ended. */
 const logOf = (ctx: Ctx, id: string) =>

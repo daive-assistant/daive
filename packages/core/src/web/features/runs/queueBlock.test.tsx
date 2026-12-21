@@ -43,6 +43,7 @@ const quietHost: AppHost = {
   SessionRequest: () => null,
   SessionGlimpse: () => null,
   RunTile: () => null,
+  RunWaits: () => null,
   SessionClash: () => null,
   CloseSessionDialog: () => null,
   toast: () => undefined,

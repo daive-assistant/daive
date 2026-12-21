@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 import {
+  type AskAnswer,
+  type AskForm,
+  askWaitId,
   type Behind,
   busyNeeds,
   type CheckRound,
@@ -8,6 +11,7 @@ import {
   CORE_SOURCE,
   canAbandon,
   canPause,
+  checkAnswer,
   checkedStateOf,
   checksIssues,
   checkValue,
@@ -61,6 +65,7 @@ import {
   type Trust,
   type Value,
   type Wait,
+  type WaitAnswer,
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import {
@@ -155,6 +160,9 @@ import { RunReceipts, sealed } from "./RunReceipts.ts"
 import { RunSteps } from "./RunSteps.ts"
 import { RunStore } from "./RunStore.ts"
 import { stopRunWith } from "./stopRun.ts"
+
+/** How many questions whose answer a body took are remembered, to tell a late answer so. */
+const TAKEN_KEPT = 1_000
 
 /** How long, after a restart, a waiting run waits for its kind's plugin to load before it is interrupted. */
 export const REATTACH_WAIT = "60 seconds"
@@ -385,8 +393,12 @@ export class Launcher extends Context.Service<
     readonly pause: (id: string) => Effect.Effect<void, Refused>
     /** `AbandonRun`. */
     readonly abandon: (id: string) => Effect.Effect<void, Refused>
-    /** My answer to the `Confirm` wait `wait` of the run `run` (`AnswerWait`). */
-    readonly answerWait: (run: string, wait: string, allow: boolean) => Effect.Effect<void, Refused>
+    /** My answer to the wait `wait` of the run `run`, a write's or a question's (`AnswerWait`). */
+    readonly answerWait: (
+      run: string,
+      wait: string,
+      answer: WaitAnswer,
+    ) => Effect.Effect<void, Refused>
     /**
      * Starts the queued run `id` the queue's gate admitted, or that I start now: the core's alone,
      * never an RPC. A root that waited longer than `REPLAN_AFTER_MS` is planned again first: a
@@ -458,6 +470,19 @@ export class Launcher extends Context.Service<
       /** The `Confirm` waits a body awaits now, by `<run>\u0000<wait>`: gone with a restart. */
       const answers = new Map<string, Deferred.Deferred<boolean>>()
       const answerKey = (run: string, wait: string) => `${run}\u0000${wait}`
+      /**
+       * The questions a body took its answer of, by `answerKey`: one more answer to one of them
+       * (another tab) is told that it was answered already, not that nothing waits. Gone with a
+       * restart; the oldest go past `TAKEN_KEPT`.
+       */
+      const taken = new Set<string>()
+      const markTaken = (key: string) => {
+        taken.add(key)
+        for (const old of taken) {
+          if (taken.size <= TAKEN_KEPT) break
+          taken.delete(old)
+        }
+      }
 
       /** Links `targets` to the run `id` as `produced`, each once; refused for an id that names no run. */
       const producedOn = (id: string, targets: ReadonlyArray<LabelledRef>) =>
@@ -533,6 +558,62 @@ export class Launcher extends Context.Service<
               ),
             ),
           )
+        })
+
+      /**
+       * Asks me the question `ask.id` on the run `id` (`RunScope.ask`): its `Ask` wait, put once
+       * (the same id after a restart is the same question), until an answer is in it or
+       * `withdrawn` ends first; then the wait goes. Cut (Stop, a restart), it stays.
+       */
+      const askMe = (
+        id: string,
+        ask: {
+          readonly id: string
+          readonly form: AskForm
+          readonly withdrawn?: Effect.Effect<void> | undefined
+        },
+      ) =>
+        Effect.gen(function* () {
+          const wait = askWaitId(ask.id)
+          const since = yield* Clock.currentTimeMillis
+          yield* update(id, (current, now) =>
+            current.waits.some((it) => it.id === wait)
+              ? current
+              : withWaits(
+                  current,
+                  [
+                    ...current.waits,
+                    { _tag: "Ask", id: wait, since, form: ask.form, answer: null },
+                  ],
+                  now,
+                ),
+          )
+          // The answer, from the wait itself: given before this body listened, or while it does.
+          const answered = SubscriptionRef.changes(store.runs).pipe(
+            Stream.map((runs) => {
+              const held = runs.get(id)?.waits.find((it) => it.id === wait)
+              return held?._tag === "Ask" ? held.answer : null
+            }),
+            Stream.filter((answer): answer is AskAnswer => answer !== null),
+            Stream.runHead,
+            Effect.flatMap((found) =>
+              Option.isSome(found) ? Effect.succeed(found) : Effect.never,
+            ),
+          )
+          const outcome: Option.Option<AskAnswer> = yield* ask.withdrawn === undefined
+            ? answered
+            : Effect.raceFirst(answered, Effect.as(ask.withdrawn, Option.none<AskAnswer>()))
+          if (Option.isSome(outcome)) markTaken(answerKey(id, wait))
+          yield* update(id, (current, now) =>
+            current.waits.some((it) => it.id === wait)
+              ? withWaits(
+                  current,
+                  current.waits.filter((it) => it.id !== wait),
+                  now,
+                )
+              : current,
+          )
+          return Option.getOrNull(outcome)
         })
 
       /**
@@ -908,6 +989,7 @@ export class Launcher extends Context.Service<
             allowed ? "allow" : "deny",
           ),
         markOutside: markOutside(run.id),
+        ask: (ask) => askMe(run.id, ask),
         check: (spec) => checkOnce(run.id, spec, behind),
         children: {
           launch: (child) => launchChild(run.id, child),
@@ -2506,14 +2588,56 @@ export class Launcher extends Context.Service<
       const answerWait = Effect.fn("runs.Launcher.answerWait")(function* (
         id: string,
         wait: string,
-        allow: boolean,
+        answer: WaitAnswer,
       ) {
-        yield* store.get(id)
-        const answer = answers.get(answerKey(id, wait))
-        if (answer === undefined) {
-          return yield* new Refused({ message: RunMessages.text("noSuchWait") })
+        const run = yield* store.get(id)
+        const held = run.waits.find((it) => it.id === wait)
+        if (answer._tag === "Confirm") {
+          if (held !== undefined && held._tag !== "Confirm") {
+            return yield* new Refused({ message: RunMessages.text("wrongAnswer") })
+          }
+          const deferred = answers.get(answerKey(id, wait))
+          if (deferred === undefined) {
+            return yield* new Refused({ message: RunMessages.text("noSuchWait") })
+          }
+          yield* Deferred.succeed(deferred, answer.allow)
+          return
         }
-        yield* Deferred.succeed(answer, allow)
+        if (held === undefined) {
+          return yield* new Refused({
+            message: RunMessages.text(
+              taken.has(answerKey(id, wait)) ? "answeredAlready" : "noSuchWait",
+            ),
+          })
+        }
+        if (held._tag !== "Ask") {
+          return yield* new Refused({ message: RunMessages.text("wrongAnswer") })
+        }
+        if (held.answer !== null) {
+          return yield* new Refused({ message: RunMessages.text("answeredAlready") })
+        }
+        const checked = checkAnswer(held.form, { choice: answer.choice, values: answer.values })
+        if (checked._tag === "Issues") {
+          return yield* new Refused({
+            message: RunMessages.text("ask.invalid"),
+            issues: checked.issues,
+          })
+        }
+        // Written in the wait, once: of two tabs, the second finds it answered.
+        const outcome = { written: false }
+        yield* update(id, (current, now) => {
+          const found = current.waits.find((it) => it.id === wait)
+          if (found?._tag !== "Ask" || found.answer !== null) return current
+          outcome.written = true
+          return withWaits(
+            current,
+            current.waits.map((it) => (it.id === wait ? { ...found, answer: checked.answer } : it)),
+            now,
+          )
+        })
+        if (!outcome.written) {
+          return yield* new Refused({ message: RunMessages.text("answeredAlready") })
+        }
       })
 
       /** The kind of `run`, when its plugin is loaded. */

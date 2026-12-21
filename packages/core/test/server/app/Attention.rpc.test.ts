@@ -253,7 +253,11 @@ describe("what waits for me in a run", () => {
         assert.deepStrictEqual(line?.source, { _tag: "Run", id, wait: wait?.id ?? null })
         assert.isNull(line?.done)
 
-        yield* client.AnswerWait({ run: id, wait: wait?.id ?? "", allow: true })
+        yield* client.AnswerWait({
+          run: id,
+          wait: wait?.id ?? "",
+          answer: { _tag: "Confirm", allow: true },
+        })
         yield* viewWhen((view) => runLineOf(view, id) === undefined)
       }),
     ),
