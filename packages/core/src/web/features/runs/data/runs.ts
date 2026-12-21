@@ -136,6 +136,11 @@ export const runLogAtom = Atom.family((id: string) =>
   ),
 )
 
+/** What a dry run and its steps held, in the order held: followed. */
+export const wouldDosAtom = Atom.family((run: string) =>
+  watchAtom(DaiveClient, "WatchWouldDos", { run }),
+)
+
 /** The key of `ranHereAtom` for a target. */
 export const ranHereKey = (target: TargetRef): string => JSON.stringify([target.kind, target.id])
 

@@ -287,6 +287,20 @@ describe("a run", () => {
     })
   })
 
+  it("runs a dry run again for real: its prefill is not a dry run", () => {
+    const request = {
+      subject: { kind: "agent", name: "review" },
+      targets: { target: [{ kind: "gitlab.merge_request", id: "1" }] },
+      inputs: {},
+      workspace: null,
+      seen: "s",
+      shadow: true as const,
+    }
+    const again = againOf({ request })
+    expect(again.prefill).not.toHaveProperty("shadow")
+    expect(again.prefill.subject).toEqual(request.subject)
+  })
+
   it("asks me something when it waits for me, or when a step's own wait does", () => {
     const confirm = {
       _tag: "Confirm" as const,

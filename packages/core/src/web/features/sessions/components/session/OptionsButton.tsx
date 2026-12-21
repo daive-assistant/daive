@@ -93,8 +93,9 @@ export const OptionsControls = ({
         <Select<PermissionMode>
           size={size}
           icon={MODE_ICONS[session.permissionMode]}
-          title={timing}
+          title={session.grant.shadow ? t("dryRunSession") : timing}
           aria-label={t("mode")}
+          disabled={session.grant.shadow}
           value={session.permissionMode}
           onChange={(permissionMode) => onChange({ permissionMode })}
           options={MODES.map((mode) => ({

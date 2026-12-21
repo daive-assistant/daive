@@ -77,9 +77,10 @@ import { type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { AnswersLine } from "../components/AnswersLine.tsx"
+import { DryRunBanner, WouldDoList } from "../components/DryRun.tsx"
 import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
-import { LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
+import { DryRunBadge, LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
 import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
 import { useNow } from "../components/useNow.ts"
@@ -233,8 +234,9 @@ const Moves = ({ run }: { readonly run: Run }) => {
         </Button>
       ) : null}
       {moves.again ? (
+        // A dry run's: the launch dialog, prefilled, launches it for real once its plan is made again.
         <Button variant="secondary" icon={RotateCcw} onClick={() => launch(againOf(run))}>
-          {t("again")}
+          {run.grant.shadow ? t("runForReal") : t("again")}
         </Button>
       ) : null}
       {moves.resume ? (
@@ -653,6 +655,12 @@ const RunBody = ({ run }: { readonly run: Run }) => {
       <AnswersLine run={run} />
       {run.abandoning ? <AbandoningBanner /> : null}
       <StateBanner run={run} />
+      {run.grant.shadow ? (
+        <>
+          <DryRunBanner run={run} />
+          <WouldDoList run={run} />
+        </>
+      ) : null}
       {run.result === null ? null : (
         <VerdictCard result={run.result} byClaude={run.sessions.length > 0} />
       )}
@@ -771,8 +779,12 @@ const RunView = ({
             />
           }
           chips={
-            run.result === null && run.limit === null && !run.readOutside ? undefined : (
+            run.result === null &&
+            run.limit === null &&
+            !run.readOutside &&
+            !run.grant.shadow ? undefined : (
               <>
+                {run.grant.shadow ? <DryRunBadge /> : null}
                 {run.result === null ? null : (
                   <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
                 )}

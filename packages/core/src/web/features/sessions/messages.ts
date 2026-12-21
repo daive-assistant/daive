@@ -304,6 +304,8 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     close: "Close",
     sessionTabs: "Session view",
     appliesNext: "For my next messages.",
+    /** A session of a dry run (`Grant.shadow`): its banner, and why its mode does not change. */
+    dryRunSession: "Dry run. What I ask here is held too.",
     appliesNextWorking: "For my next messages: the answer in progress keeps its own.",
     effortNotTaken: "This model takes no effort.",
     effortDefaultLabel: "Default effort",

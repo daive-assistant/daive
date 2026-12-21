@@ -267,11 +267,15 @@ export const againOf = (
   readonly targets: ReadonlyArray<TargetRef>
   readonly subject: Subject
   readonly prefill: LaunchRequest
-} => ({
-  targets: Object.values(run.request.targets).flat(),
-  subject: run.request.subject,
-  prefill: run.request,
-})
+} => {
+  // A dry run's request launches for real: "Dry run" is a button of the dialog, never a prefill.
+  const { shadow: _shadow, ...prefill } = run.request
+  return {
+    targets: Object.values(run.request.targets).flat(),
+    subject: run.request.subject,
+    prefill,
+  }
+}
 
 /** Whether a run asks something of me: it waits for me, or (a step) one of its waits does. */
 export const asksMe = (run: Pick<RunSummary, "waitingForMe" | "parent" | "waits">): boolean =>

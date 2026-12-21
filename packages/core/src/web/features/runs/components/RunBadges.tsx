@@ -1,7 +1,7 @@
 import type { RunLimit, RunSummary } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { StatusBadge } from "@daive/sdk/ui"
-import { CircleCheck, Gauge, OctagonX, Quote } from "lucide-react"
+import { CircleCheck, FlaskConical, Gauge, OctagonX, Quote } from "lucide-react"
 import { RunsWebMessages } from "../messages.ts"
 
 /** How a kind's process ended: `code 0` as a success, any other code or a signal as a failure. */
@@ -41,4 +41,10 @@ export const ReadOutsideBadge = () => {
   return (
     <StatusBadge tone="neutral" icon={Quote} label={t("readOutside")} hint={t("readOutsideHint")} />
   )
+}
+
+/** A dry run: what it would have written through Daive was held. Never read as a real one. */
+export const DryRunBadge = () => {
+  const t = useT(RunsWebMessages)
+  return <StatusBadge tone="info" icon={FlaskConical} label={t("dryRun")} hint={t("dryRunHint")} />
 }

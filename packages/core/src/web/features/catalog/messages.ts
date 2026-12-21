@@ -28,6 +28,10 @@ export const CatalogWebMessages = defineMessages("web.catalog", {
     readFailed: "This target could not be read.",
     launch: "Launch",
     launching: "Launching",
+    dryRun: "Dry run",
+    /** The title of "Dry run": what it does, before I press it. */
+    dryRunHint:
+      "Runs it for real, but holds what it would write through Daive: I read it before anything leaves.",
     createSession: "Create the session",
     pickWorkspace: "I pick the workspace",
     noWorkspace: "A workspace comes first: the folder Claude will work in.",
