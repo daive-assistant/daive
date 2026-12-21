@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+import {
+  type CatalogSnapshot,
+  coreCatalogs,
+  DEFAULT_RADAR_POLICY,
+  DEFAULT_WORKTREE_POLICY,
+  DEFAULT_WORKTREE_RECIPE,
+  type Launchable,
+  type LaunchRequest,
+  literal,
+  type Reuse,
+  type Run,
+  type TargetLookup,
+  WORKSPACE_KIND,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import { CatalogRegistry } from "@daive/sdk/i18n"
+import { I18nProvider } from "@daive/sdk/i18n/react"
+import { componentsCatalogs } from "@daive/sdk/ui"
+import { DaiveClient, type LaunchInput, sdkWebCatalogs } from "@daive/sdk/web"
+import { RegistryProvider } from "@effect/atom-react"
+import { Effect, Layer, Stream } from "effect"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, describe, expect, it } from "vitest"
+import { LaunchButton } from "./components/LaunchButton.tsx"
+import { closeLaunch, useLaunchInput } from "./data/launchStore.ts"
+import { CatalogWebMessages } from "./messages.ts"
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+const catalogs = new CatalogRegistry()
+for (const catalog of [
+  ...coreCatalogs,
+  ...componentsCatalogs,
+  ...sdkWebCatalogs,
+  CatalogWebMessages,
+]) {
+  catalogs.register(catalog)
+}
+
+const roots = new Set<Root>()
+
+afterEach(async () => {
+  for (const root of roots) await act(async () => root.unmount())
+  roots.clear()
+  closeLaunch()
+  document.body.innerHTML = ""
+})
+
+const settle = () =>
+  act(async () => {
+    for (let round = 0; round < 5; round++) await new Promise((done) => setTimeout(done, 0))
+  })
+
+/** An action on a workspace that asks one value: a step's trial, as a plugin's bench launches it. */
+const trial: Launchable = {
+  subject: { kind: "probe", name: "trial" },
+  digest: "d",
+  label: literal("Trial"),
+  description: literal(""),
+  inputs: [{ name: "goal", type: "string", label: literal("Goal") }],
+  outputs: [],
+  bindings: [{ kind: WORKSPACE_KIND }],
+  placement: { _tag: "Here" },
+  effects: "local",
+  issues: [],
+}
+
+const catalog: CatalogSnapshot = {
+  targetKinds: [
+    {
+      kind: WORKSPACE_KIND,
+      plugin: "core",
+      label: literal("Workspace"),
+      plural: literal("Workspaces"),
+      fields: [],
+      stages: [],
+      hasBranch: false,
+      parses: false,
+      events: [],
+      views: [],
+    },
+  ],
+  actionKinds: [{ kind: "probe", plugin: "probe", label: literal("Probe") }],
+  operations: [],
+  functions: [],
+  stores: [],
+  tools: [],
+  launchables: [trial],
+  unlisted: [],
+}
+
+const api: Workspace = {
+  id: "api",
+  name: "api",
+  path: "/tmp/api",
+  kind: "git",
+  remote: null,
+  defaultBranch: "main",
+  available: true,
+  worktrees: DEFAULT_WORKTREE_POLICY,
+  recipe: DEFAULT_WORKTREE_RECIPE,
+  radar: DEFAULT_RADAR_POLICY,
+  addedAt: 0,
+}
+
+const target = { kind: WORKSPACE_KIND, id: "api" }
+
+const found: TargetLookup = {
+  _tag: "Found",
+  snapshot: {
+    ref: target,
+    label: "api",
+    title: "api",
+    url: null,
+    href: null,
+    stages: [],
+    name: "api",
+    branch: null,
+    values: {},
+    workspace: { _tag: "Found", workspace: "api" },
+    readAt: 0,
+  },
+} as unknown as TargetLookup
+
+/** The runs `reuse` names, as `WatchRun` sends them: only their label matters here. */
+const runs: Readonly<Record<string, Run>> = {
+  before: { id: "before", label: literal("Review, then fix") } as unknown as Run,
+}
+
+/** What the dialog would show: the input `Host.launch` opened it with. */
+const Opened = () => {
+  const input = useLaunchInput()
+  return <output data-testid="opened">{input === null ? "" : JSON.stringify(input)}</output>
+}
+
+/** The button on a fake server that keeps every `Launch`, and answers it with a queued run. */
+const mount = async (input: LaunchInput, launched: Array<LaunchRequest>) => {
+  const client = (tag: string, payload: unknown) => {
+    switch (tag) {
+      case "WatchCatalog":
+        return Stream.concat(Stream.make(catalog), Stream.never)
+      case "WatchWorkspaces":
+        return Stream.concat(Stream.make([api]), Stream.never)
+      case "WatchRun": {
+        const run = runs[(payload as { id: string }).id]
+        return run === undefined ? Stream.never : Stream.concat(Stream.make(run), Stream.never)
+      }
+      case "ListTargets":
+        return Effect.succeed([found])
+      case "Launch":
+        launched.push((payload as { request: LaunchRequest }).request)
+        return Effect.succeed({ run: { id: "new", status: "queued" } })
+      default:
+        return tag.startsWith("Watch") ? Stream.never : Effect.succeed([])
+    }
+  }
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.add(root)
+  await act(async () =>
+    root.render(
+      <RegistryProvider
+        initialValues={
+          [
+            [
+              DaiveClient.runtime.layer,
+              Layer.succeed(DaiveClient, client as unknown as DaiveClient["Service"]),
+            ],
+          ] as never
+        }
+      >
+        <I18nProvider language="en" registry={catalogs}>
+          <LaunchButton input={input} label={literal("Run to here")} shortcut="mod+enter" />
+          <Opened />
+        </I18nProvider>
+      </RegistryProvider>,
+    ),
+  )
+  await settle()
+  return container
+}
+
+const click = async (container: HTMLElement) => {
+  const button = [...container.querySelectorAll("button")].find((one) =>
+    one.textContent?.includes("Run to here"),
+  )
+  expect(button).toBeDefined()
+  await act(async () => button?.click())
+  await settle()
+}
+
+const reuse: Reuse = { run: "before", adopt: {}, until: "fix", items: 1 }
+
+describe("Host.LaunchButton", () => {
+  it("launches at once when the plan needs nothing, with what it keeps", async () => {
+    const launched: Array<LaunchRequest> = []
+    const container = await mount(
+      {
+        targets: [target],
+        subject: trial.subject,
+        prefill: { inputs: { goal: "green" } },
+        after: "stay",
+        reuse,
+      },
+      launched,
+    )
+    await click(container)
+    expect(launched).toHaveLength(1)
+    expect(launched[0]).toMatchObject({
+      subject: trial.subject,
+      inputs: { goal: "green" },
+      reuse,
+    })
+    expect(container.querySelector('[data-testid="opened"]')?.textContent).toBe("")
+  })
+
+  it("opens the launch dialog on the same input when something is missing", async () => {
+    const launched: Array<LaunchRequest> = []
+    const input: LaunchInput = { targets: [target], subject: trial.subject, after: "stay" }
+    const container = await mount(input, launched)
+    await click(container)
+    expect(launched).toEqual([])
+    expect(container.querySelector('[data-testid="opened"]')?.textContent).toBe(
+      JSON.stringify(input),
+    )
+  })
+
+  it("says on what it launches and what is kept", async () => {
+    const container = await mount({ targets: [target], subject: trial.subject, reuse }, [])
+    expect(container.querySelector('[data-testid="launch-button-says"]')?.textContent).toBe(
+      "api · Keeps the steps of “Review, then fix” · First item of each list",
+    )
+  })
+})
