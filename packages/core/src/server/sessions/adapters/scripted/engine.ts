@@ -20,7 +20,7 @@ import type {
   ScriptedTaskKind,
   Step,
 } from "@daive/sdk/sandbox"
-import { Clock, Deferred, Effect } from "effect"
+import { Clock, Deferred, Effect, Predicate } from "effect"
 import { callTextOf, type Settled, type TaskEvent } from "../../domain/taskEvents.ts"
 import type { TranscriptEvent } from "./played.ts"
 import type { LiveTask, LiveTasks, TaskEnd } from "./tasks.ts"
@@ -84,6 +84,14 @@ export interface AskPlace {
   readonly answers: string | null
 }
 
+/**
+ * What Daive's gate says of a call of `Agent` (with the card, when it asks): it runs with `input`,
+ * or it is refused, and Claude reads `text`.
+ */
+export type AgentPassage =
+  | { readonly _tag: "Run"; readonly input: Readonly<Record<string, unknown>> }
+  | { readonly _tag: "Refused"; readonly text: string }
+
 /** What the interpreter needs of the world. Each call is what Claude Code would do. */
 export interface EngineHost {
   /** The pause before each step (the pace); nothing at pace 0. */
@@ -92,6 +100,18 @@ export interface EngineHost {
   readonly draftPause: Effect.Effect<void> | null
   readonly emit: (played: Played) => Effect.Effect<void>
   readonly ask: (ask: AskSpec, place: AskPlace) => Effect.Effect<PermissionDecision>
+  /**
+   * Daive's gate on a call of `Agent` (its `PreToolUse` hook), then the card when it asks: how the
+   * call goes on. `fromSubagent`: a subagent made it.
+   */
+  readonly gateAgent: (
+    call: {
+      readonly toolUse: string
+      readonly fromSubagent: boolean
+      readonly input: Readonly<Record<string, unknown>>
+    },
+    place: AskPlace,
+  ) => Effect.Effect<AgentPassage>
   /** Calls a tool Daive gave the session, by its name (`todo_add`), for the `tool_use` `id`. */
   readonly callDaive: (tool: string, input: unknown, id: string) => Effect.Effect<Outcome>
   /**
@@ -375,7 +395,8 @@ const planOfTask = (step: StepOf<"Task">, text: (value: string) => string): Task
   const background = step.background ?? true
   const label = text(step.label)
   const detail = step.detail === undefined ? null : text(step.detail)
-  const agentType = step.kind === "agent" ? (detail ?? "general-purpose") : null
+  const agentType = step.kind === "agent" ? (step.agent ?? detail ?? "general-purpose") : null
+  const prompt = step.prompt === undefined ? label : text(step.prompt)
   const command = detail ?? label
   const input =
     step.kind === "shell"
@@ -386,7 +407,7 @@ const planOfTask = (step: StepOf<"Task">, text: (value: string) => string): Task
           ? { workflow: label }
           : {
               description: label,
-              prompt: label,
+              prompt,
               ...(agentType === null ? {} : { subagent_type: agentType }),
               run_in_background: background,
             }
@@ -403,7 +424,7 @@ const planOfTask = (step: StepOf<"Task">, text: (value: string) => string): Task
     steps: step.steps ?? [],
     end: step.end,
     answer: step.then,
-    prompt: step.kind === "agent" ? label : null,
+    prompt: step.kind === "agent" ? prompt : null,
     carries: false,
     launched: (_toolUse, task) =>
       shell
@@ -536,7 +557,7 @@ const endOf = (flow: Flow, plan: TaskPlan, said: ReadonlyArray<string>): TaskEnd
  */
 const playTask = (
   host: EngineHost,
-  plan: TaskPlan,
+  asked: TaskPlan,
   at: Cursor,
   from: Cursor | undefined,
   vars: Vars,
@@ -544,7 +565,32 @@ const playTask = (
   Effect.gen(function* () {
     const owner = vars.task
     const toolUse = yield* host.toolId
-    yield* host.emit({ _tag: "ToolUse", id: toolUse, tool: plan.tool, input: plan.input })
+    yield* host.emit({ _tag: "ToolUse", id: toolUse, tool: asked.tool, input: asked.input })
+    let plan = asked
+    // A call of `Agent` goes through Daive's gate first, as Claude Code's hook would; not again
+    // once a restart came back inside its steps.
+    if (asked.tool === "Agent" && from === undefined && Predicate.isObject(asked.input)) {
+      const passage = yield* host.gateAgent(
+        {
+          toolUse,
+          fromSubagent: (owner ?? null) !== null,
+          input: asked.input as Readonly<Record<string, unknown>>,
+        },
+        { cursor: at, answers: vars.answers },
+      )
+      if (passage._tag === "Refused") {
+        yield* host.emit({ _tag: "ToolResult", id: toolUse, isError: true, text: passage.text })
+        return GO_ON
+      }
+      const { input } = passage
+      plan = {
+        ...asked,
+        input,
+        prompt: typeof input.prompt === "string" ? input.prompt : asked.prompt,
+        background:
+          typeof input.run_in_background === "boolean" ? input.run_in_background : asked.background,
+      }
+    }
     const task = yield* host.tasks.start({
       toolUse,
       owner: owner?.id ?? null,

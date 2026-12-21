@@ -92,6 +92,9 @@ export {
   subagentChoicesOf,
 } from "./domain/subagents.ts"
 export {
+  type AgentCall,
+  type AgentGate,
+  type AllowWith,
   type Ask,
   type AskOutcome,
   type BoundTool,
@@ -105,6 +108,7 @@ export {
   type ConversationOptions,
   type ConversationRequest,
   type ConversationStarted,
+  type KnownAgent,
   type ModelWindow,
   PARKED,
   type Parked,

@@ -15,6 +15,7 @@ import type {
   ToolUse,
   TurnFinished,
 } from "@daive/sdk/contracts"
+import type { SubagentLook } from "@daive/sdk/server"
 import { Context, type Effect, Schema, type Scope, type Stream } from "effect"
 import type { TaskEvent } from "../domain/taskEvents.ts"
 
@@ -57,8 +58,42 @@ export interface Parked {
 
 export const PARKED: Parked = { _tag: "Parked" }
 
+/**
+ * My yes to a subagent's card: the call goes on with `input`, the task Daive rendered for it
+ * (`updatedInput`), never the one Claude wrote.
+ */
+export interface AllowWith {
+  readonly _tag: "AllowWith"
+  readonly input: Readonly<Record<string, unknown>>
+}
+
 /** What a request gets back: the person's decision, or nothing yet (parked). */
-export type AskOutcome = PermissionDecision | Parked
+export type AskOutcome = PermissionDecision | Parked | AllowWith
+
+/** A call of Claude Code's `Agent` tool, as the gate sees it before Claude Code decides. */
+export interface AgentCall {
+  /** The id of its `tool_use`. */
+  readonly toolUse: string
+  /** A subagent made it (`agent_id`), not the session itself. */
+  readonly fromSubagent: boolean
+  readonly input: Readonly<Record<string, unknown>>
+}
+
+/**
+ * What the gate says of a call of `Agent`: none of Daive's (Claude Code decides as usual), a card
+ * (`ask`), refused with a reason Claude reads, or allowed with the input Daive rendered.
+ */
+export type AgentGate =
+  | { readonly _tag: "NotOurs" }
+  | { readonly _tag: "Ask" }
+  | { readonly _tag: "Deny"; readonly reason: string }
+  | { readonly _tag: "Allow"; readonly input: Readonly<Record<string, unknown>> }
+
+/** An agent Claude Code knows in a process: its own, the project's, the person's, or Daive's. */
+export interface KnownAgent {
+  readonly name: string
+  readonly description: string
+}
 
 /** Asks the person what Claude Code leaves to one; ends when the turn does. */
 export type Ask = (request: PermissionRequest) => Effect.Effect<AskOutcome>
@@ -129,6 +164,18 @@ export interface ConversationRequest {
   readonly afterWrite?:
     | ((file: string, toolUseId: string) => Effect.Effect<string | null>)
     | undefined
+  /**
+   * My actions Claude Code knows as subagents of this process, each under its key: none when
+   * absent or empty. Their definitions carry neither a mode nor a list of tools.
+   */
+  readonly subagents?:
+    | ReadonlyArray<{ readonly key: string; readonly look: SubagentLook }>
+    | undefined
+  /**
+   * Called on every call of `Agent`, before Claude Code decides (a `PreToolUse` hook that blocks
+   * when it fails). Given with `subagents` alone.
+   */
+  readonly gate?: ((call: AgentCall) => Effect.Effect<AgentGate>) | undefined
 }
 
 /** What can change while a process is open: from its next turn on. */
@@ -284,6 +331,11 @@ export interface Conversation {
   readonly configure: (
     options: ConversationOptions,
   ) => Effect.Effect<PermissionMode | undefined, ClaudeCodeError>
+  /**
+   * The agents the process knows, as Claude Code lists them: which definition it runs under each
+   * name, Daive's or another of the same name.
+   */
+  readonly agents: Effect.Effect<ReadonlyArray<KnownAgent>, ClaudeCodeError>
 }
 
 /** Gateway to the local Claude Code installation. */

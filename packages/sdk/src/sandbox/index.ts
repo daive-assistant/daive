@@ -368,6 +368,13 @@ export type Step =
       readonly background?: boolean
       /** Claude Code's `task_type` as it is, to play one Daive does not know. */
       readonly type?: string
+      /**
+       * An agent: the key of one of my actions it calls as a subagent (`@agent-<key>`), through
+       * Daive's gate, as Claude Code's hook would. Its thread starts with the task Daive gave it.
+       */
+      readonly agent?: string
+      /** An agent: what Claude asks it, its call's `prompt`; its label when absent. */
+      readonly prompt?: string
       /** It names a parent nobody saw start. */
       readonly orphan?: boolean
       readonly steps?: ReadonlyArray<Step>

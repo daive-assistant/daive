@@ -29,12 +29,19 @@ export class SessionSubagents extends Context.Service<
       session: Session,
       spec: SessionSpec,
     ) => Effect.Effect<ReadonlyArray<OfferedSubagent>>
-    /** What `key` is told now; `outside` when an input of trust `outside` was rendered. */
+    /**
+     * What `key` is told now; `outside` when an input of trust `outside` was rendered;
+     * `foreground` while the run of the session is not over, so that it ends before the run's
+     * verdict.
+     */
     readonly brief: (
       session: Session,
       spec: SessionSpec,
       key: string,
-    ) => Effect.Effect<{ readonly text: string; readonly outside: boolean }, Refused>
+    ) => Effect.Effect<
+      { readonly text: string; readonly outside: boolean; readonly foreground: boolean },
+      Refused
+    >
     /** What I look at when I let the offer of `listen` start alone; `null`: an unknown action. */
     readonly sightOf: (listener: Subject, listen: SessionListen) => Effect.Effect<OfferSight | null>
   }

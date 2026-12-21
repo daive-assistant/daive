@@ -24,6 +24,7 @@ import { PermissionMode } from "./PermissionMode.ts"
 import { QuotaKind } from "./Quota.ts"
 import { SessionTaskCause, SessionTaskKind } from "./SessionTask.ts"
 import { isSleeping, SendWhen, SessionSleep, SleepCancelledWhy } from "./Sleep.ts"
+import { SUBAGENT_LIMITS, SubagentDraft } from "./Subagent.ts"
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "default"
 
@@ -258,11 +259,18 @@ export class PermissionRequest extends Schema.Class<PermissionRequest>("Permissi
   launch: Schema.optionalKey(LaunchDraft),
   /** My yes to its launch is under way (`AnswerLaunch`): every tab shows it launching. */
   launching: Schema.optionalKey(Schema.Boolean),
+  /**
+   * One of my actions Claude calls as a subagent of this session (`Agent` with a key of Daive):
+   * what the card shows. My yes may give it the task as I changed it (`Allow.prompt`).
+   */
+  subagent: Schema.optionalKey(SubagentDraft),
 }) {}
 
 export class Allow extends Schema.TaggedClass<Allow>()("Allow", {
   /** Allows what `PermissionRequest.grants` names, for the rest of the answer. */
   always: Schema.optionalKey(Schema.Boolean),
+  /** The task of a subagent as its card shows it, changed by me; absent: Claude's own. */
+  prompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(SUBAGENT_LIMITS.task))),
 }) {}
 export class Deny extends Schema.TaggedClass<Deny>()("Deny", {
   /** What Claude reads as the reason. */

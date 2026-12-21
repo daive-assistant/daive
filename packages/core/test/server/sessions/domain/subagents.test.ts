@@ -6,8 +6,16 @@ import {
   WORKSPACE_KIND,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
+import { Arbitrary, Schema } from "effect"
+import { SUBAGENT_TEXTS } from "../../../../src/server/sessions/domain/ModelTexts.ts"
 import {
+  callInputOf,
+  type GateState,
+  gateOf,
+  offeredDigest,
   placementWants,
+  STRIPPED_CALL_FIELDS,
+  shadowedOf,
   subagentChoicesOf,
 } from "../../../../src/server/sessions/domain/subagents.ts"
 
@@ -93,5 +101,120 @@ describe("where an action would work as a run", () => {
       target: false,
       apart: false,
     })
+  })
+})
+
+describe("the gate", () => {
+  const state = (more: Partial<GateState> = {}): GateState => ({
+    opened: new Set(["rebase", "review"]),
+    shadowed: new Set(["review"]),
+    offered: new Set(["rebase", "review"]),
+    passes: new Set(),
+    ...more,
+  })
+  const call = (input: Record<string, unknown>, fromSubagent = false) => ({ fromSubagent, input })
+
+  it("judges a call in order: not ours, nested, gone, a pass, else a card", () => {
+    // No key, a key Daive never gave this process, a key Claude Code shadows: Claude Code decides.
+    assert.deepStrictEqual(gateOf(call({}), state()), { _tag: "NotOurs" })
+    assert.deepStrictEqual(gateOf(call({ subagent_type: "explore" }), state()), {
+      _tag: "NotOurs",
+    })
+    assert.deepStrictEqual(gateOf(call({ subagent_type: "review" }), state()), {
+      _tag: "NotOurs",
+    })
+    assert.deepStrictEqual(gateOf(call({ subagent_type: "rebase" }, true), state()), {
+      _tag: "Deny",
+      reason: SUBAGENT_TEXTS.nested,
+    })
+    assert.deepStrictEqual(
+      gateOf(call({ subagent_type: "rebase" }), state({ offered: new Set() })),
+      { _tag: "Deny", reason: SUBAGENT_TEXTS.gone("rebase") },
+    )
+    assert.deepStrictEqual(
+      gateOf(call({ subagent_type: "rebase" }), state({ passes: new Set(["rebase"]) })),
+      { _tag: "Pass", key: "rebase" },
+    )
+    assert.deepStrictEqual(gateOf(call({ subagent_type: "rebase" }), state()), {
+      _tag: "Ask",
+      key: "rebase",
+    })
+  })
+
+  const Input = Arbitrary.schema(
+    Schema.Record(
+      Schema.Literals([
+        "isolation",
+        "model",
+        "effort",
+        "mode",
+        "name",
+        "description",
+        "subagent_type",
+        "run_in_background",
+        "prompt",
+      ]),
+      Schema.Union([Schema.String, Schema.Boolean]),
+    ),
+  )
+
+  it.prop(
+    "a rendered call never keeps what would give it more, and runs in the foreground while its run lives",
+    { input: Input, foreground: Arbitrary.schema(Schema.Boolean) },
+    ({ input, foreground }) => {
+      const rendered = callInputOf(
+        "rebase",
+        { folder: "/repo", branch: "main" },
+        "Rebase onto main.",
+        "Keep my fix.",
+        input,
+        foreground,
+      )
+      for (const field of STRIPPED_CALL_FIELDS) assert.notProperty(rendered, field)
+      assert.strictEqual(
+        rendered.prompt,
+        SUBAGENT_TEXTS.task("rebase", "/repo", "main", "Rebase onto main.", "Keep my fix."),
+      )
+      if (foreground) assert.strictEqual(rendered.run_in_background, false)
+      else assert.strictEqual(rendered.run_in_background, input.run_in_background)
+      assert.strictEqual(rendered.description, input.description)
+      assert.strictEqual(rendered.subagent_type, input.subagent_type)
+    },
+  )
+
+  it("the task starts with where it works and its instructions", () => {
+    assert.strictEqual(
+      SUBAGENT_TEXTS.task("rebase", "/repo", null, "Do it.", "Now."),
+      '<daive-agent key="rebase">\nYou work in /repo.\n\nDo it.\n</daive-agent>\n\nWhat the session asks:\nNow.',
+    )
+  })
+})
+
+describe("shadowedOf and offeredDigest", () => {
+  const offered = [
+    { key: "rebase", look: { description: `Rebases.${SUBAGENT_TEXTS.mark}` } },
+    { key: "review", look: { description: `Reviews.${SUBAGENT_TEXTS.mark}`, maxTurns: 5 } },
+    { key: "fix", look: { description: `Fixes.${SUBAGENT_TEXTS.mark}` } },
+  ]
+
+  it("shadows a key Claude Code does not list, or lists without Daive's mark", () => {
+    const shadowed = shadowedOf(offered, [
+      { name: "rebase", description: `Rebases.${SUBAGENT_TEXTS.mark}` },
+      { name: "review", description: "My own reviewer." },
+    ])
+    assert.deepStrictEqual([...shadowed].toSorted(), ["fix", "review"])
+  })
+
+  it("changes with what is offered and shadowed, never with the order", () => {
+    const none = new Set<string>()
+    assert.strictEqual(offeredDigest(offered, none), offeredDigest([...offered].reverse(), none))
+    assert.notStrictEqual(offeredDigest(offered, none), offeredDigest(offered.slice(1), none))
+    assert.notStrictEqual(offeredDigest(offered, none), offeredDigest(offered, new Set(["fix"])))
+    const [first, ...rest] = offered
+    if (first === undefined) return
+    assert.notStrictEqual(
+      offeredDigest(offered, none),
+      offeredDigest([{ ...first, look: { ...first.look, maxTurns: 9 } }, ...rest], none),
+    )
   })
 })

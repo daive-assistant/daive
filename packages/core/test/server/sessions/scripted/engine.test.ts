@@ -55,6 +55,8 @@ const recording = (options: { readonly decisions?: ReadonlyArray<PermissionDecis
         asked.push({ ask, place })
         return decisions.shift() ?? new Allow()
       }),
+    // No gate: a call of `Agent` runs as Claude wrote it.
+    gateAgent: (call) => Effect.succeed({ _tag: "Run", input: call.input }),
     callDaive: (tool, input) =>
       Effect.sync(() => {
         calls.push(`daive ${tool} ${JSON.stringify(input)}`)
