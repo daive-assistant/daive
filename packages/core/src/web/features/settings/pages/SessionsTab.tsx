@@ -21,6 +21,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { useId, useState } from "react"
 import { EFFORT_LABELS, EFFORTS, MODELS, SessionsWebMessages } from "../../sessions/index.ts"
+import { CheckWords } from "../components/CheckWords.tsx"
 import { SettingsFrame } from "../components/SettingsFrame.tsx"
 import { WholeNumber } from "../components/WholeNumber.tsx"
 import { WorktreeDefaults } from "../components/WorktreeDefaults.tsx"
@@ -98,6 +99,7 @@ const SessionsForm = ({ preferences }: { readonly preferences: Preferences }) =>
   }))
   const newId = useId()
   const waitId = useId()
+  const checksId = useId()
   const worktreesId = useId()
   const saved = preferences.sessions.model
   const aliases = MODELS.map((one) => one.value)
@@ -172,6 +174,12 @@ const SessionsForm = ({ preferences }: { readonly preferences: Preferences }) =>
           {t("waiting")}
         </GroupLabel>
         <ParkDelay preferences={preferences} />
+      </section>
+      <section className="flex flex-col gap-2" aria-labelledby={checksId}>
+        <GroupLabel as="h2" id={checksId} hint={t("checksHelp")}>
+          {t("checks")}
+        </GroupLabel>
+        <CheckWords preferences={preferences} />
       </section>
       <section className="flex flex-col gap-2" aria-labelledby={worktreesId}>
         <GroupLabel as="h2" id={worktreesId} hint={t("worktreesHelp")}>

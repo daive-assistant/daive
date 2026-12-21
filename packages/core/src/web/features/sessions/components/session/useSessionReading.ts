@@ -1,15 +1,16 @@
 import {
   isPaused,
+  type KnownChecks,
   type Receipt,
   receiptsOf,
   type Session,
   type SessionEntry,
-  VOCABULARY_ONLY,
 } from "@daive/sdk/contracts"
 import { useSeenAtomValue } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { receiptChecksAtom } from "../../data/receipts.ts"
 import { conversationAtom } from "../../data/sessions.ts"
 import { callsOf, type Item, sameValue } from "../../model/conversationModel.ts"
 import { turnStartsOf } from "../../model/receiptModel.ts"
@@ -88,20 +89,21 @@ export const useTurns = (
 const NO_RECEIPTS: ReadonlyArray<Receipt> = []
 
 /**
- * The receipt of each of `turns`, computed in the browser from `entries` and the vocabulary alone
- * (`receiptsOf`). A receipt equal to the one drawn before is that very object: a turn whose
+ * The receipt of each of `turns`, computed in the browser from `entries`, the vocabulary and what
+ * the project and I call checks, `known` (`receiptsOf`). A receipt equal to the one drawn before is that very object: a turn whose
  * receipt did not change is not drawn again.
  */
 export const useReceipts = (
   session: Session | undefined,
   entries: ReadonlyArray<SessionEntry> | undefined,
   turns: ReadonlyArray<Turn>,
+  known: KnownChecks,
 ): ReadonlyArray<Receipt> => {
   const shown = useRef<ReadonlyArray<Receipt>>(NO_RECEIPTS)
   const folder = session?.cwd ?? ""
   return useMemo(() => {
     if (entries === undefined || turns.length === 0) return NO_RECEIPTS
-    const next = receiptsOf(entries, turnStartsOf(turns), { folder, known: VOCABULARY_ONLY })
+    const next = receiptsOf(entries, turnStartsOf(turns), { folder, known })
     const before = shown.current
     const kept = next.map((receipt, index) => {
       const old = before[index]
@@ -110,7 +112,7 @@ export const useReceipts = (
     const same = kept.length === before.length && kept.every((one, index) => one === before[index])
     shown.current = same ? before : kept
     return shown.current
-  }, [entries, turns, folder])
+  }, [entries, turns, folder, known])
 }
 
 /**
@@ -130,7 +132,8 @@ export const useSessionReading = (session: Session, seen = true): SessionReading
   const underWay = session.status === "running" || session.status === "waiting"
   const paused = isPaused(session)
   const turns = useTurns(items, { underWay, paused, cut: session.status === "interrupted" })
-  const receipts = useReceipts(session, entries, turns)
+  const known = useAtomValue(receiptChecksAtom(id))
+  const receipts = useReceipts(session, entries, turns, known)
   const plan = useMemo(() => planOf(callsOf(items)), [items])
   const waiting = firstWaiting(session)
   const waitingAway = useCardOutOfView(waiting?.id ?? null, items.length)

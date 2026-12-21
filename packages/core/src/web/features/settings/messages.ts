@@ -21,7 +21,7 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     preferenceFailed: "The setting was not saved.",
     sessions: "Sessions",
     sessionsIntro:
-      "What a new session offers first, what Daive does with a request left unanswered, and where a new workspace puts its worktrees.",
+      "What a new session offers first, what Daive does with a request left unanswered, what counts as a check, and where a new workspace puts its worktrees.",
     preferencesReadFailed: "My settings could not be read",
     newSession: "New session",
     newSessionHelp: "What the New session dialog offers first.",
@@ -58,6 +58,23 @@ export const SettingsWebMessages = defineMessages("web.settings", {
     worktreesPreviewBranch: (p: { name: string; branch: string }) =>
       `${p.name} gives the branch ${p.branch}`,
     worktreesPreviewFolder: (p: { folder: string }) => `in ${p.folder}`,
+    checks: "Checks",
+    checksHelp:
+      "What the line under Claude's answer counts as a check. Daive knows the usual ones (vitest, pytest, pnpm test, tsc, eslint…) and the scripts of a project's package.json; add my own commands here.",
+    checkCommand: "Command",
+    checkCommandHelp: "A command that starts with this counts: ./ci.sh, make verify.",
+    checkCommandAt: (p: { position: number }, f: Formatters) =>
+      `Command of check ${f.number(p.position)}`,
+    checkKindTest: "Tests",
+    checkKindTypecheck: "Type check",
+    checkKindLint: "Lint",
+    checkKindBuild: "Build",
+    checkKindsLabel: "What it checks",
+    checkAdd: "Add a command",
+    checkRemove: (p: { command: string }) =>
+      `Remove ${p.command === "" ? "this command" : p.command}`,
+    checksNone: "No command of mine yet.",
+    checksIncomplete: "Each command needs its text and what it checks.",
     connection: "Connection",
     pluginSettingsGroup: "Settings",
     plugin: "Plugin settings",

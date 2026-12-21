@@ -63,6 +63,7 @@ export const sessionsPatch = (
     readonly model?: string
     readonly effort?: Effort | typeof CLAUDE_CODE_EFFORT
     readonly parkAfterMinutes?: number
+    readonly checks?: Preferences["sessions"]["checks"]
   },
 ): { readonly sessions: Preferences["sessions"] } => ({
   sessions: {
@@ -75,6 +76,7 @@ export const sessionsPatch = (
       ? {}
       : { effort: change.effort === CLAUDE_CODE_EFFORT ? null : change.effort }),
     ...(change.parkAfterMinutes === undefined ? {} : { parkAfterMinutes: change.parkAfterMinutes }),
+    ...(change.checks === undefined ? {} : { checks: change.checks }),
   },
 })
 

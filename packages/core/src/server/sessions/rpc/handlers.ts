@@ -5,6 +5,7 @@ import { HeldSessions } from "../application/HeldSessions.ts"
 import { PathCompletions } from "../application/PathCompletions.ts"
 import { PausedTurns } from "../application/PausedTurns.ts"
 import { Quota } from "../application/Quota.ts"
+import { ReceiptChecks } from "../application/ReceiptChecks.ts"
 import { SessionCommands } from "../application/SessionCommands.ts"
 import { createInWorkspace } from "../application/SessionsLive.ts"
 import { SessionTasks } from "../application/SessionTasks.ts"
@@ -23,6 +24,7 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const quota = yield* Quota
     const spend = yield* QuotaSpend
     const paths = yield* PathCompletions
+    const receiptChecks = yield* ReceiptChecks
     const commands = yield* SessionCommands
     const pauses = yield* PausedTurns
     const tasks = yield* SessionTasks
@@ -55,6 +57,8 @@ export const SessionHandlers = SessionRpcs.toLayer(
       CloseSession: ({ id, worktree }) => sessions.close(id, worktree),
       WatchQuota: () => quota.view(spend.recent),
       ListSessionPaths: ({ id, query }) => paths.list(id, query),
+      ListReceiptChecks: ({ id }) =>
+        Effect.flatMap(sessions.get(id), ({ cwd }) => receiptChecks.of(cwd)),
       RunCommand: ({ id, command, request }) => commands.run(id, command, request ?? null),
       StopCommand: ({ id, run }) => commands.stop(id, run),
       WatchSessionCommand: ({ id }) => commands.watch(id),

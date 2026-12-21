@@ -36,6 +36,7 @@ describe("Settings › Sessions", () => {
         effort: null,
         parkAfterMinutes: 10,
         atOnce: 6,
+        checks: [],
       },
     } as const
     assert.deepStrictEqual(sessionsPatch(opus, { model: CLAUDE_CODE_MODEL }), {
@@ -45,6 +46,7 @@ describe("Settings › Sessions", () => {
         effort: null,
         parkAfterMinutes: 10,
         atOnce: 6,
+        checks: [],
       },
     })
     assert.deepStrictEqual(sessionsPatch(DEFAULT_PREFERENCES, { model: "sonnet" }), {
@@ -54,6 +56,7 @@ describe("Settings › Sessions", () => {
         effort: null,
         parkAfterMinutes: 10,
         atOnce: 6,
+        checks: [],
       },
     })
     assert.deepStrictEqual(sessionsPatch(opus, { permissionMode: "auto" }), {
@@ -63,6 +66,7 @@ describe("Settings › Sessions", () => {
         effort: null,
         parkAfterMinutes: 10,
         atOnce: 6,
+        checks: [],
       },
     })
   })

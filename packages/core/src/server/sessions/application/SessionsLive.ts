@@ -11,6 +11,7 @@ import {
   isSleeping,
   isTextKey,
   isUnderWay,
+  type KnownChecks,
   LAUNCH_PARK_MS,
   lettersMessageOf,
   literal,
@@ -59,7 +60,6 @@ import {
   type TurnPause,
   type TurnWaiting,
   UserMessage,
-  VOCABULARY_ONLY,
   type Wake,
   WorkspacesMessages,
   wakeMessageOf,
@@ -185,6 +185,7 @@ import {
 import { PausedTurns } from "./PausedTurns.ts"
 import { guarded } from "./Permissions.ts"
 import { Quota } from "./Quota.ts"
+import { ReceiptChecks } from "./ReceiptChecks.ts"
 import { type Letter, SessionInbox, senderOf } from "./SessionInbox.ts"
 import { SessionRequests } from "./SessionRequests.ts"
 import { TaskBooks } from "./TaskBooks.ts"
@@ -256,6 +257,8 @@ interface Held {
    * when a turn ends. A new one reads the entries again when its folder changes.
    */
   receipts: ReceiptBook
+  /** What the book calls a check, beyond the vocabulary (`ReceiptChecks`), as it was read last. */
+  known: KnownChecks
   /** The block Claude is writing, kept apart from the entries. */
   readonly draft: DraftCell
   /**
@@ -394,6 +397,7 @@ export const SessionsService = Layer.effectContext(
     const notices = yield* SessionNotices
     const writeNotes = yield* WriteNotes
     const preferences = yield* Preferences
+    const receiptChecks = yield* ReceiptChecks
     const quota = yield* Quota
     const timing = yield* PauseTiming
     // Optional: a test of the sessions alone has no journal, where nothing happened.
@@ -584,11 +588,13 @@ export const SessionsService = Layer.effectContext(
     ) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
+        const words = yield* receiptChecks.of(session.cwd)
         const one: Held = {
           session,
           spec,
           entries: [],
-          receipts: receiptBook({ folder: session.cwd, known: VOCABULARY_ONLY }),
+          receipts: receiptBook({ folder: session.cwd, known: words }),
+          known: words,
           feed: yield* PubSub.unbounded<SessionEntry>(),
           draft: yield* makeDraftCell(scope),
           slashCommands: yield* SubscriptionRef.make<ReadonlyArray<SessionSlashCommand> | null>(
@@ -1541,6 +1547,26 @@ export const SessionsService = Layer.effectContext(
           return reloadLineOf(note, yield* Clock.currentTimeMillis)
         })
 
+    /**
+     * Reads what its folder and I call checks again (`ReceiptChecks`): when it changed, a new book
+     * reads the conversation again, and the summary a row keeps follows. Called as a turn takes its
+     * process, so a script added to `package.json`, or a command I added in Settings, counts from
+     * the next turn on.
+     */
+    const renewReceipts = (one: Held) =>
+      Effect.gen(function* () {
+        const known = yield* receiptChecks.of(one.session.cwd)
+        if (JSON.stringify(known) === JSON.stringify(one.known)) return
+        one.known = known
+        one.receipts = receiptBook({ folder: one.session.cwd, known })
+        for (const entry of one.entries) one.receipts.add(entry)
+        if (one.session.receipt === null) return
+        const receipt = one.receipts.summary()
+        if (JSON.stringify(receipt) !== JSON.stringify(one.session.receipt)) {
+          yield* update(one, { receipt })
+        }
+      })
+
     const openProcess = (one: Held) =>
       Effect.gen(function* () {
         // A plugin being swapped has no tools now: the process waits for them, 5 s at most.
@@ -1587,6 +1613,7 @@ export const SessionsService = Layer.effectContext(
      */
     const freshProcess = (one: Held) =>
       Effect.gen(function* () {
+        yield* renewReceipts(one)
         const process = one.process
         if (process === null) return null
         if (process.revision === (yield* registry.revision)) return process
@@ -2739,7 +2766,8 @@ export const SessionsService = Layer.effectContext(
         let receipt = one.session.receipt
         if (from !== cwd) {
           yield* one.load
-          one.receipts = receiptBook({ folder: cwd, known: VOCABULARY_ONLY })
+          one.known = yield* receiptChecks.of(cwd)
+          one.receipts = receiptBook({ folder: cwd, known: one.known })
           for (const entry of one.entries) one.receipts.add(entry)
           if (receipt !== null) receipt = one.receipts.summary()
         }
