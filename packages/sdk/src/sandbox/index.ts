@@ -17,7 +17,11 @@ import {
 import type { HttpRouter } from "effect/http"
 import {
   type EntityRef,
+  FIND_ACTIONS_TOOL_NAME,
   type FakeWrite,
+  type FindActionsParameters,
+  LAUNCH_TOOL_NAME,
+  type LaunchParameters,
   SLEEP_TOOL_NAME,
   type SleepUntilParameters,
   type TargetRef,
@@ -489,10 +493,17 @@ function background(background?: BackgroundStep): Step {
 
 /**
  * The core's own tools, as a scripted conversation calls them (`step.callDaive`): `sleepUntil`,
- * Claude's sleep (`core_sleep_until`).
+ * Claude's sleep (`core_sleep_until`); `findActions`, the list of my actions (`core_find_actions`);
+ * `launch`, a launch drafted for my card (`core_launch`).
  */
-export const coreTools: { readonly sleepUntil: ToolRef<SleepUntilParameters> } = {
+export const coreTools: {
+  readonly sleepUntil: ToolRef<SleepUntilParameters>
+  readonly findActions: ToolRef<FindActionsParameters>
+  readonly launch: ToolRef<LaunchParameters>
+} = {
   sleepUntil: { _tag: "ToolRef", fullName: SLEEP_TOOL_NAME },
+  findActions: { _tag: "ToolRef", fullName: FIND_ACTIONS_TOOL_NAME },
+  launch: { _tag: "ToolRef", fullName: LAUNCH_TOOL_NAME },
 }
 
 /** Builds a step without its `_tag`: `step.say("Done.")`. */
@@ -500,14 +511,13 @@ export const step = {
   say: (text: string): Step => ({ _tag: "Say", text }),
   think: (text: string): Step => ({ _tag: "Think", text }),
   tool: (tool: Omit<StepOf<"Tool">, "_tag">): Step => ({ _tag: "Tool", ...tool }),
-  /** Calls the tool `tool` Daive gives the session (`Plugin.tools.greet`), with `input`. */
   /**
-   * Calls a tool of Daive: a plugin's by its handle (`Plugin.tools.greet`), or one of the core's
-   * by its full name (`"core_find_actions"`).
+   * Calls a tool Daive gives the session, with `input`: a plugin's by its handle
+   * (`Plugin.tools.greet`), or one of the core's (`coreTools.launch`).
    */
-  callDaive: <P>(tool: ToolRef<P> | string, input: NoInfer<P>): Step => ({
+  callDaive: <P>(tool: ToolRef<P>, input: NoInfer<P>): Step => ({
     _tag: "CallDaive",
-    tool: typeof tool === "string" ? tool : tool.fullName,
+    tool: tool.fullName,
     input,
   }),
   askPermission: (ask: Omit<StepOf<"AskPermission">, "_tag">): Step => ({

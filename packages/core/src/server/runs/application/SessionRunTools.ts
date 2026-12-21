@@ -1,4 +1,11 @@
-import { admit, isEnded, type Run, type RunSummary } from "@daive/sdk/contracts"
+import {
+  admit,
+  FindActionsParameters,
+  isEnded,
+  LaunchParameters,
+  type Run,
+  type RunSummary,
+} from "@daive/sdk/contracts"
 import { type SessionCall, sessionTool } from "@daive/sdk/server"
 import { Clock, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Catalog } from "../../catalog/index.ts"
@@ -19,16 +26,6 @@ import { RunStore } from "./RunStore.ts"
 import { Runs } from "./Runs.ts"
 import { SessionLaunches } from "./SessionLaunches.ts"
 
-/** What `core_find_actions` takes. */
-const FindActions = Schema.Struct({
-  query: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Words to look for in the names and descriptions of actions. Leave it out to list them.",
-    }),
-  ),
-})
-
 /** What `core_runs` takes. */
 const ReadRuns = Schema.Struct({
   runs: Schema.optionalKey(
@@ -40,30 +37,6 @@ const ReadRuns = Schema.Struct({
   wait: Schema.optionalKey(
     Schema.Number.annotate({
       description: "Seconds to wait for them to end, 0 to 90. Default 0: how they are now.",
-    }),
-  ),
-})
-
-/** What `core_launch` takes. */
-const LaunchAction = Schema.Struct({
-  action: Schema.String.annotate({
-    description: "The action as core_find_actions names it, e.g. script:summarize.",
-  }),
-  targets: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "References or URLs of what it works on, e.g. team/api!42. Several start one run each, 12 at most.",
-    }),
-  ),
-  inputs: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.Json).annotate({ description: "Its inputs by name." }),
-  ),
-  why: Schema.String.annotate({
-    description: "One short sentence for the person: why launch this now.",
-  }),
-  wait: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Seconds to wait for the end once launched, 0 to 90. Default 30.",
     }),
   ),
 })
@@ -172,7 +145,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
         name: "find_actions",
         description:
           "Lists the actions the person has in Daive that run apart from this conversation, such as the scripts they wrote. Gives each one's inputs and what it works on. Use it when the person asks to run one of them, or when a task clearly matches an action they already have. Their agents are not here: those that work on what this session works on are your subagents. Reads only.",
-        parameters: FindActions,
+        parameters: FindActionsParameters,
         handler: ({ query }) =>
           Effect.gen(function* () {
             const snapshot = yield* Stream.runHead(catalog.snapshot)
@@ -217,7 +190,7 @@ export const SessionRunToolsLive = Layer.effectDiscard(
         name: "launch",
         description:
           'Launches an action of the person\'s in Daive, as a run of its own with its own conversation or process. The person sees your draft first and may correct it: read "changed" and "note" in the answer and go on with what they chose. If the run is still working when this returns, finish your answer: its result comes to you as a message. Do not wait in a loop. Do not launch an action for work you can do here, unless the person asked for it.',
-        parameters: LaunchAction,
+        parameters: LaunchParameters,
         // Runs once my yes launched: what it launched, waited on.
         handler: (args, call) =>
           Effect.gen(function* () {
@@ -240,10 +213,10 @@ export const SessionRunToolsLive = Layer.effectDiscard(
             }
           }),
       }),
-      draft: (args: typeof LaunchAction.Type, call: SessionCall) =>
+      draft: (args: LaunchParameters, call: SessionCall) =>
         launches.draftOf(args, call.session),
       unlaunched: { parked: LAUNCH_TEXTS.parked, declined: LAUNCH_TEXTS.declined },
-    } satisfies LaunchTool<typeof LaunchAction.fields>
+    } satisfies LaunchTool<typeof LaunchParameters.fields>
     // biome-ignore lint/suspicious/noExplicitAny: the registry holds tools of any parameters
     yield* sessions.registerTool(launchTool as LaunchTool<any>)
 
