@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import {
   AssistantText,
+  literal,
   ME_GRANT,
+  Notification,
   Session,
   SessionEntry,
   type SessionEvent,
@@ -10,11 +12,12 @@ import {
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
-import { serverNow, setNowOffset } from "@daive/sdk/ui"
+import { serverNow, setNowOffset, Toaster } from "@daive/sdk/ui"
 import { glancingAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act, type ReactNode } from "react"
+import { NoticeEffects } from "../notifications/index.ts"
 import { SessionConversation } from "./components/SessionConversation.tsx"
 import { SessionTile } from "./components/SessionTile.tsx"
 import { shownSessionsAtom } from "./data/sessions.ts"
@@ -351,5 +354,66 @@ describe("a tile shown without being read", () => {
     )
     assert.strictEqual(read("shown"), "")
     assert.strictEqual(read("glanced"), "")
+  })
+
+  const waits = (id: string) =>
+    new Notification({
+      id,
+      at: 1,
+      source: "core",
+      kind: "session.waiting",
+      title: literal(`Waits ${id}`),
+      body: null,
+      level: "attention",
+      href: "/sessions/s1",
+      key: null,
+      readAt: null,
+    })
+
+  it("toasts nothing and reads nothing about it while the window has the focus", async () => {
+    const focused = { now: true }
+    const hasFocus = document.hasFocus
+    document.hasFocus = () => focused.now
+    // On another page than the session's: what its page reads is not in the way.
+    window.location.hash = "#/runs"
+    try {
+      const fake = makeFakeDaive()
+      await fake.setSessions([session("s1")])
+      await fake.addEntries("s1", answered)
+      await fake.emit("WatchNotifications", [])
+      const mounted = await mountOn(
+        fake,
+        <>
+          <SessionTile session="s1" actions={null} marksRead={false} />
+          <NoticeEffects />
+          <Toaster />
+        </>,
+      )
+      // The toaster is drawn last: its cards are the section's children.
+      const toasts = () => mounted.container.querySelector("section:last-of-type")?.children.length
+      const readOf = () =>
+        fake
+          .calls("MarkNotificationsRead")
+          .map((call) => (call as { readonly payload: unknown }).payload ?? call)
+      const touches = (id: string) =>
+        readOf().some((payload) => {
+          const { ids, href } = payload as {
+            readonly ids?: ReadonlyArray<string>
+            readonly href?: string
+          }
+          return (ids ?? []).includes(id) || href === "/sessions/s1"
+        })
+
+      await fake.emit("WatchNotifications", [waits("n1")])
+      assert.strictEqual(toasts(), 0, "glanced with the focus: no toast")
+      assert.isFalse(touches("n1"), "and it stays unread")
+
+      focused.now = false
+      await fake.emit("WatchNotifications", [waits("n2"), waits("n1")])
+      assert.strictEqual(toasts(), 1, "without the focus, it toasts as anywhere else")
+      assert.isFalse(touches("n2"), "still never read by the tile")
+    } finally {
+      document.hasFocus = hasFocus
+    }
   })
 })
