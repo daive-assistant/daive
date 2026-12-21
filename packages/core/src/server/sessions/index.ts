@@ -5,6 +5,7 @@
  * tests build.
  */
 import { Layer } from "effect"
+import { Glimpses } from "./application/Glimpses.ts"
 import { PathCompletions } from "./application/PathCompletions.ts"
 import { Quota } from "./application/Quota.ts"
 import { ReceiptChecks } from "./application/ReceiptChecks.ts"
@@ -43,6 +44,7 @@ export {
 } from "./adapters/scripted/ScriptedClaudeCode.ts"
 export type { CoreTool } from "./application/CoreTool.ts"
 export { DRAFT_EVERY_MS } from "./application/Drafts.ts"
+export { GLIMPSE_EVERY_MS, GLIMPSES_IDLE_MS, Glimpses } from "./application/Glimpses.ts"
 export {
   HeldSessions,
   type SendOptions,
@@ -150,7 +152,8 @@ export { SessionHandlers } from "./rpc/handlers.ts"
  * Every service of the context: `HeldSessions` (the sessions, whole: the core's own),
  * `SessionRequests` (a request answered by doing something, a launch card's), the
  * `ToolRegistry`, the `Quota`, the `PathCompletions` of `@`, the `SessionCommands` I run myself,
- * the `ReceiptChecks` (what a folder calls its checks) and the `SessionTasks` of each session.
+ * the `ReceiptChecks` (what a folder calls its checks), the `SessionTasks` of each session and the
+ * `Glimpses` of the last things each one did.
  * `OfferApprovals` (my yeses to an offer starting alone) is composed by the app, beside the port
  * `SessionSubagents` it reads.
  * Needs the `ClaudeCode`, `SessionNotices` and `WriteNotes` ports, `Home`, `Redactor`, `Preferences`, `ChildEnv`,
@@ -158,6 +161,7 @@ export { SessionHandlers } from "./rpc/handlers.ts"
  * `ChildProcessSpawner`.
  */
 export const SessionsLive = Layer.mergeAll(
+  Glimpses.layer,
   PathCompletions.layer,
   SessionCommands.layer,
   SessionTasks.layer,

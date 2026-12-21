@@ -6,6 +6,7 @@ import { KnownChecks } from "../receipts/checks.ts"
 import { Refused } from "../values/Refused.ts"
 import { WorkspaceId } from "../workspaces/Workspace.ts"
 import { COMMAND_LIMIT, RunningCommand } from "./Command.ts"
+import { SessionGlimpse } from "./Glimpse.ts"
 import { OfferSight, OfferStanding, SessionListen } from "./Listen.ts"
 import { QuotaView } from "./Quota.ts"
 import {
@@ -29,6 +30,15 @@ export class SessionRpcs extends RpcGroup.make(
   /** The sessions held, at once and then on every change. */
   Rpc.make("WatchSessions", {
     success: Schema.Array(Session),
+    stream: true,
+  }),
+  /**
+   * The last things each session did (`SessionGlimpse`): one element per session that changed,
+   * first one per held session with lines, then each change, two a second at most per session.
+   * Kept in memory only: nothing after a restart until a session does something again.
+   */
+  Rpc.make("WatchGlimpses", {
+    success: SessionGlimpse,
     stream: true,
   }),
   /**

@@ -2988,6 +2988,10 @@ export const SessionsService = Layer.effectContext(
 
       events: Stream.fromPubSub(events),
 
+      inMemory: Effect.sync(() =>
+        [...held.values()].map((one) => ({ sessionId: one.session.id, entries: [...one.entries] })),
+      ),
+
       answer: Effect.fn("sessions.HeldSessions.answer")(function* (id, requestId, given) {
         yield* Effect.annotateCurrentSpan(SPAN_ATTRIBUTES.session, id)
         const one = yield* find(id)
