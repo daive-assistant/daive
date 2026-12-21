@@ -4,6 +4,7 @@ import {
   type CatalogSnapshot,
   checkValue,
   effectiveBindings,
+  type FilterGrammar,
   type FilterSubject,
   filterMatches,
   fingerprint,
@@ -45,7 +46,10 @@ import {
   isBlock,
   LIMITS,
   type ParallelStep,
+  type RepeatStep,
   type Step,
+  spanMs,
+  type WaitStep,
   type WorkflowDocument,
 } from "../../shared/document.ts"
 import {
@@ -53,12 +57,15 @@ import {
   conditionName,
   gathered,
   grammarOf,
+  type Known,
   knownAt,
+  knownInside,
   type Ref,
   refOf,
   resolve,
   type Trusted,
   valueAt,
+  waitGrammarOf,
 } from "../../shared/refs.ts"
 import { outputsOf } from "../domain/defs.ts"
 
@@ -77,6 +84,15 @@ export const BUDGET_KEY = "$budget"
 
 /** The run's wait while some of its leaves wait (children, a time, a state). */
 export const STEPS_WAIT = "steps"
+
+/** How often a wait on a state reads its target again, when no event about it woke it before. */
+export const WAIT_EVERY_MS = 2 * 60_000
+
+/**
+ * How long a nap lasts at most before it looks at the time again: a nap is told by the clock of
+ * the wall, so that a laptop that slept (or a sandbox's clock moved on) wakes it at once.
+ */
+const NAP_STEP_MS = 5_000
 
 /** The delays before each new try of a read that failed. */
 const RETRY_DELAYS = ["10 seconds", "1 minute", "5 minutes"] as const
@@ -118,6 +134,13 @@ export interface EngineInput {
   /** The catalog of now: the actions' outputs and effects, the functions' effects. */
   readonly catalog: CatalogSnapshot
   readonly target: WorkflowTarget | null
+  /**
+   * The fields of the target `ref` as the catalog reads it now (never the run's stores, which
+   * would mark the run `readOutside`), with their trust; `null` when it cannot be read.
+   */
+  readonly readTarget: (ref: TargetRef) => Effect.Effect<Readonly<Record<string, Trusted>> | null>
+  /** Ends at the first event about `ref` dispatched after the time `since`. */
+  readonly nextEvent: (ref: TargetRef, since: number) => Effect.Effect<void>
 }
 
 /** How a leaf ended: done with its outputs, or skipped. */
@@ -165,7 +188,7 @@ const formOf = (title: Text, choices: ReadonlyArray<{ name: string; label: Text 
  */
 export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
   Effect.gen(function* () {
-    const { scope, document, catalog, target } = input
+    const { scope, document, catalog, target, readTarget, nextEvent } = input
     const heads = new Map(yield* scope.steps.all)
     const outputs = new Map<string, Readonly<Record<string, TrustedValue>>>()
     /** Writes a dry run held back: what reads them stops the try. */
@@ -184,6 +207,43 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       })
 
     const now = Clock.currentTimeMillis
+
+    /** The steps a `wait` names as its `fresh.since`: they keep the target's fields as they begin. */
+    const sinceIds = new Set(
+      allSteps(document.steps).flatMap(({ step }) =>
+        step.kind === "wait" && step.fresh !== undefined ? [step.fresh.since] : [],
+      ),
+    )
+
+    /** Sleeps until the wall clock says `at`, looking at it again every few seconds. */
+    const napUntil = (at: number) =>
+      Effect.gen(function* () {
+        while (true) {
+          const left = at - (yield* now)
+          if (left <= 0) return
+          yield* Effect.sleep(Math.min(left, NAP_STEP_MS))
+        }
+      })
+
+    /**
+     * The workflow's target read again now: its open data sources read it first (`refreshRow`,
+     * which marks nothing), then the catalog. `followed: false` when no source holds it.
+     */
+    const readAgain = (ref: TargetRef) =>
+      Effect.gen(function* () {
+        const followed = yield* scope.stores.refreshRow(ref.kind, ref.id)
+        const fields = yield* readTarget(ref)
+        return { followed, fields }
+      })
+
+    /** The target's fields as a step begins, for a later `fresh`; `null` without a target. */
+    const seenNow = Effect.gen(function* () {
+      if (target === null) return null
+      const read = yield* Effect.option(readAgain(target.ref))
+      const fields = Option.isSome(read) ? read.value.fields : yield* readTarget(target.ref)
+      if (fields === null) return null
+      return Object.fromEntries(Object.entries(fields).map(([name, one]) => [name, one.value]))
+    })
 
     // ——— Waiting leaves ———
 
@@ -328,7 +388,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           keptFrom: null,
           costUsd: null,
           took: mine?.took ?? null,
-          seen: null,
+          seen: mine?.seen ?? (sinceIds.has(step.id) ? yield* seenNow : null),
         }
         yield* put(head)
         const written = mine === undefined ? undefined : (yield* scope.steps.read(key)).inputs
@@ -690,11 +750,131 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return { _tag: "done", outputs: given }
       })
 
-    /** A step whose kind does not run yet. */
-    const notYet = (step: Step, frame: Frame, key: string, mine: RunStepHead | undefined) =>
+    // ——— Waits ———
+
+    /** What a wait gives: `met`, and the target's fields as it read them last. */
+    const waitOutputs = (
+      met: boolean,
+      fields: Readonly<Record<string, Trusted>> | null,
+    ): Readonly<Record<string, Trusted>> => ({ ...fields, met: { value: met, trust: "own" } })
+
+    /** A wait on a time (`for`), or until a condition on the target holds (`until`, `upTo`). */
+    const waitBody = (
+      step: WaitStep,
+      frame: Frame,
+      key: string,
+      mine: RunStepHead | undefined,
+    ): Effect.Effect<Outcome, StepFailure> =>
       Effect.gen(function* () {
-        yield* begin(key, step, frame, mine, {}, "")
-        return yield* new StepFailure({ message: text("step.notYet"), state: "failed" })
+        const print = fingerprint([
+          step.for ?? "",
+          step.until ?? "",
+          step.upTo ?? "",
+          JSON.stringify(step.fresh ?? null),
+        ])
+        const begun = yield* begin(key, step, frame, mine, {}, print)
+        // Its first time is kept: replayed after a restart, it waits for the same end.
+        const head: RunStepHead = { ...begun, state: "waiting" }
+        yield* put(head)
+        if (step.for !== undefined) {
+          const at = head.startedAt + (spanMs(step.for) ?? 0)
+          yield* whileWaiting(
+            key,
+            head.title,
+            scope.sleepUntil({ id: key, at, reason: text("wait.time", { at }) }),
+          )
+          const read = target === null ? null : yield* Effect.option(readAgain(target.ref))
+          const fields = read === null || Option.isNone(read) ? null : read.value.fields
+          return { _tag: "done", outputs: waitOutputs(true, fields) }
+        }
+        if (step.until === undefined || step.upTo === undefined) {
+          return yield* new StepFailure({ message: text("issue.waitNoLimit"), state: "failed" })
+        }
+        if (target === null) {
+          return yield* new StepFailure({ message: text("issue.waitNoTarget"), state: "failed" })
+        }
+        const ref = target.ref
+        const until = step.until
+        const deadline = head.startedAt + (spanMs(step.upTo) ?? 0)
+        const known = knownAt(document, step.id, catalog).filter((one) =>
+          one.ref.startsWith("target."),
+        )
+        const grammar = waitGrammarOf(known)
+        // What `fresh.field` was when `since` began, in the same block: the same value is old.
+        const fresh = step.fresh
+        const seen = fresh === undefined ? null : (heads.get(frame.prefix + fresh.since)?.seen ?? null)
+        const old =
+          fresh !== undefined && seen !== null && fresh.field in seen
+            ? JSON.stringify(seen[fresh.field] ?? null)
+            : null
+        const failed = (message: Text) => new StepFailure({ message, state: "failed" })
+        return yield* whileWaiting(
+          key,
+          head.title,
+          Effect.gen(function* () {
+            while (true) {
+              const readAt = yield* now
+              const read = yield* readAgain(ref).pipe(
+                Effect.mapError((refused) => failed(refused.message)),
+              )
+              if (!read.followed) return yield* failed(text("step.notFollowed", { target: ref.label }))
+              const fields = read.fields ?? {}
+              const subject = subjectOf(known, (one) => {
+                const [field, ...rest] = one.path
+                const found = field === undefined ? undefined : fields[field]
+                return found === undefined ? null : { value: valueAt(found.value, rest), trust: found.trust }
+              })
+              const met = yield* holds(grammar, until, subject)
+              const isNew =
+                old === null || fresh === undefined
+                  ? true
+                  : JSON.stringify(fields[fresh.field]?.value ?? null) !== old
+              if (met && isNew) return { _tag: "done", outputs: waitOutputs(true, fields) } as const
+              // `upTo` passed, maybe while the laptop slept: it read once more, and gives up.
+              if (readAt >= deadline) {
+                return { _tag: "done", outputs: waitOutputs(false, fields) } as const
+              }
+              const after = yield* now
+              yield* Effect.raceFirst(
+                nextEvent(ref, after),
+                napUntil(Math.min(readAt + WAIT_EVERY_MS, deadline)),
+              )
+            }
+          }),
+        )
+      })
+
+    // ——— Repeat ———
+
+    /**
+     * Turn `n` runs the block's steps under `<key>[n].`, `turn` being `n`; after each turn, `until`
+     * is read. True: done. Past `upTo` turns, the step fails.
+     */
+    const repeatBody = (step: RepeatStep, frame: Frame, key: string) =>
+      Effect.gen(function* () {
+        const known = knownInside(document, step, catalog)
+        const grammar = grammarOf(known)
+        for (let n = 1; n <= step.upTo; n++) {
+          const turn: Frame = {
+            prefix: `${key}[${n}].`,
+            parent: key,
+            item: frame.item,
+            turn: n,
+            readers: new Map(frame.readers),
+          }
+          yield* runSteps(step.steps, turn)
+          // Read from outside, a step of the `repeat` is that of its last turn.
+          for (const { step: inner } of allSteps(step.steps)) {
+            const reader = turn.readers.get(inner.id)
+            if (reader !== undefined) frame.readers.set(inner.id, reader)
+          }
+          const subject = subjectOf(known, (ref) => readRef(turn, ref))
+          if (yield* holds(grammar, step.until, subject)) return
+        }
+        return yield* new StepFailure({
+          message: text("step.notGreen", { turns: step.upTo }),
+          state: "failed",
+        })
       })
 
     /** A write that may have left before Daive stopped: never sent again without my word. */
@@ -720,8 +900,10 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           return functionBody(step, frame, key, mine)
         case "ask":
           return askBody(step, frame, key, mine)
+        case "wait":
+          return waitBody(step, frame, key, mine)
         default:
-          return notYet(step, frame, key, mine)
+          return Effect.die(new Error(`${step.kind} is a block, not a leaf`))
       }
     }
 
@@ -770,13 +952,16 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         return yield* afterEnd(step, heads.get(key) as RunStepHead)
       })
 
-    /** The value of a condition's fields at `step`, by their name in the condition. */
-    const subjectAt = (frame: Frame, step: Step): FilterSubject => {
+    /** The value of a condition's fields among `known`, by their name in the condition. */
+    const subjectOf = (
+      known: ReadonlyArray<Known>,
+      read: (ref: Ref) => Trusted | null,
+    ): FilterSubject => {
       const subject: Record<string, SubjectValue> = {}
-      for (const known of knownAt(document, step.id, catalog)) {
-        const value = readRef(frame, refOf(known.ref))?.value ?? null
-        const name = conditionName(known.ref)
-        if (isListType(known.type)) {
+      for (const one of known) {
+        const value = read(refOf(one.ref))?.value ?? null
+        const name = conditionName(one.ref)
+        if (isListType(one.type)) {
           subject[`${name}.count`] = Array.isArray(value) ? value.length : null
         } else {
           subject[name] = subjectValueOf(value)
@@ -784,6 +969,23 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       }
       return subject
     }
+
+    /** The value of a condition's fields at `step`, by their name in the condition. */
+    const subjectAt = (frame: Frame, step: Step): FilterSubject =>
+      subjectOf(knownAt(document, step.id, catalog), (ref) => readRef(frame, ref))
+
+    /** Whether `condition` holds on `subject`; a condition that cannot be read fails the step. */
+    const holds = (grammar: FilterGrammar, condition: string, subject: FilterSubject) =>
+      Effect.gen(function* () {
+        const parsed = parseFilter(grammar, condition)
+        if (parsed._tag === "Error") {
+          return yield* new StepFailure({
+            message: text("step.conditionWrong", { reason: parsed.error.message }),
+            state: "failed",
+          })
+        }
+        return filterMatches(grammar, parsed.filter, subject, null)
+      })
 
     const ifBody = (step: IfStep, frame: Frame, key: string, mine: RunStepHead | undefined) =>
       Effect.gen(function* () {
@@ -888,7 +1090,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
               ? parallelBody(step, frame, key)
               : step.kind === "each"
                 ? eachBody(step, frame, key, mine)
-                : Effect.fail(new StepFailure({ message: text("step.notYet"), state: "failed" }))
+                : repeatBody(step, frame, key)
         const exit = yield* Effect.exit(body)
         if (Exit.isSuccess(exit)) {
           if (!over) yield* end(key, { state: "done" })

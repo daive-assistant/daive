@@ -1,5 +1,5 @@
-import type { CatalogSnapshot, Trust } from "@daive/sdk/contracts"
-import { type ActionKind, Catalog, RunFailed, type RunScope } from "@daive/sdk/server"
+import type { CatalogSnapshot, TargetRef, Trust } from "@daive/sdk/contracts"
+import { type ActionKind, Catalog, Events, RunFailed, type RunScope } from "@daive/sdk/server"
 import { Effect, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Trusted } from "../../shared/refs.ts"
@@ -24,6 +24,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
   const files = yield* WorkflowFiles
   const frozen = yield* FrozenCopies
   const catalog = yield* Catalog
+  const events = yield* Events
 
   /** The copy the run runs: the one it froze, or the workflow of now, frozen as it begins. */
   const copyOf = (scope: RunScope) =>
@@ -43,23 +44,41 @@ export const makeWorkflowKind = Effect.gen(function* () {
       return copy
     })
 
+  /**
+   * The fields of the target `ref` as the catalog reads it now, with their trust; `null` when it
+   * cannot be read. Never through the run's stores, which would mark the run `readOutside`.
+   */
+  const fieldsOf = (ref: TargetRef, snapshot: CatalogSnapshot) =>
+    Effect.gen(function* () {
+      const read = yield* Effect.option(catalog.resolve({ kind: ref.kind, id: ref.id }))
+      if (Option.isNone(read)) return null
+      const info = snapshot.targetKinds.find((one) => one.kind === ref.kind)
+      const outside = read.value.outside === true
+      const fields: Record<string, Trusted> = {}
+      for (const [name, value] of Object.entries(read.value.values)) {
+        const declared: Trust = info?.fields.find((one) => one.name === name)?.trust ?? "own"
+        fields[name] = { value, trust: outside && declared === "team" ? "outside" : declared }
+      }
+      fields.title ??= { value: read.value.title, trust: outside ? "outside" : "team" }
+      return fields
+    })
+
+  /** Ends at the first event about `ref` dispatched after `since`. */
+  const nextEvent = (ref: TargetRef, since: number) =>
+    events.follow({ at: since, id: "" }).pipe(
+      Stream.filter(
+        (event) => event.entity?.kind === ref.kind && String(event.entity.id) === String(ref.id),
+      ),
+      Stream.runHead,
+      Effect.asVoid,
+    )
+
   /** The run's target as it is now, with its fields and their trust; `null` without one. */
   const targetOf = (scope: RunScope, snapshot: CatalogSnapshot) =>
     Effect.gen(function* () {
       const ref = Object.values(scope.run.targets).flat()[0]
       if (ref === undefined) return null
-      const read = yield* Effect.option(catalog.resolve({ kind: ref.kind, id: ref.id }))
-      const info = snapshot.targetKinds.find((one) => one.kind === ref.kind)
-      const fields: Record<string, Trusted> = {}
-      if (Option.isSome(read)) {
-        const outside = read.value.outside === true
-        for (const [name, value] of Object.entries(read.value.values)) {
-          const declared: Trust = info?.fields.find((one) => one.name === name)?.trust ?? "own"
-          fields[name] = { value, trust: outside && declared === "team" ? "outside" : declared }
-        }
-        fields.title ??= { value: read.value.title, trust: outside ? "outside" : "team" }
-      }
-      const target: WorkflowTarget = { ref, fields }
+      const target: WorkflowTarget = { ref, fields: (yield* fieldsOf(ref, snapshot)) ?? {} }
       return target
     })
 
@@ -74,7 +93,14 @@ export const makeWorkflowKind = Effect.gen(function* () {
         ),
       )
       const target = yield* targetOf(scope, snapshot)
-      yield* runEngine({ scope, document: copy.document, catalog: snapshot, target })
+      yield* runEngine({
+        scope,
+        document: copy.document,
+        catalog: snapshot,
+        target,
+        readTarget: (ref) => fieldsOf(ref, snapshot),
+        nextEvent,
+      })
     })
 
   const kind: ActionKind = {
