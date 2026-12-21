@@ -37,6 +37,7 @@ import { type KnownAction, nearActionsOf, sentenceOf } from "../../shared/senten
 import { createScheduleAtom } from "../data/atoms.ts"
 import { startLineOf } from "../model/startLine.ts"
 import { volumeOf } from "../model/volume.ts"
+import { LastWeek, MissedLine } from "./LastWeek.tsx"
 import type { ScheduleWorld } from "./world.ts"
 
 /** How many next times the sentence says. */
@@ -325,6 +326,12 @@ export const SentenceLine = ({
                   ? t("sentence.lateAny")
                   : t("sentence.late", { minutes: late.within })}
             </p>
+          )}
+          {when === null || once !== null ? null : (
+            <>
+              <MissedLine when={when} late={late} now={world.now} zone={world.zone} />
+              <LastWeek when={when} late={late} now={world.now} zone={world.zone} />
+            </>
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-subtle pt-2">
             <p

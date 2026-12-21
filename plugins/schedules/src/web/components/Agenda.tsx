@@ -21,18 +21,50 @@ const NowLine = ({ now }: { readonly now: number }) => {
   )
 }
 
-/** The lines of a day in order, today's « now » line before the first one to come. */
-const rowsWithNow = (day: AgendaDay): ReadonlyArray<Row | "now"> => {
+/** A grey band of today: Daive was not running from `from` to `to`. */
+interface Band {
+  readonly _tag: "Band"
+  readonly from: number
+  readonly to: number
+}
+
+/** « ░ 00:00 to 08:41  Daive was not running »: not a line the keyboard walks. */
+const BandLine = ({ band }: { readonly band: Band }) => {
+  const t = useT(ScheduleMessages)
+  const f = useFormatters()
+  return (
+    <li className="flex items-center gap-3 rounded-md bg-sunken px-2 py-1 text-small text-secondary">
+      <span className="w-12 shrink-0 font-mono" aria-hidden>
+        ░
+      </span>
+      <span className="w-40 shrink-0 truncate">
+        {t("agenda.notRunningSpan", { from: f.time(band.from), to: f.time(band.to) })}
+      </span>
+      <span className="min-w-0 flex-1">{t("agenda.notRunning")}</span>
+    </li>
+  )
+}
+
+/**
+ * The lines of a day in order, today's grey bands among them by time, and today's « now » line
+ * before the first one to come.
+ */
+const rowsWithNow = (day: AgendaDay): ReadonlyArray<Row | Band | "now"> => {
   if (!day.today) return day.rows
   const at = day.rows.findIndex((row) => !isPast(row))
   const cut = at === -1 ? day.rows.length : at
-  return [...day.rows.slice(0, cut), "now", ...day.rows.slice(cut)]
+  const past: Array<Row | Band> = [
+    ...day.rows.slice(0, cut),
+    ...day.bands.map((band): Band => ({ _tag: "Band", ...band })),
+  ]
+  past.sort((a, b) => ("from" in a ? a.from : a.at) - ("from" in b ? b.from : b.at))
+  return [...past, "now", ...day.rows.slice(cut)]
 }
 
 /**
  * The agenda (screen 1): the days from this morning on, today's « now » line between what
  * happened and what comes, at most 20 lines a day and how many more. A day with nothing to come
- * is left out, today apart. With a schedule open (`focus`), only its lines stay clear.
+ * is left out, today apart. Today's hours when Daive was not running are grey bands. With a schedule open (`focus`), only its lines stay clear.
  */
 export const Agenda = ({
   days,
@@ -70,6 +102,8 @@ export const Agenda = ({
               {rowsWithNow(day).map((row) =>
                 row === "now" ? (
                   <NowLine key="now" now={now} />
+                ) : row._tag === "Band" ? (
+                  <BandLine key={`band:${row.from}`} band={row} />
                 ) : (
                   <AgendaRow
                     key={rowKeyOf(row)}

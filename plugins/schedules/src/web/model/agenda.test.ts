@@ -217,3 +217,38 @@ describe("the agenda", () => {
     expect(after[0]?.rows[0]).toMatchObject({ _tag: "Ran", at: rung })
   })
 })
+
+describe("the agenda and when Daive ran", () => {
+  const DAY = 24 * HOUR
+  /** Two weeks of days from 07:45 to 18:30; today from 08:41. */
+  const presence = [
+    ...Array.from({ length: 14 }, (_, index) => ({
+      from: MIDNIGHT - (14 - index) * DAY + 7.75 * HOUR,
+      to: MIDNIGHT - (14 - index) * DAY + 18.5 * HOUR,
+      after: index === 0 ? null : ("asleep" as const),
+    })),
+    { from: MIDNIGHT + 8 * HOUR + 41 * MINUTE, to: NOW - MINUTE, after: "off" as const },
+  ]
+
+  it("bands today's hours when Daive was not running, from the first span known", () => {
+    const [today, tomorrow] = agendaOf(input({ presence }))
+    expect(today?.bands).toEqual([{ from: MIDNIGHT, to: MIDNIGHT + 8 * HOUR + 41 * MINUTE }])
+    expect(tomorrow?.bands).toEqual([])
+    expect(agendaOf(input())[0]?.bands).toEqual([])
+  })
+
+  it("tells a time to come when Daive is usually off, and only then", () => {
+    const days = agendaOf(
+      input({
+        presence,
+        schedules: [schedule("tidy", daily("07:00")), schedule("review", daily("09:00"))],
+      }),
+    )
+    const tomorrow = days[1]?.rows ?? []
+    expect(tomorrow.find((row) => row.name === "tidy")).toMatchObject({
+      _tag: "Next",
+      usuallyOff: { on: 0, of: 10, time: "07:00", weekend: false },
+    })
+    expect(tomorrow.find((row) => row.name === "review")).not.toHaveProperty("usuallyOff")
+  })
+})

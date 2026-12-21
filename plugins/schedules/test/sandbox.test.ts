@@ -9,14 +9,17 @@ import {
 import {
   type AutomationsView,
   type CatalogSnapshot,
+  DEFAULT_LATE,
   type Firing,
   type RuleView,
   subjectKey,
   type Workspace,
 } from "@daive/sdk/contracts"
+import { formatters } from "@daive/sdk/i18n"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
+import { ScheduleMessages } from "../src/messages.ts"
 import { BROKEN, MERGED_YESTERDAY, PUSHED } from "../src/sandbox/index.ts"
 import {
   momentOf,
@@ -24,6 +27,7 @@ import {
   SchedulesPlugin,
   workspaceOfEntry,
 } from "../src/shared/index.ts"
+import { lastWeekOf } from "../src/web/model/lastWeek.ts"
 import { type ScheduleState, stateOf } from "../src/web/model/state.ts"
 
 // The real app, its sandbox and its seeds: slower than the default under load.
@@ -285,5 +289,32 @@ describe("the schedules' sandbox", () => {
         home,
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    "replays « every weekday at 8 » on the seed's two weeks: 3 at 08:00, 2 when Daive opened",
+    () =>
+      onSandbox(
+        Effect.gen(function* () {
+          const { core } = yield* clients
+          const presence = yield* core.ListPresence({ days: 14 })
+          const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+          const week = lastWeekOf({
+            when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["08:00"] },
+            late: DEFAULT_LATE,
+            presence,
+            now: Date.now(),
+            zone,
+          })
+          assert.strictEqual(week._tag, "Week")
+          if (week._tag !== "Week") return
+          const { summary } = week
+          const said = ScheduleMessages.messages.en["lastWeek.summary"](
+            { ...summary, at: summary.onTimeAt ?? "" },
+            formatters("en"),
+          )
+          assert.strictEqual(said, "Ran 5 of 5: 3 at 08:00, 2 when Daive opened")
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   )
 })

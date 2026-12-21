@@ -1,7 +1,8 @@
-import { WATCH_FIRINGS_LIMIT } from "@daive/sdk/contracts"
+import { PRESENCE_DAYS, WATCH_FIRINGS_LIMIT } from "@daive/sdk/contracts"
 import {
   automationsAtom,
   catalogValueAtom,
+  clockAtom,
   DaiveClient,
   type NavBadge,
   type PluginClient,
@@ -63,6 +64,22 @@ export const firingsAtom = Atom.family((after: number) =>
 export const agendaRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
   rule: { owner: PLUGIN_ID },
   limit: AGENDA_RUNS,
+})
+
+/** `ListPresence`, read once for each change of the clock's presence (`presenceChangedAt`). */
+const presenceAtChangeAtom = Atom.family((_changedAt: number | null) =>
+  DaiveClient.query("ListPresence", { days: PRESENCE_DAYS }),
+)
+
+/**
+ * When Daive ran over the last two weeks (`ListPresence`), the oldest first: read again when a
+ * span of presence begins (`presenceChangedAt` of `clockAtom`), not each time the current one
+ * grows.
+ */
+export const presenceAtom = Atom.make((get) => {
+  const clock = get(clockAtom)
+  const changedAt = AsyncResult.isSuccess(clock) ? clock.value.presenceChangedAt : null
+  return get(presenceAtChangeAtom(changedAt))
 })
 
 /** My preferences, for the pause of the automations (Settings › Automations). */

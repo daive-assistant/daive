@@ -258,6 +258,57 @@ export const ScheduleMessages = defineMessages("schedules", {
       p.n <= 1 ? p.distance : `${p.distance}, then ${f.number(p.n - 1)} more times`,
     "agenda.error": "Could not read what ran today.",
 
+    "agenda.notRunning": "Daive was not running",
+    "agenda.notRunningSpan": (p: { from: string; to: string }) => `${p.from} to ${p.to}`,
+    "agenda.usuallyOff": "Daive usually off",
+    "agenda.usuallyOffWeekdays": (p: { time: string; off: number; of: number }, f: Formatters) =>
+      `Daive was not running at ${p.time} on ${f.number(p.off)} of the last ${f.number(p.of)} weekdays`,
+    "agenda.usuallyOffWeekend": (p: { time: string; off: number; of: number }, f: Formatters) =>
+      `Daive was not running at ${p.time} on ${f.number(p.off)} of the last ${f.number(p.of)} weekend days`,
+    "agenda.presenceError": "Could not read when Daive ran.",
+
+    // Last week in Daive: the schedule replayed on when Daive really ran
+    "lastWeek.title": "Last week in Daive",
+    "lastWeek.ran": (p: { ran: number; of: number }, f: Formatters) =>
+      `Ran ${f.number(p.ran)} of ${f.number(p.of)}`,
+    "lastWeek.summary": (
+      p: { ran: number; of: number; onTime: number; at: string; late: number; missed: number },
+      f: Formatters,
+    ) => {
+      const parts: Array<string> = []
+      if (p.onTime > 0) {
+        parts.push(
+          p.at === "" ? `${f.number(p.onTime)} on time` : `${f.number(p.onTime)} at ${p.at}`,
+        )
+      }
+      if (p.late > 0) parts.push(`${f.number(p.late)} when Daive opened`)
+      if (p.missed > 0) parts.push(`${f.number(p.missed)} missed`)
+      const head = `Ran ${f.number(p.ran)} of ${f.number(p.of)}`
+      return parts.length === 0 ? head : `${head}: ${parts.join(", ")}`
+    },
+    "lastWeek.dense": (p: { ran: number; of: number }, f: Formatters) =>
+      `Ran ${f.number(p.ran)} of ${f.number(p.of)} last week`,
+    "lastWeek.nothingDue": "Nothing would have been due last week.",
+    "lastWeek.measured":
+      "What it would have done on my last week, measured while Daive ran for this project.",
+    "lastWeek.none": "Last week in Daive appears once Daive has run for a day.",
+    "lastWeek.short": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, { one: "Only 1 day known.", other: `Only ${f.number(p.n)} days known.` }),
+    "lastWeek.error": "Could not read when Daive ran.",
+    "lastWeek.onTime": (p: { time: string }) => p.time,
+    "lastWeek.late": (p: { time: string }) => `${p.time}, when Daive opened`,
+    "lastWeek.missedOff": (p: { time: string }) => `Missed ${p.time}: Daive was not running`,
+    "lastWeek.missedAsleep": (p: { time: string }) => `Missed ${p.time}: this Mac was asleep`,
+    "lastWeek.dayDense": (p: { ran: number; of: number }, f: Formatters) =>
+      `Ran ${f.number(p.ran)} of ${f.number(p.of)}`,
+    "lastWeek.dayNone": "Nothing due",
+    "lastWeek.drawing": "The week, drawn",
+    "sentence.missedOff": (p: { day: string; until: string }) =>
+      `Missed on ${p.day}: Daive was not running until ${p.until}.`,
+    "sentence.missedAsleep": (p: { day: string; until: string }) =>
+      `Missed on ${p.day}: this Mac was asleep until ${p.until}.`,
+    "pane.lastWeek": "Last week",
+
     // The page's states
     "page.automationsPaused": "Automations are paused: nothing starts.",
     "page.automationsSettings": "Settings",

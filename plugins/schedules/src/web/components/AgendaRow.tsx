@@ -1,12 +1,34 @@
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { StatusBadge } from "@daive/sdk/ui"
 import { RunStatusBadge } from "@daive/sdk/web"
-import { CircleCheck, CircleSlash, Repeat2, SkipForward, TimerReset } from "lucide-react"
+import {
+  CircleCheck,
+  CircleSlash,
+  Repeat2,
+  SkipForward,
+  TimerReset,
+  TriangleAlert,
+} from "lucide-react"
 import { ScheduleMessages } from "../../messages.ts"
-import type { AgendaRow as Row } from "../model/agenda.ts"
+import type { AgendaRow as Row, Usual } from "../model/agenda.ts"
 
 /** The key of a line of the agenda, stable while it stays. */
 export const rowKeyOf = (row: Row): string => `${row._tag}:${row.name}:${row.at}`
+
+/** « ⚠ Daive usually off », and why: on how many of the last days it was not running then. */
+const UsuallyOff = ({ usual }: { readonly usual: Usual }) => {
+  const t = useT(ScheduleMessages)
+  const words = { time: usual.time, off: usual.of - usual.on, of: usual.of }
+  const why = usual.weekend
+    ? t("agenda.usuallyOffWeekend", words)
+    : t("agenda.usuallyOffWeekdays", words)
+  return (
+    <span title={why} className="inline-flex items-center gap-1">
+      <StatusBadge tone="warning" icon={TriangleAlert} label={t("agenda.usuallyOff")} />
+      <span className="sr-only">{why}</span>
+    </span>
+  )
+}
 
 /** What a line says after its label: how it went, or when it comes. */
 const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
@@ -63,7 +85,12 @@ const Outcome = ({ row, now }: { readonly row: Row; readonly now: number }) => {
         />
       )
     case "Next":
-      return <span className="text-secondary">{f.distance(row.at, now)}</span>
+      return (
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-secondary">{f.distance(row.at, now)}</span>
+          {row.usuallyOff === undefined ? null : <UsuallyOff usual={row.usuallyOff} />}
+        </span>
+      )
     case "NextMany":
       return (
         <span className="text-secondary">
