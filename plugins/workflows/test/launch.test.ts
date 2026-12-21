@@ -34,13 +34,13 @@ const THREE_REVIEWERS: WorkflowDocument = {
 
 describe("a workflow in the authored folder", () => {
   it.live(
-    "three-reviewers.json starts from a merge request",
+    "a workflow placed in the folder starts from a merge request",
     () =>
       withHome((home) =>
         onReady(
           Effect.gen(function* () {
-            place(yield* homeOf, "three-reviewers", THREE_REVIEWERS)
-            const run = yield* launch("three-reviewers")
+            place(yield* homeOf, "three-reviews", THREE_REVIEWERS)
+            const run = yield* launch("three-reviews")
             const started = yield* runWhen(run, (it) => it.status !== "queued")
             assert.notInclude(["failed", "interrupted"], started.status)
             assert.deepInclude(
