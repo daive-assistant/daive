@@ -6,6 +6,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { ArrowUpRight, Clock, Play, Send } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { ClashCard } from "../../radar/index.ts"
 import { ApprovalView, movesOf, resumeRunAtom, WaitView } from "../../runs/index.ts"
 import {
   answerSettling,
@@ -359,6 +360,9 @@ export const DeskCard = ({
           <RunBody item={item} id={source.id} wait={source.wait} onAnswered={onAnswered} />
         ) : source._tag === "Session" ? (
           <SessionBody item={item} session={source.id} onAnswered={onAnswered} />
+        ) : source._tag === "Collision" ? (
+          // The conflict a merge would hit, decided here: I never decide without seeing the blocks.
+          <ClashCard id={source.id} takeFocus onClose={() => onAnswered(item.id)} />
         ) : null}
       </div>
       <footer className="flex flex-wrap items-center gap-2">
@@ -391,7 +395,7 @@ export const DeskCard = ({
           href={hrefOf(item.href)}
           onClick={() => onOpenPage?.(item)}
         >
-          {session === null ? t("openRun") : t("openSession")}
+          {session === null && source._tag !== "Collision" ? t("openRun") : t("openSession")}
         </Button>
         {lost ? <span className="text-small text-tertiary">{t("reconnecting")}</span> : null}
       </footer>

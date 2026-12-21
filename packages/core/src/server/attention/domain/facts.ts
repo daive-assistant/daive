@@ -2,7 +2,10 @@ import {
   type AttentionItem,
   AttentionMessages,
   CORE_SOURCE,
+  type Collision,
+  isRealClash,
   isRunUnderWay,
+  isUnderWay,
   isWaitForMe,
   literal,
   type Notification,
@@ -39,14 +42,15 @@ export interface AnsweredReviewInput {
 }
 
 /**
- * What the desk is computed from: the sessions held, the runs, the core's unread notices, and the
- * reviews Claude answered.
+ * What the desk is computed from: the sessions held, the runs, the core's unread notices, the
+ * reviews Claude answered, and the collisions the radar shows.
  */
 export interface AttentionInputsValue {
   readonly sessions: ReadonlyArray<Session>
   readonly runs: ReadonlyArray<Run>
   readonly notices: ReadonlyArray<Notification>
   readonly reviews: ReadonlyArray<AnsweredReviewInput>
+  readonly collisions: ReadonlyArray<Collision>
 }
 
 /** How long a title may be on a line. */
@@ -60,6 +64,10 @@ const RUN_NOTICE_KEY = "run:"
 const SESSION_FAILED = "session.failed"
 const SESSION_FINISHED = "session.finished"
 const RUN_SUCCEEDED = "run.succeeded"
+
+/** The id of a collision's line: hiding it holds until it ends and starts again (its `since` moves). */
+export const collisionLineId = (collision: Pick<Collision, "id" | "since">): string =>
+  `collision:${collision.id}@${collision.since}`
 
 const sessionHref = (id: string): string => `/sessions/${id}`
 const runHref = (id: string): string => `/runs/${id}`
@@ -179,6 +187,9 @@ const afterPrefix = (key: string | null, prefix: string): string | null =>
  *    with a request has no line of rules 5 and 6.
  * 8. A review Claude answered, with notes I did not settle, while its session does not work and
  *    has no request (unless I hid it): it is the session's line, which then has none of rule 6.
+ * 9. A collision of two worktrees (unless I hid it) while I did not tell both, or I did and the
+ *    sessions of both sides rest: told, it is in their hands, and comes back only if it is still
+ *    there when they stop.
  */
 export const factsOf = (
   inputs: AttentionInputsValue,
@@ -364,6 +375,44 @@ export const factsOf = (
       }),
       source: { _tag: "Review", session: session.id, round: review.round },
       href: `${sessionHref(session.id)}/changes`,
+    })
+  }
+
+  // 9. The collisions of two worktrees.
+  const sessionOfSide = (side: Collision["a"]): ReadonlyArray<Session> =>
+    side.sessions.flatMap((id) => {
+      const held = sessions.get(id)
+      return held === undefined ? [] : [held]
+    })
+  // A side works while a turn is under way or a request waits: its open process alone does not.
+  const works = (side: Collision["a"]): boolean =>
+    sessionOfSide(side).some((one) => isUnderWay(one.status) || one.pending.length > 0)
+  for (const collision of inputs.collisions) {
+    const id = collisionLineId(collision)
+    if (hidden.has(id)) continue
+    if (collision.told !== null && (works(collision.a) || works(collision.b))) continue
+    const first = collision.files.find(isRealClash) ?? collision.files[0]
+    const titleOfSide = (side: Collision["a"]): string => {
+      const lead = sessions.get(side.sessions[0] ?? "")
+      return plainLine(lead?.title ?? side.branch ?? side.folder.split("/").at(-1) ?? "", TITLE_MAX)
+    }
+    facts.push({
+      id,
+      group: "review",
+      source: { _tag: "Collision", id: collision.id },
+      title: AttentionMessages.text("title.collision"),
+      context: AttentionMessages.text("context.collision", {
+        a: titleOfSide(collision.a),
+        b: titleOfSide(collision.b),
+        path: plainLine(first?.path ?? "", TITLE_MAX),
+        more: Math.max(0, collision.files.length + collision.moreFiles - 1),
+      }),
+      why: AttentionMessages.text(collision.told === null ? "why.collision" : "why.collisionTold"),
+      since: collision.since,
+      expiresAt: null,
+      href: `${sessionHref(collision.a.sessions[0] ?? "")}/changes`,
+      done: "hide",
+      flagged: false,
     })
   }
 

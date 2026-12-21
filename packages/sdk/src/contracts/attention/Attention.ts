@@ -31,7 +31,7 @@ export const AttentionSource = Schema.TaggedUnion({
   Session: { id: Schema.String },
   /** Claude answered my review: `round` is its number in the session. */
   Review: { session: Schema.String, round: Schema.Number },
-  /** Two sessions are about to get in each other's way (emitted by the radar, not yet). */
+  /** Two sessions change the same lines in two worktrees: the radar's collision `id`. */
   Collision: { id: Schema.String },
   /** A plugin's row: not emitted in this version. */
   Row: { plugin: Schema.String, kind: Schema.String, id: Schema.String },
@@ -43,7 +43,7 @@ export class AttentionItem extends Schema.Class<AttentionItem>("AttentionItem")(
   /**
    * One per occurrence: `request:<session>:<request>`, `run:<id>:<wait>`, `run:<id>:waiting`,
    * `run:<id>:approval`, `run:<id>:<status>@<at>`, `notice:<id>`, `session-cut:<id>@<updatedAt>`,
-   * `review:<session>:<round id>@<answeredAt>`.
+   * `review:<session>:<round id>@<answeredAt>`, `collision:<id>@<since>`.
    */
   id: Schema.String,
   group: AttentionGroup,

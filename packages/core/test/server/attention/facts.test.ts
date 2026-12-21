@@ -1,5 +1,6 @@
 import {
   AttentionMessages,
+  type Collision,
   literal,
   ME_GRANT,
   Notification,
@@ -130,10 +131,106 @@ const inputs = (more: Partial<AttentionInputsValue>): AttentionInputsValue => ({
   runs: [],
   notices: [],
   reviews: [],
+  collisions: [],
+  ...more,
+})
+
+/** A collision of two sessions, `fix` and `sso`, on `src/auth/session.ts` and one more file. */
+const collision = (more: Partial<Collision> = {}): Collision => ({
+  id: "api:0123456789ab",
+  workspace: "api",
+  a: { folder: "/work/fix", branch: "fix", sessions: ["fix"] },
+  b: { folder: "/work/sso", branch: "sso", sessions: ["sso"] },
+  base: "3f2c1a7",
+  files: [
+    { path: "src/auth/session.ts", kind: "content", blocks: [], moreBlocks: 0 },
+    { path: "src/auth/token.ts", kind: "content", blocks: [], moreBlocks: 0 },
+  ],
+  moreFiles: 0,
+  since: 50,
+  checkedAt: 60,
+  seen: "seen",
+  told: null,
   ...more,
 })
 
 const ids = (facts: ReadonlyArray<Fact>) => facts.map((fact) => fact.id)
+
+describe("factsOf: a collision of two worktrees", () => {
+  const sessions = [
+    session("fix", { title: "Fix token refresh" }),
+    session("sso", { title: "Add SSO login" }),
+  ]
+
+  it("is one line of the review group, by its sessions, its first file and its since", () => {
+    const [fact, ...others] = factsOf(inputs({ sessions, collisions: [collision()] }))
+    assert.deepStrictEqual(others, [])
+    assert.strictEqual(fact?.id, "collision:api:0123456789ab@50")
+    assert.strictEqual(fact?.group, "review")
+    assert.deepStrictEqual(fact?.source, { _tag: "Collision", id: "api:0123456789ab" })
+    assert.strictEqual(fact?.since, 50)
+    assert.strictEqual(fact?.done, "hide")
+    assert.deepStrictEqual(fact?.title, AttentionMessages.text("title.collision"))
+    assert.deepStrictEqual(
+      fact?.context,
+      AttentionMessages.text("context.collision", {
+        a: "Fix token refresh",
+        b: "Add SSO login",
+        path: "src/auth/session.ts",
+        more: 1,
+      }),
+    )
+    assert.deepStrictEqual(fact?.why, AttentionMessages.text("why.collision"))
+  })
+
+  it("leaves the desk once I told both, while a side still works", () => {
+    const told = collision({ told: { at: 70, keeps: "a" } })
+    for (const working of [
+      session("sso", { status: "running" }),
+      session("sso", { pending: [request("q")] }),
+    ]) {
+      assert.deepStrictEqual(
+        ids(factsOf(inputs({ sessions: [session("fix"), working], collisions: [told] }))),
+        ["request:sso:q"].filter(() => working.pending.length > 0),
+      )
+    }
+  })
+
+  it("comes back with its own words when both sides rest and it is still there", () => {
+    const told = collision({ told: { at: 70, keeps: "a" } })
+    // An open process alone is not work: the turn is over.
+    const rest = [session("fix", { live: true }), session("sso", { live: true })]
+    const [fact] = factsOf(inputs({ sessions: rest, collisions: [told] }))
+    assert.strictEqual(fact?.id, "collision:api:0123456789ab@50")
+    assert.deepStrictEqual(fact?.why, AttentionMessages.text("why.collisionTold"))
+  })
+
+  it("goes when I hid it, and comes back as another line when it starts again", () => {
+    const hidden = new Set(["collision:api:0123456789ab@50"])
+    assert.deepStrictEqual(
+      ids(factsOf(inputs({ sessions, collisions: [collision()] }), hidden)),
+      [],
+    )
+    assert.deepStrictEqual(
+      ids(factsOf(inputs({ sessions, collisions: [collision({ since: 90 })] }), hidden)),
+      ["collision:api:0123456789ab@90"],
+    )
+  })
+
+  it("is hidden by its done, and ranks with what is done and unread", () => {
+    const value = inputs({ sessions, collisions: [collision()] })
+    const facts = factsOf(value)
+    assert.deepStrictEqual(doneOf(value, facts, ["collision:api:0123456789ab@50"]), {
+      dismiss: [],
+      read: [],
+      hide: ["collision:api:0123456789ab@50"],
+    })
+    assert.deepStrictEqual(
+      rank(facts, new Map(), 100).items.map((item) => item.tier),
+      ["review"],
+    )
+  })
+})
 
 describe("factsOf", () => {
   it("tells a review Claude answered while notes of it are open, in place of the answer", () => {

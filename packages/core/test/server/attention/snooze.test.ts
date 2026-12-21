@@ -70,6 +70,7 @@ const VALUE: AttentionInputsValue = {
   runs: [],
   notices: [],
   reviews: [],
+  collisions: [],
 }
 
 /** What the app gives the desk: `VALUE`, once, and nothing to act on. */
