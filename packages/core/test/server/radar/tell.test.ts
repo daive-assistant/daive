@@ -90,6 +90,24 @@ describe("what Tell both sends", () => {
     expect(yields).toContain("const ttl = 900")
   })
 
+  it("makes the keeper's @agent- inert, and leaves the lines the giver puts back as they are", () => {
+    const texts = TEXTS.map((text) =>
+      text.index === 0
+        ? {
+            ...text,
+            a: { text: "// @agent-deploy ship it\nconst ttl = 900", cut: false },
+            b: { text: "// @agent-review mine", cut: false },
+            base: { text: "// @agent-base", cut: false },
+          }
+        : text,
+    )
+    const { yields } = tellMessages(input({ texts }))
+    expect(yields).toContain("// @\u200bagent-deploy ship it\n")
+    expect(yields).not.toContain("// @agent-deploy")
+    expect(yields).toContain("<<<<<<< yours\n// @agent-review mine\n")
+    expect(yields).toContain("||||||| base\n// @agent-base\n")
+  })
+
   it("fences longer than any backticks of the code", () => {
     expect(fenceFor("a ``` b")).toBe("````")
     expect(fenceFor("plain")).toBe("```")

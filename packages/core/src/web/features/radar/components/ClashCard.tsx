@@ -40,6 +40,8 @@ import {
   blocksAtom,
   blocksKeyOf,
   collisionAtom,
+  sideKeyOf,
+  sideOutsideAtom,
   tellCollisionAtom,
   updateRadarPolicyAtom,
 } from "../data/radar.ts"
@@ -327,7 +329,8 @@ const CardBody = ({
     setKeeps(side)
   }
   const gives = otherSide(keeps)
-  const keeperLead = keeps === "a" ? leadA : leadB
+  const outsideA = useAtomValue(sideOutsideAtom(sideKeyOf(collision.a.sessions)))
+  const outsideB = useAtomValue(sideOutsideAtom(sideKeyOf(collision.b.sessions)))
 
   const tell = useAtomSet(tellCollisionAtom, { mode: "promiseExit" })
   const [pending, setPending] = useState(false)
@@ -472,8 +475,8 @@ const CardBody = ({
     return () => cancelAnimationFrame(frame)
   }, [takeFocus])
 
-  // A side's code stays home when its session read content from outside.
-  const outside = keeperLead?.readOutside === true
+  // A side's code stays home when one of its sessions read content from outside.
+  const outside = keeps === "a" ? outsideA : outsideB
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the card's keys, read where its focus is.

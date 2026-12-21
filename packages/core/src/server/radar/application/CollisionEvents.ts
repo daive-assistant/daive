@@ -9,8 +9,8 @@ import { Radar } from "./Radar.ts"
  * The radar's collisions as the core's events (`core.workspace.collisionStarted`, `…Cleared`): one
  * per collision, from the changes of what the radar shows, never one per side, so that a rule on
  * them starts once. Each is keyed by the collision and its `since`, so that a collision shown again
- * after a restart is not told twice. What Claude read from outside marks the event: a side's
- * session that did makes it `outside`, and its end keeps the mark of its start.
+ * after a restart is not told twice. What Claude read from outside marks the event: a session of
+ * either side that did makes it `outside`, and its end keeps the mark of its start.
  */
 export const CollisionEvents = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -21,14 +21,17 @@ export const CollisionEvents = Layer.effectDiscard(
     // The trust each collision started with, until it ends.
     const trusts = yield* Ref.make<ReadonlyMap<string, "own" | "outside">>(new Map())
 
-    /** Whether one of the lead sessions of the two sides read content from outside. */
+    /**
+     * Whether a session of either side read content from outside: a side is a folder, and any of
+     * its sessions may have written the lines.
+     */
     const readOutside = (collision: Collision) =>
       Effect.gen(function* () {
         for (const side of [collision.a, collision.b]) {
-          const lead = side.sessions[0]
-          if (lead === undefined) continue
-          const held = Option.getOrNull(yield* Effect.option(sessions.get(lead)))
-          if (held?.readOutside === true) return true
+          for (const id of side.sessions) {
+            const held = Option.getOrNull(yield* Effect.option(sessions.get(id)))
+            if (held?.readOutside === true) return true
+          }
         }
         return false
       })

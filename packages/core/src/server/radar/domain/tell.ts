@@ -2,6 +2,7 @@ import {
   type BlockPlace,
   type ClashBlockText,
   type ClashFile,
+  inertMentions,
   RADAR_LIMITS,
 } from "@daive/sdk/contracts"
 import { RADAR_MODEL_TEXTS as SAY } from "./modelTexts.ts"
@@ -10,9 +11,10 @@ import { RADAR_MODEL_TEXTS as SAY } from "./modelTexts.ts"
  * What Tell both sends to the lead session of each side of a collision. Pure.
  *
  * The side that gives way gets the blocks as a conflict, its own lines (`yours`), the base, and
- * the keeper's, fenced and announced as data; the keeper gets its paths and lines, without code. A
- * block where both only added lines is not quoted. The keeper's code is left out when its session
- * read content from outside. Beyond `RADAR_LIMITS.tellChars`, the next blocks give only their lines.
+ * the keeper's, fenced and announced as data, its `@agent-` made inert; the keeper gets its paths
+ * and lines, without code. A block where both only added lines is not quoted. The keeper's code is
+ * left out when its session read content from outside. Beyond `RADAR_LIMITS.tellChars`, the next
+ * blocks give only their lines.
  */
 
 /** One side of the collision, as the message names it. */
@@ -114,7 +116,9 @@ export const tellMessages = (input: TellInput): TellMessages => {
         yields.push(SAY.where(path, mine))
         return
       }
-      const theirs = keeper.readOutside ? SAY.notShown : text[input.keeps].text
+      // The keeper's lines were written by Claude elsewhere: an `@agent-` in them wakes nothing.
+      // The giver's own lines and the base stay as they are, to be put back exactly.
+      const theirs = keeper.readOutside ? SAY.notShown : inertMentions(text[input.keeps].text)
       const body = conflictOf(text[giver].text, text.base?.text ?? null, theirs, keeperTitle)
       const fence = fenceFor(body)
       const quote = `${SAY.where(path, mine)}\n${fence}\n${body}\n${fence}`

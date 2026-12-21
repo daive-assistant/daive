@@ -1,5 +1,5 @@
 import type { Collision, RadarState } from "@daive/sdk/contracts"
-import { DaiveClient, reconnecting } from "@daive/sdk/web"
+import { DaiveClient, heldSessionsAtom, reconnecting } from "@daive/sdk/web"
 import { Effect, Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import {
@@ -72,6 +72,22 @@ export const collisionAtom = Atom.family((id: string) =>
 )
 
 const SEPARATOR = "\u0000"
+
+/** The key of a side's sessions for `sideOutsideAtom`. */
+export const sideKeyOf = (sessions: ReadonlyArray<string>) => sessions.join(SEPARATOR)
+
+/**
+ * Whether a session of a side, by `sideKeyOf`, read content from outside: a side is a folder, and
+ * any of its sessions may have written the lines. `false` while the sessions are unread.
+ */
+export const sideOutsideAtom = Atom.family((key: string) =>
+  Atom.make((get): boolean => {
+    const held = get(heldSessionsAtom)
+    if (!AsyncResult.isSuccess(held)) return false
+    const ids = new Set(key.split(SEPARATOR))
+    return held.value.some((session) => ids.has(session.id) && session.readOutside)
+  }),
+)
 
 /** The key of the blocks of the collision `id` as `seen` shows it: a new `seen`, a new read. */
 export const blocksKeyOf = (id: string, seen: string) => `${id}${SEPARATOR}${seen}`
