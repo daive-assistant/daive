@@ -47,7 +47,7 @@ import {
   rowHolding,
   stepsFoldKey,
 } from "../../model/densityModel.ts"
-import { editedSoFar, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
+import { editedSoFar, lastTextOf, receiptFoldKey, showsReceipt } from "../../model/receiptModel.ts"
 import { PARKED_KEY, type PendingState, stateOfItem } from "../../model/requests.ts"
 import {
   ROWS_SHOWN,
@@ -831,6 +831,7 @@ const TurnView = memo(function TurnView({
               foldKey={receiptFoldKey(turn.key)}
               last={receiptLast}
               editedBefore={editedBefore}
+              lastText={lastTextOf(turn)}
               onShow={onShow}
             />
           </GutterRow>

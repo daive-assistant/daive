@@ -21,6 +21,9 @@ export const ReceiptsMessages = defineMessages("core.receipts", {
     reasonOverlapped: "Claude worked while it ran.",
     reasonBackground: "It runs in the background.",
     reasonSubagent: "A subagent worked after it: its edits are not seen here.",
+    /** Beside the flag, when Claude's last text says tests pass and no passing check backs it. */
+    claimTestsPass: "Says tests pass",
+    claimUnbacked: "no passing check seen after the last edit",
     whatHappened: "What happened",
     edited: (p: { count: number }) => `Edited · ${p.count}`,
     ran: (p: { count: number }) => `Ran · ${p.count}`,
