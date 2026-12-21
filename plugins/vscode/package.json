@@ -1,9 +1,18 @@
 {
   "name": "@daive/plugin-vscode",
   "version": "0.1.0",
-  "private": true,
-  "description": "Every file Claude touches opens in my VS Code at the right line.",
+  "description": "Every file Claude touches opens in my VS Code at the right line, in its own window or beside the conversation.",
+  "license": "MIT",
+  "homepage": "https://daive-assistant.github.io/daive/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daive-assistant/daive.git",
+    "directory": "plugins/vscode"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     "./shared": "./src/shared/index.ts",
     "./server": "./src/server/index.ts",
@@ -11,10 +20,16 @@
     "./messages": "./src/messages.ts",
     "./sandbox": "./src/sandbox/index.ts"
   },
+  "files": [
+    "dist",
+    "daive-plugin.json",
+    "docs"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/build-packages.mjs ."
   },
-  "dependencies": {
+  "peerDependencies": {
     "@daive/sdk": "workspace:*",
     "@effect/atom-react": "catalog:",
     "effect": "catalog:",
@@ -23,9 +38,24 @@
   },
   "devDependencies": {
     "@daive/sandbox": "workspace:*",
+    "@daive/sdk": "workspace:*",
+    "@effect/atom-react": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
-    "@types/vscode": "catalog:"
+    "@types/vscode": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./shared": "./dist/shared/index.js",
+      "./server": "./dist/server/index.js",
+      "./web": "./dist/web/index.js",
+      "./messages": "./dist/messages.js",
+      "./sandbox": "./dist/sandbox/index.js"
+    }
   }
 }
