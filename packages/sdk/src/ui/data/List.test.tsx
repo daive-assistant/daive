@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Text } from "../internal/i18n.tsx"
 import { cleanup, key, render } from "../internal/testRender.tsx"
 import { shownToasts } from "../overlay/toastStore.ts"
-import { List, type SortableOptions } from "./List.tsx"
+import { List, type ListProps, type SortableOptions } from "./List.tsx"
 import type { MovedTo } from "./sortModel.ts"
 
 afterEach(cleanup)
@@ -182,5 +182,136 @@ describe("List sortable", () => {
     await cleanup()
     const alone = await render(<Queue onMove={onMove} items={["Review"]} />)
     expect(handleOf(alone.container, "Review")).toBeNull()
+  })
+})
+
+const NAMES = ["Review", "Fix the pipeline", "Release"]
+
+/** A list that hands the page its keys, with a selection so that `x` and `Esc` are the list's. */
+const Keyed = ({
+  onKey,
+  onOpen,
+  grouped,
+  sortable,
+  selected = [],
+}: {
+  readonly onKey: NonNullable<ListProps<string>["onKey"]>
+  readonly onOpen?: (item: string) => void
+  readonly grouped?: (item: string) => string
+  readonly sortable?: SortableOptions<string>
+  readonly selected?: ReadonlyArray<string>
+}) => (
+  <List
+    aria-label="Keyed"
+    items={NAMES}
+    getKey={(item) => item}
+    selection={{ selected: new Set(selected), onChange: () => {} }}
+    onKey={onKey}
+    {...(onOpen !== undefined ? { onOpen } : {})}
+    {...(grouped !== undefined ? { grouped } : {})}
+    {...(sortable !== undefined ? { sortable } : {})}
+    renderRow={(item) => (
+      <div>
+        <span data-title="">{item}</span>
+        <input data-field="" aria-label={`Note ${item}`} />
+      </div>
+    )}
+  />
+)
+
+describe("List onKey", () => {
+  it("hands a key of the page, with the focused row's item", async () => {
+    const onKey = vi.fn(() => false)
+    const { container } = await render(<Keyed onKey={onKey} />)
+    await key(rowOf(container, "Fix the pipeline"), "s")
+    await key(rowOf(container, "Release"), "C", { shiftKey: true })
+    expect(onKey).toHaveBeenCalledTimes(2)
+    const calls = onKey.mock.calls as unknown as ReadonlyArray<
+      readonly [{ readonly key: string; readonly shiftKey: boolean }, string]
+    >
+    expect(calls.map(([event, item]) => [event.key, event.shiftKey, item])).toEqual([
+      ["s", false, "Fix the pipeline"],
+      ["C", true, "Release"],
+    ])
+  })
+
+  it("takes the key when it answers true, and lets it go when it answers false", async () => {
+    const { container } = await render(<Keyed onKey={(event) => event.key === "s"} />)
+    const row = rowOf(container, "Review")
+    const outer = vi.fn()
+    document.body.addEventListener("keydown", outer)
+    await key(row, "s")
+    expect(outer).not.toHaveBeenCalled()
+    await key(row, "p")
+    expect(outer).toHaveBeenCalledTimes(1)
+    document.body.removeEventListener("keydown", outer)
+  })
+
+  it("prevents the browser's default on a key it took only", async () => {
+    const { container } = await render(<Keyed onKey={(event) => event.key === "s"} />)
+    const row = rowOf(container, "Review")
+    const press = (name: string) => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })
+      row?.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(press("s")).toBe(true)
+    expect(press("p")).toBe(false)
+  })
+
+  it("never hands over the list's own keys", async () => {
+    const onKey = vi.fn(() => true)
+    const onOpen = vi.fn()
+    const { container } = await render(
+      <Keyed onKey={onKey} onOpen={onOpen} selected={["Review"]} />,
+    )
+    const row = rowOf(container, "Fix the pipeline")
+    for (const name of [
+      "j",
+      "k",
+      "ArrowDown",
+      "ArrowUp",
+      "Home",
+      "End",
+      "Enter",
+      "a",
+      "x",
+      "Escape",
+    ]) {
+      await key(rowOf(container, "Fix the pipeline") ?? row, name)
+    }
+    await key(rowOf(container, "Fix the pipeline"), "x", { shiftKey: true })
+    await key(rowOf(container, "Fix the pipeline"), "X", { shiftKey: true })
+    await key(rowOf(container, "Fix the pipeline"), "a", { ctrlKey: true, metaKey: true })
+    expect(onOpen).toHaveBeenCalledWith("Fix the pipeline")
+    expect(onKey).not.toHaveBeenCalled()
+  })
+
+  it("never hands over Alt with an arrow in a sortable list", async () => {
+    const onKey = vi.fn(() => true)
+    const onMove = vi.fn<Move>(async () => null)
+    const { container } = await render(
+      <Keyed onKey={onKey} sortable={{ nameOf: (item) => item, onMove }} />,
+    )
+    await key(rowOf(container, "Fix the pipeline"), "ArrowUp", { altKey: true })
+    expect(onMove).toHaveBeenCalledTimes(1)
+    expect(onKey).not.toHaveBeenCalled()
+  })
+
+  it("leaves keys typed in a field of the row to the field", async () => {
+    const onKey = vi.fn(() => true)
+    const { container } = await render(<Keyed onKey={onKey} />)
+    await key(container.querySelector("[data-field]"), "s")
+    expect(onKey).not.toHaveBeenCalled()
+  })
+
+  it("works in a grouped list, with the item of the focused row", async () => {
+    const onKey = vi.fn(() => true)
+    const { container } = await render(
+      <Keyed onKey={onKey} grouped={(item) => (item === "Release" ? "Later" : "Now")} />,
+    )
+    await key(rowOf(container, "Release"), "s")
+    expect(onKey).toHaveBeenCalledTimes(1)
+    expect((onKey.mock.calls[0] as unknown as ReadonlyArray<unknown>)[1]).toBe("Release")
   })
 })
