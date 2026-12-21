@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CatalogRegistry } from "../src/i18n/index.ts"
 import { I18nProvider } from "../src/i18n/react.tsx"
-import { cleanup, render } from "../src/ui/internal/testRender.tsx"
+import { byText, cleanup, click, render } from "../src/ui/internal/testRender.tsx"
 import { galleryCatalogs } from "./catalogs.ts"
 import { Gallery } from "./Gallery.tsx"
 
@@ -15,16 +15,29 @@ const warnings: Array<string> = []
 const registry = new CatalogRegistry({ warn: (message) => warnings.push(message) })
 for (const catalog of galleryCatalogs) registry.register(catalog)
 
-afterEach(cleanup)
+afterEach(async () => {
+  await cleanup()
+  delete document.documentElement.dataset.theme
+})
+
+/** The segment `label` of the switch named `name`, pressed. */
+const pick = async (root: ParentNode, name: string, label: string): Promise<void> => {
+  const group = root.querySelector(`[aria-label="${name}"]`)
+  if (group === null) throw new Error(`No switch ${name}`)
+  await click(byText(group, "button", label))
+}
+
+const renderGallery = () =>
+  render(
+    <I18nProvider language="en" registry={registry}>
+      <Gallery />
+    </I18nProvider>,
+  )
 
 describe("Gallery", () => {
   it("renders every component, without a React warning", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
-    const { container } = await render(
-      <I18nProvider language="en" registry={registry}>
-        <Gallery />
-      </I18nProvider>,
-    )
+    const { container } = await renderGallery()
     expect(errors.mock.calls).toEqual([])
     errors.mockRestore()
     const text = container.textContent ?? ""
@@ -51,6 +64,48 @@ describe("Gallery", () => {
     expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(5)
     // Text from outside stays text.
     expect(container.querySelector("img[src=x]")).toBeNull()
+    expect(warnings).toEqual([])
+  })
+
+  it("draws the shared pieces narrow, dark and with 200 of each list, without a warning", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const { container } = await renderGallery()
+    await pick(container, "Width", "360 px")
+    await pick(container, "Theme", "Dark")
+    await pick(container, "Quantity", "200")
+    expect(errors.mock.calls).toEqual([])
+    errors.mockRestore()
+    expect(document.documentElement.dataset.theme).toBe("dark")
+    expect(container.textContent).not.toMatch(/\bcomponents\.[a-z]/)
+    // 200 rows of work; the tree's root and its 25 children (3 steps, 22 more releases); 200
+    // tiles, of which 99 draw their tree, plus the short one: 4 rows each.
+    expect(container.querySelectorAll("[data-work-kind]").length).toBe(200 + 26 + 100 * 4)
+    const tree = container.querySelector('[role="tree"]')
+    expect(tree?.querySelectorAll('[role="treeitem"][aria-level="2"]').length).toBe(25)
+    expect(container.querySelectorAll("article[aria-labelledby]").length).toBe(201)
+    expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(200)
+    expect(warnings).toEqual([])
+  })
+
+  it("draws each list of the shared pieces empty", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const { container } = await renderGallery()
+    await pick(container, "Quantity", "None")
+    expect(errors.mock.calls).toEqual([])
+    errors.mockRestore()
+    const text = container.textContent ?? ""
+    for (const empty of [
+      "No work to show.",
+      "Nothing runs here.",
+      "No run to show.",
+      "Nothing is up next.",
+    ]) {
+      expect(text).toContain(empty)
+    }
+    expect(container.querySelectorAll("[data-work-kind]").length).toBe(0)
+    expect(container.querySelector('[role="tree"]')).toBeNull()
+    expect(container.querySelectorAll("article[aria-labelledby]").length).toBe(0)
+    expect(container.querySelectorAll('[aria-roledescription="sortable"]').length).toBe(0)
     expect(warnings).toEqual([])
   })
 })
