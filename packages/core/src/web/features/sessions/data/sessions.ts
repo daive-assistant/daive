@@ -336,6 +336,14 @@ export const sessionPathsAtom = Atom.family((key: string) => {
   return DaiveClient.query("ListSessionPaths", { id: key.slice(0, cut), query: key.slice(cut + 1) })
 })
 
+/**
+ * My actions the session `id` is offered as subagents (`ListSessionSubagents`): read again each
+ * time the `@agent-` list opens, since nothing keeps it once it closed.
+ */
+export const sessionSubagentsAtom = Atom.family((id: string) =>
+  DaiveClient.query("ListSessionSubagents", { id }),
+)
+
 /** The badge of Sessions in the sidebar: how many sessions wait for me; none when nothing waits. */
 export const waitingBadgeAtom = Atom.make((get): NavBadge | null => {
   const sessions = get(sessionsAtom)

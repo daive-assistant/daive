@@ -68,6 +68,7 @@ import { MyLaunch } from "./MyLaunch.tsx"
 import { ResultsChip } from "./ResultsChip.tsx"
 import { myLaunchAtom, runMentionOf } from "./runMention.ts"
 import { SEND_WHEN_DEFAULTS, SendWhen, type SendWhenStart } from "./SendWhen.tsx"
+import { subagentMentionOf } from "./subagentMention.ts"
 
 /** What the composer does on the server; each gives back why it failed, if it did. */
 export interface ComposerActions {
@@ -432,6 +433,7 @@ export const Composer = ({
                 onPick: (picked) => setMine({ ...picked, stamp: Date.now(), launched: null }),
               }),
             },
+            { plugin: "core", value: subagentMentionOf({ session: sessionId, text: say }) },
             ...mentions,
           ],
     [sessionId, say, setMine, mentions],
