@@ -201,4 +201,36 @@ describe("the stores read by whole names", () => {
       }),
     ),
   )
+
+  it.live("reads again the instances that hold a row, and says whether any does", () =>
+    withForge((stores, reads) =>
+      Effect.gen(function* () {
+        // `b` is held by two instances of `mine`, and by nothing else: those two are read, once.
+        assert.isTrue(yield* stores.refreshRow(MR, "b"))
+        assert.deepStrictEqual([...(yield* reads)].sort(), ["mine:me", "mine:team"])
+        // `d` is held by the one instance of another source.
+        assert.isTrue(yield* stores.refreshRow(MR, "d"))
+        assert.deepStrictEqual([...(yield* reads)].sort(), ["mine:me", "mine:team", "view:all"])
+        // A row another owns is held through its owner: `a` owns the pipeline 1.
+        assert.isTrue(yield* stores.refreshRow("forge.pipeline", 1))
+        assert.strictEqual((yield* reads).length, 4)
+        assert.strictEqual((yield* reads).at(-1), "mine:me")
+      }),
+    ),
+  )
+
+  it.live("reads nothing, and says so, for a row nothing holds", () =>
+    withForge((stores, reads) =>
+      Effect.gen(function* () {
+        // Not there at all, and not an instance's: no read is made for either.
+        assert.isFalse(yield* stores.refreshRow(MR, "z"))
+        assert.isFalse(yield* stores.refreshRow("forge.pipeline", 99))
+        // A row of a kind no source reads for it: nothing holds it either.
+        assert.isFalse(yield* stores.refreshRow("forge.project", 1))
+        assert.deepStrictEqual(yield* reads, [])
+        assert.strictEqual(yield* refusalOf(stores.refreshRow("forge.note", 1)), "unknownKind")
+        assert.strictEqual(yield* refusalOf(stores.refreshRow("merge_request", 1)), "unknownKind")
+      }),
+    ),
+  )
 })

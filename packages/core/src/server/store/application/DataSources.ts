@@ -171,6 +171,13 @@ export class DataSources extends Context.Service<
      */
     readonly refreshOf: (owner: string, source?: string) => Effect.Effect<void>
     /**
+     * Reads again, now, the open instances of the plugin `owner` that hold the row `id` of `kind`
+     * (for an owned kind, through the row that owns it), each once, and answers once those reads
+     * ended. `false`, with nothing read, when no instance holds the row. A kind `owner` did not
+     * declare dies: the caller checks it.
+     */
+    readonly refreshRowOf: (owner: string, kind: string, id: RowId) => Effect.Effect<boolean>
+    /**
      * What the open page `page` says of itself: shown, hidden, or leaving (`away`). A page says
      * it again every minute: one not heard from for `PRESENCE_TTL_MS` is gone.
      */
@@ -768,6 +775,25 @@ export class DataSources extends Context.Service<
           )
         })
 
+        const refreshRowOf = Effect.fn("store.DataSources.refreshRowOf")(function* (
+          owner: string,
+          kind: string,
+          id: RowId,
+        ) {
+          const holding: Array<Instance> = []
+          for (const one of registered.values()) {
+            if (one.owner !== owner) continue
+            for (const instance of [...one.instances.values()]) {
+              if (yield* stores.holds(owner, one.name, instance.key, kind, id)) {
+                holding.push(instance)
+              }
+            }
+          }
+          if (holding.length === 0) return false
+          yield* readAll(holding)
+          return true
+        })
+
         const setPresence = Effect.fn("store.DataSources.setPresence")(function* (
           page: string,
           presence: Presence,
@@ -844,6 +870,7 @@ export class DataSources extends Context.Service<
           statuses: SubscriptionRef.changes(statuses),
           refresh,
           refreshOf,
+          refreshRowOf,
           setPresence,
           rebuild,
           facetOf,

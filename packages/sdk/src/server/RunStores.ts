@@ -65,4 +65,15 @@ export interface RunStores {
    * the calls out either: a body that loops on it asks the service as often as it loops.
    */
   readonly refresh: (source: string) => Effect.Effect<void, StoreRefused>
+  /**
+   * Reads again, now, the open instances (of any data source of the kind's plugin) that hold the
+   * row `id` of `kind` (its whole name), as `refresh` does for a source, and answers once those
+   * reads ended, whatever they found: a read that failed keeps the row as it was. `true` when at
+   * least one instance held it and was read; `false`, with nothing read, when none does (the row
+   * is not followed, or not there at all): a body that waits for the row to change knows then
+   * that nothing will change it. Like `refresh`, it gives no row, writes nothing itself and so
+   * marks nothing, never `readOutside`: the reads that follow do. What `refresh` says of how long
+   * it takes and of how often it is called holds here too.
+   */
+  readonly refreshRow: (kind: string, id: RowId) => Effect.Effect<boolean, StoreRefused>
 }

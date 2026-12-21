@@ -997,6 +997,112 @@ describe("a function a run's body calls", () => {
     }),
   )
 
+  it.live(
+    "tells its kind a write is about to leave: after my yes and its line, before it goes",
+    () =>
+      withHome((home, folder) => {
+        const workspaces = [workspaceAt("api", folder)]
+        return Effect.gen(function* () {
+          const happened: Array<string> = []
+          const logs = yield* RunLog
+          yield* registerAcme(
+            acmeKind([onIssue("move", { effects: "external" })], {
+              move: (scope) =>
+                Effect.gen(function* () {
+                  const leaving = (name: string) =>
+                    Effect.gen(function* () {
+                      // What the log said when the kind was told: its line, and no more.
+                      const lines = (yield* logs.read(scope.run.id)).split("\n").filter(Boolean)
+                      happened.push(`${name}:leaving:${lines.length}`)
+                    })
+                  const move = (name: string, fn: string, approved: boolean) =>
+                    Effect.ignore(
+                      scope.call({
+                        function: fn,
+                        inputs: { state: "started" },
+                        approved,
+                        leaving: leaving(name),
+                      }),
+                    )
+                  yield* move("approved", "acme.move", true)
+                  yield* move("asked", "acme.move", false)
+                  yield* move("said no", "acme.move", false)
+                  yield* move("read", "acme.peek", false)
+                }),
+            }),
+          )
+          const catalog = yield* Catalog
+          yield* catalog.registerFunction("acme", {
+            ...moveFunction([]),
+            run: (issue) =>
+              Effect.sync(() => {
+                happened.push(`sent:${issue.id}`)
+                return {}
+              }),
+          })
+          yield* catalog.registerFunction("acme", {
+            ...moveFunction([]),
+            id: "peek",
+            effect: "read",
+          })
+          const launcher = yield* Launcher
+          const run = yield* launcher.launchByTrigger("acme", {
+            trigger: "nightly",
+            subject: { kind: "acme", name: "move" },
+            targets: [ISSUE],
+          })
+          // Approved beforehand: told, then it leaves, with no card.
+          const yes = yield* asking(run.id)
+          assert.deepStrictEqual(happened, ["approved:leaving:1", "sent:7"])
+          // Asked: nothing is told while the card waits.
+          assert.strictEqual(happened.length, 2)
+          yield* launcher.answerWait(run.id, yes.wait.id, true)
+          const no = yield* eventually(asking(run.id), (it) => it.wait.id !== yes.wait.id)
+          yield* launcher.answerWait(run.id, no.wait.id, false)
+          yield* runEnded(run.id)
+          // The no told nothing and sent nothing; the read is no write, it is never told.
+          assert.deepStrictEqual(happened, [
+            "approved:leaving:1",
+            "sent:7",
+            "asked:leaving:2",
+            "sent:7",
+          ])
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      }),
+  )
+
+  it.live("tells its kind nothing of a write that cannot be logged, which never leaves", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const told: Array<string> = []
+        const logs = yield* RunLog
+        yield* registerAcme(
+          acmeKind([onIssue("move", { effects: "external" })], {
+            move: (scope) =>
+              Effect.gen(function* () {
+                yield* scope.log("x".repeat(LOG_CAP))
+                yield* logs.note(scope.run.id, "y".repeat(NOTES_ROOM - 9))
+                yield* Effect.ignore(
+                  scope.call({
+                    function: "acme.move",
+                    inputs: { state: "started" },
+                    approved: true,
+                    leaving: Effect.sync(() => void told.push("leaving")),
+                  }),
+                )
+              }),
+          }),
+        )
+        yield* (yield* Catalog).registerFunction("acme", moveFunction([]))
+        const launcher = yield* Launcher
+        const request = yield* requestFor({ kind: "acme", name: "move" }, [ISSUE], workspaces)
+        yield* runEnded((yield* launcher.launch(request, ME)).id)
+        assert.deepStrictEqual(told, [])
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
   it.live("sends no write when the run's log has no room left to say so", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]
@@ -1177,6 +1283,62 @@ describe("the steps of a run", () => {
           assert.strictEqual(keyOf(stranger.message), "core.run.unknown")
         }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
       }),
+  )
+
+  it.live("are given back by their step when it is launched once, never doubled", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const seenIds: Array<string> = []
+        const launching = (scope: RunScope, step: string, once: boolean) =>
+          scope.children
+            .launch({
+              subject: { kind: "acme", name: "step" },
+              targets: [ISSUE],
+              inputs: {},
+              place: "parent",
+              step,
+              ...(once ? { once } : {}),
+            })
+            .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
+        yield* registerAcme(
+          acmeKind([onIssue("flow"), onIssue("step")], {
+            flow: (scope) =>
+              Effect.gen(function* () {
+                const again = yield* launching(scope, "a#1", true)
+                // Replayed, as a body is after a restart: the same child, ended or not.
+                yield* Stream.runDrain(scope.children.follow(again.id))
+                const same = yield* launching(scope, "a#1", true)
+                // Two at once make one; another step is another child.
+                const [x, y] = yield* Effect.all(
+                  [launching(scope, "b#1", true), launching(scope, "b#1", true)],
+                  { concurrency: "unbounded" },
+                )
+                // Without `once`, a step already there is launched again, as it always was.
+                const twice = yield* launching(scope, "a#1", false)
+                seenIds.push(again.id, same.id, x.id, y.id, twice.id)
+                yield* Stream.runDrain(scope.children.follow(twice.id))
+              }),
+          }),
+        )
+        const parent = yield* (yield* Launcher).launchByTrigger("acme", {
+          trigger: "t",
+          subject: { kind: "acme", name: "flow" },
+          targets: [ISSUE],
+        })
+        assert.strictEqual((yield* runEnded(parent.id)).status, "succeeded")
+        const [again, same, x, y, twice] = seenIds
+        assert.strictEqual(same, again)
+        assert.strictEqual(y, x)
+        assert.notStrictEqual(x, again)
+        assert.notStrictEqual(twice, again)
+        const children = yield* first((yield* Runs).changes({ parent: parent.id, limit: 10 }))
+        assert.sameMembers(
+          children.map((one) => one.id),
+          [again ?? "", x ?? "", twice ?? ""],
+        )
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
   )
 
   it.live("never run in what a plugin keeps", () =>

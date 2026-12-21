@@ -89,6 +89,15 @@ export interface CallRequest {
    * the write was approved beforehand. Nothing on a read.
    */
   readonly approved?: boolean
+  /**
+   * Run for a write once I said yes (at once, when the kind says it was approved beforehand) and
+   * its line is in the run's log (`[daive] write <function> on <target>: …`), just before the
+   * write leaves: a kind that must know a write may have left before it does (a step journal's
+   * `sending`) says so here. It is not run when I say no, when the line could not be logged, or
+   * in a dry run, where nothing leaves; a read ignores it. It cannot fail: a failure of its own is
+   * for it to handle.
+   */
+  readonly leaving?: Effect.Effect<void>
 }
 
 /** What a function gave a body: each output with its trust, and the preview I confirmed. */
@@ -143,6 +152,12 @@ export interface ChildLaunch {
   /** A name of the kind's own for this step (`review#1`): recorded as `LaunchedBy.Run { run, step }`. */
   readonly step: string
   /**
+   * When this run already has a child of `step`, that child is given back (whatever its state)
+   * and nothing is launched: there are never two, even when a restart came between the launch and
+   * what the kind wrote of it. A kind that numbers its attempts names each one's `step` apart.
+   */
+  readonly once?: boolean
+  /**
    * Given to every session the child opens through `RunScope.openSession`: `tools` (full names, as
    * `SessionSpec.tools` takes them: `toolNameOf(plugin, name)`) appended to the kind's own, and
    * `instructions` appended to its instructions.
@@ -157,6 +172,8 @@ export interface RunChildren {
    * with `LaunchedBy.Run`. A plan with needs fails with them (`LaunchRefused`), and so does one past
    * what the tree may start (its `Grant`: launches in a row, runs in all). It starts marked
    * `readOutside` when the parent is, with the parent's grant narrowed (`narrow`): never more.
+   * With `ChildLaunch.once`, a child of the same `step` already there is given back instead,
+   * before any plan, so that a body replayed after a restart finds its child, never a second.
    */
   readonly launch: (child: ChildLaunch) => Effect.Effect<Run, LaunchRefused>
   /** The child, live: at once, then on every change; ends after it ended (`isEnded`). Empty for a run that is not its child. */
@@ -278,7 +295,8 @@ export interface RunScope {
    * `confirmed`), never what it sends, and one more when the call then fails (`: failed`). No
    * line the body prints reads as one (the core escapes
    * them), and the line is kept past the cap of what the run prints; a log with no room left even
-   * for it fails the write with `OperationFailed`, unsent. An output of trust `outside` marks the
+   * for it fails the write with `OperationFailed`, unsent. `CallRequest.leaving` runs after that
+   * line, as the write leaves. An output of trust `outside` marks the
    * run `readOutside`; a `{ target }` output of a write is `produced`.
    *
    * An operation has no such path: a session's write always asks.

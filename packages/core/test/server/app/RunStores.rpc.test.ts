@@ -113,4 +113,29 @@ describe("the stores of the plugins, read by a run's body", () => {
       }),
     ),
   )
+
+  it.live("read a row again without marking the run, and say false for a row nothing holds", () =>
+    withApp((workspace) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const tally = yield* pluginClient(Tally)
+        yield* client.RefreshDataSource({ id: dataSourceId("tally", "ticks", "all") })
+        yield* tally.Bump()
+        const answers: Array<unknown> = []
+        const run = yield* ranWith(workspace, ({ stores }) =>
+          Effect.gen(function* () {
+            // The tick 1 is at the counter, not yet in the store: nothing holds it.
+            answers.push(yield* stores.refreshRow("tally.tick", 1))
+            // The read it asked for brought it in: now the one instance holds it.
+            yield* stores.refresh("tally.ticks")
+            answers.push(yield* stores.refreshRow("tally.tick", 1))
+            answers.push(yield* stores.refreshRow("tally.tick", 99))
+            answers.push(keyOf((yield* Effect.flip(stores.refreshRow("tally.tock", 1))).message))
+          }).pipe(Effect.orDie),
+        )
+        assert.deepStrictEqual([run.status, run.readOutside], ["succeeded", false])
+        assert.deepStrictEqual(answers, [false, true, false, "core.store.unknownKind"])
+      }),
+    ),
+  )
 })

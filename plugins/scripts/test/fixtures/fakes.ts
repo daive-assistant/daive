@@ -186,6 +186,7 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
         calls.push({ _tag: "store", read: "refresh", args: [source] })
         return answers.stores?.refresh?.(source) ?? unused("stores.refresh")
       },
+      refreshRow: () => unused("stores.refreshRow"),
     },
     confirm: (request) =>
       Effect.sync(() => {
