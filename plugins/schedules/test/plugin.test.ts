@@ -593,6 +593,38 @@ describe("the schedules plugin", () => {
     90_000,
   )
 
+  it.live(
+    "starts as a dry run a script's schedule this machine turned on before Daive started",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* homeOf
+        const fs = yield* FileSystem.FileSystem
+        yield* onApp(home, api)
+        const now = yield* Clock.currentTimeMillis
+        const document: ScheduleDocument = {
+          ...sessionAt("Weekly digest", "09:00"),
+          action: "script:weekly-digest",
+          inputs: { since: "7 days" },
+        }
+        yield* fs.makeDirectory(home.folder, { recursive: true })
+        yield* fs.writeFileString(`${home.folder}/weekly-digest.json`, textOf(document))
+        const known: MachineFile = {
+          version: 1,
+          schedules: { "weekly-digest": { on: true, from: now, when: momentOf(document.when) } },
+        }
+        yield* fs.writeFileString(home.machine, JSON.stringify(known, null, 2))
+        yield* onApp(
+          home,
+          Effect.gen(function* () {
+            const [rule] = yield* rulesNow
+            assert.strictEqual(rule?.id, "weekly-digest")
+            assert.strictEqual(rule?.standing, "shadow")
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
   describe("Claude proposes a schedule", () => {
     const TOOL = "mcp__daive__schedules_propose_schedule"
 

@@ -1,6 +1,6 @@
 import type { CatalogSnapshot } from "@daive/sdk/contracts"
 import { Catalog, Rules, Workspaces } from "@daive/sdk/server"
-import { Clock, Context, Effect, Layer, Semaphore, Stream, SubscriptionRef } from "effect"
+import { Clock, Context, Effect, Layer, Option, Semaphore, Stream, SubscriptionRef } from "effect"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import { entriesOf, movedFrom } from "../domain/entries.ts"
 import { rulesOf, sameRules } from "../domain/rules.ts"
@@ -37,8 +37,12 @@ export class ScheduleRules extends Context.Service<
       const catalog = yield* Catalog
       const lock = yield* Semaphore.make(1)
 
-      // The catalog as it is told: which kinds run as dry runs, which actions are known.
-      const snapshot = yield* SubscriptionRef.make<CatalogSnapshot | null>(null)
+      // The catalog as it is told: which kinds run as dry runs, which actions are known. Its first
+      // value is waited for, so that the first sync, before the layer is there, does not create a
+      // rule whose kind declares `dryRuns` as asking first: a rule's start is read only when it is
+      // born.
+      const first = yield* Stream.runHead(catalog.changes)
+      const snapshot = yield* SubscriptionRef.make<CatalogSnapshot | null>(Option.getOrNull(first))
       yield* catalog.changes.pipe(
         Stream.runForEach((one) => SubscriptionRef.set(snapshot, one)),
         Effect.forkScoped,
