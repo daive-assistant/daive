@@ -86,7 +86,10 @@ const Handlers = ScheduleRpcs.toLayer(
     return ScheduleRpcs.of({
       WatchSchedules: () =>
         Stream.zipLatestAll(store.entries, machine.changes).pipe(
-          Stream.map(([files, known]) => entriesOf(files, known, store.folder)),
+          Stream.map(([files, known]) => {
+            const all = entriesOf(files, known, store.folder)
+            return store.inGit ? all.map((entry) => ({ ...entry, inGit: true as const })) : all
+          }),
         ),
 
       // This machine first, the file then: a cut between the two leaves a schedule whose file is

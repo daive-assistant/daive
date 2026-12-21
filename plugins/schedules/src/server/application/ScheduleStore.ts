@@ -97,6 +97,11 @@ export class ScheduleStore extends Context.Service<
   {
     /** The folder of the schedules' files (it may not exist yet). */
     readonly folder: string
+    /**
+     * Whether the folder is in a git working tree: a `.git` beside it or above, looked for once,
+     * without running git. Its files then go to everyone at their next pull.
+     */
+    readonly inGit: boolean
     /** Every file, by name, at once and then on every change. */
     readonly entries: Stream.Stream<ReadonlyArray<ScheduleEntry>>
     readonly current: Effect.Effect<ReadonlyArray<ScheduleEntry>>
@@ -122,6 +127,19 @@ export class ScheduleStore extends Context.Service<
       const context = yield* PluginContext
       const folder = context.authoredDirectory
       const fileOf = (name: string) => path.join(folder, `${name}.json`)
+
+      // A `.git` (a folder, or the file of a worktree) in the folder's parent or above.
+      const inGit = yield* Effect.gen(function* () {
+        let at = path.dirname(folder)
+        for (;;) {
+          if (yield* fs.exists(path.join(at, ".git")).pipe(Effect.orElseSucceed(() => false))) {
+            return true
+          }
+          const up = path.dirname(at)
+          if (up === at) return false
+          at = up
+        }
+      })
 
       const exists = fs.stat(folder).pipe(
         Effect.map((info) => info.type === "Directory"),
@@ -263,6 +281,7 @@ export class ScheduleStore extends Context.Service<
 
       return ScheduleStore.of({
         folder,
+        inGit,
         entries: SubscriptionRef.changes(state),
         current,
         write,

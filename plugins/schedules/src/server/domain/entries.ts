@@ -1,9 +1,8 @@
-import { fingerprint, type Value } from "@daive/sdk/contracts"
+import { momentOf } from "../../shared/entry.ts"
 import type { Here } from "../../shared/machine.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 
-/** The fingerprint of a moment, as `Here.when` keeps it. */
-export const momentOf = (when: unknown): string => fingerprint(when as Value)
+export { momentOf }
 
 /**
  * Every schedule: each file of the folder with what this machine knows of it, and each schedule

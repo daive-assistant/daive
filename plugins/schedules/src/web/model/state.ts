@@ -1,0 +1,54 @@
+import type { Launchable, RuleView, Workspace } from "@daive/sdk/contracts"
+import type { ScheduleEntry } from "../../shared/rpcs.ts"
+
+/**
+ * Where a schedule stands, as the list and its pane show it (screen 4): the first of these that
+ * holds wins, in this order.
+ */
+export const SCHEDULE_STATES = [
+  "unreadable",
+  "gone",
+  "actionGone",
+  "needsFolder",
+  "offHere",
+  "paused",
+  "needsApproval",
+  "fellBack",
+  "changed",
+  "dryRun",
+  "asksFirst",
+  "alone",
+] as const
+export type ScheduleState = (typeof SCHEDULE_STATES)[number]
+
+/** What `stateOf` reads besides the entry. `undefined`: not read yet, so not held against it. */
+export interface StateContext {
+  /** Its rule as the core keeps it; `null` when it has none. */
+  readonly rule: RuleView | null | undefined
+  /** Its action as the catalog has it now; `null` when the catalog does not have it. */
+  readonly launchable: Launchable | null | undefined
+  /** The workspace it runs in here; `null` when none is found. */
+  readonly workspace: Workspace | null | undefined
+  readonly now: number
+}
+
+/** Where `entry` stands now: the first state of `SCHEDULE_STATES` that holds. Pure. */
+export const stateOf = (entry: ScheduleEntry, context: StateContext): ScheduleState => {
+  if (entry.state === "unreadable") return "unreadable"
+  if (entry.state === "gone" || entry.document === null) return "gone"
+  if (context.launchable === null) return "actionGone"
+  if (context.workspace === null) return "needsFolder"
+  const here = entry.here
+  if (here === null || !here.on) return "offHere"
+  if (here.from === null || here.from > context.now) return "paused"
+  if (context.launchable?.waitsAlone !== undefined) return "needsApproval"
+  const rule = context.rule
+  if (rule != null && rule.fellBack != null) return "fellBack"
+  if (rule?.standing === "changed") return "changed"
+  if (rule?.standing === "shadow") return "dryRun"
+  if (rule?.standing === "alone") return "alone"
+  return "asksFirst"
+}
+
+/** Whether `entry` runs on this machine: listed under « All schedules ». */
+export const isOnHere = (entry: ScheduleEntry): boolean => entry.here?.on === true

@@ -19,6 +19,11 @@ export const ScheduleEntry = Schema.Struct({
   file: Schema.String,
   state: Schema.Literals(["kept", "unreadable", "gone"]),
   here: Schema.NullOr(Here),
+  /**
+   * The folder is in a git working tree (a `.git` beside it or above): its file goes to everyone
+   * at their next pull. Absent: it is not, as in the sandbox, whose folder is under its home.
+   */
+  inGit: Schema.optionalKey(Schema.Literal(true)),
 })
 export type ScheduleEntry = typeof ScheduleEntry.Type
 

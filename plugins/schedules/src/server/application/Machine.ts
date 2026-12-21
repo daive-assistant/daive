@@ -1,14 +1,32 @@
+import { fingerprint, type Value } from "@daive/sdk/contracts"
 import { PluginFiles } from "@daive/sdk/server"
-import { Context, Effect, Layer, Semaphore, type Stream, SubscriptionRef } from "effect"
-import { type Here, MACHINE_FILE, MACHINE_FILE_NAME } from "../../shared/machine.ts"
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
+import { type Here, MACHINE_FILE, MACHINE_FILE_NAME, MachineFile } from "../../shared/machine.ts"
+
+/** How often its folder is looked for while it is not there, and a watcher that stopped started again. */
+const FOLDER_POLL = "1 second"
+
+const decodeMachine = Schema.decodeUnknownEffect(Schema.fromJsonString(MachineFile))
 
 /** What this machine knows of each schedule, by name. */
 export type Known = Readonly<Record<string, Here>>
 
 /**
  * What this machine knows of the schedules (`machine.json` of the plugin's data, never in git):
- * whether each is on here, since when it may ring, the folder picked here. Only this plugin writes
- * it, so it is read once and then kept in memory.
+ * whether each is on here, since when it may ring, the folder picked here. Read when the layer is
+ * built, then kept in memory, and read again when the file changes on disk by another hand than
+ * the plugin's: a sandbox's seed writes it once the plugin runs, and a file put back from a copy
+ * is taken as it is. A file that does not read as a version this plugin knows is left aside.
  */
 export class Machine extends Context.Service<
   Machine,
@@ -26,6 +44,8 @@ export class Machine extends Context.Service<
     Machine,
     Effect.gen(function* () {
       const files = yield* PluginFiles
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const file = yield* files.file(MACHINE_FILE_NAME, MACHINE_FILE)
       const state = yield* SubscriptionRef.make<Known>((yield* file.read).schedules)
       const lock = yield* Semaphore.make(1)
@@ -41,6 +61,33 @@ export class Machine extends Context.Service<
             return after
           }),
         )
+
+      // Written by another hand: taken, and written back through the plugin's file so that both agree.
+      const readAgain = lock.withPermits(1)(
+        Effect.gen(function* () {
+          const text = yield* fs.readFileString(file.path)
+          const read = yield* decodeMachine(text)
+          const before = yield* SubscriptionRef.get(state)
+          if (fingerprint(read.schedules as Value) === fingerprint(before as Value)) return
+          yield* file.write(read)
+          yield* SubscriptionRef.set(state, read.schedules)
+        }).pipe(Effect.ignore),
+      )
+      // Its folder may not be there before the first write: looked for again, then watched.
+      const folder = path.dirname(file.path)
+      const watchOnce = Effect.gen(function* () {
+        if (yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false))) {
+          yield* readAgain
+          yield* fs.watch(folder).pipe(
+            Stream.filter((event) => path.basename(event.path) === MACHINE_FILE_NAME),
+            Stream.debounce("150 millis"),
+            Stream.runForEach(() => readAgain),
+            Effect.catchCause(() => Effect.void),
+          )
+        }
+        yield* Effect.sleep(FOLDER_POLL)
+      })
+      yield* Effect.forever(watchOnce).pipe(Effect.forkScoped)
 
       const set = Effect.fn("schedules.Machine.set")(function* (name: string, here: Here) {
         yield* change((known) => ({ ...known, [name]: here }))
