@@ -18,6 +18,7 @@ import {
   initialSizes,
   type PaneRule,
   resizePane,
+  sizesOf,
 } from "./split.ts"
 
 export interface SplitPaneItem extends PaneRule {
@@ -36,7 +37,10 @@ export interface SplitPaneProps {
   readonly id: string
   /** `horizontal`: panes side by side; `vertical`: stacked. */
   readonly orientation?: "horizontal" | "vertical" | undefined
-  /** Exactly one pane fills (`default: "fill"`); the others have a size in px. */
+  /**
+   * Exactly one pane fills (`default: "fill"`); the others have a size in px. A pane's size is kept
+   * by its id: a pane whose id changes takes the size kept for the new one, else its default.
+   */
   readonly panes: ReadonlyArray<SplitPaneItem>
   /**
    * Below this width of the split, px, a pane that is not the filling one covers it when open,
@@ -67,7 +71,11 @@ export const SplitPane = ({
   const container = useRef<HTMLDivElement | null>(null)
   const [extent, setExtent] = useState<number | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
-  const [sizes, setSizes] = useState(() => initialSizes(panes, parseStored(readStored(key))))
+  const [kept, setSizes] = useState(() => {
+    const stored = parseStored(readStored(key))
+    return { ...stored, ...initialSizes(panes, stored) }
+  })
+  const sizes = sizesOf(panes, kept)
   const horizontal = orientation === "horizontal"
 
   useEffect(() => {
@@ -238,7 +246,13 @@ const parseStored = (raw: string | null): Readonly<Record<string, number>> | nul
   if (raw === null) return null
   try {
     const value: unknown = JSON.parse(raw)
-    return typeof value === "object" && value !== null ? (value as Record<string, number>) : null
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, number] =>
+          typeof entry[1] === "number" && Number.isFinite(entry[1]),
+      ),
+    )
   } catch {
     return null
   }

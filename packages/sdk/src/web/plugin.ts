@@ -179,8 +179,23 @@ export interface SessionSide {
    * the side is never asked for a file.
    */
   readonly openFileLabel?: Text | undefined
-  /** Shortcuts that open and close it on a session's page (`mod+e`). */
+  /**
+   * Shortcuts that open it on a session's page (`mod+e`). While it is open, they ask `focus`
+   * first, and close it when there is none or it answers `false`.
+   */
   readonly shortcut?: ReadonlyArray<string> | undefined
+  /**
+   * Called by `shortcut` while the side is open: `true` when the side took the focus (the
+   * shortcut goes « to the other side » and the side stays open), `false` to close it as without.
+   */
+  readonly focus?: (() => boolean) | undefined
+  /** Shortcuts that close it while it is open (`mod+shift+e`), whatever `focus` answers. */
+  readonly closeShortcut?: ReadonlyArray<string> | undefined
+  /**
+   * Its first width, as a fraction of the session's page beside the conversation (`0.55`); the
+   * core's own width without it. The width I give it then is kept for this side alone.
+   */
+  readonly width?: number | undefined
   /** Whether the session has this side; every session without it. */
   readonly when?: ((session: Session) => boolean) | undefined
   readonly component: ComponentType<SessionSideProps>

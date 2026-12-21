@@ -226,3 +226,52 @@ export const sidesOf = <S extends SideLike>(
 /** The sides of the session that take a file: those that said what to offer for one. */
 export const fileSidesOf = <S extends SideLike>(sides: ReadonlyArray<S>): ReadonlyArray<S> =>
   sides.filter(({ value }) => value.openFileLabel !== undefined)
+
+/** What a side's shortcut does now: open it, leave it open with the focus in it, or close it. */
+export type SideShortcutAction = "open" | "focus" | "close"
+
+/**
+ * What a side's `shortcut` does: open it when it is closed; open, ask its `focus` (the side took
+ * the focus: it stays open), and close it when it has none, answers `false` or fails.
+ */
+export const sideShortcutOf = (
+  open: boolean,
+  focus: (() => boolean) | undefined,
+  report: (error: unknown) => void = () => undefined,
+): SideShortcutAction => {
+  if (!open) return "open"
+  if (focus === undefined) return "close"
+  try {
+    return focus() === true ? "focus" : "close"
+  } catch (error) {
+    report(error)
+    return "close"
+  }
+}
+
+/** The side's first width, px, when it gives none of its own: the same for every core side. */
+export const SIDE_WIDTH = 580
+
+/** The narrowest a side is, px. */
+export const SIDE_MIN = 360
+
+/** The widest a side is, px. */
+export const SIDE_MAX = 1200
+
+/**
+ * The pane of the page's split a side is drawn in, whose width is kept: one per plugin's side
+ * (`side:<id>`), one for the core's own (the overview, a task, a run, a target), as before.
+ */
+export const sidePaneOf = (pluginSide: string | null): string =>
+  pluginSide === null ? "side" : `side:${pluginSide}`
+
+/**
+ * A side's first width, px: its `width`, a fraction of the split beside the conversation (`split`,
+ * px), within the side's bounds; `SIDE_WIDTH` without one, for one that is not a fraction in
+ * `(0, 1]`, or before the split is measured.
+ */
+export const firstSideWidthOf = (width: number | undefined, split: number | null): number => {
+  if (width === undefined || !Number.isFinite(width) || width <= 0 || width > 1) return SIDE_WIDTH
+  if (split === null || !Number.isFinite(split) || split <= 0) return SIDE_WIDTH
+  return Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, width * split)))
+}

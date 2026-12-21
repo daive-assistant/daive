@@ -7,10 +7,16 @@ import {
   fileOfCall,
   fileSidesOf,
   findOf,
+  firstSideWidthOf,
   OVERVIEW_SIDE,
   openSideOf,
   parseOpenSides,
+  SIDE_MAX,
+  SIDE_MIN,
+  SIDE_WIDTH,
   sideOpenOfCall,
+  sidePaneOf,
+  sideShortcutOf,
   sidesOf,
   splitsFor,
   taskOfSide,
@@ -230,5 +236,69 @@ describe("taskOfSide", () => {
     assert.strictEqual(taskOfSide(OVERVIEW_SIDE), null)
     assert.strictEqual(taskOfSide("vscode"), null)
     assert.strictEqual(taskOfSide(null), null)
+  })
+})
+
+describe("sideShortcutOf", () => {
+  it("opens a closed side, without asking its focus", () => {
+    let asked = 0
+    const focus = () => {
+      asked++
+      return true
+    }
+    expect(sideShortcutOf(false, focus)).toBe("open")
+    expect(sideShortcutOf(false, undefined)).toBe("open")
+    expect(asked).toBe(0)
+  })
+
+  it("asks an open side for the focus, and leaves it open when it took it", () => {
+    let asked = 0
+    expect(
+      sideShortcutOf(true, () => {
+        asked++
+        return true
+      }),
+    ).toBe("focus")
+    expect(asked).toBe(1)
+  })
+
+  it("closes an open side that keeps no focus, has no focus, or fails", () => {
+    expect(sideShortcutOf(true, () => false)).toBe("close")
+    expect(sideShortcutOf(true, undefined)).toBe("close")
+    const reported: Array<unknown> = []
+    expect(
+      sideShortcutOf(
+        true,
+        () => {
+          throw new Error("no frame")
+        },
+        (error) => reported.push(error),
+      ),
+    ).toBe("close")
+    expect(reported).toHaveLength(1)
+  })
+})
+
+describe("the width of a side", () => {
+  it("starts at the side's fraction of the split, within the side's bounds", () => {
+    expect(firstSideWidthOf(0.55, 2000)).toBe(1100)
+    expect(firstSideWidthOf(0.55, 3000)).toBe(SIDE_MAX)
+    expect(firstSideWidthOf(0.1, 1000)).toBe(SIDE_MIN)
+  })
+
+  it("starts at the core's width without one, with one that is no fraction, or unmeasured", () => {
+    expect(firstSideWidthOf(undefined, 2000)).toBe(SIDE_WIDTH)
+    expect(firstSideWidthOf(0, 2000)).toBe(SIDE_WIDTH)
+    expect(firstSideWidthOf(1.5, 2000)).toBe(SIDE_WIDTH)
+    expect(firstSideWidthOf(Number.NaN, 2000)).toBe(SIDE_WIDTH)
+    expect(firstSideWidthOf(0.55, null)).toBe(SIDE_WIDTH)
+    expect(firstSideWidthOf(0.55, 0)).toBe(SIDE_WIDTH)
+  })
+
+  it("is kept per plugin's side, the core's sides sharing theirs", () => {
+    expect(sidePaneOf("vscode")).toBe("side:vscode")
+    expect(sidePaneOf("acme.log")).toBe("side:acme.log")
+    expect(sidePaneOf("vscode")).not.toBe(sidePaneOf("acme.log"))
+    expect(sidePaneOf(null)).toBe("side")
   })
 })

@@ -10,7 +10,12 @@ import {
 } from "@daive/sdk/web"
 import { createContext, useContext } from "react"
 import { SessionsWebMessages } from "../../messages.ts"
-import { baseNameOf, fileSidesOf, sideOpenOfCall } from "../../model/sideModel.ts"
+import {
+  baseNameOf,
+  fileSidesOf,
+  sideOpenOfCall,
+  sideShortcutOf,
+} from "../../model/sideModel.ts"
 
 /**
  * What a session's page lends the cards of its conversation: the sides that can show a file, and
@@ -93,12 +98,18 @@ export const useFileSide = (): {
   return { side: side.value, open: (open) => api.openFile(side.value.id, { ...open }) }
 }
 
-/** One side's shortcut: registered while the page is shown, so "?" lists it. */
+/**
+ * One side's shortcuts, registered while the page is shown, so "?" lists them: its `shortcut` opens
+ * it, and while it is open asks its `focus` before closing it; its `closeShortcut` closes it while
+ * it is open.
+ */
 const SideShortcut = ({
   side,
+  open,
   onToggle,
 }: {
   readonly side: SessionSide
+  readonly open: boolean
   readonly onToggle: () => void
 }) => {
   useShortcut(
@@ -108,9 +119,24 @@ const SideShortcut = ({
       scope: "target",
       group: SessionsWebMessages.text("shortcutsGroup"),
       label: side.openLabel,
-      run: onToggle,
+      run: () => {
+        if (sideShortcutOf(open, side.focus, console.error) !== "focus") onToggle()
+      },
     },
-    [side, onToggle],
+    [side, open, onToggle],
+  )
+  useShortcut(
+    {
+      id: `session.side.${side.id}.close`,
+      keys: open ? (side.closeShortcut ?? []) : [],
+      scope: "target",
+      group: SessionsWebMessages.text("shortcutsGroup"),
+      label: side.closeLabel,
+      run: () => {
+        if (open) onToggle()
+      },
+    },
+    [side, open, onToggle],
   )
   return null
 }
@@ -137,7 +163,7 @@ export const SideToggles = ({
         const shortcut = value.shortcut?.[0]
         return (
           <span key={value.id} className="contents">
-            <SideShortcut side={value} onToggle={() => onToggle(value.id)} />
+            <SideShortcut side={value} open={pressed} onToggle={() => onToggle(value.id)} />
             <IconButton
               size="sm"
               icon={value.icon}
