@@ -1,6 +1,12 @@
 import { Effect, Layer } from "effect"
 import { ChildEnvIsolated, Confinement } from "../../../src/server/platform/index.ts"
-import { BusyCheckouts, GitRunner, NodeGit } from "../../../src/server/workspaces/index.ts"
+import {
+  BusyCheckouts,
+  type Cloner,
+  GitRunner,
+  NodeCloner,
+  NodeGit,
+} from "../../../src/server/workspaces/index.ts"
 
 type Run = (typeof GitRunner)["Service"]["run"]
 
@@ -12,6 +18,8 @@ export interface PortsOptions {
   readonly held?: (path: string, except: string | null) => boolean
   /** What stands between the callers and git (to make a read fail, as a busy machine would). */
   readonly around?: (run: Run) => Run
+  /** What clones a worktree's folders; the real one (`NodeCloner`) by default. */
+  readonly cloner?: Layer.Layer<Cloner>
 }
 
 /**
@@ -39,5 +47,6 @@ export const WorkspacePortsAt = (directory: string, options: PortsOptions = {}) 
       }),
     ),
     Confinement.none,
+    options.cloner ?? NodeCloner.layer,
   ).pipe(Layer.provideMerge(ChildEnvIsolated(directory)))
 }

@@ -2,7 +2,7 @@ import { Refused, type Workspace, type WorkspaceGit } from "@daive/sdk/contracts
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem } from "effect"
-import { Workspaces } from "../../../src/server/workspaces/index.ts"
+import { BY_ME, Workspaces } from "../../../src/server/workspaces/index.ts"
 import { coreClient, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -137,12 +137,16 @@ describe("workspaces over WebSocket", () => {
       Effect.gen(function* () {
         const client = yield* coreClient
         yield* client.AddWorkspace({ path: "~/api" })
-        const placed = yield* (yield* Workspaces).place("api", {
-          _tag: "Isolated",
-          name: "abc-7",
-          branch: "abc-7",
-          base: null,
-        })
+        const placed = yield* (yield* Workspaces).place(
+          "api",
+          {
+            _tag: "Isolated",
+            name: "abc-7",
+            branch: "abc-7",
+            base: null,
+          },
+          BY_ME,
+        )
         assert.strictEqual(placed.path, `${userHome}/api/.claude/worktrees/abc-7`)
 
         const state = yield* first(
@@ -183,18 +187,26 @@ describe("workspaces over WebSocket", () => {
         const client = yield* coreClient
         yield* client.AddWorkspace({ path: "~/api" })
         const workspaces = yield* Workspaces
-        const placed = yield* workspaces.place("api", {
-          _tag: "Isolated",
-          name: "abc-9",
-          branch: "abc-9",
-          base: null,
-        })
-        const gone = yield* workspaces.place("api", {
-          _tag: "Isolated",
-          name: "abc-10",
-          branch: "abc-10",
-          base: null,
-        })
+        const placed = yield* workspaces.place(
+          "api",
+          {
+            _tag: "Isolated",
+            name: "abc-9",
+            branch: "abc-9",
+            base: null,
+          },
+          BY_ME,
+        )
+        const gone = yield* workspaces.place(
+          "api",
+          {
+            _tag: "Isolated",
+            name: "abc-10",
+            branch: "abc-10",
+            base: null,
+          },
+          BY_ME,
+        )
         const ports = WorkspacePortsAt(`${userHome}/..`)
         yield* commit(placed.path, { "work.ts": "1\n" }).pipe(Effect.provide(ports))
         yield* client.RemoveWorktree({

@@ -16,6 +16,7 @@ const clean: RemovalFacts = {
   busy: false,
   changed: 0,
   unique: 0,
+  changedCopies: [],
 }
 
 const keys = (reasons: ReadonlyArray<Text>) =>
@@ -84,5 +85,11 @@ describe("removing a worktree", () => {
     assert.isFalse(removesBranch({ ...clean, unique: null }))
     assert.isFalse(removesBranch({ ...clean, owned: false }))
     assert.isFalse(removesBranch({ ...clean, createdBranch: false }))
+  })
+
+  it("refuses a worktree whose copy Daive made changed since, unless forced", () => {
+    const changed = { ...clean, changedCopies: [".env.local"] }
+    assert.deepStrictEqual(keys(removalRefusals(changed)), ["removal.copiesChanged"])
+    assert.deepStrictEqual(removalRefusals(changed, { force: true }), [])
   })
 })

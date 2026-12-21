@@ -80,6 +80,7 @@ describe("changesCountOf", () => {
         ahead: 1,
         behind: 0,
         dirty: 3,
+        prepared: null,
       },
     ],
     readAt: 0,

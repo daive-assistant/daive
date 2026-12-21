@@ -73,5 +73,18 @@ export const WorkspacesMessages = defineMessages("core.workspaces", {
     "removal.unreadable": "Git does not say whether work would be lost: Daive deletes nothing.",
     "removal.failed": (p: { reason: string }) => `Git did not delete the worktree: ${p.reason}`,
     pruneFailed: (p: { reason: string }) => `Git did not clean up the worktrees: ${p.reason}`,
+    "removal.copiesChanged": (p: { paths: string }) =>
+      `${p.paths} was changed here since Daive copied it. Copy what I need first.`,
+    "skip.notIgnored": "not ignored on this branch, so it could be committed",
+    "skip.folderMissing": "its folder is not on this branch",
+    "skip.alreadyThere": "already there",
+    "skip.noClone": "this disk cannot clone",
+    "skip.changed": "changed while it was cloned",
+    "skip.slow": "took more than 60 s to clone",
+    "skip.notMine": "secret, and this branch is not mine",
+    "skip.failed": (p: { reason: string }) => `could not be cloned: ${p.reason}`,
+    "noClone.disk": "This disk cannot clone: folders are left out, never copied in full.",
+    "noClone.otherDisk": "The worktrees folder is on another disk: folders are left out.",
+    "noClone.system": "Daive clones folders on macOS and Linux only: folders are left out.",
   },
 })

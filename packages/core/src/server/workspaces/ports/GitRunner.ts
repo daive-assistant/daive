@@ -13,6 +13,12 @@ export interface GitOptions {
   /** Default 4 MiB; beyond: killed, `truncated: true`. */
   readonly maxBytes?: number
   readonly okExitCodes?: ReadonlyArray<number>
+  /**
+   * Default `true`: `--literal-pathspecs`, a path is never a pattern. `false` for `check-ignore`,
+   * which refuses the flag and reads its arguments as paths (each given as `./<path>`, so that none
+   * reads as magic).
+   */
+  readonly literalPathspecs?: boolean
 }
 
 /** What one git command gave. */

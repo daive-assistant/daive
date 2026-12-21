@@ -1,5 +1,6 @@
 import {
   isLiteral,
+  type Prepared,
   Refused,
   WorkspacesMessages,
   type Worktree,
@@ -19,6 +20,7 @@ import {
 } from "effect"
 import { Confinement } from "../../platform/index.ts"
 import type { ListedWorktree } from "../domain/porcelain.ts"
+import { changedCopiesOf, preparingFrom } from "../domain/recipe.ts"
 import { removalIssues, removalRefusals, removesBranch } from "../domain/removal.ts"
 import type { WorkspaceRecord } from "../domain/workspacesFile.ts"
 import { isBelow, isBranchName } from "../domain/worktreePolicy.ts"
@@ -186,6 +188,7 @@ export class Worktrees extends Context.Service<
             ahead: distance?.ahead ?? null,
             behind: distance?.behind ?? null,
             dirty: entry.prunable ? null : yield* reads.changedCount(entry.path),
+            prepared: record.owned.find((owned) => owned.path === entry.path)?.prepared ?? null,
           }
         })
 
@@ -257,9 +260,14 @@ export class Worktrees extends Context.Service<
 
       /**
        * Keeps that Daive created the worktree at `folder`, so that it may offer to remove it, and
-       * whether it made `branch` too, so that only such a branch goes with the worktree.
+       * whether it made `branch` too, so that only such a branch goes with the worktree, and from the
+       * default branch, so that what it holds is mine. Its preparation starts there (`preparing`).
        */
-      const own = (id: string, folder: string, branch: string, createdBranch: boolean) =>
+      const own = (
+        id: string,
+        folder: string,
+        branch: { readonly name: string; readonly created: boolean; readonly fromDefault: boolean },
+      ) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           yield* records.change((current) =>
@@ -271,7 +279,14 @@ export class Worktrees extends Context.Service<
                       ...record,
                       owned: [
                         ...record.owned.filter((owned) => owned.path !== folder),
-                        { path: folder, branch, createdBranch, at },
+                        {
+                          path: folder,
+                          branch: branch.name,
+                          createdBranch: branch.created,
+                          ...(branch.fromDefault ? { fromDefault: true } : {}),
+                          at,
+                          prepared: preparingFrom(at),
+                        },
                       ],
                     }
                   : record,
@@ -296,7 +311,7 @@ export class Worktrees extends Context.Service<
         id: string,
         record: WorkspaceRecord,
         folder: string,
-        branch: { readonly name: string; readonly created: boolean },
+        branch: { readonly name: string; readonly created: boolean; readonly fromDefault: boolean },
         args: ReadonlyArray<string>,
       ) =>
         Effect.gen(function* () {
@@ -306,7 +321,7 @@ export class Worktrees extends Context.Service<
             .run(record.path, ["worktree", "add", "--quiet", ...args], { timeout: LONG })
             .pipe(Effect.mapError(gitFailed))
           const real = yield* resolved(folder)
-          yield* own(id, real, branch.name, branch.created)
+          yield* own(id, real, branch)
           return yield* rowAt(id, real)
         })
 
@@ -330,18 +345,22 @@ export class Worktrees extends Context.Service<
           yield* pruneIfGone(record, listed, branch)
           const folder = yield* freeFolder(record, input.name)
           if (yield* reads.exists(record.path, `refs/heads/${branch}`)) {
-            return yield* add(id, record, folder, { name: branch, created: false }, [
-              "--end-of-options",
+            return yield* add(
+              id,
+              record,
               folder,
-              branch,
-            ])
+              { name: branch, created: false, fromDefault: false },
+              ["--end-of-options", folder, branch],
+            )
           }
           const start = input.base ?? defaultBranch
           if (start === null) return yield* refused(WorkspacesMessages.text("noDefaultBranch"))
           if (!(yield* reads.exists(record.path, start))) {
             return yield* refused(WorkspacesMessages.text("baseMissing", { base: start }))
           }
-          return yield* add(id, record, folder, { name: branch, created: true }, [
+          // Made from the default branch: nothing in it came from someone else's branch.
+          const fromDefault = defaultBranch !== null && start === defaultBranch
+          return yield* add(id, record, folder, { name: branch, created: true, fromDefault }, [
             "--no-track",
             "-b",
             branch,
@@ -421,7 +440,7 @@ export class Worktrees extends Context.Service<
               id,
               record,
               folder,
-              { name: branch, created: !hasLocal },
+              { name: branch, created: !hasLocal, fromDefault: false },
               keepsLocal
                 ? ["--end-of-options", folder, branch]
                 : [
@@ -448,6 +467,23 @@ export class Worktrees extends Context.Service<
             ] as const),
           )
           yield* records.touch
+        })
+
+      /** The copies Daive made in the worktree at `folder` that changed since (a `stat` each). */
+      const changedCopiesIn = (folder: string, prepared: Prepared | undefined) =>
+        Effect.gen(function* () {
+          if (prepared === undefined || prepared.copied.length === 0) return []
+          const now = new Map<string, { readonly size: number; readonly mtimeMs: number }>()
+          for (const copy of prepared.copied) {
+            const info = yield* fs.stat(path.join(folder, copy.path)).pipe(Effect.option)
+            if (info._tag === "Some") {
+              now.set(copy.path, {
+                size: Number(info.value.size),
+                mtimeMs: info.value.mtime._tag === "Some" ? info.value.mtime.value.getTime() : 0,
+              })
+            }
+          }
+          return changedCopiesOf(prepared.copied, (file) => now.get(file) ?? null)
         })
 
       const remove = Effect.fn("workspaces.Worktrees.remove")(
@@ -492,6 +528,7 @@ export class Worktrees extends Context.Service<
                 : entry.branch !== null
                   ? yield* reads.uniqueCommits(record.path, entry.branch)
                   : yield* reads.uniqueCommits(entry.path, null),
+              changedCopies: readable ? yield* changedCopiesIn(entry.path, owned?.prepared) : [],
             }
             const reasons = removalRefusals(facts, { force })
             const [first] = reasons

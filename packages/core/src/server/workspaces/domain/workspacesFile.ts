@@ -1,4 +1,4 @@
-import { WorkspaceId, WorktreePolicy } from "@daive/sdk/contracts"
+import { Prepared, WorkspaceId, WorktreePolicy } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /** A worktree Daive created, so that it is the only kind ever offered for removal. */
@@ -8,8 +8,12 @@ export const OwnedWorktree = Schema.Struct({
   branch: Schema.String,
   /** Daive made `branch` for it (absent: it did not, the branch existed before). */
   createdBranch: Schema.optionalKey(Schema.Boolean),
+  /** Daive made `branch` from the default branch: what is in it is mine (absent: it did not). */
+  fromDefault: Schema.optionalKey(Schema.Boolean),
   /** Epoch milliseconds. */
   at: Schema.Number,
+  /** What Daive did to it (absent: made before Daive prepared any). */
+  prepared: Schema.optionalKey(Prepared),
 })
 export type OwnedWorktree = typeof OwnedWorktree.Type
 
