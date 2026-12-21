@@ -65,11 +65,19 @@ const settle = () =>
  * The block on a fake server whose `Watch…` streams send what `watched` holds by tag, then stay
  * open; every other call (a move) never answers.
  */
-const mount = async (watched: Readonly<Record<string, unknown>>) => {
-  const client = (tag: string) =>
-    tag.startsWith("Watch")
-      ? Stream.concat(tag in watched ? Stream.make(watched[tag]) : Stream.empty, Stream.never)
-      : Effect.never
+const mount = async (
+  watched: Readonly<Record<string, unknown>>,
+  /** Given: every other call is kept here, and answers at once. */
+  calls?: Array<{ readonly tag: string; readonly payload: unknown }>,
+) => {
+  const client = (tag: string, payload: unknown) => {
+    if (tag.startsWith("Watch")) {
+      return Stream.concat(tag in watched ? Stream.make(watched[tag]) : Stream.empty, Stream.never)
+    }
+    if (calls === undefined) return Effect.never
+    calls.push({ tag, payload })
+    return Effect.void
+  }
   const container = document.createElement("div")
   document.body.append(container)
   const root = createRoot(container)
@@ -146,8 +154,8 @@ const busy = (): QueueView => ({
   ready: true,
 })
 
-const mounted = async () => {
-  const container = await mount({ WatchRuns: [], WatchQueue: busy() })
+const mounted = async (calls?: Array<{ readonly tag: string; readonly payload: unknown }>) => {
+  const container = await mount({ WatchRuns: [], WatchQueue: busy() }, calls)
   const upNext = () => {
     const list = container.querySelector<HTMLElement>('ul[aria-label="Up next"]')
     assert.isNotNull(list)
@@ -208,5 +216,53 @@ describe("Up next, with the keys alone", () => {
     assert.isNull(queue.shift("a"))
     assert.isNull(queue.shift("b"))
     assert.match(queue.said(), /Cancelled/)
+  })
+})
+
+/** Types `value` in a field React holds, as the browser would. */
+const type = (field: HTMLInputElement, value: string) =>
+  act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+    setter?.call(field, value)
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+describe("Up next, not before a moment", () => {
+  it("keeps a line in its turn, starting no sooner than the moment I pick", async () => {
+    const calls: Array<{ readonly tag: string; readonly payload: unknown }> = []
+    const queue = await mounted(calls)
+    const trigger = queue.row("b")?.querySelector<HTMLElement>("[data-actions]") ?? null
+    await press(trigger, "Enter")
+    await settle()
+    const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.includes("Not before") === true,
+    )
+    assert.isDefined(entry)
+    await act(async () => entry?.click())
+    await settle()
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    assert.isNotNull(dialog)
+    assert.include(dialog?.textContent ?? "", "not before")
+    const field = dialog?.querySelector<HTMLInputElement>('input[type="datetime-local"]') ?? null
+    assert.isNotNull(field)
+    const at = new Date(Date.now() + 3 * 60 * MINUTE)
+    at.setSeconds(0, 0)
+    const two = (n: number) => String(n).padStart(2, "0")
+    await type(
+      field as HTMLInputElement,
+      `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`,
+    )
+    const save = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Save",
+    )
+    await act(async () => save?.click())
+    await settle()
+    const sent = calls.filter((call) => call.tag === "SetRunStart")
+    assert.strictEqual(sent.length, 1)
+    assert.deepStrictEqual(sent[0]?.payload, {
+      id: "b",
+      start: { _tag: "NotBefore", at: at.getTime() },
+    })
+    assert.isNull(document.querySelector('[role="dialog"]'))
   })
 })
