@@ -1470,13 +1470,32 @@ describe("a rule that starts at a time", () => {
             Stream.never,
           ),
           alwaysOpensSession: true,
-          start: () =>
-            broken ? Effect.fail(new RunFailed({ message: literal("Broke.") })) : Effect.void,
+          // It opens its session and lets its turn end well, as an agent does.
+          start: (scope) =>
+            broken
+              ? Effect.fail(new RunFailed({ message: literal("Broke.") }))
+              : Effect.gen(function* () {
+                  const session = yield* scope.openSession({})
+                  yield* session.send("Review what changed")
+                  yield* Stream.runHead(
+                    session.watch.pipe(
+                      Stream.filter((entry) => entry.event._tag === "TurnFinished"),
+                    ),
+                  ).pipe(Effect.timeout("10 seconds"))
+                }).pipe(Effect.orDie),
         })
         yield* saveAlone("core", daily({ subject: { kind: "agenty", name: "daily" } }))
         const ok = yield* firingOf(yield* dueRing(NINE), "daily", "core")
         assert.strictEqual(ok.outcome, "started")
-        yield* succeeded(ok.run)
+        const done = yield* succeeded(ok.run)
+        const opened = done.sessions[0] ?? ""
+        assert.notStrictEqual(opened, "")
+        // Its session ended its turn well: it tells nothing either, the summary waits in it.
+        yield* Effect.sleep("100 millis")
+        assert.deepStrictEqual(
+          runsKept.sessionNotices.filter((one) => one.session === opened),
+          [],
+        )
         broken = true
         const ko = yield* firingOf(yield* dueRing(NINE + DAY), "daily", "core")
         yield* waitStatus(ko.run ?? "", "failed")

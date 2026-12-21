@@ -124,7 +124,7 @@ import {
 } from "../domain/gate.ts"
 import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
-import { SESSION_KIND } from "../domain/notices.ts"
+import { SESSION_KIND, startedAloneAtATime } from "../domain/notices.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
@@ -836,6 +836,9 @@ export class Launcher extends Context.Service<
                 grant,
                 // A child's sessions say nothing on their own: its parent's line covers them.
                 ...(run.parent === null ? {} : { silent: true }),
+                // A rule that starts at a time launched it alone: a turn that ends well says
+                // nothing, its summary waits in the session; a failure or a wait still tells me.
+                ...(startedAloneAtATime(run) ? { quiet: true } : {}),
               }),
             )
             yield* update(run.id, (current, now) => ({
