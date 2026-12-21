@@ -21,6 +21,7 @@ import {
   runStatusText,
   runWorkState,
   type SessionStatusLook,
+  sessionStatusLookOf,
   sessionWorkState,
   type Text,
   WorkMessages,
@@ -85,6 +86,17 @@ export const sessionMarkOf = (look: SessionStatusLook, awaited: Awaited | null):
     default:
       return { state }
   }
+}
+
+/**
+ * A session's dot where a line has room for no mark (a menu of sessions): its state's tone, from
+ * the one table, and a pulse while it works. Pure.
+ */
+export const sessionDotOf = (
+  session: Parameters<typeof sessionStatusLookOf>[0],
+): { readonly tone: Tone; readonly pulse: boolean } => {
+  const state = sessionWorkState(sessionStatusLookOf(session))
+  return { tone: WORK_LOOK[state].tone, pulse: state === "working" }
 }
 
 /**

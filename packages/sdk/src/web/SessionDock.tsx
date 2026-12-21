@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
-import { isPaused, type Session, type SessionStatus, type Text } from "../contracts/index.ts"
+import { isPaused, type Session, type Text } from "../contracts/index.ts"
 import { useT } from "../i18n/react.tsx"
 import {
   IconButton,
@@ -25,6 +25,7 @@ import { SessionConversation } from "./host.tsx"
 import { SdkWebMessages } from "./messages.ts"
 import { hrefOf } from "./router.tsx"
 import { heldSessionsAtom } from "./sessions.ts"
+import { sessionDotOf } from "./workLook.ts"
 
 /**
  * Which session a dock shows. Without one, `fresh` tells whether it was looked for: `false`, the
@@ -69,17 +70,6 @@ const writeFolded = (id: string, folded: boolean): void => {
   } catch {
     // Storage refused: the dock stays as it is for this page.
   }
-}
-
-const TONES: Readonly<
-  Record<SessionStatus | "paused", "neutral" | "working" | "waiting" | "danger">
-> = {
-  paused: "neutral",
-  idle: "neutral",
-  running: "working",
-  waiting: "waiting",
-  failed: "danger",
-  interrupted: "danger",
 }
 
 export interface SessionDockProps {
@@ -241,13 +231,15 @@ export const SessionDock = (props: SessionDockProps) => {
       ? []
       : sessions.value.filter(pickable).toSorted((a, b) => b.updatedAt - a.updatedAt)
   const options: ReadonlyArray<SelectOption<string>> = others.map((one) => {
-    // A turn that waits for Claude's usage limit does not work: it has its own word and tone.
+    // A turn that waits for Claude's usage limit does not work: it has its own word. Its tone is
+    // its state's, from the one table, as everywhere else.
     const status = isPaused(one) ? "paused" : one.status
+    const dot = sessionDotOf(one)
     return {
       value: one.id,
       label: (
         <span className="flex min-w-0 items-center gap-2">
-          <StatusDot tone={TONES[status]} pulse={status === "running"} label="" />
+          <StatusDot tone={dot.tone} pulse={dot.pulse} label="" />
           <span className="truncate">{one.title}</span>
         </span>
       ),
