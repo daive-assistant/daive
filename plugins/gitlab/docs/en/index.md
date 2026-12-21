@@ -30,7 +30,7 @@ Its fields, which an action maps to its inputs:
 | `source_branch`, `target_branch`, `default_branch` | Its branches, and its project's default one. |
 | `author`, `labels`, `draft` | Who wrote it, its labels, whether it is a draft. |
 | `has_conflicts`, `approved` | Whether it conflicts, whether its approval rules are met. |
-| `pipeline`, `pipeline_url` | The status of its head pipeline, and its link. |
+| `pipeline`, `pipeline_url`, `pipeline_sha` | The status of its head pipeline, its link, and the commit it ran on (`null` with no pipeline): a pipeline of another commit than its head is an old one. |
 | `unresolved_threads_count`, `updated_at` | How many threads are open, and when it last changed. |
 | `description` | Its description, as its author wrote it. Read only when an action maps it. |
 | `unresolved_threads` | Each open thread: its place (`file:line`), its author and its notes. Read only when an action maps it. |

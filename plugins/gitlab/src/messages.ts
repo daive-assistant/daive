@@ -21,6 +21,7 @@ export const GitLabMessages = defineMessages("gitlab", {
     "field.approved": "Approved",
     "field.pipeline": "Pipeline",
     "field.pipelineUrl": "Pipeline link",
+    "field.pipelineSha": "Pipeline commit",
     "field.threadsCount": "Unresolved threads",
     "field.updatedAt": "Updated",
     "field.description": "Description",

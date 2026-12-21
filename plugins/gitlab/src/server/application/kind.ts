@@ -190,6 +190,13 @@ export const mergeRequestKind = (input: {
         description: "Link to its head pipeline, or null.",
         trust: "own",
       },
+      pipeline_sha: {
+        type: "string",
+        label: GitLabMessages.text("field.pipelineSha"),
+        description:
+          "Commit its head pipeline ran on, or null: another one than its head commit is an old pipeline.",
+        trust: "own",
+      },
       unresolved_threads_count: {
         type: "number",
         label: GitLabMessages.text("field.threadsCount"),
@@ -271,6 +278,7 @@ export const mergeRequestKind = (input: {
       approved: mr.approved,
       pipeline: mr.pipeline,
       pipeline_url: mr.pipelineUrl,
+      pipeline_sha: mr.pipelineSha,
       unresolved_threads_count: mr.unresolvedThreads,
       updated_at: mr.updatedAt,
     }),

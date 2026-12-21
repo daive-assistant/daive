@@ -86,6 +86,7 @@ const mergeRequest = (iid: number, more: Partial<MergeRequest> = {}): MergeReque
   mergeStatus: "mergeable",
   pipeline: "success",
   pipelineUrl: null,
+  pipelineSha: null,
   approved: false,
   approvedByMe: false,
   approvedBy: [],

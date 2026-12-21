@@ -20,6 +20,7 @@ export const mergeRequest = (patch: Partial<MergeRequest> = {}): MergeRequest =>
   mergeStatus: "mergeable",
   pipeline: "success",
   pipelineUrl: null,
+  pipelineSha: null,
   approved: false,
   approvedByMe: false,
   approvedBy: [],
