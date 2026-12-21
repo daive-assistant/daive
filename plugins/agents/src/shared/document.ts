@@ -51,6 +51,26 @@ export const AgentOutputForm = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("form"))
 export type AgentOutputForm = typeof AgentOutputForm.Type
 
+/** At most 8 subscriptions per agent; what Claude reads of one, 2,000 characters at most. */
+export const SUBSCRIPTION_LIMITS = { perAgent: 8, say: 2_000 } as const
+
+/**
+ * What the agent listens to while one of its sessions is active: an event about one of its
+ * targets becomes a letter for Claude. Whether an offer starts without asking is mine, kept by
+ * Daive on my machine, never in the file.
+ */
+export const Subscription = Schema.Struct({
+  /** The whole name of an event about a kind it is bound to: `gitlab.merge_request.conflicts`. */
+  on: Schema.String,
+  /** A filter on its choice, number and boolean fields, in the grammar of the kind (`eventGrammar`). */
+  where: Schema.optionalKey(Schema.String),
+  /** What Claude reads, with `{{ target }}`, `{{ at }}` and `{{ <field> }}` of the event. */
+  say: Schema.String,
+  /** The name of one of my agents Claude may run as a subagent for it. */
+  offer: Schema.optionalKey(Schema.String),
+})
+export type Subscription = typeof Subscription.Type
+
 /** The version of the agent files this plugin reads and writes. */
 export const DOCUMENT_VERSION = 1
 
@@ -98,6 +118,8 @@ export const AgentDocument = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The template it was made from, if any. */
   template: Schema.optionalKey(Schema.String),
+  /** What it listens to while one of its sessions is active; none without it. */
+  subscriptions: Schema.optionalKey(Schema.Array(Subscription)),
 })
 export type AgentDocument = typeof AgentDocument.Type
 

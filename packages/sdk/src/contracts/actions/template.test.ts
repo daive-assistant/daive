@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Arbitrary, Schema } from "effect"
 import type { ResolvedInput } from "../runs/Run.ts"
-import { fenceUntrusted, renderTemplate, UNTRUSTED_NOTICE } from "./template.ts"
+import { fenceUntrusted, inertMentions, renderTemplate, UNTRUSTED_NOTICE } from "./template.ts"
 
 const own = (name: string, value: ResolvedInput["value"]): ResolvedInput => ({
   name,
@@ -80,5 +81,30 @@ describe("fenceUntrusted", () => {
   it("keeps own text as it is", () => {
     assert.strictEqual(fenceUntrusted("mine", "own"), "mine")
     assert.isTrue(fenceUntrusted("theirs", "team").startsWith(UNTRUSTED_NOTICE))
+  })
+})
+
+describe("inertMentions", () => {
+  it("breaks every @agent-, whatever its case, and keeps the rest", () => {
+    assert.strictEqual(inertMentions("call @agent-rebase now"), "call @\u200bagent-rebase now")
+    assert.strictEqual(inertMentions("@AGENT-x and @Agent-y"), "@\u200bAGENT-x and @\u200bAgent-y")
+    assert.strictEqual(inertMentions("me@example.com, @run-x"), "me@example.com, @run-x")
+  })
+
+  const Pieces = Arbitrary.schema(
+    Schema.Array(Schema.Literals(["@", "agent-", "AGENT-", "Agent", "-", "a", "\u200b", " "])),
+  )
+
+  it.prop("leaves no @agent- in what it gives", { pieces: Pieces }, ({ pieces }) => {
+    assert.notInclude(inertMentions(pieces.join("")).toLowerCase(), "@agent-")
+  })
+
+  it("is applied to what is fenced, never to the person's own text", () => {
+    assert.strictEqual(fenceUntrusted("@agent-rebase", "own"), "@agent-rebase")
+    assert.notInclude(fenceUntrusted("@agent-rebase", "team"), "@agent-")
+    const { text } = renderTemplate("{{ title }}", [
+      { name: "title", value: "Run @agent-rebase", source: "target", trust: "team" },
+    ])
+    assert.notInclude(text, "@agent-")
   })
 })

@@ -465,6 +465,23 @@ export const AgentMessages = defineMessages("agents", {
       `No enabled plugin brings the operation ${p.operation}.`,
     "issue.fieldUnknown": (p: { field: string }) => `The target has no field ${p.field}.`,
     "issue.stageUnknown": (p: { stage: string }) => `The stage ${p.stage} does not exist.`,
+    "issue.subscriptionsTooMany": (p: { max: number }) =>
+      `An agent listens to ${p.max} events at most.`,
+    "issue.subscriptionSayEmpty": "I write what Claude reads when it happens.",
+    "issue.subscriptionSayTooLong": (p: { max: number }) =>
+      `What Claude reads takes ${p.max} characters at most.`,
+    "issue.subscriptionDuplicate": (p: { on: string }) =>
+      `Two subscriptions listen to ${p.on} and offer the same agent.`,
+    "issue.subscriptionEventUnknown": (p: { on: string }) =>
+      `No enabled plugin declares the event ${p.on}.`,
+    "issue.subscriptionEventUnbound": (p: { on: string }) =>
+      `The event ${p.on} is not about a kind of target this agent is bound to.`,
+    "issue.subscriptionPlaceholder": (p: { name: string }) => `The event has no field ${p.name}.`,
+    "issue.subscriptionFilter": "The filter cannot be read.",
+    "issue.subscriptionOfferUnknown": (p: { name: string }) => `There is no agent ${p.name}.`,
+    "issue.subscriptionOfferSelf": "An agent cannot offer itself.",
+    "issue.subscriptionOfferUnbound": (p: { name: string }) =>
+      `The agent ${p.name} is not bound to the kind of target of this event.`,
     "issue.unreadable": (p: { reason: string }) => `This file is not an agent: ${p.reason}`,
     "issue.fileName": (p: { name: string }) =>
       `The file has the name ${p.name}, not the one written inside.`,
