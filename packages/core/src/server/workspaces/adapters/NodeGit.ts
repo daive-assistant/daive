@@ -24,6 +24,11 @@ import { GitFailed, type GitObjects, type GitOptions, GitRunner } from "../ports
  *   into `.git/config` never runs from Daive. A driver defined in the repository alone (git-crypt
  *   writes its own there) therefore leaves its files as they are stored. The sandbox and the tests
  *   (`layer`) keep every driver off, for every command;
+ * - `merge-tree` runs no merge driver at all: the repository's `.gitattributes` are not read
+ *   (`GIT_ATTR_SOURCE` is the empty tree), `merge.default` is `text`, and every
+ *   `merge.<driver>.driver` its config names (read again each time) is `exit 1`: a driver one
+ *   attribute file would still ask for fails, which gives a conflict, never a clean merge. Its
+ *   conflicts are written `diff3`;
  * - its output read up to `maxBytes` (4 MiB): beyond, git is stopped and `truncated` says so;
  * - stopped after `timeout` (20 s);
  * - at most 4 commands at once per folder.
@@ -62,6 +67,8 @@ const FILTER_FREE: ReadonlySet<string> = new Set([
   "symbolic-ref",
   "for-each-ref",
   "merge-base",
+  "diff-tree",
+  "cat-file",
   "init",
   "fetch",
   "push",
@@ -73,6 +80,24 @@ const FILTER_FREE: ReadonlySet<string> = new Set([
 const filterFree = (args: ReadonlyArray<string>) =>
   FILTER_FREE.has(args[0] ?? "") ||
   (args[0] === "worktree" && (args[1] === "list" || args[1] === "prune"))
+
+/**
+ * The config that turns off every merge driver of `listing` (`git config --name-only -z
+ * --get-regexp ^merge\..*\.driver$`: names, each ended by a NUL): each one's command is `exit 1`,
+ * a driver that fails, so a conflict. With it, the diff3 style and the plain text merge as default.
+ */
+export const mergeDriversOff = (listing: string): ReadonlyArray<readonly [string, string]> => [
+  ["merge.conflictStyle", "diff3"],
+  ["merge.default", "text"],
+  ["core.attributesFile", "/dev/null"],
+  ...[
+    ...new Set(
+      listing
+        .split("\0")
+        .filter((name) => /^merge\..+\.driver$/i.test(name) && !name.includes("\n")),
+    ),
+  ].map((name) => [name, "exit 1"] as const),
+]
 
 /** Commands that write files of a work tree from the repository: a checkout. */
 const CHECKOUT_WRITERS: ReadonlySet<string> = new Set(["checkout", "switch", "merge", "reset"])
@@ -218,12 +243,16 @@ const make = (options: { readonly personFilters: boolean }) =>
         maxBytes: number,
         literal = true,
         objects?: GitObjects,
+        extra: Readonly<Record<string, string>> = {},
       ) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
             ChildProcess.make("git", [...BASE_ARGS, ...(literal ? [LITERAL] : []), ...args], {
               cwd,
-              env: withObjects(gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]), objects),
+              env: {
+                ...withObjects(gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]), objects),
+                ...extra,
+              },
               extendEnv: false,
               stdin: "ignore",
             }),
@@ -267,17 +296,63 @@ const make = (options: { readonly personFilters: boolean }) =>
           )
         })
 
+      /** The empty tree's id in `cwd`'s repository (its hash), read once per folder. */
+      const emptyTrees = new Map<string, string>()
+      const emptyTreeOf = (cwd: string) =>
+        Effect.gen(function* () {
+          const known = emptyTrees.get(cwd)
+          if (known !== undefined) return known
+          const hashed = yield* exec(
+            cwd,
+            ["hash-object", "-t", "tree", "--no-filters", "/dev/null"],
+            [],
+            1024,
+          )
+          const tree = hashed.stdout.trim()
+          if (hashed.exitCode !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) {
+            return yield* failed(gitReasonOf(hashed.stderr), hashed.exitCode)
+          }
+          emptyTrees.set(cwd, tree)
+          return tree
+        })
+
+      /**
+       * What `merge-tree` runs with: no merge driver (`mergeDriversOff`, the drivers `cwd`'s config
+       * names now) and no attribute of the repository (`GIT_ATTR_SOURCE`, the empty tree). Fails
+       * closed when they cannot be read.
+       */
+      const mergeOf = (cwd: string, args: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (args[0] !== "merge-tree") return { config: [], env: {} }
+          const listed = yield* exec(
+            cwd,
+            ["config", "--name-only", "-z", "--get-regexp", "^merge\\..*\\.driver$"],
+            [],
+            64 * 1024,
+          )
+          // 1: no driver is named.
+          if ((listed.exitCode !== 0 && listed.exitCode !== 1) || listed.truncated) {
+            return yield* failed(gitReasonOf(listed.stderr), listed.exitCode)
+          }
+          return {
+            config: mergeDriversOff(listed.exitCode === 0 ? listed.stdout : ""),
+            env: { GIT_ATTR_SOURCE: yield* emptyTreeOf(cwd) },
+          }
+        })
+
       const runOnce = (cwd: string, args: ReadonlyArray<string>, options?: GitOptions) =>
         semaphoreOf(cwd).withPermits(1)(
           Effect.gen(function* () {
-            const config = yield* filtersOf(cwd, args)
+            const filters = yield* filtersOf(cwd, args)
+            const merge = yield* mergeOf(cwd, args)
             const output = yield* exec(
               cwd,
               args,
-              config,
+              [...filters, ...merge.config],
               options?.maxBytes ?? DEFAULT_MAX_BYTES,
               options?.literalPathspecs !== false,
               options?.objects,
+              merge.env,
             )
             const ok = options?.okExitCodes ?? [0]
             if (!output.truncated && !ok.includes(output.exitCode)) {
