@@ -1,5 +1,5 @@
-import { defineServerPlugin } from "@daive/sdk/server"
-import { Effect, Layer } from "effect"
+import { defineServerPlugin, Events } from "@daive/sdk/server"
+import { Effect, Layer, Option, Stream } from "effect"
 import { AgentsPlugin } from "../shared/plugin.ts"
 import { AgentRpcs } from "../shared/rpcs.ts"
 import { AgentDrafts } from "./application/AgentDrafts.ts"
@@ -20,6 +20,7 @@ const Handlers = AgentRpcs.toLayer(
     const drafts = yield* AgentDrafts
     const openAuthor = yield* makeOpenAuthor
     const followRename = yield* makeFollowRename
+    const events = yield* Events
     return AgentRpcs.of({
       WatchAgents: () => store.entries,
       // A rename moves its file: its docked authors follow it.
@@ -32,6 +33,13 @@ const Handlers = AgentRpcs.toLayer(
       WriteAgentDraft: ({ id, document, base }) => drafts.write(id, document, base),
       DiscardAgentDraft: ({ id }) => drafts.discard(id),
       PromoteAgentDraft: ({ id, document }) => drafts.promote(id, document),
+      ListSubscribableEvents: ({ kinds }) =>
+        Effect.map(Stream.runHead(events.kinds), (declared) =>
+          Option.getOrElse(declared, () => []).filter(
+            (kind) =>
+              kind.entity !== undefined && (kinds.includes("*") || kinds.includes(kind.entity)),
+          ),
+        ),
       OpenAuthor: (input) => openAuthor(input),
     })
   }),

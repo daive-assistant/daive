@@ -19,6 +19,7 @@ import {
   CUE_REFERENCE,
   changed,
   commitsPushed,
+  conflicts,
   down,
   emptied,
   MANY_AT_MOST,
@@ -190,6 +191,13 @@ export default defineSandboxPlugin(GitLabPlugin, {
         by: Schema.String.annotate({ description: "Who approves: a username of the world." }),
       }),
       run: (args) => change((held, now) => approved(held, now, args)),
+    }),
+    defineCue({
+      name: "conflicts",
+      routes: ROUTES,
+      description: GitLabMessages.text("cue.conflicts", { reference: CUE_REFERENCE }),
+      args: Schema.Struct({ reference: Schema.optional(Reference) }),
+      run: (args) => change((held, now) => conflicts(held, now, args)),
     }),
     defineCue({
       name: "merged",

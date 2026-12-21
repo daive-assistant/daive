@@ -166,6 +166,14 @@ export const approved = (
   }))
 }
 
+/** The merge request now conflicts with its target branch. */
+export const conflicts = (
+  world: FakeWorld,
+  now: number,
+  args: { readonly reference?: string | undefined } = {},
+): FakeWorld =>
+  touch(world, now, args.reference ?? CUE_REFERENCE, (mr) => ({ ...mr, hasConflicts: true }))
+
 /** The merge request merged. */
 export const merged = (
   world: FakeWorld,

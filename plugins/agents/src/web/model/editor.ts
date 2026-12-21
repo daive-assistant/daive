@@ -30,6 +30,8 @@ import {
   DEFAULT_AUTONOMY,
   emptyDocument,
   nameOf,
+  SUBSCRIPTION_LIMITS,
+  type Subscription,
 } from "../../shared/document.ts"
 import {
   type AgentEnvironment,
@@ -496,6 +498,67 @@ export const reorderChecks = (draft: Draft, order: ReadonlyArray<number>): Draft
 export const setRepair = (draft: Draft, repair: boolean): Draft =>
   checksOf(draft.document).length === 0 ? draft : setChecks(draft, checksOf(draft.document), repair)
 
+// ── Subscriptions ──────────────────────────────────────────────────────────────────────────
+
+/** What the agent listens to, as the editor holds it. */
+export const subscriptionsOf = (document: AgentDocument): ReadonlyArray<Subscription> =>
+  document.subscriptions ?? []
+
+/** `subscriptions` as the file keeps them: the key goes with the last one. */
+const setSubscriptions = (draft: Draft, subscriptions: ReadonlyArray<Subscription>): Draft => {
+  const { subscriptions: _, ...rest } = draft.document
+  return withDocument(draft, subscriptions.length === 0 ? rest : { ...rest, subscriptions })
+}
+
+/**
+ * A new subscription to `on` (the first event the agent may listen to, `""` when none is known),
+ * with nothing said yet; none past `SUBSCRIPTION_LIMITS.perAgent`.
+ */
+export const addSubscription = (draft: Draft, on: string): Draft => {
+  const all = subscriptionsOf(draft.document)
+  if (all.length >= SUBSCRIPTION_LIMITS.perAgent) return draft
+  return setSubscriptions(draft, [...all, { on, say: "" }])
+}
+
+/**
+ * Changes the subscription at `index`: `where` or `offer` set to `""` go from the file (every event
+ * passes; it offers no agent).
+ */
+export const updateSubscription = (
+  draft: Draft,
+  index: number,
+  change: {
+    readonly on?: string
+    readonly where?: string
+    readonly say?: string
+    readonly offer?: string
+  },
+): Draft => {
+  const all = subscriptionsOf(draft.document)
+  const before = all[index]
+  if (before === undefined) return draft
+  const { where: _where, offer: _offer, ...base } = before
+  const where = change.where ?? before.where ?? ""
+  const offer = change.offer ?? before.offer ?? ""
+  const next: Subscription = {
+    ...base,
+    ...(change.on === undefined ? {} : { on: change.on }),
+    ...(change.say === undefined ? {} : { say: change.say }),
+    ...(where.trim() === "" ? {} : { where }),
+    ...(offer === "" ? {} : { offer }),
+  }
+  return setSubscriptions(
+    draft,
+    all.map((one, at) => (at === index ? next : one)),
+  )
+}
+
+export const removeSubscription = (draft: Draft, index: number): Draft =>
+  setSubscriptions(
+    draft,
+    subscriptionsOf(draft.document).filter((_, at) => at !== index),
+  )
+
 // ── Sections, issues and the outline ───────────────────────────────────────────────────────
 
 /** The sections of the editor, in the order of the page. */
@@ -508,6 +571,7 @@ export const SECTIONS = [
   "instructions",
   "output",
   "checks",
+  "events",
   "model",
   "autonomy",
   "tools",
@@ -549,6 +613,8 @@ export const sectionOfPath = (at: string | undefined): SectionId => {
       return "output"
     case "checks":
       return "checks"
+    case "subscriptions":
+      return "events"
     case "limits":
     case "effects":
       return "limits"
@@ -635,6 +701,8 @@ export const isFilled = (document: AgentDocument, section: SectionId): boolean =
       return document.output !== undefined
     case "checks":
       return checksOf(document).length > 0
+    case "events":
+      return subscriptionsOf(document).length > 0
     case "limits":
       return document.limits?.turns !== undefined || document.effects !== undefined
   }

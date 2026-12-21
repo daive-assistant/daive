@@ -10,12 +10,13 @@ import {
 import {
   type ActionKind,
   Catalog,
+  Events,
   type OwnSession,
   RunFailed,
   type RunScope,
   Sessions,
 } from "@daive/sdk/server"
-import { Clock, Effect, Stream } from "effect"
+import { Clock, Effect, Option, Stream } from "effect"
 import { AgentMessages } from "../../messages.ts"
 import type { AgentDocument } from "../../shared/document.ts"
 import {
@@ -24,6 +25,7 @@ import {
   agentRoute,
   CONTINUE,
   correctionOf,
+  listensOf,
   MAX_CORRECTIONS,
   outputProblemsOf,
   outputsOf,
@@ -50,6 +52,7 @@ export const makeAgentKind = Effect.gen(function* () {
   const store = yield* AgentStore
   const sessions = yield* Sessions
   const catalog = yield* Catalog
+  const events = yield* Events
 
   /** The agent a run is of, as it is now: refused when it is gone or has problems. */
   const agentOf = (scope: RunScope) =>
@@ -240,8 +243,13 @@ export const makeAgentKind = Effect.gen(function* () {
         const document = yield* agentOf(scope)
         const prompt = renderTemplate(document.instructions, scope.inputs).text
         const since = yield* Clock.currentTimeMillis
+        // What it listens to is read now, from my agents and the kinds of event of now.
+        const agents = (yield* store.current).flatMap((entry) =>
+          entry.document === null ? [] : [entry.document],
+        )
+        const kinds = Option.getOrElse(yield* Stream.runHead(events.kinds), () => [])
         const session = yield* scope
-          .openSession(sessionSpecOf(document, scope.run))
+          .openSession(sessionSpecOf(document, scope.run, listensOf(document, agents, kinds)))
           .pipe(Effect.mapError((refused) => failed(refused.message)))
         yield* scope.log(`session ${session.id}`)
         yield* session.send(prompt).pipe(Effect.mapError((refused) => failed(refused.message)))

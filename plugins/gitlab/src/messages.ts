@@ -646,6 +646,8 @@ export const GitLabMessages = defineMessages("gitlab", {
       `The pipeline of ${p.reference} is green again.`,
     "cue.pipelineRuns": "A new pipeline starts on the merge request given.",
     "cue.approved": "Someone approves the merge request given.",
+    "cue.conflicts": (p: { reference: string }) =>
+      `${p.reference} now conflicts with its target branch.`,
     "cue.merged": (p: { reference: string }) => `${p.reference} is merged.`,
     "cue.reviewRequested": (p: { reference: string }) =>
       `A colleague opens ${p.reference} and asks me for a review.`,

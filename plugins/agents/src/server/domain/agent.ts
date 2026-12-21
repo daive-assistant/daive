@@ -2,13 +2,16 @@ import {
   type ActionDef,
   buttonLookOf,
   checkValue,
+  type EventKind,
   isRequired,
+  listenIdOf,
   literal,
   OUTPUT_LIMITS,
   type OutputSpec,
   operationToolName,
   outputsSize,
   type Run,
+  type SessionListen,
   type SessionResultSpec,
   type Value,
 } from "@daive/sdk/contracts"
@@ -21,6 +24,7 @@ import {
   NAME_PATTERN,
   outputsOf,
 } from "../../shared/document.ts"
+import { type OfferableAgent, usableSubscriptions } from "../../shared/issues.ts"
 import type { AgentEntry } from "../../shared/rpcs.ts"
 
 /** The plugin's id: its tools are `agents_<name>`, its pages under `/p/agents`. */
@@ -136,11 +140,34 @@ export const titleOf = (document: AgentDocument, run: Run): string =>
   `${document.name} · ${targetLabelOf(run) ?? run.placement.workspace}`
 
 /**
+ * What a session of `document` listens to, copied when it opens: its subscriptions that have no
+ * problem among my agents (`agents`) and the kinds of event declared now (`kinds`), each offering
+ * the agent it names. One with a problem is left out alone: the agent still runs, without it.
+ */
+export const listensOf = (
+  document: AgentDocument,
+  agents: ReadonlyArray<OfferableAgent>,
+  kinds: ReadonlyArray<EventKind>,
+): ReadonlyArray<SessionListen> =>
+  usableSubscriptions(document, agents, kinds).map((subscription) => ({
+    id: listenIdOf(subscription.on, subscription.offer ?? null),
+    on: subscription.on,
+    where: subscription.where ?? "",
+    say: subscription.say,
+    offer: subscription.offer === undefined ? null : { kind: AGENT_KIND, name: subscription.offer },
+  }))
+
+/**
  * The session a run of `document` opens: its model, effort, autonomy as a permission mode, turn
- * limit, declared result, the session tools it names, and my other agents as subagents. The core sets the rest (folder, run,
+ * limit, declared result, the session tools it names, my other agents as subagents, and what it
+ * listens to (`listensOf`). The core sets the rest (folder, run,
  * origin, workspace, worktree), and caps the mode of a run an automation launched alone.
  */
-export const sessionSpecOf = (document: AgentDocument, run: Run): RunSessionSpec => {
+export const sessionSpecOf = (
+  document: AgentDocument,
+  run: Run,
+  listens: ReadonlyArray<SessionListen> = [],
+): RunSessionSpec => {
   const tools = (document.tools ?? []).map(operationToolName)
   const turns = document.limits?.turns
   return {
@@ -155,6 +182,8 @@ export const sessionSpecOf = (document: AgentDocument, run: Run): RunSessionSpec
     ...(document.effort === undefined ? {} : { effort: document.effort }),
     ...(turns === undefined ? {} : { maxTurns: turns }),
     ...(tools.length === 0 ? {} : { tools }),
+    // While it is active, it hears what happens to its targets, as its subscriptions say.
+    ...(listens.length === 0 ? {} : { listens }),
   }
 }
 

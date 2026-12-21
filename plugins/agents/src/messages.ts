@@ -205,6 +205,9 @@ export const AgentMessages = defineMessages("agents", {
     "section.checks": "Checks",
     "section.checksDescription":
       "Commands Daive runs in the run’s folder once Claude says it is done.",
+    "section.events": "When something happens",
+    "section.eventsDescription":
+      "While one of its sessions is active, Claude hears about these events on what it works on.",
     "section.model": "Model and effort",
     "section.modelDescription": "The session's model, and how hard it thinks.",
     "section.autonomy": "Autonomy",
@@ -292,6 +295,30 @@ export const AgentMessages = defineMessages("agents", {
     "subscription.notOffered": (p: { name: string }) =>
       `Not offered as a subagent: the input ${p.name} has no source.`,
     "subscription.anyKind": "anything",
+    "subscription.nextRuns":
+      "Changes reach its next runs; open sessions keep what they started with.",
+    "subscription.when": "When",
+    "subscription.whenOf": (p: { n: number }) => `Event ${p.n}`,
+    "subscription.onKind": (p: { kind: string }) => `on its ${p.kind}`,
+    "subscription.where": "Only if",
+    "subscription.wherePlaceholder": "Every one",
+    "subscription.noField": "This event has no field to filter on.",
+    "subscription.fields": (p: { fields: string }) => `It can filter on ${p.fields}.`,
+    "subscription.say": "Tell Claude",
+    "subscription.insert": "Insert",
+    "subscription.offer": "Offer",
+    "subscription.noOffer": "No agent",
+    "subscription.add": "Add an event",
+    "subscription.remove": "Remove",
+    "subscription.removeOf": (p: { event: string }) => `Remove “${p.event}”`,
+    "subscription.count": (p: { count: number; max: number }) => `${p.count} of ${p.max}`,
+    "subscription.none": "It hears nothing: Claude learns only what it reads itself.",
+    "subscription.noBinding": "Bind it to a kind of target first: events happen to targets.",
+    "subscription.noKinds": (p: { kinds: string }) => `No plugin tells events about ${p.kinds}.`,
+    "subscription.failed": "Daive could not list the events.",
+    "subscription.unknownEvent": "An event no plugin tells now",
+    "subscription.off": "This event is not listened to.",
+    "subscription.asks": "Claude asks me before it runs it.",
 
     "recommend.hint":
       "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",
@@ -448,6 +475,11 @@ export const AgentMessages = defineMessages("agents", {
       "When one fails, Claude gets what it printed and one turn to repair; then the commands decide.",
     "docs.checks.3":
       "What I approve is the command in that workspace, not the code it runs. A run I did not launch asks me first.",
+
+    "docs.events.1":
+      "Only events on what its run works on reach Claude, never what Daive did itself. They gather for two seconds; while its run is under way, they wait for its end.",
+    "docs.events.2":
+      "Changes reach its next runs; open sessions keep what they started with. A subscription with a problem is left out, and the agent still runs.",
 
     "checks.none": "No checks: Claude's verdict is not checked.",
     "checks.list": "Checks",
