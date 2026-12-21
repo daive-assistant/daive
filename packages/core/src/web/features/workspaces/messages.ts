@@ -213,11 +213,16 @@ export const WorkspacesWebMessages = defineMessages("web.workspaces", {
       `See the ${p.count} sessions of ${p.name}`,
     otherWorktrees: "Other worktrees",
     showChanges: (p: { place: string }) => `See the changes of ${p.place}`,
-    radarTitle: "Conflict radar",
-    radarReading: "Comparing the copies.",
-    radarNone: (p: { count: number }) =>
-      `No file changed in two copies at once: ${p.count} copies compared.`,
-    radarShared: (p: { lots: string }) => `changed in ${p.lots}`,
+    radarSection: "Collision radar",
+    radarSectionDescription:
+      "Tells me when two of my sessions change the same lines in two worktrees, before a merge does.",
+    radarWatch: "Watch for clashes",
+    radarWatchHelp: "Off, the radar reads nothing of this workspace: no snapshot, no comparison.",
+    radarIgnoreLabel: "Ignored paths",
+    radarIgnoreHelp:
+      "One pattern per line, from the repository's top: * stands for any characters but a slash, ** for any folders, ? for one character. A pattern with an exclamation point before it gives back a path ignored by default.",
+    radarDefaultsLabel: "Ignored by default",
+    radarIgnorePlaceholder: "docs/**\nsrc/generated/*.ts",
     fixFolder: "I pick a folder that exists and is not a workspace yet.",
     recipeSection: "What a new worktree gets",
     recipeDescription:

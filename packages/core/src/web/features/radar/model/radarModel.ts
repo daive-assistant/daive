@@ -6,6 +6,7 @@ import {
   collisionsOf,
   isRealClash,
   type RadarState,
+  type Text,
 } from "@daive/sdk/contracts"
 
 /**
@@ -168,3 +169,64 @@ export const blockAfter = (current: number | null, step: 1 | -1, count: number):
 
 /** The short form of a commit, as the card names the base. */
 export const shortCommit = (commit: string): string => commit.slice(0, 7)
+
+/** What the radar says of one workspace: what it watches and what it could not. */
+export interface RadarLine {
+  /** The radar is off for the whole app (git too old or missing), and why. */
+  readonly off: Text | null
+  /** The folders it holds sessions in, watched or not. */
+  readonly folders: number
+  /** The collisions shown between them. */
+  readonly clashes: number
+  /** Folders where git took more than 10 s, twice in a row. */
+  readonly slow: number
+  /** Folders git could not read. */
+  readonly unreadable: number
+  /** Files the snapshots left out (too large, or beyond the 300th changed). */
+  readonly skipped: number
+  /** Folders beyond the 12 a workspace is watched in. */
+  readonly leftOut: number
+}
+
+/** The status line of `workspace`. */
+export const radarLineOf = (state: RadarState, workspace: string): RadarLine => {
+  const folders = state.folders.filter((folder) => folder.workspace === workspace)
+  return {
+    off: state.status._tag === "Off" ? state.status.reason : null,
+    folders: folders.length,
+    clashes: state.collisions.filter((collision) => collision.workspace === workspace).length,
+    slow: folders.filter((folder) => folder.state === "slow").length,
+    unreadable: folders.filter((folder) => folder.state === "unreadable").length,
+    skipped: folders.reduce((sum, folder) => sum + folder.skipped, 0),
+    leftOut: state.leftOut.find((one) => one.workspace === workspace)?.count ?? 0,
+  }
+}
+
+/** The lead session of the side of a collision that sits in `folder` of `workspace`; `null`: none. */
+export const clashLeadIn = (
+  state: RadarState,
+  workspace: string,
+  folder: string,
+): string | null => {
+  for (const collision of state.collisions) {
+    if (collision.workspace !== workspace) continue
+    for (const side of [collision.a, collision.b]) {
+      if (side.folder === folder) return side.sessions[0] ?? null
+    }
+  }
+  return null
+}
+
+/** The pattern that ignores `path` alone, added to `ignore` unless it is already there. */
+export const ignoreWith = (
+  ignore: ReadonlyArray<string>,
+  pattern: string,
+): ReadonlyArray<string> => (ignore.includes(pattern) ? ignore : [...ignore, pattern])
+
+/** The path of the file the card's `I` ignores: the one holding the focus, else the first that raises. */
+export const fileToIgnore = (collision: Collision, focusedPath: string | null): string | null => {
+  if (focusedPath !== null && collision.files.some((file) => file.path === focusedPath)) {
+    return focusedPath
+  }
+  return (collision.files.find(raises) ?? collision.files[0])?.path ?? null
+}

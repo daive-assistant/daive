@@ -1,5 +1,5 @@
 import type { FolderListing, Session, Workspace, Worktree } from "@daive/sdk/contracts"
-import { DEFAULT_WORKTREE_RECIPE } from "@daive/sdk/contracts"
+import { DEFAULT_RADAR_POLICY, DEFAULT_WORKTREE_RECIPE } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   branchOfRoute,
@@ -17,7 +17,6 @@ import {
   policyPreviewOf,
   preparedStateOf,
   prunableCountOf,
-  radarOf,
   remoteLabelOf,
   removalBlockOf,
   SIDEBAR_WORKSPACES,
@@ -43,6 +42,7 @@ const workspace: Workspace = {
   available: true,
   worktrees: { root: ".claude/worktrees", branch: "{name}" },
   recipe: DEFAULT_WORKTREE_RECIPE,
+  radar: DEFAULT_RADAR_POLICY,
   addedAt: 0,
 }
 
@@ -296,36 +296,6 @@ describe("the workspace a page is about", () => {
     expect(workspaceOfPath("/settings/workspaces/api")).toBe("api")
     expect(workspaceOfPath("/workspaces?add=1")).toBeNull()
     expect(workspaceOfPath("/sessions")).toBeNull()
-  })
-})
-
-describe("radarOf", () => {
-  it("finds the files changed in two copies, by path", () => {
-    expect(
-      radarOf([
-        { label: "main", files: ["src/a.ts", "src/b.ts"] },
-        { label: "abc-12", files: ["src/b.ts"] },
-        { label: "webhooks", files: ["docs/x.md", "src/a.ts"] },
-      ]),
-    ).toEqual({
-      compared: 3,
-      shared: [
-        { path: "src/a.ts", lots: ["main", "webhooks"] },
-        { path: "src/b.ts", lots: ["main", "abc-12"] },
-      ],
-    })
-  })
-
-  it("says nothing is shared when each file is in one copy", () => {
-    expect(
-      radarOf([
-        { label: "main", files: [] },
-        { label: "x", files: ["a", "a"] },
-      ]),
-    ).toEqual({
-      compared: 2,
-      shared: [],
-    })
   })
 })
 

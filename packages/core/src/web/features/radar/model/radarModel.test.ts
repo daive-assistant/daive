@@ -5,11 +5,15 @@ import {
   blockAfter,
   CLEARED_SHOWN_MS,
   chipOf,
+  clashLeadIn,
   countsOf,
+  fileToIgnore,
+  ignoreWith,
   linesOf,
   NO_MEMORY,
   othersOf,
   proposedKeeper,
+  radarLineOf,
   rememberedWith,
   sameChip,
   visibleCode,
@@ -100,5 +104,80 @@ describe("Tell both on the card", () => {
 
   it("makes control characters of code visible, tabs and line ends kept", () => {
     expect(visibleCode("a\tb\n\u001b[31mc\u0000")).toBe("a\tb\n\\u001b[31mc\\u0000")
+  })
+})
+
+describe("the radar's line for a workspace", () => {
+  const folder = (workspace: string, name: string, state = "watching", skipped = 0) => ({
+    workspace,
+    folder: `/w/${name}`,
+    branch: name,
+    state: state as "watching" | "slow" | "unreadable",
+    skipped,
+  })
+
+  it("counts what it watches and what it could not read, per workspace", () => {
+    const state: RadarState = {
+      status: { _tag: "On" },
+      folders: [
+        folder("api", "a"),
+        folder("api", "b", "slow", 2),
+        folder("api", "c", "unreadable", 1),
+        folder("web", "d"),
+      ],
+      leftOut: [{ workspace: "api", count: 3 }],
+      collisions: [collision("c1", ["s1"], ["s2"])],
+    }
+    expect(radarLineOf(state, "api")).toEqual({
+      off: null,
+      folders: 3,
+      clashes: 1,
+      slow: 1,
+      unreadable: 1,
+      skipped: 3,
+      leftOut: 3,
+    })
+    expect(radarLineOf(state, "web")).toMatchObject({ folders: 1, clashes: 0, leftOut: 0 })
+  })
+
+  it("carries why the radar is off", () => {
+    const reason = { literal: "needs a newer git" }
+    const state: RadarState = {
+      status: { _tag: "Off", reason },
+      folders: [],
+      leftOut: [],
+      collisions: [],
+    }
+    expect(radarLineOf(state, "api").off).toEqual(reason)
+  })
+
+  it("gives the lead session of the side that sits in a folder", () => {
+    const state = stateOf(collision("c1", ["s1", "s9"], ["s2"]))
+    expect(clashLeadIn(state, "api", "/w/c1-a")).toBe("s1")
+    expect(clashLeadIn(state, "api", "/w/c1-b")).toBe("s2")
+    expect(clashLeadIn(state, "web", "/w/c1-a")).toBeNull()
+    expect(clashLeadIn(state, "api", "/w/other")).toBeNull()
+  })
+})
+
+describe("Ignore this file", () => {
+  it("adds a pattern once", () => {
+    expect(ignoreWith(["a"], "b")).toEqual(["a", "b"])
+    expect(ignoreWith(["a", "b"], "b")).toEqual(["a", "b"])
+  })
+
+  it("takes the file the focus was in, else the first that raises the chip", () => {
+    const base = collision("c1", ["s1"], ["s2"])
+    const only = {
+      path: "README.md",
+      kind: "content" as const,
+      blocks: [{ a: { line: 1, lines: 1 }, b: { line: 1, lines: 1 }, bothAdded: true }],
+      moreBlocks: 0,
+    }
+    const two: Collision = { ...base, files: [only, ...base.files] }
+    expect(fileToIgnore(two, null)).toBe("src/session.ts")
+    expect(fileToIgnore(two, "README.md")).toBe("README.md")
+    expect(fileToIgnore(two, "gone.ts")).toBe("src/session.ts")
+    expect(fileToIgnore({ ...base, files: [] }, null)).toBeNull()
   })
 })

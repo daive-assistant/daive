@@ -83,3 +83,6 @@ export const blocksAtom = Atom.family((key: string) =>
 
 /** Tell both (`TellCollision`). */
 export const tellCollisionAtom = DaiveClient.mutation("TellCollision")
+
+/** A workspace's radar policy changed (`UpdateWorkspace`): `Ignore this file`, and its undo. */
+export const updateRadarPolicyAtom = DaiveClient.mutation("UpdateWorkspace")

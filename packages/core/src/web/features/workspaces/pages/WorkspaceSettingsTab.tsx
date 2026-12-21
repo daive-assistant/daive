@@ -1,4 +1,5 @@
 import {
+  DEFAULT_RADAR_IGNORE,
   pageField,
   type Workspace,
   type WorktreePolicy,
@@ -16,6 +17,8 @@ import {
   Input,
   MiddleTruncate,
   SkeletonText,
+  Switch,
+  Textarea,
   toast,
 } from "@daive/sdk/ui"
 import { hrefOf, Link, navigate, type PageProps, usePageContext } from "@daive/sdk/web"
@@ -31,6 +34,12 @@ import { type Refusal, refusalOf } from "../components/refusal.tsx"
 import { WorkspaceIcon } from "../components/WorkspaceIcon.tsx"
 import { updateWorkspaceAtom, workspacesAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
+import {
+  type RadarDraft,
+  radarDraftOf,
+  radarPolicyOf,
+  sameRadarDraft,
+} from "../model/radarPolicyModel.ts"
 import { sameRecipe } from "../model/recipeModel.ts"
 import { policyPreviewOf, SAMPLE_NAME } from "../model/workspacesModel.ts"
 
@@ -38,19 +47,22 @@ interface Draft {
   readonly name: string
   readonly worktrees: WorktreePolicy
   readonly recipe: WorktreeRecipe
+  readonly radar: RadarDraft
 }
 
 const draftOf = (workspace: Workspace): Draft => ({
   name: workspace.name,
   worktrees: workspace.worktrees,
   recipe: workspace.recipe,
+  radar: radarDraftOf(workspace.radar),
 })
 
 const sameDraft = (a: Draft, b: Draft) =>
   a.name === b.name &&
   a.worktrees.root === b.worktrees.root &&
   a.worktrees.branch === b.worktrees.branch &&
-  sameRecipe(a.recipe, b.recipe)
+  sameRecipe(a.recipe, b.recipe) &&
+  sameRadarDraft(a.radar, b.radar)
 
 /**
  * What cannot be changed here, read as text and not as a field: the whole value, its middle cut
@@ -99,7 +111,11 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
   const dirty = !sameDraft(draft, saved)
   const preview = policyPreviewOf(workspace, draft.worktrees)
   const fieldError = (at: string): ReactNode => {
-    const text = refusal?.fields.get(at)
+    const text =
+      refusal?.fields.get(at) ??
+      (at === "radar.ignore"
+        ? [...(refusal?.fields ?? [])].find(([key]) => key.startsWith("radar.ignore."))?.[1]
+        : undefined)
     return text === undefined ? undefined : <TextView text={text} />
   }
 
@@ -111,6 +127,7 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
         ...(draft.name === saved.name ? {} : { name: draft.name }),
         ...(draft.worktrees === saved.worktrees ? {} : { worktrees: draft.worktrees }),
         ...(sameRecipe(draft.recipe, saved.recipe) ? {} : { recipe: draft.recipe }),
+        ...(sameRadarDraft(draft.radar, saved.radar) ? {} : { radar: radarPolicyOf(draft.radar) }),
       },
     })
     setPending(false)
@@ -228,6 +245,51 @@ const Form = ({ workspace }: { readonly workspace: Workspace }) => {
             onChange={(recipe) => setDraft({ ...draft, recipe })}
             errorOf={fieldError}
           />
+        )}
+        {workspace.kind !== "git" ? null : (
+          <FormSection
+            id="radar"
+            title={t("radarSection")}
+            description={t("radarSectionDescription")}
+            variant="card"
+          >
+            <Switch
+              checked={draft.radar.watch}
+              onChange={(watch) => setDraft({ ...draft, radar: { ...draft.radar, watch } })}
+              label={t("radarWatch")}
+              description={t("radarWatchHelp")}
+            />
+            <Field
+              label={t("radarIgnoreLabel")}
+              help={t("radarIgnoreHelp")}
+              error={fieldError("radar.ignore")}
+            >
+              {(ids) => (
+                <Textarea
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  value={draft.radar.ignore}
+                  invalid={refusal?.fields.has("radar.ignore")}
+                  mono
+                  spellCheck={false}
+                  autosize={{ minRows: 3, maxRows: 10 }}
+                  placeholder={t("radarIgnorePlaceholder")}
+                  disabled={!draft.radar.watch}
+                  onChange={(event) =>
+                    setDraft({ ...draft, radar: { ...draft.radar, ignore: event.target.value } })
+                  }
+                />
+              )}
+            </Field>
+            <div className="flex flex-col gap-1 rounded-lg border border-subtle bg-sunken px-3 py-2.5">
+              <span className="text-caption text-tertiary">{t("radarDefaultsLabel")}</span>
+              <ul className="flex flex-col font-mono text-mono-sm text-tertiary">
+                {DEFAULT_RADAR_IGNORE.map((pattern) => (
+                  <li key={pattern}>{pattern}</li>
+                ))}
+              </ul>
+            </div>
+          </FormSection>
         )}
         <FormActionBar
           persistent

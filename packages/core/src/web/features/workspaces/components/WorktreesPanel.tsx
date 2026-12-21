@@ -18,6 +18,7 @@ import { Link, loadableOf } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { BrushCleaning, Copy, Ellipsis, GitBranch, GitFork, Lock, Trash } from "lucide-react"
 import { useState } from "react"
+import { RadarLine, WorktreeClash } from "../../radar/index.ts"
 import { sessionsAtom } from "../../sessions/index.ts"
 import { pruneWorktreesAtom, workspaceGitAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
@@ -173,6 +174,9 @@ const WorktreeRow = ({
         {marks.map((mark) => (
           <MarkChip key={mark} mark={mark} worktree={worktree} />
         ))}
+        {worktree.prunable ? null : (
+          <WorktreeClash workspace={workspace.id} folder={worktree.path} />
+        )}
         <span className="text-caption text-tertiary">
           {worktree.owned ? t("owned") : t("notOwned")}
         </span>
@@ -232,6 +236,7 @@ export const WorktreesPanel = ({ workspace }: { readonly workspace: Workspace })
         )
       }
     >
+      <RadarLine workspace={workspace} />
       <AsyncContent
         state={loadable}
         skeleton={<SkeletonRow />}

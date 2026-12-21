@@ -4,18 +4,12 @@ import { Disclosure, GroupLabel, IconButton, MiddleTruncate } from "@daive/sdk/u
 import { Link } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ChevronRight, GitBranch, Radar, Trash } from "lucide-react"
+import { ChevronRight, GitBranch, Trash } from "lucide-react"
 import { useState } from "react"
-import {
-  checkoutDiffAtom,
-  checkoutKey,
-  checkoutsFilesAtom,
-  workspaceGitAtom,
-} from "../data/workspaces.ts"
+import { RadarLine } from "../../radar/index.ts"
+import { checkoutDiffAtom, checkoutKey, workspaceGitAtom } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
 import {
-  type Lot,
-  radarOf,
   removalBlockOf,
   STATUS_FILES_SHOWN,
   worktreePlaceOf,
@@ -176,69 +170,6 @@ const WorktreeLine = ({
 }
 
 /**
- * The conflict radar: the files changed in more than one copy of the repository, which would
- * conflict once merged. Reads the changes of the worktrees that have some.
- */
-const ConflictRadar = ({
-  workspace,
-  status,
-  worktrees,
-}: {
-  readonly workspace: Workspace
-  readonly status: GitStatus
-  readonly worktrees: ReadonlyArray<Worktree>
-}) => {
-  const t = useT(WorkspacesWebMessages)
-  const dirty = worktrees.filter(
-    (one) => one.branch !== null && !one.prunable && (one.dirty ?? 0) > 0,
-  )
-  const read = useAtomValue(
-    checkoutsFilesAtom(dirty.map((one) => checkoutKey(workspace.id, one.branch)).join("\n")),
-  )
-  const reading = read.some(({ result }) => AsyncResult.isInitial(result))
-  const filesOf = (branch: string): ReadonlyArray<string> => {
-    const found = read.find(({ key }) => key === checkoutKey(workspace.id, branch))
-    return found !== undefined && AsyncResult.isSuccess(found.result)
-      ? found.result.value.files.map((file) => file.path)
-      : []
-  }
-  const lots: ReadonlyArray<Lot> = [
-    { label: status.branch ?? t("detached"), files: status.files.map((file) => file.path) },
-    ...worktrees.flatMap((one) =>
-      one.branch === null || one.prunable
-        ? []
-        : [{ label: one.branch, files: filesOf(one.branch) }],
-    ),
-  ]
-  const radar = radarOf(lots)
-  return (
-    <div className="flex flex-col gap-1.5">
-      <GroupLabel>
-        <span className="inline-flex items-center gap-1.5">
-          <Radar aria-hidden className="size-3.5" />
-          {/* No number here: beside a title it would read as conflicts, not copies compared. */}
-          {t("radarTitle")}
-        </span>
-      </GroupLabel>
-      {reading ? (
-        <p className="text-small text-tertiary">{t("radarReading")}</p>
-      ) : radar.shared.length === 0 ? (
-        <p className="text-small text-secondary">{t("radarNone", { count: radar.compared })}</p>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {radar.shared.map((one) => (
-            <li key={one.path} className="flex min-w-0 items-center gap-2 text-small text-waiting">
-              <MiddleTruncate text={one.path} className="min-w-0 font-mono text-mono-sm" />
-              <span className="shrink-0">{t("radarShared", { lots: one.lots.join(", ") })}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-/**
  * A git workspace on the workspaces page, as a card: its own checkout, its other worktrees in
  * full rows, and the conflict radar between them.
  */
@@ -293,7 +224,7 @@ export const RepositoryCard = ({ workspace }: { readonly workspace: Workspace })
       )}
       {worktrees.length === 0 || status === null ? null : (
         <div className="border-t border-subtle pt-3">
-          <ConflictRadar workspace={workspace} status={status} worktrees={worktrees} />
+          <RadarLine workspace={workspace} />
         </div>
       )}
       <RemoveWorktreeDialog
