@@ -813,11 +813,18 @@ export class Reviews extends Context.Service<
         }),
       )
 
-      // The files of sessions long gone go; what the desk tells is read for those held.
+      // The files of sessions long gone go; what the desk tells is read for those held. First, the
+      // snapshots of the sessions no longer held: only the stores the reviews own (a key with a
+      // review's file, read before that file may go) are swept, since `GitSnapshots` is shared and
+      // another context's keys (`radar-<workspace>`) are its own to forget.
       yield* Effect.forkScoped(
         Effect.gen(function* () {
           const all = yield* sessions.list
-          yield* store.sweep(new Set(all.map((one) => one.id)))
+          const held = new Set(all.map((one) => one.id))
+          for (const key of yield* snapshots.keys) {
+            if (!held.has(key) && (yield* store.has(key))) yield* snapshots.forget(key)
+          }
+          yield* store.sweep(held)
           yield* Effect.forEach(all, (one) => refreshDesk(one.id), { discard: true })
         }).pipe(Effect.ignore),
       )
@@ -938,9 +945,6 @@ export class Reviews extends Context.Service<
       yield* Effect.forkScoped(
         Effect.gen(function* () {
           const all = new Set((yield* sessions.list).map((one) => one.id))
-          for (const key of yield* snapshots.keys) {
-            if (!all.has(key)) yield* snapshots.forget(key)
-          }
           let before = all
           yield* Stream.runForEach(sessions.changes, (list) =>
             Effect.gen(function* () {
