@@ -78,7 +78,8 @@ export const missingLinkOf = (
   )
   const end = missing.find((one) => one.certainty === "certain") ?? missing[0]
   if (end === undefined || end.target.url === null) return null
-  const title = end.target.title === "" ? end.target.label : `${end.target.label} ${end.target.title}`
+  const title =
+    end.target.title === "" ? end.target.label : `${end.target.label} ${end.target.title}`
   return {
     url: end.target.url,
     title,

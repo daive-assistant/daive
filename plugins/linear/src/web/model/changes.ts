@@ -107,7 +107,7 @@ export const inverseOf = (change: IssueChange): IssueChange => {
 export const doneChanges = (
   changes: ReadonlyArray<IssueChange>,
   results: ReadonlyArray<ChangeResult>,
-): ReadonlyArray<IssueChange> => changes.filter((change, at) => results[at]?.outcome === "done")
+): ReadonlyArray<IssueChange> => changes.filter((_change, at) => results[at]?.outcome === "done")
 
 /** The change a start makes: its state, as I had it, to the start state; me when nobody has it. */
 export const startChangeOf = (issue: Issue, move: StartMove, me: string | null): IssueChange => {

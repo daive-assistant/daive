@@ -118,7 +118,9 @@ export const makeFolders = (input: {
     })
     // A rule that cannot be read is named, never rewritten; the others work.
     yield* files.changes.pipe(
-      Stream.runForEach((folder) => SubscriptionRef.set(input.unreadable, unreadableRulesOf(folder))),
+      Stream.runForEach((folder) =>
+        SubscriptionRef.set(input.unreadable, unreadableRulesOf(folder)),
+      ),
       Effect.forkScoped,
     )
     const runs = yield* Runs

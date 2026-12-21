@@ -15,8 +15,8 @@ import { Effect, Fiber, Redacted, Stream, SubscriptionRef } from "effect"
 import linear from "../src/sandbox/index.ts"
 import {
   FAKE_KEY,
-  FakeLinear,
   type FakeIssue,
+  FakeLinear,
   initialWorld,
   MANY,
   many,
@@ -27,10 +27,10 @@ import type { Issues } from "../src/server/application/issues.ts"
 import { issueKind } from "../src/server/application/kind.ts"
 import type { Sync } from "../src/server/application/sync.ts"
 import type { Following, Views } from "../src/server/application/views.ts"
+import { CUT_AT } from "../src/server/domain/copy.ts"
 import { type FolderRule, folderOf } from "../src/server/domain/folder.ts"
 import { issueRowOf } from "../src/server/domain/issue.ts"
 import { ISSUE_FILTER, issueMatches } from "../src/shared/filter.ts"
-import { CUT_AT } from "../src/server/domain/copy.ts"
 import { LinearPlugin } from "../src/shared/index.ts"
 import { type Issue, PRIORITIES, type StateType } from "../src/shared/model.ts"
 
@@ -205,9 +205,7 @@ describe("the issue kind, published by the core", () => {
         yield* until(
           plugin.WatchLinear(),
           (state) =>
-            state._tag === "Ready" &&
-            state.sync.phase === "live" &&
-            state.sync.copied === CUT_AT,
+            state._tag === "Ready" && state.sync.phase === "live" && state.sync.copied === CUT_AT,
           "120 seconds",
         )
         // The last issue the copy read, published as it was.
@@ -235,7 +233,9 @@ describe("the issue kind, published by the core", () => {
         yield* core.RefreshDataSource({ id: SYNCED })
         yield* Fiber.join(watching)
         const tookMs = Math.round(performance.now() - askedAt)
-        yield* Effect.log(`linear: a change of a copy of ${CUT_AT} read and published in ${tookMs} ms`)
+        yield* Effect.log(
+          `linear: a change of a copy of ${CUT_AT} read and published in ${tookMs} ms`,
+        )
         assert.isBelow(tookMs, PUBLISHED_WITHIN_MS)
       }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN] }))),
     180_000,

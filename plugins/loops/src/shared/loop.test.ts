@@ -74,18 +74,19 @@ const played = (p: LoopPlan, loop: LoopRun, one: Round): LoopRun =>
   withRound(loop, { ...one, mark: markOf(p, loop, one) })
 
 /** A loop whose rounds measured `values` in order, round 0 first. */
-const measured = (p: LoopPlan, values: ReadonlyArray<number | null>, exit = 1): LoopRun =>
-  values.reduce<LoopRun>(
-    (loop, value, n) =>
-      played(
-        p,
-        n === 0 ? loop : { ...loop, session: "s1", sessionRounds: n },
-        round(n, {
-          measure: measure({ value, exit: value === 0 ? 0 : exit }),
-        }),
-      ),
-    emptyLoop("run-1", T0),
-  )
+const measured = (p: LoopPlan, values: ReadonlyArray<number | null>, exit = 1): LoopRun => {
+  let loop = emptyLoop("run-1", T0)
+  for (const [n, value] of values.entries()) {
+    loop = played(
+      p,
+      n === 0 ? loop : { ...loop, session: "s1", sessionRounds: n },
+      round(n, {
+        measure: measure({ value, exit: value === 0 ? 0 : exit }),
+      }),
+    )
+  }
+  return loop
+}
 
 /** The moment just after the last round of `loop` ended. */
 const after = (loop: LoopRun, ms = 0) => {

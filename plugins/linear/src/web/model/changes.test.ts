@@ -81,7 +81,14 @@ describe("the change a start makes", () => {
 describe("the change that closes a gap", () => {
   const evidence = { literal: "" }
   it("start: to the start state, as I had it, and me when nobody has it", () => {
-    const gap = { kind: "start", to: PROGRESS, assignMe: true, attach: null, evidence, certain: true } as const
+    const gap = {
+      kind: "start",
+      to: PROGRESS,
+      assignMe: true,
+      attach: null,
+      evidence,
+      certain: true,
+    } as const
     expect(gapChangeOf(issue, gap, "me")).toEqual({
       id: "i-41",
       expect: { state: "eng-todo", assignee: null },
@@ -90,7 +97,14 @@ describe("the change that closes a gap", () => {
   })
   it("link: attaches the address, whatever the rest says", () => {
     const attach = { url: "https://git.example.com/acme/web/-/merge_requests/60", title: "!60" }
-    const gap = { kind: "link", to: null, assignMe: false, attach, evidence, certain: true } as const
+    const gap = {
+      kind: "link",
+      to: null,
+      assignMe: false,
+      attach,
+      evidence,
+      certain: true,
+    } as const
     expect(gapChangeOf(issue, gap, "me")).toEqual({ id: "i-41", expect: {}, set: { attach } })
   })
 })

@@ -6,10 +6,7 @@ import { bySizeNow, OPENS_ALONE, opensAlone, restOf } from "./shape.ts"
 const BOX = { width: 1330, height: 790 }
 
 const restFor = (count: number) =>
-  restOf(
-    geometryOf(Array.from({ length: count }, (_, seat) => `n${seat}`)),
-    BOX,
-  )
+  restOf(geometryOf(Array.from({ length: count }, (_, seat) => `n${seat}`)), BOX)
 
 describe("open by size", () => {
   it("opens one, two and three tiles alone in 1 330 × 790, never four", () => {

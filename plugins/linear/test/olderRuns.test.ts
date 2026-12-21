@@ -18,12 +18,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Redacted } from "effect"
 import linear from "../src/sandbox/index.ts"
 import { FAKE_KEY, FakeLinear, initialWorld, WORLD_KEY } from "../src/sandbox/world.ts"
-import {
-  ISSUE_KIND,
-  type IssuesPage,
-  LinearPlugin,
-  type LinearState,
-} from "../src/shared/index.ts"
+import { ISSUE_KIND, type IssuesPage, LinearPlugin, type LinearState } from "../src/shared/index.ts"
 
 /**
  * A session still under way whose run left the last 500 runs the core gives a plugin: its run is

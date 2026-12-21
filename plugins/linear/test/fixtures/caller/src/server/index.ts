@@ -85,7 +85,11 @@ export default defineServerPlugin(definePlugin("caller", {}), {
         kind: "caller",
         label: literal("Caller"),
         definitions: Stream.concat(
-          Stream.make([...["asked", "approved"].map(definitionOf), plainOf("noop"), plainOf("keep")]),
+          Stream.make([
+            ...["asked", "approved"].map(definitionOf),
+            plainOf("noop"),
+            plainOf("keep"),
+          ]),
           Stream.never,
         ),
         start: body,

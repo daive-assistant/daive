@@ -802,7 +802,8 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
         const grammar = waitGrammarOf(known)
         // What `fresh.field` was when `since` began, in the same block: the same value is old.
         const fresh = step.fresh
-        const seen = fresh === undefined ? null : (heads.get(frame.prefix + fresh.since)?.seen ?? null)
+        const seen =
+          fresh === undefined ? null : (heads.get(frame.prefix + fresh.since)?.seen ?? null)
         const old =
           fresh !== undefined && seen !== null && fresh.field in seen
             ? JSON.stringify(seen[fresh.field] ?? null)
@@ -817,12 +818,15 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
               const read = yield* readAgain(ref).pipe(
                 Effect.mapError((refused) => failed(refused.message)),
               )
-              if (!read.followed) return yield* failed(text("step.notFollowed", { target: ref.label }))
+              if (!read.followed)
+                return yield* failed(text("step.notFollowed", { target: ref.label }))
               const fields = read.fields ?? {}
               const subject = subjectOf(known, (one) => {
                 const [field, ...rest] = one.path
                 const found = field === undefined ? undefined : fields[field]
-                return found === undefined ? null : { value: valueAt(found.value, rest), trust: found.trust }
+                return found === undefined
+                  ? null
+                  : { value: valueAt(found.value, rest), trust: found.trust }
               })
               const met = yield* holds(grammar, until, subject)
               const isNew =

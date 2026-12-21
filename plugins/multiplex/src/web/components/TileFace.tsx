@@ -52,7 +52,10 @@ const Glimpse = ({
     }
   }, [id, follow, quiet])
   return (
-    <div ref={box} className={`flex min-h-0 flex-col justify-end overflow-hidden ${GLIMPSE_DENSITY}`}>
+    <div
+      ref={box}
+      className={`flex min-h-0 flex-col justify-end overflow-hidden ${GLIMPSE_DENSITY}`}
+    >
       <SessionGlimpse session={session} rows={GLIMPSE_ROWS} />
     </div>
   )
