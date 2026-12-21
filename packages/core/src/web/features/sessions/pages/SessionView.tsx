@@ -14,11 +14,11 @@ import {
   useShortcut,
   useSlots,
 } from "@daive/sdk/web"
-import { useAtom, useAtomSet } from "@effect/atom-react"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Exit } from "effect"
 import { FlaskConical } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { SessionReview } from "../../reviews/index.ts"
+import { othersInCheckout, SessionReview } from "../../reviews/index.ts"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
 import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
@@ -29,7 +29,12 @@ import { SessionHeader, type SessionTab } from "../components/session/SessionHea
 import { SessionSideContext, SidePane } from "../components/session/SessionSides.tsx"
 import { RunSide, TaskSide } from "../components/session/TaskSide.tsx"
 import { reveal, useSessionReading } from "../components/session/useSessionReading.ts"
-import { closeSessionAtom, sessionRefusedAtom, setSessionOptionsAtom } from "../data/sessions.ts"
+import {
+  closeSessionAtom,
+  openSessionsAtom,
+  sessionRefusedAtom,
+  setSessionOptionsAtom,
+} from "../data/sessions.ts"
 import { densityAtom } from "../data/work.ts"
 import { SessionsWebMessages } from "../messages.ts"
 import { lastEndOf, seqOfRequest } from "../model/conversationModel.ts"
@@ -334,6 +339,7 @@ export const SessionView = ({
   )
   // `v`: the next density, the turn I read kept in place.
   const [density, setDensity] = useAtom(densityAtom("page"))
+  const openSessions = useAtomValue(openSessionsAtom)
   useShortcut(
     {
       id: "core.sessionDensity",
@@ -464,6 +470,7 @@ export const SessionView = ({
             session={id}
             working={isUnderWay(session.status)}
             turnEnd={lastEnd?.seq ?? 0}
+            others={othersInCheckout(session, openSessions)}
           />
         </div>
       ) : null}

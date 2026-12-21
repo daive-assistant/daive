@@ -4,6 +4,7 @@ import {
   type NotePlacement,
   QUOTE_LINES_LIMIT,
   quotedLineOf,
+  type Session,
 } from "@daive/sdk/contracts"
 
 /**
@@ -132,3 +133,20 @@ export const notesByPath = <N extends { readonly note: Annotation }>(
 
 /** A new note's id: 20 characters of a random UUID, as `NoteId` reads it. */
 export const noteIdOf = (uuid: string): string => uuid.replaceAll("-", "").slice(0, 20)
+
+/** The checkout a session works in: its worktree, or its folder. */
+const checkoutOf = (session: Pick<Session, "cwd" | "worktree">): string =>
+  session.worktree?.path ?? session.cwd
+
+/**
+ * How many of `open` (the open sessions) but `session` itself work in the same checkout, or in a
+ * folder of it: their changes show in its review too. Pure.
+ */
+export const othersInCheckout = (
+  session: Pick<Session, "id" | "cwd" | "worktree">,
+  open: ReadonlyArray<Pick<Session, "id" | "cwd" | "worktree">>,
+): number => {
+  const mine = checkoutOf(session)
+  const within = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+  return open.filter((one) => one.id !== session.id && within(checkoutOf(one), mine)).length
+}

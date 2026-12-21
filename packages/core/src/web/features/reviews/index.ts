@@ -5,3 +5,4 @@
 export { ReviewCard } from "./components/ReviewCard.tsx"
 export { SessionReview } from "./components/SessionReview.tsx"
 export { ReviewsWebMessages } from "./messages.ts"
+export { othersInCheckout } from "./model/reviewModel.ts"
