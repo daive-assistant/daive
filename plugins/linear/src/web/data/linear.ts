@@ -101,3 +101,9 @@ export const pendingStartsAtom = Atom.make<ReadonlyArray<PendingStart>>([]).pipe
 
 /** Takes away what changed in Linear under an agent on these issues. */
 export const dismissDriftAtom = LinearClient.mutation("DismissDrift")
+
+/** The issues where Linear is behind what Daive sees, those I ignored left out: alive across pages. */
+export const behindAtom = watchAtom(LinearClient, "WatchBehind", undefined).pipe(Atom.keepAlive)
+
+/** Silences gaps as long as each stays the same. */
+export const ignoreGapsAtom = LinearClient.mutation("IgnoreGaps")

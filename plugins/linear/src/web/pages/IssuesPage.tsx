@@ -12,6 +12,7 @@ import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
+  KeyCombo,
   EmptyState,
   ErrorState,
   FilterMenu,
@@ -39,7 +40,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUpDown, Eye, Group, Pencil, Plus, Settings } from "lucide-react"
+import { ArrowUp, ArrowUpDown, Eye, Group, Pencil, Plus, Settings } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
 import {
@@ -62,9 +63,11 @@ import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
 import { IssueRow } from "../components/IssueRow.tsx"
 import { STATE_LOOKS, STEP_LOOKS } from "../components/looks.tsx"
 import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
+import { UpdateLinearDialog } from "../components/UpdateLinearDialog.tsx"
 import { type PickerKind, ValuePicker } from "../components/ValuePicker.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
 import {
+  behindAtom,
   issuesAtom,
   issuesKeyOf,
   linearAtom,
@@ -203,6 +206,25 @@ const Notices = ({
     )
   }
   return ready.sync.cut ? <Banner tone="info">{t("state.cut")}</Banner> : null
+}
+
+/** `Linear is behind on 3 issues`, with the way to the card; gone at zero. */
+const Behind = ({ count, onUpdate }: { readonly count: number; readonly onUpdate: () => void }) => {
+  const t = useT(LinearMessages)
+  if (count === 0) return null
+  return (
+    <Banner
+      tone="info"
+      icon={ArrowUp}
+      actions={
+        <Button variant="secondary" size="sm" onClick={onUpdate}>
+          {t("behind.update")} <KeyCombo keys="Shift+U" />
+        </Button>
+      }
+    >
+      {t("behind.line", { count })}
+    </Banner>
+  )
 }
 
 /** The files of `views/` that cannot be read: each named, the others working. */
@@ -407,6 +429,11 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
   const [commenting, setCommenting] = useState<Issue | null>(null)
   const [focusedTeam, setFocusedTeam] = useState<string | null>(null)
   const writes = useIssueWrites()
+  // `u` on a row (the checked ones with a selection), `Shift+U` for every issue Linear is behind on.
+  const behind = useAtomValue(behindAtom)
+  const behindItems = AsyncResult.isSuccess(behind) ? behind.value : []
+  const [updating, setUpdating] = useState<ReadonlyArray<IssueItem> | null>(null)
+  const updateAll = () => setUpdating(behindItems)
   const actedOn = (focused: Issue): ReadonlyArray<Issue> => {
     const checked = items.flatMap((item) => (selected.has(item.issue.id) ? [item.issue] : []))
     return checked.length > 0 ? checked : [focused]
@@ -430,6 +457,11 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     if (event.key === "t") {
       if (item.drift === null) return false
       tell(item.issue, item.drift)
+      return true
+    }
+    if (event.key === "u") {
+      const ids = new Set(actedOn(item.issue).map((one) => one.id))
+      setUpdating(items.filter((one) => ids.has(one.issue.id) && one.gap !== null))
       return true
     }
     if (!["s", "p", "i", "m"].includes(event.key)) return false
@@ -468,6 +500,18 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
       run: () => compose(true),
     },
     [],
+  )
+
+  useShortcut(
+    {
+      id: "linear.updateLinear",
+      keys: ["shift+u"],
+      scope: "list",
+      group: LinearMessages.text("shortcut.group"),
+      label: LinearMessages.text("shortcut.updateAll"),
+      run: () => setUpdating(behindItems),
+    },
+    [behindItems],
   )
 
   const openNew = (tree: FilterGroup, name = "") =>
@@ -643,6 +687,7 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     <Page header={header}>
       {ready === null ? null : <Notices ready={ready} status={status} />}
       {ready === null ? null : <UnreadableViews ready={ready} />}
+      <Behind count={behindItems.length} onUpdate={updateAll} />
       {gone && shownView !== null ? (
         <LinearViewGone view={shownView} onRemoved={() => select(DEFAULT_VIEW)} />
       ) : null}
@@ -780,6 +825,9 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
             )
           }}
         />
+      )}
+      {updating === null ? null : (
+        <UpdateLinearDialog items={updating} onClose={() => setUpdating(null)} />
       )}
       {commenting === null ? null : (
         <CommentDialog issue={commenting} onClose={() => setCommenting(null)} />

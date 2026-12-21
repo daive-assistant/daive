@@ -2,10 +2,12 @@ import { Refused } from "@daive/sdk/contracts"
 import { definePlugin } from "@daive/sdk/plugin"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { IgnoredGap } from "./gaps.ts"
 import {
   ChangeResult,
   IssueChange,
   IssueDetail,
+  IssueItem,
   IssuesPage,
   IssuesQuery,
   IssueView,
@@ -19,6 +21,7 @@ import { LINEAR_STORE } from "./store.ts"
 export * from "./complexity.ts"
 export * from "./drift.ts"
 export * from "./filter.ts"
+export * from "./gaps.ts"
 export * from "./model.ts"
 export * from "./reference.ts"
 export * from "./settings.ts"
@@ -101,6 +104,20 @@ export class LinearRpcs extends RpcGroup.make(
    * told the session.
    */
   Rpc.make("DismissDrift", { payload: { ids: Schema.Array(Schema.String) } }),
+  /**
+   * The issues where Linear is behind what Daive sees (their `gap` set, those I ignored left out):
+   * at once, then on every change.
+   */
+  Rpc.make("WatchBehind", { success: Schema.Array(IssueItem), stream: true }),
+  /**
+   * Silences these gaps, each as long as it stays the same (the same kind, to the same state or
+   * address): kept in `ignored.json` of the plugin's data.
+   */
+  Rpc.make("IgnoreGaps", {
+    payload: {
+      items: Schema.Array(IgnoredGap),
+    },
+  }),
   /** A new issue of mine: its key. */
   Rpc.make("CreateIssue", {
     payload: NewIssue.fields,

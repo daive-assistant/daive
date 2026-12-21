@@ -262,6 +262,25 @@ export const Drift = Schema.Struct({
 })
 export type Drift = typeof Drift.Type
 
+/** The gaps, `start` before `link`. */
+export const GAP_IDS = ["start", "link"] as const
+export type GapId = (typeof GAP_IDS)[number]
+
+export const Gap = Schema.Struct({
+  kind: Schema.Literals(GAP_IDS),
+  /** `start`: the state it moves to. */
+  to: Schema.NullOr(IssueState),
+  /** `start`: nobody has it, so I take it. */
+  assignMe: Schema.Boolean,
+  /** `link`: the address to attach, and its title. */
+  attach: Schema.NullOr(Schema.Struct({ url: Schema.String, title: Schema.String })),
+  /** What Daive saw (`A session works on it here`). */
+  evidence: Text,
+  /** The evidence is certain: the gap is checked in advance. */
+  certain: Schema.Boolean,
+})
+export type Gap = typeof Gap.Type
+
 /** An issue as the list shows it. */
 export const IssueItem = Schema.Struct({
   issue: Issue,
@@ -272,6 +291,8 @@ export const IssueItem = Schema.Struct({
   why: Text,
   work: Work,
   drift: Schema.NullOr(Drift),
+  /** Where Linear is behind what Daive sees (`gapOf`), unless I ignored it. */
+  gap: Schema.NullOr(Gap),
   /** The keys of its open blockers. */
   blockedBy: Schema.Array(Schema.String),
 })

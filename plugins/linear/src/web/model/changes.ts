@@ -1,4 +1,11 @@
-import type { ChangeResult, Issue, IssueChange, IssueState, StartMove } from "../../shared/index.ts"
+import type {
+  ChangeResult,
+  Gap,
+  Issue,
+  IssueChange,
+  IssueState,
+  StartMove,
+} from "../../shared/index.ts"
 
 /**
  * The changes my gestures make (`s`, `i`, `p`, the labels), and the one that undoes them: pure.
@@ -110,4 +117,15 @@ export const startChangeOf = (issue: Issue, move: StartMove, me: string | null):
     expect: { state: issue.state.id, ...(assign ? { assignee: null } : {}) },
     set: { state: move.to.id, ...(assign ? { assignee: me } : {}) },
   }
+}
+
+/**
+ * The change that closes the gap of `issue` (`Update Linear`): a start moves it to its start
+ * state (and me when nobody has it), as I had it; a link attaches the address.
+ */
+export const gapChangeOf = (issue: Issue, gap: Gap, me: string | null): IssueChange | null => {
+  if (gap.kind === "start") {
+    return gap.to === null ? null : startChangeOf(issue, { to: gap.to, assignMe: gap.assignMe }, me)
+  }
+  return gap.attach === null ? null : { id: issue.id, expect: {}, set: { attach: gap.attach } }
 }
