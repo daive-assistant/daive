@@ -49,6 +49,13 @@ export const FieldInfo = Schema.Struct({
 export type FieldInfo = typeof FieldInfo.Type
 
 /**
+ * What a stage means to other kinds linked to it, which never read its id: `open`, the work is
+ * under review; `readyToMerge`, it can be merged (and is open too).
+ */
+export const StageTrait = Schema.Literals(["open", "readyToMerge"])
+export type StageTrait = typeof StageTrait.Type
+
+/**
  * Where a target stands in its own life, for recommendations and lists. The first of a kind is
  * the most urgent. A stage is read from the target's source by the kind on the server; it never
  * encodes what Daive does: no stage says "an agent runs" or "waits for me" (that is the activity,
@@ -60,11 +67,8 @@ export const StageInfo = Schema.Struct({
   /** The rule in plain words, e.g. "Pipeline failed on its last commit". */
   rule: Text,
   tone: Schema.Literals(["ok", "warn", "danger", "neutral"]),
-  /**
-   * What the stage means to other kinds linked to it, which never read its id: `open`, the work
-   * is under review; `readyToMerge`, it can be merged (and is open too).
-   */
-  trait: Schema.optionalKey(Schema.Literals(["open", "readyToMerge"])),
+  /** What it means to other kinds linked to it (`StageTrait`). */
+  trait: Schema.optionalKey(StageTrait),
   /** The list frame's empty state for this stage ("No merge request ready to merge."). */
   empty: Schema.optionalKey(Text),
   /**

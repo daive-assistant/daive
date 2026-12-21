@@ -1,8 +1,11 @@
 import type { Link, TargetRef, TargetSnapshot } from "@daive/sdk/contracts"
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import {
+  type EndOfLink,
+  endsOfKind,
   linksOf,
   linksTouching,
+  type Mentioner,
   type ProducedBy,
   type PublishedTarget,
   publishedIn,
@@ -14,6 +17,8 @@ interface Sources {
   readonly published: ReadonlyMap<string, ReadonlyArray<PublishedTarget>>
   /** By run. */
   readonly produced: ReadonlyMap<string, ProducedBy>
+  /** By target kind: how it reads its targets' ids in branch names. */
+  readonly mentioners: ReadonlyMap<string, Mentioner>
 }
 
 interface State extends Sources {
@@ -22,7 +27,11 @@ interface State extends Sources {
 
 const indexed = (sources: Sources): State => ({
   ...sources,
-  links: linksOf([...sources.published.values()].flat(), [...sources.produced.values()]),
+  links: linksOf(
+    [...sources.published.values()].flat(),
+    [...sources.produced.values()],
+    [...sources.mentioners.values()],
+  ),
 })
 
 /**
@@ -50,6 +59,11 @@ export class Links extends Context.Service<
     ) => Effect.Effect<void>
     /** The publication of `kind` ended (its plugin was unloaded). */
     readonly dropPublished: (kind: string) => Effect.Effect<void>
+    /** The catalog's: a kind that reads its ids in branch names, until `dropMentioner`. */
+    readonly putMentioner: (mentioner: Mentioner) => Effect.Effect<void>
+    readonly dropMentioner: (kind: string) => Effect.Effect<void>
+    /** The other ends of the links of every target of `kind`, by its id (`endsOfKind`). */
+    readonly endsOf: (kind: string) => Effect.Effect<ReadonlyMap<string, ReadonlyArray<EndOfLink>>>
     /** A published target by ref, when one is held. */
     readonly published: (ref: TargetRef) => Effect.Effect<TargetSnapshot | undefined>
     /** Every target its plugin publishes now of `kind`, in its order. */
@@ -64,7 +78,7 @@ export class Links extends Context.Service<
     Links,
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make<State>(
-        indexed({ published: new Map(), produced: new Map() }),
+        indexed({ published: new Map(), produced: new Map(), mentioners: new Map() }),
       )
       const change = (f: (sources: Sources) => Sources) =>
         SubscriptionRef.update(state, (current) => indexed(f(current)))
@@ -106,6 +120,25 @@ export class Links extends Context.Service<
             published.delete(kind)
             return { ...current, published }
           }),
+        ),
+        putMentioner: Effect.fn("catalog.Links.putMentioner")((mentioner) =>
+          change((current) => ({
+            ...current,
+            mentioners: new Map(current.mentioners).set(mentioner.kind, mentioner),
+          })),
+        ),
+        dropMentioner: Effect.fn("catalog.Links.dropMentioner")((kind) =>
+          change((current) => {
+            if (!current.mentioners.has(kind)) return current
+            const mentioners = new Map(current.mentioners)
+            mentioners.delete(kind)
+            return { ...current, mentioners }
+          }),
+        ),
+        endsOf: Effect.fn("catalog.Links.endsOf")((kind) =>
+          Effect.map(SubscriptionRef.get(state), ({ links, published }) =>
+            endsOfKind(links, [...published.values()].flat(), kind),
+          ),
         ),
         published: Effect.fn("catalog.Links.published")((ref) =>
           Effect.map(

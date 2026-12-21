@@ -10,6 +10,7 @@ import type {
   KindBinding,
   Link,
   LinkCertainty,
+  LinkedEnd,
   OperationEffect,
   OperationPreview,
   OutputSpec,
@@ -124,6 +125,12 @@ export interface TargetKind<E> {
   readonly workspaceFor: (entity: E, workspaces: ReadonlyArray<Workspace>) => WorkspaceChoice
   /** The links it knows to other targets, beyond the ones the core derives. Pure. */
   readonly links?: (entity: E) => ReadonlyArray<LinkDecl>
+  /**
+   * The ids of its targets a branch name mentions (an issue's key in `eng-31-fix-login`). The core
+   * calls it on the branch of every published target that has one (a merge request's, a
+   * worktree's) and indexes a `guessed` link `mentions` from that target to each. Pure: no read.
+   */
+  readonly mentions?: (branch: string) => ReadonlyArray<string>
   /** Asked after a run on these targets ended, so that their badges change at once. */
   readonly refresh?: (ids: ReadonlyArray<string>) => Effect.Effect<void>
   /**
@@ -436,6 +443,15 @@ export class Catalog extends Context.Service<
     readonly parse: (text: string) => Effect.Effect<ReadonlyArray<TargetSummary>>
     /** The links of a target, both directions. */
     readonly links: (ref: TargetRef) => Effect.Effect<ReadonlyArray<Link>>
+    /**
+     * The other ends of the links of every target of `kind` (its whole name, any plugin's), by
+     * target id, with their relation, certainty and traits: read from the link index and the
+     * published targets only, never from a source (an end nobody publishes has no stages nor
+     * traits). At once, then again after each change of the index, once it is quiet for 300 ms.
+     */
+    readonly linkedOf: (
+      kind: string,
+    ) => Stream.Stream<ReadonlyMap<string, ReadonlyArray<LinkedEnd>>>
     /**
      * The whole catalog, as the web reads it: target kinds with their fields and events, action
      * kinds, operations, functions, the plugins' stores and launchables with their issues. At once

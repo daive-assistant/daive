@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { TargetRef, targetKey } from "./Target.ts"
+import { StageTrait, TargetRef, TargetSummary, targetKey } from "./Target.ts"
 
 /**
  * How sure a link is. `certain`: the source says so (a run produced this merge request).
@@ -29,7 +29,27 @@ export const CORE_RELATIONS = {
   in: "in",
   /** A target a run worked on (each of `Run.targets`, and its worktree) → a target it produced (`Run.produced`). */
   produced: "produced",
+  /**
+   * A target whose branch names another (an issue's key in a merge request's or a worktree's
+   * branch) → the target named, as the named one's kind reads branches (`TargetKind.mentions`).
+   * Always `guessed`; its source is the plugin of the kind named.
+   */
+  mentions: "mentions",
 } as const
+
+/**
+ * The other end of a link, seen from a target of a kind (`Catalog.linkedOf`): what the index and
+ * the published targets hold, never a read of a source. An end that is not published has its ref
+ * for label and title, and no stages nor traits.
+ */
+export const LinkedEnd = Schema.Struct({
+  target: TargetSummary,
+  relation: Schema.String,
+  certainty: LinkCertainty,
+  /** What the end's stages of now mean (`StageInfo.trait`), each once. */
+  traits: Schema.Array(StageTrait),
+})
+export type LinkedEnd = typeof LinkedEnd.Type
 
 /** The other end of `link` seen from `ref`, or `null` when `ref` is neither end. */
 export const otherEndOf = (link: Link, ref: TargetRef): TargetRef | null => {

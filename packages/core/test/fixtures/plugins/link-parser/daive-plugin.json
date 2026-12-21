@@ -1,0 +1,6 @@
+{
+  "id": "link-parser",
+  "name": "Link parser",
+  "description": "A test plugin that recognizes the address of its things, once it is loaded.",
+  "category": "work"
+}

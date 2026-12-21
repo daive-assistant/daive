@@ -1,0 +1,6 @@
+{
+  "id": "link-declarer",
+  "name": "Link declarer",
+  "description": "A test plugin whose one note links, by its address, to a thing another plugin knows.",
+  "category": "work"
+}

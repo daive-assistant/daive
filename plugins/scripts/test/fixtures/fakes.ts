@@ -367,6 +367,7 @@ export const fakeCatalog = (
           })),
       ),
     links: () => Effect.succeed([]),
+    linkedOf: () => Stream.make(new Map()),
     changes: Stream.make(whole),
     readField: () => Effect.die("not used"),
   })

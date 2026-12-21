@@ -256,6 +256,7 @@ const fakeCatalog = Catalog.of({
         : [],
     ),
   links: () => Effect.succeed([]),
+  linkedOf: () => Stream.make(new Map()),
   changes: Stream.empty,
   readField: () => Effect.die("not used"),
 })
