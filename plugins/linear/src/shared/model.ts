@@ -1,4 +1,10 @@
-import { Text, WorkspaceChoice } from "@daive/sdk/contracts"
+import {
+  LinkedEnd,
+  SessionStatus,
+  TargetActivity,
+  Text,
+  WorkspaceChoice,
+} from "@daive/sdk/contracts"
 import { Schema } from "effect"
 
 /**
@@ -189,15 +195,83 @@ export const LinearState = Schema.TaggedUnion({
     pausedUntil: Schema.NullOr(Schema.Number),
     behind: Schema.Number,
     drifted: Schema.Number,
+    /** How many open issues need me (`stepOf`'s `needsMe`): the navigation's badge. */
+    needsMe: Schema.Number,
   },
 })
 export type LinearState = typeof LinearState.Type
+
+/**
+ * Where an issue stands here, as the list groups it (`stepOf`), most urgent first: what Daive sees
+ * (a session asks, an agent works, a merge request is ready), then what Linear says.
+ */
+export const STEP_IDS = [
+  "needsMe",
+  "working",
+  "upNext",
+  "review",
+  "started",
+  "ready",
+  "refine",
+  "blocked",
+  "triage",
+  "backlog",
+  "done",
+] as const
+export type StepId = (typeof STEP_IDS)[number]
+
+/** What a change in Linear under an agent may concern: never the text, only these names. */
+export const DRIFT_FIELDS = ["state", "assignee", "title", "description", "priority"] as const
+export type DriftField = (typeof DRIFT_FIELDS)[number]
+
+/** A session opened by a run on an issue, as its row names it. */
+export const WorkSession = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  status: SessionStatus,
+})
+export type WorkSession = typeof WorkSession.Type
+
+/** What Daive sees of an issue: computed by the plugin, never stored. */
+export const Work = Schema.Struct({
+  /** Its runs and the sessions they opened (`activityOf`); `null` when nothing works or waits. */
+  activity: Schema.NullOr(TargetActivity),
+  /** The sessions runs on it opened, most recent first. */
+  sessions: Schema.Array(WorkSession),
+  /** A run's checkout, or a worktree whose branch names it. */
+  branch: Schema.NullOr(Schema.String),
+  /** What other kinds link to it (`Catalog.linkedOf`), with what their stages mean. */
+  ends: Schema.Array(LinkedEnd),
+})
+export type Work = typeof Work.Type
+
+/** Nothing of Daive on an issue. */
+export const NO_WORK: Work = { activity: null, sessions: [], branch: null, ends: [] }
+
+/**
+ * What changed in Linear while an agent works on the issue, not by Daive: the names of the fields,
+ * its states when the state moved, when, and the sessions that work on it.
+ */
+export const Drift = Schema.Struct({
+  fields: Schema.Array(Schema.Literals(DRIFT_FIELDS)),
+  /** When `state` moved. */
+  from: Schema.NullOr(IssueState),
+  to: Schema.NullOr(IssueState),
+  at: Schema.Number,
+  sessions: Schema.Array(Schema.String),
+})
+export type Drift = typeof Drift.Type
 
 /** An issue as the list shows it. */
 export const IssueItem = Schema.Struct({
   issue: Issue,
   /** Its stage, `null` once closed. */
   stage: Schema.NullOr(Schema.Literals(STAGE_IDS)),
+  /** Where it stands here (`stepOf`), and the rule that said so. */
+  step: Schema.Literals(STEP_IDS),
+  why: Text,
+  work: Work,
+  drift: Schema.NullOr(Drift),
   /** The keys of its open blockers. */
   blockedBy: Schema.Array(Schema.String),
 })

@@ -102,6 +102,7 @@ describe("the issue kind, published", () => {
       issues: {} as Issues,
       outsideTeams: () => ["WEB"],
       knownTeams: () => ["ENG", "WEB"],
+      idOfKey: () => null,
       // No view of mine: what a view costs is the core's matcher, measured with the filter.
       views: { current: () => [], idsOf: () => [], changes: Stream.empty } as unknown as Views,
       following: { current: () => new Map() } as unknown as Following,

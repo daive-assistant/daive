@@ -97,3 +97,21 @@ export const branchNames = (branch: string, key: string, branchName: string | nu
   const escaped = key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^0-9])`).test(branch.toLowerCase())
 }
+
+/**
+ * The keys a branch names (`ada/eng-31-export` → `ENG-31`), each once, in order: only those of the
+ * teams in `teams` (keys, case aside), so that `utf-8` names nothing. A number never starts with 0,
+ * and a key is a word of the branch (`eng-400` is not `ENG-40`). Pure.
+ */
+export const keysIn = (branch: string, teams: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const known = new Set(teams.map((team) => team.toUpperCase()))
+  const found: Array<string> = []
+  for (const match of branch.matchAll(
+    /(?:^|[^A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,6})-([1-9][0-9]{0,8})(?![0-9])/g,
+  )) {
+    const team = (match[1] ?? "").toUpperCase()
+    const key = `${team}-${match[2] ?? ""}`
+    if (known.has(team) && !found.includes(key)) found.push(key)
+  }
+  return found
+}

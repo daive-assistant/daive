@@ -1,4 +1,10 @@
-import { DaiveClient, pluginClient, sourceStatusAtom, watchAtom } from "@daive/sdk/web"
+import {
+  DaiveClient,
+  type NavBadge,
+  pluginClient,
+  sourceStatusAtom,
+  watchAtom,
+} from "@daive/sdk/web"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { LinearPlugin, type TeamValues } from "../../shared/index.ts"
 
@@ -7,6 +13,14 @@ export const LinearClient = pluginClient(LinearPlugin)
 
 /** Whether Linear is set up, who I am there, my views and how the copy goes: alive across pages. */
 export const linearAtom = watchAtom(LinearClient, "WatchLinear", undefined).pipe(Atom.keepAlive)
+
+/** The navigation's badge: how many issues need me; nothing at zero or before Linear is set up. */
+export const needsMeBadgeAtom = Atom.make((get): NavBadge | null => {
+  const linear = get(linearAtom)
+  if (!AsyncResult.isSuccess(linear) || linear.value._tag !== "Ready") return null
+  const count = linear.value.needsMe
+  return count === 0 ? null : { count, tone: "waiting" }
+})
 
 /** The key of a list: its view and its filter, as one text (a family compares its keys by value). */
 export const issuesKeyOf = (view: string, filter: string): string => `${view}\u0000${filter}`
@@ -84,3 +98,6 @@ export interface PendingStart {
 
 /** The `Start`s whose runs are not seen yet: the toast of each waits for its run. */
 export const pendingStartsAtom = Atom.make<ReadonlyArray<PendingStart>>([]).pipe(Atom.keepAlive)
+
+/** Takes away what changed in Linear under an agent on these issues. */
+export const dismissDriftAtom = LinearClient.mutation("DismissDrift")

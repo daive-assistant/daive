@@ -47,17 +47,20 @@ import {
   filterOf,
   ISSUE_FILTER,
   type Issue,
+  type IssueItem,
   type IssueView,
   issueRoute,
   LIST_VIEWS,
   type LinearState,
   linearViewsOf,
   PLUGIN_ID,
+  type StepId,
   SYNCED_KEY,
 } from "../../shared/index.ts"
+import { useTellSession } from "../components/DriftNote.tsx"
 import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
 import { IssueRow } from "../components/IssueRow.tsx"
-import { STATE_LOOKS } from "../components/looks.tsx"
+import { STATE_LOOKS, STEP_LOOKS } from "../components/looks.tsx"
 import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
 import { type PickerKind, ValuePicker } from "../components/ValuePicker.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
@@ -74,13 +77,15 @@ import {
   DEFAULT_GROUP,
   DEFAULT_SORT,
   GROUP_BYS,
-  type GroupBy,
   type GroupLook,
-  groupKeyOf,
   groupLookOf,
+  groupOf,
   type ListQuery,
   orderedItems,
+  type Pinned,
+  ROWS_AT_ONCE,
   SORT_BYS,
+  shownOf,
 } from "../model/groups.ts"
 import { IssuePanel } from "./IssuePage.tsx"
 
@@ -276,6 +281,8 @@ const Sync = ({ status }: { readonly status: DataSourceStatus }) => {
 const GroupName = ({ look }: { readonly look: GroupLook }) => {
   const t = useT(LinearMessages)
   switch (look._tag) {
+    case "Step":
+      return t(`step.${look.step}`)
     case "State":
       return look.name
     case "Cycle":
@@ -360,10 +367,36 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
   const shownView = views.find((one) => one.id === query.view) ?? null
   const items = AsyncResult.isSuccess(issues) ? issues.value.items : []
   const suggestions = useMemo(() => suggestionsOf(items), [items])
+  // The focused row keeps its group until the focus leaves it: a row never moves under my keys.
+  const [pinned, setPinned] = useState<Pinned | null>(null)
   const ordered = useMemo(
-    () => orderedItems(items, query.group, query.sort),
-    [items, query.group, query.sort],
+    () => orderedItems(items, query.group, query.sort, pinned),
+    [items, query.group, query.sort, pinned],
   )
+  // `Backlog` and `Done` folded until opened; 200 rows, then 200 more each time.
+  const [opened, setOpened] = useState<ReadonlySet<StepId>>(new Set())
+  const [limit, setLimit] = useState(ROWS_AT_ONCE)
+  const listKey = `${query.view}\u0000${applied}\u0000${query.group}`
+  const [shownKey, setShownKey] = useState(listKey)
+  if (shownKey !== listKey) {
+    setShownKey(listKey)
+    setOpened(new Set())
+    setLimit(ROWS_AT_ONCE)
+  }
+  const shown = useMemo(
+    () => shownOf(ordered, query.group, opened, limit, pinned),
+    [ordered, query.group, opened, limit, pinned],
+  )
+  const pinOf = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement)) return null
+    const id =
+      target.closest("[data-issue]")?.getAttribute("data-issue") ??
+      target.querySelector("[data-issue]")?.getAttribute("data-issue") ??
+      null
+    const item = id === null ? undefined : items.find((one) => one.issue.id === id)
+    return item === undefined ? null : item
+  }
+  const tell = useTellSession()
 
   // My writes: the issues a key acts on are the checked ones, else the focused one.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -391,8 +424,14 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
       said,
     )
   }
-  const onRowKey = (event: KeyboardEvent<HTMLElement>, item: { readonly issue: Issue }) => {
+  const onRowKey = (event: KeyboardEvent<HTMLElement>, item: IssueItem) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+    // `t`: tell the session what changed in Linear under it; nothing else of mine leaves.
+    if (event.key === "t") {
+      if (item.drift === null) return false
+      tell(item.issue, item.drift)
+      return true
+    }
     if (!["s", "p", "i", "m"].includes(event.key)) return false
     const issues = event.key === "m" ? [item.issue] : actedOn(item.issue)
     // Writing off, or a team the key cannot write in: said at the gesture, never before.
@@ -518,37 +557,84 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
       return <ListSkeleton />
     return (
       <>
-        <List
-          aria-label={t("list.title")}
-          items={ordered}
-          getKey={(item) => item.issue.id}
-          selection={{ selected, onChange: setSelected }}
-          selectLabel={(item) => item.issue.key}
-          onKey={(event, item) => {
-            setFocusedTeam(item.issue.team.key)
-            return onRowKey(event, item)
+        <div
+          className="contents"
+          onFocusCapture={(event) => {
+            const item = pinOf(event.target)
+            if (item !== null && pinned?.id !== item.issue.id) {
+              setPinned({ id: item.issue.id, group: groupOf(query.group, item) })
+            }
           }}
-          grouped={(item) => groupKeyOf(query.group, item)}
-          groupLabel={(group, count, id) => {
-            const look = groupLookOf(query.group, group)
-            return (
-              <GroupLabel
-                id={id}
-                count={count}
-                icon={look._tag === "State" ? STATE_LOOKS[look.type].icon : undefined}
-              >
-                <GroupName look={look} />
-              </GroupLabel>
-            )
+          onBlurCapture={(event) => {
+            if (pinOf(event.relatedTarget) === null) setPinned(null)
           }}
-          renderRow={(item) => (
-            <IssueRow
-              item={item}
-              href={hrefOf(`${issueRoute(item.issue.key)}${search}`)}
-              current={item.issue.key === openKey}
-            />
-          )}
-        />
+        >
+          <List
+            aria-label={t("list.title")}
+            items={shown.rows}
+            getKey={(item) => item.issue.id}
+            selection={{ selected, onChange: setSelected }}
+            selectLabel={(item) => item.issue.key}
+            onKey={(event, item) => {
+              setFocusedTeam(item.issue.team.key)
+              return onRowKey(event, item)
+            }}
+            grouped={(item) => groupOf(query.group, item, pinned)}
+            groupLabel={(group, count, id) => {
+              const look = groupLookOf(query.group, group)
+              return (
+                <GroupLabel
+                  id={id}
+                  count={count}
+                  icon={
+                    look._tag === "State"
+                      ? STATE_LOOKS[look.type].icon
+                      : look._tag === "Step"
+                        ? STEP_LOOKS[look.step].icon
+                        : undefined
+                  }
+                >
+                  <GroupName look={look} />
+                </GroupLabel>
+              )
+            }}
+            renderRow={(item) => (
+              <IssueRow
+                item={item}
+                href={hrefOf(`${issueRoute(item.issue.key)}${search}`)}
+                current={item.issue.key === openKey}
+              />
+            )}
+          />
+        </div>
+        {shown.more === 0 ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => setLimit((now) => now + ROWS_AT_ONCE)}
+          >
+            {t("list.showMore", { count: Math.min(ROWS_AT_ONCE, shown.more) })}
+          </Button>
+        )}
+        {shown.folded.length === 0 ? null : (
+          <p className="flex flex-wrap items-center gap-1 text-small text-secondary">
+            {shown.folded.map((one, at) => (
+              <span key={one.step} className="inline-flex items-center gap-1">
+                {at === 0 ? null : <span aria-hidden>·</span>}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setOpened((now) => new Set([...now, one.step]))}
+                >
+                  {one.step === "done"
+                    ? t("list.showDone", { count: one.count })
+                    : t("list.showFolded", { count: one.count, step: t(`step.${one.step}`) })}
+                </Button>
+              </span>
+            ))}
+          </p>
+        )}
       </>
     )
   })()

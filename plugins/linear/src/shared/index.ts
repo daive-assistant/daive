@@ -17,11 +17,13 @@ import { SETTINGS } from "./settings.ts"
 import { LINEAR_STORE } from "./store.ts"
 
 export * from "./complexity.ts"
+export * from "./drift.ts"
 export * from "./filter.ts"
 export * from "./model.ts"
 export * from "./reference.ts"
 export * from "./settings.ts"
 export * from "./stages.ts"
+export * from "./steps.ts"
 export * from "./store.ts"
 
 /**
@@ -94,6 +96,11 @@ export class LinearRpcs extends RpcGroup.make(
     payload: { filter: Schema.String, repository: Schema.String },
     error: Refused,
   }),
+  /**
+   * Takes away what changed in Linear under an agent on these issues (by id): I dismissed it, or I
+   * told the session.
+   */
+  Rpc.make("DismissDrift", { payload: { ids: Schema.Array(Schema.String) } }),
   /** A new issue of mine: its key. */
   Rpc.make("CreateIssue", {
     payload: NewIssue.fields,

@@ -1,5 +1,12 @@
 import { FieldReadFailed, TargetMissing, TargetUnreachable } from "@daive/sdk/contracts"
-import { Catalog, PluginSettings, type TargetKind, targetKind } from "@daive/sdk/server"
+import {
+  Catalog,
+  type LinkDecl,
+  PluginSettings,
+  Store,
+  type TargetKind,
+  targetKind,
+} from "@daive/sdk/server"
 import { Clock, Effect, Stream } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
@@ -8,6 +15,7 @@ import {
   ISSUE_KIND,
   type Issue,
   issueRoute,
+  keysIn,
   parseIssueUrl,
   parseKey,
   STAGES,
@@ -25,9 +33,50 @@ import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "
  * The issue kind of the catalog: a kind of the plugin's store, whose targets are the open issues
  * of the copy (the core publishes them itself). Its stages are what Linear says (`stageOf`). Its
  * branch is the one Linear proposes; `Start` is the core's isolated session on it, from the
- * branch of the open issue that blocks it, in the folder its rules name. Its links come with the
- * next steps.
+ * branch of the open issue that blocks it, in the folder its rules name. Its links: its parent,
+ * its blockers and, when it is mine, its attachments (a merge request's address, which the kind
+ * that owns it recognizes), all certain; and the issues a branch names by their keys (`mentions`),
+ * which the core links as guessed.
  */
+
+/** The relations of an issue to what it links. */
+export const RELATIONS = {
+  attachment: "linear.attachment",
+  parent: "linear.parent",
+  blockedBy: "linear.blockedBy",
+} as const
+
+/**
+ * What an issue links, all certain: its attachments by their address when it is mine (someone
+ * else's attachments are not my work), its parent and its blockers by target. Pure.
+ */
+export const linksOf = (issue: Issue): ReadonlyArray<LinkDecl> => [
+  ...(issue.mine
+    ? issue.attachments.map(
+        (one): LinkDecl => ({
+          relation: RELATIONS.attachment,
+          to: { reference: one.url },
+          certainty: "certain",
+        }),
+      )
+    : []),
+  ...(issue.parent === null
+    ? []
+    : [
+        {
+          relation: RELATIONS.parent,
+          to: { ref: { kind: ISSUE_KIND, id: issue.parent.id } },
+          certainty: "certain",
+        } satisfies LinkDecl,
+      ]),
+  ...issue.blockers.map(
+    (one): LinkDecl => ({
+      relation: RELATIONS.blockedBy,
+      to: { ref: { kind: ISSUE_KIND, id: one.id } },
+      certainty: "certain",
+    }),
+  ),
+]
 
 /** The kind's name in the plugin; the core says `linear.issue`. */
 export const ISSUE = "issue"
@@ -64,6 +113,8 @@ export const issueKind = (input: {
   readonly outsideTeams: () => ReadonlyArray<string>
   /** The keys of the teams the copy knows, now. */
   readonly knownTeams: () => ReadonlyArray<string>
+  /** The id of the issue of the copy whose key is `key`, now; `null` when it holds none. */
+  readonly idOfKey: (key: string) => string | null
   readonly views: Views
   readonly following: Following
   /** My handle in Linear, now, for `assignee:me`. */
@@ -212,6 +263,13 @@ export const issueKind = (input: {
     }),
     values: valuesOf,
     branchOf,
+    links: linksOf,
+    // Pure: the keys of the teams the copy knows, found in the branch, as the copy holds them.
+    mentions: (branch) =>
+      keysIn(branch, input.knownTeams()).flatMap((key) => {
+        const id = input.idOfKey(key)
+        return id === null ? [] : [id]
+      }),
     hints: () => ({ base_branch: M.text("hint.baseBranch") }),
     bindings: [
       {
@@ -312,6 +370,21 @@ export const registerKind = (input: {
       ),
       Effect.forkScoped,
     )
+    // The copy's keys, by key: what a branch names. Read from the rows' own key, nothing decoded.
+    const store = yield* Store
+    let ids: ReadonlyMap<string, string> = new Map()
+    yield* store.watch({ kind: ISSUE }).pipe(
+      Stream.runForEach((rows) =>
+        Effect.sync(() => {
+          ids = new Map(
+            rows.flatMap((row) =>
+              typeof row.data.key === "string" ? [[row.data.key, String(row.id)] as const] : [],
+            ),
+          )
+        }),
+      ),
+      Effect.forkScoped,
+    )
     const clock = yield* Clock.Clock
     yield* catalog.registerTargetKind(
       issueKind({
@@ -320,6 +393,7 @@ export const registerKind = (input: {
         issues: input.issues,
         outsideTeams: () => outside,
         knownTeams: () => known,
+        idOfKey: (key) => ids.get(key) ?? null,
         views: input.views,
         following: input.following,
         me: () => me,

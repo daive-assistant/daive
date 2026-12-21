@@ -36,7 +36,17 @@ describe("the sandbox of the Linear plugin", () => {
           .filter((cue) => cue.plugin === "linear")
           .map((cue) => cue.name)
           .sort(),
-        ["linear-down", "linear-key-read-only", "linear-rate-limited", "linear-up", "many"],
+        [
+          "issue-canceled",
+          "issue-description-edited",
+          "issue-moved-team",
+          "issue-state-changed",
+          "linear-down",
+          "linear-key-read-only",
+          "linear-rate-limited",
+          "linear-up",
+          "many",
+        ],
       )
 
       // Its sixty issues, ENG's and WEB's, each placed.

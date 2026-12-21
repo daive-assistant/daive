@@ -12,6 +12,7 @@ import { registerOperations } from "./application/operations.ts"
 import { readConnection } from "./application/settings.ts"
 import { makePace, makeSync } from "./application/sync.ts"
 import { issueViewOf, makeFollowing, makeViews } from "./application/views.ts"
+import { makeWorks } from "./application/work.ts"
 import { makeWriter, type WriteFailed } from "./application/writer.ts"
 
 /** A write the writer did not make, as the RPC's refusal. */
@@ -20,7 +21,7 @@ const refusedOf = (failed: WriteFailed) => new Refused({ message: failed.message
 /**
  * The plugin's parts, built once: the client of Linear's GraphQL API and the pace its limits set,
  * the connection and its "Test connection", my views and the Linear views they follow, the copy in
- * the store, the page of an issue, the issue kind of the catalog and its five operations, the one
+ * the store, the work Daive does on each issue and what changed under it, the page of an issue, the issue kind of the catalog and its five operations, the one
  * door of the writes, and the RPCs the page reads and writes through.
  */
 const Live = Layer.unwrap(
@@ -36,9 +37,18 @@ const Live = Layer.unwrap(
     const views = yield* makeViews
     const following = yield* makeFollowing({ graphql, connection, pace, views })
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
-    const sync = yield* makeSync({ graphql, connection, pace, views, following, readOnlyTeams })
+    const works = yield* makeWorks
+    const sync = yield* makeSync({
+      graphql,
+      connection,
+      pace,
+      views,
+      following,
+      readOnlyTeams,
+      works,
+    })
     const folders = yield* makeFolders({ sync, following })
-    const issues = yield* makeIssues({ graphql, connection, pace, sync, folders })
+    const issues = yield* makeIssues({ graphql, connection, pace, sync, folders, works })
     const writer = yield* makeWriter({ graphql, connection, sync, readOnlyTeams })
     yield* registerKind({ sync, folders, issues, views, following })
     yield* registerOperations({ sync, issues, writer, following })
@@ -66,6 +76,7 @@ const Live = Layer.unwrap(
           }),
         AddIssueComment: (input) => Effect.mapError(writer.comment(input), refusedOf),
         SaveFolderRule: (input) => folders.save(input),
+        DismissDrift: ({ ids }) => works.dismiss(ids),
         CreateIssue: (input) =>
           writer.create(input).pipe(
             Effect.map(({ key }) => ({ key })),

@@ -26,12 +26,14 @@ import { LinearMessages as M } from "../../messages.ts"
 import {
   CURSOR_ID,
   CursorRow,
+  type Drift,
   dayOf,
   type FilterGroup,
   filterOf,
   ISSUES_AT_MOST,
   type Issue,
   type IssueItem,
+  type IssueState,
   type IssuesPage,
   type IssuesQuery,
   issueMatches,
@@ -44,7 +46,9 @@ import {
   SYNCED_KEY,
   type SyncedParams,
   stageOf,
+  stepOf,
   Team,
+  type Work,
 } from "../../shared/index.ts"
 import type { GraphQLClient, LinearConnection, RateLimits } from "../adapters/graphql.ts"
 import {
@@ -88,6 +92,7 @@ import {
 } from "../domain/queries.ts"
 import { readSettings } from "./settings.ts"
 import { type Following, issueViewOf, type Views } from "./views.ts"
+import type { Works } from "./work.ts"
 
 /**
  * The copy of Linear in the store: the source `synced`, read in phases (`domain/copy.ts`), and what
@@ -168,11 +173,21 @@ export const listOrder = (a: Issue, b: Issue): number =>
   priorityRank(a) - priorityRank(b) ||
   b.updatedAt.localeCompare(a.updatedAt)
 
-export const itemOf = (issue: Issue): IssueItem => ({
-  issue,
-  stage: stageOf(issue),
-  blockedBy: openBlockersOf(issue),
-})
+/** Every state of the teams, by id: what a drift names by id. */
+export const statesOf = (teams: ReadonlyArray<Team>): ReadonlyMap<string, IssueState> =>
+  new Map(
+    teams.flatMap((team) =>
+      team.states.map(
+        (state) => [state.id, { id: state.id, name: state.name, type: state.type }] as const,
+      ),
+    ),
+  )
+
+/** An issue as the list shows it: its stage, and where it stands here given its work and drift. */
+export const itemOf = (issue: Issue, work: Work, drift: Drift | null): IssueItem => {
+  const { step, why } = stepOf(issue, work, drift)
+  return { issue, stage: stageOf(issue), step, why, work, drift, blockedBy: openBlockersOf(issue) }
+}
 
 export interface Sync {
   readonly source: DataSourceHandle<SyncedParams>
@@ -189,6 +204,8 @@ export interface Sync {
   readonly knownTeams: Effect.Effect<ReadonlyArray<string>>
   /** My handle in Linear, now: `null` before the first read. */
   readonly myHandle: Effect.Effect<string | null>
+  /** An issue as the list shows it now: with its work here and what changed under an agent. */
+  readonly item: (issue: Issue) => Effect.Effect<IssueItem>
 }
 
 export const makeSync = (input: {
@@ -199,14 +216,18 @@ export const makeSync = (input: {
   readonly following: Following
   /** The teams where the key cannot write, learned from Linear's refusals. */
   readonly readOnlyTeams: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>
+  /** What Daive does on each issue, and what changed in Linear under an agent. */
+  readonly works: Works
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, views, following, readOnlyTeams } = input
+    const { graphql, connection, pace, views, following, readOnlyTeams, works } = input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
     const next = yield* Queue.unbounded<void>()
     const continues = yield* Ref.make(false)
+    // The read just applied was a pass of the live phase: only its changes may be a drift.
+    const live = yield* Ref.make(false)
 
     const ask = <A, I>(c: LinearConnection, request: LinearRequest, schema: Schema.Codec<A, I>) =>
       graphql.query(c, request, schema).pipe(Effect.mapError(connection.sourceFailedOf))
@@ -373,6 +394,7 @@ export const makeSync = (input: {
     const read = (params: SyncedParams, context: ReadContext) =>
       Effect.gen(function* () {
         yield* Ref.set(continues, false)
+        yield* Ref.set(live, false)
         const now = yield* Clock.currentTimeMillis
         const paused = yield* SubscriptionRef.get(pace.pausedUntil)
         if (paused !== null && paused > now) {
@@ -529,6 +551,7 @@ export const makeSync = (input: {
           if (held.has(id) && !changed.some((issue) => issue.id === id)) gone.add(id)
         }
         const carried = carriedBlockers(held, changed).filter((issue) => !gone.has(issue.id))
+        yield* Ref.set(live, true)
         // Read at each pass; what they say is told from 12.p9 on.
         yield* ask(c, notificationsQuery, NotificationsAnswer)
         return {
@@ -545,10 +568,20 @@ export const makeSync = (input: {
     const source = yield* store.source<SyncedParams>("synced", {
       read,
       // The next batch of the copy, at once: through the queue, never a read asked from here.
-      applied: () =>
-        Effect.flatMap(Ref.get(continues), (more) =>
-          more ? Queue.offer(next, undefined) : Effect.void,
-        ),
+      applied: (applied) =>
+        Effect.gen(function* () {
+          // What a live pass changed that is not Daive's own, on an issue an agent works on.
+          if (!applied.first && (yield* Ref.get(live))) {
+            const changed = (applied.kinds.issue?.changed ?? []).flatMap(({ before, after }) => {
+              if (applied.mine("issue", after.id)) return []
+              const was = issueOfRow(before)
+              const now = issueOfRow(after)
+              return was === null || now === null ? [] : [{ before: was, after: now }]
+            })
+            if (changed.length > 0) yield* works.changed(changed, yield* Clock.currentTimeMillis)
+          }
+          if (yield* Ref.get(continues)) yield* Queue.offer(next, undefined)
+        }),
     })
     yield* Stream.fromQueue(next).pipe(
       Stream.runForEach(() => source.refresh(SYNCED_KEY)),
@@ -588,6 +621,20 @@ export const makeSync = (input: {
       Effect.forkScoped,
     )
 
+    /** How many open issues of the copy need me now: only those that may are read. */
+    const needsMe = Effect.gen(function* () {
+      let count = 0
+      const states = statesOf(teamsOfRows(yield* store.rows({ kind: "team" })))
+      for (const id of yield* works.mayNeedMe) {
+        const row = yield* store.get("issue", id)
+        const issue = Option.isSome(row) ? issueOfRow(row.value) : null
+        if (issue === null) continue
+        const { step } = stepOf(issue, yield* works.of(issue), works.driftOf(id, states))
+        if (step === "needsMe") count++
+      }
+      return count
+    })
+
     const state: Stream.Stream<LinearState> = Stream.mergeAll(
       [
         Stream.map(store.watch({ kind: "cursor" }), () => undefined),
@@ -598,6 +645,7 @@ export const makeSync = (input: {
         Stream.map(views.changes, () => undefined),
         Stream.map(views.unreadable, () => undefined),
         Stream.map(SubscriptionRef.changes(readOnlyTeams), () => undefined),
+        works.changes,
       ],
       { concurrency: "unbounded" },
     ).pipe(
@@ -645,7 +693,8 @@ export const makeSync = (input: {
             },
             pausedUntil,
             behind: 0,
-            drifted: 0,
+            drifted: works.drifted(),
+            needsMe: yield* needsMe,
           } as const
         }),
       ),
@@ -681,7 +730,13 @@ export const makeSync = (input: {
           const rows = store.watch(
             query.view === "mine" ? { kind: "issue", where: { mine: true } } : { kind: "issue" },
           )
-          return Stream.zipLatestAll(rows, following.membership, views.changes, myHandle).pipe(
+          return Stream.zipLatestAll(
+            rows,
+            following.membership,
+            views.changes,
+            myHandle,
+            works.changes,
+          ).pipe(
             Stream.mapEffect(([rows, membership, _views, me]) =>
               Effect.gen(function* () {
                 const viewFilter = viewFilterOf(query.view)
@@ -697,7 +752,13 @@ export const makeSync = (input: {
                   )
                 }
                 const all = [...issuesOf(rows).values()].filter(passes).toSorted(listOrder)
-                return { items: all.slice(0, ISSUES_AT_MOST).map(itemOf), total: all.length }
+                const states = statesOf(teamsOfRows(yield* store.rows({ kind: "team" })))
+                const items = yield* Effect.forEach(all.slice(0, ISSUES_AT_MOST), (issue) =>
+                  Effect.map(works.of(issue), (work) =>
+                    itemOf(issue, work, works.driftOf(issue.id, states)),
+                  ),
+                )
+                return { items, total: all.length }
               }),
             ),
             Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
@@ -726,10 +787,17 @@ export const makeSync = (input: {
         return node === undefined ? null : issueOf(node, cyclesOf(teams))
       })
 
+    const item = (issue: Issue) =>
+      Effect.gen(function* () {
+        const states = statesOf(teamsOfRows(yield* store.rows({ kind: "team" })))
+        return itemOf(issue, yield* works.of(issue), works.driftOf(issue.id, states))
+      })
+
     return {
       source,
       state,
       issues,
+      item,
       byId,
       byKey,
       read: readOne,

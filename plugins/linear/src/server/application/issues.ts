@@ -49,7 +49,8 @@ import {
   issueByKeyQuery,
 } from "../domain/queries.ts"
 import type { Folders } from "./folders.ts"
-import { cyclesOf, itemOf, type Pace, type Sync, teamsOfRows } from "./sync.ts"
+import { cyclesOf, type Pace, type Sync, teamsOfRows } from "./sync.ts"
+import type { Works } from "./work.ts"
 
 /**
  * The page of an issue: the issue from the copy, so that it opens at once and offline; else read
@@ -139,9 +140,10 @@ export const makeIssues = (input: {
   readonly pace: Pace
   readonly sync: Sync
   readonly folders: Folders
+  readonly works: Works
 }): Effect.Effect<Issues, never, Store | Workspaces | Runs | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, sync, folders } = input
+    const { graphql, connection, pace, sync, folders, works } = input
     const store = yield* Store
     const workspaces = yield* Workspaces
     const runs = yield* Runs
@@ -337,6 +339,7 @@ export const makeIssues = (input: {
             workspacesNow,
             folders.changes,
             lastRunOf(found.id),
+            works.changes,
           ).pipe(
             Stream.mapEffect(([children, comments, all, , lastRunAt]) =>
               Effect.gen(function* () {
@@ -353,7 +356,7 @@ export const makeIssues = (input: {
                     (one) => one.id === issue.team.id,
                   ) ?? null
                 return {
-                  item: itemOf(issue),
+                  item: yield* sync.item(issue),
                   subIssues: subIssuesOf(copied, comments.children),
                   comments: comments.comments,
                   commentsAt: comments.at,

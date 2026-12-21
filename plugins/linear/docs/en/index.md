@@ -40,11 +40,35 @@ The list shows a view: `Mine` (the issues assigned to me), `All issues` (every i
 
 Neither the stage nor what happens here is a field: a view shared in git says the same thing for everyone.
 
-A filter that does not read says why under the field, and the list keeps the last one that did. The list follows the filter a quarter of a second after the last key. It is grouped by `State`, `Cycle`, `Project`, `Priority` or `Assignee`, sorted by `Priority`, `Updated`, `Due date` or `Created`: both are in the page's address, and remembered per view.
+A filter that does not read says why under the field, and the list keeps the last one that did. The list follows the filter a quarter of a second after the last key. It is grouped by `Step` (what happens here, below), `State`, `Cycle`, `Project`, `Priority` or `Assignee`, sorted by `Priority`, `Updated`, `Due date` or `Created`: both are in the page's address, and remembered per view.
 
 `v` saves what is shown as a view: a name and the filter, in a file of the project, `linear/views/<id>.json` (`{ "version": 1, "name": "This cycle", "filter": "team:ENG AND cycle:current" }`), its id from its name. It is in git: my team gets it at the next `git pull`, and two people adding a view never conflict. A file that cannot be read (a conflict, a typo) is named on the page, `views/thisCycle.json cannot be read. Fix it in the repository.`, and never written over; the other views work.
 
 `Or follow a view from Linear` makes a view of one of Linear's: its filter is `linear_view:<id>`, which combines with any other condition (`linear_view:… AND NOT blocked`). Daive reads that view's issues (only their ids) once an hour, and in between asks Linear only about the issues that changed. When Linear no longer has it, the page says `This view no longer exists in Linear.` and offers to remove mine.
+
+## What happens here
+
+By default the list is grouped by what happens to each issue here, the first rule that holds:
+
+| Group | When |
+|---|---|
+| `Needs me` | Linear changed it while an agent works on it; a session on it asks a question, a permission or a plan review, a run waits for my answer or my go-ahead; it is mine and a merge request linked to it is ready to merge. |
+| `Working` | A run on it, or a session one opened, works. |
+| `Up next` | A run on it waits in the queue for its turn. |
+| `In review` | A merge request linked to it is open. Without the GitLab plugin there is none: no chip, no group. |
+| `Started` | Linear says it started, or a branch here names it (a session I opened by hand in a worktree counts here, not in `Working`). |
+| `Ready`, `To refine`, `Blocked`, `Triage` | What Linear says: described and unblocked, no description, an open issue blocks it, in triage. |
+| `Backlog`, `Done` | Folded under the list in one sentence until I open them. |
+
+Each row says why (`Asks a question`, `!57 is ready to merge`, `by ENG-40`). The list shows 200 rows, then 200 more at a time, 500 at most. A row that has the focus stays where it is until the focus leaves it. The `Issues` entry of the navigation counts the issues that need me.
+
+### Changed in Linear while Claude works on it
+
+An issue is under an agent while a session a run on it opened still exists and is not stopped. When Linear changes its state, assignee, title, description or priority then, and it is not a change Daive made, it goes to `Needs me` with what changed, even once closed: `⚠ Changed in Linear`, and on its page `State In Progress → Canceled · Description edited`. `Tell the session` (`t`) opens the session and puts a sentence in its composer, without sending it:
+
+`ENG-31 changed in Linear at 14:02: state In Progress → Canceled, description edited. Read the issue again before going on.`
+
+The sentence names the fields, the states and the time, never the text of the issue. `Dismiss` takes it away; so does `Tell the session`, and the end of every session it concerns. What changed is kept in `drift.json` of the plugin's data, on this machine.
 
 ## The page of an issue
 

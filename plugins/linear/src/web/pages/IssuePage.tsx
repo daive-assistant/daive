@@ -13,13 +13,27 @@ import {
   TONE_DOT_TEXT,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { causeTextOf, hrefOf, type TargetDetailProps } from "@daive/sdk/web"
+import {
+  ActivityBadge,
+  causeTextOf,
+  hrefOf,
+  SessionLink,
+  type TargetDetailProps,
+  TargetLinks,
+} from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Ban, CircleHelp, ExternalLink, Link2, Play, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { LinearMessages } from "../../messages.ts"
-import { type IssueDetail, isOpen, issueRoute, type SubIssue } from "../../shared/index.ts"
+import {
+  ISSUE_KIND,
+  type IssueDetail,
+  isOpen,
+  issueRoute,
+  type SubIssue,
+} from "../../shared/index.ts"
+import { DriftNote } from "../components/DriftNote.tsx"
 import { FolderChange, FolderRow } from "../components/FolderRow.tsx"
 import { Labels, Priority, STATE_LOOKS, StateLabel } from "../components/looks.tsx"
 import { useStart } from "../components/StartToast.tsx"
@@ -150,6 +164,7 @@ export const IssueBody = ({ detail }: { readonly detail: IssueDetail }) => {
   const done = doneOf(detail.subIssues)
   return (
     <div className="flex flex-col gap-5">
+      {detail.item.drift === null ? null : <DriftNote issue={issue} drift={detail.item.drift} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <StateLabel state={issue.state} />
         <Priority priority={issue.priority} />
@@ -222,6 +237,21 @@ export const IssueBody = ({ detail }: { readonly detail: IssueDetail }) => {
               <SubIssueLine key={one.id} one={one} />
             ))}
           </ul>
+        </Part>
+      )}
+      {detail.item.work.sessions.length === 0 && detail.item.work.ends.length === 0 ? null : (
+        <Part
+          title={t("work.sessions")}
+          aside={<ActivityBadge target={{ kind: ISSUE_KIND, id: issue.id }} />}
+        >
+          <ul className="flex flex-col gap-1 text-sm">
+            {detail.item.work.sessions.map((one) => (
+              <li key={one.id}>
+                <SessionLink session={one.id} />
+              </li>
+            ))}
+          </ul>
+          <TargetLinks target={{ kind: ISSUE_KIND, id: issue.id }} exceptKinds={[ISSUE_KIND]} />
         </Part>
       )}
       <Part title={t("issue.folder")} aside={<FolderChange detail={detail} />}>

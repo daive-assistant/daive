@@ -14,7 +14,7 @@ import {
 } from "../shared/index.ts"
 import { STAGE_LOOKS } from "./components/looks.tsx"
 import { StartWatch } from "./components/StartToast.tsx"
-import { issuesAtom, issuesKeyOf, refreshAtom, syncAtom } from "./data/linear.ts"
+import { issuesAtom, issuesKeyOf, needsMeBadgeAtom, refreshAtom, syncAtom } from "./data/linear.ts"
 import { IssueBeside } from "./pages/IssuePage.tsx"
 import { IssuesPage } from "./pages/IssuesPage.tsx"
 
@@ -123,6 +123,7 @@ export default defineWebPlugin(LinearPlugin, {
       category: "work",
       order: 15,
       path: "/",
+      badge: needsMeBadgeAtom,
     },
   ],
   targetLooks: {
