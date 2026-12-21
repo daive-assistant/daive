@@ -1,9 +1,25 @@
-import { Bot, CircleCheck, FileCode, GitBranch, ListChecks, Play, Repeat } from "lucide-react"
+import {
+  Bell,
+  Bot,
+  CircleCheck,
+  FileCode,
+  GitBranch,
+  Hourglass,
+  ListChecks,
+  Play,
+  Repeat,
+  Send,
+  Wrench,
+} from "lucide-react"
 import { useState } from "react"
 import {
   CodeField,
+  FLOW_CARD_WIDTH,
+  FLOW_FRAME_PADDING,
+  FLOW_GAP,
   FlowCanvas,
   type FlowEdge,
+  type FlowFrame,
   type FlowNode,
   type FlowPickItem,
   ReferenceField,
@@ -192,6 +208,7 @@ export const FlowSection = () => {
           aria-label="workflow.json"
           minLines={4}
         />
+        <BlocksSample />
         <div className="h-[320px] overflow-hidden rounded-xl border border-default">
           <FlowCanvas
             mode="view"
@@ -206,5 +223,118 @@ export const FlowSection = () => {
         </div>
       </div>
     </Section>
+  )
+}
+
+/** A step of the workflow sample: its card, and the blocks it is in. */
+interface Step {
+  readonly id: string
+  readonly kind: "start" | "review" | "fix" | "wait" | "post" | "notify"
+  readonly blocks: ReadonlyArray<string>
+}
+
+const FIRST_STEPS: ReadonlyArray<Step> = [
+  { id: "start", kind: "start", blocks: [] },
+  { id: "review", kind: "review", blocks: [] },
+  { id: "fix", kind: "fix", blocks: ["each"] },
+  { id: "wait", kind: "wait", blocks: ["each", "repeat"] },
+  { id: "post", kind: "post", blocks: [] },
+]
+
+/**
+ * A workflow as its plugin draws it: steps in a row at given positions (dagre is not called),
+ * a frame per block with room for it, a mark on each card, a + on every line. Inserting or moving
+ * a card puts it in the blocks of both ends of the line.
+ */
+function BlocksSample() {
+  const t = useT(MoreGalleryMessages)
+  const [steps, setSteps] = useState(FIRST_STEPS)
+  const [added, setAdded] = useState(0)
+  const [selected, setSelected] = useState<ReadonlyArray<string>>([])
+  const looks = {
+    start: { icon: Play, tint: "violet", label: t("flowStart") },
+    review: { icon: Bot, tint: "violet", label: t("flowReviewMr") },
+    fix: { icon: Wrench, tint: "amber", label: t("flowFix") },
+    wait: { icon: Hourglass, tint: "sky", label: t("flowWaitPipeline") },
+    post: { icon: Send, tint: "emerald", label: t("flowPost") },
+    notify: { icon: Bell, tint: "rose", label: t("flowNotify") },
+  } as const
+  const marks: Partial<Record<Step["kind"], FlowNode["mark"]>> = {
+    review: { label: t("flowKept"), tone: "success" },
+    fix: { label: t("flowWillRunChanged"), tone: "warning" },
+    wait: { label: t("flowWillRun"), tone: "info" },
+    post: { label: t("flowWillRun"), tone: "info" },
+  }
+  // Left to right; a step entering or leaving a block leaves room for its frame.
+  let x = 0
+  const nodes = steps.map((step, index): FlowNode => {
+    const before = steps[index - 1]
+    const crossed =
+      before === undefined
+        ? 0
+        : before.blocks.filter((block) => !step.blocks.includes(block)).length +
+          step.blocks.filter((block) => !before.blocks.includes(block)).length
+    if (index > 0) x += FLOW_CARD_WIDTH + FLOW_GAP + crossed * FLOW_FRAME_PADDING
+    const look = looks[step.kind]
+    return {
+      id: step.id,
+      ...look,
+      exits: [{ id: "next" }],
+      hasInput: step.kind !== "start",
+      ...(step.kind === "start" ? { shape: "start" as const } : {}),
+      position: { x, y: 0 },
+      mark: marks[step.kind],
+    }
+  })
+  const edges = steps.slice(1).map(
+    (step, index): FlowEdge => ({
+      id: `${steps[index]?.id}-${step.id}`,
+      source: steps[index]?.id ?? "",
+      exit: "next",
+      target: step.id,
+      insert: true,
+    }),
+  )
+  const frames: ReadonlyArray<FlowFrame> = [
+    { id: "each", label: t("flowEachFinding"), icon: ListChecks, tint: "indigo" as const },
+    { id: "repeat", label: t("flowRepeatGreen"), icon: Repeat, tint: "indigo" as const },
+  ].map((frame) => ({
+    ...frame,
+    nodes: steps.flatMap((step) => (step.blocks.includes(frame.id) ? [step.id] : [])),
+  }))
+  /** Puts `step` between the ends of `edge`, in the blocks they share. */
+  const put = (all: ReadonlyArray<Step>, step: Step, edge: FlowEdge) => {
+    const rest = all.filter((one) => one.id !== step.id)
+    const from = rest.find((one) => one.id === edge.source)
+    const to = rest.find((one) => one.id === edge.target)
+    const blocks = from?.blocks.filter((block) => to?.blocks.includes(block) === true) ?? []
+    const at = rest.findIndex((one) => one.id === edge.source) + 1
+    return [...rest.slice(0, at), { ...step, blocks }, ...rest.slice(at)]
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-small text-secondary">{t("flowBlocksHelp")}</p>
+      <div className="h-[360px] overflow-hidden rounded-xl border border-default">
+        <FlowCanvas
+          mode="edit"
+          label={t("flowBlocks")}
+          nodes={nodes}
+          edges={edges}
+          frames={frames}
+          selected={selected}
+          onSelect={setSelected}
+          onInsert={(edge) => {
+            setSteps((all) => put(all, { id: `notify-${added}`, kind: "notify", blocks: [] }, edge))
+            setAdded((count) => count + 1)
+          }}
+          onMoveTo={(id, edge) =>
+            setSteps((all) => {
+              const step = all.find((one) => one.id === id)
+              return step === undefined ? all : put(all, step, edge)
+            })
+          }
+        />
+      </div>
+    </div>
   )
 }

@@ -1,10 +1,17 @@
+import dagre from "@dagrejs/dagre"
 import { Circle } from "lucide-react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   CARD_WIDTH,
   cardHeight,
+  DROP_DISTANCE,
   detourOf,
+  dropEdgeAt,
+  edgePoints,
   exitTop,
+  FRAME_HEADER,
+  FRAME_PADDING,
+  frameBoxes,
   freeSpot,
   homeViewport,
   INPUT_TOP,
@@ -56,6 +63,91 @@ describe("the layout", () => {
     expect(positionsOf(placed, [])).toEqual({ a: { x: 5, y: 6 } })
     const mixed = [node("a", ["next"], { position: { x: 5, y: 6 } }), node("b")]
     expect(positionsOf(mixed, [edge("a", "b")]).a).toEqual({ x: 5, y: 6 })
+  })
+
+  it("does not call dagre when every card has its position", () => {
+    const spy = vi.spyOn(dagre, "layout")
+    const placed = [
+      node("a", ["next"], { position: { x: 0, y: 0 } }),
+      node("b", ["next"], { position: { x: 400, y: 0 } }),
+    ]
+    positionsOf(placed, [edge("a", "b")])
+    expect(spy).not.toHaveBeenCalled()
+    positionsOf([...placed, node("c")], [edge("a", "b"), edge("b", "c")])
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+})
+
+describe("the frames", () => {
+  const nodes = [
+    node("a", ["next"], { position: { x: 0, y: 0 } }),
+    node("b", ["next"], { position: { x: 400, y: 0 } }),
+    node("c", ["yes", "no"], { position: { x: 800, y: 100 } }),
+  ]
+  const positions = positionsOf(nodes, [])
+
+  it("goes around its cards, its label above them", () => {
+    const boxes = frameBoxes([{ id: "loop", label: "Repeat", nodes: ["b", "c"] }], nodes, positions)
+    expect(boxes.loop).toEqual({
+      x: 400 - FRAME_PADDING,
+      y: -FRAME_PADDING - FRAME_HEADER,
+      width: 800 + CARD_WIDTH - 400 + 2 * FRAME_PADDING,
+      height: 100 + cardHeight(nodes[2] ?? node("c")) + 2 * FRAME_PADDING + FRAME_HEADER,
+    })
+  })
+
+  it("holds the frames inside it, with their room", () => {
+    const boxes = frameBoxes(
+      [
+        { id: "inner", label: "Repeat", nodes: ["c"] },
+        { id: "outer", label: "Each", nodes: ["b", "c"] },
+      ],
+      nodes,
+      positions,
+    )
+    const inner = boxes.inner
+    const outer = boxes.outer
+    if (inner === undefined || outer === undefined) throw new Error("no box")
+    expect(outer.x).toBe(400 - FRAME_PADDING)
+    expect(outer.x + outer.width).toBe(inner.x + inner.width + FRAME_PADDING)
+    expect(outer.y + outer.height).toBe(inner.y + inner.height + FRAME_PADDING)
+    expect(inner.y).toBeGreaterThan(outer.y)
+  })
+
+  it("has no box when none of its cards is there", () => {
+    expect(frameBoxes([{ id: "gone", label: "Gone", nodes: ["x"] }], nodes, positions)).toEqual({})
+  })
+})
+
+describe("moving a card onto a line", () => {
+  const nodes = [
+    node("a", ["next"], { position: { x: 0, y: 0 } }),
+    node("b", ["next"], { position: { x: 400, y: 0 } }),
+    node("c", ["next"], { position: { x: 800, y: 0 } }),
+    node("d", ["next"], { position: { x: 400, y: 300 } }),
+  ]
+  const positions = positionsOf(nodes, [])
+  const insertable = (from: string, to: string) => ({ ...edge(from, to), insert: true })
+
+  it("follows the curve from the exit to the input", () => {
+    const points = edgePoints(nodes, positions, edge("a", "b"))
+    expect(points[0]).toEqual({ x: CARD_WIDTH, y: INPUT_TOP })
+    expect(points.at(-1)).toEqual({ x: 400, y: INPUT_TOP })
+  })
+
+  it("finds the line that takes a card under the pointer", () => {
+    const edges = [insertable("a", "b"), insertable("b", "c")]
+    const middle = { x: (CARD_WIDTH + 400) / 2, y: INPUT_TOP + DROP_DISTANCE / 2 }
+    expect(dropEdgeAt(nodes, edges, positions, "d", middle)?.id).toBe("a-next-b")
+    expect(dropEdgeAt(nodes, edges, positions, "d", { x: 200, y: 250 })).toBeNull()
+  })
+
+  it("never a line that takes no card, nor one into or out of the card itself", () => {
+    const middle = { x: (CARD_WIDTH + 400) / 2, y: INPUT_TOP }
+    expect(dropEdgeAt(nodes, [edge("a", "b")], positions, "d", middle)).toBeNull()
+    expect(dropEdgeAt(nodes, [insertable("a", "b")], positions, "b", middle)).toBeNull()
+    expect(dropEdgeAt(nodes, [insertable("a", "b")], positions, "a", middle)).toBeNull()
   })
 })
 

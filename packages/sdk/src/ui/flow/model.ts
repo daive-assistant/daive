@@ -1,4 +1,4 @@
-import type { LucideIcon, Tint } from "../types.ts"
+import type { LucideIcon, Tint, Tone } from "../types.ts"
 
 /**
  * What a flow canvas draws: cards and the connections between them, given as data by the page.
@@ -48,6 +48,28 @@ export interface FlowNode {
   readonly status?: FlowStatus | undefined
   /** Whether Delete removes it; `true` unless said otherwise (never the start). */
   readonly deletable?: boolean | undefined
+  /** A word on its top edge (`kept`, `will run · the agent changed`), always in words. */
+  readonly mark?: FlowMark | undefined
+}
+
+/** What a card says of itself beside its status: its label is always shown, never its tone alone. */
+export interface FlowMark {
+  readonly label: string
+  readonly tone: Tone
+}
+
+/**
+ * A frame drawn around a block of cards (a loop, the branches of a condition). Its box is the one
+ * of its cards and of the frames inside it, with room for its label above them: the page places
+ * the cards with that room (`FLOW_FRAME_PADDING`, `FLOW_FRAME_HEADER`).
+ */
+export interface FlowFrame {
+  readonly id: string
+  readonly label: string
+  /** Every card inside it, those of the frames inside it included. */
+  readonly nodes: ReadonlyArray<string>
+  readonly icon?: LucideIcon | undefined
+  readonly tint?: Tint | undefined
 }
 
 export interface FlowEdge {
@@ -62,6 +84,8 @@ export interface FlowEdge {
   readonly kind?: "normal" | "join" | undefined
   /** In a run: the path went this way. */
   readonly taken?: boolean | undefined
+  /** A card can be put in the middle of it: a "+" on it, and a card dropped on it moves there. */
+  readonly insert?: boolean | undefined
 }
 
 /** Where a card starts from when it is added after another one. */

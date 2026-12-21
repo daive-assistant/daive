@@ -5,7 +5,7 @@ import {
   type EdgeProps,
   getBezierPath,
 } from "@xyflow/react"
-import { X } from "lucide-react"
+import { Plus, X } from "lucide-react"
 import { type CSSProperties, createContext, useContext } from "react"
 import { cx, focusRing } from "../internal/cx.ts"
 import { useT } from "../internal/i18n.tsx"
@@ -26,6 +26,8 @@ export type LineEdge = Edge<
     readonly edge: FlowEdge
     readonly tone: LineTone
     readonly hovered: boolean
+    /** What its "+" says, when a card can be put in its middle. */
+    readonly insert?: string | undefined
     /** The height at which it goes around the cards in its way: see `detourOf`. */
     readonly detour: number | undefined
   },
@@ -97,7 +99,7 @@ const detourPath = (
 
 /**
  * A connection: a curve from an exit to a card, or a path around the cards in its way. In the
- * editor, hovering it offers to remove it.
+ * editor, hovering it offers to remove it; one that takes a card has a "+" in its middle.
  */
 export function FlowLine({
   id,
@@ -110,7 +112,7 @@ export function FlowLine({
   sourcePosition,
   targetPosition,
 }: EdgeProps<LineEdge>) {
-  const { mode, disconnect, hoverEdge, scope } = { ...useFlow(), scope: useArrowScope() }
+  const { mode, disconnect, insert, hoverEdge, scope } = { ...useFlow(), scope: useArrowScope() }
   const t = useT(ComponentsMessages)
   const position = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }
   const [path, labelX, labelY] =
@@ -119,6 +121,8 @@ export function FlowLine({
   const removable = mode === "edit" && data !== undefined && !join
   const tone: LineTone =
     selected === true || (removable && data.hovered) ? "selected" : (data?.tone ?? "idle")
+  const insertLabel = insert === null ? undefined : data?.insert
+  const removing = removable && (data.hovered || selected === true)
   return (
     <>
       <BaseEdge
@@ -134,7 +138,27 @@ export function FlowLine({
           } as CSSProperties
         }
       />
-      {removable && (data.hovered || selected === true) && (
+      {insertLabel !== undefined && data !== undefined && (
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            data-insert={data.edge.id}
+            aria-label={insertLabel}
+            title={insertLabel}
+            onClick={(event) => insert?.(data.edge, event.currentTarget.getBoundingClientRect())}
+            onMouseEnter={() => hoverEdge(id)}
+            onMouseLeave={() => hoverEdge(null)}
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+            className={cx(
+              focusRing,
+              "nodrag nopan pointer-events-auto absolute flex size-5 items-center justify-center rounded-md border border-control bg-raised text-secondary shadow-xs transition hover:border-primary hover:bg-accent-soft hover:text-accent",
+            )}
+          >
+            <Plus className="size-3" strokeWidth={2.5} aria-hidden />
+          </button>
+        </EdgeLabelRenderer>
+      )}
+      {removing && (
         <EdgeLabelRenderer>
           <button
             type="button"
@@ -143,7 +167,9 @@ export function FlowLine({
             onClick={() => disconnect(data.edge)}
             onMouseEnter={() => hoverEdge(id)}
             onMouseLeave={() => hoverEdge(null)}
-            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+            style={{
+              transform: `translate(-50%, -50%) translate(${labelX + (insertLabel === undefined ? 0 : 28)}px, ${labelY}px)`,
+            }}
             className={cx(
               focusRing,
               "nodrag nopan pointer-events-auto absolute flex size-6 items-center justify-center rounded-full border border-default bg-raised text-secondary shadow-sm transition hover:border-danger-line hover:bg-danger-soft hover:text-danger",
