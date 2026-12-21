@@ -1,3 +1,4 @@
+import type { RuleSpec } from "@daive/sdk/contracts"
 import { automationsAtom, DaiveClient, type NavBadge } from "@daive/sdk/web"
 import { Atom } from "effect/reactivity"
 import { queueViewAtom } from "../../runs/index.ts"
@@ -18,6 +19,17 @@ export const saveRuleAtom = DaiveClient.mutation("SaveRule")
 
 /** A rule, whoever owns it, starts as a dry run again ("Dry run again", the Undo of Go live). */
 export const dryRunRuleAtom = DaiveClient.mutation("DryRunRule")
+
+/**
+ * What a rule as I write it would have done these last 7 days (`ListBacktest`), by its spec as
+ * JSON: one replay per version of what I typed.
+ */
+export const backtestAtom = Atom.family((spec: string) =>
+  DaiveClient.query("ListBacktest", { spec: JSON.parse(spec) as RuleSpec }),
+)
+
+/** A dry run of a saved rule on an event kept ("Dry run on this"), mine. */
+export const dryRunOnAtom = DaiveClient.mutation("DryRunOn")
 
 /** Removes a rule of mine; the runs it left in the queue are cancelled with it. */
 export const deleteRuleAtom = DaiveClient.mutation("DeleteRule")

@@ -350,6 +350,7 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "dryRuns.seenFailed": "Could not mark them seen: Daive did not answer.",
     "dryRuns.empty": (p: { event: string }) =>
       `No dry run yet. It starts at the next “${p.event}”.`,
+    "dryRuns.lastWeek": "See what it would have done last week",
     "dryRuns.loading": "Reading its dry runs",
     "dryRuns.error": "Could not read its dry runs.",
     "dryRuns.retry": "Retry",

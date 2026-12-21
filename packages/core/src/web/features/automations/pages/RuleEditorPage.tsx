@@ -28,6 +28,7 @@ import { AsyncResult } from "effect/reactivity"
 import { FileQuestion, Trash2 } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import { workspacesAtom } from "../../workspaces/index.ts"
+import { BacktestSection, type SavedRule } from "../components/BacktestSection.tsx"
 import { RuleForm } from "../components/RuleForm.tsx"
 import { ruleHistoryRoute, ruleRoute } from "../components/RuleItem.tsx"
 import { useAutomationWords } from "../components/useAutomationWords.ts"
@@ -215,6 +216,20 @@ const Editor = ({
     setShown(false)
   }
 
+  // "Dry run on this" runs the rule as saved: once what I see is what is saved.
+  const saved: SavedRule | null =
+    rule === null
+      ? null
+      : {
+          owner: rule.owner,
+          id: rule.id,
+          blocked: dirty
+            ? t("backtest.saveFirst")
+            : data.dryRuns !== null && !data.dryRuns(rule.subject.kind)
+              ? t("backtest.noDryRun")
+              : null,
+        }
+
   const name = editing.name.trim()
   const title =
     rule === null
@@ -248,6 +263,7 @@ const Editor = ({
         workspaces={data.workspaces}
         workspacesFailed={data.workspacesFailed}
         dryRuns={data.dryRuns}
+        backtest={<BacktestSection editing={editing} saved={saved} words={words} />}
         issues={issuesShown}
         footer={
           <FormActionBar

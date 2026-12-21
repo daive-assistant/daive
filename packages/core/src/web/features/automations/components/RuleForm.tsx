@@ -330,6 +330,8 @@ export interface RuleFormProps {
    * that cannot greys "Dry run" out, saying why, and "Asks me first" is chosen.
    */
   readonly dryRuns: ((kind: string) => boolean) | null
+  /** Under "How it starts": what it would have done these last 7 days (`BacktestSection`). */
+  readonly backtest?: ReactNode
 }
 
 /**
@@ -350,6 +352,7 @@ export const RuleForm = ({
   issues,
   footer,
   dryRuns,
+  backtest,
 }: RuleFormProps) => {
   const t = useT(AutomationsWebMessages)
   const text = useText()
@@ -466,34 +469,37 @@ export const RuleForm = ({
         )
       case "mode":
         return (
-          <RadioGroup<RuleMode>
-            aria-label={t("editor.mode")}
-            variant="cards"
-            columns={3}
-            value={editing.start}
-            onChange={(start) => setEditing({ ...editing, start })}
-            options={[
-              {
-                value: "shadow",
-                label: t("mode.shadow"),
-                description: t("mode.shadowHelp"),
-                icon: MODE_ICONS.shadow,
-                ...(noDryRun ? { disabledReason: t("mode.shadowUnavailable") } : {}),
-              },
-              {
-                value: "ask",
-                label: t("mode.ask"),
-                description: t("mode.askHelp"),
-                icon: MODE_ICONS.ask,
-              },
-              {
-                value: "alone",
-                label: t("mode.alone"),
-                description: t("mode.aloneHelp"),
-                icon: MODE_ICONS.alone,
-              },
-            ]}
-          />
+          <div className="flex flex-col gap-6">
+            <RadioGroup<RuleMode>
+              aria-label={t("editor.mode")}
+              variant="cards"
+              columns={3}
+              value={editing.start}
+              onChange={(start) => setEditing({ ...editing, start })}
+              options={[
+                {
+                  value: "shadow",
+                  label: t("mode.shadow"),
+                  description: t("mode.shadowHelp"),
+                  icon: MODE_ICONS.shadow,
+                  ...(noDryRun ? { disabledReason: t("mode.shadowUnavailable") } : {}),
+                },
+                {
+                  value: "ask",
+                  label: t("mode.ask"),
+                  description: t("mode.askHelp"),
+                  icon: MODE_ICONS.ask,
+                },
+                {
+                  value: "alone",
+                  label: t("mode.alone"),
+                  description: t("mode.aloneHelp"),
+                  icon: MODE_ICONS.alone,
+                },
+              ]}
+            />
+            {backtest}
+          </div>
         )
     }
   }

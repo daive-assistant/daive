@@ -149,6 +149,41 @@ export const AutomationsWebMessages = defineMessages("web.automations", {
     "editor.actionHelp": "The action it launches, and the inputs I give it.",
     "editor.where": "Where",
     "editor.whereHelp": "Where it runs when an event happens to no target.",
+    "backtest.title": "Last 7 days",
+    "backtest.help":
+      "What it would have done on the events this machine kept. Nothing is launched.",
+    "backtest.noEvent": "I pick an event to see what it would have done.",
+    "backtest.loading": "Replaying the last 7 days",
+    "backtest.error": "Could not replay the last 7 days.",
+    "backtest.retry": "Retry",
+    "backtest.started": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: "Would have started once.",
+        other: `Would have started ${f.number(p.count)} times.`,
+        zero: "Would have started 0 times.",
+      }),
+    "backtest.zeroHelp": "Its conditions may be too strict, or the event did not happen.",
+    "backtest.capped": (p: { count: number; at: number }, f: Formatters) =>
+      `${f.date(p.at)}: daily cap reached at ${f.time(p.at)}, ${f.plural(p.count, {
+        one: "1 start held back",
+        other: `${f.number(p.count)} starts held back`,
+      })}.`,
+    "backtest.cut": (p: { days: number }, f: Formatters) =>
+      p.days < 1
+        ? "Only today's events are kept on this machine."
+        : `Only ${f.plural(p.days, { one: "1 day", other: `${f.number(p.days)} days` })} of events are kept on this machine.`,
+    "backtest.most": "Most on",
+    "backtest.times": (p: { label: string; count: number }) => `${p.label} ×${p.count}`,
+    "backtest.moments": "When it would have started",
+    "backtest.heldByCap": "Held by the daily cap",
+    "backtest.dryRunOn": "Dry run on this",
+    "backtest.dryRunOnNamed": (p: { event: string; at: number }, f: Formatters) =>
+      `Dry run on ${p.event} of ${f.dateTime(p.at)}`,
+    "backtest.saveFirst": "Save it first",
+    "backtest.noDryRun": "This kind of action cannot run as a dry run.",
+    "backtest.dryRunStarted": "Dry run started",
+    "backtest.openRun": "Open the run",
+
     "editor.mode": "How it starts",
     "editor.modeHelp": "After my go-ahead, or alone.",
     "editor.aloneUnknown":

@@ -4,6 +4,7 @@ import { AsyncResult } from "effect/reactivity"
 import { ChevronDown, ChevronRight, CircleAlert, Eye, FlaskConical, Rocket } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import {
+  CORE_RULES_OWNER,
   DRY_RUNS_BEFORE_REVIEW,
   type DryRun,
   isRunUnderWay,
@@ -147,6 +148,15 @@ const versionOf = (view: RuleView, settled: number): string =>
   `${view.updatedAt}:${view.shadow?.seenAt ?? 0}:${view.standing}:${settled}`
 
 /**
+ * Where "Last 7 days" of a rule is: the editor of the app for one of mine, its plugin's page for
+ * one it saved with one; `null` when there is none.
+ */
+const editorOf = (view: RuleView): string | null =>
+  view.owner === CORE_RULES_OWNER
+    ? `/automations/${encodeURIComponent(view.id)}`
+    : (view.editor ?? null)
+
+/**
  * The dry runs of a rule that starts as one, at the top of its page (the app's, or a plugin's):
  * its mark and Go live (`l`); when five wait for me, that what happens meanwhile is skipped, and
  * Seen; what they add up to; then each one, the newest first, which opens on what it held (opening
@@ -206,6 +216,7 @@ export const DryRunsTab = ({ owner, rule, eventLabel }: DryRunsTabProps) => {
   if (!shadow && total === 0) return null
 
   const event = eventLabel ?? view.on[0] ?? ""
+  const editor = editorOf(view)
   const lookUpTo = async (upTo: number) => {
     const exit = await seen({ payload: { owner, rule, upTo } })
     if (Exit.isFailure(exit)) toast({ tone: "danger", title: t("dryRuns.seenFailed") })
@@ -287,7 +298,14 @@ export const DryRunsTab = ({ owner, rule, eventLabel }: DryRunsTabProps) => {
               </p>
             ) : null}
             {result.value.total === 0 ? (
-              <p className="text-secondary">{t("dryRuns.empty", { event })}</p>
+              <p className="flex flex-wrap items-center gap-x-2 text-secondary">
+                {t("dryRuns.empty", { event })}
+                {editor === null ? null : (
+                  <Button variant="link" iconEnd={ChevronRight} href={hrefOf(editor)}>
+                    {t("dryRuns.lastWeek")}
+                  </Button>
+                )}
+              </p>
             ) : (
               <>
                 <p className="text-primary tabular-nums">

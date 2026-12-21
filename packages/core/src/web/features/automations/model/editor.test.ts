@@ -25,6 +25,7 @@ import {
   newEditing,
   newRuleId,
   offeredLaunchables,
+  replaySpecOf,
   saveStartOf,
   specOf,
   specOfRule,
@@ -383,5 +384,29 @@ describe("an automation that starts at a time", () => {
     expect(keys({ ...scheduled, subject: fixCi.subject })).toEqual([
       "action:web.automations.issue.actionNotOffered",
     ])
+  })
+})
+
+describe("replaySpecOf", () => {
+  it("replays the events I picked and their conditions, with or without an action or an id", () => {
+    const editing: Editing = {
+      ...newEditing(),
+      events: [{ name: "forge.pushed", where: { branch: "main" } }],
+    }
+    const spec = replaySpecOf(editing, null)
+    expect(spec?.on).toEqual(["forge.pushed"])
+    expect(spec?.whereOn).toEqual({ "forge.pushed": { branch: "main" } })
+    expect(replaySpecOf(editing, "mine")?.id).toBe("mine")
+    expect(replaySpecOf(editing, NEW_RULE_ID)?.id).toBe(NEW_RULE_ID)
+  })
+
+  it("has nothing to replay before an event is picked, or at a time", () => {
+    expect(replaySpecOf(newEditing(), null)).toBeNull()
+    const atATime: Editing = {
+      ...newEditing(),
+      trigger: "schedule",
+      events: [{ name: "forge.pushed", where: {} }],
+    }
+    expect(replaySpecOf(atATime, null)).toBeNull()
   })
 })
