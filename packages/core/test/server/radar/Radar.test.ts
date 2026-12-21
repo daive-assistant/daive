@@ -130,6 +130,29 @@ describe("the dry merge of two worktrees (DryMerges)", () => {
     ),
   )
 
+  it.live("keeps what it saw when one side edits elsewhere in the file, the blocks moved", () =>
+    withWorktrees(({ fix, sso }) =>
+      Effect.gen(function* () {
+        const audience = "export const audience = (session) => session.audience ?? 'api'"
+        yield* write(fix, { "src/session.ts": replaced(7, audience) })
+        yield* write(sso, {
+          "src/session.ts": replaced(7, "export const audience = (session) => session.sso.aud"),
+        })
+        const before = clashOf(yield* readingOf(fix, sso))
+        assert.strictEqual(before?.files[0]?.blocks[0]?.a.line, 8)
+
+        // A line added far above the block: the block moves down, what it shows does not.
+        const moved = SESSION.map((one, index) => (index === 7 ? audience : one))
+        moved.splice(2, 0, "    // renewed once")
+        yield* write(fix, { "src/session.ts": text(moved) })
+        const after = clashOf(yield* readingOf(fix, sso))
+        assert.strictEqual(after?.files[0]?.blocks[0]?.a.line, 9)
+        assert.strictEqual(after?.files[0]?.blocks[0]?.b.line, 8)
+        assert.strictEqual(after?.seen, before?.seen)
+      }),
+    ),
+  )
+
   it.live("finds nothing in lines far apart", () =>
     withWorktrees(({ fix, sso }) =>
       Effect.gen(function* () {

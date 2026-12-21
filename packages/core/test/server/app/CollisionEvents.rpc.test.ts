@@ -97,9 +97,12 @@ const rule: RuleSpec = {
   inputs: {},
 }
 
+/** The cue the turn of the side told to give way holds on, so that the desk is seen meanwhile. */
+const TOLD = "clash-told"
+
 /**
  * The one that does not give way: it rewrites the lines of `clash-a` its own way, then, told to
- * put them back, says it keeps them.
+ * put them back, holds on `clash-told` and says it keeps them.
  */
 const stubborn = conversation("stubborn", {
   turns: [
@@ -111,7 +114,7 @@ const stubborn = conversation("stubborn", {
       step.say("Done: `health()` gives the version."),
       step.waitCue({ name: "clash-settle" }),
     ],
-    [step.say("These lines stay as they are.")],
+    [step.waitCue({ name: TOLD }), step.say("These lines stay as they are.")],
   ],
 })
 
@@ -216,12 +219,23 @@ describe("the collisions of two worktrees on the desk and as events", () => {
           )
           assert.deepStrictEqual(line?.source, { _tag: "Collision", id: collision.id })
 
-          // Both turns end, the lines are still there: I tell both, `sso` keeps its lines and
-          // `fix`, told to put its own back, says it keeps them.
+          // Both turns end, the lines are still there: I tell both, `fix` keeps its lines and
+          // `sso`, told to put its own back, says it keeps them.
           yield* release("clash-settle", 2)
-          const keeps = collision.a.sessions.includes(sso.id) ? "a" : "b"
+          const keeps = collision.a.sessions.includes(fix.id) ? "a" : "b"
           const fresh = (yield* first(client.WatchRadar(undefined))).collisions[0] as Collision
           yield* client.TellCollision({ id: collision.id, keeps, seen: fresh.seen })
+          // While `sso`'s told turn holds, the collision is in the sessions' hands: off the desk.
+          const hub = yield* Scripted
+          yield* Effect.sleep("10 millis").pipe(
+            Effect.repeat({ until: () => hub.waitedFor.includes(TOLD) }),
+          )
+          yield* first(
+            client.WatchAttention(),
+            (view: AttentionView) => collisionLine(view) === undefined,
+          )
+          assert.isTrue(hub.waitedFor.includes(TOLD))
+          yield* release(TOLD, 1)
           // Told, and both rest again with the lines still clashing: the line comes back, saying so.
           const again = collisionLine(
             yield* first(client.WatchAttention(), (view: AttentionView) => {

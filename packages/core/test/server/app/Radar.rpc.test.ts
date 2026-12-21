@@ -1,5 +1,7 @@
 import {
+  COLLISION_STARTED_EVENT,
   type Collision,
+  type EventsView,
   exactIgnorePattern,
   isRealClash,
   ME_GRANT,
@@ -7,7 +9,7 @@ import {
 } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, FileSystem, Option, Stream } from "effect"
+import { Effect, FileSystem, Option, Schedule, Stream } from "effect"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -328,6 +330,70 @@ describe("the collision radar", () => {
             (state: RadarState) => gone(state) && state.folders.length === 0,
           )
           assert.deepStrictEqual(off.collisions, [])
+        }).pipe(
+          Effect.provide(TestApp({ home: `${root}/home` })),
+          Effect.provide(WorkspacePortsAt(root)),
+          Effect.scoped,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+  it.live(
+    "keeps home the code of a side when any session of its folder read from outside, not only its lead",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "daive-radar-" }),
+        )
+        const repo = yield* repoAt(root)
+        yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          yield* client.AddWorkspace({ path: repo })
+          const sessions = yield* HeldSessions
+          // A session of `fix`'s folder that read content from outside, opened first: not the lead.
+          const reader = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/fix`,
+            workspace: "api",
+            title: "Read an issue",
+            readOutside: true,
+          })
+          const fix = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/fix`,
+            workspace: "api",
+            title: "Fix token refresh",
+          })
+          const sso = yield* sessions.create({
+            grant: ME_GRANT,
+            cwd: `${root}/sso`,
+            workspace: "api",
+            title: "Add SSO login",
+          })
+          yield* client.SendToSession({ id: fix.id, text: "/conversation clash-a" })
+          yield* client.SendToSession({ id: sso.id, text: "/conversation clash-b" })
+          const collision = yield* collisionWhen()
+          const fixSide = collision.a.sessions.includes(fix.id) ? "a" : "b"
+          assert.deepStrictEqual(collision[fixSide].sessions, [fix.id, reader.id])
+          assert.isFalse((yield* sessions.get(fix.id)).readOutside)
+
+          // The event of its start is marked as read from outside.
+          const [started] = yield* first(
+            client.WatchEvents({ filter: { names: [COLLISION_STARTED_EVENT] } }),
+          ).pipe(
+            Effect.map((view: EventsView) => view.events),
+            Effect.repeat({
+              until: (events) => events.length > 0,
+              schedule: Schedule.spaced("200 millis"),
+            }),
+          )
+          assert.strictEqual(started?.trust, "outside")
+
+          // Fix keeps its lines: SSO gets where they are, never their code.
+          yield* client.TellCollision({ id: collision.id, keeps: fixSide, seen: collision.seen })
+          const [toSso] = (yield* sessions.get(sso.id)).queued
+          assert.include(toSso?.text ?? "", "(not shown: that session read content from outside)")
+          assert.notInclude(toSso?.text ?? "", "uptime")
         }).pipe(
           Effect.provide(TestApp({ home: `${root}/home` })),
           Effect.provide(WorkspacePortsAt(root)),
