@@ -142,6 +142,20 @@ export const specOf = (id: string, editing: Editing, subject: Subject): RuleSpec
   }
 }
 
+/** The id a rule's replay is asked with while it has none of its own: any id would do. */
+const REPLAY_ID = "replay"
+
+/**
+ * What "Last 7 days" replays of the rule as I write it (`ListBacktest`): its events and their
+ * conditions, its action if picked (the replay does not read it). `null` when there is nothing to
+ * replay: no event picked yet, or it starts at a time.
+ */
+export const replaySpecOf = (editing: Editing, id: string | null): RuleSpec | null => {
+  if (editing.trigger === "schedule" || editing.events.length === 0) return null
+  const named = id !== null && RULE_ID_PATTERN.test(id) ? id : REPLAY_ID
+  return specOf(named, editing, editing.subject ?? { kind: "", name: "" })
+}
+
 /** A rule's fields that `SaveRule` takes again: what is saved of it, as it is. */
 export const specOfRule = (rule: Rule | RuleView): RuleSpec => {
   const {
