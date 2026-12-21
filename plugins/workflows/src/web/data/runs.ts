@@ -1,4 +1,4 @@
-import { keyedAfter, type RunStepView } from "@daive/sdk/contracts"
+import { keyedAfter, type RunStepRead, type RunStepView } from "@daive/sdk/contracts"
 import { DaiveClient, reconnecting, watchStream } from "@daive/sdk/web"
 import { Option, Stream } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
@@ -65,3 +65,22 @@ export const runWorkflowAtom = (run: string) => workflowByRun(run)
 
 /** Stops a run (the core's `StopRun`): it ends `cancelled`. */
 export const stopRunAtom = DaiveClient.mutation("StopRun")
+
+const valuesByKeys = Atom.family((both: string) =>
+  Atom.make((get) => {
+    const [run, keys] = JSON.parse(both) as [string, ReadonlyArray<string>]
+    const read = new Map<string, RunStepRead>()
+    for (const key of keys) {
+      const result = get(stepAtom(run, key))
+      if (AsyncResult.isSuccess(result)) read.set(key, result.value)
+    }
+    return read as ReadonlyMap<string, RunStepRead>
+  }),
+)
+
+/**
+ * The heads and values of the steps `keys` of `run`, as far as they are read (`ReadRunStep`): a
+ * step not read yet, or that never ran, is not there.
+ */
+export const stepValuesAtom = (run: string, keys: ReadonlyArray<string>) =>
+  valuesByKeys(JSON.stringify([run, keys]))

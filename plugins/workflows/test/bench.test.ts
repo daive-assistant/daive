@@ -174,8 +174,9 @@ describe("the bench's tries", () => {
           const workflows = yield* pluginClient(WorkflowsPlugin)
           const id = newDraftId(Date.now(), Math.random())
           yield* workflows.OpenBench({ id, from: { _tag: "Nothing" } })
-          const opened = yield* until(workflows.WatchBench({ id }), (it: BenchState) =>
-            it._tag === "Bench",
+          const opened = yield* until(
+            workflows.WatchBench({ id }),
+            (it: BenchState) => it._tag === "Bench",
           )
           if (opened._tag !== "Bench") return assert.fail("no bench")
           const written = yield* workflows.WriteBench({

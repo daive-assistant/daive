@@ -163,11 +163,7 @@ export const freshId = (document: WorkflowDocument, base: string): string => {
 }
 
 /** A new step of `kind`, with an id free in `document` and what its kind needs to be one. */
-export const newStep = (
-  document: WorkflowDocument,
-  kind: StepKind,
-  base: string = kind,
-): Step => {
+export const newStep = (document: WorkflowDocument, kind: StepKind, base: string = kind): Step => {
   const id = freshId(document, base)
   switch (kind) {
     case "action":
@@ -283,16 +279,18 @@ export type WrapKind = "if" | "parallel" | "each" | "repeat"
  * The step `id` wrapped in a new block of `kind`, which takes its place: the step alone in its
  * first part. Unchanged when there is no such step.
  */
-export const wrapIn = (document: WorkflowDocument, id: string, kind: WrapKind): WorkflowDocument => {
+export const wrapIn = (
+  document: WorkflowDocument,
+  id: string,
+  kind: WrapKind,
+): WorkflowDocument => {
   const at = locate(document, id)
   const step = stepOf(document, id)
   if (at === null || step === undefined) return document
   const fresh = newStep(document, kind)
   if (!isBlock(fresh)) return document
   const block = withPart(fresh, 0, [step])
-  return changeSlot(document, at.slot, (steps) =>
-    steps.map((one) => (one.id === id ? block : one)),
-  )
+  return changeSlot(document, at.slot, (steps) => steps.map((one) => (one.id === id ? block : one)))
 }
 
 /** The step `id` changed by `change` (its id kept); unchanged when there is none. */

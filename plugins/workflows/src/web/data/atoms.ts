@@ -1,4 +1,4 @@
-import { type PluginClient, pluginClient, watchAtom } from "@daive/sdk/web"
+import { DaiveClient, type PluginClient, pluginClient, watchAtom } from "@daive/sdk/web"
 import { Atom } from "effect/reactivity"
 import type { RpcGroup } from "effect/rpc"
 import { WorkflowsPlugin } from "../../shared/plugin.ts"
@@ -17,3 +17,24 @@ export const workflowsAtom = watchAtom(WorkflowsClient, "WatchWorkflows", undefi
 )
 
 export const deleteWorkflowAtom = WorkflowsClient.mutation("DeleteWorkflow")
+
+/** The bench's drafts not kept yet, the latest first. */
+export const benchesAtom = watchAtom(WorkflowsClient, "WatchBenches", undefined).pipe(
+  Atom.keepAlive,
+)
+
+/** The bench `id`, followed live: its draft, its last try, what the next one does. */
+export const benchAtom = Atom.family((id: string) =>
+  watchAtom(WorkflowsClient, "WatchBench", { id }),
+)
+
+export const openBenchAtom = WorkflowsClient.mutation("OpenBench")
+export const writeBenchAtom = WorkflowsClient.mutation("WriteBench")
+export const keepBenchAtom = WorkflowsClient.mutation("KeepBench")
+export const discardBenchAtom = WorkflowsClient.mutation("DiscardBench")
+
+/** The last runs that ended, any action's: what « From a run » offers to start a bench from. */
+export const endedRunsAtom = watchAtom(DaiveClient, "WatchRuns", {
+  status: ["succeeded", "failed", "cancelled"],
+  limit: 30,
+})

@@ -108,7 +108,10 @@ describe("the bench's edits", () => {
             break
           }
           case 2: {
-            const step = newStep(document, (["action", "ask", "each", "if"] as const)[draw(4)] ?? "ask")
+            const step = newStep(
+              document,
+              (["action", "ask", "each", "if"] as const)[draw(4)] ?? "ask",
+            )
             document = insertAfter(document, pick, step)
             expect(ids(document)).toContain(step.id)
             expect(ids(document)).toHaveLength(all.length + 1)
@@ -116,7 +119,11 @@ describe("the bench's edits", () => {
           }
           case 3: {
             if (pick === null) break
-            document = wrapIn(document, pick, (["if", "parallel", "each", "repeat"] as const)[draw(4)] ?? "each")
+            document = wrapIn(
+              document,
+              pick,
+              (["if", "parallel", "each", "repeat"] as const)[draw(4)] ?? "each",
+            )
             expect(ids(document)).toHaveLength(all.length + 1)
             break
           }

@@ -84,7 +84,8 @@ export class Traces extends Context.Service<
         heads: ReadonlyMap<string, RunStepHead>,
       ) {
         const file = yield* triedFileOf(id)
-        if (file._tag === "Some") yield* file.value.write({ version: 1, run, heads: [...heads.values()] })
+        if (file._tag === "Some")
+          yield* file.value.write({ version: 1, run, heads: [...heads.values()] })
       })
       const forget = Effect.fn("workflows.Traces.forget")(function* (id: string) {
         yield* files.remove(nameOf(id))

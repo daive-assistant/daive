@@ -1,4 +1,4 @@
-import { type CatalogSnapshot, type Issue, pageField } from "@daive/sdk/contracts"
+import { type CatalogSnapshot, type Issue, newDraftId, pageField } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -8,6 +8,8 @@ import {
   EmptyState,
   List,
   ListSkeleton,
+  Menu,
+  type MenuEntry,
   Page,
   PageHeader,
   PageNotFound,
@@ -15,6 +17,7 @@ import {
 import {
   catalogAtom,
   causeTextOf,
+  DraftsSection,
   hrefOf,
   loadableOf,
   navigate,
@@ -22,17 +25,37 @@ import {
   RecentRuns,
   useHost,
   usePageContext,
+  useShortcut,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Cause, Exit } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { FileQuestion, Trash2, TriangleAlert, Workflow } from "lucide-react"
+import {
+  ChevronDown,
+  FilePen,
+  FileQuestion,
+  History,
+  LayoutTemplate,
+  Plus,
+  Trash2,
+  TriangleAlert,
+  Workflow,
+} from "lucide-react"
 import { useState } from "react"
 import { WorkflowsMessages } from "../../messages.ts"
 import { allSteps } from "../../shared/document.ts"
 import type { WorkflowEntry } from "../../shared/rpcs.ts"
-import { deleteWorkflowAtom, PLUGIN_ID, workflowsAtom } from "../data/atoms.ts"
-import { listRoute, workflowRoute } from "../routes.ts"
+import { TEMPLATES } from "../../shared/templates.ts"
+import { RunPicker } from "../components/RunPicker.tsx"
+import {
+  benchesAtom,
+  deleteWorkflowAtom,
+  discardBenchAtom,
+  openBenchAtom,
+  PLUGIN_ID,
+  workflowsAtom,
+} from "../data/atoms.ts"
+import { benchRoute, listRoute, newRoute, workflowRoute } from "../routes.ts"
 
 /** The kind of action whose runs the list shows under it. */
 const WORKFLOW_KIND = "workflow"
@@ -89,6 +112,12 @@ const WorkflowRow = ({
           {entry.lastCostUsd === null ? null : (
             <span className="tabular-nums">
               {t("list.lastCost", { amount: entry.lastCostUsd })}
+            </span>
+          )}
+          {entry.draft === null ? null : (
+            <span className="inline-flex items-center gap-1">
+              <FilePen aria-hidden className="size-3" />
+              {t("list.draftsOpen", { count: 1 })}
             </span>
           )}
         </span>
@@ -160,8 +189,70 @@ const DeleteDialog = ({
 export const WorkflowsPage = () => {
   usePageContext({ owner: PLUGIN_ID, kind: "page", fields: { page: pageField.technical("list") } })
   const t = useT(WorkflowsMessages)
+  const text = useText()
+  const host = useHost()
   const workflows = useAtomValue(workflowsAtom)
+  const benches = useAtomValue(benchesAtom)
+  const discard = useAtomSet(discardBenchAtom, { mode: "promiseExit" })
+  const openBench = useAtomSet(openBenchAtom, { mode: "promiseExit" })
   const [deleting, setDeleting] = useState<WorkflowEntry | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [menu, setMenu] = useState(false)
+  useShortcut(
+    {
+      id: "workflows.new",
+      keys: ["n"],
+      scope: "list",
+      group: WorkflowsMessages.text("page.title"),
+      label: WorkflowsMessages.text("page.new"),
+      run: () => setMenu(true),
+    },
+    [],
+  )
+  // A workflow opens on its bench: the draft open on it, or a new one from its file. A file
+  // that is not a workflow opens on its page, which says what is wrong with it.
+  const open = async (entry: WorkflowEntry) => {
+    if (entry.document === null) {
+      navigate(workflowRoute(entry.name))
+      return
+    }
+    const exit = await openBench({
+      payload: {
+        id: entry.draft ?? newDraftId(Date.now(), Math.random()),
+        from: { _tag: "Workflow", name: entry.name },
+      },
+    })
+    if (Exit.isFailure(exit)) {
+      host.toast({ tone: "danger", title: WorkflowsMessages.text("list.openFailed") })
+      return
+    }
+    navigate(benchRoute(exit.value.id))
+  }
+  const templates: ReadonlyArray<MenuEntry> =
+    TEMPLATES.length === 0
+      ? []
+      : [
+          { type: "label", key: "templates", label: t("page.templates") },
+          ...TEMPLATES.map(
+            (template): MenuEntry => ({
+              key: `template:${template.id}`,
+              label: text(template.label),
+              description: text(template.description),
+              icon: LayoutTemplate,
+              href: hrefOf(newRoute({ template: template.id })),
+            }),
+          ),
+        ]
+  const items: ReadonlyArray<MenuEntry> = [
+    { key: "empty", label: t("page.newEmpty"), icon: Plus, href: hrefOf(newRoute()) },
+    {
+      key: "run",
+      label: t("page.newFromRun"),
+      icon: History,
+      onSelect: () => setPicking(true),
+    },
+    ...templates,
+  ]
   return (
     <Page
       header={
@@ -169,10 +260,38 @@ export const WorkflowsPage = () => {
           title={t("page.title")}
           documentTitle={t("page.title")}
           description={t("page.description")}
+          actions={
+            <Menu
+              aria-label={t("page.new")}
+              open={menu}
+              onOpenChange={setMenu}
+              align="end"
+              items={items}
+              trigger={
+                <Button variant="primary" iconEnd={ChevronDown} shortcut="n" showShortcut>
+                  {t("page.new")}
+                </Button>
+              }
+            />
+          }
         />
       }
     >
       <div className="flex flex-col gap-10">
+        <DraftsSection
+          drafts={AsyncResult.isSuccess(benches) ? benches.value : []}
+          loading={AsyncResult.isInitial(benches)}
+          failure={
+            AsyncResult.isFailure(benches) ? (
+              <TextView text={causeTextOf(benches.cause)} />
+            ) : undefined
+          }
+          routeOf={benchRoute}
+          onDiscard={(id) => {
+            void discard({ payload: { id } })
+          }}
+          icon={FilePen}
+        />
         <AsyncContent
           state={loadableOf(workflows)}
           skeleton={<ListSkeleton rows={4} />}
@@ -184,6 +303,16 @@ export const WorkflowsPage = () => {
               size="hero"
               title={t("list.empty")}
               description={t("list.emptyDescription")}
+              primary={
+                <Button variant="primary" icon={History} onClick={() => setPicking(true)}>
+                  {t("list.pickRun")}
+                </Button>
+              }
+              secondary={
+                <Button variant="secondary" icon={Plus} onClick={() => navigate(newRoute())}>
+                  {t("page.newEmpty")}
+                </Button>
+              }
             />
           }
         >
@@ -193,7 +322,7 @@ export const WorkflowsPage = () => {
               variant="card"
               items={all}
               getKey={(entry) => entry.name}
-              onOpen={(entry) => navigate(workflowRoute(entry.name))}
+              onOpen={(entry) => void open(entry)}
               renderRow={(entry) => <WorkflowRow entry={entry} onDelete={setDeleting} />}
             />
           )}
@@ -201,6 +330,7 @@ export const WorkflowsPage = () => {
         <RecentRuns kind={WORKFLOW_KIND} />
       </div>
       <DeleteDialog deleting={deleting} onClose={() => setDeleting(null)} />
+      <RunPicker open={picking} onOpenChange={setPicking} />
     </Page>
   )
 }

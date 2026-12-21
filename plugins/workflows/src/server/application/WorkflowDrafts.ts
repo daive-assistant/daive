@@ -7,6 +7,7 @@ import {
   PluginContext,
 } from "@daive/sdk/server"
 import { Context, Effect, Layer, Path, Schema, Stream } from "effect"
+import { DRAFT_PREFIX, draftActionName, draftOfName } from "../../shared/bench.ts"
 import { printDocument, WorkflowDocument } from "../../shared/document.ts"
 import type { WorkflowFile } from "../domain/defs.ts"
 
@@ -19,14 +20,7 @@ export const DRAFTS_FOLDER = "drafts"
 /** The kind of the Author's sessions, in their origin: those about a draft follow it. */
 export const AUTHOR_KIND = "author"
 
-/** The name a draft is launched by, as an action only I launch: `workflow:draft-<id>`. */
-export const DRAFT_PREFIX = "draft-"
-
-export const draftActionName = (id: string): string => `${DRAFT_PREFIX}${id}`
-
-/** The draft an action's name is about; `null` for a workflow of the project. */
-export const draftOfName = (name: string): string | null =>
-  name.startsWith(DRAFT_PREFIX) ? name.slice(DRAFT_PREFIX.length) : null
+export { DRAFT_PREFIX, draftActionName, draftOfName }
 
 /** What a draft's origin says it edits: `workflow:<name>` is a workflow of mine. */
 export const editedOf = (origin: string | null): string | null =>
