@@ -21,6 +21,12 @@ export const RUNTIME_FILES = ["main", "api", "wire", "client", "marks", "why"] a
 /** The command `⌥D` runs: the runtime's `MENTION_COMMAND`. */
 export const MENTION_COMMAND = "daive.mention"
 
+/** The command `⌘E` runs beside the conversation: the runtime's `BACK_COMMAND`. */
+export const BACK_COMMAND = "daive.back"
+
+/** The context key set beside the conversation alone: the runtime's `BESIDE_CONTEXT`. */
+export const BESIDE_CONTEXT = "daive.beside"
+
 /**
  * The commands of « Why is this line here? » (the runtime's `why.ts`), each with the key of its
  * title: `⌥⇧D` opens the « why » of the cursor's line; the three others are the hover's links.
@@ -113,7 +119,12 @@ export const wordsOf = (catalog: AnyCatalog): Readonly<Record<string, string>> =
 }
 
 /** The words VS Code itself reads from the package (`%key%` of its `package.json`). */
-const NLS_KEYS = ["description", "command.mention", ...WHY_COMMANDS.map(({ title }) => title)]
+const NLS_KEYS = [
+  "description",
+  "command.mention",
+  "command.back",
+  ...WHY_COMMANDS.map(({ title }) => title),
+]
 
 /** The extension's `package.json`: what VS Code reads of it, and its hash (`daive.hash`). */
 export const packageJsonOf = (hash: string): string =>
@@ -133,6 +144,7 @@ export const packageJsonOf = (hash: string): string =>
       contributes: {
         commands: [
           { command: MENTION_COMMAND, title: "%command.mention%" },
+          { command: BACK_COMMAND, title: "%command.back%", enablement: BESIDE_CONTEXT },
           ...WHY_COMMANDS.map(({ command, title }) => ({ command, title: `%${title}%` })),
         ],
         keybindings: [
@@ -141,6 +153,12 @@ export const packageJsonOf = (hash: string): string =>
             key: "alt+d",
             mac: "alt+d",
             when: "editorTextFocus",
+          },
+          {
+            command: BACK_COMMAND,
+            key: "ctrl+e",
+            mac: "cmd+e",
+            when: BESIDE_CONTEXT,
           },
           {
             command: "daive.why",

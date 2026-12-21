@@ -356,6 +356,11 @@ const vscode = {
         })
         return Promise.resolve(undefined)
       }
+      if (command === "setContext") {
+        const [key, value] = rest as [string, unknown]
+        log({ event: "context", key, value })
+        return Promise.resolve(undefined)
+      }
       if (command === "editor.action.showHover") {
         log({
           event: "hover",

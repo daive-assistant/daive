@@ -26,6 +26,12 @@ export const RUNTIME_WORDS = [
 /** The command that adds the selection, or the line, to my message (`⌥D`). */
 export const MENTION_COMMAND = "daive.mention"
 
+/** The command that goes back to Daive's composer (`⌘E` beside the conversation only). */
+export const BACK_COMMAND = "daive.back"
+
+/** The context key VS Code reads to bind `⌘E` beside the conversation alone. */
+export const BESIDE_CONTEXT = "daive.beside"
+
 /** How long a line of the status bar stays. */
 const SAY_FOR = 4_000
 /** How long after the last change the window says where it is (`At`). */
@@ -418,6 +424,10 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
   disposables.push(
     why,
     api.commands.registerCommand(MENTION_COMMAND, () => mention(api.window.activeTextEditor)),
+    // Beside the conversation, `⌘E` goes back to Daive's composer; in my own window it is not bound.
+    api.commands.registerCommand(BACK_COMMAND, () => {
+      if (beside && !sendToWelcomed({ _tag: "Back" })) say("openDaiveFirst")
+    }),
     api.window.onDidChangeWindowState((state) => {
       if (state.focused) scan()
       tellAt()
@@ -433,6 +443,11 @@ export const startCompanion = (options: CompanionOptions): Disposable => {
       scan()
     }),
   )
+  if (beside) {
+    Promise.resolve(api.commands.executeCommand("setContext", BESIDE_CONTEXT, true)).catch(
+      () => undefined,
+    )
+  }
   watchFolders()
   const every = setInterval(scan, SCAN_EVERY)
   every.unref?.()

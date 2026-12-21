@@ -17,6 +17,27 @@ export const openEditorAtom = VsCodeClient.mutation("OpenEditor")
 /** Looks for the programs again. */
 export const checkEditorsAtom = VsCodeClient.mutation("CheckEditors")
 
+/** Stops VS Code beside the conversation. */
+export const stopBesideAtom = VsCodeClient.mutation("StopBeside")
+
+/**
+ * Where a frame of `folder` beside the conversation points, for one run of code-server: the key is
+ * `<run>\n<folder>`, so that a new start asks again (a new secret behind the same port).
+ */
+export const frameAtom = Atom.family((key: string) => {
+  const folder = key.slice(key.indexOf("\n") + 1)
+  return VsCodeClient.query("OpenEditor", { folder, at: null, where: "beside" })
+})
+
+/** The key of `frameAtom` for `folder` in the run `run`. */
+export const frameKeyOf = (run: string, folder: string): string => `${run}\n${folder}`
+
+/** The frame's address: on the page's own host name, so that it stays the same site. */
+export const frameUrlOf = (
+  hostname: string,
+  frame: { readonly port: number; readonly path: string },
+): string => `http://${hostname}:${frame.port}${frame.path}`
+
 /** Adds the Daive extension to my editor: only my click calls it. */
 export const addCompanionAtom = VsCodeClient.mutation("AddCompanion")
 

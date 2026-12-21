@@ -1,4 +1,4 @@
-import { heldSessionsAtom, navigate, useHost } from "@daive/sdk/web"
+import { currentQuery, heldSessionsAtom, navigate, useHost } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { useEffect, useMemo, useRef } from "react"
@@ -85,8 +85,11 @@ export const AskTaker = () => {
         navigate(sessionRouteOf(value.session, value.seq))
         return
       case "Back": {
+        // Beside the conversation: its composer. In full screen: the session it came from.
         const shown = host.composer.current()
-        if (shown !== null) host.composer.focus(shown)
+        if (shown !== null && host.composer.focus(shown)) return
+        const from = currentQuery().get("from")
+        if (from !== null) navigate(sessionRouteOf(from))
         return
       }
     }

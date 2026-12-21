@@ -50,6 +50,12 @@ export const windowArgsOf = (
   column: number,
 ): ReadonlyArray<string> => [folder, "-g", `${file}:${line}:${column}`]
 
+/** A folder to open, resolved, and where in it: the file absolute, its line and column known. */
+export interface Planned {
+  readonly root: string
+  readonly shown: OpenAt | null
+}
+
 /** My own window of VS Code: the folder, at the right line. */
 export class MyEditor extends Context.Service<
   MyEditor,
@@ -64,6 +70,11 @@ export class MyEditor extends Context.Service<
       folder: string,
       at: OpenAt | null,
     ) => Effect.Effect<void, Refused>
+    /**
+     * `folder` resolved, and `at` with its file made absolute and its line found (its own, else
+     * where its `find` is on the disk, else 1): what any window opens. Refused as `open` is.
+     */
+    readonly plan: (folder: string, at: OpenAt | null) => Effect.Effect<Planned, Refused>
     /** Adds the Daive extension to `program`: `--install-extension <vsix> --force`. */
     readonly addCompanion: (program: FoundProgram) => Effect.Effect<void, Refused>
     /** The hash of the extension added to my editor, `null` before; then at every change. */
@@ -93,54 +104,57 @@ export class MyEditor extends Context.Service<
           return locate(yield* fs.readFileString(file), at.find) ?? 1
         }).pipe(Effect.orElseSucceed(() => 1))
 
+      const plan = Effect.fn("vscode.MyEditor.plan")(function* (folder: string, at: OpenAt | null) {
+        if (!path.isAbsolute(folder) || CONTROL.test(folder)) {
+          return yield* new Refused({
+            message: VsCodeMessages.text("refused.notAFolder", { path: folder }),
+          })
+        }
+        const kind = yield* fs.stat(folder).pipe(
+          Effect.map((info) => info.type),
+          Effect.orElseSucceed(() => null),
+        )
+        if (kind === null)
+          return yield* new Refused({
+            message: VsCodeMessages.text("refused.gone", { path: folder }),
+          })
+        if (kind !== "Directory")
+          return yield* new Refused({
+            message: VsCodeMessages.text("refused.notAFolder", { path: folder }),
+          })
+        const root = path.resolve(folder)
+        const shown: OpenAt | null =
+          at === null
+            ? null
+            : yield* Effect.gen(function* () {
+                const file = path.resolve(root, at.file)
+                const inside = path.relative(root, file)
+                if (
+                  CONTROL.test(at.file) ||
+                  inside === "" ||
+                  inside === ".." ||
+                  inside.startsWith(`..${path.sep}`) ||
+                  path.isAbsolute(inside)
+                ) {
+                  return yield* new Refused({
+                    message: VsCodeMessages.text("refused.outside", { file: at.file }),
+                  })
+                }
+                const line = yield* lineOf(file, at)
+                const column = at.column ?? 1
+                return { ...at, file, line, column }
+              })
+        return { root, shown }
+      })
+
       return MyEditor.of({
+        plan,
         open: Effect.fn("vscode.MyEditor.open")(function* (program, folder, at) {
-          if (!path.isAbsolute(folder) || CONTROL.test(folder)) {
-            return yield* new Refused({
-              message: VsCodeMessages.text("refused.notAFolder", { path: folder }),
-            })
-          }
-          const kind = yield* fs.stat(folder).pipe(
-            Effect.map((info) => info.type),
-            Effect.orElseSucceed(() => null),
-          )
-          if (kind === null)
-            return yield* new Refused({
-              message: VsCodeMessages.text("refused.gone", { path: folder }),
-            })
-          if (kind !== "Directory")
-            return yield* new Refused({
-              message: VsCodeMessages.text("refused.notAFolder", { path: folder }),
-            })
-          const root = path.resolve(folder)
-          const planned: {
-            readonly args: ReadonlyArray<string>
-            readonly shown: OpenAt | null
-          } =
-            at === null
-              ? { args: [root], shown: null }
-              : yield* Effect.gen(function* () {
-                  const file = path.resolve(root, at.file)
-                  const inside = path.relative(root, file)
-                  if (
-                    CONTROL.test(at.file) ||
-                    inside === "" ||
-                    inside === ".." ||
-                    inside.startsWith(`..${path.sep}`) ||
-                    path.isAbsolute(inside)
-                  ) {
-                    return yield* new Refused({
-                      message: VsCodeMessages.text("refused.outside", { file: at.file }),
-                    })
-                  }
-                  const line = yield* lineOf(file, at)
-                  const column = at.column ?? 1
-                  return {
-                    args: windowArgsOf(root, file, line, column),
-                    shown: { ...at, file, line, column },
-                  }
-                })
-          const { args, shown } = planned
+          const { root, shown } = yield* plan(folder, at)
+          const args =
+            shown === null
+              ? [root]
+              : windowArgsOf(root, shown.file, shown.line ?? 1, shown.column ?? 1)
           if (!(yield* programs.run(program, args, env))) {
             return yield* new Refused({
               message: VsCodeMessages.text("refused.failed", { program: program.program }),

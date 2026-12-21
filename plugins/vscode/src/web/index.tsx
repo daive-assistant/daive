@@ -1,4 +1,10 @@
-import { defineWebPlugin, type PaletteItem, useHost, workspacesAtom } from "@daive/sdk/web"
+import {
+  defineWebPlugin,
+  navigate,
+  type PaletteItem,
+  useHost,
+  workspacesAtom,
+} from "@daive/sdk/web"
 import { RegistryContext, useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity"
 import { Code, FolderCode } from "lucide-react"
@@ -6,7 +12,8 @@ import { useContext, useEffect } from "react"
 import { VsCodeMessages } from "../messages.ts"
 import { PLUGIN_ID, VsCode } from "../shared/index.ts"
 import { AskTaker } from "./components/AskTaker.tsx"
-import { BesideMissing } from "./components/BesideMissing.tsx"
+import { BesideSide, fullScreenRouteOf } from "./components/BesideSide.tsx"
+import { EditorLayer } from "./components/EditorLayer.tsx"
 import { EditorsSettings } from "./components/EditorsSettings.tsx"
 import {
   addCompanion,
@@ -17,8 +24,10 @@ import {
   opener,
   whereNow,
 } from "./data/editors.ts"
+import { focusShown } from "./data/places.ts"
 import { offersCompanion } from "./model/asks.ts"
 import { foldersOf } from "./model/folders.ts"
+import { FullEditorPage } from "./pages/FullEditorPage.tsx"
 
 /** Where this browser keeps that it offered the extension once. */
 const ASKED_KEY = "daive.vscode.companionOffered"
@@ -89,11 +98,15 @@ const Background = () => (
   </>
 )
 
-/** Opens `folder` where the setting says, once the server said where. */
+/**
+ * Opens `folder` where the setting says, once the server said where: beside the conversation, with
+ * no session around, that is VS Code in full screen.
+ */
 const openFolder = (folder: string) => {
   const { registry, host } = opener
   if (registry === null) return
-  openEditor(registry, host, folder, null, whereNow(registry) ?? "window")
+  if (whereNow(registry) === "beside") navigate(fullScreenRouteOf(folder, null))
+  else openEditor(registry, host, folder, null, "window")
 }
 
 /** « VS Code: api »: the workspaces whose name holds what is typed, from two letters. */
@@ -127,7 +140,11 @@ export default defineWebPlugin(VsCode, {
       closeLabel: VsCodeMessages.text("side.close"),
       openFileLabel: VsCodeMessages.text("side.openFile"),
       shortcut: ["mod+e"],
-      component: BesideMissing,
+      // Open: `⌘E` goes into the editor, and the editor's own `⌘E` comes back to the composer.
+      focus: focusShown,
+      closeShortcut: ["mod+shift+e"],
+      width: 0.55,
+      component: BesideSide,
       // In its own window: VS Code opens there, and the page stays as it is.
       onOpen: ({ folder, open }) => {
         const { registry, host } = opener
@@ -138,6 +155,15 @@ export default defineWebPlugin(VsCode, {
       },
     },
   ],
+  pages: [
+    {
+      path: "/",
+      component: FullEditorPage,
+      title: VsCodeMessages.text("title"),
+      layout: "fill",
+    },
+  ],
+  overlays: [EditorLayer],
   palette: [
     {
       id: `${PLUGIN_ID}.folders`,

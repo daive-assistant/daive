@@ -4,6 +4,7 @@ import { Effect, Layer, Stream } from "effect"
 import { VsCodeMessages } from "../messages.ts"
 import { VsCode, VsCodeRpcs } from "../shared/index.ts"
 import { CompanionSocket } from "./adapters/CompanionSocket.ts"
+import { BesideEditor } from "./application/BesideEditor.ts"
 import { CompanionPackage } from "./application/CompanionPackage.ts"
 import { Companions } from "./application/Companions.ts"
 import { Editors } from "./application/Editors.ts"
@@ -11,9 +12,8 @@ import { MyEditor } from "./application/MyEditor.ts"
 import { Programs } from "./ports/Programs.ts"
 
 /**
- * The RPCs. What later steps bring answers as little as it can until then: nothing runs beside the
- * conversation to stop (`StopBeside`), no window reports a problem (`WatchProblems`), and my
- * settings are refused (`UseMySettings`).
+ * The RPCs. What later steps bring answers as little as it can until then: no window reports a
+ * problem (`WatchProblems`), and my settings are refused (`UseMySettings`).
  */
 const Handlers = VsCodeRpcs.toLayer(
   Effect.gen(function* () {
@@ -21,7 +21,7 @@ const Handlers = VsCodeRpcs.toLayer(
     return {
       WatchEditors: () => editors.watch,
       OpenEditor: ({ folder, at, where }) => editors.open(folder, at, where),
-      StopBeside: () => Effect.void,
+      StopBeside: () => editors.stopBeside,
       CheckEditors: () => editors.check,
       AddCompanion: () => editors.addCompanion,
       UseMySettings: () =>
@@ -37,6 +37,7 @@ export default defineServerPlugin(VsCode, {
   layer: Handlers.pipe(
     Layer.provide(Editors.layer),
     Layer.provide(MyEditor.layer),
+    Layer.provide(BesideEditor.layer),
     Layer.provide(Companions.layer),
     Layer.provide(CompanionSocket.layer),
     Layer.provide(CompanionPackage.layer),

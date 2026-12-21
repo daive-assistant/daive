@@ -30,6 +30,7 @@ const readZip = (zip: Uint8Array): ReadonlyMap<string, string> => {
 const WORDS = {
   description: "Opens lines.",
   "command.mention": "Add these lines",
+  "command.back": "Back",
   "command.why": "Why",
   "command.show": "Show",
   "command.change": "Change",
