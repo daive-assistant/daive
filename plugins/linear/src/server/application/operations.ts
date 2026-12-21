@@ -1,5 +1,12 @@
 import type { Text, Value } from "@daive/sdk/contracts"
-import { Catalog, OperationFailed, type OperationSpec, operation, Store } from "@daive/sdk/server"
+import {
+  Catalog,
+  OperationFailed,
+  type OperationSpec,
+  operation,
+  PluginSettings,
+  Store,
+} from "@daive/sdk/server"
 import { Clock, Effect } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
@@ -13,9 +20,16 @@ import {
 } from "../../shared/index.ts"
 import { inertOf } from "../domain/inert.ts"
 import { issueOfRow } from "../domain/issue.ts"
-import { issueMarkdownOf, NOBODY, searchedOf, updateOf } from "../domain/operations.ts"
+import {
+  issueMarkdownOf,
+  keysOnlyOutside,
+  NOBODY,
+  searchedOf,
+  updateOf,
+} from "../domain/operations.ts"
 import { type Issues, subIssuesOf } from "./issues.ts"
 import { ISSUE } from "./kind.ts"
+import { readSettings } from "./settings.ts"
 import type { Sync } from "./sync.ts"
 import type { Following } from "./views.ts"
 import type { Writer } from "./writer.ts"
@@ -53,7 +67,7 @@ const SEARCHED = {
     url: "url",
     updated_at: "date",
   },
-  required: ["key", "title", "team", "state", "state_type", "priority", "labels", "url"],
+  required: ["key", "team", "state", "state_type", "priority", "labels", "url"],
 } as const
 
 /** What a change the writer did not make says, to me and to the model. */
@@ -87,6 +101,12 @@ export const makeOperations = (input: {
     const { sync, issues, writer, following } = input
     const store = yield* Store
     const clock = yield* Clock.Clock
+    const settings = yield* PluginSettings
+    /** The keys of the teams people outside write in, now: their issues' titles never reach a model as the team's text. */
+    const outsideTeams = Effect.map(
+      Effect.provideService(readSettings, PluginSettings, settings),
+      (read) => read.outsideTeams.map((key) => key.toUpperCase()),
+    )
 
     /** What a team offers, or why it cannot be read: nothing was sent. */
     const valuesOf = (issue: Issue) =>
@@ -134,7 +154,14 @@ export const makeOperations = (input: {
           const comments = yield* issues
             .commentsText(issue)
             .pipe(Effect.catch(() => Effect.succeed(null)))
-          return { issue: issueMarkdownOf(issue, subIssuesOf(children, null), comments) }
+          const outside = yield* outsideTeams
+          return {
+            issue: issueMarkdownOf(
+              issue,
+              keysOnlyOutside(subIssuesOf(children, null), outside),
+              comments,
+            ),
+          }
         }),
     })
 
@@ -165,7 +192,8 @@ export const makeOperations = (input: {
           name: "issues",
           type: { list: SEARCHED },
           label: M.text("operation.search.issues"),
-          description: "The issues that match, newest change first, as many as the limit.",
+          description:
+            "The issues that match, newest change first, as many as the limit. The title of an issue in a team people outside the company write in is left out (null): read it with read_issue, where it is marked as untrusted.",
           trust: "team",
         },
         {
@@ -209,7 +237,13 @@ export const makeOperations = (input: {
                 ),
             )
             .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          return { issues: found.slice(0, limit).map(searchedOf), total: found.length }
+          const outside = yield* outsideTeams
+          return {
+            issues: found
+              .slice(0, limit)
+              .map((issue) => searchedOf(issue, outside.includes(issue.team.key))),
+            total: found.length,
+          }
         }),
     })
 

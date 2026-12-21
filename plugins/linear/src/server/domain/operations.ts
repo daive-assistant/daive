@@ -4,6 +4,7 @@ import {
   type Issue,
   openBlockersOf,
   PRIORITY_NAMES,
+  parseKey,
   type SubIssue,
   type TeamValues,
 } from "../../shared/index.ts"
@@ -272,10 +273,26 @@ export const issueMarkdownOf = (
   ].join("\n\n")
 }
 
-/** An issue as `search_issues` gives it. */
-export const searchedOf = (issue: Issue): Readonly<Record<string, Value>> => ({
+/**
+ * The sub-issues as a model reads them: the title of one in a team people outside write in
+ * (`outsideTeams`) left out, its key alone, so that its text never reaches the model framed as the
+ * team's.
+ */
+export const keysOnlyOutside = (
+  subIssues: ReadonlyArray<SubIssue>,
+  outsideTeams: ReadonlyArray<string>,
+): ReadonlyArray<SubIssue> =>
+  subIssues.map((one) =>
+    outsideTeams.includes(parseKey(one.key)?.team ?? "") ? { ...one, title: null } : one,
+  )
+
+/**
+ * An issue as `search_issues` gives it; `outside`, in a team people outside write in: its title
+ * left out (`null`), so that its text never reaches the model framed as the team's.
+ */
+export const searchedOf = (issue: Issue, outside = false): Readonly<Record<string, Value>> => ({
   key: issue.key,
-  title: issue.title,
+  title: outside ? null : issue.title,
   team: issue.team.key,
   state: issue.state.name,
   state_type: issue.state.type,
