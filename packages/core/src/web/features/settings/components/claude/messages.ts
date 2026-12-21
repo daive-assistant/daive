@@ -369,7 +369,7 @@ export const ClaudeWebMessages = defineMessages("web.settings.claude", {
       "In days, 30 by default. Older transcripts are erased from this computer.",
     s_autoContinueAtUsageLimit: "Resume after a usage limit",
     s_autoContinueAtUsageLimitHelp:
-      "Claude waits for the limit to end, then goes on with the task, without asking me.",
+      "My sessions in Daive do not use it: Daive pauses the turn and resumes it once the limit resets. It applies only to Claude Code when I run it outside Daive.",
     s_switchModelsOnFlag: "Switch models on a flagged message",
     s_switchModelsOnFlagHelp:
       "A message flagged by the safeguards moves the session to another model, instead of stopping it.",
