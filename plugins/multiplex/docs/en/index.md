@@ -28,7 +28,7 @@ The digits `1` to `9` are read by their key, not by what they type: on a French 
 
 - **Held** (a quarter of a second or more), a digit shows its tile at once, for a glance. Releasing it gives the wall back exactly as it was, the focus included. Switching to another window while it is held does the same.
 - **Typed**, the tile stays open and the cursor goes into its field once the key is up. Typing the digit again closes it.
-- `Enter` while the digit is held keeps the tile open, to write in it.
+- `Enter` while the digit is held: when the tile asks something short enough to read whole (a one-line command, a file to read), the focus is already on its real **Allow**, and `Enter` presses it; the tile says **Allowed**. When it asks anything else, the tile stays open with the focus on what it asks. When it asks nothing, the tile stays open, to write in it. The footer says which: **Enter to allow**, **Enter to answer** or **Enter to stay and write**.
 - `Space` on the focused tile does what a digit does.
 
 While a digit is held, another digit does nothing, and no field gets the key repeating.
@@ -36,6 +36,12 @@ While a digit is held, another digit does nothing, and no field gets the key rep
 In the field of an open tile, `Esc` leaves the field and does not stop the turn; `Esc` again closes the tile. The **Stop** of its menu stops the turn.
 
 `Shift` with a digit gives that seat to the focused tile: the two tiles swap seats.
+
+## Answering without opening
+
+A tile that asks me shows what it asks, under its title. When I can read all a yes allows there (a command of one to three lines, a file or a search to read), it shows **Allow** and **Deny**; `⌘↵` (`Ctrl+Enter`) on the focused tile allows it too. Anything else (a long command, an edit, a write, a plan, a question, a tool of an MCP server, a run's confirmation) says **Read and answer**, which opens the tile where it can be read whole. **Always allow** is never offered from a tile.
+
+An answer goes to the request the tile shows. Answered in another window first, the tile says **Answered elsewhere**. While the connection is lost, nothing can be answered from a tile.
 
 ## What leaves the wall
 
@@ -53,7 +59,8 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 | --- | --- |
 | `1` to `9`, held | Look at the tile of that seat until the key is up |
 | `1` to `9`, typed | Open the tile of that seat and write in it; again, close it |
-| `Enter` | Open the focused tile and write in it; while a digit is held, keep its tile |
+| `Enter` | Open the focused tile and write in it; while a digit is held, allow a short request, else keep its tile |
+| `⌘↵` | Allow what the focused tile asks, when it is short enough to read whole |
 | `Space` | On the focused tile, as its digit |
 | `Shift` + `1` to `9` | Give that seat to the focused tile |
 | Arrows | Move between tiles |
@@ -63,4 +70,4 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 
 ## In a sandbox
 
-The team's project has a seed `wall`: seven sessions, three that work steadily, one that works quietly, one that asks, one that ends and one that fails. The cues `multiplex/wall-arrive` (the next session I open works steadily), `multiplex/wall-ask` (a working session asks), `multiplex/wall-seventh` and `multiplex/wall-thirty` add to it.
+The team's project has a seed `wall`: seven sessions, three that work steadily, one that works quietly, one that asks, one that ends and one that fails. The cues `multiplex/wall-arrive` (the next session I open works steadily), `multiplex/wall-ask` (a working session asks), `multiplex/wall-asks-long` and `multiplex/wall-asks-edit` (a session asks to run a command of 30 lines, or to edit a file: never allowed from the tile), `multiplex/wall-seventh` and `multiplex/wall-thirty` add to it.

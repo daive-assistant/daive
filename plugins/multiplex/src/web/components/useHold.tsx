@@ -11,6 +11,11 @@ export interface HoldHandlers {
    * `enter`: `Enter` came during it.
    */
   readonly end: (id: string, how: "kept" | "back", enter: boolean) => void
+  /**
+   * `Enter` came during the press on `id`: `true` lets the key through to what has the focus (the
+   * real `Allow` of a simple request, which it presses), `false` keeps it from anything else.
+   */
+  readonly enter: (id: string) => boolean
 }
 
 /** What starts and ends the presses of the wall. */
@@ -31,6 +36,7 @@ const now = () => (typeof performance === "undefined" ? Date.now() : performance
  * `model/hold.ts`. While a key is held, a second digit and the key repeating are swallowed (no
  * field writes `5555`), `Enter` keeps the tile, and losing the window or the page is a long
  * release. The digits' own release comes from their shortcut's `onRelease`; `Space`'s from its key.
+ * `Enter` reaches the focused element only when `enter` says so: the real `Allow` it presses.
  */
 export const useHold = (handlers: HoldHandlers): HoldControl => {
   const told = useRef(handlers)
@@ -55,8 +61,11 @@ export const useHold = (handlers: HoldHandlers): HoldControl => {
       const by = target.current?.by
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
       if (event.key === "Enter" && plain && !event.repeat) {
-        event.preventDefault()
-        event.stopPropagation()
+        const on = target.current
+        if (on === null || !told.current.enter(on.id)) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
         step("enter")
         return
       }
