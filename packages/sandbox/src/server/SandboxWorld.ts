@@ -1,5 +1,6 @@
 import {
   Alarms,
+  AUTHORED_FOLDER,
   Catalog,
   DataSources,
   Home,
@@ -32,6 +33,7 @@ import {
 import { literal, type Text } from "@daive/sdk/i18n"
 import {
   type Cue,
+  type CueContext,
   defineCue,
   FakeStore,
   FakeWrites,
@@ -490,7 +492,15 @@ export class SandboxWorld extends Context.Service<
                     ),
                   ),
                 )
-          yield* one.cue.run(decoded).pipe(
+          const plugin = one.info.plugin
+          const context: CueContext = {
+            dataDirectory: yield* home.dataOf(plugin),
+            // The core's own cues have no plugin folder of the person's: theirs is a place of the home.
+            authoredDirectory: yield* home
+              .authoredOf(plugin)
+              .pipe(Effect.orElseSucceed(() => path.join(home.directory, AUTHORED_FOLDER, plugin))),
+          }
+          yield* one.cue.run(decoded, context).pipe(
             Effect.provide(envOf(one.info.plugin)),
             Effect.catchCause((cause) =>
               Effect.fail(

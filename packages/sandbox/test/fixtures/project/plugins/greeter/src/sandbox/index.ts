@@ -18,6 +18,9 @@ export const GREET_CLI = "greet"
 /** What its seed writes in its folder for what the person writes with it. */
 export const AUTHORED_SEED_FILE = "seeded.json"
 
+/** What the cue `keep` writes in the plugin's folder for what the person writes, and in its data. */
+export const KEPT_FILE = "kept.txt"
+
 /** Writes `name` at the end of the visitors' file. */
 const visit = (name: string) =>
   Effect.gen(function* () {
@@ -56,6 +59,19 @@ export default defineSandboxPlugin(Greeter, {
       args: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
       routes: ["/*"],
       run: ({ name }) => visit(name ?? "Ada"),
+    }),
+    defineCue({
+      name: "keep",
+      description: "A colleague's file arrives",
+      args: Schema.Struct({ text: Schema.String }),
+      run: ({ text }, cue) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          yield* fs.makeDirectory(cue.authoredDirectory, { recursive: true })
+          yield* fs.writeFileString(path.join(cue.authoredDirectory, KEPT_FILE), `authored:${text}`)
+          yield* fs.writeFileString(path.join(cue.dataDirectory, KEPT_FILE), `data:${text}`)
+        }),
     }),
     defineCue({
       name: "broken",

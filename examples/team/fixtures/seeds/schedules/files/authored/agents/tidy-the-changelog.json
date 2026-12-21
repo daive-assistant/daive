@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "tidy-the-changelog",
+  "label": "Tidy the changelog",
+  "description": "Puts the changelog of a workspace in order and reports what it moved.",
+  "instructions": "Read `CHANGELOG.md` in this folder. Put its entries in date order and fix their headings. Change nothing else.",
+  "autonomy": "ask",
+  "inputs": [],
+  "bindings": [],
+  "effects": "local"
+}
