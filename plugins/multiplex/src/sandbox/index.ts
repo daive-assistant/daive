@@ -240,6 +240,24 @@ const start = (session: WallSession) =>
   })
 
 /**
+ * The sessions `multiplex/wall-thirty` opens: with the seed's seven, thirty. None is sent a first
+ * message: a turn a run sends never waits for a place, so thirty at work would pass the six
+ * places and the processes Daive opens at most. Each waits for my first message, and no process
+ * opens for it.
+ */
+export const THIRTY_MORE = 23
+
+/** Opens the session `name` in `api` as `c` would, with no first message: it waits for mine. */
+const waiting = (name: string) =>
+  Effect.gen(function* () {
+    yield* (yield* SandboxControl).launch({
+      action: NEW_SESSION_ACTION,
+      targets: [{ kind: WORKSPACE_KIND, id: API }],
+      inputs: { name },
+    })
+  })
+
+/**
  * The roots of the wall beyond its sessions: « List the kinds of targets » run on `api`, already
  * ended (a run without a session: its tile opens as a run), then the agent `review` on
  * `team/api!42`, whose session fans out to four subagents: one tile, four marks.
@@ -305,22 +323,19 @@ const CUES = [
   }),
   defineCue({
     name: "wall-seventh",
-    description: "A seventh session at work: its tile says why it waits, or that it was refused",
+    description:
+      "A seventh session at work, opened by a run, whose first turn never waits for a place: send a message to a session that ended to see one wait, its tile saying why",
     routes: ["/*"],
     run: () => start({ name: "types-sweep", message: "Tighten the types.", plays: WALL_STEADY }),
   }),
   defineCue({
     name: "wall-thirty",
-    description: "Thirty sessions: six at work, the others end quickly",
+    description: `${THIRTY_MORE} sessions more, which wait for my first message: with the seed's seven, thirty sessions, six at work`,
     routes: ["/*"],
     run: () =>
       Effect.forEach(
-        Array.from({ length: 30 }, (_, n) => ({
-          name: `batch-${String(n + 1).padStart(2, "0")}`,
-          message: `Look at part ${n + 1} of the codebase.`,
-          plays: n % 5 === 0 ? WALL_STEADY : WALL_ENDS,
-        })),
-        start,
+        Array.from({ length: THIRTY_MORE }, (_, n) => `batch-${String(n + 1).padStart(2, "0")}`),
+        waiting,
         { discard: true },
       ),
   }),

@@ -7,7 +7,9 @@
 # whose session fans out to four subagents (`wall-fanout`), two of them done fast: one tile, four
 # marks.
 # `daive happen multiplex/wall-arrive` opens one more; `multiplex/wall-ask` makes a working one
-# ask; `multiplex/wall-seventh` and `multiplex/wall-thirty` fill the wall.
+# ask; `multiplex/wall-seventh` opens a seventh at work (a run's turn never waits for a place: a
+# message of mine to an ended session does); `multiplex/wall-thirty` opens 23 more that wait for my
+# first message: thirty sessions, six at work.
 # Tried with `daive sandbox --seed wall` in `examples/team`.
 version: 1
 base: ready
