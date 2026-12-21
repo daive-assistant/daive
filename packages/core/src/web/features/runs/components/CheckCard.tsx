@@ -15,18 +15,24 @@ import {
   ShieldExclamationPoint,
   ShieldOff,
   ShieldX,
+  TriangleAlert,
   Wrench,
 } from "lucide-react"
-import { useState } from "react"
-import { runChecksAtom } from "../data/checks.ts"
+import { useEffect, useRef, useState } from "react"
+import { checkFreshnessAtom, freshnessKeyOf, runChecksAtom } from "../data/checks.ts"
 import {
   attemptKey,
   type CheckLook,
+  type CheckNote,
   type CheckStateLine,
   checkStateOf,
   endTextOf,
+  freshnessAsked,
+  freshnessNoteOf,
   type HeldChecks,
+  movedNoteOf,
   openAtFirst,
+  repairChangeOf,
   shownOutput,
 } from "../model/checkModel.ts"
 import { SeenLine } from "./SeenCard.tsx"
@@ -69,6 +75,22 @@ const Printed = ({ stdout, stderr }: { readonly stdout: string; readonly stderr:
   )
 }
 
+/** A line beside the rounds: a warning says so by its icon too, never by its color alone. */
+const NoteLine = ({ note }: { readonly note: CheckNote }) => (
+  <p
+    className={`flex min-w-0 items-start gap-2 text-small ${note.tone === "warning" ? "text-warning" : "text-secondary"}`}
+  >
+    {note.tone === "warning" ? (
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+    ) : (
+      <span aria-hidden className="size-4 shrink-0" />
+    )}
+    <span className="min-w-0 break-words">
+      <TextView text={note.text} />
+    </span>
+  </p>
+)
+
 /** One command of a round: a button that unfolds what it printed. */
 const AttemptRow = ({
   attempt,
@@ -108,9 +130,20 @@ const AttemptRow = ({
         </>
       }
     >
-      <Printed stdout={last.stdout} stderr={last.stderr} />
-      {attempt.second === null ? null : (
-        <p className="mt-2 text-caption text-tertiary">{t("state.flaky")}</p>
+      {attempt.second === null ? (
+        <Printed stdout={attempt.stdout} stderr={attempt.stderr} />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-caption text-tertiary">
+            {t("firstTry")}{" "}
+            <TextView
+              text={endTextOf(attempt.end, (n) => f.number(n, { maximumFractionDigits: 1 }))}
+            />
+          </p>
+          <Printed stdout={attempt.stdout} stderr={attempt.stderr} />
+          <p className="text-caption text-tertiary">{t("secondTry")}</p>
+          <Printed stdout={attempt.second.stdout} stderr={attempt.second.stderr} />
+        </div>
       )}
     </Disclosure>
   )
@@ -161,11 +194,12 @@ const UnderWay = ({ run, held }: { readonly run: Run; readonly held: HeldChecks 
 }
 
 /**
- * The one repair: which commands Claude got the output of, the link to its session, and why it did
- * not finish when it did not.
+ * The one repair: which commands Claude got the output of, the link to its session, why it did
+ * not finish when it did not, and what it changed (a test, named first as a warning).
  */
 const RepairLine = ({ repair }: { readonly repair: NonNullable<RunChecks["repair"]> }) => {
   const t = useT(ChecksMessages)
+  const change = repairChangeOf(repair.changed)
   return (
     <div className="flex flex-col gap-0.5 text-small">
       <p className="flex min-w-0 items-center gap-2 text-secondary">
@@ -185,6 +219,7 @@ const RepairLine = ({ repair }: { readonly repair: NonNullable<RunChecks["repair
           <TextView text={ChecksMessages.text("repair.failed", { reason: repair.error })} />
         </p>
       )}
+      {change === null ? null : <NoteLine note={change} />}
     </div>
   )
 }
@@ -219,10 +254,58 @@ const Rounds = ({ held }: { readonly held: HeldChecks }) => {
             />
           )
         })}
+        {(() => {
+          const moved = movedNoteOf(round)
+          return moved === null ? null : <NoteLine note={moved} />
+        })()}
         {repair !== null && repair.afterRound === round.n ? <RepairLine repair={repair} /> : null}
       </section>
     )),
   ]
+}
+
+/** How often the folder is read again when I come back to the page, at most. */
+const FRESHNESS_EVERY_MS = 10_000
+
+/**
+ * Whether the folder still holds the files the last round saw: read once each round ended, and
+ * again when I come back to the page, once every 10 s at most. Nothing while it is read or when it
+ * could not be.
+ */
+const Freshness = ({ run, rounds }: { readonly run: string; readonly rounds: number }) => {
+  const atom = checkFreshnessAtom(freshnessKeyOf(run, rounds))
+  const read = useAtomValue(atom)
+  const refresh = useAtomRefresh(atom)
+  const readAt = useRef(Date.now())
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState !== "visible") return
+      const now = Date.now()
+      if (now - readAt.current < FRESHNESS_EVERY_MS) return
+      readAt.current = now
+      refresh()
+    }
+    document.addEventListener("visibilitychange", again)
+    window.addEventListener("focus", again)
+    return () => {
+      document.removeEventListener("visibilitychange", again)
+      window.removeEventListener("focus", again)
+    }
+  }, [refresh])
+  return Option.match(AsyncResult.value(read), {
+    onNone: () => null,
+    onSome: (freshness) => {
+      const note = freshnessNoteOf(freshness)
+      return (
+        <p
+          data-testid="check-freshness"
+          className={`text-small ${note.tone === "warning" ? "text-warning" : "text-tertiary"}`}
+        >
+          <TextView text={note.text} />
+        </p>
+      )
+    },
+  })
 }
 
 /**
@@ -257,17 +340,26 @@ export const CheckCard = ({ run }: { readonly run: Run }) => {
       <header className="flex min-w-0 flex-col gap-1">
         <h3 className="text-small font-medium text-tertiary">{t("title")}</h3>
         {state === null || Icon === null ? null : (
-          <p
-            className={`flex min-w-0 items-center gap-2 text-body font-medium ${TONE_TEXT[state.tone]}`}
-          >
-            <Icon
-              aria-hidden
-              className={`size-4 shrink-0 ${state.look === "checking" ? "motion-safe:animate-spin" : ""}`}
-            />
-            <span className="min-w-0">
-              <TextView text={state.text} />
-            </span>
-          </p>
+          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p
+              className={`flex min-w-0 items-center gap-2 text-body font-medium ${TONE_TEXT[state.tone]}`}
+            >
+              <Icon
+                aria-hidden
+                className={`size-4 shrink-0 ${state.look === "checking" ? "motion-safe:animate-spin" : ""}`}
+              />
+              <span className="min-w-0">
+                <TextView text={state.text} />
+              </span>
+            </p>
+            {Option.match(held, {
+              onNone: () => null,
+              onSome: (one) =>
+                freshnessAsked(run, one.kept) ? (
+                  <Freshness run={run.id} rounds={one.kept?.rounds.at(-1)?.n ?? 0} />
+                ) : null,
+            })}
+          </div>
         )}
       </header>
       {AsyncResult.isInitial(read) ? <SkeletonText lines={2} /> : null}

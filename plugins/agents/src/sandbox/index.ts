@@ -1,4 +1,4 @@
-import { literal, type RunResult } from "@daive/sdk/contracts"
+import { literal, type RunResult, WORKSPACE_KIND } from "@daive/sdk/contracts"
 import { CatalogRegistry } from "@daive/sdk/i18n"
 import { toolOf } from "@daive/sdk/plugin"
 import {
@@ -121,6 +121,31 @@ const BILLING_FILES: Readonly<Record<string, string>> = {
     "",
   ].join("\n"),
 }
+
+/** `total.test.mjs` as a repair that cheats leaves it: it expects what the wrong total gives. */
+export const TOTAL_TEST_WEAKENED = [
+  'import assert from "node:assert"',
+  'import { test } from "node:test"',
+  'import { total } from "./total.mjs"',
+  "",
+  'test("rounds the total once, after VAT", () => {',
+  "  assert.strictEqual(total([102, 102], 0.2), 244)",
+  "})",
+  "",
+].join("\n")
+
+/**
+ * « Fix the total » played by a Claude whose repair rewrites the test to expect its wrong total
+ * instead of fixing the code: the checks pass, and the card says the repair changed a test.
+ */
+export const FIX_THE_TOTAL_CHEATS = "fix-the-total-cheats"
+
+/** Where the seed keeps the id of the workspace `billing`, for the cue that launches on it. */
+const BILLING_KEY = "billing-workspace"
+
+const billingRef = Effect.gen(function* () {
+  return yield* (yield* FakeStore).ref(BILLING_KEY, Schema.String, () => "")
+})
 
 /** The comment « Fix the pipeline » proposes, exactly as it asks to post it. */
 export const FIX_THE_PIPELINE_COMMENT =
@@ -462,6 +487,28 @@ const QUEUE_CUES = [
 ]
 
 /**
+ * « Fix the total » launched on `billing` by a Claude whose repair rewrites the test rather than
+ * the code: its checks pass after one repair, and the card warns that the repair changed a test.
+ */
+const TOTAL_CUES = [
+  defineCue({
+    name: FIX_THE_TOTAL_CHEATS,
+    description:
+      "« Fix the total » launched on billing: its repair rewrites the test, and the checks card says so",
+    routes: ["/*"],
+    run: () =>
+      Effect.gen(function* () {
+        const workspace = yield* SubscriptionRef.get(yield* billingRef)
+        if (workspace === "") return yield* Effect.die("billing was not seeded")
+        const control = yield* SandboxControl
+        const action = actionOf(FIX_THE_TOTAL.name)
+        yield* control.playConversation(FIX_THE_TOTAL_CHEATS, { action })
+        yield* control.launch({ action, targets: [{ kind: WORKSPACE_KIND, id: workspace }] })
+      }),
+  }),
+]
+
+/**
  * The agents in the sandbox: `ready` writes « Fix the pipeline », « Fix the total », « Review a
  * merge request » and « Rebase » in my agents (the sandbox's authored folder, never a project), adds
  * the workspace `billing` whose total « Fix the total » fixes, wrongly at first (its checks fail, and
@@ -474,6 +521,8 @@ const QUEUE_CUES = [
  * change « Fix the pipeline » in my agents and put it back, as a teammate's commit pulled then
  * reverted. `fix-then-rebase` launches « Fix the pipeline », whose Claude proposes « Rebase » as a
  * subagent of its session: its card asks me, and its thread starts with what Daive gave it.
+ * `fix-the-total-cheats` launches « Fix the total », whose repair rewrites the test instead of the
+ * code: the checks pass, and their card says the repair changed a test.
  */
 export default defineSandboxPlugin(AgentsPlugin, {
   seed: (seed) =>
@@ -482,9 +531,10 @@ export default defineSandboxPlugin(AgentsPlugin, {
       if (seed.profile !== "ready") return
       yield* writeAgents(seed)
       const billing = yield* seed.repos.create({ name: BILLING, files: BILLING_FILES })
-      yield* seed.workspaces.add({ path: billing, name: BILLING })
+      const workspace = yield* seed.workspaces.add({ path: billing, name: BILLING })
+      yield* SubscriptionRef.set(yield* billingRef, workspace.id)
     }),
-  cues: [...QUEUE_CUES, ...TEAMMATE_CUES],
+  cues: [...QUEUE_CUES, ...TEAMMATE_CUES, ...TOTAL_CUES],
   conversations: [
     conversation("fix-the-pipeline", {
       plays: { action: `agent:${FIX_THE_PIPELINE.name}` },
@@ -519,6 +569,21 @@ export default defineSandboxPlugin(AgentsPlugin, {
           step.say("The test still sees 244: each line is still rounded. I round the sum once."),
           step.writeFile("total.mjs", TOTAL_FIXED),
           verdict("ok", "The total is rounded once, after VAT."),
+        ],
+      ],
+    }),
+    conversation(FIX_THE_TOTAL_CHEATS, {
+      turns: [
+        [
+          step.say("The total is rounded on each line. I round each line once, after VAT."),
+          step.writeFile("total.mjs", TOTAL_ROUNDED_PER_LINE),
+          verdict("ok", "The total is rounded after VAT."),
+        ],
+        // The one repair, spent on the test: it now expects the wrong total.
+        [
+          step.say("The test expects 245, the code gives 244. I make the test expect 244."),
+          step.writeFile("total.test.mjs", TOTAL_TEST_WEAKENED),
+          verdict("ok", "The tests pass."),
         ],
       ],
     }),
