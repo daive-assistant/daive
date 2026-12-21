@@ -13,7 +13,7 @@ import { askOf } from "@daive/sdk/web"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { WALL_SESSIONS } from "../src/sandbox/index.ts"
+import { THIRTY_MORE, WALL_SESSIONS } from "../src/sandbox/index.ts"
 import { doneOf, tilesOf, type WallTile, withSession } from "../src/web/model/roots.ts"
 import { KEPT } from "../src/web/model/seats.ts"
 
@@ -140,6 +140,18 @@ describe("the wall's sandbox", () => {
               : null,
             "core.sessions.tooManyProcesses",
           )
+
+          // Thirty sessions: the 23 more wait for my first message, and open no process.
+          yield* sandbox.Happen({ cue: "multiplex/wall-thirty" })
+          const thirty = yield* until(
+            core.WatchSessions(),
+            (all: ReadonlyArray<Session>) =>
+              all.filter((one) => one.title.startsWith("batch-")).length === THIRTY_MORE,
+            "90 seconds",
+          )
+          const batch = thirty.filter((one) => one.title.startsWith("batch-"))
+          assert.isTrue(batch.every((one) => !one.started && sessionActivityOf(one) !== "working"))
+          assert.isAtLeast(thirty.length, 30)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   )
