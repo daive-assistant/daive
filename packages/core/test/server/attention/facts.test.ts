@@ -110,6 +110,7 @@ const run = (id: string, status: RunStatus, more: Partial<Run> = {}): Run => ({
   page: null,
   checks: null,
   outputForm: null,
+  declared: null,
   ...more,
 })
 

@@ -4,6 +4,7 @@ import { Checks } from "../application/Checks.ts"
 import { Gate } from "../application/Gate.ts"
 import { Launcher } from "../application/Launcher.ts"
 import { RunLog } from "../application/RunLog.ts"
+import { RunSteps } from "../application/RunSteps.ts"
 import { Runs } from "../application/Runs.ts"
 import { SessionLaunches } from "../application/SessionLaunches.ts"
 import { summaryOf } from "../domain/runRecord.ts"
@@ -14,6 +15,7 @@ export const RunHandlers = RunRpcs.toLayer(
     const runs = yield* Runs
     const launcher = yield* Launcher
     const log = yield* RunLog
+    const steps = yield* RunSteps
     const gate = yield* Gate
     const launches = yield* SessionLaunches
     const checks = yield* Checks
@@ -36,6 +38,8 @@ export const RunHandlers = RunRpcs.toLayer(
         })),
       WatchRuns: (filter) => runs.changes(filter),
       WatchRun: ({ id }) => runs.watch(id),
+      WatchRunSteps: ({ run }) => Stream.unwrap(Effect.as(runs.get(run), steps.watch(run))),
+      ReadRunStep: ({ run, key }) => Effect.andThen(runs.get(run), steps.read(run, key)),
       WatchWouldDos: ({ run }) => runs.wouldDos(run),
       WatchRunLog: ({ id, from }) => Stream.unwrap(Effect.as(runs.get(id), log.watch(id, from))),
       WatchRunChecks: ({ run }) => checks.watch(run),

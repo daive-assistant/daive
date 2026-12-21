@@ -34,6 +34,10 @@ export const WorkMessages = defineMessages("core.work", {
     /** How far a piece of work went, beside its row: "3 of 5". */
     progress: (p: { done: number; total: number }, f: Formatters) =>
       `${f.number(p.done)} of ${f.number(p.total)}`,
+    /** Why a step of a run works: a write about to leave. */
+    stepSending: "Sending",
+    /** Why a step of a run is done: it had nothing to do. */
+    stepSkipped: "Skipped",
     /** Why a session works: the call Claude waits on, `label` its command, as a literal. */
     runningOn: (p: { label: string }) => `Running ${p.label}`,
     /** Why a session works: the agent Claude waits on, which calls nothing, `label` its own. */

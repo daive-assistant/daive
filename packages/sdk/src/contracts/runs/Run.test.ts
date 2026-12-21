@@ -174,6 +174,7 @@ describe("the run record", () => {
     inputs: [{ name: "branch", value: "feat/x", source: "target", trust: "team" }],
     outputs: {},
     outputForm: null,
+    declared: null,
     fromParent: null,
     page: null,
     checks: null,

@@ -16,6 +16,7 @@ import {
   RUNS_INDEX_FILE,
   RunLog,
   RunRetention,
+  RunSteps,
   RunStore,
   SilentRunNotices,
 } from "../../../src/server/runs/index.ts"
@@ -77,7 +78,9 @@ const DAY = 24 * 60 * 60 * 1000
  */
 const retentionAt = (home: string) =>
   RunRetention.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(RunStore.layer, RunLog.layer, CheckFiles.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(RunStore.layer, RunLog.layer, RunSteps.layer, CheckFiles.layer),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Links.layer,

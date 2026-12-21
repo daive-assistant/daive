@@ -1,4 +1,4 @@
-import type { Run, Text, WorkNode } from "@daive/sdk/contracts"
+import { type Run, type Text, type WorkNode, workRefOf } from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import {
   failureTextOf,
@@ -38,15 +38,36 @@ const useStopWork = (): ((node: WorkNode) => Promise<Text | null>) => {
 /**
  * What the run `run` started, as a tree (`WatchWork` of its root): its steps, its sessions and
  * their tasks, the run itself left out (its page or its tile already shows it). Each row stops
- * with `x` twice, as the tree says.
+ * with `x` twice, as the tree says. With `foldSteps`, its steps start folded: no second view of
+ * what its kind's panel (`ActionLook.RunPanel`) draws.
  */
-export const RunWorkTree = ({ run, label }: { readonly run: string; readonly label: string }) => {
+export const RunWorkTree = ({
+  run,
+  label,
+  foldSteps = false,
+}: {
+  readonly run: string
+  readonly label: string
+  /** Its steps (`step:` nodes) start folded: the panel of its kind shows them already. */
+  readonly foldSteps?: boolean
+}) => {
   const root = useMemo(() => ({ _tag: "Run", id: run }) as const, [run])
   // The run's own node, or its session's when that takes its place.
   const [top] = useAtomValue(workChildrenAtom(root, null))
   const onStop = useStopWork()
-  return <WorkTree label={label} root={root} under={top} onStop={onStop} />
+  return (
+    <WorkTree
+      label={label}
+      root={root}
+      under={top}
+      onStop={onStop}
+      folded={foldSteps ? isStepNode : undefined}
+    />
+  )
 }
+
+/** A step of a run's journal. */
+const isStepNode = (node: WorkNode) => workRefOf(node.id)?._tag === "Step"
 
 /** The run of a result: `undefined` while read, `null` when Daive knows none of that id. */
 const runOf = (result: AsyncResult.AsyncResult<Run, unknown>): Run | null | undefined => {

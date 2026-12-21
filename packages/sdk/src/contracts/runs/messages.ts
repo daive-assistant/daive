@@ -54,6 +54,20 @@ export const RunMessages = defineMessages("core.run", {
     abandoning: "Abandoning",
     /** A run that waits on the world (an event, a delay), not on me: never "Waiting for me". */
     waitingWorld: "Waiting",
+    /** A line of a run's step journal of a version this Daive does not know. */
+    "steps.unknownVersion": (p: { version: string }) =>
+      `The steps of this run were written by a newer Daive (version ${p.version}).`,
+    /** A line of a run's step journal that is not a step. */
+    "steps.unreadable": "The steps of this run cannot be read.",
+    "steps.unknownStep": (p: { key: string }) => `This run has no step ${p.key}.`,
+    /** `StepTooLarge`, for one line of values. */
+    "steps.tooLarge": (p: { key: string; max: string }) =>
+      `The values of the step ${p.key} are over ${p.max}.`,
+    /** `StepTooLarge`, for the values of the whole run. */
+    "steps.runTooLarge": (p: { max: string }) =>
+      `The values of this run's steps are over ${p.max}.`,
+    /** `RunScope.steps.of` on a run I am not behind. */
+    "steps.notMine": "Only the steps of a run I launched can be read.",
     /** A launch refused by its tree's `Grant.depth`. */
     "limit.depth": (p: { n: number }) => `Too many launches in a row: ${p.n}, the limit.`,
     /** A launch refused by an ancestor's `Grant.starts`. */

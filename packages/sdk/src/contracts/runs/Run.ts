@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { type Launchable, Subject, subjectKey } from "../actions/Action.ts"
 import { DrawnOutput } from "../actions/DrawnOutput.ts"
 import { OperationPreview } from "../actions/OperationPreview.ts"
+import { OutputSpec } from "../actions/Specs.ts"
 import { Checked, Checks } from "../checks/Check.ts"
 import { StoredGrant } from "../launch/Grant.ts"
 import { InputSourceTag, LaunchedBy, LaunchRequest } from "../launch/Launch.ts"
@@ -347,6 +348,14 @@ export const Run = Schema.Struct({
    * keeps its own. `null` for none. Not in lists.
    */
   checks: Schema.NullOr(Checks).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * The outputs its action declared when it was made: what it still checks when neither the
+   * catalog nor the launch has the definition any more (a workflow deleted while its run waited).
+   * `null` for a run made before it was kept. Not in lists.
+   */
+  declared: Schema.NullOr(Schema.Array(OutputSpec)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 })
 export type Run = typeof Run.Type
 

@@ -636,5 +636,6 @@ export const storedRun = (
   page: null,
   checks: null,
   outputForm: null,
+  declared: null,
   ...patch,
 })

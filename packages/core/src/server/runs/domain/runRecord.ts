@@ -365,7 +365,7 @@ export const indexOf = (runs: Iterable<Run>): ReadonlyArray<RunIndexLine> => {
  * nothing draws one.
  */
 export const drawnOutputOf = (
-  launchable: Launchable | undefined,
+  launchable: (Pick<Launchable, "outputs"> & Partial<Pick<Launchable, "output">>) | undefined,
   given: Readonly<Record<string, Value>>,
 ): DrawnOutput | null =>
   launchable?.output === undefined ||

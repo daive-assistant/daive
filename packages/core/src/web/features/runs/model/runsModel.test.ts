@@ -302,6 +302,7 @@ describe("a run", () => {
       page: null,
       checks: null,
       outputForm: null,
+      declared: null,
       base: null,
       changed: null,
     }

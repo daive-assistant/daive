@@ -6,8 +6,14 @@ import { LaunchRefused, LaunchRequest } from "../launch/Launch.ts"
 import { RunStart } from "../queue/QueueRpcs.ts"
 import { WouldDos } from "../shadow/WouldDo.ts"
 import { TargetRef } from "../targets/Target.ts"
+import { KeyedChange } from "../values/KeyedChange.ts"
 import { Refused } from "../values/Refused.ts"
 import { LogChunk, RanHere, Run, RunFilter, RunSummary, SessionTarget } from "./Run.ts"
+import { RunStepRead, RunStepView } from "./RunStep.ts"
+
+/** What changed in the step journal of a run (`WatchRunSteps`): a reset first, then by key. */
+export const RunStepsChange = KeyedChange(RunStepView)
+export type RunStepsChange = typeof RunStepsChange.Type
 
 /** My answer to Claude's launch card (`AnswerLaunch`). */
 export const LaunchAnswer = Schema.TaggedUnion({
@@ -66,6 +72,23 @@ export class RunRpcs extends RpcGroup.make(
     success: LogChunk,
     error: Refused,
     stream: true,
+  }),
+  /**
+   * The heads of the step journal of `run` (`RunStep`), each with its `progress` counted over the
+   * keys `key[i].*`: a reset at once, then each change by key. Never the values: `ReadRunStep`.
+   * A run Daive does not know, or whose journal it cannot read, is refused.
+   */
+  Rpc.make("WatchRunSteps", {
+    payload: { run: Schema.String },
+    success: RunStepsChange,
+    error: Refused,
+    stream: true,
+  }),
+  /** The head of the step `key` of `run` and its values; refused for a step it does not have. */
+  Rpc.make("ReadRunStep", {
+    payload: { run: Schema.String, key: Schema.String },
+    success: RunStepRead,
+    error: Refused,
   }),
   /**
    * What the dry run `run` and its steps held (`WouldDo`), in the order held, at once and then

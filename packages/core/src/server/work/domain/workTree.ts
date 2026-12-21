@@ -7,6 +7,8 @@ import {
   LIVE_RECENT_MS,
   literal,
   type RunningCommand,
+  type RunStepHead,
+  type RunStepState,
   type RunSummary,
   requestWaitOf,
   runWorkId,
@@ -18,6 +20,8 @@ import {
   sessionStatusLookOf,
   sessionWorkId,
   sessionWorkState,
+  stepViewsOf,
+  stepWorkId,
   type Text,
   taskWorkId,
   WORK_NODES_AT_MOST,
@@ -47,6 +51,8 @@ export interface WorkSources {
   readonly tasks: ReadonlyMap<string, TasksOf>
   /** The command I run myself in each session, by session. */
   readonly commands: ReadonlyMap<string, RunningCommand>
+  /** The heads of each run's step journal, by run then by key (`RunSteps`). */
+  readonly steps: ReadonlyMap<string, ReadonlyMap<string, RunStepHead>>
 }
 
 /** The whole tree, and what a root needs that a node does not tell. */
@@ -61,6 +67,27 @@ export interface WorkTree {
 export const EMPTY_TREE: WorkTree = { nodes: new Map(), folded: new Map(), workspaces: new Map() }
 
 const runHref = (id: string) => `/runs/${id}`
+
+/** The state of a step's node. */
+const stepStateOf = (state: RunStepState): WorkState => {
+  switch (state) {
+    case "sending":
+      return "working"
+    case "skipped":
+      return "done"
+    default:
+      return state
+  }
+}
+
+/** Why a step is in its state: its error, else what its state says more. */
+const stepWhyOf = (head: RunStepHead): Text | null =>
+  head.error ??
+  (head.state === "sending"
+    ? WorkMessages.text("stepSending")
+    : head.state === "skipped"
+      ? WorkMessages.text("stepSkipped")
+      : null)
 const sessionHref = (id: string) => `/sessions/${id}`
 
 /** The tools whose open call is an agent's own: what it waits on is the agent working. */
@@ -164,10 +191,29 @@ export const workOf = (from: WorkSources): WorkTree => {
   }
   const sessionIds = new Set(from.sessions.map((session) => session.id))
 
-  /** The node a run hangs under: its parent run, else the session it was launched from. */
+  /** The step of its parent's journal that a child run does, by the child's id. */
+  const doneBy = new Map<string, RunStepHead>()
+  for (const [parent, heads] of from.steps) {
+    if (!byId.has(parent)) continue
+    for (const head of heads.values()) {
+      if (head.run !== null && byId.get(head.run)?.parent === parent) doneBy.set(head.run, head)
+    }
+  }
+
+  /** The node of the block `key` of the run `run`'s journal; the run's own at the top. */
+  const blockOf = (run: string, key: string | null): string =>
+    key !== null && from.steps.get(run)?.has(key) === true
+      ? stepWorkId(run, key)
+      : (folded.get(run) ?? runWorkId(run))
+
+  /**
+   * The node a run hangs under: the block of the step it does in its parent's journal, else its
+   * parent run, else the session it was launched from.
+   */
   const runParentOf = (run: RunSummary): string | null => {
     if (run.parent !== null && byId.has(run.parent)) {
-      return folded.get(run.parent) ?? runWorkId(run.parent)
+      const step = doneBy.get(run.id)
+      return step === undefined ? blockOf(run.parent, null) : blockOf(run.parent, step.parent)
     }
     if (run.launchedBy._tag === "Session" && sessionIds.has(run.launchedBy.session)) {
       return sessionWorkId(run.launchedBy.session)
@@ -194,7 +240,8 @@ export const workOf = (from: WorkSources): WorkTree => {
         id: runWorkId(run.id),
         parent: runParentOf(run),
         kind: "run",
-        title: run.label,
+        // A step of its parent's journal gives it its title.
+        title: doneBy.get(run.id)?.title ?? run.label,
         detail: run.now,
         state,
         why: runWhyOf(run, state),
@@ -292,7 +339,54 @@ export const workOf = (from: WorkSources): WorkTree => {
     }
   }
 
-  return { nodes: cutCycles(nodes), folded, workspaces }
+  // The steps of each run's journal, but those a child run does: that run's node stands for it.
+  for (const [id, heads] of from.steps) {
+    const run = byId.get(id)
+    if (run === undefined) continue
+    const views = stepViewsOf(heads)
+    for (const head of heads.values()) {
+      if (head.run !== null && doneBy.get(head.run) === head) continue
+      const state = stepStateOf(head.state)
+      const progress = views.get(head.key)?.progress ?? null
+      put(
+        {
+          id: stepWorkId(id, head.key),
+          parent: blockOf(id, head.parent === head.key ? null : head.parent),
+          kind: "step",
+          title: head.title,
+          detail: head.detail,
+          state,
+          why: stepWhyOf(head),
+          startedAt: head.startedAt,
+          endedAt: isWorkAlive(state) ? null : (head.endedAt ?? head.startedAt),
+          progress: progress === null ? null : { done: progress.done, total: progress.total },
+          usage: head.costUsd === null ? null : { tokens: null, costUsd: head.costUsd },
+          href: runHref(id),
+          can: [],
+        },
+        run.placement.workspace,
+      )
+    }
+  }
+
+  return { nodes: busyParents(cutCycles(nodes)), folded, workspaces }
+}
+
+/**
+ * A node that waits on the world while one of its children works reads `working`, and so on up:
+ * a run waiting on its step, a block waiting on its child run.
+ */
+const busyParents = (nodes: Map<string, WorkNode>): Map<string, WorkNode> => {
+  const working = [...nodes.values()].filter((node) => node.state === "working")
+  for (const node of working) {
+    let at = node.parent === null ? undefined : nodes.get(node.parent)
+    while (at !== undefined && at.state === "waiting") {
+      const busy: WorkNode = { ...at, state: "working" }
+      nodes.set(at.id, busy)
+      at = busy.parent === null ? undefined : nodes.get(busy.parent)
+    }
+  }
+  return nodes
 }
 
 /**

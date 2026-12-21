@@ -9,6 +9,7 @@ import { purgeable } from "../domain/retention.ts"
 import { CheckFiles } from "./CheckFiles.ts"
 import { REATTACH_WAIT } from "./Launcher.ts"
 import { RunLog } from "./RunLog.ts"
+import { RunSteps } from "./RunSteps.ts"
 import { RunStore } from "./RunStore.ts"
 
 /** How often ended runs are purged, once at start too. */
@@ -17,7 +18,7 @@ export const PURGE_EVERY = "1 day"
 /**
  * The runs Daive keeps for a settable time (`Preferences.runs.keepDays`, 30 days by default). Once
  * at start, every day after, and when the setting changes, the families of runs that all ended
- * more than that ago (`purgeable`) are deleted: their file, their log, what a dry run held
+ * more than that ago (`purgeable`) are deleted: their file, their log, their step journal, what a dry run held
  * (`WouldDos`), what their checks kept and the stamps they took, their line in the index,
  * their `produced` links; then each one's kind forgets what it kept of it (`ActionKind.forget`),
  * once that kind is registered (after a start, the plugins load after the core: it waits for them
@@ -35,6 +36,7 @@ export class RunRetention extends Context.Service<
     Effect.gen(function* () {
       const store = yield* RunStore
       const log = yield* RunLog
+      const steps = yield* RunSteps
       const wouldDos = yield* WouldDos
       const checkFiles = yield* CheckFiles
       const snapshots = yield* GitSnapshots
@@ -77,7 +79,7 @@ export class RunRetention extends Context.Service<
           removed,
           (run) =>
             Effect.andThen(
-              log.forget(run.id),
+              Effect.andThen(log.forget(run.id), steps.forget(run.id)),
               Effect.andThen(
                 run.grant.shadow ? wouldDos.forget(run.id) : Effect.void,
                 Effect.andThen(checkFiles.forget(run.id), snapshots.forget(checkStampKey(run.id))),

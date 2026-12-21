@@ -107,6 +107,7 @@ export const runOf = (name: string, patch: Partial<Run> = {}): Run => ({
   inputs: [],
   outputs: {},
   outputForm: null,
+  declared: null,
   fromParent: null,
   page: null,
   checks: null,
@@ -204,6 +205,13 @@ export const recordingScope = (run: Run, answers: ScopeAnswers = {}) => {
       stop: () => Effect.void,
       resume: () => Effect.void,
       log: () => Effect.succeed(""),
+    },
+    steps: {
+      all: Effect.succeed(new Map()),
+      put: () => unused("steps.put"),
+      values: () => unused("steps.values"),
+      read: () => Effect.succeed({}),
+      of: () => Effect.succeed(new Map()),
     },
   }
   const of = <T extends ScopeCall["_tag"]>(tag: T) =>
