@@ -1,7 +1,14 @@
 import { Atom } from "effect/reactivity"
 import { NOTHING_OPEN, type Opened } from "../model/opened.ts"
 import { type Seating, seat, type Tile } from "../model/seats.ts"
-import { decodeWall, emptyWall, encodeWall, WALL_KEY, type Wall } from "../model/wall.ts"
+import {
+  decodeWall,
+  emptyWall,
+  encodeWall,
+  FOLLOW_KEY,
+  WALL_KEY,
+  type Wall,
+} from "../model/wall.ts"
 
 /** What the wall is kept in: `localStorage` in a browser, a map in a test. */
 export interface WallStorage {
@@ -76,3 +83,47 @@ export const wallAtom = Atom.writable(
 
 /** What this tab opened beyond the tiles' sizes: by my hand, by a glance. */
 export const openedAtom = Atom.make<Opened>(NOTHING_OPEN)
+
+/** What a tab keeps for itself alone: `sessionStorage` in a browser, a map in a test. */
+export interface TabStorage {
+  readonly getItem: (key: string) => string | null
+  readonly setItem: (key: string, value: string) => void
+  readonly removeItem: (key: string) => void
+}
+
+/** This tab's `sessionStorage`, `null` where there is none (or it refuses to be read). */
+export const tabStorage = (): TabStorage | null => {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
+
+/** Whether this tab follows: `"1"` is kept, anything else (or nothing) is not. */
+export const readFollow = (storage: TabStorage | null): boolean => {
+  try {
+    return storage?.getItem(FOLLOW_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+/** Keeps that this tab follows (`"1"`) or forgets it (nothing is kept). */
+export const keepFollow = (storage: TabStorage | null, on: boolean): void => {
+  try {
+    if (on) storage?.setItem(FOLLOW_KEY, "1")
+    else storage?.removeItem(FOLLOW_KEY)
+  } catch {
+    // A tab that cannot keep it follows for as long as it lives.
+  }
+}
+
+/** Whether this tab follows (`sessionStorage`, `daive.multiplex.follow`): per tab, never shared. */
+export const followAtom = Atom.writable(
+  (): boolean => readFollow(tabStorage()),
+  (ctx, on: boolean) => {
+    keepFollow(tabStorage(), on)
+    ctx.setSelf(on)
+  },
+).pipe(Atom.keepAlive)

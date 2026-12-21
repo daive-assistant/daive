@@ -3,6 +3,7 @@ import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, ComponentsMessages, ErrorState, Skeleton } from "@daive/sdk/ui"
 import {
   askOf,
+  attentionAtom,
   CloseSessionDialog,
   connectionLostAtom,
   DaiveClient,
@@ -20,22 +21,31 @@ import {
   useAtomValue,
 } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Plus } from "lucide-react"
+import { Eye, Plus } from "lucide-react"
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { EmptyWall } from "../components/EmptyWall.tsx"
 import { Shelf } from "../components/Shelf.tsx"
 import type { TileActions } from "../components/TileFrame.tsx"
 import { ALLOW_SELECTOR, type TileFocus } from "../components/TileOpen.tsx"
+import { useFollow } from "../components/useFollow.tsx"
 import { useHand } from "../components/useHand.tsx"
 import { useHold } from "../components/useHold.tsx"
 import { useQuiet } from "../components/useQuiet.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
 import { countsAtom, heldAtom, liveWorkAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
-import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
+import {
+  browserStorage,
+  followAtom,
+  keepWall,
+  openedAtom,
+  settleWall,
+  wallAtom,
+} from "../data/wall.ts"
 import { type Asking, askingOf, keptFocusOf } from "../model/asks.ts"
 import { calmAt, isStill } from "../model/calm.ts"
 import { geometryOf, placeOf } from "../model/cells.ts"
+import { needsOrder, nextNeeding } from "../model/follow.ts"
 import { byHand, glancing, type Opened } from "../model/opened.ts"
 import { restingOf } from "../model/roots.ts"
 import { looked, nextChangeAt, putBack, swapped, takenOff } from "../model/seats.ts"
@@ -126,6 +136,8 @@ export const MultiplexPage = () => {
   const lost = useAtomValue(connectionLostAtom)
   const [wall, setWall] = useAtom(wallAtom)
   const [opened, setOpened] = useAtom(openedAtom)
+  const [following, setFollowing] = useAtom(followAtom)
+  const attention = useAtomValue(attentionAtom)
   const [clock, setClock] = useAtom(wallClockAtom)
   const queued = useAtomValue(heldAtom)
   const retrySessions = useAtomRefresh(heldSessionsAtom)
@@ -167,35 +179,41 @@ export const MultiplexPage = () => {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   /** Seats what lives now, and sets the one timer on the next change. */
-  const seatNow = useCallback(() => {
-    clearTimeout(timer.current)
-    const now = Date.now()
-    const present = listRef.current
-    if (!freshRef.current || present === null) return
-    const hand = handRef.current
-    const still = isStill(hand, now)
-    const open = new Set(
-      [openedRef.current.hand, openedRef.current.glance].filter((id): id is string => id !== null),
-    )
-    const seating = settleWall(browserStorage(), wallRef.current, present, { now, still, open })
-    if (encodeWall(seating.wall) !== encodeWall(wallRef.current)) {
-      wallRef.current = seating.wall
-      setWall(seating.wall)
-    }
-    const due = [
-      still ? calmAt(hand) : null,
-      nextChangeAt(seating.wall, present, now),
-      ...present.map((tile) => tile.until ?? null),
-    ].filter((at): at is number => at !== null && at > now)
-    if (due.length === 0) return
-    timer.current = setTimeout(
-      () => {
-        setClock(Date.now())
-        seatNow()
-      },
-      Math.min(TIMER_MAX, Math.min(...due) - now + 20),
-    )
-  }, [setWall, setClock])
+  const seatNow = useCallback(
+    (letIn = false) => {
+      clearTimeout(timer.current)
+      const now = Date.now()
+      const present = listRef.current
+      if (!freshRef.current || present === null) return
+      const hand = handRef.current
+      // My own gesture (`.`) lets in what waits at the door, as the calm would.
+      const still = !letIn && isStill(hand, now)
+      const open = new Set(
+        [openedRef.current.hand, openedRef.current.glance].filter(
+          (id): id is string => id !== null,
+        ),
+      )
+      const seating = settleWall(browserStorage(), wallRef.current, present, { now, still, open })
+      if (encodeWall(seating.wall) !== encodeWall(wallRef.current)) {
+        wallRef.current = seating.wall
+        setWall(seating.wall)
+      }
+      const due = [
+        still ? calmAt(hand) : null,
+        nextChangeAt(seating.wall, present, now),
+        ...present.map((tile) => tile.until ?? null),
+      ].filter((at): at is number => at !== null && at > now)
+      if (due.length === 0) return
+      timer.current = setTimeout(
+        () => {
+          setClock(Date.now())
+          seatNow()
+        },
+        Math.min(TIMER_MAX, Math.min(...due) - now + 20),
+      )
+    },
+    [setWall, setClock],
+  )
   const handRef = useHand(container, seatNow)
 
   useEffect(() => {
@@ -379,6 +397,57 @@ export const MultiplexPage = () => {
   const actionsRef = useRef(actions)
   actionsRef.current = actions
 
+  // What needs me, in the desk's order (`attentionAtom`): Follow and `.` read the same.
+  const items = useMemo(
+    () => (AsyncResult.isSuccess(attention) ? attention.value.items : []),
+    [attention],
+  )
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  const followingRef = useRef(following)
+  followingRef.current = following
+
+  // Follow shows a tile as a glance and nothing else: it is no gesture of mine, so nothing is
+  // read, and no field nor card takes the focus.
+  const showFollowed = useCallback(
+    (id: string | null) => {
+      const before = openedRef.current
+      const after = glancing(before, id)
+      if (after.glance !== before.glance) setOpen(after)
+      if (id !== null && before.hand !== id) {
+        setFocusIn((current) => (current?.id === id ? null : current))
+      }
+    },
+    [setOpen],
+  )
+  const { paused } = useFollow({
+    following,
+    tiles: list,
+    seats: wall.seats,
+    items,
+    held,
+    quiet,
+    show: showFollowed,
+  })
+
+  /** `.`: what needs me most, as the desk orders it; again, the next. Mine, so it opens by hand. */
+  const openNeedsMe = () => {
+    const present = listRef.current
+    if (present === null) return
+    const order = needsOrder(present, itemsRef.current)
+    const id = nextNeeding(order, openedRef.current.hand)
+    if (id === null) {
+      toast({ title: M.text("nothingNeedsMe") })
+      return
+    }
+    // Waiting at the wall's door for calm: my gesture lets it in first.
+    if (!wallRef.current.seats.includes(id)) seatNow(true)
+    if (!wallRef.current.seats.includes(id)) return
+    actions.open(id, askingNow(id) === null ? null : "request")
+  }
+  const openNeedsMeRef = useRef(openNeedsMe)
+  openNeedsMeRef.current = openNeedsMe
+
   const group = M.text("title")
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
     // The nine digits are fixed: one hook each, in the same order on every render. Read by their
@@ -450,9 +519,32 @@ export const MultiplexPage = () => {
       run: () => {
         const id = openedRef.current.hand
         if (id !== null) actions.close(id)
+        else if (followingRef.current) setFollowing(false)
       },
     },
-    [actions],
+    [actions, setFollowing],
+  )
+  useShortcut(
+    {
+      id: "multiplex.follow",
+      keys: ["f"],
+      scope: "target",
+      group,
+      label: M.text("follow"),
+      run: () => setFollowing(!followingRef.current),
+    },
+    [setFollowing],
+  )
+  useShortcut(
+    {
+      id: "multiplex.needsMe",
+      keys: ["."],
+      scope: "target",
+      group,
+      label: M.text("needsMostHere"),
+      run: () => openNeedsMeRef.current(),
+    },
+    [],
   )
 
   const present = useMemo(() => new Set((list ?? []).map((tile) => tile.id)), [list])
@@ -517,6 +609,17 @@ export const MultiplexPage = () => {
             <span className="ml-3 text-tertiary">{t("asOf", { at: f.clock(lostAt) })}</span>
           )}
         </p>
+        <Button
+          size="sm"
+          variant={following ? "primary" : "secondary"}
+          icon={Eye}
+          shortcut="f"
+          aria-pressed={following}
+          title={t("followHelp")}
+          onClick={() => setFollowing(!following)}
+        >
+          {following && paused ? t("followingPaused") : t("follow")}
+        </Button>
         <Button size="sm" variant="secondary" icon={Plus} shortcut="c" onClick={newSession}>
           {t("fresh")}
         </Button>
