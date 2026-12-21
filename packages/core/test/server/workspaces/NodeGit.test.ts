@@ -1,9 +1,11 @@
 import { isTextKey } from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Clock, Effect, FileSystem, Layer, type Path } from "effect"
+import { Clock, Effect, FileSystem, Layer, type Path, PlatformError } from "effect"
+import { ChildProcessSpawner } from "effect/process"
 import { ChildEnvIsolated, isolatedUserHome } from "../../../src/server/platform/index.ts"
 import {
+  binaryIn,
   filtersOff,
   gitEnvWith,
   mergeDriversOff,
@@ -196,6 +198,61 @@ describe("merge drivers (merge-tree)", () => {
       }),
     ),
   )
+
+  it.live(
+    "starts the binary git names as its own, and `git` again once that one no longer starts",
+    () =>
+      inFolder((root) =>
+        Effect.gen(function* () {
+          const { repo } = yield* makeRepo(root, "api")
+          const real = yield* Effect.provide(
+            ChildProcessSpawner.ChildProcessSpawner,
+            NodeServices.layer,
+          )
+          const started: Array<string> = []
+          let moved = false
+          // The real spawner, but a binary other than `git` no longer starts once `moved`.
+          const spawner = ChildProcessSpawner.make((command) => {
+            const path = command._tag === "StandardCommand" ? command.command : "piped"
+            started.push(path)
+            return moved && path !== "git"
+              ? Effect.fail(
+                  PlatformError.systemError({ _tag: "NotFound", module: "test", method: "spawn" }),
+                )
+              : real.spawn(command)
+          })
+          const runner = yield* Effect.provide(
+            GitRunner,
+            // Fresh: the folder's own runner is built already.
+            Layer.fresh(NodeGit.layer).pipe(
+              Layer.provide(ChildEnvIsolated(root)),
+              Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+            ),
+          )
+          const top = (yield* runner.run(repo, ["rev-parse", "--show-toplevel"])).stdout.trim()
+          const own = started.at(-1) ?? ""
+          assert.isTrue(own.startsWith("/") && own.endsWith("/git"), own)
+          assert.strictEqual(started.filter((path) => path === own).length, 2)
+          moved = true
+          // It never started: run once with `git` of `PATH`, and looked up again by the next one.
+          assert.strictEqual(
+            (yield* runner.run(repo, ["rev-parse", "--show-toplevel"])).stdout.trim(),
+            top,
+          )
+          assert.deepStrictEqual(started.slice(-2), [own, "git"])
+          // Looked up again: the one git names still does not start, so `git` it is.
+          yield* runner.run(repo, ["rev-parse", "--show-toplevel"])
+          assert.deepStrictEqual(started.slice(-4), ["git", "git", own, "git"])
+        }),
+      ),
+  )
+
+  it("finds git's own binary in what `--exec-path` says, an absolute folder only", () => {
+    assert.strictEqual(binaryIn("/usr/lib/git-core\n"), "/usr/lib/git-core/git")
+    assert.isNull(binaryIn("libexec/git-core\n"))
+    assert.isNull(binaryIn(""))
+    assert.isNull(binaryIn("/a\n/b\n"))
+  })
 
   it("turns every driver named into a command that fails", () => {
     const off = mergeDriversOff(["merge.evil.driver", "merge.Other.driver", ""].join("\0"))

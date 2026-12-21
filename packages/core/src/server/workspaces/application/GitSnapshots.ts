@@ -146,7 +146,27 @@ export class GitSnapshots extends Context.Service<
       const takeOnce = (root: string, key: string) =>
         Effect.gen(function* () {
           const dir = yield* storeOf(key)
-          const { objects, index } = yield* pathsOf(root)
+          // The repository's objects, the checkout's index and the commit of HEAD, in one command
+          // (exit 1: HEAD names no commit yet).
+          const read = yield* git.run(
+            root,
+            [
+              "rev-parse",
+              "--path-format=absolute",
+              "--git-path",
+              "objects",
+              "--git-path",
+              "index",
+              "--verify",
+              "--quiet",
+              "HEAD^{commit}",
+            ],
+            { okExitCodes: [0, 1] },
+          )
+          const [objects = "", index = "", commit = ""] = read.stdout
+            .split("\n")
+            .map((line) => line.trim())
+          const head = read.exitCode === 0 && commit !== "" ? commit : null
           const copy = `${dir}/tmp-${randomUUID()}.index`
           const options = { objects: { store: `${dir}/objects`, alternate: objects, index: copy } }
           return yield* Effect.gen(function* () {
@@ -182,14 +202,6 @@ export class GitSnapshots extends Context.Service<
                 message: WorkspacesMessages.text("gitUnreadable", { reason: "write-tree" }),
               })
             }
-            const head = yield* git
-              .run(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
-                okExitCodes: [0, 1],
-              })
-              .pipe(
-                Effect.map((out) => (out.exitCode === 0 ? out.stdout.trim() || null : null)),
-                Effect.orElseSucceed(() => null),
-              )
             const at = yield* Clock.currentTimeMillis
             return { tree, head, root, at, skipped } satisfies Snapshot
           }).pipe(Effect.ensuring(fs.remove(copy, { force: true }).pipe(Effect.ignore)))

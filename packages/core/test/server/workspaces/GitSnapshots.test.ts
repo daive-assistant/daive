@@ -68,6 +68,23 @@ describe("snapshots of a checkout (GitSnapshots)", () => {
     ),
   )
 
+  it.live("take a checkout whose HEAD names no commit yet: its files, and no head", () =>
+    withApi((_repo, root) =>
+      Effect.gen(function* () {
+        const fresh = `${root}/fresh`
+        yield* (yield* FileSystem.FileSystem).makeDirectory(fresh)
+        yield* git(fresh, ["init", "--quiet", "--initial-branch=main"])
+        yield* write(fresh, { "a.txt": "a\n" })
+        const snapshots = yield* GitSnapshots
+        const snapshot = yield* snapshots.take(fresh, "s1")
+        assert.isNull(snapshot.head)
+        assert.strictEqual(snapshot.root, fresh)
+        const listed = yield* snapshots.run(fresh, "s1", ["ls-tree", "--name-only", snapshot.tree])
+        assert.strictEqual(listed.stdout, "a.txt\n")
+      }),
+    ),
+  )
+
   it.live("count untracked, deleted and conflicted files; skip one over 1 MiB", () =>
     withApi((repo) =>
       Effect.gen(function* () {

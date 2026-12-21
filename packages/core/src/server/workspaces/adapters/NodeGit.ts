@@ -1,6 +1,16 @@
 import { literal, WorkspacesMessages } from "@daive/sdk/contracts"
 import { ChildEnv } from "@daive/sdk/server"
-import { Effect, Fiber, Layer, Option, Semaphore, Stream } from "effect"
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  type PlatformError,
+  type Scope,
+  Semaphore,
+  Stream,
+} from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { gitReasonOf } from "../domain/workspacesFile.ts"
 import { GitFailed, type GitObjects, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
@@ -31,7 +41,10 @@ import { GitFailed, type GitObjects, type GitOptions, GitRunner } from "../ports
  *   conflicts are written `diff3`;
  * - its output read up to `maxBytes` (4 MiB): beyond, git is stopped and `truncated` says so;
  * - stopped after `timeout` (20 s);
- * - at most 4 commands at once per folder.
+ * - at most 4 commands at once per folder;
+ * - the binary git names as its own (`<git --exec-path>/git`, looked up once, through `PATH`),
+ *   started directly: a launcher in front of it (macOS's `/usr/bin/git`, which asks `xcrun` each
+ *   time) is crossed once, not on every command. When it cannot be confirmed, `git` of `PATH`.
  *
  * Real git everywhere: tests and the sandbox run this adapter too.
  */
@@ -69,6 +82,7 @@ const FILTER_FREE: ReadonlySet<string> = new Set([
   "merge-base",
   "diff-tree",
   "cat-file",
+  "write-tree",
   "init",
   "fetch",
   "push",
@@ -76,6 +90,26 @@ const FILTER_FREE: ReadonlySet<string> = new Set([
   "remote",
   "log",
 ])
+
+/** How long looking git's own binary up may take; beyond, `git` of `PATH` is run. */
+const LOOKUP_WITHIN = "5 seconds"
+
+/** What one run of git gave, its stderr kept for its reason. */
+interface ExecOutput {
+  readonly stdout: string
+  readonly exitCode: number
+  readonly truncated: boolean
+  readonly stderr: string
+}
+
+/**
+ * The git binary `--exec-path` (`listing`, its output) leads to, if it is an absolute folder:
+ * `<folder>/git`, which git ships there. `null`: none to try.
+ */
+export const binaryIn = (listing: string): string | null => {
+  const folder = listing.trim()
+  return folder.startsWith("/") && !/[\0\n\r]/.test(folder) ? `${folder}/git` : null
+}
 
 const filterFree = (args: ReadonlyArray<string>) =>
   FILTER_FREE.has(args[0] ?? "") ||
@@ -235,8 +269,12 @@ const make = (options: { readonly personFilters: boolean }) =>
         return made
       }
 
-      /** Runs git once, with `config` forced on top of the safe config. */
-      const exec = (
+      /**
+       * Runs git once, with `config` forced on top of the safe config: `binary`, or the one looked
+       * up (`spawnFound`) when `null`.
+       */
+      const execWith = (
+        binary: string | null,
         cwd: string,
         args: ReadonlyArray<string>,
         config: ReadonlyArray<readonly [string, string]>,
@@ -246,8 +284,8 @@ const make = (options: { readonly personFilters: boolean }) =>
         extra: Readonly<Record<string, string>> = {},
       ) =>
         Effect.gen(function* () {
-          const handle = yield* spawner.spawn(
-            ChildProcess.make("git", [...BASE_ARGS, ...(literal ? [LITERAL] : []), ...args], {
+          const command = (path: string) =>
+            ChildProcess.make(path, [...BASE_ARGS, ...(literal ? [LITERAL] : []), ...args], {
               cwd,
               env: {
                 ...withObjects(gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]), objects),
@@ -255,8 +293,10 @@ const make = (options: { readonly personFilters: boolean }) =>
               },
               extendEnv: false,
               stdin: "ignore",
-            }),
-          )
+            })
+          const handle = yield* binary === null
+            ? spawnFound(command)
+            : spawner.spawn(command(binary))
           const stderr = yield* Effect.forkScoped(readBounded(handle.stderr, STDERR_AT_MOST))
           const stdout = yield* readBounded(handle.stdout, maxBytes)
           // Cut: git is stopped with the scope, its exit code is no answer.
@@ -270,6 +310,67 @@ const make = (options: { readonly personFilters: boolean }) =>
             stderr: errors.text,
           }
         }).pipe(Effect.scoped)
+
+      /**
+       * The binary the commands run: the one git names as its own (`binaryIn`), once it answered
+       * with the same folder; else `git`, found through `PATH`. Looked up by the first command, and
+       * again after one it named no longer started.
+       */
+      const [found, forget] = yield* Effect.cachedInvalidateWithTTL(
+        Effect.gen(function* () {
+          const asked: ExecOutput = yield* execWith("git", "/", ["--exec-path"], [], 4096, false)
+          const candidate = asked.exitCode === 0 ? binaryIn(asked.stdout) : null
+          if (candidate === null) return "git"
+          const again: ExecOutput = yield* execWith(
+            candidate,
+            "/",
+            ["--exec-path"],
+            [],
+            4096,
+            false,
+          )
+          return again.exitCode === 0 && again.stdout === asked.stdout ? candidate : "git"
+        }).pipe(
+          Effect.timeoutOption(LOOKUP_WITHIN),
+          Effect.map(Option.getOrElse(() => "git")),
+          Effect.orElseSucceed(() => "git"),
+        ),
+        Duration.infinity,
+      )
+
+      /**
+       * Starts `command` of the binary looked up. One that does not start (git moved, as an upgrade
+       * does) is forgotten, and this command starts `git` of `PATH`: it never ran, so it runs once.
+       */
+      const spawnFound = (
+        command: (path: string) => ChildProcess.Command,
+      ): Effect.Effect<
+        ChildProcessSpawner.ChildProcessHandle,
+        PlatformError.PlatformError,
+        Scope.Scope
+      > =>
+        Effect.flatMap(found, (path) =>
+          path === "git"
+            ? spawner.spawn(command(path))
+            : spawner
+                .spawn(command(path))
+                .pipe(
+                  Effect.catchTag("PlatformError", () =>
+                    Effect.andThen(forget, spawner.spawn(command("git"))),
+                  ),
+                ),
+        )
+
+      /** Runs git once, with `config` forced on top of the safe config. */
+      const exec = (
+        cwd: string,
+        args: ReadonlyArray<string>,
+        config: ReadonlyArray<readonly [string, string]>,
+        maxBytes: number,
+        literal = true,
+        objects?: GitObjects,
+        extra: Readonly<Record<string, string>> = {},
+      ) => execWith(null, cwd, args, config, maxBytes, literal, objects, extra)
 
       /**
        * The filter drivers `cwd`'s config names now, turned off (but the person's own for a command
