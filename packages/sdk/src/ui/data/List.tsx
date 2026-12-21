@@ -89,6 +89,14 @@ export interface ListProps<T> {
   readonly selection?: Selection | undefined
   /** `Enter` on a row: by default its link is followed. */
   readonly onOpen?: ((item: T) => void) | undefined
+  /**
+   * The page's own keys, on the row that has the focus: given the event and the row's item,
+   * `true` means the key is taken (the browser and the page's handlers never see it), `false`
+   * lets it go. The list keeps its own keys first and never hands them over: the arrows, `j`,
+   * `k`, `Home`, `End`, `Enter`, `a` (and Mod+A), `x` (and Shift+`x`), `Esc`, and `Alt` with an
+   * arrow when `sortable`. Keys typed in a field or on a button of the row are theirs.
+   */
+  readonly onKey?: ((event: KeyboardEvent<HTMLElement>, item: T) => boolean) | undefined
   readonly "aria-label": string
   /** Rows with the same group are listed under its name, in the order groups first appear. */
   readonly grouped?: ((item: T) => string) | undefined
@@ -199,6 +207,7 @@ export const List = <T,>({
   renderRow,
   selection,
   onOpen,
+  onKey,
   grouped,
   groupLabel,
   variant = "card",
@@ -553,6 +562,12 @@ export const List = <T,>({
           selection.onChange(new Set())
         }
         return
+      default:
+        // Any other key is the page's, when it takes it.
+        if (onKey?.(event, item)) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
     }
   }
 
