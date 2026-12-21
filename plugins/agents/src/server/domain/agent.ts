@@ -136,7 +136,7 @@ export const titleOf = (document: AgentDocument, run: Run): string =>
 
 /**
  * The session a run of `document` opens: its model, effort, autonomy as a permission mode, turn
- * limit, declared result and the session tools it names. The core sets the rest (folder, run,
+ * limit, declared result, the session tools it names, and my other agents as subagents. The core sets the rest (folder, run,
  * origin, workspace, worktree), and caps the mode of a run an automation launched alone.
  */
 export const sessionSpecOf = (document: AgentDocument, run: Run): RunSessionSpec => {
@@ -148,6 +148,8 @@ export const sessionSpecOf = (document: AgentDocument, run: Run): RunSessionSpec
     result: resultSpecOf(document),
     // An agent may wait for what it needs (`sleep_until`) instead of polling: its run waits too.
     canSleep: true,
+    // Its session is offered my other agents as subagents, those bound to what it works on.
+    subagents: true,
     ...(document.model === undefined || document.model === "" ? {} : { model: document.model }),
     ...(document.effort === undefined ? {} : { effort: document.effort }),
     ...(turns === undefined ? {} : { maxTurns: turns }),

@@ -36,6 +36,7 @@ import { Info, Plus, ShieldAlert, TriangleAlert, X } from "lucide-react"
 import { type RefObject, useId, useState } from "react"
 import { AgentMessages } from "../../../messages.ts"
 import { type Autonomy, MODELS, nameOf } from "../../../shared/document.ts"
+import { subagentStandingOf } from "../../../shared/subagent.ts"
 import {
   autonomyOf,
   countsOf,
@@ -65,6 +66,7 @@ import {
 } from "../../model/editor.ts"
 import {
   isSimpleType,
+  kindWords,
   SIMPLE_TYPES,
   type SimpleType,
   useKindLabel,
@@ -456,8 +458,34 @@ export const TargetsSection = (props: SectionProps) => {
         inputChip={(name) => <PlaceholderChip name={name} />}
       />
       <Issues issues={props.issues.get("bindings")} />
+      <SubagentLine draft={draft} kinds={props.kinds} />
     </Anchor>
   )
+}
+
+/**
+ * Whether the agent is offered as a subagent in the sessions that work on what it is bound to, or
+ * why not: the same rule as the server's (`subagentStandingOf`).
+ */
+const SubagentLine = ({
+  draft,
+  kinds,
+}: {
+  readonly draft: Draft
+  readonly kinds: ReadonlyArray<TargetKindInfo>
+}) => {
+  const t = useT(AgentMessages)
+  const text = useText()
+  const standing = subagentStandingOf(draft.document)
+  if (standing._tag === "Unsourced") {
+    return <Hint>{t("subscription.notOffered", { name: standing.input })}</Hint>
+  }
+  const named = standing.kinds.map((kind) => {
+    if (kind === "*") return t("subscription.anyKind")
+    const info = kinds.find((one) => one.kind === kind)
+    return (info === undefined ? kindWords(kind) : text(info.plural)).toLowerCase()
+  })
+  return <Hint>{t("subscription.offered", { kinds: named.join(", ") })}</Hint>
 }
 
 // ── Recommendation ─────────────────────────────────────────────────────────────────────────

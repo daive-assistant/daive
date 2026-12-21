@@ -285,6 +285,10 @@ export const AgentMessages = defineMessages("agents", {
     "targets.team": "written by the team",
     "targets.noInputs": "No input to fill: it launches as it is.",
     "targets.none": "No target: it launches on a workspace, picked at launch.",
+    "subscription.offered": (p: { kinds: string }) => `Offered as a subagent on ${p.kinds}.`,
+    "subscription.notOffered": (p: { name: string }) =>
+      `Not offered as a subagent: the input ${p.name} has no source.`,
+    "subscription.anyKind": "anything",
 
     "recommend.hint":
       "On the row of a target at one of these stages, in one of these views or passing one of these filters, a button offers it before the menu. It opens the same launch: nothing starts without me.",

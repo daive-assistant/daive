@@ -35,6 +35,7 @@ import { advance, type Ended, type FollowState, followFrom, linkOf } from "../do
 const SLEEP_WAIT = "sleep"
 
 import { AgentStore } from "./AgentStore.ts"
+import { subagentSideOf } from "./subagentSide.ts"
 
 const failed = (message: Text) => new RunFailed({ message })
 
@@ -232,6 +233,8 @@ export const makeAgentKind = Effect.gen(function* () {
     definitions: store.entries.pipe(
       Stream.map((entries) => entries.flatMap((entry) => actionDefOf(entry) ?? [])),
     ),
+    // An agent also works as a subagent inside a session that works on what it is bound to.
+    subagent: subagentSideOf(store),
     start: (scope) =>
       Effect.gen(function* () {
         const document = yield* agentOf(scope)
