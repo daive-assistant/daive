@@ -14,6 +14,7 @@ export type AnswersKey =
   | "ruleAlone"
   | "ruleReleased"
   | "plugin"
+  | "pluginReleased"
   | "step"
   | "claude"
   | "meFrom"
@@ -83,7 +84,9 @@ export const answersOf = (run: Pick<Run, "grant" | "parent" | "launchedBy">): An
     case "Trigger": {
       const cut = by.trigger.indexOf("/")
       const plugin = cut === -1 ? by.trigger : by.trigger.slice(0, cut)
-      return { key: "plugin", icon: "plugin", ref: { _tag: "Plugin", plugin } }
+      // Past its cap it waited on me; my go-ahead put me behind it (`Gate.approve`).
+      const key = run.grant.behind === "me" ? "pluginReleased" : "plugin"
+      return { key, icon: "plugin", ref: { _tag: "Plugin", plugin } }
     }
     case "Session":
       return by.by === "claude"
@@ -153,6 +156,7 @@ export const answersParamOf = (
     case "ruleReleased":
       return "rule"
     case "plugin":
+    case "pluginReleased":
       return "plugin"
     case "step":
       return "parent"

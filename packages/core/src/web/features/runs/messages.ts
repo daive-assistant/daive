@@ -334,6 +334,8 @@ export const RunsWebMessages = defineMessages("web.runs", {
       `“${p.rule}” started it, after my go-ahead. Daive writes nothing outside for it without my yes.`,
     "answers.plugin": (p: { plugin: string }) =>
       `The ${p.plugin} plugin started it by itself. Its sessions cannot write outside, and Daive writes nothing else for it without my yes.`,
+    "answers.pluginReleased": (p: { plugin: string }) =>
+      `The ${p.plugin} plugin started it, after my go-ahead. Daive writes nothing outside for it without my yes.`,
     "answers.step": (p: { parent: string }) =>
       `A step of “${p.parent}”. It may do no more than it.`,
     "answers.claude": (p: { session: string }) =>
