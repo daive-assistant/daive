@@ -423,6 +423,33 @@ export const LinearMessages = defineMessages("linear", {
     "drift.part.description": "description edited",
     "drift.part.priority": "priority changed",
 
+    "gap.evidence.session": "A session works on it here",
+    "gap.evidence.run": "A run works on it here",
+    "gap.evidence.produced": (p: { key: string }) => `Produced by a run on ${p.key}`,
+    "gap.evidence.linked": (p: { target: string }) => `Linked to ${p.target}`,
+    "gap.evidence.guessed": (p: { target: string }) => `${p.target} names it · guessed`,
+    "gap.evidence.branch": (p: { branch: string }) => `Branch ${p.branch} · guessed`,
+    "behind.line": (p: { count: number }, f: Formatters) =>
+      `Linear is behind on ${f.plural(p.count, { one: "1 issue", other: `${f.number(p.count)} issues` })}`,
+    "behind.update": "Update Linear",
+    "behind.title": "Update Linear",
+    "behind.intro": "Daive sees work that Linear does not know about.",
+    "behind.notify": "Linear may notify the people who follow these issues.",
+    "behind.none": "Linear knows everything Daive sees.",
+    "behind.ignore": "Ignore selected",
+    "behind.send": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Update 1 issue", other: `Update ${f.number(p.count)} issues` }),
+    "behind.start": (p: { from: string; to: string }) => `${p.from} → ${p.to}`,
+    "behind.startAssign": (p: { from: string; to: string }) =>
+      `${p.from} → ${p.to}, assign to me`,
+    "behind.attach": (p: { title: string }) => `Attach ${p.title}`,
+    "behind.updated": "Updated",
+    "behind.sending": "Sending to Linear",
+    "behind.refused": "Linear refused:",
+    "behind.ignored": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "Ignored while it stays the same", other: `${f.number(p.count)} gaps ignored while they stay the same` }),
+    "shortcut.updateAll": "Update Linear on every issue",
+
     "work.sessions": "Work here",
 
     "cue.many": "Linear gets 1,200 issues more, half in each team.",

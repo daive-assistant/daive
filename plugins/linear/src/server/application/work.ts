@@ -52,6 +52,11 @@ export interface Works {
    * an agent, or a target linked to them is ready to merge. `stepOf` says which do.
    */
   readonly mayNeedMe: Effect.Effect<ReadonlySet<string>>
+  /**
+   * The ids of the issues Daive does something on: runs on them, or targets linked to them. Only
+   * those may have a gap (`gapOf`).
+   */
+  readonly touched: Effect.Effect<ReadonlySet<string>>
   /** At once, then after each change of the runs, the sessions, the links or the drifts. */
   readonly changes: Stream.Stream<void>
   /**
@@ -176,6 +181,16 @@ export const makeWorks: Effect.Effect<
       }
       for (const [id, ends] of Ref.getUnsafe(linked)) {
         if (ends.some((end) => end.traits.includes("readyToMerge"))) ids.add(id)
+      }
+      return ids
+    }),
+    touched: Effect.map(indexNow, (value) => {
+      const ids = new Set(value.runs.keys())
+      for (const one of value.activity.values()) {
+        if (one.target.kind === ISSUE_KIND) ids.add(one.target.id)
+      }
+      for (const [id, ends] of Ref.getUnsafe(linked)) {
+        if (ends.length > 0) ids.add(id)
       }
       return ids
     }),

@@ -6,6 +6,7 @@ import { CHANGES_AT_MOST, LinearPlugin, LinearRpcs } from "../shared/index.ts"
 import { makeGraphQL } from "./adapters/graphql.ts"
 import { probe } from "./application/check.ts"
 import { makeFolders } from "./application/folders.ts"
+import { makeGaps } from "./application/gaps.ts"
 import { makeIssues } from "./application/issues.ts"
 import { registerKind } from "./application/kind.ts"
 import { registerOperations } from "./application/operations.ts"
@@ -21,7 +22,7 @@ const refusedOf = (failed: WriteFailed) => new Refused({ message: failed.message
 /**
  * The plugin's parts, built once: the client of Linear's GraphQL API and the pace its limits set,
  * the connection and its "Test connection", my views and the Linear views they follow, the copy in
- * the store, the work Daive does on each issue and what changed under it, the page of an issue, the issue kind of the catalog and its five operations, the one
+ * the store, the work Daive does on each issue, what changed under it and where Linear is behind, the page of an issue, the issue kind of the catalog and its five operations, the one
  * door of the writes, and the RPCs the page reads and writes through.
  */
 const Live = Layer.unwrap(
@@ -38,6 +39,7 @@ const Live = Layer.unwrap(
     const following = yield* makeFollowing({ graphql, connection, pace, views })
     const readOnlyTeams = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
     const works = yield* makeWorks
+    const gaps = yield* makeGaps({ works })
     const sync = yield* makeSync({
       graphql,
       connection,
@@ -46,6 +48,7 @@ const Live = Layer.unwrap(
       following,
       readOnlyTeams,
       works,
+      gaps,
     })
     const folders = yield* makeFolders({ sync, following })
     const issues = yield* makeIssues({ graphql, connection, pace, sync, folders, works })
@@ -77,6 +80,8 @@ const Live = Layer.unwrap(
         AddIssueComment: (input) => Effect.mapError(writer.comment(input), refusedOf),
         SaveFolderRule: (input) => folders.save(input),
         DismissDrift: ({ ids }) => works.dismiss(ids),
+        WatchBehind: () => sync.behind,
+        IgnoreGaps: ({ items }) => gaps.ignore(items),
         CreateIssue: (input) =>
           writer.create(input).pipe(
             Effect.map(({ key }) => ({ key })),

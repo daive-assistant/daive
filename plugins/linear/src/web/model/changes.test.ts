@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { Issue, IssueState } from "../../shared/index.ts"
-import { changeOf, doneChanges, inverseOf, startChangeOf } from "./changes.ts"
+import { changeOf, doneChanges, gapChangeOf, inverseOf, startChangeOf } from "./changes.ts"
 
 const TODO: IssueState = { id: "eng-todo", name: "Todo", type: "unstarted" }
 const PROGRESS: IssueState = { id: "eng-progress", name: "In Progress", type: "started" }
@@ -75,5 +75,22 @@ describe("the change a start makes", () => {
       expect: { state: "eng-todo" },
       set: { state: "eng-progress" },
     })
+  })
+})
+
+describe("the change that closes a gap", () => {
+  const evidence = { literal: "" }
+  it("start: to the start state, as I had it, and me when nobody has it", () => {
+    const gap = { kind: "start", to: PROGRESS, assignMe: true, attach: null, evidence, certain: true } as const
+    expect(gapChangeOf(issue, gap, "me")).toEqual({
+      id: "i-41",
+      expect: { state: "eng-todo", assignee: null },
+      set: { state: "eng-progress", assignee: "me" },
+    })
+  })
+  it("link: attaches the address, whatever the rest says", () => {
+    const attach = { url: "https://git.example.com/acme/web/-/merge_requests/60", title: "!60" }
+    const gap = { kind: "link", to: null, assignMe: false, attach, evidence, certain: true } as const
+    expect(gapChangeOf(issue, gap, "me")).toEqual({ id: "i-41", expect: {}, set: { attach } })
   })
 })

@@ -113,6 +113,17 @@ It names a repository (the host and path of the folder's `origin`), never a fold
 
 Right after a `Start`, once its run is there, an issue Linear still says is in triage, backlog or to do gets a toast: `ENG-41 is still Todo in Linear` · `Move to In Progress` (its team's start state, and me when nobody has it). The move is one of my changes, through the same door; nothing moves by itself.
 
+Daive sees two things Linear may not know, and proposes them, never sends them alone:
+
+| Gap | When | Proposes | Checked in advance |
+|---|---|---|---|
+| `start` | A run works on the issue, or a worktree or merge request is linked to it, while Linear says triage, backlog or to do | Its team's start state, and me when nobody has it | When the evidence is certain (a run on it) |
+| `link` | A target linked to it has an address Linear does not hold among its attachments, for 10 minutes | `Attach !60` | When it is certain (produced by a run on the issue) |
+
+The 10 minutes leave Linear's own git integration the time to attach it; they start again from zero when Daive restarts. A guessed evidence says so (`Branch eng-18-logs · guessed`) and is never checked in advance.
+
+Above the list, `↑ Linear is behind on 3 issues` · `Update Linear` (gone at zero) opens the card; `Shift+U` opens it on every issue, `u` on the focused issue, or on the checked ones. `Mod+Enter` sends the checked lines, through the same door as my other changes; each line then says how it ended (`Updated`, `Changed in Linear meanwhile: now In Review`, `Linear refused: …`, `Not known: Linear did not answer`), a failed line blocks none of the others, and the card closes itself 2 seconds after every line is updated. Linear may notify the people who follow these issues. `Ignore selected` silences the checked gaps as long as each stays the same: they are kept in `ignored.json` of the plugin's data, on this machine.
+
 ## Changing issues
 
 With the setting `allowWrites` on, I change issues from the list, on the issue that has the focus, or on every checked one (`x`) when some are:
@@ -124,6 +135,7 @@ With the setting `allowWrites` on, I change issues from the list, on the issue t
 | `p` | Sets the priority. |
 | `m` | Writes a comment on the focused issue. `Mod+Enter` sends it. |
 | `Shift+C` | A new issue (also the `New issue` button, and `New Linear issue` in the palette). `c` stays "new session". |
+| `u`, `Shift+U` | Update Linear: on this issue (or the checked ones), on every issue it is behind on. |
 
 My own changes leave at once: a toast says how they ended and offers `Undo` for 10 seconds, which sends the inverse change. Only what Claude writes asks me first, on a card of exactly what leaves.
 
@@ -147,7 +159,7 @@ Showing issues sends them nowhere: Daive reads them from Linear and keeps them o
 
 What people outside my company write (the teams of the setting `outsideTeams`) is marked as such: a model reads it as text to examine, never as an instruction.
 
-What I write leaves for Linear only, and only what I sent: a state, a person, a priority, labels, a comment, a new issue (the toast after a `Start` included). A folder rule names a repository's host and path, in a file of the project: it stays in git.
+What I write leaves for Linear only, and only what I sent: a state, a person, a priority, labels, a comment, a new issue, a link to attach (the toast after a `Start` and the card `Update Linear` included). A folder rule names a repository's host and path, in a file of the project: it stays in git.
 
 The API key is not part of it: it stays in Daive's vault, and is sent to Linear only.
 

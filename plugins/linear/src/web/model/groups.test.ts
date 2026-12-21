@@ -33,6 +33,7 @@ const item = (key: string, more: Partial<Issue> = {}): IssueItem => ({
   why: { literal: "" },
   work: NO_WORK,
   drift: null,
+  gap: null,
   blockedBy: [],
 })
 

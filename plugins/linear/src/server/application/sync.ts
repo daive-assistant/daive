@@ -27,6 +27,7 @@ import {
   CURSOR_ID,
   CursorRow,
   type Drift,
+  type Gap,
   dayOf,
   type FilterGroup,
   filterOf,
@@ -92,6 +93,7 @@ import {
 } from "../domain/queries.ts"
 import { readSettings } from "./settings.ts"
 import { type Following, issueViewOf, type Views } from "./views.ts"
+import type { Gaps } from "./gaps.ts"
 import type { Works } from "./work.ts"
 
 /**
@@ -183,10 +185,27 @@ export const statesOf = (teams: ReadonlyArray<Team>): ReadonlyMap<string, IssueS
     ),
   )
 
-/** An issue as the list shows it: its stage, and where it stands here given its work and drift. */
-export const itemOf = (issue: Issue, work: Work, drift: Drift | null): IssueItem => {
+/**
+ * An issue as the list shows it: its stage, where it stands here given its work and drift, and
+ * where Linear is behind.
+ */
+export const itemOf = (
+  issue: Issue,
+  work: Work,
+  drift: Drift | null,
+  gap: Gap | null = null,
+): IssueItem => {
   const { step, why } = stepOf(issue, work, drift)
-  return { issue, stage: stageOf(issue), step, why, work, drift, blockedBy: openBlockersOf(issue) }
+  return {
+    issue,
+    stage: stageOf(issue),
+    step,
+    why,
+    work,
+    drift,
+    gap,
+    blockedBy: openBlockersOf(issue),
+  }
 }
 
 export interface Sync {
@@ -206,6 +225,8 @@ export interface Sync {
   readonly myHandle: Effect.Effect<string | null>
   /** An issue as the list shows it now: with its work here and what changed under an agent. */
   readonly item: (issue: Issue) => Effect.Effect<IssueItem>
+  /** The issues where Linear is behind, those I ignored left out: at once, then on every change. */
+  readonly behind: Stream.Stream<ReadonlyArray<IssueItem>>
 }
 
 export const makeSync = (input: {
@@ -218,9 +239,11 @@ export const makeSync = (input: {
   readonly readOnlyTeams: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>
   /** What Daive does on each issue, and what changed in Linear under an agent. */
   readonly works: Works
+  /** Where Linear is behind what Daive sees. */
+  readonly gaps: Gaps
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, views, following, readOnlyTeams, works } = input
+    const { graphql, connection, pace, views, following, readOnlyTeams, works, gaps } = input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
@@ -646,6 +669,7 @@ export const makeSync = (input: {
         Stream.map(views.unreadable, () => undefined),
         Stream.map(SubscriptionRef.changes(readOnlyTeams), () => undefined),
         works.changes,
+        gaps.changes,
       ],
       { concurrency: "unbounded" },
     ).pipe(
@@ -692,7 +716,7 @@ export const makeSync = (input: {
               cut: cursor?.cut ?? false,
             },
             pausedUntil,
-            behind: 0,
+            behind: gaps.ids().length,
             drifted: works.drifted(),
             needsMe: yield* needsMe,
           } as const
@@ -736,6 +760,7 @@ export const makeSync = (input: {
             views.changes,
             myHandle,
             works.changes,
+            gaps.changes,
           ).pipe(
             Stream.mapEffect(([rows, membership, _views, me]) =>
               Effect.gen(function* () {
@@ -755,7 +780,7 @@ export const makeSync = (input: {
                 const states = statesOf(teamsOfRows(yield* store.rows({ kind: "team" })))
                 const items = yield* Effect.forEach(all.slice(0, ISSUES_AT_MOST), (issue) =>
                   Effect.map(works.of(issue), (work) =>
-                    itemOf(issue, work, works.driftOf(issue.id, states)),
+                    itemOf(issue, work, works.driftOf(issue.id, states), gaps.of(issue.id)),
                   ),
                 )
                 return { items, total: all.length }
@@ -790,14 +815,35 @@ export const makeSync = (input: {
     const item = (issue: Issue) =>
       Effect.gen(function* () {
         const states = statesOf(teamsOfRows(yield* store.rows({ kind: "team" })))
-        return itemOf(issue, yield* works.of(issue), works.driftOf(issue.id, states))
+        return itemOf(
+          issue,
+          yield* works.of(issue),
+          works.driftOf(issue.id, states),
+          gaps.of(issue.id),
+        )
       })
+
+    const behind: Stream.Stream<ReadonlyArray<IssueItem>> = gaps.changes.pipe(
+      Stream.mapEffect(() =>
+        Effect.gen(function* () {
+          const found: Array<Issue> = []
+          for (const id of gaps.ids()) {
+            const issue = yield* byId(id)
+            if (issue !== null) found.push(issue)
+          }
+          const items = yield* Effect.forEach(found.toSorted(listOrder), item)
+          return items.filter((one) => one.gap !== null)
+        }),
+      ),
+      Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+    )
 
     return {
       source,
       state,
       issues,
       item,
+      behind,
       byId,
       byKey,
       read: readOne,
