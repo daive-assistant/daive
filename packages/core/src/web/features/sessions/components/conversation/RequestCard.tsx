@@ -177,6 +177,18 @@ export const Frame = ({
   )
 }
 
+/**
+ * On a button that answers: `Enter` or `Space` held down, or pressed right after an answer
+ * (`answerPace.ts`), presses nothing. The mouse is not held back.
+ */
+export const holdBackKeys = (event: KeyboardEvent<HTMLElement>) => {
+  if ((event.key === "Enter" || event.key === " ") && (event.repeat || answerSettling()))
+    event.preventDefault()
+}
+
+/** The attribute of a card's real `Allow`: where a tile puts the focus on a simple request. */
+export const ALLOW_ATTRIBUTE = "data-request-allow"
+
 /** When a request parks if I do not answer, or since when it is parked (`requestTimeOf`). */
 export const Meta = ({
   request,
@@ -336,6 +348,8 @@ const PermissionCard = ({
               shortcut="Mod+Enter"
               pending={pending === "allow"}
               onClick={allow}
+              onKeyDown={holdBackKeys}
+              data-request-allow=""
             >
               {parked ? t("allowAndGo") : t("allow")}
             </Button>

@@ -1,7 +1,13 @@
-import type { SendWhenRequest, Session, SessionOptions } from "@daive/sdk/contracts"
+import type {
+  PermissionRequest,
+  SendWhenRequest,
+  Session,
+  SessionOptions,
+} from "@daive/sdk/contracts"
 import { useT } from "@daive/sdk/i18n/react"
 import { Banner, SkeletonText } from "@daive/sdk/ui"
 import {
+  askOf,
   connectionLostAtom,
   failureTextOf,
   navigate,
@@ -44,7 +50,7 @@ import { tileKeyAction } from "../model/tileKeys.ts"
 import { Composer } from "./composer/Composer.tsx"
 import { Conversation } from "./conversation/Conversation.tsx"
 import { ConversationSession, useToggleLine } from "./conversation/folds.tsx"
-import { requestAnchor } from "./conversation/RequestCard.tsx"
+import { ALLOW_ATTRIBUTE, requestAnchor } from "./conversation/RequestCard.tsx"
 import { OpenTaskContext, useStableActions } from "./conversation/SessionActions.tsx"
 import { useRequestAnswer } from "./conversation/useRequestAnswer.ts"
 import { NowDock, type NowKeys } from "./now/NowDock.tsx"
@@ -176,6 +182,17 @@ const useShown = (id: string, marksRead: boolean) => {
 }
 
 /**
+ * Where the focus goes in the card of `request`: its real `Allow` when a yes shows all it allows
+ * (`askOf` says `simple`), else the card itself.
+ */
+const focusInCard = (card: HTMLElement | null, request: PermissionRequest): HTMLElement | null =>
+  card === null
+    ? null
+    : askOf(request) === "simple"
+      ? (card.querySelector<HTMLElement>(`[${ALLOW_ATTRIBUTE}]`) ?? card)
+      : card
+
+/**
  * Puts the focus where `focus` says once it can be taken: the composer's field while it is
  * enabled, or the card of `request` once it is drawn in `root`. Once per value of `focus`: a
  * request that comes later, or the session moving, never takes the focus back from where I am.
@@ -184,7 +201,7 @@ const useFocusOnce = (
   focus: "request" | "composer" | null,
   root: RefObject<HTMLDivElement | null>,
   input: RefObject<HTMLTextAreaElement | null>,
-  request: string | null,
+  request: PermissionRequest | null,
   drawn: boolean,
 ) => {
   const taken = useRef<"request" | "composer" | null>(null)
@@ -198,9 +215,12 @@ const useFocusOnce = (
           : null
         : request === null || !drawn
           ? null
-          : ([...(root.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find(
-              (element) => element.id === requestAnchor(request),
-            ) ?? null)
+          : focusInCard(
+              [...(root.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find(
+                (element) => element.id === requestAnchor(request.id),
+              ) ?? null,
+              request,
+            )
     if (target === null) return
     target.focus()
     taken.current = focus
@@ -285,7 +305,7 @@ const Body = ({
   const root = useRef<HTMLDivElement>(null)
   const toggleLine = useToggleLine()
   const { entries, items, turns, scroller } = reading
-  useFocusOnce(focus, root, input, reading.waiting?.id ?? null, entries !== undefined)
+  useFocusOnce(focus, root, input, reading.waiting, entries !== undefined)
   // A plugin's panel tells the page what it shows; the page and a tile leave that to the page.
   usePageContext(surface === "panel" ? sessionPartOf(session, turns) : null)
   usePrefill(id, prefill, input)
