@@ -332,6 +332,7 @@ describe("a run of an agent", () => {
             permissionMode: "default",
             result: { verdict: true, outputs: [] },
             canSleep: true,
+            subagents: true,
             effort: "medium",
             maxTurns: 60,
             tools: ["gitlab_read_merge_request"],

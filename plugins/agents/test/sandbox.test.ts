@@ -244,6 +244,33 @@ describe("the agents plugin in the sandbox", () => {
   )
 
   it.live(
+    "offers the session of « Fix the pipeline » « Review a merge request » as a subagent on its merge request, never itself",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const core = yield* coreClient
+          const run = yield* launchFix
+          const started = yield* until(
+            core.WatchRun({ id: run.id }),
+            (one: Run) => one.sessions.length > 0,
+          )
+          const offered = yield* core.ListSessionSubagents({ id: started.sessions[0] ?? "" })
+          assert.deepStrictEqual(
+            offered.map((one) => [one.key, one.subject.name, one.target.id]),
+            [["review", "review", MERGE_REQUEST.id]],
+          )
+          const [review] = offered
+          // As a run, the review gets the merge request's branch in a worktree of its own.
+          assert.deepStrictEqual(
+            [review?.where.wants, review?.where.apart, review?.shadowed],
+            ["fix-login-redirect", true, false],
+          )
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
     "plays « Fix the pipeline » on a merge request: it reads it, then its review asks me, and only my yes posts it",
     () =>
       onReady(
