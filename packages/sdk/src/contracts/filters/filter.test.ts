@@ -110,3 +110,51 @@ describe("filterMatches", () => {
     expect(filterMatches(grammar, filter, subject, null)).toBe(false)
   })
 })
+
+describe("field names with dots and digits", () => {
+  const dotted: FilterGrammar = {
+    fields: [
+      { name: "review.findings.count", type: "number" },
+      { name: "target.pipeline", type: "choice", choices: ["running", "success", "failed"] },
+      { name: "step2.done", type: "flag" },
+    ],
+  }
+
+  it("reads and prints them as written", () => {
+    const text = "review.findings.count>0 AND (target.pipeline:success OR target.pipeline:failed)"
+    const result = parseFilter(dotted, text)
+    expect(result._tag).toBe("Ok")
+    if (result._tag !== "Ok") return
+    expect(printFilter(dotted, result.filter)).toBe(text)
+    expect(printFilter(dotted, parseOk(dotted, "-step2.done"))).toBe("NOT step2.done")
+  })
+
+  it("matches on them, and still refuses a name that does not start with a letter", () => {
+    const subject: FilterSubject = {
+      "review.findings.count": 4,
+      "target.pipeline": "running",
+      "step2.done": true,
+    }
+    expect(
+      filterMatches(
+        dotted,
+        parseOk(dotted, "review.findings.count>3 AND step2.done"),
+        subject,
+        null,
+      ),
+    ).toBe(true)
+    expect(filterMatches(dotted, parseOk(dotted, "target.pipeline:success"), subject, null)).toBe(
+      false,
+    )
+    const refused = parseFilter(dotted, "2step:x")
+    expect(
+      refused._tag === "Error" && "key" in refused.error.message && refused.error.message.key,
+    ).toBe("core.filters.error.condition")
+  })
+})
+
+const parseOk = (grammar: FilterGrammar, text: string): FilterGroup => {
+  const result = parseFilter(grammar, text)
+  if (result._tag === "Error") throw new Error(`not a filter: ${text}`)
+  return result.filter
+}

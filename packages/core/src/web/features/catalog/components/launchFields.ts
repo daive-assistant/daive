@@ -2,37 +2,23 @@ import {
   bindingFor,
   type FieldType,
   type InputSourceTag,
-  type InputSpec,
-  isFileType,
   isLabelledRef,
   isListType,
-  isRecordType,
   type Launchable,
   type LaunchPlan,
   literal,
   type ReadState,
   readKeyOf,
   roleOf,
-  type ScalarType,
   type TargetSnapshot,
   type Text,
   type Value,
 } from "@daive/sdk/contracts"
 import type { FieldDescriptor } from "@daive/sdk/ui"
+import { inputFieldsOf } from "@daive/sdk/web"
 import { CatalogWebMessages } from "../messages.ts"
 
 const text = CatalogWebMessages.text
-
-const TEXT_KIND: Readonly<Record<string, "text" | "url" | "branch">> = {
-  string: "text",
-  url: "url",
-  branch: "branch",
-  path: "text",
-  date: "text",
-}
-
-const choiceOptions = (choices: ReadonlyArray<string>, labels: InputSpec["choiceLabels"]) =>
-  choices.map((value) => ({ value, label: labels?.[value] ?? literal(value) }))
 
 /** The value of a picked list, as the read gave it: strings or labelled refs. */
 const pickOptions = (value: Value) =>
@@ -53,39 +39,6 @@ const SOURCE_KEYS: Readonly<Record<InputSourceTag, `source.${InputSourceTag}`>> 
   value: "source.value",
   default: "source.default",
   none: "source.none",
-}
-
-type Base = Omit<FieldDescriptor, "kind">
-
-const scalarField = (base: Base, type: ScalarType, spec: InputSpec): FieldDescriptor => {
-  if (typeof type === "object") {
-    return "choice" in type
-      ? { ...base, kind: "select", options: choiceOptions(type.choice, spec.choiceLabels) }
-      : { ...base, kind: "text" }
-  }
-  if (type === "number") return { ...base, kind: "number" }
-  if (type === "boolean") return { ...base, kind: "toggle" }
-  if (type === "markdown") return { ...base, kind: "markdown" }
-  if (type === "text" || spec.multiline === true) return { ...base, kind: "multiline" }
-  return { ...base, kind: TEXT_KIND[type] ?? "text" }
-}
-
-const listField = (
-  base: Base,
-  item: ScalarType,
-  spec: InputSpec,
-  picked: Value | null,
-): FieldDescriptor => {
-  if (picked !== null) return { ...base, kind: "pick", options: pickOptions(picked), many: true }
-  if (typeof item === "object" && "choice" in item) {
-    return {
-      ...base,
-      kind: "pick",
-      options: choiceOptions(item.choice, spec.choiceLabels),
-      many: true,
-    }
-  }
-  return { ...base, kind: "list", item: item === "branch" ? "branch" : "text" }
 }
 
 /** The options of a pick input: the value of the field read it waits on, once done. */
@@ -143,7 +96,9 @@ const isEmptyValue = (value: Value | undefined): boolean =>
  * The fields of the dialog, one per input the plan shows. The target it runs on is not asked.
  * Each has, prefilled, where its value comes from; they come in two groups, "From the target" and
  * "To fill in". A read under way or failed shows on the field; a required one still empty is
- * marked. A record or a file has no form here: a run's step or an operation gives it.
+ * marked. Each input's control is `inputFieldsOf`'s (the SDK's, which a plugin's forms share): a
+ * record or a file has no form here, a run's step or an operation gives it; what this adds is
+ * the launch's own: the plan, its reads and its targets.
  */
 export const fieldsOf = (
   launchable: Launchable,
@@ -155,39 +110,45 @@ export const fieldsOf = (
 ): ReadonlyArray<FieldDescriptor> =>
   launchable.inputs.flatMap((spec): ReadonlyArray<FieldDescriptor> => {
     const planned = plan.inputs.find((one) => one.name === spec.name)
-    const type: FieldType = spec.type
     // The target the action runs on: the dialog says it once, under its title, not as a field.
-    if (planned?.source === "target" && isTargetType(type)) return []
-    if (isRecordType(type) || isFileType(type)) return []
-    if (isListType(type) && isRecordType(type.list)) return []
+    if (planned?.source === "target" && isTargetType(spec.type)) return []
+    const [field] = inputFieldsOf([spec])
+    if (field === undefined) return []
     const fromTarget = planned !== undefined && planned.source === "target"
-    const required = spec.required !== false
-    const base: Base = {
-      name: spec.name,
+    const placed = {
       // The label line without the input's key: its label says it.
       code: "",
-      label: spec.label,
       group: text(fromTarget ? "group.fromTarget" : "group.toFill"),
       missing:
-        required &&
+        field.required &&
         planned?.state !== "reading" &&
         (planned?.state === "missing" || isEmptyValue(planned?.value)),
-      ...(spec.help === undefined ? {} : { help: spec.help }),
-      required,
       state:
         planned?.state === "reading"
-          ? "reading"
+          ? ("reading" as const)
           : planned?.note !== null && planned?.note !== undefined
-            ? "failed"
-            : "idle",
+            ? ("failed" as const)
+            : ("idle" as const),
       ...(planned === undefined || planned.source === "typed" || planned.source === "none"
         ? {}
         : { source: sourceOf(launchable, targets, spec.name, planned.source, fieldLabel) }),
       trust: planned?.trust ?? "own",
     }
-    if (!isListType(type)) return [scalarField(base, type, spec)]
-    const item = type.list
-    return isRecordType(item)
-      ? []
-      : [listField(base, item, spec, pickedOf(launchable, plan, targets, reads, spec.name))]
+    // A list picked from a field read: its options are what the read gave, once done.
+    const picked = isListType(spec.type)
+      ? pickedOf(launchable, plan, targets, reads, spec.name)
+      : null
+    if (picked === null) return [{ ...field, ...placed }]
+    return [
+      {
+        name: field.name,
+        label: field.label,
+        ...(field.help === undefined ? {} : { help: field.help }),
+        required: field.required,
+        ...placed,
+        kind: "pick",
+        options: pickOptions(picked),
+        many: true,
+      },
+    ]
   })
