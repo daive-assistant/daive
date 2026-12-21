@@ -96,10 +96,7 @@ export const claimsTestsPass = (text: string): boolean =>
  */
 const unbacked = ({ signal, check }: Pick<Receipt, "signal" | "check">): boolean =>
   UNBACKED.has(signal) ||
-  (DOUBTED.has(signal) &&
-    check !== null &&
-    check.checks.includes("test") &&
-    check.outcome !== "passed")
+  (DOUBTED.has(signal) && check?.checks.includes("test") === true && check.outcome !== "passed")
 
 /**
  * What the line under a turn puts beside its flag: Claude's last text says tests pass, and the

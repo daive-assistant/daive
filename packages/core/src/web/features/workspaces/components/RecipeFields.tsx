@@ -194,7 +194,11 @@ const SetupField = ({
               <span className="font-mono text-mono-sm text-secondary">
                 {t("recipeSetupSuggested", { command: suggested })}
               </span>
-              <Button size="sm" variant="secondary" onClick={() => onChange(withSetup(recipe, suggested))}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onChange(withSetup(recipe, suggested))}
+              >
                 {t("recipeSetupUse")}
               </Button>
             </div>
@@ -244,10 +248,7 @@ const PortsAndEnv = ({
         {(ids) => (
           <div id={ids.id} aria-describedby={ids.describedBy} className="flex flex-col gap-2">
             {recipe.env.map((variable, index) => (
-              <div
-                key={index}
-                className="flex flex-col gap-1"
-              >
+              <div key={index} className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <Input
                     aria-label={t("recipeEnvName")}

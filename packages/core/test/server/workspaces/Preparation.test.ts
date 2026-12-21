@@ -724,7 +724,10 @@ describe("a worktree's setup", () => {
         yield* pushFeature(repo)
         const workspaces = yield* Workspaces
         yield* workspaces.update("api", {
-          recipe: { ...withSetup("echo ran > setup.log"), choices: [{ name: ".env.local", take: false }] },
+          recipe: {
+            ...withSetup("echo ran > setup.log"),
+            choices: [{ name: ".env.local", take: false }],
+          },
         })
         const placed = yield* workspaces.place("api", { _tag: "Branch", branch: "feat/x" }, BY_RULE)
         assert.isTrue((yield* preparedAt(placed.path))?.heldBack)

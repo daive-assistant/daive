@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { batchesOf, parseNameStatus, snapshotPathsOf } from "../../../src/server/workspaces/domain/snapshot.ts"
+import {
+  batchesOf,
+  parseNameStatus,
+  snapshotPathsOf,
+} from "../../../src/server/workspaces/domain/snapshot.ts"
 
 describe("snapshotPathsOf", () => {
   it("leaves out a repository inside the checkout, and counts what goes beyond the cap", () => {

@@ -777,9 +777,7 @@ describe("the checks of a rule's run", () => {
               ...definition("fix"),
               checks: { commands: [{ name: "test", run }] },
             })
-            const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([
-              fix("true"),
-            ])
+            const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([fix("true")])
             yield* (yield* Catalog).registerActionKind("probe", {
               kind: "checker",
               label: literal("Checker"),
@@ -851,7 +849,10 @@ describe("the checks of a rule's run", () => {
             )
             yield* client.AnswerWait({ run: byTrigger.id, wait: asked?.id ?? "", allow: true })
             const checked = yield* runWhen(byTrigger.id, ended)
-            assert.deepStrictEqual([checked.status, checked.checked?.state], ["succeeded", "passed"])
+            assert.deepStrictEqual(
+              [checked.status, checked.checked?.state],
+              ["succeeded", "passed"],
+            )
             assert.deepStrictEqual(approvedHere(), ["test -d .", "true"])
           }),
         ),

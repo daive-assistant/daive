@@ -28,7 +28,11 @@ const RunLink = ({ run }: { readonly run: string }) => {
 }
 
 /** What the setup did, in `Details`: its command, to copy, and how it ended. */
-const SetupDetails = ({ setup }: { readonly setup: NonNullable<Worktree["prepared"]>["setup"] }) => {
+const SetupDetails = ({
+  setup,
+}: {
+  readonly setup: NonNullable<Worktree["prepared"]>["setup"]
+}) => {
   const t = useT(WorkspacesWebMessages)
   if (setup === null) return null
   const outcome = (() => {
