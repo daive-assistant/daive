@@ -6,11 +6,12 @@ import { probe } from "./application/check.ts"
 import { registerKind } from "./application/kind.ts"
 import { readConnection } from "./application/settings.ts"
 import { makePace, makeSync } from "./application/sync.ts"
+import { issueViewOf, makeFollowing, makeViews } from "./application/views.ts"
 
 /**
  * The plugin's parts, built once: the client of Linear's GraphQL API and the pace its limits set,
- * the connection and its "Test connection", the copy in the store, the issue kind of the catalog,
- * and the RPCs the page reads.
+ * the connection and its "Test connection", my views and the Linear views they follow, the copy in
+ * the store, the issue kind of the catalog, and the RPCs the page reads.
  */
 const Live = Layer.unwrap(
   Effect.gen(function* () {
@@ -22,12 +23,16 @@ const Live = Layer.unwrap(
       where: (linear) => new URL(linear.url).host,
       probe: probe(graphql),
     })
-    const sync = yield* makeSync({ graphql, connection, pace })
-    yield* registerKind({ sync })
+    const views = yield* makeViews
+    const following = yield* makeFollowing({ graphql, connection, pace, views })
+    const sync = yield* makeSync({ graphql, connection, pace, views, following })
+    yield* registerKind({ sync, views, following })
     return LinearRpcs.toLayer(
       Effect.succeed({
         WatchLinear: () => sync.state,
-        WatchIssues: ({ view }) => sync.issues(view),
+        WatchIssues: (query) => sync.issues(query),
+        SaveIssueView: (input) => Effect.map(views.save(input), issueViewOf),
+        RemoveIssueView: ({ id }) => views.remove(id),
       }),
     )
   }),

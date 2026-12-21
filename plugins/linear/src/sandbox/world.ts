@@ -80,8 +80,14 @@ export const FakeLinear = Schema.Struct({
     Schema.Struct({ id: Schema.String, name: Schema.String, team: Schema.NullOr(Schema.String) }),
   ),
   projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  /** Linear views: the open issues of `team` (any when null) that have one of `labels` (any when none). */
   views: Schema.Array(
-    Schema.Struct({ id: Schema.String, name: Schema.String, team: Schema.NullOr(Schema.String) }),
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      team: Schema.NullOr(Schema.String),
+      labels: Schema.Array(Schema.String),
+    }),
   ),
   issues: Schema.Array(FakeIssue),
   /** Linear cannot be reached: every request is a 503. */
@@ -177,7 +183,8 @@ interface Spec {
 const issueIdOf = (team: FakeTeam, number: number) => `issue-${team.key.toLowerCase()}-${number}`
 
 const issueOf = (spec: Spec, at: number, now: number): FakeIssue => {
-  const closed = spec.closedDaysAgo === undefined ? null : new Date(now - spec.closedDaysAgo * DAY).toISOString()
+  const closed =
+    spec.closedDaysAgo === undefined ? null : new Date(now - spec.closedDaysAgo * DAY).toISOString()
   return {
     id: issueIdOf(spec.team, spec.number),
     team: spec.team.id,
@@ -214,12 +221,30 @@ export const initialWorld = (now: number): FakeLinear => {
   const named: Record<number, Omit<Spec, "team" | "number">> = {
     1: { title: "Crash when the list is empty", state: "triage", assignee: null, priority: 1 },
     2: { title: "Rename the export button", state: "done", assignee: ADA, closedDaysAgo: 5 },
-    7: { title: "Round VAT per line", state: "progress", assignee: ADA, priority: 2, labels: ["label-bug"] },
+    7: {
+      title: "Round VAT per line",
+      state: "progress",
+      assignee: ADA,
+      priority: 2,
+      labels: ["label-bug"],
+    },
     9: { title: "Cache the totals", state: "review", assignee: ADA },
     12: { title: "Retry webhooks", state: "review", assignee: ADA, labels: ["label-api"] },
     18: { title: "Write the logs as JSON", state: "todo", assignee: ADA },
-    31: { title: "Export as CSV", state: "progress", assignee: ADA, priority: 2, project: "project-exports" },
-    33: { title: "Fix time zones", state: "todo", assignee: ADA, priority: 2, labels: ["label-bug"] },
+    31: {
+      title: "Export as CSV",
+      state: "progress",
+      assignee: ADA,
+      priority: 2,
+      project: "project-exports",
+    },
+    33: {
+      title: "Fix time zones",
+      state: "todo",
+      assignee: ADA,
+      priority: 2,
+      labels: ["label-bug"],
+    },
     35: { title: "Paginate exports", state: "progress", assignee: ADA, project: "project-exports" },
     40: { title: "Reject empty files", state: "todo", assignee: ADA, priority: 2 },
     41: { title: "Import a folder", state: "todo", assignee: ADA, blockedBy: [40] },
@@ -239,7 +264,9 @@ export const initialWorld = (now: number): FakeLinear => {
   const issues: Array<FakeIssue> = []
   let at = 0
   for (let number = 1; number <= 45; number++) {
-    issues.push(issueOf({ team: eng, number, ...(named[number] ?? generic(eng, number, at)) }, at, now))
+    issues.push(
+      issueOf({ team: eng, number, ...(named[number] ?? generic(eng, number, at)) }, at, now),
+    )
     at++
   }
   for (let number = 1; number <= 15; number++) {
@@ -247,7 +274,12 @@ export const initialWorld = (now: number): FakeLinear => {
       number === 1
         ? { title: "The header jumps on scroll", state: "triage" as const, assignee: null }
         : number === 2
-          ? { title: "Drop the old logo", state: "canceled" as const, assignee: ANA, closedDaysAgo: 10 }
+          ? {
+              title: "Drop the old logo",
+              state: "canceled" as const,
+              assignee: ANA,
+              closedDaysAgo: 10,
+            }
           : generic(web, number, at)
     issues.push(issueOf({ team: web, number, ...spec }, at, now))
     at++
@@ -271,8 +303,8 @@ export const initialWorld = (now: number): FakeLinear => {
       { id: "project-billing", name: "Billing" },
     ],
     views: [
-      { id: "view-api-bugs", name: "API bugs", team: "ENG" },
-      { id: "view-design", name: "Design", team: "WEB" },
+      { id: "view-api-bugs", name: "API bugs", team: "ENG", labels: ["label-bug", "label-api"] },
+      { id: "view-design", name: "Design", team: "WEB", labels: ["label-ui"] },
     ],
     issues,
     down: false,

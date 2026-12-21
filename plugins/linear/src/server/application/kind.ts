@@ -1,8 +1,15 @@
-import { TargetMissing, TargetUnreachable, type Workspace, type WorkspaceChoice } from "@daive/sdk/contracts"
+import {
+  TargetMissing,
+  TargetUnreachable,
+  type Workspace,
+  type WorkspaceChoice,
+} from "@daive/sdk/contracts"
 import { Catalog, PluginSettings, type TargetKind, targetKind } from "@daive/sdk/server"
-import { Effect, Stream } from "effect"
+import { Clock, Effect, Stream } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
+  dayOf,
+  fieldsOfIssue,
   ISSUE_KIND,
   type Issue,
   issueRoute,
@@ -15,6 +22,7 @@ import {
 import { issueOfRow } from "../domain/issue.ts"
 import { readSettings } from "./settings.ts"
 import type { Sync } from "./sync.ts"
+import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "./views.ts"
 
 /**
  * The issue kind of the catalog: a kind of the plugin's store, whose targets are the open issues
@@ -31,7 +39,10 @@ const PRIORITY_NAMES = ["none", "urgent", "high", "medium", "low"] as const
  * Where an issue runs, until the folder rules (12.p5): the only workspace there is, else the
  * person picks one.
  */
-export const workspaceFor = (_issue: Issue, workspaces: ReadonlyArray<Workspace>): WorkspaceChoice => {
+export const workspaceFor = (
+  _issue: Issue,
+  workspaces: ReadonlyArray<Workspace>,
+): WorkspaceChoice => {
   const available = workspaces.filter((one) => one.available)
   const only = available.length === 1 ? available[0] : undefined
   return only === undefined
@@ -63,6 +74,12 @@ export const issueKind = (input: {
   readonly outsideTeams: () => ReadonlyArray<string>
   /** The keys of the teams the copy knows, now. */
   readonly knownTeams: () => ReadonlyArray<string>
+  readonly views: Views
+  readonly following: Following
+  /** My handle in Linear, now, for `assignee:me`. */
+  readonly me: () => string | null
+  /** Now, epoch ms. */
+  readonly now: () => number
 }): TargetKind<Issue> => {
   const { sync } = input
   const missing = (id: string) =>
@@ -191,7 +208,9 @@ export const issueKind = (input: {
         if (held !== null) return held
         const read = yield* sync
           .read(id)
-          .pipe(Effect.mapError(() => new TargetUnreachable({ message: M.text("kind.unreachable") })))
+          .pipe(
+            Effect.mapError(() => new TargetUnreachable({ message: M.text("kind.unreachable") })),
+          )
         return read ?? (yield* missing(id))
       }),
     // Asks Linear nothing: a key of a team the copy does not know is no issue of mine.
@@ -204,11 +223,31 @@ export const issueKind = (input: {
       }),
     workspaceFor,
     refresh: () => sync.source.refresh(),
+    views: [MINE_VIEW],
+    addedViews: input.views.changes.pipe(
+      Stream.map((made) => made.map((one) => viewInfoOf(issueViewOf(one.made)))),
+    ),
+    // The views list open issues only.
+    viewsOf: (issue) => {
+      if (stageOf(issue) === null) return []
+      const mine = issue.mine ? [MINE_VIEW.id] : []
+      // No view of mine: nothing to read of the issue.
+      if (input.views.current().length === 0) return mine
+      const context = {
+        linearViews: input.following.current().get(issue.id) ?? [],
+        today: dayOf(input.now()),
+      }
+      return [...mine, ...input.views.idsOf(fieldsOfIssue(issue, context), input.me())]
+    },
   })
 }
 
 /** Registers the issue kind for as long as the plugin is loaded; what it reads is kept current. */
-export const registerKind = (input: { readonly sync: Sync }) =>
+export const registerKind = (input: {
+  readonly sync: Sync
+  readonly views: Views
+  readonly following: Following
+}) =>
   Effect.gen(function* () {
     const catalog = yield* Catalog
     const settings = yield* PluginSettings
@@ -232,7 +271,25 @@ export const registerKind = (input: { readonly sync: Sync }) =>
       ),
       Effect.forkScoped,
     )
+    let me: string | null = yield* input.sync.myHandle
+    yield* input.sync.state.pipe(
+      Stream.runForEach((state) =>
+        Effect.sync(() => {
+          if (state._tag === "Ready" && state.me !== null) me = state.me.handle
+        }),
+      ),
+      Effect.forkScoped,
+    )
+    const clock = yield* Clock.Clock
     yield* catalog.registerTargetKind(
-      issueKind({ sync: input.sync, outsideTeams: () => outside, knownTeams: () => known }),
+      issueKind({
+        sync: input.sync,
+        outsideTeams: () => outside,
+        knownTeams: () => known,
+        views: input.views,
+        following: input.following,
+        me: () => me,
+        now: () => clock.currentTimeMillisUnsafe(),
+      }),
     )
   })

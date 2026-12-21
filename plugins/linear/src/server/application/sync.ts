@@ -1,3 +1,4 @@
+import { Refused } from "@daive/sdk/contracts"
 import {
   type Batch,
   type BatchRow,
@@ -10,16 +11,33 @@ import {
   SourceFailed,
   Store,
 } from "@daive/sdk/server"
-import { Clock, Effect, Option, Queue, Ref, type Scope, Schema, Stream, SubscriptionRef } from "effect"
+import {
+  Clock,
+  Effect,
+  Option,
+  Queue,
+  Ref,
+  Schema,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
   CURSOR_ID,
   CursorRow,
-  type Issue,
+  dayOf,
+  type FilterGroup,
+  filterOf,
   ISSUES_AT_MOST,
+  type Issue,
   type IssueItem,
   type IssuesPage,
+  type IssuesQuery,
+  issueMatches,
+  LIST_VIEWS,
   type LinearState,
+  linearViewsOf,
   openBlockersOf,
   Person,
   STATE_TYPES,
@@ -48,12 +66,12 @@ import {
   ChangesAnswer,
   copyIssuesQuery,
   IdsAnswer,
+  ISSUES_PAGE,
   IssuesAnswer,
   IssuesByIdAnswer,
   issueChangesQuery,
   issueIdsQuery,
   issuesByIdQuery,
-  ISSUES_PAGE,
   LabelsAnswer,
   type LinearRequest,
   labelsQuery,
@@ -69,6 +87,7 @@ import {
   viewerQuery,
 } from "../domain/queries.ts"
 import { readSettings } from "./settings.ts"
+import { type Following, issueViewOf, type Views } from "./views.ts"
 
 /**
  * The copy of Linear in the store: the source `synced`, read in phases (`domain/copy.ts`), and what
@@ -150,7 +169,8 @@ export const itemOf = (issue: Issue): IssueItem => ({
 export interface Sync {
   readonly source: DataSourceHandle<SyncedParams>
   readonly state: Stream.Stream<LinearState>
-  readonly issues: (view: string) => Stream.Stream<IssuesPage>
+  /** The issues of a view that pass a filter: refused when the view is none or the filter does not read. */
+  readonly issues: (query: IssuesQuery) => Stream.Stream<IssuesPage, Refused>
   /** An issue of the copy, by id. */
   readonly byId: (id: string) => Effect.Effect<Issue | null>
   /** An issue of the copy, by key. */
@@ -159,15 +179,19 @@ export interface Sync {
   readonly read: (id: string) => Effect.Effect<Issue | null, RemoteError>
   /** The keys of the teams the copy knows, now. */
   readonly knownTeams: Effect.Effect<ReadonlyArray<string>>
+  /** My handle in Linear, now: `null` before the first read. */
+  readonly myHandle: Effect.Effect<string | null>
 }
 
 export const makeSync = (input: {
   readonly graphql: GraphQLClient<LinearConnection>
   readonly connection: Connection<LinearConnection>
   readonly pace: Pace
+  readonly views: Views
+  readonly following: Following
 }): Effect.Effect<Sync, never, Store | PluginSettings | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace } = input
+    const { graphql, connection, pace, views, following } = input
     const store = yield* Store
     const settings = yield* PluginSettings
     const withSettings = Effect.provideService(PluginSettings, settings)
@@ -265,11 +289,19 @@ export const makeSync = (input: {
       }))
 
     /** Whole issues by id, 50 a request. */
-    const readIssues = (c: LinearConnection, ids: ReadonlyArray<string>, cycles: ReadonlyMap<string, string>) =>
+    const readIssues = (
+      c: LinearConnection,
+      ids: ReadonlyArray<string>,
+      cycles: ReadonlyMap<string, string>,
+    ) =>
       Effect.gen(function* () {
         const read: Array<Issue> = []
         for (let at = 0; at < ids.length; at += ISSUES_PAGE) {
-          const answer = yield* ask(c, issuesByIdQuery(ids.slice(at, at + ISSUES_PAGE)), IssuesByIdAnswer)
+          const answer = yield* ask(
+            c,
+            issuesByIdQuery(ids.slice(at, at + ISSUES_PAGE)),
+            IssuesByIdAnswer,
+          )
           for (const node of answer.issues.nodes) {
             if (node.archivedAt === null) read.push(issueOf(node, cycles))
           }
@@ -278,7 +310,11 @@ export const makeSync = (input: {
       })
 
     const cyclesOf = (teams: ReadonlyArray<Team>) =>
-      new Map(teams.flatMap((team) => (team.activeCycle === null ? [] : [[team.id, team.activeCycle.id] as const])))
+      new Map(
+        teams.flatMap((team) =>
+          team.activeCycle === null ? [] : [[team.id, team.activeCycle.id] as const],
+        ),
+      )
 
     const cursorRowOf = (cursor: CursorRow): BatchRow => ({ id: CURSOR_ID, data: cursor })
 
@@ -337,7 +373,10 @@ export const makeSync = (input: {
         const now = yield* Clock.currentTimeMillis
         const paused = yield* SubscriptionRef.get(pace.pausedUntil)
         if (paused !== null && paused > now) {
-          return yield* new SourceFailed({ message: M.text("sync.limited", { at: paused }), transport: true })
+          return yield* new SourceFailed({
+            message: M.text("sync.limited", { at: paused }),
+            transport: true,
+          })
         }
         const c = yield* connection.current.pipe(
           Effect.mapError(({ message }) => new SourceFailed({ message, transport: false })),
@@ -425,12 +464,15 @@ export const makeSync = (input: {
           let count = 0
           for (const one of listed.items) {
             const was = held.get(one.id)
-            if (was !== undefined && was.updatedAt === one.updatedAt) kept.push({ id: one.id, kept: true })
+            if (was !== undefined && was.updatedAt === one.updatedAt)
+              kept.push({ id: one.id, kept: true })
             else if (was !== undefined || !cursor.cut || count < CUT_AT) wanted.push(one.id)
             else continue
             count++
           }
-          const fresh = (yield* readIssues(c, wanted, cycles)).filter((issue) => isCopied(issue, teamIds, now))
+          const fresh = (yield* readIssues(c, wanted, cycles)).filter((issue) =>
+            isCopied(issue, teamIds, now),
+          )
           const carried = carriedBlockers(held, fresh).filter((issue) =>
             kept.some((one) => one.id === issue.id),
           )
@@ -501,7 +543,9 @@ export const makeSync = (input: {
       read,
       // The next batch of the copy, at once: through the queue, never a read asked from here.
       applied: () =>
-        Effect.flatMap(Ref.get(continues), (more) => (more ? Queue.offer(next, undefined) : Effect.void)),
+        Effect.flatMap(Ref.get(continues), (more) =>
+          more ? Queue.offer(next, undefined) : Effect.void,
+        ),
     })
     yield* Stream.fromQueue(next).pipe(
       Stream.runForEach(() => source.refresh(SYNCED_KEY)),
@@ -536,7 +580,10 @@ export const makeSync = (input: {
       if (was) yield* source.refresh(SYNCED_KEY)
     })
     yield* follow
-    yield* connection.changes.pipe(Stream.runForEach(() => follow), Effect.forkScoped)
+    yield* connection.changes.pipe(
+      Stream.runForEach(() => follow),
+      Effect.forkScoped,
+    )
 
     const state: Stream.Stream<LinearState> = Stream.mergeAll(
       [
@@ -545,6 +592,8 @@ export const makeSync = (input: {
         Stream.map(SubscriptionRef.changes(pace.pausedUntil), () => undefined),
         Stream.map(settings.changes, () => undefined),
         Stream.map(settings.secretsChanges, () => undefined),
+        Stream.map(views.changes, () => undefined),
+        Stream.map(views.unreadable, () => undefined),
       ],
       { concurrency: "unbounded" },
     ).pipe(
@@ -565,9 +614,20 @@ export const makeSync = (input: {
             organization:
               cursor === null
                 ? null
-                : { id: cursor.organization, name: cursor.organizationName, urlKey: cursor.organizationKey },
+                : {
+                    id: cursor.organization,
+                    name: cursor.organizationName,
+                    urlKey: cursor.organizationKey,
+                  },
             teams: teams.map((team) => ({ id: team.id, key: team.key, name: team.name })),
-            views: [],
+            views: views.current().map((one) => issueViewOf(one.made)),
+            unreadableViews: views
+              .currentUnreadable()
+              // Named as the repository has it, never by where it is on this machine.
+              .map((one) => ({
+                file: `views/${one.file.split(/[\\/]/).at(-1) ?? one.id}`,
+                reason: one.reason,
+              })),
             linearViews: cursor?.linearViews ?? [],
             writes: { allowed: allowWrites, readOnlyTeams: [] },
             sync: {
@@ -585,16 +645,63 @@ export const makeSync = (input: {
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     )
 
-    const issues = (view: string): Stream.Stream<IssuesPage> =>
-      store.watch(view === "mine" ? { kind: "issue", where: { mine: true } } : { kind: "issue" }).pipe(
-        Stream.map((rows) => {
-          const all = [...issuesOf(rows).values()].toSorted(listOrder)
-          return { items: all.slice(0, ISSUES_AT_MOST).map(itemOf), total: all.length }
+    /** My handle in Linear, for `assignee:me`; none before the first read. */
+    const myHandle = store.watch({ kind: "user", where: { isMe: true } }).pipe(
+      Stream.map((rows) => {
+        const row = rows[0]
+        return row === undefined ? null : (Option.getOrNull(decodePerson(row.data))?.handle ?? null)
+      }),
+    )
+
+    /** The filter of a view: the fixed ones keep everything (`mine` reads only mine). */
+    const viewFilterOf = (view: string): FilterGroup | null | "missing" => {
+      if (LIST_VIEWS.some((one) => one === view)) return null
+      const made = views.current().find((one) => one.made.id === view)
+      return made === undefined ? "missing" : made.filter
+    }
+
+    const issues = (query: IssuesQuery): Stream.Stream<IssuesPage, Refused> =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const parsed = filterOf(query.filter)
+          if (parsed._tag === "Error") return yield* new Refused({ message: parsed.error.message })
+          const written = parsed.filter
+          const first = viewFilterOf(query.view)
+          if (first === "missing")
+            return yield* new Refused({ message: M.text("views.refused.missing") })
+          // The Linear views it names are read while the list is open, a view of mine's as long as it is.
+          yield* following.watch(linearViewsOf(written))
+          const rows = store.watch(
+            query.view === "mine" ? { kind: "issue", where: { mine: true } } : { kind: "issue" },
+          )
+          return Stream.zipLatestAll(rows, following.membership, views.changes, myHandle).pipe(
+            Stream.mapEffect(([rows, membership, _views, me]) =>
+              Effect.gen(function* () {
+                const viewFilter = viewFilterOf(query.view)
+                if (viewFilter === "missing") {
+                  return yield* new Refused({ message: M.text("views.refused.missing") })
+                }
+                const today = dayOf(yield* Clock.currentTimeMillis)
+                const passes = (issue: Issue) => {
+                  const context = { linearViews: membership.get(issue.id) ?? [], today }
+                  return (
+                    (viewFilter === null || issueMatches(viewFilter, issue, context, me)) &&
+                    issueMatches(written, issue, context, me)
+                  )
+                }
+                const all = [...issuesOf(rows).values()].filter(passes).toSorted(listOrder)
+                return { items: all.slice(0, ISSUES_AT_MOST).map(itemOf), total: all.length }
+              }),
+            ),
+            Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+          )
         }),
       )
 
     const byId = (id: string) =>
-      Effect.map(store.get("issue", id), (row) => (Option.isSome(row) ? issueOfRow(row.value) : null))
+      Effect.map(store.get("issue", id), (row) =>
+        Option.isSome(row) ? issueOfRow(row.value) : null,
+      )
 
     const byKey = (key: string) =>
       Effect.map(store.rows({ kind: "issue", where: { key } }), (rows) => {
@@ -619,6 +726,10 @@ export const makeSync = (input: {
       byId,
       byKey,
       read: readOne,
+      myHandle: Effect.map(store.rows({ kind: "user", where: { isMe: true } }), (rows) => {
+        const row = rows[0]
+        return row === undefined ? null : (Option.getOrNull(decodePerson(row.data))?.handle ?? null)
+      }),
       knownTeams: Effect.map(store.rows({ kind: "team" }), (rows) =>
         teamsOfRows(rows).map((team) => team.key),
       ),

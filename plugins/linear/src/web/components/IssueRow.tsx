@@ -24,7 +24,11 @@ export const IssueRow = ({ item }: { readonly item: IssueItem }) => {
       leading={<Priority priority={issue.priority} />}
       title={issue.title}
       badges={<Labels labels={issue.labels} />}
-      meta={[issue.key, ...(issue.assignee === null ? [] : [issue.assignee.name]), ...(why === null ? [] : [why])]}
+      meta={[
+        issue.key,
+        ...(issue.assignee === null ? [] : [issue.assignee.name]),
+        ...(why === null ? [] : [why]),
+      ]}
       trailing={<StateLabel state={issue.state} />}
     />
   )

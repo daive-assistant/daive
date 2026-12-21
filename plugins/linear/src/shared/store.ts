@@ -9,12 +9,14 @@ import { LinearMessages as M } from "../messages.ts"
  * - `issue`: `{ key, team (its key), parent (its parent's id, or null), open, mine, updatedAt,
  *   issue }`, `issue` the whole issue (`Issue`), its description included.
  * - `team`, `label`, `project`, `user`: what the issues name.
- * - `view`: the issues a view of Linear holds (12.p2).
+ * - `view`: the issues a view of Linear holds, one row per view (`ViewRow`), by the view's id.
  * - `cursor`: one row, `CURSOR_ID`, where the copy stands (`CursorRow`): written in the same batch
  *   as the issues, never ahead of them.
  *
  * Its data source `synced`, one instance (`SYNCED_KEY`), parameters `{ teams }`: changing the teams
- * starts the copy again, telling nobody.
+ * starts the copy again, telling nobody. Its data source `view`, one instance per Linear view one
+ * of my views names (`linear_view:<id>`), parameters `{ id }`: opened and closed as the views' files
+ * change.
  */
 export const LINEAR_STORE = defineStore({
   version: 1,
@@ -43,6 +45,10 @@ export const LINEAR_STORE = defineStore({
       label: M.text("source.synced"),
       kinds: ["issue", "team", "label", "project", "user", "cursor"],
     },
+    view: {
+      label: M.text("source.view"),
+      kinds: ["view"],
+    },
   },
 })
 
@@ -55,4 +61,18 @@ export const CURSOR_ID = "cursor"
 /** The parameters of `synced`: the teams the settings name, none for those I am a member of. */
 export interface SyncedParams {
   readonly teams: ReadonlyArray<string>
+}
+
+/** The parameters of `view`: the Linear view it follows. */
+export interface ViewParams {
+  readonly id: string
+}
+
+/** The row of a Linear view: the ids of the issues it holds, and when it was last read whole. */
+export interface ViewRow {
+  readonly issues: ReadonlyArray<string>
+  /** When it was read whole, epoch ms: an hour later, it is again. */
+  readonly fullAt: number
+  /** When its read began, ISO: the copy's issues changed since are asked about at the next one. */
+  readonly readAt: string
 }

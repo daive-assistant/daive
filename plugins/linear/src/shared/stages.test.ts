@@ -29,7 +29,9 @@ const anIssue = (change: Partial<Issue> = {}): Issue => ({
   ...change,
 })
 
-const state = (type: "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled") => ({
+const state = (
+  type: "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled",
+) => ({
   id: type,
   name: type,
   type,

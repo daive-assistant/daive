@@ -1,48 +1,120 @@
-import { type DataSourceStatus, isTextKey, limitedTextOf, pageField } from "@daive/sdk/contracts"
+import {
+  type DataSourceStatus,
+  draftOfNamed,
+  type FilterDraft,
+  type FilterGroup,
+  isTextKey,
+  limitedTextOf,
+  newFilterDraft,
+  pageField,
+} from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
-  AsyncContent,
   Banner,
   Button,
   EmptyState,
+  ErrorState,
+  FilterMenu,
   GroupLabel,
+  IconButton,
   List,
   ListSkeleton,
   Page,
   PageHeader,
   SyncStatus,
+  TargetListFrameView,
   useNow,
 } from "@daive/sdk/ui"
-import { hrefOf, loadableOf, usePageContext } from "@daive/sdk/web"
+import {
+  hrefOf,
+  oneOfParam,
+  paramsOf,
+  type QueryCodec,
+  type QueryMemory,
+  searchOf,
+  usePageContext,
+  useRouteQuery,
+  useShortcut,
+} from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { Settings } from "lucide-react"
-import type { ReactNode } from "react"
+import { ArrowUpDown, Eye, Group, Pencil, Plus, Settings } from "lucide-react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
 import {
-  type IssueItem,
+  DEFAULT_VIEW,
+  filterOf,
+  ISSUE_FILTER,
+  type Issue,
+  type IssueView,
+  LIST_VIEWS,
   type LinearState,
+  linearViewsOf,
   PLUGIN_ID,
-  STATE_TYPES,
-  type StateType,
   SYNCED_KEY,
 } from "../../shared/index.ts"
 import { IssueRow } from "../components/IssueRow.tsx"
 import { STATE_LOOKS } from "../components/looks.tsx"
-import { issuesAtom, linearAtom, refreshAtom, syncAtom } from "../data/linear.ts"
+import { ViewEditor } from "../components/ViewEditor.tsx"
+import {
+  issuesAtom,
+  issuesKeyOf,
+  linearAtom,
+  refreshAtom,
+  removeViewAtom,
+  syncAtom,
+} from "../data/linear.ts"
+import {
+  DEFAULT_GROUP,
+  DEFAULT_SORT,
+  GROUP_BYS,
+  type GroupBy,
+  type GroupLook,
+  groupKeyOf,
+  groupLookOf,
+  type ListQuery,
+  orderedItems,
+  SORT_BYS,
+} from "../model/groups.ts"
 
 /** Where the plugin's settings are: the key, the teams, the pace. */
 const SETTINGS_HREF = hrefOf(`/settings/plugins/${PLUGIN_ID}`)
 
-/** The list's view until the views of 12.p2: every issue the copy holds. */
-const VIEW = "all"
+/** How long the filter waits after the last key before the list follows it. */
+const FILTER_DELAY_MS = 250
 
-/** A group of the list: a state, by its type and its name (both teams' `In Progress` are one). */
-const groupOf = (item: IssueItem) => `${item.issue.state.type}:${item.issue.state.name}`
+type Ready = Extract<LinearState, { _tag: "Ready" }>
 
-const typeOfGroup = (group: string): StateType => {
-  const type = group.slice(0, group.indexOf(":"))
-  return STATE_TYPES.find((one) => one === type) ?? "backlog"
+/** The page's address: `?view=thisCycle&filter=…&group=project&sort=updated`, defaults left out. */
+const CODEC: QueryCodec<ListQuery> = {
+  decode: (params) => ({
+    view: params.get("view") ?? DEFAULT_VIEW,
+    filter: params.get("filter") ?? "",
+    group: oneOfParam(params, "group", GROUP_BYS) ?? DEFAULT_GROUP,
+    sort: oneOfParam(params, "sort", SORT_BYS) ?? DEFAULT_SORT,
+  }),
+  encode: (query) =>
+    searchOf(
+      paramsOf({
+        view: query.view === DEFAULT_VIEW ? null : query.view,
+        filter: query.filter,
+        group: query.group === DEFAULT_GROUP ? null : query.group,
+        sort: query.sort === DEFAULT_SORT ? null : query.sort,
+      }),
+    ),
+}
+
+/** The grouping and the sort, remembered per view in this browser. */
+const MEMORY: QueryMemory<ListQuery> = {
+  keyOf: (query) => `daive.linear.issues.${query.view}`,
+  kept: (query) =>
+    searchOf(
+      paramsOf({
+        view: query.view,
+        group: query.group === DEFAULT_GROUP ? null : query.group,
+        sort: query.sort === DEFAULT_SORT ? null : query.sort,
+      }),
+    ).replace(/^\?/, ""),
 }
 
 /** Whether the copy's read failed because Linear refused the key. */
@@ -73,16 +145,14 @@ const Notices = ({
   ready,
   status,
 }: {
-  readonly ready: Extract<LinearState, { _tag: "Ready" }>
+  readonly ready: Ready
   readonly status: DataSourceStatus | undefined
 }): ReactNode => {
   const t = useT(LinearMessages)
   const formatters = useFormatters()
   const now = useNow()
   if (ready.pausedUntil !== null && ready.pausedUntil > now) {
-    return (
-      <Banner tone="waiting">{t("state.limited", { at: ready.pausedUntil })}</Banner>
-    )
+    return <Banner tone="waiting">{t("state.limited", { at: ready.pausedUntil })}</Banner>
   }
   if (isRefused(status)) {
     return (
@@ -111,6 +181,47 @@ const Notices = ({
     )
   }
   return ready.sync.cut ? <Banner tone="info">{t("state.cut")}</Banner> : null
+}
+
+/** The files of `views/` that cannot be read: each named, the others working. */
+const UnreadableViews = ({ ready }: { readonly ready: Ready }) => {
+  const t = useT(LinearMessages)
+  return (
+    <>
+      {ready.unreadableViews.map((one) => (
+        <Banner key={one.file} tone="waiting">
+          {t("views.unreadable", { file: one.file })}
+        </Banner>
+      ))}
+    </>
+  )
+}
+
+/** A view of mine that follows a view Linear no longer has: said, with a way to remove it. */
+const LinearViewGone = ({
+  view,
+  onRemoved,
+}: {
+  readonly view: IssueView
+  readonly onRemoved: () => void
+}) => {
+  const t = useT(LinearMessages)
+  const remove = useAtomSet(removeViewAtom, { mode: "promiseExit" })
+  return (
+    <Banner
+      tone="waiting"
+      actions={
+        <Button
+          variant="secondary"
+          onClick={() => void remove({ payload: { id: view.id } }).then(onRemoved)}
+        >
+          {t("views.remove")}
+        </Button>
+      }
+    >
+      {t("views.linearGone")}
+    </Banner>
+  )
 }
 
 /** The sync line of the header: when it last read, or why it does not, and a button to read now. */
@@ -144,17 +255,108 @@ const Sync = ({ status }: { readonly status: DataSourceStatus }) => {
   )
 }
 
+/** A group's label: its state with its type's shape, a cycle, a project, a priority, a person. */
+const GroupName = ({ look }: { readonly look: GroupLook }) => {
+  const t = useT(LinearMessages)
+  switch (look._tag) {
+    case "State":
+      return look.name
+    case "Cycle":
+      return look.number === null
+        ? t("group.noCycle")
+        : t("group.cycleNumber", { number: look.number })
+    case "Project":
+      return look.name ?? t("group.noProject")
+    case "Priority":
+      return t(`priority.${look.priority}`)
+    case "Assignee":
+      return look.name ?? t("group.nobody")
+  }
+}
+
+/** The last text that read as a filter, `FILTER_DELAY_MS` after the last key; and why not, now. */
+const useAppliedFilter = (text: string) => {
+  const parsed = filterOf(text)
+  const [applied, setApplied] = useState(parsed._tag === "Ok" ? text : "")
+  useEffect(() => {
+    if (parsed._tag === "Error") return
+    const timer = setTimeout(() => setApplied(text), FILTER_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [text, parsed._tag])
+  return { applied, error: parsed._tag === "Error" ? parsed.error.message : null }
+}
+
+/** The values the editor offers as I type, from the issues shown: teams, states, labels, people. */
+const suggestionsOf = (items: ReadonlyArray<{ readonly issue: Issue }>) => {
+  const of = (pick: (issue: Issue) => ReadonlyArray<string>) => [
+    ...new Set(items.flatMap((item) => pick(item.issue))),
+  ]
+  const byField: Readonly<Record<string, ReadonlyArray<string>>> = {
+    team: of((issue) => [issue.team.key]),
+    state: of((issue) => [issue.state.name]),
+    label: of((issue) => issue.labels.map((one) => one.name)),
+    project: of((issue) => (issue.project === null ? [] : [issue.project.name])),
+    parent: of((issue) => (issue.parent === null ? [] : [issue.parent.key])),
+    assignee: of((issue) => (issue.assignee === null ? [] : [issue.assignee.handle])),
+  }
+  return (field: string) => byField[field] ?? []
+}
+
+/** The filter of a new view: the view shown (one of mine) and what is written above the list. */
+const filterToSave = (view: IssueView | null, written: string): FilterGroup => {
+  const parts = [view?.filter ?? "", written]
+    .map((text) => filterOf(text))
+    .flatMap((parsed) =>
+      parsed._tag === "Ok" && parsed.filter.items.length > 0 ? [parsed.filter] : [],
+    )
+  const [only] = parts
+  return parts.length === 1 && only !== undefined
+    ? only
+    : { _tag: "Group", op: "and", not: false, items: parts }
+}
+
 /**
- * `Issues`: the issues the copy holds, grouped by their state in Linear for now (the grouping by
- * what happens here comes with 12.p6), each with its priority, key, labels and state.
+ * `Issues`: the issues of a view (mine, all, or one I made), filtered by what I write above the
+ * list (`/`), grouped and sorted as the address says. `v` saves what is shown as a view, a file
+ * of the project; a view may follow a view of Linear.
  */
 export const IssuesPage = (): ReactNode => {
   const t = useT(LinearMessages)
-  usePageContext({ owner: PLUGIN_ID, kind: "page", fields: { page: pageField.technical("issues") } })
+  usePageContext({
+    owner: PLUGIN_ID,
+    kind: "page",
+    fields: { page: pageField.technical("issues") },
+  })
+  const [query, update] = useRouteQuery(CODEC, { memory: MEMORY })
   const linear = useAtomValue(linearAtom)
-  const issues = useAtomValue(issuesAtom(VIEW))
-  const status = useAtomValue(syncAtom).find((one) => one.key === SYNCED_KEY)
   const ready = AsyncResult.isSuccess(linear) && linear.value._tag === "Ready" ? linear.value : null
+  const { applied, error } = useAppliedFilter(query.filter)
+  const issues = useAtomValue(issuesAtom(issuesKeyOf(query.view, applied)))
+  const status = useAtomValue(syncAtom).find((one) => one.key === SYNCED_KEY)
+  const [editing, setEditing] = useState<FilterDraft | null>(null)
+  const views = ready?.views ?? []
+  const shownView = views.find((one) => one.id === query.view) ?? null
+  const items = AsyncResult.isSuccess(issues) ? issues.value.items : []
+  const suggestions = useMemo(() => suggestionsOf(items), [items])
+  const ordered = useMemo(
+    () => orderedItems(items, query.group, query.sort),
+    [items, query.group, query.sort],
+  )
+
+  const openNew = (tree: FilterGroup, name = "") =>
+    setEditing({ ...newFilterDraft(ISSUE_FILTER, tree), name })
+  useShortcut(
+    {
+      id: "linear.saveView",
+      keys: ["v"],
+      scope: "list",
+      group: LinearMessages.text("shortcut.group"),
+      label: LinearMessages.text("shortcut.saveView"),
+      run: () => openNew(filterToSave(shownView, query.filter)),
+    },
+    [shownView, query.filter],
+  )
+
   const header = (
     <PageHeader
       title={t("list.title")}
@@ -174,40 +376,192 @@ export const IssuesPage = (): ReactNode => {
       </Page>
     )
   }
+  const select = (view: string) => update((now) => ({ ...now, view }), { replace: false })
+  const known = ready?.organization !== null && ready?.organization !== undefined
+  const gone =
+    shownView !== null &&
+    known &&
+    linearViewsOf(filterToSave(shownView, "")).some(
+      (id) => !(ready?.linearViews ?? []).some((one) => one.id === id),
+    )
+  const viewMissing =
+    ready !== null && !LIST_VIEWS.some((one) => one === query.view) && shownView === null
+  const page = AsyncResult.isSuccess(issues) ? issues.value : null
+  const filtered = applied.trim() !== ""
   // Never read yet: the skeleton, until my issues come.
   const firstRead = status === undefined || status.readAt === null
+  const labelOfView = (id: string) =>
+    id === "mine"
+      ? t("view.mine")
+      : id === "all"
+        ? t("view.all")
+        : (views.find((one) => one.id === id)?.name ?? id)
+  const groups = [
+    ...LIST_VIEWS.map((id) => ({ id, custom: false })),
+    ...views.map((one) => ({ id: one.id, custom: true })),
+  ]
+
+  const body = (() => {
+    if (viewMissing) {
+      return (
+        <EmptyState
+          title={t("list.viewMissing")}
+          primary={
+            <Button variant="secondary" onClick={() => select(DEFAULT_VIEW)}>
+              {t("view.mine")}
+            </Button>
+          }
+        />
+      )
+    }
+    if (AsyncResult.isFailure(issues)) return <ErrorState title={t("list.unreadable")} />
+    if (page === null || (firstRead && page.total === 0 && !isRefused(status)))
+      return <ListSkeleton />
+    return (
+      <>
+        <List
+          aria-label={t("list.title")}
+          items={ordered}
+          getKey={(item) => item.issue.id}
+          grouped={(item) => groupKeyOf(query.group, item)}
+          groupLabel={(group, count, id) => {
+            const look = groupLookOf(query.group, group)
+            return (
+              <GroupLabel
+                id={id}
+                count={count}
+                icon={look._tag === "State" ? STATE_LOOKS[look.type].icon : undefined}
+              >
+                <GroupName look={look} />
+              </GroupLabel>
+            )
+          }}
+          renderRow={(item) => <IssueRow item={item} />}
+        />
+      </>
+    )
+  })()
+
   return (
     <Page header={header}>
       {ready === null ? null : <Notices ready={ready} status={status} />}
-      <AsyncContent
-        state={loadableOf(issues)}
-        skeleton={<ListSkeleton />}
-        isEmpty={(page) => page.total === 0}
-        empty={firstRead && !isRefused(status) ? <ListSkeleton /> : <EmptyState title={t("list.empty")} />}
-        errorTitle={t("list.unreadable")}
-      >
-        {(page) => (
-          <>
-            <List
-              aria-label={t("list.title")}
-              items={page.items}
-              getKey={(item) => item.issue.id}
-              grouped={groupOf}
-              groupLabel={(group, count, id) => (
-                <GroupLabel id={id} count={count} icon={STATE_LOOKS[typeOfGroup(group)].icon}>
-                  {group.slice(group.indexOf(":") + 1)}
-                </GroupLabel>
-              )}
-              renderRow={(item) => <IssueRow item={item} />}
+      {ready === null ? null : <UnreadableViews ready={ready} />}
+      {gone && shownView !== null ? (
+        <LinearViewGone view={shownView} onRemoved={() => select(DEFAULT_VIEW)} />
+      ) : null}
+      <TargetListFrameView
+        layout="sidebar"
+        groups={groups.map((one) => ({
+          view: { id: one.id, label: labelOfView(one.id) },
+          all: one.id === query.view && page !== null ? page.total : null,
+          stages: [],
+          controls: one.custom ? (
+            <IconButton
+              size="xs"
+              icon={Pencil}
+              label={t("views.edit")}
+              onClick={() => {
+                const made = views.find((view) => view.id === one.id)
+                if (made !== undefined) setEditing(draftOfNamed(ISSUE_FILTER, made))
+              }}
+              className="text-tertiary hover:text-primary"
             />
-            {page.total > page.items.length ? (
-              <p className="px-3 py-2 text-secondary text-sm">
-                {t("list.more", { shown: page.items.length, total: page.total })}
-              </p>
-            ) : null}
-          </>
-        )}
-      </AsyncContent>
+          ) : undefined,
+        }))}
+        afterViews={
+          <div className="flex flex-col gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={Plus}
+              onClick={() => openNew(filterToSave(shownView, query.filter))}
+              className="justify-start self-stretch px-2.5 text-secondary"
+            >
+              {t("views.new")}
+            </Button>
+            {ready === null || ready.linearViews.length === 0 ? null : (
+              <FilterMenu
+                label={t("views.follow")}
+                icon={Eye}
+                mode="single"
+                value={[]}
+                options={ready.linearViews.map((one) => ({ value: one.id, label: one.name }))}
+                onChange={([id]) => {
+                  const followed = ready.linearViews.find((one) => one.id === id)
+                  if (followed === undefined) return
+                  const parsed = filterOf(`linear_view:"${followed.id}"`)
+                  if (parsed._tag === "Ok") openNew(parsed.filter, followed.name)
+                }}
+              />
+            )}
+          </div>
+        }
+        view={query.view}
+        stage={null}
+        onSelect={(view) => select(view)}
+        empty={query.view === "mine" ? t("list.noneMine") : t("list.empty")}
+        filter={query.filter}
+        onFilterChange={(filter) => update((now) => ({ ...now, filter }))}
+        filterPlaceholder={t("filter.placeholder")}
+        loaded={page?.items.length ?? 0}
+        total={page?.total ?? null}
+        cap={page === null ? undefined : 500}
+        matching={filtered && page !== null ? page.total : null}
+        onClearFilters={() => update((now) => ({ ...now, filter: "" }))}
+        toolbar={
+          <FilterMenu
+            label={t("group.label")}
+            icon={Group}
+            mode="single"
+            value={[query.group]}
+            options={GROUP_BYS.map((by) => ({ value: by, label: t(`group.${by}`) }))}
+            onChange={([group]) =>
+              update((now) => ({
+                ...now,
+                group: GROUP_BYS.find((one) => one === group) ?? now.group,
+              }))
+            }
+          />
+        }
+        extras={
+          error === null ? undefined : (
+            <p role="alert" className="text-small text-danger">
+              <TextView text={error} />
+            </p>
+          )
+        }
+        sort={
+          <FilterMenu
+            label={t("sort.label")}
+            icon={ArrowUpDown}
+            mode="single"
+            align="end"
+            value={[query.sort]}
+            options={SORT_BYS.map((by) => ({ value: by, label: t(`sort.${by}`) }))}
+            onChange={([sort]) =>
+              update((now) => ({ ...now, sort: SORT_BYS.find((one) => one === sort) ?? now.sort }))
+            }
+          />
+        }
+      >
+        {body}
+      </TargetListFrameView>
+      {editing === null ? null : (
+        <ViewEditor
+          initial={editing}
+          suggestions={suggestions}
+          linearViews={ready?.linearViews ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={(made) => {
+            setEditing(null)
+            update((now) => ({ ...now, view: made.id, filter: "" }), { replace: false })
+          }}
+          onDeleted={() => {
+            setEditing(null)
+            select(DEFAULT_VIEW)
+          }}
+        />
+      )}
     </Page>
   )
 }

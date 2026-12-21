@@ -1,7 +1,9 @@
 import type { Row } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
+import { Stream } from "effect"
 import { issueKind } from "../src/server/application/kind.ts"
 import type { Sync } from "../src/server/application/sync.ts"
+import type { Following, Views } from "../src/server/application/views.ts"
 import { issueRowOf } from "../src/server/domain/issue.ts"
 import { type Issue, PRIORITIES, type StateType } from "../src/shared/model.ts"
 
@@ -51,6 +53,11 @@ describe("the issue kind, published", () => {
       sync: {} as Sync,
       outsideTeams: () => ["WEB"],
       knownTeams: () => ["ENG", "WEB"],
+      // No view of mine: what a view costs is the core's matcher, measured with the filter.
+      views: { current: () => [], idsOf: () => [], changes: Stream.empty } as unknown as Views,
+      following: { current: () => new Map() } as unknown as Following,
+      me: () => "ada",
+      now: () => Date.parse("2026-12-21T09:00:00.000Z"),
     })
     const rows = Array.from({ length: 5_000 }, (_, n) => rowOf(issueOf(n)))
     const entityOf = kind.store?.entityOf
@@ -66,6 +73,7 @@ describe("the issue kind, published", () => {
       kind.values(issue)
       stages += kind.stagesOf?.(issue).length ?? 0
       kind.outside?.(issue)
+      kind.viewsOf?.(issue)
     }
     const spent = performance.now() - started
     assert.strictEqual(stages, 5_000)
