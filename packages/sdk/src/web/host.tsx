@@ -183,6 +183,11 @@ export interface Host {
    */
   readonly RunTile: ComponentType<RunTileProps>
   /**
+   * The session's clash with another worktree (the collision radar), as a chip that opens its
+   * card; nothing when there is none. `compact`: its one word, `Clash`.
+   */
+  readonly SessionClash: ComponentType<{ readonly session: string; readonly compact?: boolean }>
+  /**
    * "Close the session?", as the session's page asks it: keep or remove a worktree Daive made, or
    * review its changes; it runs `CloseSession` and shows its refusal. `instead` adds another way
    * out beside closing.
@@ -321,6 +326,12 @@ export const SessionTile: Host["SessionTile"] = (props) => {
 /** A run in a tile (`Host.RunTile`). */
 export const RunTile: Host["RunTile"] = (props) => {
   const { RunTile: Component } = useHost()
+  return <Component {...props} />
+}
+
+/** The session's clash with another worktree, as a chip (`Host.SessionClash`). */
+export const SessionClash: Host["SessionClash"] = (props) => {
+  const { SessionClash: Component } = useHost()
   return <Component {...props} />
 }
 

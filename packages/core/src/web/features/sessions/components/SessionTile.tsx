@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { ClashChip } from "../../radar/index.ts"
 import {
   sessionAtom,
   sessionRefusedAtom,
@@ -222,6 +223,7 @@ const LiveTile = ({
             session.started || session.status !== "idle" ? (
               <>
                 <SessionStatus session={session} />
+                <ClashChip session={session.id} />
                 <ReceiptMark
                   receipt={session.receipt}
                   working={sessionActivityOf(session) === "working"}

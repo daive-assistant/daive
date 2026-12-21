@@ -6,6 +6,7 @@ import { AutomationsWebMessages } from "./features/automations/index.ts"
 import { CatalogWebMessages } from "./features/catalog/index.ts"
 import { DeskWebMessages } from "./features/desk/index.ts"
 import { NotificationsWebMessages } from "./features/notifications/index.ts"
+import { RadarWebMessages } from "./features/radar/index.ts"
 import { ReviewsWebMessages } from "./features/reviews/index.ts"
 import { RunsWebMessages } from "./features/runs/index.ts"
 import { SessionsWebMessages } from "./features/sessions/index.ts"
@@ -32,6 +33,7 @@ export const shellCatalogs: ReadonlyArray<AnyCatalog> = [
   AutomationsWebMessages,
   DeskWebMessages,
   ReviewsWebMessages,
+  RadarWebMessages,
 ]
 
 /**

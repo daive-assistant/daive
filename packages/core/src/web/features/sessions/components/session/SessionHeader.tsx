@@ -17,6 +17,7 @@ import {
   Workflow,
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
+import { ClashChip } from "../../../radar/index.ts"
 import { RunOriginChip } from "../../../runs/index.ts"
 import { workspaceGitAtom, workspacesAtom, worktreeRouteOf } from "../../../workspaces/index.ts"
 import { nowTitleAtom } from "../../data/work.ts"
@@ -29,7 +30,7 @@ import { SessionStatus } from "../SessionStatus.tsx"
 import { ContextMeter } from "./ContextMeter.tsx"
 import { DensitySwitch } from "./DensitySwitch.tsx"
 import { OptionsButton } from "./OptionsButton.tsx"
-import { SideToggles } from "./SessionSides.tsx"
+import { SideToggles, useFileSide } from "./SessionSides.tsx"
 import { SearchField, type SearchState, TurnsMenu } from "./TurnsMenu.tsx"
 
 export type SessionTab = "conversation" | "changes"
@@ -94,7 +95,7 @@ const LINK =
 
 /**
  * Where the session works, on the header's second line: its branch (a worktree's page), else its
- * workspace; then the origin that opened it and its run.
+ * workspace; then the origin that opened it and its run, and its clash with another worktree.
  */
 const Where = ({ session }: { readonly session: Session }) => {
   const t = useT(SessionsWebMessages)
@@ -104,6 +105,8 @@ const Where = ({ session }: { readonly session: Session }) => {
       ? null
       : (workspaces.value.find((one) => one.id === session.workspace) ?? null)
   const branch = session.worktree?.branch ?? null
+  // The card's Open shows the file in the side that takes files, when the page has one.
+  const fileSide = useFileSide()
   return (
     <span className="flex min-w-0 items-center gap-3 text-small text-secondary">
       {branch !== null ? (
@@ -146,6 +149,7 @@ const Where = ({ session }: { readonly session: Session }) => {
         </a>
       )}
       {session.run === null ? null : <RunOriginChip run={session.run} />}
+      <ClashChip session={session.id} openFile={fileSide?.open} />
     </span>
   )
 }
