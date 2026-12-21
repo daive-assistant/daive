@@ -1,5 +1,6 @@
 import {
   type BlockPlace,
+  type ClashBlockText,
   type ClashFile,
   type Collision,
   collisionsOf,
@@ -125,3 +126,45 @@ export const firstLineOf = (file: ClashFile, side: "a" | "b"): number | null => 
 /** The path of `file` in `folder`, for a side that opens it. */
 export const absoluteIn = (folder: string, path: string): string =>
   `${folder.replace(/\/+$/, "")}/${path}`
+
+/**
+ * The side proposed to keep the lines: the one whose lead session was opened first (`a` when
+ * neither is known, or both at once).
+ */
+export const proposedKeeper = (
+  openedA: number | undefined,
+  openedB: number | undefined,
+): "a" | "b" => (openedA !== undefined && openedB !== undefined && openedB < openedA ? "b" : "a")
+
+/** The other side. */
+export const otherSide = (side: "a" | "b"): "a" | "b" => (side === "a" ? "b" : "a")
+
+/** The text of the block `index` of `path`; `undefined` when the check did not keep it. */
+export const textOf = (
+  texts: ReadonlyArray<ClashBlockText>,
+  path: string,
+  index: number,
+): ClashBlockText | undefined => texts.find((text) => text.path === path && text.index === index)
+
+/**
+ * A file's text with its control characters made visible (`\u001b`), tabs and line ends kept:
+ * code is shown, never obeyed.
+ */
+export const visibleCode = (text: string): string =>
+  [...text]
+    .map((char) => {
+      const code = char.charCodeAt(0)
+      if (char === "\n" || char === "\t") return char
+      return code < 0x20 || code === 0x7f ? `\\u${code.toString(16).padStart(4, "0")}` : char
+    })
+    .join("")
+
+/** The block `step` away from `current` among `count`, held within them; the first when none. */
+export const blockAfter = (current: number | null, step: 1 | -1, count: number): number | null => {
+  if (count === 0) return null
+  if (current === null) return step === 1 ? 0 : count - 1
+  return Math.min(count - 1, Math.max(0, current + step))
+}
+
+/** The short form of a commit, as the card names the base. */
+export const shortCommit = (commit: string): string => commit.slice(0, 7)

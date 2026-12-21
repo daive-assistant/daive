@@ -1,19 +1,48 @@
-import type { ClashFile, ClashSide, Collision } from "@daive/sdk/contracts"
-import { useFormatters, useT } from "@daive/sdk/i18n/react"
-import { Button, PopoverClose, SkeletonText, useNow } from "@daive/sdk/ui"
-import { hrefOf, navigate, type SideOpen, sessionAtom } from "@daive/sdk/web"
-import { useAtomValue } from "@effect/atom-react"
-import { ExternalLink, GitCompareArrows } from "lucide-react"
-import type { KeyboardEvent } from "react"
-import { collisionAtom } from "../data/radar.ts"
+import {
+  type BlockPlace,
+  type BlockText,
+  type ClashBlock,
+  type ClashBlockText,
+  type ClashFile,
+  type ClashSide,
+  type Collision,
+  isTextKey,
+  type Session,
+  type TellResult,
+  type Text,
+} from "@daive/sdk/contracts"
+import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
+import {
+  Button,
+  CodeBlock,
+  ErrorState,
+  PopoverClose,
+  SegmentedControl,
+  SkeletonText,
+  toast,
+  useNow,
+} from "@daive/sdk/ui"
+import { causeTextOf, hrefOf, navigate, type SideOpen, sessionAtom } from "@daive/sdk/web"
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Exit } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { ChevronRight, ExternalLink, GitCompareArrows, Send } from "lucide-react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { blocksAtom, blocksKeyOf, collisionAtom, tellCollisionAtom } from "../data/radar.ts"
 import { RadarWebMessages } from "../messages.ts"
 import {
   absoluteIn,
+  blockAfter,
   blocksInOrder,
   countsOf,
   firstLineOf,
   linesOf,
+  otherSide,
+  proposedKeeper,
   raises,
+  shortCommit,
+  textOf,
+  visibleCode,
 } from "../model/radarModel.ts"
 
 /** Control characters of a file's path, made visible: a path is shown, never obeyed. */
@@ -25,30 +54,135 @@ const visible = (text: string) =>
     })
     .join("")
 
-/** A side's lead session, by its title. */
-const useTitleOf = (side: ClashSide): string => {
-  const t = useT(RadarWebMessages)
-  const lead = side.sessions[0] ?? ""
-  const session = useAtomValue(sessionAtom(lead))
-  return session?.title ?? t("unknownSession")
-}
+/** A side's lead session; `undefined` while the sessions are unread, `null` once it is gone. */
+const useLeadOf = (side: ClashSide): Session | null | undefined =>
+  useAtomValue(sessionAtom(side.sessions[0] ?? ""))
 
-/** One file of the collision: where its blocks are on each side, or why it clashes without them. */
-const FileRows = ({
-  file,
-  titleA,
-  titleB,
-}: {
-  readonly file: ClashFile
+/** The two sides as the card names them. */
+interface Sides {
   readonly titleA: string
   readonly titleB: string
+}
+
+/** A marker line of the conflict, as git writes it. */
+const Marker = ({ children }: { readonly children: ReactNode }) => (
+  <p className="truncate font-mono text-mono-sm text-tertiary">
+    <bdi>{children}</bdi>
+  </p>
+)
+
+/** One part of a block: its lines from the side's file, numbered from where they sit there. */
+const Part = ({ text, place }: { readonly text: BlockText; readonly place: BlockPlace | null }) => {
+  const t = useT(RadarWebMessages)
+  if (text.text === "") return <p className="pl-3 text-small text-tertiary">{t("noPartLines")}</p>
+  return (
+    <div className="flex flex-col gap-0.5">
+      <CodeBlock
+        code={visibleCode(text.text)}
+        lineNumbers={place !== null && place.line !== null}
+        firstLine={place?.line ?? 1}
+        maxLines={12}
+        wrap
+        bare
+      />
+      {text.cut ? <p className="text-caption text-tertiary">{t("partCut")}</p> : null}
+    </div>
+  )
+}
+
+/** A block as the conflict git would write: our lines, the base's, theirs, between markers. */
+const BlockParts = ({
+  block,
+  text,
+  sides,
+  base,
+}: {
+  readonly block: ClashBlock
+  readonly text: ClashBlockText
+  readonly sides: Sides
+  readonly base: string
+}) => {
+  const t = useT(RadarWebMessages)
+  return (
+    <div className="flex flex-col gap-1">
+      <Marker>{`<<<<<<< ${sides.titleA}`}</Marker>
+      <Part text={text.a} place={block.a} />
+      {text.base === null ? null : (
+        <>
+          <Marker>{`||||||| ${t("baseMarker", { commit: shortCommit(base) })}`}</Marker>
+          <Part text={text.base} place={null} />
+        </>
+      )}
+      <Marker>=======</Marker>
+      <Part text={text.b} place={block.b} />
+      <Marker>{`>>>>>>> ${sides.titleB}`}</Marker>
+    </div>
+  )
+}
+
+/** The blocks' texts: `undefined` while they are read. */
+type Texts = ReadonlyArray<ClashBlockText> | undefined
+
+/** A block where both only added lines: folded, its lines shown on demand. */
+const AddedBlock = ({
+  file,
+  index,
+  count,
+  texts,
+  sides,
+  base,
+}: {
+  readonly file: ClashFile
+  readonly index: number
+  readonly count: number
+  readonly texts: Texts
+  readonly sides: Sides
+  readonly base: string
+}) => {
+  const t = useT(RadarWebMessages)
+  const [open, setOpen] = useState(false)
+  const block = file.blocks[index]
+  const text = texts === undefined ? undefined : textOf(texts, file.path, index)
+  return (
+    <div data-clash-block tabIndex={-1} className="flex flex-col gap-1 rounded-md outline-none">
+      <p className="text-small text-tertiary">{t("bothAdded", { index: index + 1, count })}</p>
+      {text === undefined || block === undefined ? null : (
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={ChevronRight}
+            aria-expanded={open}
+            className="self-start"
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? t("hideAdded") : t("showAdded")}
+          </Button>
+          {open ? <BlockParts block={block} text={text} sides={sides} base={base} /> : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** One file of the collision: its blocks as the conflict, or why it clashes without them. */
+const FileRows = ({
+  file,
+  texts,
+  sides,
+  base,
+}: {
+  readonly file: ClashFile
+  readonly texts: Texts
+  readonly sides: Sides
+  readonly base: string
 }) => {
   const t = useT(RadarWebMessages)
   const { real, added } = blocksInOrder(file)
   const count = file.blocks.length + file.moreBlocks
   const where = (line: string | null) => line ?? t("notFound")
   return (
-    <li className="flex flex-col gap-1 border-t border-default px-4 py-2.5 first:border-t-0">
+    <li className="flex flex-col gap-2 border-t border-default px-4 py-2.5 first:border-t-0">
       <div className="flex min-w-0 items-baseline gap-2">
         <code
           className="min-w-0 flex-1 truncate font-mono text-mono-sm text-primary"
@@ -67,22 +201,41 @@ const FileRows = ({
       {file.kind === "modifyDelete" || file.kind === "other" ? (
         <p className="text-small text-secondary">{t(`kind.${file.kind}`)}</p>
       ) : null}
-      {real.map(({ block, index }) => (
-        <p key={index} className="text-small text-secondary tabular-nums">
-          {t("blockPlace", {
-            index: index + 1,
-            count,
-            placeA: block.a.lines === 0 ? t("noLines") : where(linesOf(block.a)),
-            titleA,
-            placeB: block.b.lines === 0 ? t("noLines") : where(linesOf(block.b)),
-            titleB,
-          })}
-        </p>
-      ))}
+      {real.map(({ block, index }) => {
+        const text = texts === undefined ? undefined : textOf(texts, file.path, index)
+        return (
+          <div
+            key={index}
+            data-clash-block
+            tabIndex={-1}
+            className="flex flex-col gap-1 rounded-md outline-none focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <p className="text-small text-secondary tabular-nums">
+              {t("blockPlace", {
+                index: index + 1,
+                count,
+                placeA: block.a.lines === 0 ? t("noLines") : where(linesOf(block.a)),
+                titleA: sides.titleA,
+                placeB: block.b.lines === 0 ? t("noLines") : where(linesOf(block.b)),
+                titleB: sides.titleB,
+              })}
+            </p>
+            {text === undefined ? null : (
+              <BlockParts block={block} text={text} sides={sides} base={base} />
+            )}
+          </div>
+        )
+      })}
       {added.map(({ index }) => (
-        <p key={index} className="text-small text-tertiary">
-          {t("bothAdded", { index: index + 1, count })}
-        </p>
+        <AddedBlock
+          key={index}
+          file={file}
+          index={index}
+          count={count}
+          texts={texts}
+          sides={sides}
+          base={base}
+        />
       ))}
       {file.moreBlocks > 0 ? (
         <p className="text-small text-tertiary">{t("moreBlocks", { count: file.moreBlocks })}</p>
@@ -91,28 +244,114 @@ const FileRows = ({
   )
 }
 
-/** The card of a collision that exists: its sides, its files, and the ways to look at them. */
+/** Whether a refusal says the collision changed while I looked. */
+const isChanged = (text: Text) => isTextKey(text) && text.key === "core.radar.changed"
+
+/** Whether the key comes with a modifier the card's single keys never take. */
+const modified = (event: KeyboardEvent) => event.metaKey || event.ctrlKey || event.altKey
+
+/** Whether the key was typed in a field. */
+const inField = (event: KeyboardEvent) =>
+  event.target instanceof HTMLElement &&
+  (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName))
+
+/** The card of a collision that exists: its sides, its blocks as the conflict, and Tell both. */
 const CardBody = ({
   collision,
   session,
   openFile,
+  takeFocus,
 }: {
   readonly collision: Collision
   readonly session: string
   readonly openFile?: ((open: SideOpen) => void) | undefined
+  readonly takeFocus: boolean
 }) => {
   const t = useT(RadarWebMessages)
   const f = useFormatters()
   const now = useNow()
-  const titleA = useTitleOf(collision.a)
-  const titleB = useTitleOf(collision.b)
+  const root = useRef<HTMLDivElement>(null)
+  const leadA = useLeadOf(collision.a)
+  const leadB = useLeadOf(collision.b)
+  const titleA = leadA?.title ?? t("unknownSession")
+  const titleB = leadB?.title ?? t("unknownSession")
+  const sides: Sides = { titleA, titleB }
+  const titleOf = (side: "a" | "b") => (side === "a" ? titleA : titleB)
   const mine: "a" | "b" = collision.b.sessions.includes(session) ? "b" : "a"
   const own = mine === "a" ? collision.a : collision.b
   const other = mine === "a" ? collision.b : collision.a
   const counts = countsOf(collision)
   const first = collision.files.find(raises) ?? collision.files[0]
-  const keeper = collision.told === null ? null : collision.told.keeps === "a" ? titleA : titleB
   const branchOf = (side: ClashSide) => side.branch ?? t("detached")
+
+  const key = blocksKeyOf(collision.id, collision.seen)
+  const read = useAtomValue(blocksAtom(key))
+  const again = useAtomRefresh(blocksAtom(key))
+  const texts: Texts = AsyncResult.isSuccess(read) ? read.value.blocks : undefined
+  const seen = AsyncResult.isSuccess(read) ? read.value.seen : null
+
+  const [keeps, setKeeps] = useState<"a" | "b">(() =>
+    collision.told !== null
+      ? collision.told.keeps
+      : proposedKeeper(leadA?.createdAt, leadB?.createdAt),
+  )
+  const [chosen, setChosen] = useState(collision.told !== null)
+  // Until I choose, the keeper proposed follows the sessions as they are read.
+  useEffect(() => {
+    if (!chosen) setKeeps(proposedKeeper(leadA?.createdAt, leadB?.createdAt))
+  }, [chosen, leadA?.createdAt, leadB?.createdAt])
+  const choose = (side: "a" | "b") => {
+    setChosen(true)
+    setKeeps(side)
+  }
+  const gives = otherSide(keeps)
+  const keeperLead = keeps === "a" ? leadA : leadB
+
+  const tell = useAtomSet(tellCollisionAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const [changed, setChanged] = useState<Text | null>(null)
+  const [missed, setMissed] = useState<TellResult["failed"]>([])
+
+  const titleOfSession = (id: string) =>
+    id === collision.a.sessions[0] ? titleA : id === collision.b.sessions[0] ? titleB : id
+
+  const tellBoth = async () => {
+    if (seen === null || pending) return
+    setPending(true)
+    const exit = await tell({ payload: { id: collision.id, keeps, seen } })
+    setPending(false)
+    if (Exit.isFailure(exit)) {
+      const why = causeTextOf(exit.cause)
+      if (isChanged(why)) setChanged(why)
+      else toast({ tone: "danger", title: <TextView text={why} /> })
+      return
+    }
+    setChanged(null)
+    const { told, failed } = exit.value
+    setMissed(failed)
+    if (failed.length === 0) {
+      toast({
+        tone: "info",
+        title: t("toldBoth", { a: titleOf(gives), b: titleOf(keeps) }),
+      })
+      return
+    }
+    toast({
+      tone: "warning",
+      title: (
+        <>
+          {told.map((id) => `${t("toldOne", { title: titleOfSession(id) })} `)}
+          {failed.map((one) => (
+            <span key={one.session}>
+              {t("notTold", { title: titleOfSession(one.session) })} <TextView
+                text={one.reason}
+              />{" "}
+            </span>
+          ))}
+        </>
+      ),
+    })
+  }
 
   const open = () => {
     const line = first === undefined ? null : firstLineOf(first, mine)
@@ -123,9 +362,61 @@ const CardBody = ({
     navigate(`/sessions/${encodeURIComponent(session)}/changes`)
   }
   const lead = other.sessions[0]
+  const openOther = () => {
+    if (lead !== undefined) navigate(`/sessions/${encodeURIComponent(lead)}/changes`)
+  }
+
+  /** Moves the focus to the next block (`J`) or the one before (`K`). */
+  const moveBlock = (step: 1 | -1) => {
+    const blocks = [...(root.current?.querySelectorAll<HTMLElement>("[data-clash-block]") ?? [])]
+    const current = blocks.findIndex((block) => block.contains(document.activeElement))
+    const next = blockAfter(current === -1 ? null : current, step, blocks.length)
+    if (next !== null) blocks[next]?.focus()
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (inField(event)) return
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      void tellBoth()
+      return
+    }
+    if (modified(event)) return
+    const handled = (() => {
+      switch (event.key.toLowerCase()) {
+        case "s":
+          choose(otherSide(keeps))
+          return true
+        case "o":
+          if (event.shiftKey) openOther()
+          else open()
+          return true
+        case "j":
+          moveBlock(1)
+          return true
+        case "k":
+          moveBlock(-1)
+          return true
+        default:
+          return false
+      }
+    })()
+    if (handled) event.preventDefault()
+  }
+
+  // The card takes the focus itself once open, never a button.
+  useEffect(() => {
+    if (!takeFocus) return
+    const frame = requestAnimationFrame(() => root.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [takeFocus])
+
+  // A side's code stays home when its session read content from outside.
+  const outside = keeperLead?.readOutside === true
 
   return (
-    <>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the card's keys, read where its focus is.
+    <div ref={root} tabIndex={-1} className="flex flex-col outline-none" onKeyDown={onKeyDown}>
       <header className="flex flex-col gap-1 border-b border-default px-4 py-3">
         <h2 className="flex items-center gap-2 text-body font-semibold text-primary">
           <GitCompareArrows aria-hidden className="size-4 shrink-0 text-waiting" />
@@ -153,29 +444,86 @@ const CardBody = ({
           })}
         </p>
       </header>
-      <ul className="flex flex-col">
-        {collision.files.map((file) => (
-          <FileRows key={file.path} file={file} titleA={titleA} titleB={titleB} />
-        ))}
-        {collision.moreFiles > 0 ? (
-          <li className="border-t border-default px-4 py-2 text-small text-tertiary">
-            {t("moreFiles", { count: collision.moreFiles })}
-          </li>
-        ) : null}
-      </ul>
+      {changed === null ? null : (
+        <p role="status" className="border-b border-default px-4 py-2 text-small text-primary">
+          <TextView text={changed} />
+        </p>
+      )}
+      {AsyncResult.isFailure(read) ? (
+        <ErrorState size="section" title={t("blocksFailed")} onRetry={again} />
+      ) : (
+        <ul className="flex max-h-[55vh] flex-col overflow-y-auto">
+          {texts === undefined ? (
+            <li className="px-4 pt-2.5">
+              <span className="sr-only">{t("blocksLoading")}</span>
+              <SkeletonText lines={3} />
+            </li>
+          ) : null}
+          {collision.files.map((file) => (
+            <FileRows
+              key={file.path}
+              file={file}
+              texts={texts}
+              sides={sides}
+              base={collision.base}
+            />
+          ))}
+          {collision.moreFiles > 0 ? (
+            <li className="border-t border-default px-4 py-2 text-small text-tertiary">
+              {t("moreFiles", { count: collision.moreFiles })}
+            </li>
+          ) : null}
+        </ul>
+      )}
       <footer className="flex flex-col gap-2 border-t border-default px-4 py-3">
-        {collision.told === null || keeper === null ? null : (
+        {collision.told === null ? null : (
           <p className="text-small text-secondary">
-            {t("told", { at: collision.told.at, title: keeper })}
+            {t("told", { at: collision.told.at, title: titleOf(collision.told.keeps) })}
+          </p>
+        )}
+        {missed.length === 0 ? null : (
+          <p role="status" className="text-small text-primary">
+            {missed.map((one) => (
+              <span key={one.session}>
+                {t("notTold", { title: titleOfSession(one.session) })}{" "}
+                <TextView text={one.reason} />{" "}
+              </span>
+            ))}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          <span className="text-small text-secondary">{t("keepsLabel")}</span>
+          <SegmentedControl
+            size="sm"
+            aria-label={t("keepsLabel")}
+            value={keeps}
+            onChange={choose}
+            options={[
+              { value: "a", label: titleA, hint: "S" },
+              { value: "b", label: titleB, hint: "S" },
+            ]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            icon={Send}
+            pending={pending}
+            disabled={seen === null}
+            shortcut="Mod+Enter"
+            showShortcut
+            onClick={() => void tellBoth()}
+          >
+            {collision.told === null ? t("tellBoth") : t("tellAgain")}
+          </Button>
           <Button
             size="sm"
             variant="secondary"
             icon={ExternalLink}
             onClick={open}
             title={t("openHint")}
+            shortcut="O"
           >
             {t("open")}
           </Button>
@@ -184,31 +532,43 @@ const CardBody = ({
               size="sm"
               variant="ghost"
               href={hrefOf(`/sessions/${encodeURIComponent(lead)}/changes`)}
+              shortcut="Shift+O"
             >
               {t("openOther")}
             </Button>
           )}
         </div>
+        <p className="text-small text-secondary">
+          {t("tellExplain", { giver: titleOf(gives), keeper: titleOf(keeps) })}
+        </p>
+        {outside ? (
+          <p className="text-small text-secondary">
+            {t("readOutside", { reader: titleOf(keeps), other: titleOf(gives) })}
+          </p>
+        ) : null}
         <span className="sr-only">{f.dateTime(collision.checkedAt)}</span>
       </footer>
-    </>
+    </div>
   )
 }
 
 /**
  * The card of a collision (`id`), as `session` sees it: the conflict a merge of the two branches
- * would hit, its files and where its blocks are on each side (as the last check read them).
- * `openFile`: opens a file of the session's folder in a side of its page; without it, `Open` leads
- * to the session's changes. The keys it handles never reach the tile it is drawn from.
+ * would hit, as git would write it (as the last check read it), and Tell both, which says to both
+ * sides who keeps the lines. `openFile`: opens a file of the session's folder in a side of its
+ * page; without it, `Open` leads to the session's changes. `takeFocus`: the card takes the focus
+ * once open. Its keys (`⌘↵`, `S`, `O`, `⇧O`, `J`, `K`) never reach the tile it is drawn from.
  */
 export const ClashCard = ({
   id,
   session,
   openFile,
+  takeFocus = false,
 }: {
   readonly id: string
   readonly session: string
   readonly openFile?: ((open: SideOpen) => void) | undefined
+  readonly takeFocus?: boolean | undefined
 }) => {
   const t = useT(RadarWebMessages)
   const collision = useAtomValue(collisionAtom(id))
@@ -231,7 +591,12 @@ export const ClashCard = ({
           </PopoverClose>
         </div>
       ) : (
-        <CardBody collision={collision} session={session} openFile={openFile} />
+        <CardBody
+          collision={collision}
+          session={session}
+          openFile={openFile}
+          takeFocus={takeFocus}
+        />
       )}
     </div>
   )

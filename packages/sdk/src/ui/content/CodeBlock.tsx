@@ -39,6 +39,8 @@ export interface CodeBlockProps {
   /** Shown in the header instead of the language. */
   readonly filename?: string | undefined
   readonly lineNumbers?: boolean | undefined
+  /** The number of the first line, with `lineNumbers` (a block taken from a file): 1 by default. */
+  readonly firstLine?: number | undefined
   /** Folds after this many lines, with "Show all". */
   readonly maxLines?: number | undefined
   /** Wraps long lines instead of scrolling sideways. */
@@ -59,6 +61,7 @@ export const CodeBlock = ({
   language,
   filename,
   lineNumbers = false,
+  firstLine = 1,
   maxLines,
   wrap = false,
   bare,
@@ -73,7 +76,7 @@ export const CodeBlock = ({
   const shown = folded ? lines.slice(0, maxLines) : lines
   const caption = filename ?? language
   const headless = bare ?? caption === undefined
-  const gutter = String(lines.length).length
+  const gutter = String(firstLine + lines.length - 1).length
   const known = fenceLanguage(language)
   const name = fenceName(language)
   const highlighted = name !== "" && text.length <= HIGHLIGHT_LIMIT
@@ -165,7 +168,7 @@ export const CodeBlock = ({
                     className="mr-4 inline-block text-right text-code-comment select-none tabular-nums"
                     style={{ width: `${gutter}ch` }}
                   >
-                    {index + 1}
+                    {firstLine + index}
                   </span>
                   {lineOf(index, line)}
                   {"\n"}

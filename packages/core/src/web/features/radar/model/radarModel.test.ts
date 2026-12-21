@@ -2,14 +2,17 @@ import type { Collision, RadarState } from "@daive/sdk/contracts"
 import { describe, expect, it } from "vitest"
 import {
   allTold,
+  blockAfter,
   CLEARED_SHOWN_MS,
   chipOf,
   countsOf,
   linesOf,
   NO_MEMORY,
   othersOf,
+  proposedKeeper,
   rememberedWith,
   sameChip,
+  visibleCode,
 } from "./radarModel.ts"
 
 const collision = (id: string, a: ReadonlyArray<string>, b: ReadonlyArray<string>): Collision => ({
@@ -76,5 +79,26 @@ describe("the radar's chips and card", () => {
     expect(linesOf({ line: 41, lines: 3 })).toBe("41–43")
     expect(linesOf({ line: 7, lines: 1 })).toBe("7")
     expect(linesOf({ line: null, lines: 2 })).toBeNull()
+  })
+})
+
+describe("Tell both on the card", () => {
+  it("proposes the side whose session was opened first", () => {
+    expect(proposedKeeper(10, 20)).toBe("a")
+    expect(proposedKeeper(20, 10)).toBe("b")
+    expect(proposedKeeper(10, 10)).toBe("a")
+    expect(proposedKeeper(undefined, 10)).toBe("a")
+  })
+
+  it("moves from block to block, held within them", () => {
+    expect(blockAfter(null, 1, 3)).toBe(0)
+    expect(blockAfter(null, -1, 3)).toBe(2)
+    expect(blockAfter(2, 1, 3)).toBe(2)
+    expect(blockAfter(0, -1, 3)).toBe(0)
+    expect(blockAfter(null, 1, 0)).toBeNull()
+  })
+
+  it("makes control characters of code visible, tabs and line ends kept", () => {
+    expect(visibleCode("a\tb\n\u001b[31mc\u0000")).toBe("a\tb\n\\u001b[31mc\\u0000")
   })
 })
