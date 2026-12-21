@@ -81,6 +81,7 @@ export {
   scrubWith,
 } from "./Redactor.ts"
 export { HEARTBEAT_EVERY, PlatformHandlers } from "./rpc/PlatformHandlers.ts"
+export { SERVED_FILE, ServedProcesses, type ServedProcessesOptions } from "./ServedProcesses.ts"
 export { type CommandRan, type Outputs, ShellCommands, type ShellRun } from "./ShellCommands.ts"
 export {
   checkNotSandboxHome,
@@ -92,4 +93,3 @@ export {
   StateRootRefused,
   stateInGit,
 } from "./StateRoot.ts"
-export { SERVED_FILE, ServedProcesses, type ServedProcessesOptions } from "./ServedProcesses.ts"

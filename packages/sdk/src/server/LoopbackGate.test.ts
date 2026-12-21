@@ -62,12 +62,18 @@ describe("passOf", () => {
     ["a WebSocket without Origin", read({ websocket: true }), 403],
     [
       "a WebSocket from the origin of another port",
-      read({ websocket: true, headers: { host: "127.0.0.1:4567", origin: "http://127.0.0.1:5173" } }),
+      read({
+        websocket: true,
+        headers: { host: "127.0.0.1:4567", origin: "http://127.0.0.1:5173" },
+      }),
       403,
     ],
     [
       "a WebSocket from the other name of the door",
-      read({ websocket: true, headers: { host: "127.0.0.1:4567", origin: "http://localhost:4567" } }),
+      read({
+        websocket: true,
+        headers: { host: "127.0.0.1:4567", origin: "http://localhost:4567" },
+      }),
       403,
     ],
     ["a POST without Origin", read({ method: "POST" }), 403],

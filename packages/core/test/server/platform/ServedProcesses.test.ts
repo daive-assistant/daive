@@ -181,7 +181,10 @@ describe("ServedProcesses", () => {
             Effect.scoped(served.start("probe", optionsIn(folder, ["--exit"]))),
           )
           const message = refusalOf(exit)
-          assert.strictEqual("key" in message ? message.key : null, "core.platform.servedEndedEarly")
+          assert.strictEqual(
+            "key" in message ? message.key : null,
+            "core.platform.servedEndedEarly",
+          )
         }),
       ),
     20_000,

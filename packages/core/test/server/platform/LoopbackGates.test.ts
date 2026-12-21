@@ -77,7 +77,9 @@ const upstream = Effect.acquireRelease(
     server.on("upgrade", (incoming: IncomingMessage, raw: Socket) => {
       seen.path = incoming.url ?? ""
       seen.headers = incoming.headers
-      raw.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+      raw.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+      )
       raw.pipe(raw)
     })
     server.listen(socket, () =>
