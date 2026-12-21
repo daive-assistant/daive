@@ -15,6 +15,7 @@ import * as Sdk from "@daive/sdk/server"
 import {
   Context,
   Effect,
+  Exit,
   FileSystem,
   Layer,
   Option,
@@ -29,7 +30,14 @@ import { ChildProcessSpawner } from "effect/process"
 import { Catalog, catalogFacetOf, declaredActionKindsProblem } from "../catalog/index.ts"
 import { EventKinds, Events } from "../events/index.ts"
 import { NoticeKinds, NotificationCenter } from "../notifications/index.ts"
-import { AppInfo, Home, PLUGINS_DATA_FOLDER, Redactor, scrubPatterns } from "../platform/index.ts"
+import {
+  AppInfo,
+  Home,
+  LoopbackGates,
+  PLUGINS_DATA_FOLDER,
+  Redactor,
+  scrubPatterns,
+} from "../platform/index.ts"
 import { type PluginDeclarations, PluginEnvFactory, type PluginIdentity } from "../plugins/index.ts"
 import { RunBody, RunLog, RunStore, Runs, runsFacetOf } from "../runs/index.ts"
 import { HeldSessions, ToolRegistry } from "../sessions/index.ts"
@@ -79,7 +87,8 @@ const strayEntityOf = (
  * id), the `Redactor`, an `HttpClient` whose requests carry no trace header and that holds its
  * requests while a service asks to wait (`heldRequests`), the children's
  * environment (`ChildEnv`, isolated in the sandbox and the tests) with the platform's
- * `ChildProcessSpawner`, and the platform's `FileSystem` and `Path`. Several facets share a name
+ * `ChildProcessSpawner`, its doors on `127.0.0.1` (`LoopbackGate`, closed with its scope), and the
+ * platform's `FileSystem` and `Path`. Several facets share a name
  * with a core service (`Workspaces`, `Redactor`, `Events`) but are other tags with a narrower
  * shape: the SDK's come as `Sdk.*`.
  *
@@ -110,6 +119,7 @@ export const PluginEnvLive = Layer.effect(
     const secrets = yield* Secrets
     const checks = yield* SettingsChecks
     const redactor = yield* Redactor
+    const gates = yield* LoopbackGates
     const noticeKinds = yield* NoticeKinds
     const center = yield* NotificationCenter
     const eventKinds = yield* EventKinds
@@ -384,6 +394,24 @@ export const PluginEnvLive = Layer.effect(
             yield* home.remove(yield* homeNameOf(id, name))
           }),
         })
+        /**
+         * A door of the plugin's (`LoopbackGate`): closed with the scope it is opened in, or with
+         * the plugin's own when that closes first (its reload, the server's stop).
+         */
+        const gate = Sdk.LoopbackGate.of({
+          open: Effect.fn("app.LoopbackGate.open")(function* (options: Sdk.LoopbackGateOptions) {
+            const caller = yield* Effect.scope
+            const own = yield* Scope.fork(scope)
+            yield* Scope.addFinalizer(caller, Scope.close(own, Exit.void))
+            return yield* gates
+              .open(options)
+              .pipe(
+                Scope.provide(own),
+                Effect.onError(() => Scope.close(own, Exit.void)),
+                Effect.annotateSpans({ plugin: id }),
+              )
+          }),
+        })
         return shared.pipe(
           // A plugin's own door: one that is limited holds no other.
           Context.add(HttpClient.HttpClient, heldRequests(http)),
@@ -395,6 +423,7 @@ export const PluginEnvLive = Layer.effect(
             mode: info.mode,
           }),
           Context.add(Sdk.PluginFiles, files),
+          Context.add(Sdk.LoopbackGate, gate),
           Context.add(
             Sdk.Sessions,
             pluginSessionsOf(id, {

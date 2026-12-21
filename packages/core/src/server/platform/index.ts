@@ -1,7 +1,7 @@
 /**
  * The platform context: what every other context builds on. The home and its versioned files,
  * the allow-listed child environments, what the server is, `LocalOnly`, the `Redactor` that
- * scrubs secrets out of text, what a model is told (`MODEL_TEXTS`), the one way a command runs in
+ * scrubs secrets out of text, the plugins' doors on `127.0.0.1` (`LoopbackGates`), what a model is told (`MODEL_TEXTS`), the one way a command runs in
  * my own shell (`ShellCommands`), and the checks the real entry runs on its state root before it
  * makes anything.
  */
@@ -68,6 +68,7 @@ export {
   RESERVED_PROJECT_FOLDERS,
 } from "./Home.ts"
 export { type Caller, isLocal, LocalOnly } from "./LocalOnly.ts"
+export { LoopbackGates } from "./LoopbackGates.ts"
 export { MODEL_TEXTS } from "./ModelTexts.ts"
 export { type Busy, PluginGate, SETTLE_MS } from "./PluginGate.ts"
 export { isWithin, realPathOf } from "./paths.ts"
