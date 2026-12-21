@@ -7,6 +7,7 @@ import {
   type Text,
   type When,
 } from "@daive/sdk/contracts"
+import { type Span, usualAt, wallOf } from "../../shared/replay.ts"
 
 /** A schedule as the agenda reads it: its moment, and from when it rings here. */
 export interface AgendaSchedule {
@@ -32,6 +33,20 @@ export interface AgendaInput {
   readonly zone: string
   /** How many days it shows, today included. */
   readonly days: number
+  /**
+   * When Daive ran (`ListPresence`): today's hours it was not running become bands, and a time to
+   * come it is usually off at is told. Absent or `null`: neither.
+   */
+  readonly presence?: ReadonlyArray<Span> | null | undefined
+}
+
+/** Of the last days of the same sort, on how many Daive was running at a time to come (`usualAt`). */
+export interface Usual {
+  readonly on: number
+  readonly of: number
+  /** The wall time, `HH:MM`. */
+  readonly time: string
+  readonly weekend: boolean
 }
 
 /** A line of the agenda. Each one names its schedule (`name`) and when it stands (`at`). */
@@ -72,8 +87,14 @@ export type AgendaRow =
       readonly count: number
       readonly until: number
     }
-  /** A time to come. */
-  | { readonly _tag: "Next"; readonly name: string; readonly label: string; readonly at: number }
+  /** A time to come; `usuallyOff`: Daive was not running at that time on most of the last days. */
+  | {
+      readonly _tag: "Next"
+      readonly name: string
+      readonly label: string
+      readonly at: number
+      readonly usuallyOff?: Usual
+    }
   /** A frequent schedule's times to come on that day, on one line: the first, then how many. */
   | {
       readonly _tag: "NextMany"
@@ -92,6 +113,32 @@ export interface AgendaDay {
   readonly rows: ReadonlyArray<AgendaRow>
   /** How many lines it has beyond those: « and 34 more ». */
   readonly more: number
+  /** Today's hours, up to now, when Daive was not running: the grey bands. Other days: none. */
+  readonly bands: ReadonlyArray<{ readonly from: number; readonly to: number }>
+}
+
+/** A gap shorter than this is no band: Daive looks at the clock only every 30 s. */
+export const BAND_AT_LEAST = 5 * 60 * 1000
+
+/** The hours of [from, to[ when Daive was not running, by `presence`; none before it was measured. */
+export const bandsOf = (
+  presence: ReadonlyArray<Span>,
+  from: number,
+  to: number,
+): ReadonlyArray<{ readonly from: number; readonly to: number }> => {
+  const spans = [...presence].sort((a, b) => a.from - b.from)
+  const first = spans[0]
+  if (first === undefined) return []
+  const bands: Array<{ readonly from: number; readonly to: number }> = []
+  let at = Math.max(from, first.from)
+  for (const span of spans) {
+    if (span.to <= at) continue
+    if (span.from >= to) break
+    if (span.from > at) bands.push({ from: at, to: span.from })
+    at = Math.max(at, span.to)
+  }
+  if (at < to && spans.at(-1) !== undefined) bands.push({ from: at, to })
+  return bands.filter((band) => band.to - band.from >= BAND_AT_LEAST)
 }
 
 /** A day shows this many lines at most, then « and N more ». */
@@ -158,6 +205,7 @@ const nextRows = (
   from: number,
   to: number,
   zone: string,
+  usualOf: (at: number) => Usual | null,
 ): ReadonlyArray<AgendaRow> => {
   if (schedule.from === null) return []
   const start = Math.max(from, schedule.from)
@@ -169,9 +217,12 @@ const nextRows = (
     const count = duesOf(schedule.when, start - 1, to - 1, zone).count
     return [{ _tag: "NextMany", ...base, at: first, count }]
   }
-  return timesIn(schedule.when, start, to, zone, FOLD_ABOVE * 4).map(
-    (at): AgendaRow => ({ _tag: "Next", ...base, at }),
-  )
+  return timesIn(schedule.when, start, to, zone, FOLD_ABOVE * 4).map((at): AgendaRow => {
+    const usual = usualOf(at)
+    return usual === null || usual.on * 2 >= usual.of
+      ? { _tag: "Next", ...base, at }
+      : { _tag: "Next", ...base, at, usuallyOff: usual }
+  })
 }
 
 /**
@@ -251,6 +302,21 @@ export const agendaOf = (input: AgendaInput): ReadonlyArray<AgendaDay> => {
   const byName: ReadonlyMap<string, AgendaSchedule> = new Map(
     input.schedules.map((schedule) => [schedule.name, schedule]),
   )
+  const presence = input.presence ?? null
+  // The same wall time on the same sort of day is read once.
+  const usuals = new Map<string, Usual | null>()
+  const usualOf = (at: number): Usual | null => {
+    if (presence === null) return null
+    const wall = wallOf(at, zone)
+    if (wall === null) return null
+    const key = `${wall.weekend}:${wall.time}`
+    const known = usuals.get(key)
+    if (known !== undefined) return known
+    const usual = usualAt(at, presence, now, zone)
+    const value = usual === null ? null : { ...usual, ...wall }
+    usuals.set(key, value)
+    return value
+  }
   return days.map(([start, end], index): AgendaDay => {
     const today = index === 0
     const rows: Array<AgendaRow> = []
@@ -270,7 +336,9 @@ export const agendaOf = (input: AgendaInput): ReadonlyArray<AgendaDay> => {
       }
     }
     const from = today ? now + 1 : start
-    for (const schedule of input.schedules) rows.push(...nextRows(schedule, from, end, zone))
+    for (const schedule of input.schedules) {
+      rows.push(...nextRows(schedule, from, end, zone, usualOf))
+    }
     rows.sort(byTime)
     return {
       start,
@@ -278,6 +346,7 @@ export const agendaOf = (input: AgendaInput): ReadonlyArray<AgendaDay> => {
       today,
       rows: rows.slice(0, AGENDA_DAY_AT_MOST),
       more: Math.max(0, rows.length - AGENDA_DAY_AT_MOST),
+      bands: today && presence !== null ? bandsOf(presence, start, now) : [],
     }
   })
 }

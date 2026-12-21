@@ -38,6 +38,7 @@ import {
 import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import { createScheduleAtom, saveScheduleAtom } from "../data/atoms.ts"
+import { LastWeek } from "./LastWeek.tsx"
 import type { ScheduleWorld } from "./world.ts"
 
 /** What the form holds while I edit: the document's parts, its action as `ActionField` edits it. */
@@ -237,6 +238,9 @@ export const ScheduleForm = ({
       <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className="mb-2 text-small font-medium text-primary">{t("form.when")}</legend>
         <WhenField value={draft.when} onChange={(when) => set({ when })} zone={world.zone} />
+        {draft.when._tag === "Once" ? null : (
+          <LastWeek when={draft.when} late={draft.late} now={world.now} zone={world.zone} />
+        )}
         {issuesAt(issues, "when").map((one, index) => (
           <p key={index} role="alert" className="text-small text-danger">
             <TextView text={one} />

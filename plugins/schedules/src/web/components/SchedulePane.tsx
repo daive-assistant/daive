@@ -15,6 +15,7 @@ import {
   ConfirmDialog,
   DataList,
   Dialog,
+  Disclosure,
   IconButton,
   Menu,
   type MenuEntry,
@@ -58,6 +59,7 @@ import {
 } from "../data/atoms.ts"
 import type { ScheduleState } from "../model/state.ts"
 import { volumeOf } from "../model/volume.ts"
+import { LastWeek } from "./LastWeek.tsx"
 import { usePauseMenu } from "./PauseMenu.tsx"
 import { labelOf } from "./ScheduleList.tsx"
 import { STATE_LOOK, StateBadge } from "./StateBadge.tsx"
@@ -362,6 +364,18 @@ export const SchedulePane = ({
             </span>
             <span>{t("pane.ifMissed", { words: lateWords(document.late ?? DEFAULT_LATE) })}</span>
           </p>
+        )}
+        {document === null ? null : (
+          // Spec 21: a schedule shows its replayed week where an automation shows its event preview.
+          <Disclosure title={t("pane.lastWeek")} persistKey="schedules.lastWeek">
+            <LastWeek
+              when={document.when}
+              late={document.late ?? DEFAULT_LATE}
+              now={world.now}
+              zone={world.zone}
+              title={false}
+            />
+          </Disclosure>
         )}
       </header>
 

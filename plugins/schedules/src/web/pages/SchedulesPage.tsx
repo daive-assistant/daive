@@ -38,7 +38,13 @@ import { SchedulePane } from "../components/SchedulePane.tsx"
 import { SentenceLine } from "../components/SentenceLine.tsx"
 import { TurnOnDialog } from "../components/TurnOnDialog.tsx"
 import { type ScheduleWorld, useScheduleWorld } from "../components/world.ts"
-import { agendaRunsAtom, firingsAtom, preferencesAtom, schedulesAtom } from "../data/atoms.ts"
+import {
+  agendaRunsAtom,
+  firingsAtom,
+  preferencesAtom,
+  presenceAtom,
+  schedulesAtom,
+} from "../data/atoms.ts"
 import {
   AGENDA_DAYS,
   type AgendaRow,
@@ -177,6 +183,7 @@ export const SchedulesPage = () => {
 
   const today = midnightOf(world.now, world.zone)
   const firings = useAtomValue(firingsAtom(today))
+  const presence = useAtomValue(presenceAtom)
   const runs = useAtomValue(agendaRunsAtom)
   const preferences = useAtomValue(preferencesAtom)
 
@@ -209,6 +216,7 @@ export const SchedulesPage = () => {
     now: world.now,
     zone: world.zone,
     days,
+    presence: AsyncResult.isSuccess(presence) ? presence.value : null,
   })
   const agendaRows = agendaRowsOf(agenda)
   const listRows = listOrderOf((all ?? []).filter((entry) => matchesQuery(entry, filter, words)))

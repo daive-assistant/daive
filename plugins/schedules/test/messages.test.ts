@@ -61,4 +61,26 @@ describe("the schedules catalog", () => {
     expect(en["volume.perDay"]({ n: 45 }, f)).toBe("45 runs a day")
     expect(en["volume.perWeek"]({ n: 1 }, f)).toBe("1 run a week")
   })
+
+  it("says the replayed week as screen 2 does, « would have », never « will »", () => {
+    const en = ScheduleMessages.messages.en
+    const f = formatters("en")
+    expect(
+      en["lastWeek.summary"]({ ran: 5, of: 5, onTime: 3, at: "08:00", late: 2, missed: 0 }, f),
+    ).toBe("Ran 5 of 5: 3 at 08:00, 2 when Daive opened")
+    expect(
+      en["lastWeek.summary"]({ ran: 3, of: 4, onTime: 3, at: "", late: 0, missed: 1 }, f),
+    ).toBe("Ran 3 of 4: 3 on time, 1 missed")
+    expect(en["lastWeek.dense"]({ ran: 291, of: 320 }, f)).toBe("Ran 291 of 320 last week")
+    expect(en["lastWeek.short"]({ n: 3 }, f)).toBe("Only 3 days known.")
+    expect(en["lastWeek.none"]).toBe("Last week in Daive appears once Daive has run for a day.")
+    expect(en["sentence.missedOff"]({ day: "Tue", until: "21:10" })).toBe(
+      "Missed on Tue: Daive was not running until 21:10.",
+    )
+    expect(en["agenda.usuallyOffWeekdays"]({ time: "07:00", off: 8, of: 10 }, f)).toBe(
+      "Daive was not running at 07:00 on 8 of the last 10 weekdays",
+    )
+    const all: ReadonlyArray<unknown> = Object.values(en)
+    expect(all.some((one) => typeof one === "string" && /\bwill\b/.test(one))).toBe(false)
+  })
 })
