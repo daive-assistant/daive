@@ -1,4 +1,4 @@
-import type { EventKind, Text } from "@daive/sdk/contracts"
+import { CLOCK_DUE_EVENT, type EventKind, type Text } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import { Banner, EventPicker, IssueList } from "@daive/sdk/ui"
 import { EventConditions, useEventGroups, useEventWords } from "@daive/sdk/web"
@@ -26,7 +26,10 @@ export const EventsSection = ({
   readonly issues: ReadonlyArray<Text>
 }) => {
   const t = useT(AutomationsWebMessages)
-  const groups = useEventGroups(kinds)
+  // A due time is never offered: only a scheduled rule matches one. A rule saved on it still reads.
+  const groups = useEventGroups(
+    kinds === null ? null : kinds.filter((kind) => kind.name !== CLOCK_DUE_EVENT),
+  )
   const wordsOf = useEventWords(kinds)
   return (
     <div className="flex min-w-0 flex-col gap-4">

@@ -1290,9 +1290,12 @@ describe("a rule that starts at a time", () => {
           [skipped.outcome, keyOf(skipped.note)],
           ["skipped", "core.clock.late.tooLate"],
         )
-        // A rule on events never fires on a due time, nor a scheduled one on another's.
+        // A rule on events is never saved on a due time, and a scheduled one never fires on another's.
         yield* (yield* Rules).save("core", daily({ id: "other" }))
-        yield* (yield* Rules).save("core", rule({ id: "on-events", on: ["core.clock.due"] }))
+        const onDue = yield* Effect.flip(
+          (yield* Rules).save("core", rule({ id: "on-events", on: ["core.clock.due"] })),
+        )
+        assert.strictEqual(keyOf(onDue.message), "core.triggers.refused.dueOnEvents")
         const theirs = yield* dueRing(NINE + 2 * DAY, {}, "core/daily")
         yield* firingOf(theirs, "daily", "core")
         const all = yield* (yield* Rules).firings
