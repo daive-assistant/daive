@@ -1,7 +1,7 @@
-import { DraftId, DraftSummary, EventKind, Issue, Refused } from "@daive/sdk/contracts"
+import { DraftId, DraftSummary, EventKind, Issue, LabelledRef, Refused } from "@daive/sdk/contracts"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { AgentDocument } from "./document.ts"
+import { AgentDocument, Subscription } from "./document.ts"
 
 /**
  * An agent as the plugin holds it: its file, and its document when the file decodes. A file that
@@ -32,6 +32,37 @@ export const AgentDraftState = Schema.TaggedUnion({
   Gone: { savedAs: Schema.NullOr(Schema.String) },
 })
 export type AgentDraftState = typeof AgentDraftState.Type
+
+/**
+ * One subscription replayed on the last 30 days of the journal against the runs of its agent
+ * (`RehearseSubscription`): what it would have told Claude, and how often.
+ */
+export const Rehearsal = Schema.Struct({
+  /** The runs of the agent whose sessions could listen in those days. */
+  runs: Schema.Number,
+  /** Of them, those an event reached. */
+  across: Schema.Number,
+  /** The events of its name; of them, those that passed its filter; of those, the ones that reached a run. */
+  matched: Schema.Number,
+  passed: Schema.Number,
+  reached: Schema.Number,
+  /** The newest that reached a run, at most 5: the very letter its session would have read. */
+  hits: Schema.Array(
+    Schema.Struct({
+      at: Schema.Number,
+      target: LabelledRef,
+      run: Schema.String,
+      letter: Schema.String,
+    }),
+  ),
+  /** When none reached a run: the latest that passed, on any target, and its letter. */
+  elsewhere: Schema.NullOr(
+    Schema.Struct({ at: Schema.Number, target: LabelledRef, letter: Schema.String }),
+  ),
+  /** The journal held more of them than a page reads: counted on this many, the latest. */
+  capped: Schema.NullOr(Schema.Number),
+})
+export type Rehearsal = typeof Rehearsal.Type
 
 /** What the agents' pages ask the plugin's server side. */
 export class AgentRpcs extends RpcGroup.make(
@@ -108,6 +139,16 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ListSubscribableEvents", {
     payload: { kinds: Schema.Array(Schema.String) },
     success: Schema.Array(EventKind),
+  }),
+  /**
+   * The last 30 days of the journal replayed against the runs of `agent` for `subscription`, as
+   * the editor holds it (saved or not): `Runs.list` and `Events.view`. Refused when its event is
+   * one no plugin declares.
+   */
+  Rpc.make("RehearseSubscription", {
+    payload: { agent: Schema.String, subscription: Subscription },
+    success: Rehearsal,
+    error: Refused,
   }),
   Rpc.make("OpenAuthor", {
     payload: {

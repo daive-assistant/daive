@@ -1,4 +1,10 @@
-import { type EventKind, eventGrammar, type Issue, type TargetKindInfo } from "@daive/sdk/contracts"
+import {
+  type EventKind,
+  eventGrammar,
+  type Issue,
+  parseFilter,
+  type TargetKindInfo,
+} from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Field, IconButton, Input, Select, Skeleton, Textarea } from "@daive/sdk/ui"
 import { OfferAloneSwitch } from "@daive/sdk/web"
@@ -17,6 +23,7 @@ import {
 } from "../../model/editor.ts"
 import { kindWords } from "../labels.ts"
 import { Anchor, EMPTY_BOX, Hint, Issues } from "./parts.tsx"
+import { RehearsalView } from "./Rehearsal.tsx"
 import type { SectionProps } from "./Sections.tsx"
 
 /** The placeholders every event gives, before its own fields. */
@@ -194,6 +201,17 @@ const SubscriptionRow = ({
           listen={listenOf(subscription)}
         />
       )}
+      <RehearsalView
+        agent={draft.document.name}
+        index={index}
+        subscription={subscription}
+        kind={kind}
+        kindName={kind?.entity === undefined ? "" : kindName(kind.entity)}
+        filterReads={
+          kind === undefined ||
+          parseFilter(eventGrammar(kind), subscription.where ?? "")._tag !== "Error"
+        }
+      />
       {off.length === 0 ? null : (
         <div className="flex flex-col gap-1">
           <Issues issues={off} />
