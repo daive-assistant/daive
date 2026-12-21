@@ -76,10 +76,14 @@ export class Programs extends Context.Service<
     /** The first program found (`placesOf`), with its version; `null` when none is there. */
     readonly find: Effect.Effect<FoundProgram | null>
     /**
-     * Runs `program` with `args`, no shell, with `ChildEnv.base` alone, 15 s at most: whether it
-     * ended well.
+     * Runs `program` with `args`, no shell, with `ChildEnv.base` and `env` alone, 15 s at most:
+     * whether it ended well.
      */
-    readonly run: (program: Place, args: ReadonlyArray<string>) => Effect.Effect<boolean>
+    readonly run: (
+      program: Place,
+      args: ReadonlyArray<string>,
+      env?: Readonly<Record<string, string>>,
+    ) => Effect.Effect<boolean>
   }
 >()("vscode/Programs") {
   static readonly layer = Layer.effect(
@@ -91,10 +95,14 @@ export class Programs extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
 
-      const command = (program: Place, args: ReadonlyArray<string>) =>
+      const command = (
+        program: Place,
+        args: ReadonlyArray<string>,
+        env: Readonly<Record<string, string>> = {},
+      ) =>
         ChildProcess.make(program.path, [...args], {
           cwd: path.dirname(program.path),
-          env: { ...childEnv.base },
+          env: { ...childEnv.base, ...env },
           extendEnv: false,
           stdin: "ignore",
         })
@@ -119,8 +127,8 @@ export class Programs extends Context.Service<
           }
           return null
         })(),
-        run: Effect.fn("vscode.Programs.run")(function* (program, args) {
-          return yield* spawner.exitCode(command(program, args)).pipe(
+        run: Effect.fn("vscode.Programs.run")(function* (program, args, env) {
+          return yield* spawner.exitCode(command(program, args, env)).pipe(
             Effect.timeout(PROGRAM_TIMEOUT),
             Effect.map((code) => code === 0),
             Effect.orElseSucceed(() => false),

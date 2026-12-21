@@ -5,10 +5,60 @@ import { Code, FolderCode } from "lucide-react"
 import { useContext, useEffect } from "react"
 import { VsCodeMessages } from "../messages.ts"
 import { PLUGIN_ID, VsCode } from "../shared/index.ts"
+import { AskTaker } from "./components/AskTaker.tsx"
 import { BesideMissing } from "./components/BesideMissing.tsx"
 import { EditorsSettings } from "./components/EditorsSettings.tsx"
-import { editorsAtom, openAtOf, openEditor, opener, whereNow } from "./data/editors.ts"
+import {
+  addCompanion,
+  companionNow,
+  editorsAtom,
+  openAtOf,
+  openEditor,
+  opener,
+  whereNow,
+} from "./data/editors.ts"
+import { offersCompanion } from "./model/asks.ts"
 import { foldersOf } from "./model/folders.ts"
+
+/** Where this browser keeps that it offered the extension once. */
+const ASKED_KEY = "daive.vscode.companionOffered"
+
+/** Whether this browser already offered to add the extension. */
+const offered = (): boolean => {
+  try {
+    return window.localStorage.getItem(ASKED_KEY) === "1"
+  } catch {
+    return true
+  }
+}
+
+/**
+ * At the first `⧉`, once: the offer to add the Daive extension when my editor lacks it, or to
+ * update it when it is out of date (once a page).
+ */
+const offerCompanion = () => {
+  const { registry, host } = opener
+  if (registry === null || host === null) return
+  const offer = offersCompanion(
+    companionNow(registry),
+    companionNow(registry) === "old" ? opener.offeredUpdate : offered(),
+  )
+  if (offer === null) return
+  if (offer === "add") {
+    try {
+      window.localStorage.setItem(ASKED_KEY, "1")
+    } catch {
+      // A browser that keeps nothing asks again next time.
+    }
+  } else opener.offeredUpdate = true
+  host.toast({
+    title: VsCodeMessages.text(offer === "add" ? "companion.ask" : "companion.outOfDate"),
+    action: {
+      label: VsCodeMessages.text(offer === "add" ? "companion.add" : "companion.update"),
+      onClick: () => addCompanion(registry, host),
+    },
+  })
+}
 
 /**
  * Mounted once by the shell: keeps the editors' state followed, and hands the app's registry and
@@ -30,6 +80,14 @@ const Opener = () => {
   }, [registry, host])
   return null
 }
+
+/** What the plugin keeps mounted: the opener, and the taker of what an editor asks. */
+const Background = () => (
+  <>
+    <Opener />
+    <AskTaker />
+  </>
+)
 
 /** Opens `folder` where the setting says, once the server said where. */
 const openFolder = (folder: string) => {
@@ -75,6 +133,7 @@ export default defineWebPlugin(VsCode, {
         const { registry, host } = opener
         if (registry === null || whereNow(registry) !== "window") return "split"
         openEditor(registry, host, folder, openAtOf(open), "window")
+        if (open !== null) offerCompanion()
         return "handled"
       },
     },
@@ -89,5 +148,5 @@ export default defineWebPlugin(VsCode, {
     },
   ],
   settingsSection: EditorsSettings,
-  background: Opener,
+  background: Background,
 })

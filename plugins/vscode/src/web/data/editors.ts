@@ -17,6 +17,17 @@ export const openEditorAtom = VsCodeClient.mutation("OpenEditor")
 /** Looks for the programs again. */
 export const checkEditorsAtom = VsCodeClient.mutation("CheckEditors")
 
+/** Adds the Daive extension to my editor: only my click calls it. */
+export const addCompanionAtom = VsCodeClient.mutation("AddCompanion")
+
+/** Says that this page got the focus: the next ask of an editor is its. */
+export const focusedAtom = VsCodeClient.mutation("Focused")
+
+/** What the editors ask of the page `client`: the latest ask, each with an id of its own. */
+export const asksAtom = Atom.family((client: string) =>
+  watchAtom(VsCodeClient, "WatchEditorAsks", { client }),
+)
+
 /** What a card asked to open, as the server reads it. Pure. */
 export const openAtOf = (open: SideOpen | null): OpenAt | null =>
   open === null
@@ -67,10 +78,47 @@ export const openEditor = (
 }
 
 /**
+ * Adds the Daive extension to my editor from outside a component (a toast's button): through the
+ * app's registry, its outcome told by a toast.
+ */
+export const addCompanion = (registry: AtomRegistry.AtomRegistry, host: Host | null): void => {
+  const release = registry.mount(addCompanionAtom)
+  registry.set(addCompanionAtom, { payload: undefined })
+  void Effect.runPromiseExit(
+    AtomRegistry.getResult(registry, addCompanionAtom, { suspendOnWaiting: true }),
+  ).then((exit) => {
+    release()
+    if (host === null) return
+    if (Exit.isSuccess(exit)) {
+      host.toast({ title: VsCodeMessages.text("companion.added"), tone: "success" })
+      return
+    }
+    const refused = Exit.findErrorOption(exit)
+    host.toast({
+      title: VsCodeMessages.text("companion.addFailed"),
+      ...(refused._tag === "Some" && refused.value._tag === "Refused"
+        ? { body: refused.value.message }
+        : {}),
+      tone: "danger",
+    })
+  })
+}
+
+/** Whether my editor's extension is missing or out of date, `null` while unknown. */
+export const companionNow = (
+  registry: AtomRegistry.AtomRegistry,
+): "missing" | "old" | "current" | "unknown" | null => {
+  const state = registry.get(editorsAtom)
+  return AsyncResult.isSuccess(state) ? (state.value.mine?.companion ?? null) : null
+}
+
+/**
  * The app's registry and host, as the plugin's `background` keeps them: what `onOpen` and the
  * palette, which are no components, open VS Code with. Empty until the shell mounts it.
  */
 export const opener: {
   registry: AtomRegistry.AtomRegistry | null
   host: Host | null
-} = { registry: null, host: null }
+  /** Whether this page already offered to update the extension. */
+  offeredUpdate: boolean
+} = { registry: null, host: null, offeredUpdate: false }
