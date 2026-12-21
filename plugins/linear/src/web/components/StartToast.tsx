@@ -46,6 +46,32 @@ export const useStart = () => {
   )
 }
 
+/**
+ * `Start` on the checked issues: the launch dialog in batch mode, one run per issue under one
+ * `group`, each planned for itself (its branch, its folder). The runs the queue holds show in
+ * `Up next` with their reason. With one issue it is the plain `Start`, and its toast.
+ */
+export const useStartMany = () => {
+  const launch = useLaunch()
+  const start = useStart()
+  return useCallback(
+    (issues: ReadonlyArray<Pick<Issue, "id" | "key">>) => {
+      const [only, ...rest] = issues
+      if (only === undefined) return
+      if (rest.length === 0) {
+        start(only)
+        return
+      }
+      launch({
+        targets: issues.map((issue) => ({ kind: ISSUE_KIND, id: issue.id })),
+        subject: START,
+        batch: true,
+      })
+    },
+    [launch, start],
+  )
+}
+
 /** One `Start` waiting for its run: the toast once it is seen, if Linear is behind. */
 const Waiting = ({ start }: { readonly start: PendingStart }) => {
   const result = useAtomValue(issueAtom(start.key))
