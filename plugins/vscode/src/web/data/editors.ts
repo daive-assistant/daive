@@ -49,6 +49,11 @@ export const asksAtom = Atom.family((client: string) =>
   watchAtom(VsCodeClient, "WatchEditorAsks", { client }),
 )
 
+/** The errors an open window sees on the lines Claude wrote in a session's files. */
+export const problemsAtom = Atom.family((session: string) =>
+  watchAtom(VsCodeClient, "WatchProblems", { session }),
+)
+
 /** What a card asked to open, as the server reads it. Pure. */
 export const openAtOf = (open: SideOpen | null): OpenAt | null =>
   open === null

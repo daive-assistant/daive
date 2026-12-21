@@ -15,6 +15,7 @@ import { AskTaker } from "./components/AskTaker.tsx"
 import { BesideSide, fullScreenRouteOf } from "./components/BesideSide.tsx"
 import { EditorLayer } from "./components/EditorLayer.tsx"
 import { EditorsSettings } from "./components/EditorsSettings.tsx"
+import { ProblemsStrip } from "./components/ProblemsStrip.tsx"
 import {
   addCompanion,
   companionNow,
@@ -173,6 +174,7 @@ export default defineWebPlugin(VsCode, {
       search: searchFolders,
     },
   ],
+  sessionStrips: [{ id: `${PLUGIN_ID}.problems`, component: ProblemsStrip }],
   settingsSection: EditorsSettings,
   background: Background,
 })

@@ -80,6 +80,12 @@ export const VsCodeMessages = defineMessages("vscode", {
       `${p.program} didn't add the Daive extension.`,
     "refused.unanswered": "VS Code didn't answer.",
     "refused.notShown": "VS Code couldn't show the file.",
+    "problems.count": (p: { count: number }, f: Formatters) =>
+      `${f.plural(p.count, { one: "1 problem", other: `${f.number(p.count)} problems` })} on lines Claude wrote`,
+    "problems.more": (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, { one: "and 1 more", other: `and ${f.number(p.count)} more` }),
+    "problems.fix": "Ask Claude to fix them",
+    "problems.ask": "Fix these problems on lines you wrote:",
     "refused.settingsLater":
       "My VS Code settings are copied once VS Code runs beside the conversation.",
   },

@@ -17,9 +17,11 @@ declare module "vscode" {
       readonly ThemeColor: typeof ThemeColor
       readonly StatusBarAlignment: typeof StatusBarAlignment
       readonly MarkdownString: typeof MarkdownString
+      readonly DiagnosticSeverity: typeof DiagnosticSeverity
       readonly window: typeof window
       readonly workspace: typeof workspace
       readonly commands: typeof commands
+      readonly languages: typeof languages
       readonly extensions: typeof extensions
       readonly debug: typeof debug
     }

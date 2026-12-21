@@ -10,8 +10,10 @@
  * from `<user-home>/extension-host-commands.jsonl` (`{ command, args? }` runs a command,
  * `{ focus: true }` gives the window the focus, `{ cursor: <line> }` moves the active editor's
  * cursor, `{ touch: true }` is a key of mine in the active editor, `{ dirty: <file> }` gives a file
- * text I have not saved, `{ click: <text> }` clicks the status bar item whose text has `<text>`),
- * each line once. The status bar items it shows are told as `statusItem` events. An open document is read again when its file changes on the disk. It stops when no
+ * text I have not saved, `{ click: <text> }` clicks the status bar item whose text has `<text>`,
+ * `{ diagnostics: { file, items: [{ line, message, severity?, source? }] } }` gives a file the
+ * problems a language server would, `line` from 1 and `severity` `0` (an error) by default), each
+ * line once. The status bar items it shows are told as `statusItem` events. An open document is read again when its file changes on the disk. It stops when no
  * Daive of its rendezvous (`DAIVE_COMPANION_DIR`) runs anymore, when its folder is gone, and after
  * 15 minutes at most: a test leaves no process behind.
  *
@@ -214,6 +216,17 @@ const activeEditor = emitter<Editor | undefined>()
 const visibleEditors = emitter<ReadonlyArray<Editor>>()
 const selectionChanged = emitter<{ readonly textEditor: Editor; readonly kind?: number }>()
 const documentChanged = emitter<{ readonly document: Document }>()
+const diagnosticsChanged = emitter<{ readonly uris: ReadonlyArray<Uri> }>()
+
+interface Diagnostic {
+  readonly range: Range
+  readonly message: string
+  readonly severity: number
+  readonly source?: string
+}
+
+/** The problems of each file, as a test gave them. */
+const diagnostics = new Map<string, ReadonlyArray<Diagnostic>>()
 let active: Editor | undefined
 let decorationTypes = 0
 
@@ -319,6 +332,7 @@ const vscode = {
   ThemeColor,
   MarkdownString,
   StatusBarAlignment: { Left: 1, Right: 2 },
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
   window: {
     get activeTextEditor() {
       return active
@@ -441,6 +455,10 @@ const vscode = {
         : Promise.resolve(callback(...rest))
     },
   },
+  languages: {
+    getDiagnostics: (uri: Uri): ReadonlyArray<Diagnostic> => diagnostics.get(uri.fsPath) ?? [],
+    onDidChangeDiagnostics: diagnosticsChanged.event,
+  },
   extensions: {
     getExtension: (id: string) =>
       id !== "vscode.git"
@@ -514,6 +532,15 @@ const runCommands = () => {
       readonly touch?: boolean
       readonly dirty?: string
       readonly click?: string
+      readonly diagnostics?: {
+        readonly file: string
+        readonly items: ReadonlyArray<{
+          readonly line: number
+          readonly message: string
+          readonly severity?: number
+          readonly source?: string
+        }>
+      }
     }
     if (asked.folder !== undefined && asked.folder !== folder) continue
     if (asked.focus === true) windowState.fire({ focused: true })
@@ -532,6 +559,20 @@ const runCommands = () => {
         documentChanged.fire({ document })
         log({ event: "dirtied", file: path })
       })
+    }
+    if (asked.diagnostics !== undefined) {
+      const { file, items } = asked.diagnostics
+      diagnostics.set(
+        file,
+        items.map((item) => ({
+          range: new Range(item.line - 1, 0, item.line - 1, 1),
+          message: item.message,
+          severity: item.severity ?? 0,
+          ...(item.source === undefined ? {} : { source: item.source }),
+        })),
+      )
+      diagnosticsChanged.fire({ uris: [fileUri(file)] })
+      log({ event: "diagnosed", file, count: items.length })
     }
     if (asked.click !== undefined) {
       const text = asked.click

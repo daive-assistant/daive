@@ -17,7 +17,7 @@ import {
 } from "effect"
 import { VsCodeMessages } from "../../messages.ts"
 import type { FromEditor } from "../../shared/companion.ts"
-import type { EditorAsk, EditorWindow, OpenAt } from "../../shared/index.ts"
+import type { EditorAsk, EditorWindow, OpenAt, Problems } from "../../shared/index.ts"
 import { type CompanionConnection, CompanionSocket } from "../adapters/CompanionSocket.ts"
 import {
   folderHolding,
@@ -28,6 +28,14 @@ import {
   sessionsIn,
   takerOf,
 } from "../domain/asks.ts"
+import {
+  forgetSession,
+  forgetWindow,
+  type ProblemsBySession,
+  problemsFor,
+  reportProblems,
+  turnStarted,
+} from "../domain/problems.ts"
 import { trailMessagesOf } from "../domain/trail.ts"
 import { CompanionPackage } from "./CompanionPackage.ts"
 
@@ -105,6 +113,11 @@ export class Companions extends Context.Service<
     readonly asks: (client: string) => Stream.Stream<EditorAsk>
     /** The page `client` got the focus, or became visible: the next ask is its. */
     readonly focused: (client: string) => Effect.Effect<void>
+    /**
+     * The errors an open window sees on the lines Claude wrote in `session`'s files, at once and
+     * then at every change: replaced at each message of a window, emptied when a turn starts.
+     */
+    readonly problems: (session: string) => Stream.Stream<Problems>
   }
 >()("vscode/Companions") {
   static readonly layer = Layer.effect(
@@ -129,6 +142,10 @@ export class Companions extends Context.Service<
       const followers = yield* FiberMap.make<number>()
       let order = 0
       const nextOrder = () => ++order
+      /** The problems the windows see, by session; in memory only. */
+      const problems = yield* SubscriptionRef.make<ProblemsBySession>(new Map())
+      /** The files Claude's edits of each session touched, resolved: whose problems are its. */
+      const touched = new Map<string, Set<string>>()
 
       /** `folder` with its links followed; as it is when it cannot be. */
       const real = (folder: string) =>
@@ -245,6 +262,9 @@ export class Companions extends Context.Service<
             Stream.groupedWithin(TRAIL_AT_ONCE, TRAIL_WITHIN),
             Stream.runForEach((group) =>
               Effect.gen(function* () {
+                const files = touched.get(session) ?? new Set<string>()
+                for (const edit of group) files.add(yield* real(edit.file))
+                touched.set(session, files)
                 const messages = trailMessagesOf(session, titles.get(session) ?? "", group, reset)
                 reset = false
                 for (const message of messages) yield* connection.send(message)
@@ -332,15 +352,25 @@ export class Companions extends Context.Service<
                 session: message.session,
                 seq: message.seq,
               })
-            default:
-              // The problems: not this step's.
-              return
+            case "Problems": {
+              const file = path.isAbsolute(message.file)
+                ? yield* real(message.file)
+                : path.resolve(window.folder, message.file)
+              const held = sessionsIn(window.folder, yield* placesOf(yield* sessions.list))
+              const touching = held.filter((id) => touched.get(id)?.has(file) === true)
+              return yield* SubscriptionRef.update(problems, (all) =>
+                reportProblems(all, connection.id, file, message.items, held, touching),
+              )
+            }
           }
         })
 
       const closed = (connection: CompanionConnection) =>
         Effect.andThen(
-          FiberMap.remove(followers, connection.id),
+          Effect.andThen(
+            FiberMap.remove(followers, connection.id),
+            SubscriptionRef.update(problems, (all) => forgetWindow(all, connection.id)),
+          ),
           SubscriptionRef.update(windows, (all) => {
             if (!all.has(connection.id)) return all
             const next = new Map(all)
@@ -350,6 +380,23 @@ export class Companions extends Context.Service<
         )
 
       yield* socket.serve({ message, closed })
+
+      // A turn that starts empties its session's problems: what a window saw was of the last one.
+      yield* Effect.gen(function* () {
+        const statuses = new Map<string, string>()
+        yield* sessions.changes.pipe(
+          Stream.runForEach((all) =>
+            Effect.gen(function* () {
+              for (const session of all) {
+                if (turnStarted(statuses.get(session.id), session.status)) {
+                  yield* SubscriptionRef.update(problems, (now) => forgetSession(now, session.id))
+                }
+                statuses.set(session.id, session.status)
+              }
+            }),
+          ),
+        )
+      }).pipe(Effect.forkIn(scope))
 
       /** The connected windows, mine or beside, that hold `folder`, the latest first. */
       const holding = (folder: string, beside: boolean) =>
@@ -451,6 +498,17 @@ export class Companions extends Context.Service<
                   if (state.queues.size === 0) clients.delete(client)
                 }),
             ),
+          ),
+        problems: (session) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const summary = (yield* sessions.list).find((one) => one.id === session)
+              const cwd = summary === undefined ? null : yield* real(summary.cwd)
+              return SubscriptionRef.changes(problems).pipe(
+                Stream.map((all) => problemsFor(all, session, cwd)),
+                Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+              )
+            }),
           ),
         focused: Effect.fn("vscode.Companions.focused")(function* (client) {
           yield* Effect.sync(() => {

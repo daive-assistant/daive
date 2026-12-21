@@ -1,6 +1,6 @@
 import { Refused } from "@daive/sdk/contracts"
 import { defineServerPlugin } from "@daive/sdk/server"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer } from "effect"
 import { VsCodeMessages } from "../messages.ts"
 import { VsCode, VsCodeRpcs } from "../shared/index.ts"
 import { CompanionSocket } from "./adapters/CompanionSocket.ts"
@@ -12,12 +12,13 @@ import { MyEditor } from "./application/MyEditor.ts"
 import { Programs } from "./ports/Programs.ts"
 
 /**
- * The RPCs. What later steps bring answers as little as it can until then: no window reports a
- * problem (`WatchProblems`), and my settings are refused (`UseMySettings`).
+ * The RPCs. What a later step brings answers as little as it can until then: my settings are
+ * refused (`UseMySettings`).
  */
 const Handlers = VsCodeRpcs.toLayer(
   Effect.gen(function* () {
     const editors = yield* Editors
+    const companions = yield* Companions
     return {
       WatchEditors: () => editors.watch,
       OpenEditor: ({ folder, at, where }) => editors.open(folder, at, where),
@@ -28,7 +29,7 @@ const Handlers = VsCodeRpcs.toLayer(
         Effect.fail(new Refused({ message: VsCodeMessages.text("refused.settingsLater") })),
       WatchEditorAsks: ({ client }) => editors.asks(client),
       Focused: ({ client }) => editors.focused(client),
-      WatchProblems: () => Stream.concat(Stream.make([]), Stream.never),
+      WatchProblems: ({ session }) => companions.problems(session),
     }
   }),
 )
