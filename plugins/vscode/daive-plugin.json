@@ -1,0 +1,6 @@
+{
+  "id": "vscode",
+  "name": "VS Code",
+  "description": "Opens each file Claude touches in my VS Code, at the line it wrote.",
+  "category": "tooling"
+}
