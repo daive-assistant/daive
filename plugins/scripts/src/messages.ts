@@ -72,6 +72,8 @@ export const ScriptMessages = defineMessages("scripts", {
     "guard.write": (p: { label: string }) => `Writes without asking me: ${p.label}`,
     "guard.byAutomation": "Started by my automation",
     "guard.byPlugin": "Started by a plugin",
+    "dryRun.before": "Only writes through Daive are held. The script's own commands run for real.",
+    "dryRun.after": "The script's own commands and network calls were not held.",
     "guard.run": "Run it",
     "guard.skip": "Do not run",
     "guard.authorWriting":

@@ -80,6 +80,12 @@ export const returnedLine = (
  * Everything comes from the one reading that was judged (`Scripts.reading`): the files the process
  * may load, and the writes it may make. A `script.json` that changes later gives the run nothing.
  *
+ * A dry run of a script (`Grant.shadow`) is the one my launch of it does not leave a trace of: its
+ * state is a copy forgotten at its end, my launch approves nothing (no folder is approved by an
+ * essay), and what it writes through Daive is held by the core's doors. Its own code is not held:
+ * a command, a file or a network call it makes is real, which `dryRunNotice` says before the
+ * launch and on the run's page, and `dryRun` of `daive:core` lets it hold itself back.
+ *
  * A script with issues does not start; a script does not launch itself, not even through another
  * script (a run of it among the run's parents), and scripts launch one
  * another `SCRIPT_LIMITS.maxDepth` deep at most. What the script then does toward the outside is
@@ -137,12 +143,13 @@ export const makeScriptKind = Effect.gen(function* () {
           writes: writes.length > 0,
         })
         if (admission._tag === "start") {
-          if (admission.record) {
+          // A dry run approves nothing: what my launch would record, it leaves for a real one.
+          if (admission.record && !scope.run.grant.shadow) {
             yield* approvals
               .approve(name, now.fingerprints)
               .pipe(Effect.mapError((refused) => failed(refused.message)))
           }
-          return { ...now, writes: admission.writes ? writes : [] }
+          return { ...now, writes: admission.writes && !scope.run.grant.shadow ? writes : [] }
         }
         const change = yield* approvals.changeOf(name, now.fingerprints)
         const answer = yield* scope.confirm({
@@ -161,13 +168,16 @@ export const makeScriptKind = Effect.gen(function* () {
             ScriptMessages.text(change.unseen ? "guard.unseenRefused" : "guard.changedRefused"),
           )
         }
-        // My yes is to the folder the card read: one that changed since is asked again.
+        // My yes is to the folder the card read: one that changed since is asked again. In a dry
+        // run it lets the code start and approves nothing.
         const after = yield* read(name)
         if (sameFolder(after.fingerprints, now.fingerprints)) {
-          yield* approvals
-            .approve(name, now.fingerprints)
-            .pipe(Effect.mapError((refused) => failed(refused.message)))
-          return { ...now, writes }
+          if (!scope.run.grant.shadow) {
+            yield* approvals
+              .approve(name, now.fingerprints)
+              .pipe(Effect.mapError((refused) => failed(refused.message)))
+          }
+          return { ...now, writes: scope.run.grant.shadow ? [] : writes }
         }
       }
     })
@@ -225,6 +235,7 @@ export const makeScriptKind = Effect.gen(function* () {
           inputs: Object.fromEntries(scope.inputs.map((input) => [input.name, input.value])),
           target: Object.values(run.targets).flat()[0] ?? null,
           modules: yield* editorFiles.modules,
+          dryRun: run.grant.shadow,
           call: judged.call,
           onLog: scope.log,
           timeout: timeoutOf(judged.file),
@@ -248,6 +259,9 @@ export const makeScriptKind = Effect.gen(function* () {
     Effect.gen(function* () {
       // As judged: the only files the script's process loads, the only writes that do not ask.
       const { script, fingerprints, writes } = yield* admitted(scope)
+      // A dry run is admitted with no write approved beforehand (the core's doors hold them all
+      // anyway), and keeps the script's state in a copy of its own, as a test does.
+      const dry = scope.run.grant.shadow
       const folder = yield* scripts
         .folderOf(script.name)
         .pipe(Effect.mapError((refused) => failed(refused.message)))
@@ -256,7 +270,11 @@ export const makeScriptKind = Effect.gen(function* () {
         file: script.file,
         folder,
         fingerprints,
-        call: yield* calls.open(scope, { script: script.name, writes, state: "own" }),
+        call: yield* calls.open(scope, {
+          script: script.name,
+          writes,
+          state: dry ? "copy" : "own",
+        }),
       })
     })
 
@@ -296,6 +314,12 @@ export const makeScriptKind = Effect.gen(function* () {
       Stream.map((all) => all.map(actionDefOfScript)),
     ),
     unlisted: tests.unlisted,
+    // Its writes through Daive go by the core's doors, which hold them; its own code is not held.
+    dryRuns: true,
+    dryRunNotice: {
+      before: ScriptMessages.text("dryRun.before"),
+      after: ScriptMessages.text("dryRun.after"),
+    },
     // Its folder as it is now, against my approval: what Claude's card warns of. A folder that
     // cannot be read says nothing here; its run says why.
     unapproved: (name) =>

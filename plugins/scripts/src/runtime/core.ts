@@ -44,6 +44,7 @@ export interface TargetRef {
 interface Context {
   readonly cwd: string
   readonly target: TargetRef | null
+  readonly dryRun: boolean
 }
 
 const readJson = (file: string | undefined): unknown => {
@@ -67,13 +68,14 @@ const isTargetRef = (value: unknown): value is TargetRef => {
 
 const context: Context = (() => {
   const found = readJson(process.env.DAIVE_CONTEXT) as
-    | { cwd?: unknown; target?: unknown }
+    | { cwd?: unknown; target?: unknown; dryRun?: unknown }
     | undefined
   return {
     cwd: typeof found?.cwd === "string" ? found.cwd : process.cwd(),
     target: isTargetRef(found?.target)
       ? { kind: found.target.kind, id: found.target.id, label: found.target.label }
       : null,
+    dryRun: found?.dryRun === true,
   }
 })()
 
@@ -90,6 +92,14 @@ export const input: Readonly<Record<string, unknown>> =
 
 /** The run's target (its first), or `null` when it was launched on none. */
 export const target: TargetRef | null = context.target
+
+/**
+ * This run is a dry run: Daive holds what the script writes through it (a function of a plugin,
+ * a tool, what Claude asks permission for) and keeps its state in a copy that is forgotten at the
+ * end. It holds nothing else: the script's own commands, files and network calls are real, so a
+ * script that must not act in a dry run tests this and holds itself back.
+ */
+export const dryRun: boolean = context.dryRun
 
 /**
  * The folder the script works in: the checkout its run is placed in (a worktree, or the
@@ -786,6 +796,7 @@ export interface Daive {
   readonly input: Readonly<Record<string, unknown>>
   readonly target: TargetRef | null
   readonly cwd: string
+  readonly dryRun: boolean
   readonly log: typeof log
   readonly exec: typeof exec
   readonly $: Dollar
@@ -805,6 +816,7 @@ export const daive: Daive = Object.freeze({
   input,
   target,
   cwd,
+  dryRun,
   log,
   exec,
   $,

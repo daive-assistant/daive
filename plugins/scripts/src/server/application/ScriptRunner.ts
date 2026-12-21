@@ -67,6 +67,8 @@ export interface ScriptExecution {
   readonly inputs: Readonly<Record<string, Value>>
   /** The run's target (its first): `target` of `daive:core`. */
   readonly target: LabelledRef | null
+  /** The run is a dry run: `dryRun` of `daive:core`, so that the script may hold itself back. */
+  readonly dryRun?: boolean
   /**
    * The generated modules it may import, by id (`actions` for `daive:actions`, a plugin's id for
    * `daive:<plugin>`), as files. `daive:core` is the runtime's, always there.
@@ -183,6 +185,7 @@ export class ScriptRunner extends Context.Service<
           program: pathToFileURL(path.join(execution.folder, SCRIPT_PROGRAM)).href,
           answer: files.answer,
           cwd: execution.cwd,
+          dryRun: execution.dryRun === true,
           target:
             execution.target === null
               ? null

@@ -124,7 +124,21 @@ describe("a script that calls an agent", () => {
           const sessions = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
             all.some((one) => one.id === session && one.pending.length > 0),
           )
-          const asked = sessions.find((one) => one.id === session)?.pending[0]
+          // The scripted review first asks to run the tests (a command, which I allow), then posts.
+          const command = sessions.find((one) => one.id === session)?.pending[0]
+          if (command === undefined) return yield* Effect.die("nothing was asked")
+          assert.strictEqual(command.tool, "Bash")
+          yield* core.AnswerPermission({
+            id: session,
+            requestId: command.id,
+            decision: new Allow({ always: false }),
+          })
+          const posting = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some(
+              (one) => one.id === session && one.pending.some((ask) => ask.tool !== command.tool),
+            ),
+          )
+          const asked = posting.find((one) => one.id === session)?.pending[0]
           if (asked === undefined) return yield* Effect.die("nothing was asked")
           assert.strictEqual(asked.tool, "mcp__daive__gitlab_post_review")
           assert.strictEqual(asked.preview?.operation, "gitlab.post_review")

@@ -31,7 +31,10 @@ export const SOCKET_FILE = "calls.sock"
 /** The `HOME` of an isolated script, in the execution's folder. */
 export const ISOLATED_HOME = "home"
 
-/** What the harness reads of the execution's context; `daive:core` reads `cwd` and `target`. */
+/**
+ * What the harness reads of the execution's context; `daive:core` reads `cwd`, `target` and
+ * `dryRun`.
+ */
 export interface ProgramContext {
   /** The script's module, as a `file:` URL. */
   readonly program: string
@@ -40,6 +43,8 @@ export interface ProgramContext {
   /** Where the script works: its commands run there. */
   readonly cwd: string
   readonly target: { readonly kind: string; readonly id: string; readonly label: string } | null
+  /** The run is a dry run (`Grant.shadow`): what the script writes through Daive is held. */
+  readonly dryRun: boolean
 }
 
 /** The specifier of the runtime's own module. */

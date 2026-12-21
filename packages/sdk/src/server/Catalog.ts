@@ -297,6 +297,12 @@ export interface ActionKind {
    */
   readonly dryRuns?: true
   /**
+   * What its code does that a dry run does not hold (a script's own commands, files and network
+   * calls: Daive only holds what passes through it), told before the launch (`before`) and on the
+   * run's page (`after`). Left out: nothing to add to what every dry run says.
+   */
+  readonly dryRunNotice?: { readonly before: Text; readonly after: Text }
+  /**
    * The page of Daive where I edit the definition `def` (its editor), or `null`: the catalog gives
    * it as `Launchable.editor` when it is a page of Daive.
    */

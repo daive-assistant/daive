@@ -412,10 +412,10 @@ const LaunchBody = ({
    * Its kind says it can run dry, and it does more than read: "Dry run" is offered, which holds
    * what it would write through Daive (`LaunchRequest.shadow`).
    */
-  const dryRunnable =
-    !session &&
-    launchable.effects !== "read" &&
-    catalog.actionKinds.some((one) => one.kind === launchable.subject.kind && one.dryRuns === true)
+  const dryRunKind = catalog.actionKinds.find(
+    (one) => one.kind === launchable.subject.kind && one.dryRuns === true,
+  )
+  const dryRunnable = !session && launchable.effects !== "read" && dryRunKind !== undefined
 
   /**
    * Launches what is planned; `start` (Start now) is how it leaves the queue; `dry`, as a dry run,
@@ -777,6 +777,11 @@ const LaunchBody = ({
           needs={sentences}
           onLeave={closeLaunch}
         />
+        {dryRunnable && dryRunKind?.dryRunNotice !== undefined ? (
+          <LaunchNote icon={FlaskConical}>
+            <TextView text={dryRunKind.dryRunNotice.before} />
+          </LaunchNote>
+        ) : null}
         {refused === null ? null : (
           <Banner tone="danger" icon={CircleAlert}>
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
