@@ -6,6 +6,7 @@ import {
   lateChoiceOf,
   latePolicyOf,
   localInputOf,
+  sentenceRead,
   toggledDay,
   WHEN_KINDS,
   whenOfKind,
@@ -66,5 +67,22 @@ describe("the moment a person picks", () => {
     assert.strictEqual(lateChoiceOf(DEFAULT_LATE), "within720")
     assert.isNull(lateChoiceOf({ run: "once", within: 90 }))
     assert.strictEqual(lateChoiceOf({ run: "skip", within: 30 }), "skip")
+  })
+
+  it("sets the moment from a sentence typed at its head, or says it cannot", () => {
+    assert.deepStrictEqual(sentenceRead("every weekday at 9", NOW, "Europe/Paris"), {
+      _tag: "Read",
+      when: { _tag: "Days", days: ["mon", "tue", "wed", "thu", "fri"], at: ["09:00"] },
+      assumedTime: false,
+    })
+    assert.deepStrictEqual(sentenceRead("every monday", NOW, "Europe/Paris"), {
+      _tag: "Read",
+      when: { _tag: "Days", days: ["mon"], at: ["09:00"] },
+      assumedTime: true,
+    })
+    assert.deepStrictEqual(sentenceRead("  ", NOW, "Europe/Paris"), { _tag: "Empty" })
+    assert.deepStrictEqual(sentenceRead("fix the pipeline", NOW, "Europe/Paris"), {
+      _tag: "Unread",
+    })
   })
 })

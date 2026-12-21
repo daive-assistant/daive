@@ -240,6 +240,11 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "countdown.at": (p: { at: number }, f: Formatters) => `at ${f.dateTime(p.at)}`,
     /** The moment of a schedule (`WhenField`): its kind, its parts, its preview. */
     "when.runs": "Runs",
+    "when.sentence": "Say when",
+    "when.sentencePlaceholder": "Every weekday at 9, every 15 minutes, tomorrow at 14:00",
+    "when.sentenceUnread":
+      "I can’t read a moment in this, so it did not change. Try “every weekday at 9”, “every 15 minutes” or “tomorrow at 14:00”.",
+    "when.sentenceAssumed": "09:00, not said.",
     "when.kind.Once": "Once",
     "when.kind.Every": "Every few minutes",
     "when.kind.Days": "On some days",

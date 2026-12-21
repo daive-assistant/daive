@@ -1,5 +1,5 @@
 import { Plus, X } from "lucide-react"
-import { useId } from "react"
+import { useId, useState } from "react"
 import {
   ClockMessages,
   perDayOf,
@@ -19,6 +19,7 @@ import {
   atOfLocalInput,
   browserZone,
   localInputOf,
+  sentenceRead,
   toggledDay,
   WHEN_KINDS,
   type WhenKind,
@@ -95,7 +96,9 @@ export interface WhenFieldProps {
 }
 
 /**
- * A moment, as a person says it (S6): its kind (Once, Every few minutes, On some days, Every month,
+ * A moment, as a person says it (S6). At its head, a sentence ("every weekday at 9"): what it
+ * reads (`whenWordsOf`) sets the moment, and the controls under it follow; one it cannot read
+ * leaves the moment as it was and says so. Under it, its kind (Once, Every few minutes, On some days, Every month,
  * Cron expression), its parts, then the sentence it makes, how often it runs on a day, its next
  * times and why it cannot be kept, computed here, in the browser's zone: no server is asked. It
  * says that Daive runs it only while it is open and the machine is awake.
@@ -107,6 +110,13 @@ export const WhenField = ({ value, onChange, zone }: WhenFieldProps) => {
   const now = useNow()
   const id = useId()
   const here = zone ?? browserZone()
+  const [sentence, setSentence] = useState("")
+  const read = sentenceRead(sentence, now, here)
+  const say = (typed: string) => {
+    setSentence(typed)
+    const next = sentenceRead(typed, now, here)
+    if (next._tag === "Read") onChange(next.when)
+  }
   const issue = whenIssue(value, here, now)
   const next = issue === null ? upcoming(value, now, PREVIEW, here) : []
   const perDay = value._tag === "Once" || issue !== null ? null : perDayOf(value, here)
@@ -254,6 +264,31 @@ export const WhenField = ({ value, onChange, zone }: WhenFieldProps) => {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <Input
+          aria-label={t("when.sentence")}
+          aria-describedby={read._tag === "Empty" ? undefined : `${id}-sentence`}
+          aria-invalid={read._tag === "Unread" || undefined}
+          placeholder={t("when.sentencePlaceholder")}
+          value={sentence}
+          onChange={(event) => say(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              say(sentence)
+            }
+          }}
+        />
+        {read._tag === "Unread" ? (
+          <span id={`${id}-sentence`} role="status" className="text-small text-danger">
+            {t("when.sentenceUnread")}
+          </span>
+        ) : read._tag === "Read" && read.assumedTime ? (
+          <span id={`${id}-sentence`} className="text-small text-secondary">
+            {t("when.sentenceAssumed")}
+          </span>
+        ) : null}
+      </div>
       <Select<WhenKind>
         aria-label={t("when.runs")}
         className="w-60"

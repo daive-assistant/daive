@@ -211,7 +211,7 @@ export const RULES: ReadonlyArray<Rule> = [
     // A component of the web drawn by its test (happy-dom): what the web imports, and the DOM's
     // React to mount it.
     name: "sdk/web, the tests of its components",
-    files: "packages/sdk/src/web/*.test.tsx",
+    files: "packages/sdk/src/web/**/*.test.tsx",
     allow: [
       EFFECT,
       ATOM_REACT,
