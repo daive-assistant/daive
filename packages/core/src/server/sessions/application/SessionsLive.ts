@@ -170,6 +170,7 @@ import {
   PARKED,
   type TurnRefused,
 } from "../ports/ClaudeCode.ts"
+import { FirstTurn } from "../ports/FirstTurn.ts"
 import { JournalCursor, type JournalReads } from "../ports/JournalCursor.ts"
 import {
   type SessionNoticeKind,
@@ -200,6 +201,8 @@ const INTERRUPT_SECONDS = 5
 
 /** How long the plan's limits are given to be read for a refusal that told no time. */
 const REFUSAL_QUOTA_SECONDS = 30
+/** How long a first turn waits for what begins with it (`FirstTurn`) before Claude reads it. */
+const FIRST_TURN_WAIT = "5 seconds"
 
 /**
  * The rhythm of the turns paused for want of quota: how often they are looked at, how long past
@@ -407,6 +410,8 @@ export const SessionsService = Layer.effectContext(
       yield* Effect.serviceOption(JournalCursor),
       (): JournalReads => ({ happened: () => Effect.succeed(null) }),
     )
+    // Optional: a test of the sessions alone has no review, which nothing begins.
+    const firstTurn = Option.getOrNull(yield* Effect.serviceOption(FirstTurn))
     const redactor = yield* Redactor
     const wouldDos = yield* WouldDos
     const gate = yield* PluginGate
@@ -1694,7 +1699,23 @@ export const SessionsService = Layer.effectContext(
     /** Opens the process of the turn `one` began (or keeps its own), and sends it `text`. */
     const openAndSend = (one: Held, text: string) =>
       Effect.gen(function* () {
-        const process = (yield* freshProcess(one)) ?? (yield* openProcess(one))
+        // A first turn: what begins with it (the review's start) runs while the process opens,
+        // and Claude reads the message once both are done, or after 5 s.
+        const begins =
+          firstTurn === null || one.session.started
+            ? Effect.void
+            : firstTurn
+                .begins(one.session)
+                .pipe(Effect.timeoutOption(FIRST_TURN_WAIT), Effect.asVoid)
+        const [process] = yield* Effect.all(
+          [
+            Effect.flatMap(freshProcess(one), (found) =>
+              found === null ? openProcess(one) : Effect.succeed(found),
+            ),
+            begins,
+          ],
+          { concurrency: 2 },
+        )
         yield* process.conversation.send(text)
         yield* update(one, {
           status: pendingOf(one).length > 0 ? "waiting" : "running",

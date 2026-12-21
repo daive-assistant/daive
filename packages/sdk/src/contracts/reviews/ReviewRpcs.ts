@@ -41,4 +41,6 @@ export class ReviewRpcs extends RpcGroup.make(
     payload: { session, round: Schema.String },
     error: Refused,
   }),
+  /** Marks `tree`, what the page showed (`SessionReview.tree`), as my last look. */
+  Rpc.make("MarkReviewSeen", { payload: { session, tree: TreeId }, error: Refused }),
 ) {}

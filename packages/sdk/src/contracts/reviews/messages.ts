@@ -22,6 +22,8 @@ export const ReviewsMessages = defineMessages("core.reviews", {
     roundUnknown: "This review is no longer kept.",
     roundDelivered: "Claude already got this review.",
     roundQueued: "This review still waits for its turn.",
+    /** `MarkReviewSeen` on a tree Daive no longer holds. */
+    treeUnknown: "Daive no longer has what this page showed. Refresh it.",
     "unread.tooLarge": "This file is over 1 MiB: Daive does not read it.",
     "unread.unreadable": "Daive could not read this file.",
     "unread.outside": "This path is outside the session's folder.",

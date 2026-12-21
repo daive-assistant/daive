@@ -10,6 +10,7 @@ import { conversation, step } from "@daive/sdk/sandbox"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Stream } from "effect"
+import { GitRunner } from "../../../src/server/workspaces/index.ts"
 import { coreClient, HeldSessions, Scripted, TestApp } from "../../../src/testing/index.ts"
 import { eventually, first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -395,6 +396,91 @@ describe("my review of a session", () => {
           )
         }).pipe(Effect.provide(daive), Effect.scoped)
       }),
+    ),
+  )
+
+  it.live("reads all changes since the first message, and since my last look", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const fs = yield* FileSystem.FileSystem
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        // Before the first message: no start, against HEAD.
+        const before = yield* client.ReadSessionReview({ session: id, base: "all" })
+        assert.strictEqual(before.base.used, "head")
+
+        yield* client.SendToSession({ id, text: "/conversation review-loop" })
+        const all = yield* eventually(
+          client.ReadSessionReview({ session: id, base: "seen" }),
+          (review) => review.diff.files.length === 3,
+        )
+        // Never looked: "seen" reads from the start, which was taken before Claude wrote.
+        assert.strictEqual(all.base.used, "start")
+        assert.isFalse(all.base.rewritten)
+        assert.isNotNull(all.tree)
+        // What was there before the session is not its change.
+        assert.deepStrictEqual(all.diff.files.map((file) => [file.path, file.status]).toSorted(), [
+          ["src/api/invoices.ts", "A "],
+          ["src/billing/invoice.test.ts", "A "],
+          ["src/billing/invoice.ts", "A "],
+        ])
+        // The first turn ended: a review now starts a turn at once.
+        yield* eventually(
+          Effect.flatMap(HeldSessions, (sessions) => sessions.get(id)),
+          (session) => session.status === "idle",
+        )
+
+        // Written after the page showed `all.tree`: still new once I sent what I saw.
+        yield* fs.writeFileString(`${repo}/late.txt`, "late\n")
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote("loop-0001", "src/billing/invoice.ts", 11, [
+            "  const cents = Math.round(net * (1 + 0.2))",
+          ]),
+        })
+        yield* client.SaveReviewNote({
+          session: id,
+          note: fileNote("loop-0002", "src/billing/invoice.test.ts"),
+        })
+        yield* client.SendReview({ session: id, tree: all.tree })
+        const answered = yield* reviewWhen(
+          id,
+          (review) => review.rounds[0]?.round.answeredAt !== null,
+        )
+        assert.isNotNull(answered.rounds[0]?.round.tree)
+        // In the order of the files: #1 is the test, which Claude left; #2 the invoice, changed.
+        assert.strictEqual(answered.rounds[0]?.now["1"]?.fileChanged, false)
+        assert.strictEqual(answered.rounds[0]?.now["2"]?.fileChanged, true)
+
+        const seen = yield* client.ReadSessionReview({ session: id, base: "seen" })
+        assert.strictEqual(seen.base.used, "seen")
+        assert.deepStrictEqual(seen.diff.files.map((file) => file.path).toSorted(), [
+          "late.txt",
+          "src/billing/invoice.ts",
+        ])
+        const changed = seen.diff.files.find((file) => file.path === "src/billing/invoice.ts")
+        assert.include(changed?.patch ?? "", "+  const cents = Math.round(net * (1 + vatOf('FR')))")
+        // All changes still holds the whole session.
+        const whole = yield* client.ReadSessionReview({ session: id, base: "all" })
+        assert.strictEqual(whole.base.used, "start")
+        assert.strictEqual(whole.diff.files.length, 4)
+
+        // Mark as seen: nothing new since.
+        yield* client.MarkReviewSeen({ session: id, tree: seen.tree ?? "" })
+        const nothing = yield* client.ReadSessionReview({ session: id, base: "seen" })
+        assert.deepStrictEqual(nothing.diff.files, [])
+        const unknown = yield* Effect.flip(
+          client.MarkReviewSeen({ session: id, tree: "0".repeat(40) }),
+        )
+        assert.strictEqual(keyOf(unknown), "core.reviews.treeUnknown")
+
+        // The repository holds nothing of Daive's: its refs and its index are its own.
+        const refs = yield* Effect.flatMap(GitRunner, (git) => git.run(repo, ["for-each-ref"]))
+        assert.notInclude(refs.stdout, "daive")
+        assert.isTrue(yield* fs.exists(`${home}/snapshots/${id}/objects`))
+        const mode = (yield* fs.stat(`${home}/snapshots/${id}`)).mode & 0o777
+        assert.strictEqual(mode.toString(8), "700")
+      }).pipe(Effect.provide(TestApp({ home }))),
     ),
   )
 })

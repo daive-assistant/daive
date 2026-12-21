@@ -14,6 +14,7 @@ import { SessionTasks } from "./application/SessionTasks.ts"
 import { TaskBooks } from "./application/TaskBooks.ts"
 import { ToolRegistry } from "./application/ToolRegistry.ts"
 
+export { NoFirstTurn } from "./adapters/NoFirstTurn.ts"
 export { NoSpend } from "./adapters/NoSpend.ts"
 export { NoSubagents } from "./adapters/NoSubagents.ts"
 export { SilentNotices } from "./adapters/SilentNotices.ts"
@@ -111,6 +112,7 @@ export {
   type StructuredOutput,
   type TurnRefused,
 } from "./ports/ClaudeCode.ts"
+export { FirstTurn } from "./ports/FirstTurn.ts"
 export { JournalCursor, type JournalReads } from "./ports/JournalCursor.ts"
 export { QuotaSpend } from "./ports/QuotaSpend.ts"
 export {
