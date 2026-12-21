@@ -10,6 +10,10 @@ export interface StartLine {
   readonly text: Text
   /** It cannot be created as it is. */
   readonly blocks: boolean
+  /** Too frequent for a new session: the line links to a new agent (« Make it an agent »). */
+  readonly makeAgent?: true
+  /** A script's dry run: what it does not hold, from its kind (« What is not held? »). */
+  readonly notHeld?: Text
 }
 
 /**
@@ -27,17 +31,20 @@ export const startLineOf = (
   if (when._tag === "Once") return { text: ScheduleMessages.text("start.once"), blocks: false }
   const perDay = perDayOf(when, zone)
   if (action === NEW_SESSION && perDay > FREQUENCY.newSession) {
-    return { text: ScheduleMessages.text("issue.tooOftenSession"), blocks: true }
+    return { text: ScheduleMessages.text("issue.tooOftenSession"), blocks: true, makeAgent: true }
   }
   if (kind?.alwaysOpensSession === true && perDay > FREQUENCY.opensClaude) {
     return { text: ScheduleMessages.text("issue.tooOftenClaude"), blocks: true }
   }
   if (kind?.dryRuns === true) {
+    if (kind.kind !== SCRIPT_KIND) {
+      return { text: ScheduleMessages.text("start.dryRun"), blocks: false }
+    }
+    const notHeld = kind.dryRunNotice?.before
     return {
-      text: ScheduleMessages.text(
-        kind.kind === SCRIPT_KIND ? "start.dryRunScript" : "start.dryRun",
-      ),
+      text: ScheduleMessages.text("start.dryRunScript"),
       blocks: false,
+      ...(notHeld === undefined ? {} : { notHeld }),
     }
   }
   return { text: ScheduleMessages.text("start.ask"), blocks: false }

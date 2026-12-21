@@ -45,9 +45,15 @@ export const usePauseMenu = ({
   readonly now: number
   /** Pause until `from` (`null`: until I resume). */
   readonly onPause: (from: number | null) => void
-}): { readonly items: ReadonlyArray<MenuEntry>; readonly dialog: ReactNode } => {
+}): {
+  readonly items: ReadonlyArray<MenuEntry>
+  readonly dialog: ReactNode
+  /** Opens the same choices in a dialog: `p`, and the palette's « Pause {label} ». */
+  readonly choose: () => void
+} => {
   const t = useT(ScheduleMessages)
   const [picking, setPicking] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const [day, setDay] = useState<string | null>(null)
   const picked = day === null ? null : dayStartOf(day)
   const valid = picked !== null && picked > now - DAY
@@ -75,43 +81,88 @@ export const usePauseMenu = ({
     },
     { key: "resume", label: t("menu.untilResume"), icon: CalendarX, onSelect: () => onPause(null) },
   ]
+  const chosen = (from: number | null) => {
+    setChoosing(false)
+    onPause(from)
+  }
   const dialog = (
-    <Dialog
-      open={picking}
-      onOpenChange={setPicking}
-      size="sm"
-      title={t("pause.title", { label })}
-      footer={
-        <>
-          <Button variant="secondary" onClick={() => setPicking(false)}>
+    <>
+      <Dialog
+        open={choosing}
+        onOpenChange={setChoosing}
+        size="sm"
+        title={t("pause.title", { label })}
+        footer={
+          <Button variant="secondary" onClick={() => setChoosing(false)}>
             {t("pause.cancel")}
           </Button>
+        }
+      >
+        <div className="flex flex-col items-stretch gap-2">
           <Button
-            variant="primary"
-            disabled={!valid}
+            variant="secondary"
+            icon={Sunrise}
+            autoFocus
+            onClick={() => chosen(tomorrowOf(now))}
+          >
+            {t("menu.tomorrow")}
+          </Button>
+          <Button variant="secondary" icon={CalendarDays} onClick={() => chosen(mondayOf(now))}>
+            {t("menu.monday")}
+          </Button>
+          <Button
+            variant="secondary"
+            icon={CalendarDays}
             onClick={() => {
-              if (!valid || picked === null) return
-              setPicking(false)
-              onPause(picked)
+              setChoosing(false)
+              setDay(null)
+              setPicking(true)
             }}
           >
-            {t("pause.confirm")}
+            {t("menu.pickDate")}
           </Button>
-        </>
-      }
-    >
-      <Field label={t("pause.date")}>
-        {(ids) => (
-          <DateField
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            value={day}
-            clearable={false}
-            onChange={setDay}
-          />
-        )}
-      </Field>
-    </Dialog>
+          <Button variant="secondary" icon={CalendarX} onClick={() => chosen(null)}>
+            {t("menu.untilResume")}
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog
+        open={picking}
+        onOpenChange={setPicking}
+        size="sm"
+        title={t("pause.title", { label })}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPicking(false)}>
+              {t("pause.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!valid}
+              onClick={() => {
+                if (!valid || picked === null) return
+                setPicking(false)
+                onPause(picked)
+              }}
+            >
+              {t("pause.confirm")}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t("pause.date")}>
+          {(ids) => (
+            <DateField
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              value={day}
+              clearable={false}
+              onChange={setDay}
+            />
+          )}
+        </Field>
+      </Dialog>
+    </>
   )
-  return { items, dialog }
+  return { items, dialog, choose: () => setChoosing(true) }
 }

@@ -1,7 +1,7 @@
 import {
   DEFAULT_LATE,
+  FAILURES_BEFORE_FALL_BACK,
   issueText,
-  parseSubjectKey,
   type RunSummary,
   type Text,
   upcoming,
@@ -47,7 +47,7 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ScheduleMessages } from "../../messages.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import {
@@ -122,12 +122,18 @@ export const SchedulePane = ({
   onEdit,
   onClose,
   onTurnOn,
+  pauseAtOnce = false,
+  onPauseShown,
 }: {
   readonly entry: ScheduleEntry
   readonly world: ScheduleWorld
   readonly onEdit: () => void
   readonly onClose: () => void
   readonly onTurnOn: (entry: ScheduleEntry) => void
+  /** Open its pause's choices at once (`?pause=1`, the palette's « Pause {label} »). */
+  readonly pauseAtOnce?: boolean
+  /** Its pause's choices were opened as asked. */
+  readonly onPauseShown?: () => void
 }) => {
   const t = useT(ScheduleMessages)
   const text = useText()
@@ -171,19 +177,18 @@ export const SchedulePane = ({
     onPause: (from) => void setFrom(true, from),
   })
 
-  const subject = document === null ? null : parseSubjectKey(document.action)
-  const canRun = document !== null && subject !== null && launchable !== null
+  const launchInput = world.launchInputOf(entry)
+  const canRun = launchInput !== null
   const runNow = () => {
-    if (!canRun || document === null || subject === null) return
-    launch({
-      targets: [],
-      subject,
-      prefill: {
-        inputs: document.inputs,
-        workspace: context.workspace?.id ?? null,
-      },
-    })
+    if (launchInput !== null) launch(launchInput)
   }
+  const canPause = here?.on === true && document !== null
+
+  useEffect(() => {
+    if (!pauseAtOnce) return
+    if (canPause) pause.choose()
+    onPauseShown?.()
+  }, [pauseAtOnce, canPause])
 
   useShortcut(
     {
@@ -208,6 +213,30 @@ export const SchedulePane = ({
       },
     },
     [document !== null, onEdit],
+  )
+  useShortcut(
+    {
+      id: "schedules.pause",
+      keys: ["p"],
+      scope: "target",
+      group: ScheduleMessages.text("shortcut.group"),
+      label: ScheduleMessages.text("shortcut.pause"),
+      run: () => {
+        if (canPause) pause.choose()
+      },
+    },
+    [canPause],
+  )
+  useShortcut(
+    {
+      id: "schedules.close",
+      keys: ["escape"],
+      scope: "target",
+      group: ScheduleMessages.text("shortcut.group"),
+      label: ScheduleMessages.text("shortcut.close"),
+      run: onClose,
+    },
+    [onClose],
   )
 
   const onHere = here?.on === true
@@ -338,6 +367,7 @@ export const SchedulePane = ({
 
       {NOTICED.has(state) ? (
         <StateNotice
+          lastFailure={ranRuns.find((run) => run.id === rule?.fellBack?.run)?.error ?? null}
           entry={entry}
           state={state}
           world={world}
@@ -518,6 +548,7 @@ const DeleteDialog = ({
 
 /** Why the schedule does not run as it says, or waits, and what lifts it. */
 const StateNotice = ({
+  lastFailure,
   entry,
   state,
   world,
@@ -526,6 +557,8 @@ const StateNotice = ({
   onResume,
   onForget,
 }: {
+  /** The error of the last of its failures in a row, once its runs are read. */
+  readonly lastFailure: Text | null
   readonly entry: ScheduleEntry
   readonly state: ScheduleState
   readonly world: ScheduleWorld
@@ -535,6 +568,7 @@ const StateNotice = ({
   readonly onForget: () => void
 }) => {
   const t = useT(ScheduleMessages)
+  const text = useText()
   const f = useFormatters()
   const context = world.contextOf(entry)
   const look = STATE_LOOK[state]
@@ -572,7 +606,9 @@ const StateNotice = ({
           ? null
           : say(context.launchable.waitsAlone)
       case "fellBack":
-        return t("say.fellBack", { n: 3 })
+        return lastFailure === null
+          ? t("say.fellBack", { n: FAILURES_BEFORE_FALL_BACK })
+          : t("say.fellBackLast", { n: FAILURES_BEFORE_FALL_BACK, reason: text(lastFailure) })
       default:
         return t("say.asksFirst")
     }

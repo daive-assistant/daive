@@ -72,6 +72,8 @@ export const ScheduleMessages = defineMessages("schedules", {
       `Until ${p.until}. What it skips meanwhile is not caught up.`,
     "say.pausedForever": "Until I resume. What it skips meanwhile is not caught up.",
     "say.fellBack": (p: { n: number }) => `${p.n} failures in a row while alone.`,
+    "say.fellBackLast": (p: { n: number; reason: string }) =>
+      `${p.n} failures in a row while alone. Last: ${p.reason}`,
     "say.asksFirst": "Each time waits for my go-ahead.",
 
     // The pane of one schedule
@@ -179,6 +181,100 @@ export const ScheduleMessages = defineMessages("schedules", {
     "shortcut.save": "Save the schedule",
     "shortcut.edit": "Edit the schedule",
     "shortcut.runNow": "Run the schedule now",
+    "shortcut.new": "Write a new schedule",
+    "shortcut.next": "Next line",
+    "shortcut.previous": "Previous line",
+    "shortcut.left": "Go to the agenda",
+    "shortcut.right": "Go to the schedules",
+    "shortcut.pause": "Pause the schedule",
+    "shortcut.filter": "Filter the schedules",
+    "shortcut.close": "Close the schedule",
+
+    // The sentence: write it, see what is understood
+    "sentence.label": "A schedule, in a sentence",
+    "sentence.placeholder": "What should happen, and when?",
+    "sentence.understood": "What I understood",
+    "sentence.whenPiece": (p: { when: string }) => `When: ${p.when}`,
+    "sentence.assumed": (p: { time: string }) => `${p.time}, not said`,
+    "sentence.noWhen": "No time yet",
+    "sentence.actionPiece": (p: { action: string }) => `Runs: ${p.action}`,
+    "sentence.newSession": (p: { message: string }) => `New session: “${p.message}”`,
+    "sentence.nothingToDo": "Nothing to do yet",
+    "sentence.workspacePiece": (p: { workspace: string }) => `In: ${p.workspace}`,
+    "sentence.noWorkspace": "Pick a workspace",
+    "sentence.next": (p: { times: string }) => `Next: ${p.times}`,
+    "sentence.lateSkip": "At its time only: a time missed is skipped.",
+    "sentence.lateAny": "At its time, or as soon as Daive runs after that.",
+    "sentence.late": (p: { minutes: number }, f: Formatters) => {
+      const late =
+        p.minutes % 60 === 0
+          ? f.plural(p.minutes / 60, { one: "1 hour", other: `${f.number(p.minutes / 60)} hours` })
+          : f.plural(p.minutes, { one: "1 minute", other: `${f.number(p.minutes)} minutes` })
+      return `At its time, or as soon as Daive runs after that, up to ${late} late.`
+    },
+    "sentence.near": "Close actions",
+    "sentence.nearHelp": "Down arrow, then Enter, takes one.",
+    "sentence.create": "Create",
+    "sentence.launchAt": (p: { time: string }) => `Launch at ${p.time}`,
+    "sentence.clear": "Clear",
+    "sentence.makeAgent": "Make it an agent",
+    "sentence.notHeld": "What is not held?",
+    "sentence.pickWhen": "When it runs",
+    "sentence.pickAction": "What it runs",
+    "sentence.pickWorkspace": "Where it runs",
+    "sentence.done": "Done",
+    "sentence.notCreated": "Not created.",
+
+    // The page when nothing is scheduled: sentences to click
+    "example.weekday": (p: { action: string; workspace: string }) =>
+      `Every weekday at 9, ${p.action} in ${p.workspace}`,
+    "example.friday": (p: { workspace: string }) =>
+      `Every friday at 17:00, list what I left unfinished in ${p.workspace}`,
+    "example.monday": (p: { workspace: string }) =>
+      `Every monday at 9, review the merge requests waiting for me in ${p.workspace}`,
+
+    // The agenda
+    "agenda.title": "Agenda",
+    "agenda.today": (p: { date: string }) => `Today, ${p.date}`,
+    "agenda.tomorrow": (p: { date: string }) => `Tomorrow, ${p.date}`,
+    "agenda.now": (p: { time: string }) => `now ${p.time}`,
+    "agenda.nowLabel": (p: { time: string }) => `Now, ${p.time}`,
+    "agenda.more": (p: { n: number }, f: Formatters) => `and ${f.number(p.n)} more`,
+    "agenda.nextWeek": "Show the next week",
+    "agenda.nothing": "Nothing that day.",
+    "agenda.often": "Often, on one line",
+    "agenda.late": (p: { minutes: number }, f: Formatters) => `Ran ${f.number(p.minutes)} min late`,
+    "agenda.ranMany": (p: { n: number; failed: number }, f: Formatters) => {
+      const times = f.plural(p.n, { one: "once", other: `${f.number(p.n)} times` })
+      return p.failed === 0 ? times : `${times}, ${f.number(p.failed)} failed`
+    },
+    "agenda.skipped": (p: { n: number; why: string }, f: Formatters) => {
+      const times = f.plural(p.n, { one: "Skipped once", other: `Skipped ${f.number(p.n)} times` })
+      return p.why === "" ? times : `${times}: ${p.why}`
+    },
+    "agenda.missed": (p: { n: number; until: string }, f: Formatters) =>
+      `${f.plural(p.n, { one: "Missed once", other: `Missed ${f.number(p.n)} times` })}: Daive was not running until ${p.until}`,
+    "agenda.nextMany": (p: { distance: string; n: number }, f: Formatters) =>
+      p.n <= 1 ? p.distance : `${p.distance}, then ${f.number(p.n - 1)} more times`,
+    "agenda.error": "Could not read what ran today.",
+
+    // The page's states
+    "page.automationsPaused": "Automations are paused: nothing starts.",
+    "page.automationsSettings": "Settings",
+    "list.filter": "Filter",
+    "list.filterLabel": "Filter the schedules by label, action or folder",
+    "list.noMatch": (p: { query: string }) => `No schedule matches “${p.query}”.`,
+
+    // The palette
+    "palette.group": "Schedules",
+    "palette.new": "New schedule",
+    "palette.open": (p: { label: string }) => `Open ${p.label}`,
+    "palette.pause": (p: { label: string }) => `Pause ${p.label}`,
+
+    // Closing a form with changes
+    "discard.title": "Discard my changes?",
+    "discard.body": "What I changed in this schedule is not saved.",
+    "discard.confirm": "Discard",
   },
 })
 

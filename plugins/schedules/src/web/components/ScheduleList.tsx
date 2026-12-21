@@ -1,10 +1,10 @@
 import { whenText } from "@daive/sdk/contracts"
-import { TextView, useT } from "@daive/sdk/i18n/react"
-import { Button, EmptyState, Section } from "@daive/sdk/ui"
+import { TextView, useT, useText } from "@daive/sdk/i18n/react"
+import { Button, SearchField, Section } from "@daive/sdk/ui"
 import { Link } from "@daive/sdk/web"
-import { CalendarClock, Plus } from "lucide-react"
 import { ScheduleMessages } from "../../messages.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
+import { foldName } from "../../shared/sentence.ts"
 import { isOnHere } from "../model/state.ts"
 import { schedulesRoute } from "../routes.ts"
 import { StateBadge } from "./StateBadge.tsx"
@@ -18,16 +18,21 @@ export const labelOf = (entry: ScheduleEntry): string =>
 const ScheduleRow = ({
   entry,
   world,
+  selected,
   onTurnOn,
 }: {
   readonly entry: ScheduleEntry
   readonly world: ScheduleWorld
+  readonly selected: boolean
   readonly onTurnOn: ((entry: ScheduleEntry) => void) | null
 }) => {
   const t = useT(ScheduleMessages)
   const state = world.stateOf(entry)
   return (
-    <li className="flex min-w-0 items-center gap-3 px-4 py-3">
+    <li
+      aria-current={selected ? "true" : undefined}
+      className={`flex min-w-0 items-center gap-3 px-4 py-3 ${selected ? "bg-selected" : ""}`}
+    >
       <Link
         to={schedulesRoute(entry.name)}
         className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md"
@@ -56,65 +61,123 @@ const ScheduleRow = ({
 const Rows = ({
   entries,
   world,
+  selected,
   onTurnOn,
 }: {
   readonly entries: ReadonlyArray<ScheduleEntry>
   readonly world: ScheduleWorld
+  readonly selected: string | null
   readonly onTurnOn: ((entry: ScheduleEntry) => void) | null
 }) => (
   <ul className="flex min-w-0 flex-col divide-y divide-subtle overflow-hidden rounded-xl border border-default bg-raised">
     {entries.map((entry) => (
-      <ScheduleRow key={entry.name} entry={entry} world={world} onTurnOn={onTurnOn} />
+      <ScheduleRow
+        key={entry.name}
+        entry={entry}
+        world={world}
+        selected={selected === entry.name}
+        onTurnOn={onTurnOn}
+      />
     ))}
   </ul>
 )
 
 /**
+ * Whether `entry` holds `query`, case, dashes and spaces aside: in its label, its action (its
+ * name or its label in the catalog) or its folder.
+ */
+export const matchesQuery = (
+  entry: ScheduleEntry,
+  query: string,
+  words: (entry: ScheduleEntry) => ReadonlyArray<string>,
+): boolean => {
+  const wanted = foldName(query)
+  if (wanted === "") return true
+  return [labelOf(entry), entry.name, ...words(entry)].some((one) => foldName(one).includes(wanted))
+}
+
+/** The order of the list: those on here, then those not, as the keyboard walks them. */
+export const listOrderOf = (
+  entries: ReadonlyArray<ScheduleEntry>,
+): ReadonlyArray<ScheduleEntry> => [
+  ...entries.filter(isOnHere),
+  ...entries.filter((entry) => !isOnHere(entry)),
+]
+
+/** What the filter reads of a schedule besides its label: its action and its folder, in words. */
+export const useScheduleWords = (world: ScheduleWorld) => {
+  const text = useText()
+  return (entry: ScheduleEntry): ReadonlyArray<string> => {
+    const document = entry.document
+    if (document === null) return []
+    const launchable = world.launchableOf(document.action)
+    return [
+      document.action,
+      ...(launchable == null ? [] : [text(launchable.label)]),
+      ...(document.workspace === undefined
+        ? []
+        : [document.workspace.name, document.workspace.repo ?? ""]),
+      world.contextOf(entry).workspace?.name ?? "",
+    ]
+  }
+}
+
+/**
  * The schedules: those on here (« All schedules »), then those this machine does not run (« Not on
- * here »), each with Turn on here. Daive does not know who wrote a file, and does not say it.
+ * here »), each with Turn on here. Daive does not know who wrote a file, and does not say it. The
+ * filter (`/`) keeps those whose label, action or folder holds what I type.
  */
 export const ScheduleList = ({
   entries,
   world,
+  query,
+  onQuery,
+  selected,
   onTurnOn,
-  onNew,
 }: {
   readonly entries: ReadonlyArray<ScheduleEntry>
   readonly world: ScheduleWorld
+  readonly query: string
+  readonly onQuery: (query: string) => void
+  /** The schedule the keyboard is on. */
+  readonly selected: string | null
   readonly onTurnOn: (entry: ScheduleEntry) => void
-  readonly onNew: () => void
 }) => {
   const t = useT(ScheduleMessages)
-  if (entries.length === 0) {
-    return (
-      <EmptyState
-        size="section"
-        icon={CalendarClock}
-        title={t("list.empty")}
-        description={t("list.emptyHelp")}
-        primary={
-          <Button variant="primary" icon={Plus} onClick={onNew}>
-            {t("page.new")}
-          </Button>
-        }
-      />
-    )
-  }
-  const onHere = entries.filter(isOnHere)
-  const notHere = entries.filter((entry) => !isOnHere(entry))
+  const words = useScheduleWords(world)
+  const shown = entries.filter((entry) => matchesQuery(entry, query, words))
+  const onHere = shown.filter(isOnHere)
+  const notHere = shown.filter((entry) => !isOnHere(entry))
+  const allOnHere = entries.filter(isOnHere).length
   return (
-    <div className="flex min-w-0 flex-col gap-8">
-      <Section title={t("list.all")} count={onHere.length}>
-        {onHere.length === 0 ? (
-          <p className="text-small text-secondary">{t("list.nothingHere")}</p>
-        ) : (
-          <Rows entries={onHere} world={world} onTurnOn={null} />
-        )}
-      </Section>
-      {notHere.length === 0 ? null : (
-        <Section title={t("list.notHere")} count={notHere.length}>
-          <Rows entries={notHere} world={world} onTurnOn={onTurnOn} />
-        </Section>
+    <div className="flex min-w-0 flex-col gap-6">
+      <SearchField
+        value={query}
+        onChange={onQuery}
+        placeholder={t("list.filter")}
+        aria-label={t("list.filterLabel")}
+        pageSearch
+        size="sm"
+      />
+      {shown.length === 0 ? (
+        <p className="text-small text-secondary">{t("list.noMatch", { query })}</p>
+      ) : (
+        <>
+          <Section title={t("list.all")} count={onHere.length}>
+            {onHere.length === 0 ? (
+              <p className="text-small text-secondary">
+                {allOnHere === 0 ? t("list.nothingHere") : t("list.noMatch", { query })}
+              </p>
+            ) : (
+              <Rows entries={onHere} world={world} selected={selected} onTurnOn={null} />
+            )}
+          </Section>
+          {notHere.length === 0 ? null : (
+            <Section title={t("list.notHere")} count={notHere.length}>
+              <Rows entries={notHere} world={world} selected={selected} onTurnOn={onTurnOn} />
+            </Section>
+          )}
+        </>
       )}
     </div>
   )
