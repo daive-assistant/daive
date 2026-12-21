@@ -7,7 +7,7 @@ import {
   type Step,
   step,
 } from "@daive/sdk/sandbox"
-import { Effect } from "effect"
+import { Clock, Effect } from "effect"
 import { Multiplex } from "../shared/plugin.ts"
 
 /** The action every session of the wall is: a new session, as `c` starts one. */
@@ -37,6 +37,10 @@ export const WALL_FANOUT = "wall-fanout"
 export const REVIEW_ACTION = "agent:review"
 /** The script of the `ready` seed that lists the kinds of targets: it needs neither Claude nor GitLab. */
 export const LIST_TARGETS_ACTION = "script:list-targets"
+/** The script of the `ready` seed that has the review agent review a merge request, then tells me. */
+export const REVIEW_AND_TELL_ACTION = "script:review-and-tell"
+/** How long « Review and tell me » waits in « Up next » before the queue may start it. */
+export const HELD_FOR_MS = 60 * 60_000
 /** `team/api!42` in the GitLab sandbox's fake, named as text: a plugin imports no other. */
 const REVIEWED = { kind: "gitlab.merge_request", id: "1042" } as const
 
@@ -258,18 +262,27 @@ const waiting = (name: string) =>
   })
 
 /**
- * The roots of the wall beyond its sessions: « List the kinds of targets » run on `api`, already
- * ended (a run without a session: its tile opens as a run), then the agent `review` on
- * `team/api!42`, whose session fans out to four subagents: one tile, four marks.
+ * The roots of the wall beyond its sessions: « List the kinds of targets » run on `api`, ended
+ * before the cue gives its hand back (a run without a session: its tile opens as a run), the agent
+ * `review` on `team/api!42`, whose session fans out to four subagents (one tile, four marks), and
+ * « Review and tell me » on the same merge request, held in « Up next » for an hour with its reason
+ * (`notBefore`): a held run is no tile.
  */
 const roots = Effect.gen(function* () {
   const control = yield* SandboxControl
-  yield* control.launch({
+  const listed = yield* control.launch({
     action: LIST_TARGETS_ACTION,
     targets: [{ kind: WORKSPACE_KIND, id: API }],
   })
+  yield* control.ended(listed)
   yield* control.playConversation(WALL_FANOUT, { action: REVIEW_ACTION })
   yield* control.launch({ action: REVIEW_ACTION, targets: [REVIEWED] })
+  const now = yield* Clock.currentTimeMillis
+  yield* control.launch({
+    action: REVIEW_AND_TELL_ACTION,
+    targets: [REVIEWED],
+    notBefore: now + HELD_FOR_MS,
+  })
 })
 
 const CUES = [
@@ -283,7 +296,7 @@ const CUES = [
   defineCue({
     name: "wall-roots",
     description:
-      "« List the kinds of targets » ended on api, and the review of team/api!42 fanning out to four subagents",
+      "« List the kinds of targets » ended on api, the review of team/api!42 fanning out to four subagents, and « Review and tell me » held in Up next for an hour",
     routes: ["/*"],
     run: () => roots,
   }),

@@ -5,7 +5,7 @@
 # one that fails (`changelog`). Never more than six at work at once. Then the roots: the script
 # « List the kinds of targets » already ended on `api`, and the agent `review` on `team/api!42`,
 # whose session fans out to four subagents (`wall-fanout`), two of them done fast: one tile, four
-# marks.
+# marks; and « Review and tell me » on the same merge request, held in Up next for an hour.
 # `daive happen multiplex/wall-arrive` opens one more; `multiplex/wall-ask` makes a working one
 # ask; `multiplex/wall-seventh` opens a seventh at work (a run's turn never waits for a place: a
 # message of mine to an ended session does); `multiplex/wall-thirty` opens 23 more that wait for my
