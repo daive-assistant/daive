@@ -6,6 +6,7 @@ import { Schema } from "effect"
 import { CompanionMessages, VsCodeMessages } from "../src/messages.ts"
 import type { ExtensionContext, VsCodeApi } from "../src/runtime/api.ts"
 import { linesOf, RUNTIME_WORDS, rendezvousFoldersOf, wordOf } from "../src/runtime/client.ts"
+import { commandLinkOf, lineWordsOf, WHY_WORDS } from "../src/runtime/why.ts"
 import {
   lineOf,
   lineReader,
@@ -151,13 +152,35 @@ describe("the words of the extension", () => {
   it("are in the package: every word the runtime and the server have it say", () => {
     const { files } = repositoryPackage()
     const words = JSON.parse(files.get("words.json") ?? "{}") as Record<string, string>
-    for (const key of [...RUNTIME_WORDS, ...SAID_WORDS]) expect(Object.keys(words)).toContain(key)
+    for (const key of [...RUNTIME_WORDS, ...WHY_WORDS, ...SAID_WORDS])
+      expect(Object.keys(words)).toContain(key)
     expect(wordOf(words, "openDaiveFirst")).toBe("Open Daive in a browser first")
     const nls = JSON.parse(files.get("package.nls.json") ?? "{}") as Record<string, string>
     const manifest = files.get("package.json") ?? ""
     for (const key of manifest.match(/%([^%"]+)%/g) ?? []) {
       expect(Object.keys(nls)).toContain(key.slice(1, -1))
     }
+  })
+
+  it("say why a line is here at its end: Claude's words, else my request", () => {
+    const { files } = repositoryPackage()
+    const words = JSON.parse(files.get("words.json") ?? "{}") as Record<string, string>
+    const word = (key: string, params?: Readonly<Record<string, string>>) =>
+      wordOf(words, key, params)
+    const edit = TO_EDITOR.flatMap((message) => (message._tag === "Trail" ? message.edits : []))[0]
+    if (edit === undefined) return expect.fail("no edit")
+    expect(lineWordsOf(word, { ...edit, turn: 4 })).toBe(
+      "Claude · turn 4 · The body is sent unsigned.",
+    )
+    expect(
+      lineWordsOf(word, {
+        ...edit,
+        why: { text: "Sign the webhooks, and check the receivers, every one of them.", said: "me" },
+      }),
+    ).toBe("Claude · turn 1 · You asked: “Sign the webhooks, and check the receivers, eve…")
+    expect(commandLinkOf("daive.show", { file: "/a b.ts", line: 3 })).toBe(
+      `command:daive.show?${encodeURIComponent('[{"file":"/a b.ts","line":3}]')}`,
+    )
   })
 
   it("leaves a parameter as {name}, for the runtime to fill", () => {

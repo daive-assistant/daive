@@ -62,8 +62,22 @@ export const CompanionMessages = defineMessages("vscode.companion", {
   en: {
     description: "Opens the lines Claude wrote, and adds them to my message in Daive.",
     "command.mention": "Daive: Add these lines to my message",
+    "command.why": "Daive: Why these lines",
+    "command.show": "Daive: Show in the conversation",
+    "command.change": "Daive: Show the change",
+    "command.ask": "Daive: Ask about these lines",
     openDaiveFirst: "Open Daive in a browser first",
     noSession: "No Daive session works in this folder.",
+    linesGone: "These lines are gone. This is the file now.",
+    "why.head": (p: { turn: string; time: string; title: string }) =>
+      `Claude · turn ${p.turn} · ${p.time} · ${p.title}`,
+    "why.line": (p: { turn: string; text: string }) => `Claude · turn ${p.turn} · ${p.text}`,
+    "why.said": (p: { text: string }) => `“${p.text}”`,
+    "why.asked": (p: { text: string }) => `You asked: “${p.text}”`,
+    "why.show": "Show in the conversation",
+    "why.change": "Show the change",
+    "why.ask": "Ask about these lines",
+    "why.before": (p: { file: string; turn: string }) => `${p.file} before turn ${p.turn}`,
   },
 })
 

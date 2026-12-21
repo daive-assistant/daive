@@ -13,6 +13,9 @@ declare module "vscode" {
       readonly env: typeof env
       readonly Uri: typeof Uri
       readonly Selection: typeof Selection
+      readonly Range: typeof Range
+      readonly ThemeColor: typeof ThemeColor
+      readonly MarkdownString: typeof MarkdownString
       readonly window: typeof window
       readonly workspace: typeof workspace
       readonly commands: typeof commands

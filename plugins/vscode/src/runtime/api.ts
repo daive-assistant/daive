@@ -11,6 +11,7 @@ export interface Disposable {
 export interface Uri {
   readonly scheme: string
   readonly fsPath: string
+  readonly query: string
   toString(): string
 }
 
@@ -36,16 +37,68 @@ export interface TextLine {
 
 export interface TextDocument {
   readonly uri: Uri
+  readonly version: number
   readonly isDirty: boolean
   readonly lineCount: number
   lineAt(line: number): TextLine
   getText(): string
 }
 
+/** A theme's color, by its id: opaque. */
+export type ThemeColor = object
+
+/** How a kind of decoration looks: the part of VS Code's options the extension uses. */
+export interface DecorationRenderOptions {
+  readonly isWholeLine?: boolean
+  readonly borderWidth?: string
+  readonly borderStyle?: string
+  readonly borderColor?: string | ThemeColor
+  readonly overviewRulerColor?: string | ThemeColor
+  readonly overviewRulerLane?: number
+  readonly after?: {
+    readonly color?: string | ThemeColor
+    readonly margin?: string
+    readonly fontStyle?: string
+  }
+}
+
+/** A kind of decoration, made once (`createTextEditorDecorationType`). */
+export interface TextEditorDecorationType {
+  readonly key: string
+  dispose(): void
+}
+
+/** Text VS Code shows as Markdown, or as code. */
+export type MarkedString = string | { language: string; value: string }
+
+/** Where one decoration goes, the text it shows after the line, and its hover. */
+export interface DecorationOptions {
+  readonly range: Range
+  readonly renderOptions?: { readonly after?: { readonly contentText?: string } }
+  readonly hoverMessage?: MarkdownString | MarkedString | Array<MarkdownString | MarkedString>
+}
+
 export interface TextEditor {
   readonly document: TextDocument
   readonly selection: Selection
   revealRange(range: Range, revealType?: number): void
+  setDecorations(
+    decorationType: TextEditorDecorationType,
+    rangesOrOptions: ReadonlyArray<DecorationOptions> | ReadonlyArray<Range>,
+  ): void
+}
+
+/** Text shown in a hover: ours as Markdown, Claude's words as text only. */
+export interface MarkdownString {
+  readonly value: string
+  isTrusted?: boolean | { readonly enabledCommands: ReadonlyArray<string> }
+  appendText(value: string): MarkdownString
+  appendMarkdown(value: string): MarkdownString
+  appendCodeblock(value: string, language?: string): MarkdownString
+}
+
+export interface TextDocumentContentProvider {
+  provideTextDocumentContent(uri: Uri): string | undefined
 }
 
 export interface WindowState {
@@ -77,7 +130,15 @@ export interface Extension {
 export interface VsCodeApi {
   readonly version: string
   readonly env: { readonly appName: string }
-  readonly Uri: { file(path: string): Uri }
+  readonly Uri: { file(path: string): Uri; parse(value: string): Uri }
+  readonly Range: new (
+    startLine: number,
+    startCharacter: number,
+    endLine: number,
+    endCharacter: number,
+  ) => Range
+  readonly ThemeColor: new (id: string) => ThemeColor
+  readonly MarkdownString: new (value?: string) => MarkdownString
   readonly Selection: new (
     anchorLine: number,
     anchorCharacter: number,
@@ -86,6 +147,7 @@ export interface VsCodeApi {
   ) => Selection
   readonly window: {
     readonly activeTextEditor: TextEditor | undefined
+    readonly visibleTextEditors: ReadonlyArray<TextEditor>
     readonly state: WindowState
     readonly terminals: ReadonlyArray<unknown>
     showTextDocument(
@@ -93,6 +155,9 @@ export interface VsCodeApi {
       options?: TextDocumentShowOptions,
     ): Thenable<TextEditor>
     setStatusBarMessage(text: string, hideAfterTimeout: number): Disposable
+    createTextEditorDecorationType(options: DecorationRenderOptions): TextEditorDecorationType
+    readonly onDidChangeVisibleTextEditors: Event<ReadonlyArray<TextEditor>>
+    readonly onDidChangeTextEditorSelection: Event<{ readonly textEditor: TextEditor }>
     readonly onDidChangeWindowState: Event<WindowState>
     readonly onDidChangeActiveTextEditor: Event<TextEditor | undefined>
   }
@@ -101,7 +166,11 @@ export interface VsCodeApi {
     readonly textDocuments: ReadonlyArray<TextDocument>
     openTextDocument(uri: Uri): Thenable<TextDocument>
     readonly onDidChangeWorkspaceFolders: Event<unknown>
-    readonly onDidChangeTextDocument: Event<unknown>
+    readonly onDidChangeTextDocument: Event<{ readonly document: TextDocument }>
+    registerTextDocumentContentProvider(
+      scheme: string,
+      provider: TextDocumentContentProvider,
+    ): Disposable
     readonly onDidSaveTextDocument: Event<TextDocument>
   }
   readonly commands: {
