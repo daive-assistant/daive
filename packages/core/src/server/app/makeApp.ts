@@ -46,6 +46,7 @@ import {
   RunsLive,
 } from "../runs/index.ts"
 import {
+  type Glimpses,
   type HeldSessions,
   OfferApprovals,
   type PathCompletions,
@@ -145,6 +146,7 @@ export type CoreServices =
   | PluginGate
   | Plugins
   | HeldSessions
+  | Glimpses
   | ToolRegistry
   | Quota
   | PathCompletions

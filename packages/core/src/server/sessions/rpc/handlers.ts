@@ -1,6 +1,7 @@
 import { SessionRpcs } from "@daive/sdk/contracts"
 import { Effect } from "effect"
 import { Workspaces } from "../../workspaces/index.ts"
+import { Glimpses } from "../application/Glimpses.ts"
 import { HeldSessions } from "../application/HeldSessions.ts"
 import { OfferApprovals } from "../application/OfferApprovals.ts"
 import { PathCompletions } from "../application/PathCompletions.ts"
@@ -18,7 +19,7 @@ import { SessionSubagents } from "../ports/SessionSubagents.ts"
  * spent, `QuotaSpend`), the paths of `@`
  * to `PathCompletions`, the commands I run myself to `SessionCommands`, "Try now" to `PausedTurns`, the tasks to
  * `SessionTasks`, the subagents a session is offered to `SessionSubagents`, my yeses to an offer
- * starting alone to `OfferApprovals`.
+ * starting alone to `OfferApprovals`, the last things each session did to `Glimpses`.
  */
 export const SessionHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
@@ -33,8 +34,10 @@ export const SessionHandlers = SessionRpcs.toLayer(
     const tasks = yield* SessionTasks
     const subagents = yield* SessionSubagents
     const offers = yield* OfferApprovals
+    const glimpses = yield* Glimpses
     return SessionRpcs.of({
       WatchSessions: () => sessions.changes,
+      WatchGlimpses: () => glimpses.watch,
       CreateSession: ({ workspace, title }) =>
         createInWorkspace(workspace, title).pipe(
           Effect.provideService(HeldSessions, sessions),

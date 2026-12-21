@@ -110,6 +110,13 @@ export class HeldSessions extends Context.Service<
     readonly watch: (id: string) => Stream.Stream<SessionEntry, Refused>
     /** Every event of every session, from now on. */
     readonly events: Stream.Stream<{ readonly sessionId: string; readonly entry: SessionEntry }>
+    /**
+     * The entries each held session keeps in memory now, never read from disk: none for one whose
+     * conversation was not read since the server started.
+     */
+    readonly inMemory: Effect.Effect<
+      ReadonlyArray<{ readonly sessionId: string; readonly entries: ReadonlyArray<SessionEntry> }>
+    >
     /** My answer to a request of the session `id`: the web's alone. */
     readonly answer: (
       id: string,
