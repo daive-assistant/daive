@@ -167,19 +167,19 @@ export const LOOP_INPUTS = {
   dollars: { min: 0.1, max: 1_000, default: 10 },
 } as const
 
-const valueOf = (inputs: ReadonlyArray<ResolvedInput>, name: string) =>
+const rawInput = (inputs: ReadonlyArray<ResolvedInput>, name: string) =>
   inputs.find((input) => input.name === name)?.value ?? null
 
 /** A text input, trimmed; `null` when empty. */
 const textInput = (inputs: ReadonlyArray<ResolvedInput>, name: string): string | null => {
-  const value = valueOf(inputs, name)
+  const value = rawInput(inputs, name)
   const text = typeof value === "string" ? value.trim() : ""
   return text === "" ? null : text
 }
 
 /** A number input; `null` when empty, `NaN` when it is not a number. */
 const numberInput = (inputs: ReadonlyArray<ResolvedInput>, name: string): number | null => {
-  const value = valueOf(inputs, name)
+  const value = rawInput(inputs, name)
   if (value === null || (typeof value === "string" && value.trim() === "")) return null
   return typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN
 }
@@ -221,7 +221,8 @@ export const planOf = (inputs: ReadonlyArray<ResolvedInput>): LoopPlan | Readonl
 }
 
 /** Whether `planOf` gave a plan rather than its issues. */
-export const isPlan = (plan: LoopPlan | ReadonlyArray<Issue>): plan is LoopPlan => !Array.isArray(plan)
+export const isPlan = (plan: LoopPlan | ReadonlyArray<Issue>): plan is LoopPlan =>
+  !Array.isArray(plan)
 
 /** A loop without a check: a watch, which ends at its bounds, a success. */
 export const isWatch = (plan: LoopPlan): boolean => plan.check === null
@@ -471,7 +472,13 @@ export const withRound = (loop: LoopRun, round: Round): LoopRun => {
       last._tag === "Nothing"
         ? last
         : last.mark === "nothing" && last.endedAt !== null
-          ? { from: last.n, to: last.n, startedAt: last.startedAt, endedAt: last.endedAt, usd: last.usd }
+          ? {
+              from: last.n,
+              to: last.n,
+              startedAt: last.startedAt,
+              endedAt: last.endedAt,
+              usd: last.usd,
+            }
           : null
     if (previous !== null && previous.to === round.n - 1) {
       const gap = Math.max(0, round.startedAt - previous.endedAt)
@@ -492,7 +499,9 @@ export const withRound = (loop: LoopRun, round: Round): LoopRun => {
   }
   const beats = [...loop.beats, round]
   const kept =
-    beats.length <= BEATS_KEPT ? beats : [beats[0] as Beat, ...beats.slice(beats.length - BEATS_KEPT + 1)]
+    beats.length <= BEATS_KEPT
+      ? beats
+      : [beats[0] as Beat, ...beats.slice(beats.length - BEATS_KEPT + 1)]
   return { ...loop, beats: kept }
 }
 
