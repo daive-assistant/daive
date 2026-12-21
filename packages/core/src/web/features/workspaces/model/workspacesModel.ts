@@ -229,6 +229,40 @@ export const forcedRemovalBlockOf = (
 ): ForcedRemovalBlock =>
   worktree.prunable ? "gone" : isWorkedIn(sessions, worktree.path) ? "busy" : null
 
+/**
+ * The state a worktree's line tells of its preparation; `null`: Daive did not prepare it (not its
+ * own, or made before it prepared any).
+ * - `preparing`, with the run whose log says where it is;
+ * - `ready`, with the time it took and how many paths were left out;
+ * - `interrupted`: Daive stopped while preparing it; the next launch there finishes it.
+ */
+export type PreparedState =
+  | { readonly _tag: "preparing"; readonly run: string | null }
+  | {
+      readonly _tag: "ready"
+      readonly ms: number
+      readonly leftOut: number
+      readonly heldBack: boolean
+    }
+  | { readonly _tag: "interrupted" }
+
+export const preparedStateOf = (prepared: Worktree["prepared"]): PreparedState | null => {
+  if (prepared === null) return null
+  switch (prepared.state) {
+    case "preparing":
+      return { _tag: "preparing", run: prepared.run }
+    case "interrupted":
+      return { _tag: "interrupted" }
+    case "ready":
+      return {
+        _tag: "ready",
+        ms: Math.max(0, (prepared.endedAt ?? prepared.startedAt) - prepared.startedAt),
+        leftOut: prepared.skipped.length,
+        heldBack: prepared.heldBack,
+      }
+  }
+}
+
 /** How many worktrees `git worktree prune` would forget: those whose folder is gone. */
 export const prunableCountOf = (worktrees: ReadonlyArray<Worktree>): number =>
   worktrees.filter((worktree) => worktree.prunable).length

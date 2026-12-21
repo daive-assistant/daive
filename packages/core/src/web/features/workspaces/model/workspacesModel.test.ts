@@ -14,6 +14,7 @@ import {
   latestSessionsOf,
   ownedWorktreeOf,
   policyPreviewOf,
+  preparedStateOf,
   prunableCountOf,
   radarOf,
   remoteLabelOf,
@@ -64,6 +65,7 @@ const worktree = (over: Partial<Worktree> = {}): Worktree => ({
   ahead: 1,
   behind: 0,
   dirty: 0,
+  prepared: null,
   ...over,
 })
 
@@ -331,5 +333,50 @@ describe("worktreePlaceOf", () => {
     )
     expect(worktreePlaceOf("/r/api", "/elsewhere/api-x")).toBe("/elsewhere/api-x")
     expect(worktreePlaceOf("/r/api", "/r/api-other")).toBe("/r/api-other")
+  })
+})
+
+describe("a worktree's preparation", () => {
+  const prepared = {
+    state: "ready" as const,
+    startedAt: 1_000,
+    endedAt: 2_400,
+    copied: [{ path: ".env.local", size: 10, mtimeMs: 1 }],
+    cloned: ["node_modules"],
+    skipped: [],
+    more: 0,
+    heldBack: false,
+    staleLockfile: null,
+    ports: null,
+    setup: null,
+    run: "r1",
+  }
+
+  it("tells nothing of a worktree Daive did not prepare", () => {
+    expect(preparedStateOf(null)).toBeNull()
+  })
+
+  it("tells how long it took, and what was left out", () => {
+    expect(preparedStateOf(prepared)).toEqual({
+      _tag: "ready",
+      ms: 1_400,
+      leftOut: 0,
+      heldBack: false,
+    })
+    expect(
+      preparedStateOf({
+        ...prepared,
+        heldBack: true,
+        skipped: [{ path: ".env.local", why: { literal: "not mine" } }],
+      }),
+    ).toEqual({ _tag: "ready", ms: 1_400, leftOut: 1, heldBack: true })
+  })
+
+  it("tells it is under way, with its run, or interrupted", () => {
+    expect(preparedStateOf({ ...prepared, state: "preparing", endedAt: null })).toEqual({
+      _tag: "preparing",
+      run: "r1",
+    })
+    expect(preparedStateOf({ ...prepared, state: "interrupted" })).toEqual({ _tag: "interrupted" })
   })
 })

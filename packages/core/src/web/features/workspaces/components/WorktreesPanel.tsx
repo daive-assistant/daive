@@ -30,6 +30,7 @@ import {
   worktreeRouteOf,
 } from "../model/workspacesModel.ts"
 import { Distance } from "./GitPanel.tsx"
+import { PreparedLine } from "./PreparedLine.tsx"
 import { RemoveWorktreeDialog } from "./RemoveWorktreeDialog.tsx"
 import { failureOf } from "./refusal.tsx"
 
@@ -171,6 +172,11 @@ const WorktreeRow = ({
           {worktree.owned ? t("owned") : t("notOwned")}
         </span>
       </div>
+      {worktree.prepared === null ? null : (
+        <div className="pl-6">
+          <PreparedLine worktree={worktree} name={branch ?? t("detached")} />
+        </div>
+      )}
     </li>
   )
 }
