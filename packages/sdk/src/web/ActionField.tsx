@@ -1,46 +1,45 @@
+import { Lock, TriangleAlert, Zap } from "lucide-react"
+import { useId } from "react"
 import {
+  type ActionValue,
+  type FixedControl,
+  fixedControlOf,
+  type InputOrigin,
   type InputSpec,
+  inputOriginOf,
   type Launchable,
+  launchableOf,
+  offeredLaunchables,
   parseSubjectKey,
+  startValueOf,
   subjectKey,
   type Text,
   type Value,
-} from "@daive/sdk/contracts"
-import { TextView, useT, useText } from "@daive/sdk/i18n/react"
+  withInput,
+  withoutInput,
+  withSubject,
+} from "../contracts/index.ts"
+import { TextView, useT, useText } from "../i18n/react.tsx"
 import {
   Banner,
   Field,
   Input,
   IssueList,
+  type LucideIcon,
   Select,
   type SelectOption,
   Switch,
   Textarea,
-} from "@daive/sdk/ui"
-import { NumberValue } from "@daive/sdk/web"
-import { Lock, TriangleAlert } from "lucide-react"
-import { useId } from "react"
-import { useKindLook } from "../../catalog/index.ts"
-import { AutomationsWebMessages } from "../messages.ts"
-import {
-  type Editing,
-  type FixedControl,
-  fixedControlOf,
-  type InputOrigin,
-  inputOriginOf,
-  launchableOf,
-  offeredLaunchables,
-  startValueOf,
-  withInput,
-  withoutInput,
-  withSubject,
-} from "../model/editor.ts"
+} from "../ui/index.ts"
+import { NumberValue } from "./EventConditions.tsx"
+import { SdkWebMessages } from "./messages.ts"
+import { useActionLooks } from "./slots.tsx"
 
 const ORIGIN_KEYS = {
-  fixed: "inputs.fixed",
-  target: "inputs.fromTarget",
-  default: "inputs.fromDefault",
-  open: "inputs.open",
+  fixed: "actionField.inputs.fixed",
+  target: "actionField.inputs.fromTarget",
+  default: "actionField.inputs.fromDefault",
+  open: "actionField.inputs.open",
 } as const satisfies Record<InputOrigin, string>
 
 /** The value an input is fixed to, with the control its type asks for. */
@@ -55,7 +54,7 @@ const FixedValue = ({
   readonly label: string
   readonly onChange: (value: Value) => void
 }) => {
-  const t = useT(AutomationsWebMessages)
+  const t = useT(SdkWebMessages)
   switch (control._tag) {
     case "Number":
       return (
@@ -73,7 +72,7 @@ const FixedValue = ({
           onChange={onChange}
           label={label}
           labelHidden
-          description={t(on ? "condition.yes" : "condition.no")}
+          description={t(on ? "actionField.yes" : "actionField.no")}
         />
       )
     }
@@ -109,25 +108,25 @@ const FixedValue = ({
 }
 
 /** One input of the action: where its value comes from, and its fixed value when I give one. */
-const InputRow = ({
+const InputRow = <T extends ActionValue>({
   input,
   launchable,
   entities,
-  editing,
-  setEditing,
+  action,
+  onChange,
 }: {
   readonly input: InputSpec
   readonly launchable: Launchable
   readonly entities: ReadonlyArray<string | null>
-  readonly editing: Editing
-  readonly setEditing: (next: Editing) => void
+  readonly action: T
+  readonly onChange: (next: T) => void
 }) => {
-  const t = useT(AutomationsWebMessages)
+  const t = useT(SdkWebMessages)
   const text = useText()
   const label = text(input.label)
   const control = fixedControlOf(input)
-  const origin = inputOriginOf(input, launchable, entities, editing.inputs)
-  const fixed = input.name in editing.inputs
+  const origin = inputOriginOf(input, launchable, entities, action.inputs)
+  const fixed = input.name in action.inputs
   return (
     <li className="flex min-w-0 flex-col gap-2 px-4 py-3">
       <div className="flex min-w-0 items-start gap-3">
@@ -138,30 +137,30 @@ const InputRow = ({
         {control === null ? (
           <span className="flex items-center gap-1 text-[12px] text-tertiary">
             <Lock aria-hidden className="size-3.5" />
-            {t("inputs.notFixable")}
+            {t("actionField.inputs.notFixable")}
           </span>
         ) : (
           <Switch
             checked={fixed}
             onChange={(on) =>
-              setEditing(
+              onChange(
                 on
-                  ? withInput(editing, input.name, startValueOf(input, control))
-                  : withoutInput(editing, input.name),
+                  ? withInput(action, input.name, startValueOf(input, control))
+                  : withoutInput(action, input.name),
               )
             }
-            label={t("inputs.fix", { input: label })}
+            label={t("actionField.inputs.fix", { input: label })}
             labelHidden
-            description={t("inputs.fixLabel")}
+            description={t("actionField.inputs.fixLabel")}
           />
         )}
       </div>
       {control === null || !fixed ? null : (
         <FixedValue
           control={control}
-          value={editing.inputs[input.name] ?? null}
-          label={t("inputs.valueOf", { input: label })}
-          onChange={(value) => setEditing(withInput(editing, input.name, value))}
+          value={action.inputs[input.name] ?? null}
+          label={t("actionField.inputs.valueOf", { input: label })}
+          onChange={(value) => onChange(withInput(action, input.name, value))}
         />
       )}
       {input.help === undefined ? null : (
@@ -173,47 +172,59 @@ const InputRow = ({
   )
 }
 
+/** How a kind of action looks in the list: its icon. */
+export type KindLook = (kind: string) => { readonly icon: LucideIcon }
+
 /**
- * "Launch": the action, among those that plug onto the target of each event picked (a workspace
- * for an event on none), then its inputs: each comes from the target or its default, unless I fix
- * its value here.
+ * The action an automation or a schedule launches, among those that plug onto the target of each
+ * event picked (a workspace for none), then its inputs: each comes from the target or its default,
+ * unless its value is fixed here. It edits what `ActionValue` holds and gives back the same shape
+ * (what else the value carries is kept).
  */
-export const ActionSection = ({
-  editing,
-  setEditing,
+export const ActionField = <T extends ActionValue>({
+  value,
+  onChange,
   launchables,
   failed,
   entities,
+  hasEvents,
   issues,
   kindLabel,
+  kindLook,
 }: {
-  readonly editing: Editing
-  readonly setEditing: (next: Editing) => void
+  readonly value: T
+  readonly onChange: (next: T) => void
   /** Every action of the catalog; `null` while it is read. */
   readonly launchables: ReadonlyArray<Launchable> | null
   readonly failed: boolean
   /** The kinds of entity its events happen to (`null`: none). */
   readonly entities: ReadonlyArray<string | null>
+  /** Whether an event is picked: without one, its help says to pick it first. */
+  readonly hasEvents: boolean
   readonly issues: ReadonlyArray<Text>
   /** The label of a kind of action, the group its actions are listed under. */
   readonly kindLabel: (kind: string) => string
+  /** The look of a kind of action; the look its plugin gives (`actionLooks`) when left out. */
+  readonly kindLook?: KindLook | undefined
 }) => {
-  const t = useT(AutomationsWebMessages)
+  const t = useT(SdkWebMessages)
   const text = useText()
-  const kindLook = useKindLook()
+  const actionLooks = useActionLooks()
+  const lookOf: KindLook =
+    kindLook ?? ((kind) => ({ icon: actionLooks.get(kind)?.value.icon ?? Zap }))
   const inputsId = useId()
   const offered = launchables === null ? [] : offeredLaunchables(launchables, entities)
   const chosen =
-    editing.subject === null || launchables === null
+    value.subject === null || launchables === null
       ? undefined
-      : launchableOf(launchables, editing.subject)
-  const chosenKey = editing.subject === null ? null : subjectKey(editing.subject)
+      : launchableOf(launchables, value.subject)
+  const chosenKey = value.subject === null ? null : subjectKey(value.subject)
   const options: ReadonlyArray<SelectOption<string>> = [
     ...offered.map((launchable) => ({
       value: subjectKey(launchable.subject),
       label: text(launchable.label),
       description: text(launchable.description),
-      icon: kindLook(launchable.subject.kind).icon,
+      icon: lookOf(launchable.subject.kind).icon,
       group: kindLabel(launchable.subject.kind),
     })),
     // The one it launches, no longer offered (gone, or not on these events): shown, not picked.
@@ -226,7 +237,9 @@ export const ActionSection = ({
             label: chosen === undefined ? chosenKey : text(chosen.label),
             icon: TriangleAlert,
             disabledReason:
-              chosen === undefined ? t("action.goneReason") : t("action.notOfferedReason"),
+              chosen === undefined
+                ? t("actionField.goneReason")
+                : t("actionField.notOfferedReason"),
           },
         ]
       : []),
@@ -235,13 +248,13 @@ export const ActionSection = ({
     <div className="flex min-w-0 flex-col gap-4">
       {failed ? (
         <Banner tone="danger" icon={TriangleAlert}>
-          {t("action.failed")}
+          {t("actionField.failed")}
         </Banner>
       ) : null}
       <Field
-        label={t("action.label")}
+        label={t("actionField.label")}
         required
-        help={editing.events.length === 0 ? t("action.helpNoEvent") : t("action.help")}
+        help={!hasEvents ? t("actionField.helpNoEvent") : t("actionField.help")}
       >
         {(ids) => (
           <Select<string>
@@ -251,35 +264,37 @@ export const ActionSection = ({
             options={options}
             disabled={launchables === null}
             invalid={issues.length > 0}
-            placeholder={launchables === null && !failed ? t("action.loading") : t("action.pick")}
+            placeholder={
+              launchables === null && !failed ? t("actionField.loading") : t("actionField.pick")
+            }
             onChange={(key) => {
               const subject = parseSubjectKey(key)
               if (subject === null || launchables === null) return
-              setEditing(withSubject(editing, subject, launchableOf(launchables, subject)))
+              onChange(withSubject(value, subject, launchableOf(launchables, subject)))
             }}
           />
         )}
       </Field>
-      {launchables !== null && offered.length === 0 && editing.events.length > 0 ? (
-        <p className="text-small text-secondary">{t("action.noneOffered")}</p>
+      {launchables !== null && offered.length === 0 && hasEvents ? (
+        <p className="text-small text-secondary">{t("actionField.noneOffered")}</p>
       ) : null}
       <IssueList issues={issues.map((issue, index) => <TextView key={index} text={issue} />)} />
       {chosen === undefined ? null : (
         <>
           {chosen.issues.length === 0 ? null : (
             <Banner tone="warning" icon={TriangleAlert}>
-              {t("action.hasIssues")}
+              {t("actionField.hasIssues")}
             </Banner>
           )}
           <section aria-labelledby={inputsId} className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-col">
               <h4 id={inputsId} className="text-small font-semibold text-primary">
-                {t("inputs.title")}
+                {t("actionField.inputs.title")}
               </h4>
-              <p className="text-small text-secondary">{t("inputs.help")}</p>
+              <p className="text-small text-secondary">{t("actionField.inputs.help")}</p>
             </div>
             {chosen.inputs.length === 0 ? (
-              <p className="text-small text-tertiary">{t("inputs.none")}</p>
+              <p className="text-small text-tertiary">{t("actionField.inputs.none")}</p>
             ) : (
               <ul className="flex min-w-0 flex-col divide-y divide-subtle rounded-lg border border-subtle bg-surface">
                 {chosen.inputs.map((input) => (
@@ -288,8 +303,8 @@ export const ActionSection = ({
                     input={input}
                     launchable={chosen}
                     entities={entities}
-                    editing={editing}
-                    setEditing={setEditing}
+                    action={value}
+                    onChange={onChange}
                   />
                 ))}
               </ul>

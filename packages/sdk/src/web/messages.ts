@@ -406,6 +406,34 @@ export const SdkWebMessages = defineMessages("core.sdk", {
     "goLive.undoFailed": "It could not become a dry run again: Daive did not answer.",
     "goLive.shortcutGroup": "Automations",
     "goLive.shortcut": "Go live",
+
+    /** The field that picks an action and fixes its inputs. */
+    "actionField.label": "Action",
+    "actionField.help": "Only the actions that can be launched on what its events happen to.",
+    "actionField.helpNoEvent": "Pick its events first: the actions offered depend on them.",
+    "actionField.pick": "Pick an action",
+    "actionField.loading": "Loading the actions",
+    "actionField.failed": "I could not read the actions Daive knows.",
+    "actionField.noneOffered": "No action can be launched on what these events happen to.",
+    "actionField.goneReason": "This action is not known to Daive now",
+    "actionField.notOfferedReason": "This action cannot be launched on what these events happen to",
+    "actionField.hasIssues":
+      "This action has problems to fix: until they are, each launch waits for my go-ahead.",
+
+    "actionField.inputs.title": "Inputs",
+    "actionField.inputs.help":
+      "Each comes from the target or its default, as in the launch dialog, unless I fix its value here.",
+    "actionField.inputs.none": "This action takes no input.",
+    "actionField.inputs.fixed": "Fixed here",
+    "actionField.inputs.fromTarget": "From the target",
+    "actionField.inputs.fromDefault": "Its default",
+    "actionField.inputs.open": "Given at launch, or the launch waits for me",
+    "actionField.inputs.notFixable": "Given at launch",
+    "actionField.inputs.fix": (p: { input: string }) => `Fix the value of ${p.input}`,
+    "actionField.inputs.fixLabel": "Fixed",
+    "actionField.inputs.valueOf": (p: { input: string }) => `Value of ${p.input}`,
+    "actionField.yes": "yes",
+    "actionField.no": "no",
   },
 })
 

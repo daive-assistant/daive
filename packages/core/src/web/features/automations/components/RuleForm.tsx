@@ -24,9 +24,10 @@ import {
   Steps,
   Switch,
 } from "@daive/sdk/ui"
-import { LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
+import { ActionField, LateField, SightView, useEventWords, WhenField } from "@daive/sdk/web"
 import { Clock, FolderGit2, Play, Radio, Sparkles, Tag, TriangleAlert, Zap } from "lucide-react"
 import { type ReactNode, useEffect } from "react"
+import { useKindLook } from "../../catalog/index.ts"
 import { AutomationsWebMessages } from "../messages.ts"
 import {
   conditionCount,
@@ -41,7 +42,6 @@ import {
   specOf,
   watchesUntargeted,
 } from "../model/editor.ts"
-import { ActionSection } from "./ActionSection.tsx"
 import { EventsSection } from "./EventsSection.tsx"
 import { MODE_ICONS } from "./looks.ts"
 
@@ -356,6 +356,7 @@ export const RuleForm = ({
 }: RuleFormProps) => {
   const t = useT(AutomationsWebMessages)
   const text = useText()
+  const kindLook = useKindLook()
   const kind = editing.subject?.kind ?? null
   const noDryRun = kind !== null && dryRuns !== null && !dryRuns(kind)
   // Its kind of action cannot run dry: it asks me first instead.
@@ -447,14 +448,16 @@ export const RuleForm = ({
         )
       case "action":
         return (
-          <ActionSection
-            editing={editing}
-            setEditing={setEditing}
+          <ActionField
+            value={editing}
+            onChange={setEditing}
             launchables={launchables}
             failed={catalogFailed}
             entities={entities}
+            hasEvents={editing.events.length > 0}
             issues={issuesOf("action")}
             kindLabel={kindLabel}
+            kindLook={kindLook}
           />
         )
       case "where":
