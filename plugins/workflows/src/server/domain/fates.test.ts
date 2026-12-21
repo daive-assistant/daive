@@ -146,11 +146,16 @@ describe("fatesOf", () => {
     })
   })
 
-  it("a read, a question and a wait run again: their values cannot serve", () => {
+  it("a read, a question and a wait are kept like any step; a changed one runs, and what follows", () => {
     const ask: Step = { id: "go", kind: "ask", question: "Go?" }
     const heads = new Map([head("go", ask), head("first", THREE[0] as Step)])
     expect(fatesOf({ document: doc([ask, THREE[0] as Step]), catalog, heads })).toEqual({
-      go: { fate: "runs", why: "never" },
+      go: { fate: "kept", why: "same" },
+      first: { fate: "kept", why: "same" },
+    })
+    const asked: Step = { ...ask, question: "Go now?" }
+    expect(fatesOf({ document: doc([asked, THREE[0] as Step]), catalog, heads })).toEqual({
+      go: { fate: "runs", why: "changed" },
       first: { fate: "runs", why: "after" },
     })
   })

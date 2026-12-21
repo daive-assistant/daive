@@ -223,6 +223,11 @@ export interface RunStepJournal {
   readonly read: (key: string) => Effect.Effect<RunStepValues>
   /** The heads of another run of mine (one I am behind); refused for any other. */
   readonly of: (run: string) => Effect.Effect<ReadonlyMap<string, RunStepHead>, Refused>
+  /**
+   * The values of the step `key` of another run of mine, the last written of each side (`{}`
+   * when none), with their trust as written; refused as `of` is.
+   */
+  readonly valuesOf: (run: string, key: string) => Effect.Effect<RunStepValues, Refused>
 }
 
 /** What the core gives an action kind for one run. Every call is recorded on the run at once. */

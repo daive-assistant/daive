@@ -6,7 +6,7 @@ import {
   type RunStepHead,
   type Value,
 } from "@daive/sdk/contracts"
-import type { Step, WorkflowDocument } from "./document.ts"
+import { isBlock, type Step, type WorkflowDocument } from "./document.ts"
 import type { Fate } from "./rpcs.ts"
 
 /**
@@ -62,14 +62,12 @@ const partsOf = (print: string) => {
 }
 
 /**
- * Whether a step's result can serve again: an action's (its run's outputs are read again) and a
- * function's write (never sent twice: `already sent, kept`). A read, a question and a wait run
- * again: their values are in the journal of the run that did them, which a kind cannot read.
+ * Whether a step's result can serve again: every leaf's. An action's run is read again for its
+ * outputs; a read, a question, a wait and a write give back the values the run that did them wrote
+ * (`RunScope.steps.valuesOf`), and a kept write is never sent twice (`already sent, kept`). A block
+ * is kept when its whole content is.
  */
-export const keepable = (step: Step, catalog: CatalogSnapshot): boolean =>
-  step.kind === "action" ||
-  (step.kind === "function" &&
-    catalog.functions.find((one) => one.id === step.function)?.effect === "write")
+export const keepable = (step: Step): boolean => !isBlock(step)
 
 const KEPT: Fate = { fate: "kept", why: "same" }
 const runs = (why: Fate["why"]): Fate => ({ fate: "runs", why })
@@ -103,7 +101,7 @@ export const fatesOf = (input: FatesInput): Readonly<Record<string, Fate>> => {
     if (head === undefined) return runs("never")
     if (head.state === "failed" || head.state === "stopped") return runs("failed")
     if (head.state !== "done") return runs("never")
-    if (!keepable(step, catalog)) return runs("never")
+    if (!keepable(step)) return runs("never")
     const parts = partsOf(head.print)
     if (parts === null || parts.shape !== shapeOf(step)) return runs("changed")
     if (parts.called !== fingerprint(calledOf(step, catalog))) return runs("actionChanged")

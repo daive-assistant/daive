@@ -514,8 +514,10 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
 
     /**
      * The step `key`, kept instead of run: the finished run `Reuse.adopt` names for it, or its head
-     * in the run `Reuse.run` names, done with the same print. A failed step is never kept; a kept
-     * write is not sent again. `null`: it runs.
+     * in the run `Reuse.run` names, done with the same print. An action gives its run's outputs
+     * again; a read, a question, a wait and a write give back the outputs that run wrote for the
+     * step, with their trust. A failed step is never kept; a kept write is not sent again. `null`:
+     * it runs.
      */
     const keptFor = (key: string, step: Step, frame: Frame, print: string) =>
       Effect.gen(function* () {
@@ -530,27 +532,33 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
             outputs: outputsOfRun(step, run),
           }
         }
-        if (reuse.run === null || !keepable(step, catalog)) return null
+        if (reuse.run === null || !keepable(step)) return null
         const { heads: before, writes } = yield* reused
         const from = before.get(key)
         if (from === undefined || from.state !== "done" || from.print !== print) return null
         const keptFrom = from.keptFrom ?? reuse.run
-        if (step.kind === "function") {
-          if (!writes) return null
+        if (step.kind === "action") {
+          if (from.run === null) return null
+          const run = yield* readRun(from.run)
+          if (run === null || run.status !== "succeeded") return null
           return {
-            head: {
-              ...keptHead(key, step, frame, print, from, null, keptFrom, at),
-              detail: text("step.alreadySent"),
-            },
-            outputs: {},
+            head: keptHead(key, step, frame, print, from, run.id, keptFrom, at),
+            outputs: outputsOfRun(step, run),
           }
         }
-        if (step.kind !== "action" || from.run === null) return null
-        const run = yield* readRun(from.run)
-        if (run === null || run.status !== "succeeded") return null
+        const write =
+          step.kind === "function" &&
+          catalog.functions.find((one) => one.id === step.function)?.effect === "write"
+        // A dry run's writes were held: none of them left, so none is kept.
+        if (write && !writes) return null
+        const values = yield* Effect.option(scope.steps.valuesOf(reuse.run, key))
+        // Values that cannot be read run the step again, except a write: never sent twice.
+        if (Option.isNone(values) && !write) return null
+        const outputs = Option.isNone(values) ? {} : (values.value.outputs ?? {})
+        const head = keptHead(key, step, frame, print, from, null, keptFrom, at)
         return {
-          head: keptHead(key, step, frame, print, from, run.id, keptFrom, at),
-          outputs: outputsOfRun(step, run),
+          head: write ? { ...head, detail: text("step.alreadySent") } : head,
+          outputs,
         }
       })
 
@@ -905,6 +913,10 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           question: question.value,
           show: show?.value ?? null,
         })
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, {})
+          if (kept !== null) return kept
+        }
         yield* begin(key, step, frame, mine, {}, print)
         const answer: AskAnswer | null = yield* ask(key, {
           title: literal(textOf(question.value)),
@@ -936,7 +948,12 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
       mine: RunStepHead | undefined,
     ): Effect.Effect<Outcome, StepFailure> =>
       Effect.gen(function* () {
-        const print = printOf(step, catalog, null)
+        // Its target counts: a wait kept for another target would say what this one never did.
+        const print = printOf(step, catalog, valuesOf({}, target === null ? [] : [target.ref]))
+        if (mine === undefined) {
+          const kept = yield* keepOrRun(key, step, frame, print, {})
+          if (kept !== null) return kept
+        }
         const begun = yield* begin(key, step, frame, mine, {}, print)
         // Its first time is kept: replayed after a restart, it waits for the same end.
         const head: RunStepHead = { ...begun, state: "waiting" }
@@ -1089,7 +1106,7 @@ export const runEngine = (input: EngineInput): Effect.Effect<void, RunFailed> =>
           return yield* afterEnd(step, mine)
         }
         // Begun in this run, or one that is never kept: what follows runs.
-        if (mine !== undefined || !keepable(step, catalog)) frame.keeping = false
+        if (mine !== undefined || !keepable(step)) frame.keeping = false
         if (mine?.state === "sending" && !(yield* sentOrAgain(step, key))) {
           outputs.set(key, {})
           yield* end(key, { state: "done", detail: text("step.sentKept") })
