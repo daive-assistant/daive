@@ -4,6 +4,7 @@ import type { RunSummary, Text } from "../contracts/index.ts"
 import { useText } from "../i18n/react.tsx"
 import { Skeleton, SkeletonText } from "../ui/index.ts"
 import { SdkWebMessages } from "./messages.ts"
+import { CheckMark } from "./RunBadges.tsx"
 import { StateMark } from "./StateMark.tsx"
 import { runMarkOf } from "./workLook.ts"
 
@@ -25,9 +26,10 @@ export interface RunTileViewProps {
 
 /**
  * A run in a tile, as `Host.RunTile` draws it beside `SessionTile`: an `article` named by its
- * title, its kind's icon, its title in plain text, its state and the surface's buttons; below, what
- * it asks me when it needs me (said as a status), else the tree of what it started. A size
- * container: in a tile under 320 px high, the tree gives its place to how far it went.
+ * title, its kind's icon, its title in plain text, its state, the mark of its checks and the
+ * surface's buttons; below, what it asks me when it needs me (said as a status), else the tree of
+ * what it started. A size container: in a tile under 320 px high, the tree gives its place to how
+ * far it went.
  */
 export const RunTileView = ({
   run,
@@ -60,6 +62,7 @@ export const RunTileView = ({
           )}
         </h3>
         {mark === null ? null : <StateMark {...mark} />}
+        {run == null || run.checked === null ? null : <CheckMark checked={run.checked} />}
         {actions === undefined ? null : (
           <span className="flex shrink-0 items-center gap-1">{actions}</span>
         )}

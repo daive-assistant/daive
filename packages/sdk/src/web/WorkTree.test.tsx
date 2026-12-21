@@ -5,6 +5,7 @@ import { act, type ReactNode, useEffect } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  ChecksMessages,
   literal,
   RunMessages,
   type RunSummary,
@@ -43,7 +44,13 @@ vi.mock("./WorkRow.tsx", async (original) => {
 })
 
 const catalogs = new CatalogRegistry()
-for (const catalog of [...componentsCatalogs, ...sdkWebCatalogs, WorkMessages, RunMessages]) {
+for (const catalog of [
+  ...componentsCatalogs,
+  ...sdkWebCatalogs,
+  WorkMessages,
+  RunMessages,
+  ChecksMessages,
+]) {
   catalogs.register(catalog)
 }
 
@@ -372,6 +379,20 @@ describe("a run's tile", () => {
     const { container } = await render(view(summary({ status: "waiting", waitingForMe: true })))
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Approve the plan")
     expect(container.textContent).not.toContain("the tree")
+  })
+
+  it("marks what its checks found beside its state, and nothing before they did", async () => {
+    const passed = await render(
+      view(
+        summary({
+          status: "succeeded",
+          checked: { state: "passed", why: null, current: null, repairAsked: false },
+        }),
+      ),
+    )
+    expect(passed.container.querySelector('header [data-check-mark="passed"]')).not.toBeNull()
+    const none = await render(view(summary()))
+    expect(none.container.querySelector("[data-check-mark]")).toBeNull()
   })
 
   it("says while it is read, and when Daive knows none", async () => {
