@@ -25,6 +25,8 @@ None of them approves the folder while Claude is in a turn in it ([Create with C
 
 The approvals are a file of Daive's folder of the project, on this machine, never in git. Nothing a script or a session calls can write it.
 
+Before any run, the catalog says it: a script whose folder was never approved here, or changed since, carries "The script's folder was never approved here, or changed: its runs will wait for me." Whatever lists the script (a schedule, the launch dialog) can show it, and it goes away as soon as I save, launch or say yes.
+
 ## The card
 
 When a folder has to be asked about, the run waits and tells me. The card reads "The script `x` changed since I last ran or saved it", or "I never ran or saved the script", and shows:

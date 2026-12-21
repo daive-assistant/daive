@@ -101,10 +101,12 @@ import {
   placementOf,
   type QueueStart,
   queueStartOf,
+  queueStartWith,
   type Readiness,
   readinessOf,
   routeAfterLaunch,
   sessionNamePlaceholder,
+  startOfLaunch,
   valuesOf,
 } from "../model/launchModel.ts"
 import { menuOf, snapshotsOf } from "../model/menuModel.ts"
@@ -190,6 +192,8 @@ const QueueStartText = ({ start }: { readonly start: QueueStart }) => {
       return <>{t("queue.startsAround", { at: start.at, position: start.position })}</>
     case "InLine":
       return <>{t("queue.inLine", { position: start.position })}</>
+    case "NotBefore":
+      return <>{t("queue.notBefore", { at: start.at })}</>
     case "After": {
       const holder = AsyncResult.isSuccess(read) ? read.value : undefined
       const action = holder === undefined ? null : show(holder.label)
@@ -282,6 +286,7 @@ const LaunchBody = ({
   pick,
   onRefresh,
   after,
+  prefilledStart,
 }: {
   readonly launchable: Launchable
   readonly snapshots: ReadonlyArray<TargetSnapshot>
@@ -294,6 +299,8 @@ const LaunchBody = ({
   readonly onRefresh: () => void
   /** `LaunchInput.after`. */
   readonly after: LaunchInput["after"]
+  /** `LaunchPrefill.start`: how "Launch" leaves the queue, when the caller said. */
+  readonly prefilledStart: RunStart | undefined
 }) => {
   const t = useT(CatalogWebMessages)
   const show = useText()
@@ -355,8 +362,10 @@ const LaunchBody = ({
   // A session I open starts at once; any other run takes its place in the queue.
   const placement = planned.placement
   const plannedTargets = planned.request?.targets ?? null
-  const queueStart = useMemo<QueueStart | null>(
-    () =>
+  const queueStart = useMemo<QueueStart | null>(() => {
+    const now = serverNow()
+    return queueStartWith(
+      prefilledStart,
       session
         ? { _tag: "Now" }
         : queueView === null || placement === null || plannedTargets === null
@@ -366,11 +375,12 @@ const LaunchBody = ({
               launchable,
               placement,
               plannedTargets,
-              serverNow(),
+              now,
               opensSessionOf(catalog.actionKinds, launchable.subject.kind),
             ),
-    [session, queueView, placement, plannedTargets, launchable, catalog],
-  )
+      now,
+    )
+  }, [prefilledStart, session, queueView, placement, plannedTargets, launchable, catalog])
   // In the page context: what launches on what, which fields there are and whether each is
   // filled, never what was typed in them.
   usePageContext({
@@ -428,8 +438,9 @@ const LaunchBody = ({
     if (planned.request === null) return
     setBusy(true)
     const request = dry ? { ...planned.request, shadow: true as const } : planned.request
+    const leaving = startOfLaunch(how, prefilledStart)
     const exit = await start({
-      payload: { request, ...(how === undefined ? {} : { start: how }) },
+      payload: { request, ...(leaving === undefined ? {} : { start: leaving }) },
     })
     if (Exit.isSuccess(exit)) {
       const run = exit.value.run
@@ -954,6 +965,7 @@ const LaunchDialog = ({ input }: { readonly input: LaunchInput }) => {
       }
       onRefresh={refresh}
       after={input.after}
+      prefilledStart={input.prefill?.start}
     />
   )
 }

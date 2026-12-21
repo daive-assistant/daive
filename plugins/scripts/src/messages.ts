@@ -65,6 +65,8 @@ export const ScriptMessages = defineMessages("scripts", {
       `The script ${p.name} changed since I last ran or saved it.`,
     "guard.unseen": (p: { name: string }) =>
       `I never ran or saved the script ${p.name} on this machine.`,
+    "guard.waitsAlone":
+      "The script's folder was never approved here, or changed: its runs will wait for me.",
     "guard.changedRefused": "Not started: the script changed since I last ran or saved it.",
     "guard.unseenRefused": "Not started: I never ran or saved this script on this machine.",
     "guard.files": "Files",

@@ -31,14 +31,16 @@ const readOf = (functions: Functions): string =>
 
 /**
  * Every script with the issues of its declared writes, at once, then on every change of a script
- * or of the functions. The catalog lists these very scripts: a change of it that moves no function
- * emits nothing, or the two would feed one another for ever.
+ * or of the functions, and of `approvals` when it is given (`Approvals.changes`: what the catalog
+ * says of a script depends on whether I approved its folder). The catalog lists these very scripts:
+ * a change of it that moves no function emits nothing, or the two would feed one another for ever.
  */
 export const checkedScripts = (
   scripts: Scripts["Service"],
   catalog: Catalog["Service"],
-): Stream.Stream<ReadonlyArray<ScriptInfo>> =>
-  Stream.zipLatestWith(
+  approvals?: Stream.Stream<unknown>,
+): Stream.Stream<ReadonlyArray<ScriptInfo>> => {
+  const checked = Stream.zipLatestWith(
     scripts.changes,
     catalog.changes.pipe(
       Stream.map((snapshot) => snapshot.functions),
@@ -46,3 +48,5 @@ export const checkedScripts = (
     ),
     (all, functions) => all.map((script) => withWritesIssues(script, functions)),
   )
+  return approvals === undefined ? checked : Stream.zipLatestWith(checked, approvals, (all) => all)
+}

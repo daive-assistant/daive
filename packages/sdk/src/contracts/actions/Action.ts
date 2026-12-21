@@ -263,6 +263,13 @@ export const ActionDef = Schema.Struct({
    * the work (`Checks`). Copied into each run when it is made. Absent: none.
    */
   checks: Schema.optionalKey(Checks),
+  /**
+   * Why a run of it started alone (by a rule, a trigger) would wait for me, when it would: the
+   * sentence a schedule shows beforehand ("The script's folder was never approved here, or
+   * changed: its runs will wait for me."). Absent: nothing holds it. Said by its kind; the core
+   * only copies it.
+   */
+  waitsAlone: Schema.optionalKey(Text),
 })
 export type ActionDef = typeof ActionDef.Type
 
@@ -346,6 +353,8 @@ export const Launchable = Schema.Struct({
   editor: Schema.optionalKey(Schema.String),
   /** `ActionDef.checks`; absent for an action that declares none. */
   checks: Schema.optionalKey(Checks),
+  /** `ActionDef.waitsAlone`; absent when nothing holds a run started alone. */
+  waitsAlone: Schema.optionalKey(Text),
 })
 export type Launchable = typeof Launchable.Type
 
@@ -377,4 +386,5 @@ export const launchableOfAction = (
   ...(def.exclusive === true ? { exclusive: true } : {}),
   ...(def.tools === undefined || def.tools.length === 0 ? {} : { tools: def.tools }),
   ...(def.checks === undefined ? {} : { checks: def.checks }),
+  ...(def.waitsAlone === undefined ? {} : { waitsAlone: def.waitsAlone }),
 })

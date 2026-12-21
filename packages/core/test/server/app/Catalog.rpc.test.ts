@@ -203,4 +203,32 @@ describe("the catalog over WebSocket", () => {
       }),
     ),
   )
+  it.live("tells what holds a run started alone, and which kinds always open a session", () =>
+    withApp(() =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const waits = literal("Its folder was never approved here: its runs will wait for me.")
+        yield* (yield* Catalog).registerActionKind("probe", {
+          ...probeKind,
+          alwaysOpensSession: true,
+          definitions: Stream.concat(
+            Stream.make([{ ...probeDef("held"), waitsAlone: waits }, probeDef("free")]),
+            Stream.never,
+          ),
+        })
+        const snapshot = yield* first(client.WatchCatalog(), (it: CatalogSnapshot) =>
+          it.launchables.some((one) => subjectKey(one.subject) === "probe:held"),
+        )
+        const waitsOf = (key: string) =>
+          snapshot.launchables.find((one: Launchable) => subjectKey(one.subject) === key)
+            ?.waitsAlone
+        assert.deepStrictEqual(waitsOf("probe:held"), waits)
+        assert.isUndefined(waitsOf("probe:free"))
+        const opens = (kind: string) =>
+          snapshot.actionKinds.find((one) => one.kind === kind)?.alwaysOpensSession
+        assert.isTrue(opens("probe"))
+        assert.isTrue(opens("session"))
+      }),
+    ),
+  )
 })
