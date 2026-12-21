@@ -72,6 +72,8 @@ A plugin of my own lives in such a project, under `plugins/`. The project then a
 
 Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claude Code: what it reads goes to Claude Code, and so to Anthropic. With the GitLab plugin, that is the content of the merge requests I launch something on, or that a session or a script's question reads: titles, descriptions, commit titles, discussions, names of people, failed jobs, and the code a session reads or changes. **It goes as it is: Daive hides nothing of it**, neither names nor secrets someone pasted there. See [the plugin's docs](plugins/gitlab/docs/en/index.md#what-leaves-my-machine).
 
+With the Linear plugin, the issues I launch something on, or that a session or a script's question reads, go the same way: key, title, description, state, labels, project and cycle, links, and the names of the assignee and of the people who commented, as they are. The issues it copies stay on this machine, and what I write leaves for Linear only. See [its docs](plugins/linear/docs/en/index.md#what-leaves-my-machine).
+
 ## Packages
 
 | Package | What it is |
@@ -87,6 +89,8 @@ Daive runs on my machine and answers on `127.0.0.1` only, but a session is Claud
 | `@daive/plugin-gitlab` | My open merge requests and those I review, read from GitLab, with notifications; the functions my scripts read and write them with, each write off until I allow it. See [its docs](plugins/gitlab/docs/en/index.md). |
 | `@daive/plugin-agents` | The agents I write, launched on a target by me or by an automation. See [its docs](plugins/agents/docs/en/index.md). |
 | `@daive/plugin-scripts` | The scripts I write, alone or with Claude: TypeScript programs that read targets and the plugins' stores, call the plugins' functions (a write asks, unless the script declares it and I approved it) and launch agents. See [its docs](plugins/scripts/docs/en/index.md). |
+| `@daive/plugin-linear` | The issues of my Linear teams, copied and kept current with a personal API key, sorted by what happens to them in Daive; my views, five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/linear/docs/en/index.md). |
+| `@daive/plugin-vscode` | Every file Claude touches opens in my VS Code at the line it wrote, in its own window or beside the conversation (with code-server, which I install), with an extension that says why each line is there. Nothing leaves the machine. See [its docs](plugins/vscode/docs/en/index.md). |
 
 ## Checks
 
