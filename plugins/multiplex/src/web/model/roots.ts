@@ -232,16 +232,17 @@ export const childLives = (node: Pick<WorkNode, "state">): boolean => isWorkAliv
 
 /**
  * Why a held run waits, as far as the wall can say it: what its hold notes, its plugin gone, the
- * places taken; `null` for what only the queue's page says. Pure.
+ * places taken, the time it waits for; `null` for what only the queue's page says. Pure.
  */
 export const heldWhyOf = (reasons: ReadonlyArray<HoldReason>, node: WorkNode): Text | null => {
   for (const reason of reasons) {
     switch (reason._tag) {
       case "Approval":
       case "Unreachable":
-      case "Later":
         if (reason.note !== null) return reason.note
         break
+      case "Later":
+        return reason.note ?? MultiplexMessages.text("notBefore", { at: reason.at })
       case "KindMissing":
         return QueueMessages.text("kindMissing")
       case "Slot":
