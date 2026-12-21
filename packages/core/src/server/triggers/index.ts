@@ -7,6 +7,7 @@
  * (`ActionsNow`), both filled by the app.
  */
 import { Layer } from "effect"
+import { DryRunNoticesLive } from "./application/DryRunNotices.ts"
 import { Rules } from "./application/Rules.ts"
 import { StandingNoticesLive } from "./application/StandingNotices.ts"
 import { TriggerEngine } from "./application/TriggerEngine.ts"
@@ -18,9 +19,11 @@ export { TriggerEngine } from "./application/TriggerEngine.ts"
 export { triggersFacetOf } from "./application/triggersFacet.ts"
 export {
   AUTOMATION_CHANGED_KIND,
+  AUTOMATION_DRY_RUNS_KIND,
   AUTOMATION_NOTICE_KINDS,
   AUTOMATIONS_PAGE,
   changedNoticeKey,
+  dryRunsNoticeKey,
   rulePageOf,
 } from "./domain/notices.ts"
 export {
@@ -41,11 +44,12 @@ export { AutomationNotices } from "./ports/AutomationNotices.ts"
 export { TriggerHandlers } from "./rpc/handlers.ts"
 
 /**
- * The rules, kept in the home, what no longer starts alone told, and the engine that fires them. Needs the `AutomationNotices` port (given by the app from the notifications),
+ * The rules, kept in the home, what no longer starts alone and what dry runs wait for me told, and
+ * the engine that fires them. Needs the `AutomationNotices` port (given by the app from the notifications),
  * the `ActionsNow` port (given by the app from the catalog), `Home`, `Events`, the runs'
  * `Launcher`, `Runs` and `RunStore`, and `Preferences`.
  */
 export const TriggersLive = TriggerEngine.layer.pipe(
-  Layer.provideMerge(StandingNoticesLive),
+  Layer.provideMerge(Layer.merge(StandingNoticesLive, DryRunNoticesLive)),
   Layer.provideMerge(Rules.layer),
 )

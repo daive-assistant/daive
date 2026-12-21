@@ -89,4 +89,10 @@ export const CORE_NOTICE_KINDS: ReadonlyArray<NoticeKind> = [
     help: TriggersMessages.text("notice.changedHelp"),
     level: "attention",
   },
+  {
+    kind: "automation.dryRuns",
+    label: TriggersMessages.text("notice.dryRunsLabel"),
+    help: TriggersMessages.text("notice.dryRunsHelp"),
+    level: "attention",
+  },
 ]

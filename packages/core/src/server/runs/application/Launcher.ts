@@ -292,6 +292,8 @@ export interface RuleFiring {
    * with the launch itself: a launch of mine made meanwhile is never doubled by the rule's.
    */
   readonly notTwice?: boolean | undefined
+  /** A dry run (`Grant.shadow`): refused when its kind does not say it can. */
+  readonly shadow?: boolean | undefined
 }
 
 /**
@@ -391,6 +393,12 @@ export class Launcher extends Context.Service<
      * `false` when it no longer was `queued` (it started, or ended): nothing changes then.
      */
     readonly cancelQueued: (id: string, why: Text) => Effect.Effect<boolean>
+    /**
+     * The run `id`, while it waits in the queue for my go-ahead, becomes a dry run
+     * (`grant.shadow`): my go-ahead then launches it so. `false`, nothing changed, when it no
+     * longer waits for it, or when its kind cannot run dry.
+     */
+    readonly dryRunQueued: (id: string) => Effect.Effect<boolean>
   }
 >()("@daive/core/server/runs/Launcher") {
   static readonly layer = Layer.effect(
@@ -2123,6 +2131,8 @@ export class Launcher extends Context.Service<
           readonly notTwice?: boolean
           /** It waits in the queue for my go-ahead, saying why. */
           readonly approval?: Text | null
+          /** A dry run (`LaunchRequest.shadow`). */
+          readonly shadow?: boolean
         },
         by: LaunchedBy,
         grant: Grant,
@@ -2134,6 +2144,7 @@ export class Launcher extends Context.Service<
             inputs: { ...launch.inputs },
             workspace: launch.workspace ?? null,
             seen: "",
+            ...(launch.shadow === true ? { shadow: true as const } : {}),
           }
           // A rule that fires while its kind's plugin is swapped finds the kind once it is back.
           yield* gate.settled
@@ -2212,6 +2223,7 @@ export class Launcher extends Context.Service<
             readOutside: firing.outside === true,
             notTwice: firing.notTwice === true,
             approval: firing.approval ?? null,
+            shadow: firing.shadow === true,
           },
           {
             _tag: "Rule",
@@ -2370,6 +2382,24 @@ export class Launcher extends Context.Service<
         return left
       })
 
+      const dryRunQueued = Effect.fn("runs.Launcher.dryRunQueued")(function* (id: string) {
+        const run = (yield* SubscriptionRef.get(store.runs)).get(id)
+        if (run === undefined || run.grant.shadow) return false
+        if (!(yield* dryRunsOf(run.subject))) return false
+        let changed = false
+        yield* whileQueued(id, (current, now) => {
+          if (current.hold?.approval !== true || current.grant.shadow) return current
+          changed = true
+          return {
+            ...current,
+            grant: { ...current.grant, shadow: true },
+            request: { ...current.request, shadow: true },
+            updatedAt: now,
+          }
+        })
+        return changed
+      })
+
       /**
        * The root `run`, waiting since long, planned again on what it would run now, with its
        * ancestors alone (an orphan step has some). `true` when it may start (its plan as it was,
@@ -2492,6 +2522,8 @@ export class Launcher extends Context.Service<
         Effect.gen(function* () {
           const run = (yield* SubscriptionRef.get(store.runs)).get(id)
           if (run === undefined || run.launchedBy._tag !== "Rule" || !aloneByRule(run)) return true
+          // A dry run writes nothing: it never becomes a request for my go-ahead (S3).
+          if (run.grant.shadow) return true
           const why = yield* aloneStill.whyNot(run.launchedBy.rule)
           if (why === null) return true
           yield* whileQueued(id, (current, now) =>
@@ -2559,6 +2591,7 @@ export class Launcher extends Context.Service<
         abandon,
         startAdmitted,
         cancelQueued,
+        dryRunQueued,
       })
     }),
   )

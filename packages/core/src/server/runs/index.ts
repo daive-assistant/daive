@@ -66,7 +66,7 @@ export {
 export { LAUNCH_TEXTS, needsEnglish } from "./domain/launchTexts.ts"
 export { endNoticeOf, noticeOf, RUN_NOTICE_KINDS, runNoticeKey } from "./domain/notices.ts"
 export { chainOf, runEventsOf } from "./domain/runEvents.ts"
-export { INDEX_LIMIT, triggerKeyOf } from "./domain/runRecord.ts"
+export { INDEX_LIMIT, summaryOf, triggerKeyOf } from "./domain/runRecord.ts"
 export { RUN_ATTRIBUTE, RUN_SPAN } from "./domain/spans.ts"
 export { AloneStill } from "./ports/AloneStill.ts"
 export { ClaudeLimit } from "./ports/ClaudeLimit.ts"

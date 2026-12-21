@@ -13,12 +13,17 @@ import {
 import { assert, describe, it } from "@effect/vitest"
 import {
   AUTOMATION_CHANGED_KIND,
+  AUTOMATION_DRY_RUNS_KIND,
   changedNoticeKey,
   changedNoticeOf,
+  dryRunsChanges,
+  dryRunsNoticeOf,
   standingChanges,
 } from "../../../src/server/triggers/domain/notices.ts"
 import {
   allowedRule,
+  dryRunsDue,
+  dryRunsOfRule,
   dueOf,
   heldBackOf,
   isQueuedOfOwner,
@@ -33,6 +38,7 @@ import {
   settledAfter,
   stampedFirings,
   triggeredOn,
+  unseenDryRuns,
   waitingOfRule,
   withEditorChecked,
 } from "../../../src/server/triggers/domain/rules.ts"
@@ -483,5 +489,97 @@ describe("a rule that starts at a time", () => {
     })
     assert.isNull(dueOf({ data: { ...data, why: "late" } }))
     assert.isNull(dueOf({ data: { ...data, run: "yes" } }))
+  })
+})
+
+describe("a rule that starts as a dry run", () => {
+  it("is one when it is created so, and saving it again never changes how it starts", () => {
+    const born = savedRuleOf(undefined, spec({ start: "shadow" }), "acme", NOW)
+    assert.deepStrictEqual(born.shadow, { since: NOW, seenAt: NOW })
+    assert.isFalse("start" in born)
+    const asked = savedRuleOf(undefined, spec({ start: "ask" }), "acme", NOW)
+    assert.isFalse("shadow" in asked)
+    // `start` is read when it is created only: a dry run stays one, a live rule stays live.
+    const again = savedRuleOf(born, spec({ start: "ask", name: "Renamed" }), "acme", NOW + 1)
+    assert.deepStrictEqual(again.shadow, born.shadow)
+    const live = savedRuleOf(asked, spec({ start: "shadow" }), "acme", NOW + 1)
+    assert.isFalse("shadow" in live)
+  })
+
+  it("goes live by either way out of it", () => {
+    const born = savedRuleOf(undefined, spec({ start: "shadow" }), "acme", NOW)
+    for (const allowed of [null, { at: NOW, saw: null }]) {
+      const [out] = allowedRule([born], "acme", "m1", allowed)
+      assert.isFalse(out !== undefined && "shadow" in out)
+      assert.deepStrictEqual(out?.allowed, allowed)
+    }
+  })
+
+  it("counts its dry runs of the day and of a run apart from its live starts", () => {
+    const firings = [
+      firing(1, { mode: "shadow" }),
+      firing(2, { mode: "shadow" }),
+      firing(3),
+      firing(4, { mode: "shadow", released: true }),
+    ]
+    const today = dayOf(NOW)
+    assert.strictEqual(launchedOn(firings, rule, today, dayOf), 1)
+    assert.strictEqual(launchedOn(firings, rule, today, dayOf, "shadow"), 2)
+    assert.strictEqual(launchedFor(firings, rule, "run-1", "shadow"), 2)
+    // Kept as a live start is, however many other firings come.
+    const flood = Array.from({ length: 1100 }, (_, i) => firing(10 + i, { mode: "ask" }))
+    const kept = prunedFirings([...flood, firing(5000, { mode: "shadow" })], NOW)
+    assert.isTrue(kept.some((one) => one.id === "acme/m1@ev-5000"))
+  })
+
+  it("holds back once five of its dry runs wait for me: launched after my look, or under way", () => {
+    const of = (rule: string, released = false): LaunchedBy => ({
+      _tag: "Rule",
+      rule,
+      event: "e",
+      depth: 1,
+      ...(released ? { released: true } : {}),
+    })
+    const dry = (id: string, by: LaunchedBy, status: RunStatus, createdAt: number) => ({
+      ...run(id, by, status, { createdAt }),
+      grant: { behind: "rule", shadow: true },
+      parent: null,
+    })
+    const runs = [
+      dry("old", of("acme/m1"), "succeeded", NOW - 10),
+      dry("old-running", of("acme/m1"), "running", NOW - 9),
+      dry("new", of("acme/m1"), "succeeded", NOW + 1),
+      dry("mine", of("acme/m1", true), "succeeded", NOW + 2),
+      dry("other", of("acme/m2"), "succeeded", NOW + 3),
+      { ...run("live", of("acme/m1"), "succeeded", { createdAt: NOW + 4 }), parent: null },
+      { ...dry("step", of("acme/m1"), "succeeded", NOW + 5), parent: "new" },
+    ]
+    const found = dryRunsOfRule(runs, "acme/m1")
+    assert.deepStrictEqual(
+      found.map((one) => one.id),
+      ["new", "old-running", "old"],
+    )
+    assert.strictEqual(unseenDryRuns(found, NOW), 2)
+    assert.deepStrictEqual([4, 5, 6].map(dryRunsDue), [false, true, true])
+  })
+
+  it("tells once that it stopped, and ends what it told once I looked", () => {
+    const at = (due: boolean) => new Map([["acme/m1", { due, name: "Review", count: 5 }]])
+    const first = dryRunsChanges(null, at(true))
+    assert.deepStrictEqual([first.told, first.ended], [[], []])
+    const stopped = dryRunsChanges(new Set(), at(true))
+    assert.deepStrictEqual(stopped.told, [{ rule: "acme/m1", name: "Review", count: 5 }])
+    assert.deepStrictEqual(dryRunsChanges(stopped.due, at(true)).told, [])
+    assert.deepStrictEqual(dryRunsChanges(stopped.due, at(false)).ended, ["acme/m1"])
+    assert.deepStrictEqual(dryRunsChanges(stopped.due, new Map()).ended, ["acme/m1"])
+    const notice = dryRunsNoticeOf("acme/m1", "Review", 5)
+    assert.deepStrictEqual(
+      [notice.kind, notice.href, keyOf(notice.title)],
+      [
+        AUTOMATION_DRY_RUNS_KIND,
+        "/automations?rule=acme%2Fm1",
+        "core.notifications.notice.dryRuns.title",
+      ],
+    )
   })
 })

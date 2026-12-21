@@ -20,6 +20,10 @@ export const TriggerHandlers = TriggerRpcs.toLayer(
       AskFirst: ({ owner, rule }) => rules.askFirst(owner, rule),
       DeleteRule: ({ id }) =>
         rules.remove(CORE_RULES_OWNER, id).pipe(Effect.andThen(engine.forget(CORE_RULES_OWNER))),
+      // Whether a rule starts as a dry run, and what I looked at, are mine to say too.
+      ListDryRuns: ({ owner, rule }) => engine.dryRuns(owner, rule),
+      SeenDryRuns: ({ owner, rule, upTo }) => rules.seen(owner, rule, upTo),
+      DryRunRule: ({ owner, rule }) => engine.dryRunAgain(owner, rule),
     })
   }),
 )

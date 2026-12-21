@@ -6,6 +6,8 @@ import {
   ClockMessages,
   cursorOf,
   type DaiveEvent,
+  DRY_RUNS_SHOWN,
+  type DryRuns,
   type EntityRef,
   type Firing,
   firingIdOf,
@@ -47,10 +49,13 @@ import {
   READY_WITHIN_MS,
   RunStore,
   Runs,
+  summaryOf,
   triggerKeyOf,
 } from "../../runs/index.ts"
 import { Preferences } from "../../settings/index.ts"
 import {
+  dryRunsDue,
+  dryRunsOfRule,
   dueOf,
   heldBackOf,
   isQueuedOfOwner,
@@ -64,6 +69,7 @@ import {
   ruleRunsBefore,
   settledFiring,
   triggeredOn,
+  unseenDryRuns,
   waitingOfRule,
   whyNotAlone,
 } from "../domain/rules.ts"
@@ -86,6 +92,11 @@ const dayOf = (at: number): string => calendarDayOf(at)
  *   cap of its run's tree and the same action already there on the target skip it, the cap of its
  *   day lets its run wait for my go-ahead. The pause and the places what starts alone may take at
  *   once are the queue's (`admit`): its run waits there.
+ * - a rule that starts as a dry run (`Rule.shadow`), whoever owns it, follows the path of a start
+ *   alone, its run a dry run (`Grant.shadow`), which never becomes a request for my go-ahead: what a
+ *   guardrail holds (the depth, the cap of its run's tree, the same action there, the cap of its
+ *   day, counted apart from its live starts) is skipped with its note, and so is what happens while
+ *   `DRY_RUNS_BEFORE_REVIEW` of its dry runs wait for me to look at them.
  * Every firing is skipped when `RULE_RUNS_WAITING` runs of its rule already wait, and when its plan
  * needs me (a workspace, an input): a run needs a whole plan. A launch is kept before it is made:
  * a restart launches it again, and the run's id, of the rule and the event, makes it once.
@@ -120,6 +131,13 @@ export class TriggerEngine extends Context.Service<
      * their automation withdrew them. Refused, nothing cancelled, when one is not such a run.
      */
     readonly withdraw: (owner: string, ids: ReadonlyArray<string>) => Effect.Effect<void, Refused>
+    /** The dry runs the rule `rule` of `owner` launched on its own, kept now. Refused when it is gone. */
+    readonly dryRuns: (owner: string, rule: string) => Effect.Effect<DryRuns, Refused>
+    /**
+     * The rule `rule` of `owner` starts as a dry run again; its runs that wait for my go-ahead
+     * become dry runs, which my go-ahead launches so. Refused when it is gone.
+     */
+    readonly dryRunAgain: (owner: string, rule: string) => Effect.Effect<void, Refused>
   }
 >()("@daive/core/server/triggers/TriggerEngine") {
   static readonly layer = Layer.effect(
@@ -194,6 +212,7 @@ const make = Effect.gen(function* () {
    * again). `asks`: its run waits for my go-ahead, saying why. Settled `launched` with its run, or
    * `skipped` with why: a plan that needs me, the same action there meanwhile, a launch that died.
    * `again`: launched a second time, after a stop; the run the first made is given back as it is.
+   * `shadow`: its run is a dry run, which starts on its own (`asks` is then `null`).
    */
   const launchFiring = (
     firing: Firing,
@@ -203,10 +222,11 @@ const make = Effect.gen(function* () {
     asks: Text | null,
     again = false,
     onTarget = true,
+    shadow = false,
   ) =>
     Effect.uninterruptible(
       Effect.gen(function* () {
-        const mode = asks === null ? "alone" : "ask"
+        const mode = asks !== null ? "ask" : shadow ? "shadow" : "alone"
         yield* rules.keep({ ...firing, mode, status: "launching", run: null, note: asks })
         const launched = yield* Effect.exit(
           launcher.launchByRule(rule, {
@@ -218,6 +238,7 @@ const make = Effect.gen(function* () {
             // Checked again with the launch: a run of mine started meanwhile is not doubled.
             notTwice: asks === null && !again && onTarget,
             approval: asks,
+            ...(shadow ? { shadow: true } : {}),
           }),
         )
         const at = yield* Clock.currentTimeMillis
@@ -247,6 +268,12 @@ const make = Effect.gen(function* () {
             : settledFiring(one, "skipped", at, { note: heldBackOf(failure) }),
         )
       }),
+    )
+
+  /** How many dry runs of `rule` I have not looked at, its last look being `seenAt`. */
+  const unseenOf = (rule: Rule, seenAt: number) =>
+    Effect.map(runsNow, (all) =>
+      unseenDryRuns(dryRunsOfRule(all.values(), ruleKeyOf(rule)), seenAt),
     )
 
   /**
@@ -288,11 +315,73 @@ const make = Effect.gen(function* () {
           : standing === "changed"
             ? TriggersMessages.text("note.changed")
             : null
+      const shadow = standing === "shadow"
+      if (shadow) {
+        // Its dry runs wait for me to look at them: what is due meanwhile is skipped.
+        const unseen = yield* unseenOf(rule, rule.shadow?.seenAt ?? 0)
+        if (dryRunsDue(unseen)) {
+          return yield* skipped(TriggersMessages.text("note.dryRunsToReview", { count: unseen }))
+        }
+      }
       // Allowed before Daive kept what I saw: what it sees now is adopted as what I saw.
-      if (asks === null && rule.allowed?.saw === null && sight !== null) {
+      if (asks === null && !shadow && rule.allowed?.saw === null && sight !== null) {
         yield* rules.adopt(rule.owner, rule.id, sight)
       }
-      yield* launchFiring(replacing, rule, event, rule.workspace ?? null, asks, false, false)
+      yield* launchFiring(
+        replacing,
+        rule,
+        event,
+        rule.workspace ?? null,
+        asks,
+        false,
+        false,
+        shadow,
+      )
+    })
+
+  /**
+   * `firing` of `rule`, a rule that starts as a dry run, on `event`: the path of a start alone, its
+   * run a dry run. What a guardrail holds is skipped with its note, never left to my go-ahead: the
+   * depth, the cap of its run's tree and of its day (its dry runs counted apart from its live
+   * starts), the same action there; and what happens while its dry runs wait for me to look.
+   */
+  const fireDry = (
+    firing: Firing,
+    rule: Rule,
+    event: DaiveEvent,
+    skipped: (note: Text, run?: string | null) => Effect.Effect<void>,
+  ) =>
+    Effect.gen(function* () {
+      const held = yield* rules.firings
+      const now = yield* Clock.currentTimeMillis
+      const guard = (yield* preferences.get).automations
+      if (firing.depth > guard.depth) {
+        return yield* skipped(TriggersMessages.text("note.depth", { depth: guard.depth }))
+      }
+      if (firing.root !== null) {
+        const count = launchedFor(held, rule, firing.root, "shadow")
+        if (count >= guard.perRun) {
+          return yield* skipped(TriggersMessages.text("note.perRun", { count }))
+        }
+      }
+      if (firing.target !== null) {
+        const live = yield* liveOn(rule, firing.target)
+        if (live !== undefined) return yield* skipped(TriggersMessages.text("note.busy"), live.id)
+      }
+      const today = launchedOn(held, rule, dayOf(now), dayOf, "shadow")
+      if (today >= guard.perRuleDay) {
+        return yield* skipped(TriggersMessages.text("note.dryRunCap", { count: today }))
+      }
+      const unseen = yield* unseenOf(rule, rule.shadow?.seenAt ?? 0)
+      if (dryRunsDue(unseen)) {
+        return yield* skipped(TriggersMessages.text("note.dryRunsToReview", { count: unseen }))
+      }
+      const waiting = waitingOfRule((yield* runsNow).values(), ruleKeyOf(rule))
+      if (waiting >= RULE_RUNS_WAITING) {
+        return yield* skipped(TriggersMessages.text("note.crowded", { count: waiting }))
+      }
+      const workspace = yield* workspaceOf(rule, event, firing.target)
+      yield* launchFiring(firing, rule, event, workspace, null, false, true, true)
     })
 
   const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (given: Rule, event: DaiveEvent) {
@@ -304,7 +393,7 @@ const make = Effect.gen(function* () {
     const rule =
       (yield* rules.list).find((one) => one.owner === given.owner && one.id === given.id) ?? given
     const sight = aloneSightOf(rule, yield* actionsNow.get(rule.subject))
-    const standing = standingOf(rule.allowed, sight)
+    const standing = standingOf(rule.allowed, sight, rule.shadow ?? null)
     const now = yield* Clock.currentTimeMillis
     const target = event.entity ?? null
     const root = event.scope?.root ?? null
@@ -318,7 +407,7 @@ const make = Effect.gen(function* () {
       root,
       depth: (event.scope?.depth ?? 0) + 1,
       subject: rule.subject,
-      mode: standing === "alone" ? "alone" : "ask",
+      mode: standing === "alone" ? "alone" : standing === "shadow" ? "shadow" : "ask",
       status: "launching",
       run: null,
       note: null,
@@ -348,8 +437,11 @@ const make = Effect.gen(function* () {
       )
     }
     // Its action is not known now: nothing can be planned.
-    if (standing === "unknown") return yield* skipped(TriggersMessages.text("note.actionUnknown"))
+    if (standing === "unknown" || (standing === "shadow" && sight === null)) {
+      return yield* skipped(TriggersMessages.text("note.actionUnknown"))
+    }
     if (due !== null) return yield* fireDue(fired, rule, event, standing, sight, due.at, skipped)
+    if (standing === "shadow") return yield* fireDry(firing, rule, event, skipped)
     let asks: Text | null =
       standing === "ask"
         ? TriggersMessages.text("note.asks", { rule: nameOf(rule) })
@@ -441,7 +533,7 @@ const make = Effect.gen(function* () {
    * that waited for my go-ahead (`setAside`), launched now, once its action is known: its run waits
    * for my go-ahead when it did (`asks`). Skipped when its rule or its event is gone.
    */
-  const relaunch = (firing: Firing, asks: (rule: Rule) => Text | null) =>
+  const relaunch = (firing: Firing, asks: (rule: Rule) => Text | null, shadow = false) =>
     Effect.gen(function* () {
       const rule = ruleIn(yield* rules.list, firing.owner, firing.rule)
       if (rule !== undefined) yield* untilKnown(rule.subject)
@@ -456,6 +548,10 @@ const make = Effect.gen(function* () {
           const workspace = yield* workspaceOf(rule, event, firing.target)
           // What would start alone is judged again on my yes and its action of now: turned back
           // to asking first, or changed meanwhile, its run waits for my go-ahead (S1).
+          // A dry run stays one, and never waits for my go-ahead.
+          if (shadow) {
+            return yield* launchFiring(firing, rule, event, workspace, null, true, true, true)
+          }
           const given = asks(rule)
           const held = given ?? whyNotAlone(rule, yield* actionsNow.get(rule.subject))
           yield* launchFiring(firing, rule, event, workspace, held, true)
@@ -470,8 +566,10 @@ const make = Effect.gen(function* () {
   yield* Effect.gen(function* () {
     const cut = (yield* rules.firings).filter((one) => one.status === "launching")
     for (const firing of cut) {
-      yield* relaunch(firing, (rule) =>
-        firing.mode === "alone" ? null : (firing.note ?? asksFirst(rule)),
+      yield* relaunch(
+        firing,
+        (rule) => (firing.mode === "alone" ? null : (firing.note ?? asksFirst(rule))),
+        firing.mode === "shadow",
       )
     }
     for (const firing of yield* rules.setAside) {
@@ -569,5 +667,64 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(ids, (one) => launcher.cancelQueued(one, why), { discard: true })
   })
 
-  return TriggerEngine.of({ launchFor, resumeFor, forget, withdraw })
+  /** The rule `id` of `owner`, or refused as gone. */
+  const ruleNow = (owner: string, id: string) =>
+    Effect.flatMap(rules.list, (all) => {
+      const found = ruleIn(all, owner, id)
+      return found === undefined
+        ? Effect.fail(new Refused({ message: TriggersMessages.text("release.ruleGone") }))
+        : Effect.succeed(found)
+    })
+
+  /** How many writes the dry run `id` and its steps held: none when it cannot be read. */
+  const heldBy = (id: string) =>
+    Stream.runHead(runs.wouldDos(id)).pipe(
+      Effect.map((found) =>
+        Option.match(found, {
+          onNone: () => 0,
+          onSome: (held) => held.items.length + held.dropped,
+        }),
+      ),
+      Effect.orElseSucceed(() => 0),
+    )
+
+  const dryRuns = Effect.fn("triggers.TriggerEngine.dryRuns")(function* (
+    owner: string,
+    id: string,
+  ) {
+    const rule = yield* ruleNow(owner, id)
+    const all = dryRunsOfRule((yield* runsNow).values(), ruleKeyOf(rule))
+    const counts = yield* Effect.forEach(all, (run) => heldBy(run.id), { concurrency: 8 })
+    const result: DryRuns = {
+      runs: all.slice(0, DRY_RUNS_SHOWN).map((run, i) => ({
+        run: summaryOf(run),
+        held: counts[i] ?? 0,
+      })),
+      total: all.length,
+      held: counts.reduce((sum, one) => sum + one, 0),
+      failed: all.filter((run) => run.status === "failed").length,
+      costUsd: all.reduce((sum, run) => sum + (run.usage?.costUsd ?? 0), 0),
+      unseen: rule.shadow == null ? 0 : unseenDryRuns(all, rule.shadow.seenAt),
+    }
+    return result
+  })
+
+  const dryRunAgain = Effect.fn("triggers.TriggerEngine.dryRunAgain")(function* (
+    owner: string,
+    id: string,
+  ) {
+    const rule = yield* rules.dryRunAgain(owner, id)
+    // A run of it that waits for my go-ahead: my Approve now launches it as a dry run.
+    const key = ruleKeyOf(rule)
+    const waiting = [...(yield* runsNow).values()].filter(
+      (run) =>
+        run.launchedBy._tag === "Rule" &&
+        run.launchedBy.rule === key &&
+        run.status === "queued" &&
+        run.hold?.approval === true,
+    )
+    yield* Effect.forEach(waiting, (run) => launcher.dryRunQueued(run.id), { discard: true })
+  })
+
+  return TriggerEngine.of({ launchFor, resumeFor, forget, withdraw, dryRuns, dryRunAgain })
 })

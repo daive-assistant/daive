@@ -21,6 +21,7 @@ import { Clock, Context, Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { Home } from "../../platform/index.ts"
 import {
   allowedRule,
+  changedRule,
   FIRINGS_FILE_NAME,
   FIRINGS_FILE_SPEC,
   prunedFirings,
@@ -33,6 +34,7 @@ import {
   twiceIn,
   withEditorChecked,
   withRule,
+  withShadow,
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
 
@@ -49,7 +51,7 @@ export const ruleViewsOf = (
 ): ReadonlyArray<RuleView> =>
   rules.map((rule) => {
     const sight = aloneSightOf(rule, actions.get(subjectKey(rule.subject)) ?? null)
-    return { ...rule, standing: standingOf(rule.allowed, sight), sight }
+    return { ...rule, standing: standingOf(rule.allowed, sight, rule.shadow ?? null), sight }
   })
 
 /** How many firings the Automations page shows: the newest. */
@@ -69,9 +71,10 @@ export class Rules extends Context.Service<
   {
     /**
      * Saves the rule `spec` of `owner`: new, or over the one of the same id. Its `editor` is kept
-     * only when it is a page of Daive; my yes to its starting alone is kept as it was, unless
-     * `start` says how it starts (`SaveRule`, my gesture): then it is saved and allowed, or asks
-     * first, in one go, nothing saved when `allow` would refuse.
+     * only when it is a page of Daive; my yes to its starting alone, and whether it starts as a dry
+     * run, are kept as they were (a new one is a dry run when `spec.start` says so), unless `start`
+     * says how it starts (`SaveRule`, my gesture): then it is saved and allowed, or asks first, in
+     * one go, live either way, nothing saved when `allow` would refuse.
      */
     readonly save: (
       owner: string,
@@ -84,8 +87,22 @@ export class Rules extends Context.Service<
      * refused too when it is gone or its action unknown.
      */
     readonly allow: (owner: string, id: string, seen: string) => Effect.Effect<void, Refused>
-    /** The rule `id` of `owner` asks me first again; refused when it is gone. */
+    /**
+     * The rule `id` of `owner` asks me first again (a dry run, it goes live so); refused when it is
+     * gone.
+     */
     readonly askFirst: (owner: string, id: string) => Effect.Effect<void, Refused>
+    /**
+     * The rule `id` of `owner` starts as a dry run again, from now, my yes to its starting alone
+     * dropped ("Dry run again", the Undo of Go live); a dry run already, it stays as it is.
+     * Refused when it is gone. Its runs that wait for my go-ahead are the engine's to change.
+     */
+    readonly dryRunAgain: (owner: string, id: string) => Effect.Effect<Rule, Refused>
+    /**
+     * I looked at the dry runs of the rule `id` of `owner` launched up to `upTo`: its `seenAt`
+     * moves there, never back. Nothing for a rule that is live. Refused when it is gone.
+     */
+    readonly seen: (owner: string, id: string, upTo: number) => Effect.Effect<void, Refused>
     /**
      * A rule allowed before Daive kept what I saw (`saw: null`) adopts `saw`, what the engine sees
      * at its first start alone; any other rule is left as it is.
@@ -259,14 +276,14 @@ export class Rules extends Context.Service<
             const { rule, rules: next } = withRule(held, owner, spec, now)
             if (start === undefined) return [[rule, null] as const, next]
             if (start === null) {
-              const asking = { ...rule, allowed: null }
+              const asking = withShadow({ ...rule, allowed: null }, null)
               return [[asking, null] as const, allowedRule(next, owner, spec.id, null)]
             }
             const refusal = refusedAlone(rule, action, subjectKey(spec.subject), start.seen)
             if (refusal !== null) return [[rule, refusal] as const, null]
             const allowed = { at: now, saw: sightNow(rule, action) }
             return [
-              [{ ...rule, allowed }, null] as const,
+              [withShadow({ ...rule, allowed }, null), null] as const,
               allowedRule(next, owner, spec.id, allowed),
             ]
           },
@@ -299,12 +316,47 @@ export class Rules extends Context.Service<
         const gone = yield* changeRules<boolean>((held) => {
           const rule = ruleIn(held, owner, id)
           if (rule === undefined) return [true, null]
-          if (rule.allowed === null) return [false, null]
+          if (rule.allowed === null && (rule.shadow ?? null) === null) return [false, null]
           return [false, allowedRule(held, owner, id, null)]
         })
         if (gone) {
           return yield* new Refused({ message: TriggersMessages.text("release.ruleGone") })
         }
+      })
+
+      const gone = () => new Refused({ message: TriggersMessages.text("release.ruleGone") })
+
+      const dryRunAgain = Effect.fn("triggers.Rules.dryRunAgain")(function* (
+        owner: string,
+        id: string,
+      ) {
+        const found = yield* changeRules<Rule | undefined>((held, now) => {
+          const rule = ruleIn(held, owner, id)
+          if (rule === undefined) return [undefined, null]
+          if ((rule.shadow ?? null) !== null) return [rule, null]
+          const next = withShadow({ ...rule, allowed: null }, { since: now, seenAt: now })
+          return [next, changedRule(held, owner, id, () => next)]
+        })
+        if (found === undefined) return yield* gone()
+        return found
+      })
+
+      const seen = Effect.fn("triggers.Rules.seen")(function* (
+        owner: string,
+        id: string,
+        upTo: number,
+      ) {
+        const found = yield* changeRules<boolean>((held) => {
+          const rule = ruleIn(held, owner, id)
+          if (rule === undefined) return [false, null]
+          const shadow = rule.shadow ?? null
+          if (shadow === null || upTo <= shadow.seenAt) return [true, null]
+          return [
+            true,
+            changedRule(held, owner, id, (one) => withShadow(one, { ...shadow, seenAt: upTo })),
+          ]
+        })
+        if (!found) return yield* gone()
       })
 
       const adopt = Effect.fn("triggers.Rules.adopt")(function* (
@@ -396,6 +448,8 @@ export class Rules extends Context.Service<
         save,
         allow,
         askFirst,
+        dryRunAgain,
+        seen,
         adopt,
         replace,
         remove,

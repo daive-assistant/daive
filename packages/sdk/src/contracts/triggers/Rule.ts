@@ -25,15 +25,23 @@ export const RULE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 /**
  * How a firing acted on its event: `ask`, its run waits in the queue for my go-ahead (what a new
  * rule does, and one past a guardrail that asks me); `alone`, its run goes in the queue to start
- * by itself, as I allowed (`Rule.allowed`). Either way the run has the rule behind it
- * (`Grant.behind: "rule"`) until I approve it, and still asks me before any write toward the
- * outside.
+ * by itself, as I allowed (`Rule.allowed`); `shadow`, its run starts by itself as a dry run
+ * (`Grant.shadow`), its writes held and shown, never sent (`Rule.shadow`). Either way the run has
+ * the rule behind it (`Grant.behind: "rule"`) until I approve it, and still asks me before any
+ * write toward the outside.
  */
-export const RuleMode = Schema.Literals(["alone", "ask"])
+export const RuleMode = Schema.Literals(["alone", "ask", "shadow"])
 export type RuleMode = typeof RuleMode.Type
 
 /** How a rule starts until I let it start alone: it asks first. */
 export const DEFAULT_RULE_MODE: RuleMode = "ask"
+
+/**
+ * How a new rule starts (`RuleSpec.start`), read when it is created and never after: `shadow`, as
+ * a dry run, on its own, until I let it go live; `ask`, it asks me first. Absent: `ask`.
+ */
+export const RuleStart = Schema.Literals(["shadow", "ask"])
+export type RuleStart = typeof RuleStart.Type
 
 /** A scalar an event's field is compared with: equal, or the rule does not fire. */
 export const RuleScalar = Schema.Union([Schema.String, Schema.Number, Schema.Boolean])
@@ -86,6 +94,11 @@ export const RuleSpec = Schema.Struct({
    * go-ahead, the new due time takes its place.
    */
   schedule: Schema.optionalKey(OnSchedule),
+  /**
+   * How it starts when it is created (`RuleStart`): read then only, never kept, never read again
+   * when it is saved over itself. A plugin may give it too: its rule then starts as a dry run.
+   */
+  start: Schema.optionalKey(RuleStart),
 })
 export type RuleSpec = typeof RuleSpec.Type
 
@@ -119,11 +132,19 @@ export const Allowed = Schema.Struct({ at: Schema.Number, saw: Schema.NullOr(Alo
 export type Allowed = typeof Allowed.Type
 
 /**
- * Where a rule stands now (`standingOf`): `ask`, it asks me first; `alone`, it starts alone as I
- * allowed; `changed`, I allowed it, but what I saw changed since, so it asks me again; `unknown`,
- * I allowed it, but its action is not known to Daive now.
+ * A rule that starts as a dry run (`Rule.shadow`): since when, and up to when I looked at its dry
+ * runs (`SeenDryRuns`): those launched after `seenAt` are still to look at.
  */
-export const RuleStanding = Schema.Literals(["alone", "ask", "changed", "unknown"])
+export const RuleShadow = Schema.Struct({ since: Schema.Number, seenAt: Schema.Number })
+export type RuleShadow = typeof RuleShadow.Type
+
+/**
+ * Where a rule stands now (`standingOf`): `shadow`, it starts on its own as a dry run, its writes
+ * held (it wins over the others while `Rule.shadow` is set); `ask`, it asks me first; `alone`, it
+ * starts alone as I allowed; `changed`, I allowed it, but what I saw changed since, so it asks me
+ * again; `unknown`, I allowed it, but its action is not known to Daive now.
+ */
+export const RuleStanding = Schema.Literals(["alone", "ask", "changed", "unknown", "shadow"])
 export type RuleStanding = typeof RuleStanding.Type
 
 /** A rule as the core keeps it. */
@@ -140,6 +161,11 @@ export const Rule = Schema.Struct({
   updatedAt: Schema.Number,
   /** My yes to its starting alone; `null`: it asks me first. Only the core writes it, on my gesture. */
   allowed: Schema.NullOr(Allowed),
+  /**
+   * It starts on its own as a dry run (`RuleShadow`), until I let it go live (`AskFirst`,
+   * `AllowAlone`), which clears it. Written by the core alone; absent: `null`, it is live.
+   */
+  shadow: Schema.optionalKey(Schema.NullOr(RuleShadow)),
 })
 export type Rule = typeof Rule.Type
 
@@ -202,7 +228,10 @@ export const Firing = Schema.Struct({
   /** How many rules led to it, this one included: 1 for an event no rule's run recorded. */
   depth: Schema.Number,
   subject: Subject,
-  /** `alone` when its run starts by itself, `ask` when its run waits for my go-ahead. */
+  /**
+   * `alone` when its run starts by itself, `ask` when its run waits for my go-ahead, `shadow` when
+   * its run starts by itself as a dry run.
+   */
   mode: RuleMode,
   status: FiringStatus,
   /** The run it launched, or the run already there that made it skip. */
