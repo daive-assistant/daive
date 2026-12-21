@@ -509,39 +509,52 @@ export const SessionsService = Layer.effectContext(
     sentences.register(SessionsMessages)
     sentences.register(WorkspacesMessages)
 
-    /** Shows and saves the sessions as they now are, the latest first. */
-    const publish = Effect.gen(function* () {
+    /** The sessions as they now are, the latest first. */
+    const latestFirst = () =>
+      [...held.values()].toSorted((a, b) => b.session.createdAt - a.session.createdAt)
+
+    /**
+     * What the file keeps of each session as it is shown, by the one shown: a session changes by a
+     * new one, so a write makes again only the rows that changed since the last.
+     */
+    const filed = new WeakMap<Session, Session>()
+
+    /** References and states only: no queued text, no words of Claude, no letter. */
+    const filedOf = (shown: Session) => {
+      const known = filed.get(shown)
+      if (known !== undefined) return known
+      const { letters: _letters, ...session } = shown
+      const made = new Session({
+        ...session,
+        queued: [],
+        awaitsPlace: null,
+        pending: [],
+        lastWords: null,
+        lastTool: null,
+        delay: null,
+      })
+      filed.set(shown, made)
+      return made
+    }
+
+    /** Writes the files of the sessions as they now are. */
+    const writeFiles = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const scrub = yield* redactor.scrubber
-      const all = [...held.values()].toSorted((a, b) => b.session.createdAt - a.session.createdAt)
-      yield* SubscriptionRef.set(
-        list,
-        all.map(({ session }) => session),
-      )
+      const all = latestFirst()
       yield* file.write({
         version: SESSIONS_FILE_VERSION,
-        sessions: all.map(
-          ({ session: { letters: _letters, ...session }, spec, waits, cut, sleepNote }) => ({
-            // References and states only: no queued text, no words of Claude, no letter,
-            // no tool input but what is parked, scrubbed; a restart drops them anyway.
-            session: new Session({
-              ...session,
-              queued: [],
-              awaitsPlace: null,
-              pending: [],
-              lastWords: null,
-              lastTool: null,
-              delay: null,
-            }),
-            spec,
-            parked: keptOf(
-              [...waits.values()].map(({ wait }) => wait),
-              now,
-            ).map((request) => scrubbedRequest(request, scrub)),
-            ...(cut > 0 ? { cut } : {}),
-            ...(sleepNote === null || (session.sleep ?? null) === null ? {} : { sleepNote }),
-          }),
-        ),
+        sessions: all.map(({ session, spec, waits, cut, sleepNote }) => ({
+          // No tool input but what is parked, scrubbed; a restart drops the rest anyway.
+          session: filedOf(session),
+          spec,
+          parked: keptOf(
+            [...waits.values()].map(({ wait }) => wait),
+            now,
+          ).map((request) => scrubbedRequest(request, scrub)),
+          ...(cut > 0 ? { cut } : {}),
+          ...(sleepNote === null || (session.sleep ?? null) === null ? {} : { sleepNote }),
+        })),
       })
       const queues = savedQueuesOf(
         all.map(({ session, queue, later, kept }) => ({
@@ -556,6 +569,44 @@ export const SessionsService = Layer.effectContext(
       if (written === savedQueues) return
       savedQueues = written
       yield* queuesFile.write(queues)
+    })
+
+    /** How many saves were asked (`save`), and up to which one the files hold what they asked. */
+    let savesAsked = 0
+    let savesDone = 0
+    /** One write of the files at a time. */
+    const saving = yield* Semaphore.make(1)
+
+    /**
+     * Saves the sessions as they now are: once it is done, the files hold this state or a later
+     * one. The saves asked while one writes are made by one write, of the latest state: a burst of
+     * changes (many sessions waking together) writes the files a few times, not once per change,
+     * each of them whole.
+     */
+    const save = Effect.suspend(() => {
+      const mine = ++savesAsked
+      return saving.withPermits(1)(
+        Effect.suspend(() => {
+          // A write that began after this save was asked holds its state already.
+          if (savesDone >= mine) return Effect.void
+          const upTo = savesAsked
+          return Effect.andThen(
+            writeFiles,
+            Effect.sync(() => {
+              savesDone = Math.max(savesDone, upTo)
+            }),
+          )
+        }),
+      )
+    })
+
+    /** Shows and saves the sessions as they now are, the latest first. */
+    const publish = Effect.gen(function* () {
+      yield* SubscriptionRef.set(
+        list,
+        latestFirst().map(({ session }) => session),
+      )
+      yield* save
     })
 
     const update = (one: Held, patch: Partial<Session>) =>
