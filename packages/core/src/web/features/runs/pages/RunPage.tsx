@@ -91,6 +91,7 @@ import { DryRunBanner, WouldDoList } from "../components/DryRun.tsx"
 import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { DryRunBadge, LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
+import { isDryRun } from "../model/answers.ts"
 import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
 import { SeenCard } from "../components/SeenCard.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
@@ -247,7 +248,7 @@ const Moves = ({ run }: { readonly run: Run }) => {
       {moves.again ? (
         // A dry run's: the launch dialog, prefilled, launches it for real once its plan is made again.
         <Button variant="secondary" icon={RotateCcw} onClick={() => launch(againOf(run))}>
-          {run.grant.shadow ? t("runForReal") : t("again")}
+          {isDryRun(run.grant) ? t("runForReal") : t("again")}
         </Button>
       ) : null}
       {moves.resume ? (
@@ -715,7 +716,7 @@ const RunBody = ({ run }: { readonly run: Run }) => {
       <AnswersLine run={run} />
       {run.abandoning ? <AbandoningBanner /> : null}
       <StateBanner run={run} />
-      {run.grant.shadow ? (
+      {isDryRun(run.grant) ? (
         <>
           <DryRunBanner run={run} />
           <WouldDoList run={run} />
@@ -897,9 +898,9 @@ const RunView = ({
             run.result === null &&
             run.limit === null &&
             !run.readOutside &&
-            !run.grant.shadow ? undefined : (
+            !isDryRun(run.grant) ? undefined : (
               <>
-                {run.grant.shadow ? <DryRunBadge /> : null}
+                {isDryRun(run.grant) ? <DryRunBadge /> : null}
                 {run.result === null ? null : (
                   <VerdictBadge verdict={run.result.verdict} byClaude={run.sessions.length > 0} />
                 )}

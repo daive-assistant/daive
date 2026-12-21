@@ -46,6 +46,12 @@ export const isUnreadable = (grant: Grant): boolean =>
   grant.gesture === NARROWEST.gesture
 
 /**
+ * A dry run as its page tells it (banner, chip, "Run for real"). A grant that could not be read is
+ * held as a dry run too, but its page says the sentence of an unreadable grant, alone.
+ */
+export const isDryRun = (grant: Grant): boolean => grant.shadow && !isUnreadable(grant)
+
+/**
  * A rule's name as the run names it: its name when it fired, else its id (without `core/` for a
  * rule of mine, whole for a plugin's).
  */
