@@ -18,7 +18,7 @@ import { loadableOf } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { CircleCheck, RefreshCw } from "lucide-react"
-import { useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import { checkoutDiffAtom, checkoutKey } from "../data/workspaces.ts"
 import { WorkspacesWebMessages } from "../messages.ts"
 import { codeLabelOf, codeToneOf, codeWordOf } from "../model/workspacesModel.ts"
@@ -85,10 +85,40 @@ const paneHeightOf = (diff: CheckoutDiff, file: File | undefined) => {
   return `min(70vh, ${Math.min(640, Math.max(240, shown))}px)`
 }
 
-const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: boolean }) => {
+/** A file of a checkout's changes, as the list and the diff show it. */
+export type ChangedFile = File
+
+/**
+ * The list of a checkout's changed files and the pane of the one chosen, kept by its path: a list
+ * read again keeps it. `fileBadge` adds to a file's row (its notes), `renderDiff` draws the chosen
+ * file (its plain diff by default), `header` comes above the panes. `selected` and `onSelect` let the
+ * page choose the file (its keys); the panes keep it themselves otherwise.
+ */
+export const ChangesPanes = ({
+  diff,
+  fill,
+  fileBadge,
+  renderDiff,
+  header,
+  selected: chosen,
+  onSelect,
+}: {
+  readonly diff: CheckoutDiff
+  readonly fill: boolean
+  readonly fileBadge?: ((path: string) => ReactNode) | undefined
+  readonly renderDiff?: ((file: File) => ReactNode) | undefined
+  readonly header?: ReactNode
+  readonly selected?: string | null | undefined
+  readonly onSelect?: ((path: string) => void) | undefined
+}) => {
   const t = useT(WorkspacesWebMessages)
-  const [selected, setSelected] = useState(0)
-  const file = diff.files[Math.min(selected, diff.files.length - 1)]
+  const [own, setOwn] = useState<string | null>(null)
+  const wanted = chosen === undefined ? own : chosen
+  const file = diff.files.find((one) => one.path === wanted) ?? diff.files[0]
+  const select = (path: string) => {
+    setOwn(path)
+    onSelect?.(path)
+  }
   const height = paneHeightOf(diff, file)
   const panes = (
     <SplitPane
@@ -105,12 +135,12 @@ const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: b
               aria-label={t("changesFiles")}
               className="flex h-full flex-col overflow-y-auto py-1"
             >
-              {diff.files.map((one, index) => (
+              {diff.files.map((one) => (
                 <li key={one.path}>
                   <button
                     type="button"
                     aria-current={one === file ? "true" : undefined}
-                    onClick={() => setSelected(index)}
+                    onClick={() => select(one.path)}
                     className="flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-hover aria-[current=true]:bg-selected focus-visible:bg-hover focus-visible:outline-hidden"
                   >
                     {/* What happened to it in a word; git's code on hover. */}
@@ -126,6 +156,7 @@ const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: b
                       text={one.path}
                       className="min-w-0 flex-1 font-mono text-mono-sm text-primary"
                     />
+                    {fileBadge?.(one.path) ?? null}
                     {one.patch === null && !one.truncated ? null : (
                       <span className="shrink-0 font-mono text-caption text-tertiary tabular-nums">
                         {t("lineCounts", {
@@ -144,7 +175,12 @@ const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: b
           id: "diff",
           min: 320,
           default: "fill",
-          children: file === undefined ? null : <FileDiff key={file.path} file={file} />,
+          children:
+            file === undefined ? null : renderDiff === undefined ? (
+              <FileDiff key={file.path} file={file} />
+            ) : (
+              renderDiff(file)
+            ),
         },
       ]}
     />
@@ -154,6 +190,7 @@ const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: b
       {diff.truncated && diff.files.length >= 300 ? (
         <Banner tone="info">{t("listCut")}</Banner>
       ) : null}
+      {header ?? null}
       {fill ? (
         <div className="min-h-0 flex-1">{panes}</div>
       ) : (
@@ -164,6 +201,10 @@ const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: b
     </div>
   )
 }
+
+const Changes = ({ diff, fill }: { readonly diff: CheckoutDiff; readonly fill: boolean }) => (
+  <ChangesPanes diff={diff} fill={fill} />
+)
 
 /**
  * The changes of a checkout: its changed and untracked files against HEAD, and the

@@ -6,7 +6,11 @@
  * Changes tab).
  */
 export { AddWorkspaceDialog } from "./components/AddWorkspaceDialog.tsx"
-export { CheckoutChanges } from "./components/CheckoutChanges.tsx"
+export {
+  type ChangedFile,
+  ChangesPanes,
+  CheckoutChanges,
+} from "./components/CheckoutChanges.tsx"
 export {
   CloseSessionWorktree,
   useRemoveSessionWorktree,

@@ -28,6 +28,7 @@ import {
   lastMessageOf,
   liveFrom,
   promptParts,
+  reviewOfMessage,
   runningCallOf,
   SLEEP_CALL,
   sameValue,
@@ -48,6 +49,32 @@ const use = (id: string, tool = "Read", input: unknown = { file_path: `/work/api
 const ok = (id: string, text = "") => new ToolResult({ id, isError: false, text })
 
 describe("itemsOf", () => {
+  it("draws a review I sent as its card, after a wake-up too, and no other message", () => {
+    const review =
+      '<review id="rv_0123456789" round="2" notes="3" files="1">\nI reviewed your changes.\n</review>'
+    const wake = '<daive-wake id="s1" cancelled>\nWoken by a message.\n</daive-wake>\n'
+    const items = itemsOf(
+      entries(
+        new UserMessage({ text: review }),
+        new UserMessage({ text: `${wake}${review}` }),
+        new UserMessage({
+          text: 'Not one: <review id="rv_0123456789" round="2" notes="3" files="1">',
+        }),
+      ),
+    )
+    assert.deepStrictEqual(
+      items.map((item) => (item.kind === "user" ? (item.review?.round ?? null) : item.kind)),
+      [2, 2, null],
+    )
+    assert.deepStrictEqual(reviewOfMessage(review), {
+      id: "rv_0123456789",
+      round: 2,
+      notes: 3,
+      files: 1,
+    })
+    assert.strictEqual(reviewOfMessage("<review>"), null)
+  })
+
   it("tells on a wake-up's card how long Claude slept, and that it woke in my default mode", () => {
     const wake = '<daive-wake id="s1">\nYou asked Daive to wake you up.\n</daive-wake>'
     const lowered = new SessionNotice({

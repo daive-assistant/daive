@@ -44,6 +44,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { ReviewsWebMessages } from "../../../reviews/index.ts"
 import {
   composerCaretAtom,
   composerFocused,
@@ -53,6 +54,7 @@ import {
 import { composerTextAtom } from "../../data/sessions.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import { commandQueryOf } from "../../model/commandModel.ts"
+import { reviewOfMessage } from "../../model/conversationModel.ts"
 import { mentionAt, replaceMention } from "../../model/mentionModel.ts"
 import { REFUSED_MS } from "../../model/nowModel.ts"
 import { composerStateOf, firstLine, putBack, takeQueued } from "../../model/sessionsModel.ts"
@@ -158,6 +160,14 @@ const QueueRows = ({
   readonly onEditWhen: (message: QueuedMessage) => void
 }) => {
   const t = useT(SessionsWebMessages)
+  const r = useT(ReviewsWebMessages)
+  /** A review sent from the Changes tab is said by its round; it can be removed, not edited. */
+  const lineOf = (text: string) => {
+    const review = reviewOfMessage(text)
+    return review === null
+      ? queuedLine(text)
+      : r("roundShort", { round: review.round, notes: review.notes })
+  }
   const [editing, setEditing] = useState<string | null>(null)
   const ordinary = queued.filter((message) => !isConditional(message))
   const later = queued.filter(isConditional)
@@ -198,7 +208,7 @@ const QueueRows = ({
             items={ordinary}
             getKey={(message) => message.id}
             sortable={{
-              nameOf: (message) => queuedLine(message.text),
+              nameOf: (message) => lineOf(message.text),
               onMove: async (ids, to) => {
                 const [id] = ids
                 return id === undefined ? null : actions.moveQueued(id, queuedMoveOf(to))
@@ -223,7 +233,7 @@ const QueueRows = ({
                     />
                   ) : (
                     <span className="min-w-0 flex-1 truncate text-primary" title={message.text}>
-                      {queuedLine(message.text)}
+                      {lineOf(message.text)}
                     </span>
                   )}
                   <IconButton
@@ -232,15 +242,17 @@ const QueueRows = ({
                     label={t("sendQueuedNow")}
                     onClick={async () => onError(await actions.sendQueuedNow(message.id))}
                   />
-                  <Tooltip content={t("editQueuedHint")}>
-                    <IconButton
-                      size="sm"
-                      icon={Pencil}
-                      label={t("editQueued")}
-                      tooltip={false}
-                      onClick={() => setEditing(message.id)}
-                    />
-                  </Tooltip>
+                  {reviewOfMessage(message.text) !== null ? null : (
+                    <Tooltip content={t("editQueuedHint")}>
+                      <IconButton
+                        size="sm"
+                        icon={Pencil}
+                        label={t("editQueued")}
+                        tooltip={false}
+                        onClick={() => setEditing(message.id)}
+                      />
+                    </Tooltip>
+                  )}
                   <IconButton
                     size="sm"
                     icon={X}

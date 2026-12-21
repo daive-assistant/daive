@@ -6,8 +6,10 @@ import {
   type PermissionRequest,
   parseWakeMessage,
   type RanCommand,
+  type ReviewHeader,
   type RunResult,
   ranCommandOf,
+  reviewHeaderOf,
   type SentLetter,
   type SessionEntry,
   SessionsMessages,
@@ -18,6 +20,15 @@ import {
   type ToolUse,
 } from "@daive/sdk/contracts"
 import { isCommandCaveat } from "./shellModel.ts"
+
+/**
+ * The review a message of mine carries, from the line its header opens (a wake-up or the letters
+ * Daive put before it come first); `null` for any other message.
+ */
+export const reviewOfMessage = (text: string): ReviewHeader | null => {
+  const at = text.startsWith("<review ") ? 0 : text.indexOf("\n<review ") + 1
+  return at === 0 && !text.startsWith("<review ") ? null : reviewHeaderOf(text.slice(at))
+}
 
 /** A request of the conversation and, once it was answered, the answer. */
 export interface RequestItem {
@@ -53,6 +64,8 @@ export type Item =
        * a turn the letters took alone.
        */
       readonly letters?: ReadonlyArray<SentLetter> | undefined
+      /** A review I sent from the Changes tab (`<review id=…>`): drawn as its card. */
+      readonly review?: ReviewHeader | undefined
     }
   /** The first message of a session an action opened: what the action sent, never mine. */
   | { readonly kind: "prompt"; readonly seq: number; readonly text: string }
@@ -258,13 +271,30 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
         }
         const read = promptPending ? null : lettersOf(text)
         if (read !== null) {
-          items.push({ kind: "user", seq, text: read.rest, letters: read.letters })
+          const review = reviewOfMessage(read.rest)
+          items.push({
+            kind: "user",
+            seq,
+            text: read.rest,
+            letters: read.letters,
+            ...(review === null ? {} : { review }),
+          })
           break
         }
+        const review = promptPending ? null : reviewOfMessage(text)
         items.push(
           !promptPending && parseWakeMessage(text) !== null
-            ? { kind: "user", seq, text, at: when, sleptAt: lastSleepAt(items) }
-            : { kind: promptPending ? "prompt" : "user", seq, text },
+            ? {
+                kind: "user",
+                seq,
+                text,
+                at: when,
+                sleptAt: lastSleepAt(items),
+                ...(review === null ? {} : { review }),
+              }
+            : review !== null
+              ? { kind: "user", seq, text, review }
+              : { kind: promptPending ? "prompt" : "user", seq, text },
         )
         promptPending = false
         break

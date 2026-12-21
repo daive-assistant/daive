@@ -133,7 +133,10 @@ export const turnsOf = (
           ? null
           : message.kind === "user" && message.command !== undefined
             ? `! ${firstLineOf(message.command.command)}`
-            : firstLineOf(message.text),
+            : message.kind === "user" && message.review !== undefined
+              ? // A review's header is no sentence: its row says the round (`roundShort`).
+                firstLineOf(message.text.replace(/^<review [^\n]*$/m, ""))
+              : firstLineOf(message.text),
       cost: costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0),
       edits: edited.size,
       status,
