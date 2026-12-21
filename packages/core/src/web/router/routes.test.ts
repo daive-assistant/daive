@@ -38,6 +38,16 @@ describe("the core routes", () => {
     assert.isNull(routeFor(coreRoutes, "/nowhere"))
   })
 
+  it("keep a run's page mounted between its run and its review", () => {
+    const run = routeFor(coreRoutes, "/runs/r1")
+    const review = routeFor(coreRoutes, "/runs/r1/review")
+    assert.deepStrictEqual(review?.params, { id: "r1" })
+    assert.strictEqual(review?.route.pattern, "/runs/:id/review")
+    assert.isDefined(run?.route.frame)
+    assert.strictEqual(run?.route.frame, review?.route.frame)
+    assert.strictEqual(run?.route.page, review?.route.page)
+  })
+
   it("are declared once each", () => {
     const patterns = coreRoutes.map(({ pattern }) => pattern)
     assert.strictEqual(new Set(patterns).size, patterns.length)

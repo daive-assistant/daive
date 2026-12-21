@@ -32,6 +32,7 @@ import {
   Section,
   SkeletonHeader,
   SkeletonText,
+  Tabs,
   toast,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
@@ -44,10 +45,12 @@ import {
   type PageProps,
   PluginBoundary,
   RunStatusBadge,
+  routeOf,
   runAtom,
   useActionLooks,
   useLaunch,
   usePageContext,
+  usePath,
   VerdictBadge,
   workAtom,
 } from "@daive/sdk/web"
@@ -61,9 +64,11 @@ import {
   CircleSlash,
   Copy,
   Ellipsis,
+  FileDiff,
   History,
   Hourglass,
   ListChecks,
+  ListTree,
   OctagonX,
   Pause,
   Pencil,
@@ -78,6 +83,7 @@ import {
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { checkoutText, SubjectTile, TargetChip } from "../../catalog/index.ts"
+import { RunReview } from "../../reviews/index.ts"
 import { SessionConversation, SessionStatus, sessionsAtom } from "../../sessions/index.ts"
 import { AnswersLine } from "../components/AnswersLine.tsx"
 import { CheckCard } from "../components/CheckCard.tsx"
@@ -821,16 +827,53 @@ const RunTitle = ({ run }: { readonly run: Run }) => {
 /** The words of a run's label, for the window's title. */
 const useLabel = (label: Text): string => useText()(label)
 
+/** The tab of a run's page the route shows: `/runs/:id/review` its review, else the run. */
+type RunTab = "run" | "review"
+
+const runTabOf = (route: string): RunTab => (route.endsWith("/review") ? "review" : "run")
+
+/** The Run | Review tabs, links to their routes: one page for both (`frame`). */
+const RunTabs = ({ run, tab }: { readonly run: Run; readonly tab: RunTab }) => {
+  const t = useT(RunsWebMessages)
+  const base = `/runs/${encodeURIComponent(run.id)}`
+  return (
+    <Tabs
+      aria-label={t("runTabs")}
+      value={tab}
+      items={[
+        { value: "run", label: t("pageTab.run"), icon: ListTree, href: hrefOf(base) },
+        {
+          value: "review",
+          label: t("pageTab.review"),
+          icon: FileDiff,
+          href: hrefOf(`${base}/review`),
+        },
+      ]}
+    />
+  )
+}
+
+/** The Review tab: one review for what the run's sessions changed, with the sessions held. */
+const RunReviewTab = ({ run }: { readonly run: Run }) => {
+  const held = useAtomValue(sessionsAtom)
+  return <RunReview run={run} held={held} />
+}
+
 /** The header and the body of a run once read. */
 const RunView = ({
   run,
   stale,
+  tab: routed,
 }: {
   readonly run: Run
   /** Why the run could not be read again, when the page shows the last one read. */
   readonly stale: ReactNode
+  readonly tab: RunTab
 }) => {
   const t = useT(RunsWebMessages)
+  // A run that opened no session has nothing to review: its page alone.
+  const reviewable = run.sessions.length > 0
+  const tab: RunTab = reviewable ? routed : "run"
   const kind = useKindWord()(run.subject)
   const label = useLabel(run.label)
   return (
@@ -866,6 +909,7 @@ const RunView = ({
             )
           }
           description={<RunLine run={run} />}
+          toolbar={reviewable ? <RunTabs run={run} tab={tab} /> : undefined}
           actions={
             <>
               <PluginRunActions run={run} />
@@ -874,25 +918,34 @@ const RunView = ({
           }
         />
       }
-      aside={<Details run={run} />}
+      aside={tab === "review" ? undefined : <Details run={run} />}
     >
       {stale === null ? null : (
         <Banner tone="danger" icon={CircleAlert}>
           {stale}
         </Banner>
       )}
-      <RunBody run={run} />
+      {tab === "review" ? <RunReviewTab run={run} /> : <RunBody run={run} />}
     </Page>
   )
 }
 
-/** `/runs/:id`: a run, live: what it ran on and where, its waits answered in place, its steps, its log. */
+/**
+ * `/runs/:id`: a run, live: what it ran on and where, its waits answered in place, its steps, its
+ * log. `/runs/:id/review`, the same page (`frame`) on its Review tab: one review for what its
+ * sessions changed.
+ */
 const RunPage = ({ params }: PageProps) => {
   const id = params.id ?? ""
+  const tab = runTabOf(routeOf(usePath()))
   usePageContext({
     owner: "core",
     kind: "page",
-    fields: { page: pageField.technical("run"), run: pageField.technical(id) },
+    fields: {
+      page: pageField.technical("run"),
+      run: pageField.technical(id),
+      tab: pageField.technical(tab),
+    },
   })
   const t = useT(RunsWebMessages)
   const result = useAtomValue(runAtom(id))
@@ -935,9 +988,9 @@ const RunPage = ({ params }: PageProps) => {
       </Page>
     )
   }
-  if (AsyncResult.isSuccess(result)) return <RunView run={result.value} stale={null} />
+  if (AsyncResult.isSuccess(result)) return <RunView run={result.value} stale={null} tab={tab} />
   const previous = Option.getOrThrow(result.previousSuccess).value
-  return <RunView run={previous} stale={<TextView text={causeTextOf(result.cause)} />} />
+  return <RunView run={previous} stale={<TextView text={causeTextOf(result.cause)} />} tab={tab} />
 }
 
 export default RunPage
