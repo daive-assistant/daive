@@ -7,7 +7,7 @@ sidebar:
 
 | Command | What it does |
 | --- | --- |
-| `daive dev` | Runs the project, and follows its sources as they change: a plugin written in the project whose server side changed is reloaded in place, the rest starts the server again, even after it failed. Uses the real Claude Code. |
+| `daive dev` | Runs the project, and follows its sources as they change: a plugin written in the project whose server side changed is reloaded in place, what is not a plugin's server side starts the server again, even after it failed, and some files restart nothing (a plugin's `src/runtime/`, a `tsconfig`, a plugin without a server side). Uses the real Claude Code. |
 | `daive start` | Builds the interface once and serves it. Uses the real Claude Code. |
 | `daive build` | Builds the project's web interface. |
 | `daive sandbox` | Runs the project on a home of its own, against a fake world and a scripted Claude Code. Needs `@daive/sandbox`. |
@@ -26,8 +26,15 @@ they stop.
 
 - `--home <folder>`: the sandbox's home. By default, a temporary folder, removed when it stops.
 - `--keep`: keep the temporary home when it stops.
-- `--watch`: follow the project's sources as they change, as `daive dev` does: reload a plugin
-  written in the project in place, start the server again for the rest, even after it failed.
+- `--watch`: follow the project's sources as they change, as `daive dev` does (see
+  [Reloading a plugin](#reloading-a-plugin)).
+- `--built`: build its interface for production and serve it from its server, as an installed Daive
+  always does. What the Devtools' tab "Speed" measures: a development build would falsify it.
+- `--seed <name>`: what a new home is seeded with: `empty`, `ready`, `heavy`, or a seed of the
+  project.
+- `--pace <ms>`: the milliseconds before each step of the scripted Claude Code.
+
+It writes where it listens in `<project>/.daive-sandbox.json`, for `daive happen`.
 
 ## Reloading a plugin
 
@@ -38,21 +45,20 @@ happened, in one line:
 
 - `hello reloaded in 140 ms (src/server/index.ts).`
 - `hello kept its previous version: SyntaxError: Unexpected token (src/server/sync.ts:88).` The
-  change did not load; what ran keeps running, and the next save tries again.
-- `hello could not load: …` The new version imported but its layer broke: its pages and tools are
-  off until a save fixes it.
+  new version did not import, or its layer broke: the previous version runs again, and the next
+  save tries again.
+- `hello waits to reload: 1 run of it is working (fix-ci).` The plugin is busy (a run of its kind,
+  or a call of one of its tools, is under way): the reload happens by itself once that ends.
+  Restart now, on the Plugins page, does not wait.
+- `hello could not load: …` Neither the new version nor the previous one builds: its pages and
+  tools are off until a save fixes it.
 
-The server starts again instead when the plugin is busy (a run of its kind, or a call of one of its
-tools, is under way), when another plugin depends on it, when what changed is not a plugin's server
-side (`daive.config.ts`, the core, a plugin's manifest), and after 100 reloads, to free their
-memory. A plugin installed from npm is never reloaded: the server starts again.
-- `--built`: build its interface for production and serve it from its server, as an installed Daive
-  always does. What the Devtools' tab "Speed" measures: a development build would falsify it.
-- `--seed <name>`: what a new home is seeded with: `empty`, `ready`, `heavy`, or a seed of the
-  project.
-- `--pace <ms>`: the milliseconds before each step of the scripted Claude Code.
-
-It writes where it listens in `<project>/.daive-sandbox.json`, for `daive happen`.
+The server starts again instead when another plugin depends on the one that changed, when what
+changed is not a plugin's server side (`daive.config.ts`, the core, a plugin's manifest or
+`package.json`), and after 100 reloads, to free their memory. A plugin installed from npm is never
+reloaded: the server starts again. A file of a plugin's `src/runtime/` (each process it starts
+reads it again), a `tsconfig`, and the files of a plugin without a server side (outside a new
+`src/server/`) restart nothing.
 
 ## `daive happen`
 
