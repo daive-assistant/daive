@@ -18,11 +18,13 @@ import { EmptyWall } from "../components/EmptyWall.tsx"
 import { Shelf } from "../components/Shelf.tsx"
 import type { TileActions } from "../components/TileFrame.tsx"
 import { useHand } from "../components/useHand.tsx"
+import { useHold } from "../components/useHold.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
 import { countsAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
 import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
 import { calmAt, isStill } from "../model/calm.ts"
 import { geometryOf, placeOf } from "../model/cells.ts"
+import { byHand, glancing, type Opened } from "../model/opened.ts"
 import { looked, nextChangeAt, putBack, swapped, takenOff } from "../model/seats.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
 import { encodeWall, WALL_KEY, type Wall } from "../model/wall.ts"
@@ -92,8 +94,10 @@ const useLate = (waiting: boolean): boolean => {
 /**
  * Multiplex: every session at work on one wall that never moves by itself. Each tile keeps its
  * seat; what arrives while I use the wall waits for two seconds of calm before it changes the
- * grid; what ended leaves 10 minutes after I saw it, 4 hours if I never did, on one timer. Typed
- * digits, Enter and a click open a tile; `x` takes it off the wall, `c` starts a new session.
+ * grid; what ended leaves 10 minutes after I saw it, 4 hours if I never did, on one timer. A
+ * digit held (or Space on a tile) shows its tile for a glance and gives the wall back on release;
+ * typed, Enter and a click open a tile to write in; `⇧` + digit gives the focused tile that seat;
+ * `x` takes it off the wall, `c` starts a new session.
  */
 export const MultiplexPage = () => {
   const t = useT(M)
@@ -110,6 +114,8 @@ export const MultiplexPage = () => {
   const interrupt = useAtomSet(interruptAtom, { mode: "promiseExit" })
   const [focused, setFocused] = useState<string | null>(null)
   const [closing, setClosing] = useState<string | null>(null)
+  const [held, setHeld] = useState<string | null>(null)
+  const [writeIn, setWriteIn] = useState<string | null>(null)
   const [lostAt, setLostAt] = useState<number | null>(null)
   const [said, setSaid] = useState("")
   const container = useRef<HTMLDivElement | null>(null)
@@ -211,22 +217,33 @@ export const MultiplexPage = () => {
     element?.focus()
   }, [])
 
+  /** What is open, kept in its `ref` at once: a press may end before the next render. */
+  const setOpen = useCallback(
+    (next: Opened) => {
+      openedRef.current = next
+      setOpened(next)
+    },
+    [setOpened],
+  )
+
   const toast = host.toast
   const actions = useMemo((): TileActions => {
-    const openTile = (id: string) => {
+    const openTile = (id: string, write = false) => {
       const before = openedRef.current.hand
       const now = Date.now()
       change((current) => {
         const seen = before === null || before === id ? current : looked(current, before, now)
         return looked(seen, id, now)
       })
-      setOpened({ ...openedRef.current, hand: id })
+      setOpen(byHand(openedRef.current, id))
+      setWriteIn(write ? id : null)
       setFocused(id)
     }
     const closeTile = (id: string) => {
       if (openedRef.current.hand !== id) return
       change((current) => looked(current, id, Date.now()))
-      setOpened({ ...openedRef.current, hand: null })
+      setOpen(byHand(openedRef.current, null))
+      setWriteIn(null)
       focusTile(id)
     }
     const putBackTile = (id: string) => change((current) => putBack(current, id))
@@ -234,13 +251,17 @@ export const MultiplexPage = () => {
       open: openTile,
       close: closeTile,
       focus: (id) => setFocused(id),
+      leaveField: (id) => {
+        setWriteIn(null)
+        focusTile(id)
+      },
       takeOff: (id) => {
         const tile = listRef.current?.find((one) => one.id === id)
         if (tile?.state === "needsMe") {
           toast({ title: M.text("takeOffRefused"), tone: "waiting" })
           return
         }
-        if (openedRef.current.hand === id) setOpened({ ...openedRef.current, hand: null })
+        if (openedRef.current.hand === id) setOpen(byHand(openedRef.current, null))
         change((current) => takenOff(current, id))
         toast({
           title: M.text("takeOffHelp"),
@@ -254,35 +275,81 @@ export const MultiplexPage = () => {
       },
       closeSession: (id) => setClosing(sessionOfNode(id)),
     }
-  }, [change, setOpened, focusTile, toast, interrupt])
+  }, [change, setOpen, focusTile, toast, interrupt])
 
   const newSession = useCallback(
     () => host.launch({ targets: [], subject: NEW_SESSION, after: "stay" }),
     [host],
   )
 
-  const digit = (n: number) => () => {
-    const id = wallRef.current.seats[n - 1] ?? null
-    if (id === null) {
-      toast({ title: M.text("noSeat", { seat: n }) })
-      return
-    }
-    if (openedRef.current.hand === id) actions.close(id)
-    else actions.open(id)
-  }
+  /** What was there when the press under way started: given back after a hold. */
+  const pressed = useRef<{ readonly focus: Element | null; readonly hand: string | null }>({
+    focus: null,
+    hand: null,
+  })
+  const hold = useHold({
+    start: (id) => {
+      pressed.current = { focus: document.activeElement, hand: openedRef.current.hand }
+      handRef.current = { ...handRef.current, held: 1, movedAt: Date.now() }
+      // Open at once, as a glance; my hand's tile stays as it is.
+      if (openedRef.current.hand !== id) setOpen(glancing(openedRef.current, id))
+      setHeld(id)
+    },
+    end: (id, how, enter) => {
+      handRef.current = { ...handRef.current, held: 0, movedAt: Date.now() }
+      setHeld(null)
+      const before = pressed.current
+      setOpen(glancing(openedRef.current, null))
+      if (how === "back") {
+        // The wall as it was, the focus included; what I looked at counts as seen.
+        change((current) => looked(current, id, Date.now()))
+        const focus = before.focus
+        if (focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true })
+      } else if (before.hand === id && !enter) actions.close(id)
+      else actions.open(id, true)
+    },
+  })
+  const holdRef = useRef(hold)
+  holdRef.current = hold
+  const toastRef = useRef(toast)
+  toastRef.current = toast
+  const actionsRef = useRef(actions)
+  actionsRef.current = actions
+
   const group = M.text("title")
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-    // The nine digits are fixed: one hook each, in the same order on every render.
+    // The nine digits are fixed: one hook each, in the same order on every render. Read by their
+    // physical key (a French keyboard's top row without Shift, the keypad too), never registered
+    // again while the page lives: that would end a press under way.
     useShortcut(
       {
         id: `multiplex.seat.${n}`,
-        keys: [String(n)],
+        keys: [`digit${n}`],
         scope: "target",
         group,
         label: M.text("glanceHere", { seat: n }),
-        run: digit(n),
+        run: () => {
+          const id = wallRef.current.seats[n - 1] ?? null
+          if (id === null) toastRef.current({ title: M.text("noSeat", { seat: n }) })
+          else holdRef.current.down(id, "digit")
+        },
+        onRelease: (press) => holdRef.current.release(press.lost),
       },
-      [actions],
+      [],
+    )
+    useShortcut(
+      {
+        id: `multiplex.swap.${n}`,
+        keys: [`shift+digit${n}`],
+        scope: "target",
+        group,
+        label: M.text("swapSeat"),
+        run: () => {
+          const id = focusedRef.current
+          if (id !== null) actionsRef.current.swap(id, n - 1)
+        },
+      },
+      [],
     )
   }
   useShortcut(
@@ -351,10 +418,13 @@ export const MultiplexPage = () => {
       <WallGrid
         seats={wall.seats}
         opened={opened}
+        held={held}
+        writeIn={writeIn}
         focused={focused}
         frozen={!fresh}
         actions={actions}
         onFocusTile={focusTile}
+        onSpace={(id) => hold.down(id, "space")}
       />
     )
   })()

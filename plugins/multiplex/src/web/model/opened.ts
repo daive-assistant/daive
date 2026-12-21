@@ -33,3 +33,15 @@ export const openedTracks = (
   }
   return { columns: [...columns], rows: [...rows] }
 }
+
+/** `id` opened by my hand (`null`: none); it is no longer a glance. Pure. */
+export const byHand = (opened: Opened, id: string | null): Opened => ({
+  hand: id,
+  glance: id !== null && opened.glance === id ? null : opened.glance,
+})
+
+/** `id` opened by a glance (`null`: none), unless my hand already opened it. Pure. */
+export const glancing = (opened: Opened, id: string | null): Opened => ({
+  hand: opened.hand,
+  glance: id !== null && opened.hand === id ? null : id,
+})

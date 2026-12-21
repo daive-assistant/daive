@@ -12,11 +12,13 @@ import { TileOpen } from "./TileOpen.tsx"
 
 /** What a tile asks of the wall: the same functions for every tile, for the wall's life. */
 export interface TileActions {
-  /** Opens it by my hand; another opened by my hand closes. */
-  readonly open: (id: string) => void
+  /** Opens it by my hand; another opened by my hand closes. `write`: its field takes the cursor. */
+  readonly open: (id: string, write?: boolean) => void
   readonly close: (id: string) => void
   /** It has the focus of the grid. */
   readonly focus: (id: string) => void
+  /** Escape in its field: the focus goes back to the tile. */
+  readonly leaveField: (id: string) => void
   readonly takeOff: (id: string) => void
   /** Gives it seat `seat` (from 0); who sat there takes its own. */
   readonly swap: (id: string, seat: number) => void
@@ -33,6 +35,10 @@ export interface TileFrameProps {
   readonly column: number
   readonly row: number
   readonly open: boolean
+  /** A digit or Space is held on it: its footer says what the release and Enter do. */
+  readonly held: boolean
+  /** Its field takes the cursor once it is open. */
+  readonly write: boolean
   /** It holds the grid's one tab stop. */
   readonly focused: boolean
   /** The connection is lost: what it shows stays as it was. */
@@ -55,6 +61,8 @@ export const TileFrame = memo(function TileFrame({
   column,
   row,
   open,
+  held,
+  write,
   focused,
   frozen,
   seats,
@@ -178,10 +186,20 @@ export const TileFrame = memo(function TileFrame({
         {menuButton}
       </div>
       {open && sessionId !== null ? (
-        <TileOpen session={sessionId} actions={null} />
+        <TileOpen
+          session={sessionId}
+          actions={null}
+          write={write}
+          onEscape={() => actions.leaveField(id)}
+        />
       ) : (
         <TileFace tile={tile} session={session} />
       )}
+      {held ? (
+        <p className="shrink-0 border-t border-subtle px-3 py-1.5 text-caption text-secondary">
+          {t("release")} · {t("enterWrites")}
+        </p>
+      ) : null}
     </div>
   )
 })
