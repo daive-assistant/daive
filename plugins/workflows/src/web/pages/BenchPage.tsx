@@ -26,6 +26,7 @@ import {
 } from "@daive/sdk/ui"
 import {
   BindingsEditor,
+  ClaudeWriting,
   catalogAtom,
   causeTextOf,
   DraftConflictBanner,
@@ -35,9 +36,11 @@ import {
   navigate,
   type PageProps,
   runAtom,
+  SessionDock,
   useAutosave,
   useDraftPage,
   useHost,
+  useQuery,
   useShortcut,
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
@@ -59,6 +62,7 @@ import {
 import { type Ref, type Trusted, valueAt } from "../../shared/refs.ts"
 import type { BenchState, From } from "../../shared/rpcs.ts"
 import { templateOf } from "../../shared/templates.ts"
+import { useAuthorDock, useAuthorWriting } from "../components/AuthorDock.tsx"
 import { KeepDialog } from "../components/KeepDialog.tsx"
 import { CARD_LOOKS } from "../components/looks.ts"
 import { useCanvas } from "../components/RunPanel.tsx"
@@ -72,6 +76,7 @@ import {
   writeBenchAtom,
 } from "../data/atoms.ts"
 import { type RunHeads, runHeadsAtom, stepValuesAtom, stopRunAtom } from "../data/runs.ts"
+import { changedSteps } from "../model/author.ts"
 import {
   type Direction,
   insertOnLine,
@@ -209,10 +214,11 @@ const BrokenDraft = ({ id, file }: { readonly id: string; readonly file: string 
 }
 
 /**
- * `/p/workflows/new` (`?template=<id>`) and `/p/workflows/b/:id`: the bench. « New » makes nothing
- * as it opens: my first change makes the draft, under the id it was shown with, and the page then
- * has the draft's own address. The bench of a workflow, of a run, of a template or of a copy is
- * made by `OpenBench` before it is opened.
+ * `/p/workflows/new` (`?template=<id>`) and `/p/workflows/b/:id` (`?claude=1`: Claude unfolded
+ * beside it): the bench. « New » makes nothing as it opens: my first change, or my first message
+ * to Claude, makes the draft, under the id it was shown with, and the page then has the draft's
+ * own address. The bench of a workflow, of a run, of a template or of a copy is made by
+ * `OpenBench` before it is opened.
  */
 export const BenchPage = ({ params }: PageProps) => {
   const t = useT(WorkflowsMessages)
@@ -222,6 +228,7 @@ export const BenchPage = ({ params }: PageProps) => {
   const result = useAtomValue(start === null ? benchAtom(id) : notMade)
   const catalog = useAtomValue(catalogAtom)
   const template = start?.get("template") ?? null
+  const claude = useQuery().get("claude") === "1"
   const watched = AsyncResult.isSuccess(result) ? result.value : null
   const savedAs = watched?._tag === "Gone" ? watched.savedAs : null
   useEffect(() => {
@@ -258,6 +265,7 @@ export const BenchPage = ({ params }: PageProps) => {
       bench={bench}
       initial={bench?.entry.document ?? fromTemplate?.document ?? EMPTY_DOCUMENT}
       from={from}
+      claude={claude}
       catalog={catalog.value}
       onMade={() => {
         setMade(id)
@@ -277,6 +285,8 @@ interface BenchProps {
   readonly bench: Opened | null
   readonly initial: WorkflowDocument
   readonly from: From
+  /** Claude unfolded beside the bench as it opens (« Create with Claude »). */
+  readonly claude: boolean
   readonly catalog: CatalogSnapshot
   readonly onMade: () => void
 }
@@ -284,7 +294,7 @@ interface BenchProps {
 /** Where a new step goes: after a step, or first in a part of a block. */
 type Adding = { readonly after: string | null; readonly slot?: Slot } | { readonly line: FlowEdge }
 
-const Bench = ({ id, bench, initial, from, catalog, onMade }: BenchProps) => {
+const Bench = ({ id, bench, initial, from, claude, catalog, onMade }: BenchProps) => {
   const t = useT(WorkflowsMessages)
   const text = useText()
   const host = useHost()
@@ -322,44 +332,61 @@ const Bench = ({ id, bench, initial, from, catalog, onMade }: BenchProps) => {
     const next = entry.document
     setHistory((now) => pushed(now, next))
     setSaved({ document: next, digest: entry.digest })
-    const before = new Map(allSteps(present.steps).map(({ step }) => [step.id, step]))
-    const changed = allSteps(next.steps)
-      .filter(({ step }) => JSON.stringify(before.get(step.id)) !== JSON.stringify(step))
-      .map(({ step }) => step.id)
+    const changed = changedSteps(present, next)
     if (changed.length > 0) setFlashed((now) => ({ ids: changed, key: (now?.key ?? 0) + 1 }))
   }, [foreign, dirty, entry, present])
 
   const openBench = useAtomSet(openBenchAtom, { mode: "promiseExit" })
   const writeBench = useAtomSet(writeBenchAtom, { mode: "promiseExit" })
+  /** Writes what the bench shows, making the draft first when it is not: why not, or `null`. */
+  const write = async (): Promise<Text | null> => {
+    if (!made) {
+      const opened = await openBench({ payload: { id, from } })
+      if (Exit.isFailure(opened)) return causeTextOf(opened.cause)
+    }
+    const document = present
+    setWriting(true)
+    const exit = await writeBench({
+      payload: { id, document, base: saved?.digest ?? null },
+    })
+    setWriting(false)
+    if (Exit.isFailure(exit)) return causeTextOf(exit.cause)
+    setSaved({ document, digest: exit.value.digest })
+    if (!made) onMade()
+    return null
+  }
   const autosave = useAutosave({
     key: JSON.stringify(present),
     dirty: dirty && !stale,
     ...(made ? {} : { delay: 0 }),
     save: async () => {
       if (made && !dirty) return true
-      if (!made) {
-        const opened = await openBench({ payload: { id, from } })
-        if (Exit.isFailure(opened)) {
-          setFailure(causeTextOf(opened.cause))
-          return false
-        }
-      }
-      const document = present
-      setWriting(true)
-      const exit = await writeBench({
-        payload: { id, document, base: saved?.digest ?? null },
-      })
-      setWriting(false)
-      if (Exit.isFailure(exit)) {
-        setFailure(causeTextOf(exit.cause))
-        return false
-      }
-      setFailure(null)
-      setSaved({ document, digest: exit.value.digest })
-      if (!made) onMade()
-      return true
+      const refusal = await write()
+      setFailure(refusal)
+      return refusal === null
     },
   })
+
+  // ——— Claude ———
+
+  // `⌘I` unfolds Claude beside the bench, as « Create with Claude » did as it opened.
+  const [askedClaude, setAskedClaude] = useState(claude)
+  useEffect(() => {
+    if (!askedClaude) return
+    const frame = requestAnimationFrame(() => setAskedClaude(false))
+    return () => cancelAnimationFrame(frame)
+  }, [askedClaude])
+  // My first message to Claude makes the draft it writes in, as my first change would.
+  const writeRef = useRef(write)
+  writeRef.current = write
+  const madeRef = useRef(made)
+  madeRef.current = made
+  const beforeClaude = useCallback(
+    async (): Promise<Text | null> => (madeRef.current ? null : writeRef.current()),
+    [],
+  )
+  const dock = useAuthorDock(id, askedClaude, beforeClaude)
+  const claudeWriting = useAuthorWriting(id)
 
   const change = useCallback((next: (now: WorkflowDocument) => WorkflowDocument) => {
     setHistory((now) => pushed(now, next(now.present)))
@@ -635,6 +662,17 @@ const Bench = ({ id, bench, initial, from, catalog, onMade }: BenchProps) => {
       run: () => void save(),
     },
     [bench, present, autosave.flush],
+  )
+  useShortcut(
+    {
+      id: "workflows.bench.claude",
+      keys: ["mod+i"],
+      scope: "editor",
+      group,
+      label: WorkflowsMessages.text("dock.key"),
+      run: () => setAskedClaude(true),
+    },
+    [],
   )
   useShortcut(
     {
@@ -980,7 +1018,12 @@ const Bench = ({ id, bench, initial, from, catalog, onMade }: BenchProps) => {
           documentTitle={label}
           sticky={false}
           breadcrumb={[{ label: t("page.title"), href: hrefOf(listRoute()) }]}
-          status={<DraftStatus state={made ? autosave.state : "unborn"} />}
+          status={
+            <span className="flex items-center gap-3">
+              <DraftStatus state={made ? autosave.state : "unborn"} />
+              {claudeWriting ? <ClaudeWriting /> : null}
+            </span>
+          }
           chips={target === undefined ? null : <host.TargetChip target={target} />}
           actions={
             <div className="flex items-center gap-2">
@@ -1002,43 +1045,45 @@ const Bench = ({ id, bench, initial, from, catalog, onMade }: BenchProps) => {
         />
       }
     >
-      <div className="flex h-full min-h-0 flex-col gap-3">
-        {stale ? (
-          <DraftConflictBanner
-            onTakeTheirs={() => {
-              if (entry?.document == null) return
-              const theirs = entry.document
-              setHistory((now) => pushed(now, theirs))
-              setSaved({ document: theirs, digest: entry.digest })
-            }}
-            onKeepMine={() =>
-              setSaved((now) =>
-                now === null || entry === null ? now : { ...now, digest: entry.digest },
-              )
-            }
+      <SessionDock {...dock} className="min-h-0 flex-1">
+        <div className="flex h-full min-h-0 flex-col gap-3">
+          {stale ? (
+            <DraftConflictBanner
+              onTakeTheirs={() => {
+                if (entry?.document == null) return
+                const theirs = entry.document
+                setHistory((now) => pushed(now, theirs))
+                setSaved({ document: theirs, digest: entry.digest })
+              }}
+              onKeepMine={() =>
+                setSaved((now) =>
+                  now === null || entry === null ? now : { ...now, digest: entry.digest },
+                )
+              }
+            />
+          ) : null}
+          {failure === null ? null : (
+            <Banner tone="danger">
+              <strong>{t("bench.writeFailed")}</strong> <TextView text={failure} />
+            </Banner>
+          )}
+          <SplitPane
+            id="workflows.bench"
+            className="min-h-[480px] flex-1"
+            panes={[
+              { id: "canvas", min: 360, default: "fill", children: body },
+              {
+                id: "panel",
+                label: t("bench.step"),
+                min: 300,
+                max: 640,
+                default: 400,
+                children: side,
+              },
+            ]}
           />
-        ) : null}
-        {failure === null ? null : (
-          <Banner tone="danger">
-            <strong>{t("bench.writeFailed")}</strong> <TextView text={failure} />
-          </Banner>
-        )}
-        <SplitPane
-          id="workflows.bench"
-          className="min-h-[480px] flex-1"
-          panes={[
-            { id: "canvas", min: 360, default: "fill", children: body },
-            {
-              id: "panel",
-              label: t("bench.step"),
-              min: 300,
-              max: 640,
-              default: 400,
-              children: side,
-            },
-          ]}
-        />
-      </div>
+        </div>
+      </SessionDock>
       <KeepDialog
         open={keeping}
         onOpenChange={setKeeping}

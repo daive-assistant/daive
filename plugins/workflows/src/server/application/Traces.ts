@@ -1,4 +1,4 @@
-import { RunStepHead } from "@daive/sdk/contracts"
+import { RunStepHead, RunStepValues } from "@daive/sdk/contracts"
 import { PluginFiles } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema } from "effect"
 import { Trace } from "../../shared/rpcs.ts"
@@ -23,6 +23,22 @@ const NOT_TRIED: TriedFile = { version: 1, run: null, heads: [] }
 
 const triedOf = (id: string) => `traces/${id}.steps.json`
 
+/**
+ * What each step was given and gave in a bench's last try that ended (`traces/<id>.values.json`),
+ * by its key as the bench reads it (`keyOfStep`): what Claude reads with `read_last_try`, the
+ * core's journal being readable only from inside its run.
+ */
+const TriedValuesFile = Schema.Struct({
+  version: Schema.Literal(1),
+  run: Schema.NullOr(Schema.String),
+  values: Schema.Record(Schema.String, RunStepValues),
+})
+type TriedValuesFile = typeof TriedValuesFile.Type
+
+const NO_VALUES: TriedValuesFile = { version: 1, run: null, values: {} }
+
+const valuesOf = (id: string) => `traces/${id}.values.json`
+
 /** The heads of a try, as the bench reads them back. */
 export interface Tried {
   readonly run: string | null
@@ -45,6 +61,16 @@ export class Traces extends Context.Service<
       id: string,
       run: string,
       heads: ReadonlyMap<string, RunStepHead>,
+    ) => Effect.Effect<void>
+    /** The values of the last try of the bench `id` that ended, by key; `{}` without one. */
+    readonly triedValues: (id: string) => Effect.Effect<{
+      readonly run: string | null
+      readonly values: Readonly<Record<string, RunStepValues>>
+    }>
+    readonly writeTriedValues: (
+      id: string,
+      run: string,
+      values: Readonly<Record<string, RunStepValues>>,
     ) => Effect.Effect<void>
     readonly forget: (id: string) => Effect.Effect<void>
   }
@@ -87,11 +113,37 @@ export class Traces extends Context.Service<
         if (file._tag === "Some")
           yield* file.value.write({ version: 1, run, heads: [...heads.values()] })
       })
+      const valuesFileOf = (id: string) =>
+        files
+          .file(valuesOf(id), { schema: TriedValuesFile, version: 1, empty: NO_VALUES })
+          .pipe(Effect.option)
+      const triedValues = Effect.fn("workflows.Traces.triedValues")(function* (id: string) {
+        const file = yield* valuesFileOf(id)
+        const read = file._tag === "None" ? NO_VALUES : yield* file.value.read
+        return { run: read.run, values: read.values }
+      })
+      const writeTriedValues = Effect.fn("workflows.Traces.writeTriedValues")(function* (
+        id: string,
+        run: string,
+        values: Readonly<Record<string, RunStepValues>>,
+      ) {
+        const file = yield* valuesFileOf(id)
+        if (file._tag === "Some") yield* file.value.write({ version: 1, run, values })
+      })
       const forget = Effect.fn("workflows.Traces.forget")(function* (id: string) {
         yield* files.remove(nameOf(id))
         yield* files.remove(triedOf(id))
+        yield* files.remove(valuesOf(id))
       })
-      return Traces.of({ read, write, tried, writeTried, forget })
+      return Traces.of({
+        read,
+        write,
+        tried,
+        writeTried,
+        triedValues,
+        writeTriedValues,
+        forget,
+      })
     }),
   )
 }

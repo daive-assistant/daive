@@ -54,7 +54,6 @@ export const WorkflowsMessages = defineMessages("workflows", {
       f.plural(p.count, { one: `${p.count} draft open`, other: `${p.count} drafts open` }),
     "list.problems": (p: { count: number }, f: Formatters) =>
       f.plural(p.count, { one: `${p.count} problem`, other: `${p.count} problems` }),
-    "list.claudeWriting": "Claude is writing",
     "list.delete": "Delete",
     "list.deleteConfirm": (p: { name: string }) =>
       `Delete the workflow ${p.name}? Its file leaves the project.`,
@@ -329,6 +328,7 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.invalid": (p: { name: string }) =>
       `The workflow ${p.name} has problems: fix its file first.`,
     "run.noCopy": "This run kept no copy of its workflow.",
+    "refused.authorNothing": "Claude writes in a draft: open the bench first.",
     "refused.unknown": (p: { name: string }) => `No workflow is called ${p.name}.`,
     "refused.remove": (p: { reason: string }) => `The workflow could not be removed: ${p.reason}`,
     "refused.save": (p: { reason: string }) => `The workflow could not be kept: ${p.reason}`,
@@ -380,6 +380,22 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "issue.tooDeep": (p: { max: number }) => `More than ${p.max} blocks inside each other.`,
     "issue.cycle": (p: { action: string }) =>
       `${p.action} comes back to this workflow: a workflow never calls itself.`,
+
+    // Claude, beside the bench
+    "tool.findActions": "Find actions",
+    "tool.findReferences": "Find references",
+    "tool.checkWorkflow": "Check the workflow",
+    "tool.readLastTry": "Read the last try",
+    "dock.title": "Claude",
+    "dock.subtitle": "Writes this workflow with you",
+    "dock.intro":
+      "Tell me what the workflow does. I write its steps in this draft, and you try each one here.",
+    "dock.suggestReview": "Review the merge request, then fix what it finds",
+    "dock.suggestGreen": "Fix the pipeline until it is green",
+    "dock.suggestNext": "Add a step after the last one, with what it gave",
+    "dock.placeholder": "Describe a step, or ask for a change",
+    "dock.failed": "Claude could not be opened beside the bench.",
+    "dock.key": "Claude beside the bench",
 
     // Worth a word, blocks nothing
     "advice.sameFolder": "Several steps write in the same folder at once. Give each its own copy.",

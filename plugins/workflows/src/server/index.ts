@@ -4,6 +4,7 @@ import { Effect, Layer, Stream } from "effect"
 import { WorkflowsMessages } from "../messages.ts"
 import { WorkflowsPlugin } from "../shared/plugin.ts"
 import { WorkflowRpcs } from "../shared/rpcs.ts"
+import { AuthorTools, makeOpenAuthor } from "./application/Author.ts"
 import { Bench } from "./application/Bench.ts"
 import { FrozenCopies } from "./application/FrozenCopies.ts"
 import { Traces } from "./application/Traces.ts"
@@ -12,6 +13,7 @@ import { WorkflowFiles } from "./application/WorkflowFiles.ts"
 import { registerWorkflowKind } from "./application/workflowKind.ts"
 import { WORKFLOW_KIND } from "./domain/defs.ts"
 
+export { AUTHOR_TOOLS, authorInstructions } from "./application/Author.ts"
 export { Bench } from "./application/Bench.ts"
 export { runEngine } from "./application/engine.ts"
 export { FrozenCopies } from "./application/FrozenCopies.ts"
@@ -30,6 +32,7 @@ const Handlers = WorkflowRpcs.toLayer(
     const drafts = yield* WorkflowDrafts
     const bench = yield* Bench
     const runs = yield* Runs
+    const openAuthor = yield* makeOpenAuthor
 
     /** What the last ended run of each workflow cost, by name. */
     const lastCosts = runs.changes.pipe(
@@ -65,6 +68,7 @@ const Handlers = WorkflowRpcs.toLayer(
       WriteBench: ({ id, document, base }) => bench.write(id, document, base),
       KeepBench: (input) => bench.keep(input),
       DiscardBench: ({ id }) => bench.discard(id),
+      OpenAuthor: ({ draft, fresh, title }) => openAuthor({ draft, fresh, title }),
       ReadRunWorkflow: ({ run }) =>
         Effect.flatMap(frozen.read(run), (copy) =>
           copy === null
@@ -81,11 +85,12 @@ const Kind = Layer.effectDiscard(registerWorkflowKind)
 /**
  * The server side of the workflows: the files of the project's workflows
  * (`<project>/workflows/`), the bench's drafts (`<data>/drafts/<id>/workflow.json`), the
- * `workflow` kind of action that runs them, the frozen copy of each run's workflow and the trace of
- * each bench's last try in its data.
+ * `workflow` kind of action that runs them, the frozen copy of each run's workflow, the trace of
+ * each bench's last try in its data, and Claude beside the bench, which writes its draft (the
+ * Author and its tools, which read).
  */
 export default defineServerPlugin(WorkflowsPlugin, {
-  layer: Layer.mergeAll(Handlers, Kind).pipe(
+  layer: Layer.mergeAll(Handlers, Kind, AuthorTools).pipe(
     Layer.provideMerge(Bench.layer),
     Layer.provideMerge(FrozenCopies.layer),
     Layer.provideMerge(Traces.layer),
