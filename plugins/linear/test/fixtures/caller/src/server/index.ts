@@ -9,6 +9,9 @@ import { Effect, Layer, Stream } from "effect"
  * `inputs`, as the code I write does. `asked` asks me before a write; `approved` says I approved
  * its writes beforehand, as an approved script that declares them. Its output `result` is what
  * came back, as JSON: `outputs` and the `preview` I said yes to, or `failed`, or `cancelled`.
+ *
+ * And two that call nothing, for the runs a test needs many of: `noop`, in a folder, ends at once;
+ * `keep`, on an issue, opens a session of its run and ends, the session staying.
  */
 
 const definitionOf = (name: string): ActionDef => ({
@@ -26,6 +29,18 @@ const definitionOf = (name: string): ActionDef => ({
   issues: [],
 })
 
+/** An action of no input: `noop` in a folder, `keep` on an issue. */
+const plainOf = (name: "noop" | "keep"): ActionDef => ({
+  name,
+  label: literal(name),
+  description: literal(name),
+  inputs: [],
+  outputs: [],
+  bindings: [{ kind: name === "noop" ? WORKSPACE_KIND : "linear.issue" }],
+  effects: "read",
+  issues: [],
+})
+
 const inputOf = (scope: RunScope, name: string): string => {
   const value = scope.inputs.find((input) => input.name === name)?.value
   return typeof value === "string" ? value : ""
@@ -33,6 +48,11 @@ const inputOf = (scope: RunScope, name: string): string => {
 
 const body = (scope: RunScope) =>
   Effect.gen(function* () {
+    if (scope.run.subject.name === "noop") return
+    if (scope.run.subject.name === "keep") {
+      yield* scope.openSession({ title: "Kept", instructions: "Stay." }).pipe(Effect.orDie)
+      return
+    }
     const inputs = inputOf(scope, "inputs")
     const target = inputOf(scope, "target")
     const result = yield* scope
@@ -65,7 +85,7 @@ export default defineServerPlugin(definePlugin("caller", {}), {
         kind: "caller",
         label: literal("Caller"),
         definitions: Stream.concat(
-          Stream.make(["asked", "approved"].map(definitionOf)),
+          Stream.make([...["asked", "approved"].map(definitionOf), plainOf("noop"), plainOf("keep")]),
           Stream.never,
         ),
         start: body,

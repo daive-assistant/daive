@@ -1,13 +1,27 @@
+import { fileURLToPath } from "node:url"
+import { coreClient, pluginClient, serveFake, TestApp, until } from "@daive/sandbox/testing"
 import {
   DEFAULT_RADAR_POLICY,
   DEFAULT_WORKTREE_POLICY,
   DEFAULT_WORKTREE_RECIPE,
+  dataSourceId,
   parseFilter,
+  type TargetLookup,
   type Workspace,
 } from "@daive/sdk/contracts"
 import type { Row } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Stream } from "effect"
+import { Effect, Fiber, Redacted, Stream, SubscriptionRef } from "effect"
+import linear from "../src/sandbox/index.ts"
+import {
+  FAKE_KEY,
+  FakeLinear,
+  type FakeIssue,
+  initialWorld,
+  MANY,
+  many,
+  WORLD_KEY,
+} from "../src/sandbox/world.ts"
 import type { Folders } from "../src/server/application/folders.ts"
 import type { Issues } from "../src/server/application/issues.ts"
 import { issueKind } from "../src/server/application/kind.ts"
@@ -16,6 +30,8 @@ import type { Following, Views } from "../src/server/application/views.ts"
 import { type FolderRule, folderOf } from "../src/server/domain/folder.ts"
 import { issueRowOf } from "../src/server/domain/issue.ts"
 import { ISSUE_FILTER, issueMatches } from "../src/shared/filter.ts"
+import { CUT_AT } from "../src/server/domain/copy.ts"
+import { LinearPlugin } from "../src/shared/index.ts"
 import { type Issue, PRIORITIES, type StateType } from "../src/shared/model.ts"
 
 const TYPES: ReadonlyArray<StateType> = ["triage", "backlog", "unstarted", "started"]
@@ -137,4 +153,91 @@ describe("the issue kind, published", () => {
     assert.strictEqual(stages, 5_000)
     assert.isBelow(spent, 100)
   })
+})
+
+/** The plugin's folder, as a project lists it. */
+const PLUGIN = fileURLToPath(new URL("..", import.meta.url))
+
+const SYNCED = dataSourceId("linear", "synced", "all")
+
+/**
+ * What a change of a copy of 5,000 may take, from the read I ask to the core's publication of it:
+ * the read, the store's write, the plugin's own reactions and the core publishing the 5,000 again,
+ * on one event loop. Measured at about 1.7 s on a laptop (and 0.3 s for a copy of 60), above the
+ * 100 ms « Risques » names for the publication: the bound keeps a regression out, the figure is
+ * logged.
+ */
+const PUBLISHED_WITHIN_MS = 5_000
+
+/**
+ * The world of `many` grown to `CUT_AT` issues of my teams: its 1,200 issues again, numbered on,
+ * until the copy holds 5,000.
+ */
+const grown = (world: FakeLinear, now: number): FakeLinear => {
+  const more = many(world, now)
+  const added = more.issues.slice(-MANY)
+  const copied = more.issues.length - world.issues.length + 60
+  const issues: Array<FakeIssue> = []
+  for (let n = 0; n < CUT_AT - copied; n++) {
+    const issue = added[n % MANY] as FakeIssue
+    const number = issue.number + 1_000 * (Math.floor(n / MANY) + 1)
+    issues.push({ ...issue, id: issue.id.replace(/-\d+$/, `-${number}`), number })
+  }
+  return { ...more, issues: [...more.issues, ...issues] }
+}
+
+describe("the issue kind, published by the core", () => {
+  it.live(
+    "publishes a change of a copy of 5,000, its cost measured from the read I asked",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* serveFake(linear)
+        const world = yield* fake.store.ref(WORLD_KEY, FakeLinear, () => initialWorld(Date.now()))
+        yield* SubscriptionRef.update(world, (held) => grown(held, Date.now()))
+        const core = yield* coreClient
+        yield* core.SetPluginSettings({ plugin: "linear", values: { url: `${fake.url}/graphql` } })
+        yield* core.SetPluginSecret({
+          plugin: "linear",
+          name: "apiKey",
+          value: Redacted.make(FAKE_KEY),
+        })
+        const plugin = yield* pluginClient(LinearPlugin)
+        yield* until(
+          plugin.WatchLinear(),
+          (state) =>
+            state._tag === "Ready" &&
+            state.sync.phase === "live" &&
+            state.sync.copied === CUT_AT,
+          "120 seconds",
+        )
+        // The last issue the copy read, published as it was.
+        const last = (yield* SubscriptionRef.get(world)).issues.at(-1) as FakeIssue
+        const ref = { kind: "linear.issue", id: last.id }
+        const titleOf = (all: ReadonlyArray<TargetLookup>) =>
+          all[0]?._tag === "Found" ? all[0].snapshot.title : null
+        yield* until(core.WatchTargets({ refs: [ref] }), (all) => titleOf(all) === last.title)
+
+        // Linear changes it: the read applies it, then the core publishes the 5,000 again.
+        const renamed = "Renamed while 5,000 are copied"
+        yield* SubscriptionRef.update(world, (held) => ({
+          ...held,
+          issues: held.issues.map((one) =>
+            one.id === last.id
+              ? { ...one, title: renamed, updatedAt: new Date().toISOString() }
+              : one,
+          ),
+        }))
+        const watching = yield* until(
+          core.WatchTargets({ refs: [ref] }),
+          (all) => titleOf(all) === renamed,
+        ).pipe(Effect.forkChild)
+        const askedAt = performance.now()
+        yield* core.RefreshDataSource({ id: SYNCED })
+        yield* Fiber.join(watching)
+        const tookMs = Math.round(performance.now() - askedAt)
+        yield* Effect.log(`linear: a change of a copy of ${CUT_AT} read and published in ${tookMs} ms`)
+        assert.isBelow(tookMs, PUBLISHED_WITHIN_MS)
+      }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN] }))),
+    180_000,
+  )
 })
