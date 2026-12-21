@@ -2,8 +2,9 @@ import { defineMessages } from "../../i18n/index.ts"
 
 /**
  * What the checks of a run say, namespace `core.checks`: the save-time issues of an action's
- * `checks`, why a run was not checked, the error of a run its checks failed, and the words of the
- * card « Checked by Daive » (its states, how a command ended, its rounds).
+ * `checks`, why a run was not checked, the card that asks before its commands run, the error of a
+ * run its checks failed, and the words of the card « Checked by Daive » (its states, how a command
+ * ended, its rounds).
  */
 export const ChecksMessages = defineMessages("core.checks", {
   en: {
@@ -19,8 +20,11 @@ export const ChecksMessages = defineMessages("core.checks", {
     "why.byMe": "I skipped them.",
     "why.declaredFailed": "Claude declared it failed.",
     "why.dryRun": "A dry run changes nothing to check.",
-    "why.notMine": "Only my own launches are checked for now.",
-    "why.readOutside": "This run read text written by others.",
+    "card.outside":
+      "Run these checks? This run read text written by others, and the checks run the code Claude wrote after it.",
+    "card.unapproved": "Run these checks? I never approved them for this workspace.",
+    "card.allow": "Run the checks",
+    "card.deny": "Skip the checks",
     title: "Checked by Daive",
     declared: "Declared by Claude",
     declaredHint: "What Claude says. Daive checks it beside.",

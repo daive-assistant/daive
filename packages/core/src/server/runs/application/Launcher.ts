@@ -123,6 +123,7 @@ import {
 import { ancestorsOf, grantOf, openingMode, refusedBelow, startedAlone } from "../domain/grants.ts"
 import { WRITE_NOT_LOGGED } from "../domain/modelTexts.ts"
 import { SESSION_KIND } from "../domain/notices.ts"
+import { checkAdmissionOf } from "../domain/checkAdmission.ts"
 import { repairMessage, worthRepairing } from "../domain/repairMessage.ts"
 import {
   drawnOutputOf,
@@ -146,6 +147,7 @@ import { AloneStill } from "../ports/AloneStill.ts"
 import { LinkedSessions } from "../ports/LinkedSessions.ts"
 import { RunClock } from "../ports/RunClock.ts"
 import { RunStoreReads } from "../ports/RunStoreReads.ts"
+import { CheckApprovals } from "./CheckApprovals.ts"
 import { Checks } from "./Checks.ts"
 import { RunLog } from "./RunLog.ts"
 import { RunReceipts, sealed } from "./RunReceipts.ts"
@@ -422,6 +424,7 @@ export class Launcher extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const receipts = yield* RunReceipts
       const checks = yield* Checks
+      const checkApprovals = yield* CheckApprovals
       const { halt, stop: stopNow } = stopRunWith(store, sessions, receipts)
       const layerScope = yield* Effect.scope
 
@@ -1017,9 +1020,8 @@ export class Launcher extends Context.Service<
        * What follows a body that ended well: its checks (`Run.checks`), when it has some, then its
        * end. None, or a required output missing: the end of `endedWell`. Claude declared the work
        * failed, or a dry run (its writes held, nothing to check): `skipped`, and the same end.
-       * Launched by another than me (a rule, a plugin, a plugin's Resume of mine, `behind`), or
-       * after text written by others: `skipped` too, for now. Else `checking` (the run stays
-       * `running`) and one round. A round that failed, of commands that really ran (`worthRepairing`),
+       * Then their admission (`admitChecks`): my no on its card is `skipped` too. Else `checking`
+       * (the run stays `running`) and one round. A round that failed, of commands that really ran (`worthRepairing`),
        * gives the work back once (`ActionKind.repair`, unless `checks.repair` is `false`):
        * `repairAsked` is written before the message leaves, so that nothing, a restart or "Check
        * again" included, asks a second; then one more round, whatever the repair gave. The last
@@ -1053,10 +1055,15 @@ export class Launcher extends Context.Service<
               return yield* skipped(ChecksMessages.text("why.declaredFailed"))
             }
             if (current.grant.shadow) return yield* skipped(ChecksMessages.text("why.dryRun"))
-            if (behind !== "me") return yield* skipped(ChecksMessages.text("why.notMine"))
-            if (current.readOutside) {
-              return yield* skipped(ChecksMessages.text("why.readOutside"))
-            }
+          }
+          // Judged again at each entry: a restart forgets a yes that held for this run alone.
+          if (!(yield* admitChecks(id, declared, behind))) {
+            return yield* endedWell(id, launchable, {
+              state: "skipped",
+              why: ChecksMessages.text("why.byMe"),
+              current: null,
+              repairAsked,
+            })
           }
           // "Check again" on a run its checks failed relaunches the commands, never Claude.
           const mayRepair =
@@ -1108,6 +1115,94 @@ export class Launcher extends Context.Service<
             current: null,
             repairAsked: asked,
           })
+        })
+
+      /** Whether a session of the run `run`, or of a step below it, is in `auto` now. */
+      const autoIn = (run: Run) =>
+        Effect.gen(function* () {
+          const all = [...(yield* SubscriptionRef.get(store.runs)).values()]
+          const tree = new Set([run.id])
+          let grew = true
+          while (grew) {
+            grew = false
+            for (const it of all) {
+              if (it.parent !== null && tree.has(it.parent) && !tree.has(it.id)) {
+                tree.add(it.id)
+                grew = true
+              }
+            }
+          }
+          const ids = new Set([
+            ...run.sessions,
+            ...all.filter((it) => tree.has(it.id)).flatMap((it) => it.sessions),
+          ])
+          // A session gone counts as one not in `auto`.
+          return (yield* sessions.list).some(
+            (session) => ids.has(session.id) && session.permissionMode === "auto",
+          )
+        })
+
+      /** The card that asks before the checks `commands` run: why, then the commands. */
+      const checksPreview = (
+        why: "outside" | "unapproved",
+        commands: ReadonlyArray<string>,
+      ): OperationPreview => {
+        const longest = Math.max(
+          2,
+          ...commands.flatMap((command) => (command.match(/`+/g) ?? []).map((run) => run.length)),
+        )
+        const fence = "`".repeat(longest + 1)
+        return {
+          operation: "core.checks",
+          label: ChecksMessages.text(why === "outside" ? "card.outside" : "card.unapproved"),
+          target: null,
+          text: `${fence}sh\n${commands.join("\n")}\n${fence}`,
+          facts: [],
+        }
+      }
+
+      /**
+       * Whether the checks `declared` of the run `id` run now (`checkAdmissionOf`), its body given
+       * `behind`: they run, approved for its workspace when my launch is behind them; or a card
+       * (its checks `checking` meanwhile, so that the page says they wait for me) asks me, my yes
+       * approving them for its workspace when I never had, and holding for this run alone after
+       * text written by others. `false`: I said no.
+       */
+      const admitChecks = (id: string, declared: NonNullable<Run["checks"]>, behind: Behind) =>
+        Effect.gen(function* () {
+          const run = yield* store.get(id)
+          const workspace = run.placement.workspace
+          const commands = declared.commands.map((command) => command.run)
+          const admission = checkAdmissionOf({
+            behind,
+            gesture: run.grant.gesture,
+            step: run.parent !== null,
+            readOutside: run.readOutside,
+            auto: yield* autoIn(run),
+            approved: yield* checkApprovals.approved(workspace, commands),
+          })
+          if (admission._tag === "run") {
+            if (admission.record) yield* checkApprovals.approve(workspace, commands)
+            return true
+          }
+          yield* update(id, (now, at) => ({
+            ...now,
+            checked: {
+              state: "checking",
+              why: null,
+              current: null,
+              repairAsked: now.checked?.repairAsked ?? false,
+            },
+            updatedAt: at,
+          }))
+          const yes = yield* askConfirm(id, checksPreview(admission.why, commands), {
+            allow: ChecksMessages.text("card.allow"),
+            deny: ChecksMessages.text("card.deny"),
+          })
+          if (yes && admission.why === "unapproved") {
+            yield* checkApprovals.approve(workspace, commands)
+          }
+          return yes
         })
 
       /** One round of `declared` on the run `id`, its checks marked `checking` first. */
@@ -1418,6 +1513,19 @@ export class Launcher extends Context.Service<
               Effect.timeoutOption(REATTACH_WAIT),
               Effect.flatMap(() => Effect.option(catalog.kindOf(run.subject))),
             )
+            // Its checks' card: never its kind's conversation, which had ended. Its check phase
+            // asks again.
+            const checksAsked = run.checked?.state === "checking"
+            if (Option.isSome(kind) && checksAsked) {
+              yield* update(run.id, (current, now) =>
+                withWaits(
+                  current,
+                  current.waits.filter((wait) => wait._tag !== "Confirm"),
+                  now,
+                ),
+              )
+              return yield* fork(run.id, "checks")
+            }
             if (Option.isSome(kind) && kind.value.reattach !== undefined) {
               // A confirmation is the body's, which a restart cut: the body asks again.
               yield* update(run.id, (current, now) =>
@@ -2209,7 +2317,7 @@ export class Launcher extends Context.Service<
         // With no target, the workspace given is its target, as a child's is its parent's.
         const workspace = firing.target === null ? (firing.workspace ?? null) : null
         const mine = (yield* preferences.get).sessions.permissionMode
-        return yield* launchAlone(
+        const run = yield* launchAlone(
           {
             subject: rule.subject,
             targets:
@@ -2238,6 +2346,19 @@ export class Launcher extends Context.Service<
             ? grantOf({ _tag: "Me" })
             : grantOf({ _tag: "Alone", behind: "rule", mine }),
         )
+        // My yes to the rule saw this very action, its checks included: it approves them.
+        if (
+          firing.released !== true &&
+          !run.grant.shadow &&
+          run.checks !== null &&
+          rule.allowed?.saw?.digest === run.digest
+        ) {
+          yield* checkApprovals.approve(
+            run.placement.workspace,
+            run.checks.commands.map((command) => command.run),
+          )
+        }
+        return run
       })
 
       const resume = Effect.fn("runs.Launcher.resume")(function* (
@@ -2256,9 +2377,8 @@ export class Launcher extends Context.Service<
           return summaryOf(yield* store.get(id))
         }
         if (run.checked?.state === "checking" || run.checked?.state === "failed") {
-          // Its body ended: its checks run again, on the folder as it is now, never its body. Only
-          // my gesture: a plugin's Resume would find nobody behind it, and skip what failed it.
-          if (byPlugin) return yield* notResumable
+          // Its body ended: its checks run again, on the folder as it is now, never its body. A
+          // plugin's Resume enters with nobody behind it: their admission may ask me.
           yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
           yield* fork(id, "checks", byPlugin)
           return summaryOf(yield* store.get(id))
@@ -2268,7 +2388,6 @@ export class Launcher extends Context.Service<
           .pipe(Effect.mapError(() => new Refused({ message: RunMessages.text("kindGone") })))
         if (run.checked?.state === "repairing" && kind.resume === undefined) {
           // Its repair was cut and cannot go on: the round that follows it, never a second one.
-          if (byPlugin) return yield* notResumable
           yield* update(id, (current, now) => moved(current, "running", now, { error: null }))
           yield* fork(id, "checks", byPlugin)
           return summaryOf(yield* store.get(id))
