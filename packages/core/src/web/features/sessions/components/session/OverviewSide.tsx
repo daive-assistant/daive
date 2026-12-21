@@ -25,7 +25,7 @@ import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "r
 import { workspacesAtom } from "../../../workspaces/index.ts"
 import { stopWorkAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
-import { editedFilesOf, usageOf } from "../../model/activityModel.ts"
+import { compactionOf, editedFilesOf, usageOf } from "../../model/activityModel.ts"
 import type { Item } from "../../model/conversationModel.ts"
 import { OVERVIEW_SIDE } from "../../model/sideModel.ts"
 import { ContextGauge } from "./ContextGauge.tsx"
@@ -129,6 +129,7 @@ export const OverviewSide = ({
     else if (ref?._tag === "Run") onOpenRun?.(ref.id)
   }
   const usage = useMemo(() => usageOf(items), [items])
+  const compaction = useMemo(() => compactionOf(items), [items])
   const edited = useMemo(() => editedFilesOf(receipts), [receipts])
   const underWay = session.status === "running" || session.status === "waiting"
   const workspace =
@@ -256,6 +257,11 @@ export const OverviewSide = ({
         )}
         <Section title={t("overviewCost")}>
           <ContextGauge context={session.context} />
+          {compaction === null ? null : (
+            <p className="text-small text-secondary" data-testid="overview-compaction">
+              <TextView text={compaction} />
+            </p>
+          )}
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-small">
             <dt className="text-secondary">{t("usageCost")}</dt>
             <dd className="text-right text-primary tabular-nums">{f.usd(session.costUsd)}</dd>

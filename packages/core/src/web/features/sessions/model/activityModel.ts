@@ -7,9 +7,33 @@ import {
   type ContextUsage,
   contextTokensOf,
   type Receipt,
+  SessionsMessages,
+  type Text,
   type WorkspaceGit,
 } from "@daive/sdk/contracts"
 import type { Item } from "./conversationModel.ts"
+
+/** The keys of the notices that Claude Code made room in the conversation (spec 04). */
+const COMPACTED: ReadonlySet<string> = new Set(
+  [
+    SessionsMessages.text("compacted", { before: 0, after: 0 }),
+    SessionsMessages.text("compactedPlain"),
+  ].flatMap((text) => ("key" in text ? [text.key] : [])),
+)
+
+/**
+ * The last notice of `items` that Claude Code made room in the conversation, as it was told
+ * (`Made room in the conversation: 168k tokens became 41k`); `null` when it never did.
+ */
+export const compactionOf = (items: ReadonlyArray<Item>): Text | null => {
+  for (let at = items.length - 1; at >= 0; at--) {
+    const item = items[at]
+    if (item?.kind === "notice" && "key" in item.text && COMPACTED.has(item.text.key)) {
+      return item.text
+    }
+  }
+  return null
+}
 
 /**
  * What the answers of a conversation took: their time (`null` when none told one) and the turns,

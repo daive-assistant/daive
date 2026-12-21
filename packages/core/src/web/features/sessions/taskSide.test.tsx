@@ -5,6 +5,8 @@ import {
   Session,
   SessionEntry,
   type SessionEvent,
+  SessionNotice,
+  SessionsMessages,
   SessionTask,
   ToolUse,
   UserMessage,
@@ -295,5 +297,40 @@ describe("the side of a task", () => {
     await click(buttonOf(work(), "Try again"))
     assert.notInclude(work()?.textContent ?? "", "cannot be read")
     assert.include(work()?.textContent ?? "", "Check the receivers")
+  })
+
+  it("tells in the overview when Claude Code last made room in the conversation", async () => {
+    localStorage.clear()
+    const fake = makeFakeDaive()
+    await fake.setSessions([session({ status: "idle" })])
+    await fake.addEntries(
+      "s1",
+      numbered([
+        new UserMessage({ text: "Sign the webhooks" }),
+        new SessionNotice({
+          level: "info",
+          text: SessionsMessages.text("compacted", { before: 168_000, after: 41_000 }),
+        }),
+      ]),
+    )
+    const { container } = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    await click(buttonOf(container, "Open the overview"))
+    const overview = container.querySelector('[data-side="core:overview"]')
+    assert.strictEqual(
+      overview?.querySelector('[data-testid="overview-compaction"]')?.textContent,
+      "Made room in the conversation: 168K tokens became 41K",
+    )
+  })
+
+  it("tells nothing of room made in a conversation where Claude Code made none", async () => {
+    localStorage.clear()
+    const fake = makeFakeDaive()
+    await fake.setSessions([session({ status: "idle" })])
+    await fake.addEntries("s1", numbered([new UserMessage({ text: "Sign the webhooks" })]))
+    const { container } = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    await click(buttonOf(container, "Open the overview"))
+    const overview = container.querySelector('[data-side="core:overview"]')
+    assert.isNotNull(overview)
+    assert.isNull(overview?.querySelector('[data-testid="overview-compaction"]'))
   })
 })

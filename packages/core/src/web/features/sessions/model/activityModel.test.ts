@@ -1,6 +1,8 @@
 import {
   PermissionAsked,
   type Receipt,
+  SessionNotice,
+  SessionsMessages,
   ToolResult,
   ToolUse,
   TurnFinished,
@@ -8,7 +10,13 @@ import {
   type WorkspaceGit,
 } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { changesCountOf, contextFillOf, editedFilesOf, usageOf } from "./activityModel.ts"
+import {
+  changesCountOf,
+  compactionOf,
+  contextFillOf,
+  editedFilesOf,
+  usageOf,
+} from "./activityModel.ts"
 import { itemsOf, runningCallOf } from "./conversationModel.ts"
 import { entries, request } from "./testing.ts"
 
@@ -164,5 +172,21 @@ describe("editedFilesOf", () => {
       more: 2,
     })
     assert.deepStrictEqual(editedFilesOf([]), { files: [], more: 0 })
+  })
+})
+
+describe("compactionOf", () => {
+  it("gives the last notice that Claude Code made room, as it was told", () => {
+    const made = SessionsMessages.text("compacted", { before: 168_000, after: 41_000 })
+    const items = itemsOf(
+      entries(
+        new UserMessage({ text: "go" }),
+        new SessionNotice({ level: "info", text: SessionsMessages.text("compactedPlain") }),
+        new SessionNotice({ level: "info", text: made }),
+        new SessionNotice({ level: "info", text: { literal: "A task ended." } }),
+      ),
+    )
+    assert.deepStrictEqual(compactionOf(items), made)
+    assert.isNull(compactionOf(itemsOf(entries(new UserMessage({ text: "go" })))))
   })
 })
