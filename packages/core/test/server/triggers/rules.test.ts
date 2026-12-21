@@ -25,6 +25,7 @@ import {
   dryRunsDue,
   dryRunsOfRule,
   dueOf,
+  fellBackRunOf,
   heldBackOf,
   isQueuedOfOwner,
   launchedFor,
@@ -41,6 +42,7 @@ import {
   unseenDryRuns,
   waitingOfRule,
   withEditorChecked,
+  withFellBack,
 } from "../../../src/server/triggers/domain/rules.ts"
 
 const keyOf = (text: Text | null | undefined) =>
@@ -476,6 +478,52 @@ describe("a rule that starts at a time", () => {
     // What it replaced counts what each of them had replaced.
     const firings = [firing(1, { run: "a", replaced: 3 }), firing(2, { run: "d" })]
     assert.strictEqual(replacedCountOf(firings, ["a", "d", "x"]), 4 + 1 + 1)
+  })
+
+  it("asks first again after 3 failures in a row alone since my yes, and only then", () => {
+    const allowed = { ...savedRuleOf(undefined, daily, "acme", 0), allowed: { at: 100, saw: null } }
+    const by: LaunchedBy = { _tag: "Rule", rule: "acme/m1", event: "e", depth: 1 }
+    let n = 0
+    const one = (status: RunStatus, patch: { readonly behind?: string } = {}, launchedBy = by) => {
+      n += 1
+      return run(`r${n}`, launchedBy, status, { createdAt: 100 + n, behind: "rule", ...patch })
+    }
+    const failed = () => one("failed")
+    // Three failures: the last one names it.
+    const three = [one("succeeded"), failed(), failed(), failed()]
+    assert.strictEqual(fellBackRunOf(allowed, three), "r4")
+    // Not when one of the last three succeeded; nor before the third.
+    assert.isNull(fellBackRunOf(allowed, [failed(), one("succeeded"), failed(), failed()]))
+    assert.isNull(fellBackRunOf(allowed, [failed(), failed(), one("running")]))
+    // Interrupted and cancelled are passed over: neither a failure nor a success.
+    const cut = [failed(), one("interrupted"), failed(), one("cancelled"), failed()]
+    assert.strictEqual(fellBackRunOf(allowed, cut), cut[4]?.id ?? "")
+    // What I released, or what runs a dry run, is not a start alone; nor is what came before my yes.
+    const released: LaunchedBy = { ...by, released: true }
+    assert.isNull(fellBackRunOf(allowed, [failed(), failed(), one("failed", {}, released)]))
+    assert.isNull(fellBackRunOf(allowed, [failed(), failed(), one("failed", { behind: "me" })]))
+    const before = run("old", by, "failed", { createdAt: 50, behind: "rule" })
+    assert.isNull(fellBackRunOf(allowed, [before, failed(), failed()]))
+    const dry = { ...failed(), grant: { behind: "rule", shadow: true } }
+    assert.isNull(fellBackRunOf(allowed, [failed(), failed(), dry]))
+    // Another rule's runs are not its own.
+    const other: LaunchedBy = { ...by, rule: "acme/other" }
+    assert.isNull(fellBackRunOf(allowed, [failed(), failed(), one("failed", {}, other)]))
+    // A rule that asks first, or on events, never falls back.
+    assert.isNull(fellBackRunOf({ ...allowed, allowed: null }, three))
+    const onEvents = { ...savedRuleOf(undefined, spec(), "acme", 0), allowed: allowed.allowed }
+    assert.isNull(fellBackRunOf(onEvents, three))
+  })
+
+  it("keeps that it fell back when saved, clears it on my yes, not when it asks first", () => {
+    const fellBack = withFellBack(savedRuleOf(undefined, daily, "acme", 0), { at: 5, run: "r3" })
+    assert.deepStrictEqual(savedRuleOf(fellBack, daily, "acme", 10).fellBack, { at: 5, run: "r3" })
+    assert.deepStrictEqual(allowedRule([fellBack], "acme", "m1", null)[0]?.fellBack, {
+      at: 5,
+      run: "r3",
+    })
+    const again = allowedRule([fellBack], "acme", "m1", { at: 20, saw: null })[0]
+    assert.isFalse(again !== undefined && "fellBack" in again)
   })
 
   it("reads a due time from its event, and nothing else", () => {

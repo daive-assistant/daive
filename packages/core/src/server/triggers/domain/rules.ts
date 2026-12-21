@@ -8,6 +8,7 @@ import {
   type DaiveEvent,
   DRY_RUNS_BEFORE_REVIEW,
   EventCursor,
+  FAILURES_BEFORE_FALL_BACK,
   Firing,
   type FiringDue,
   type FiringStatus,
@@ -19,6 +20,7 @@ import {
   type Need,
   type OnSchedule,
   Rule,
+  type RuleFellBack,
   type RuleMode,
   type RuleShadow,
   type RuleSpec,
@@ -156,18 +158,31 @@ export const savedRuleOf = (
         ? { since: now, seenAt: now }
         : null
       : (previous.shadow ?? null)
-  return withShadow(
-    {
-      ...spec,
-      on,
-      owner,
-      since: fresh ? now : previous.since,
-      createdAt: previous?.createdAt ?? now,
-      updatedAt: previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
-      allowed: previous?.allowed ?? null,
-    },
-    shadow,
+  return withFellBack(
+    withShadow(
+      {
+        ...spec,
+        on,
+        owner,
+        since: fresh ? now : previous.since,
+        createdAt: previous?.createdAt ?? now,
+        updatedAt:
+          previous !== undefined && sameSpec(previous, spec, on) ? previous.updatedAt : now,
+        allowed: previous?.allowed ?? null,
+      },
+      shadow,
+    ),
+    previous?.fellBack ?? null,
   )
+}
+
+/**
+ * `rule` that asks first again after its runs alone failed (`fellBack`), or not (`null`): the key
+ * is left out when it did not, as a rule kept before reads.
+ */
+export const withFellBack = (rule: Rule, fellBack: RuleFellBack | null): Rule => {
+  const { fellBack: _, ...rest } = rule
+  return fellBack === null ? rest : { ...rest, fellBack }
 }
 
 /** The name of a rule as its notes say it: the person's own, else its id. */
@@ -197,7 +212,8 @@ export const ruleIn = (rules: ReadonlyArray<Rule>, owner: string, id: string): R
 
 /**
  * `rules` with the rule `id` of `owner` given my yes `allowed` (`null`: it asks first): either way
- * it is live, no longer a dry run (Go live has these two ways out).
+ * it is live, no longer a dry run (Go live has these two ways out). My yes clears what said it
+ * asks first again after its failures (`fellBack`); asking first keeps it.
  */
 export const allowedRule = (
   rules: ReadonlyArray<Rule>,
@@ -205,9 +221,11 @@ export const allowedRule = (
   id: string,
   allowed: Allowed | null,
 ): ReadonlyArray<Rule> =>
-  rules.map((rule) =>
-    rule.owner === owner && rule.id === id ? withShadow({ ...rule, allowed }, null) : rule,
-  )
+  rules.map((rule) => {
+    if (rule.owner !== owner || rule.id !== id) return rule
+    const live = withShadow({ ...rule, allowed }, null)
+    return allowed === null ? live : withFellBack(live, null)
+  })
 
 /** `rules` with the rule `id` of `owner` changed by `f`. */
 export const changedRule = (
@@ -397,6 +415,48 @@ export const unseenDryRuns = (dryRuns: Iterable<RunOfRule>, seenAt: number): num
 
 /** Whether the rule whose unseen dry runs are `unseen` stops until I look at them. */
 export const dryRunsDue = (unseen: number): boolean => unseen >= DRY_RUNS_BEFORE_REVIEW
+
+/**
+ * Whether `run` is a run the rule `rule` (`<owner>/<id>`) started alone, live: a root, of a firing
+ * I did not release, nobody I am behind it, not a dry run.
+ */
+const startedAloneBy = (run: RunOfRule, rule: string): boolean => {
+  const by = run.launchedBy
+  return (
+    by._tag === "Rule" &&
+    by.rule === rule &&
+    by.released !== true &&
+    run.grant.behind !== "me" &&
+    run.grant.shadow !== true &&
+    (run.parent ?? null) === null
+  )
+}
+
+/**
+ * The last run of `rule` when its runs started alone since my yes failed
+ * `FAILURES_BEFORE_FALL_BACK` times in a row, the newest last: it then asks first again (S1,
+ * `Rule.fellBack`). Only a rule that starts at a time and that I let start alone: on events, its
+ * failures may be about as many targets. A run interrupted or cancelled is neither a failure nor a
+ * success, and is passed over; one under way ends nothing yet. `null` otherwise.
+ */
+export const fellBackRunOf = (
+  rule: Rule,
+  runs: Iterable<{ readonly id: string } & RunOfRule>,
+): string | null => {
+  if (rule.schedule === undefined || rule.allowed === null || (rule.shadow ?? null) !== null) {
+    return null
+  }
+  const key = `${rule.owner}/${rule.id}`
+  const since = rule.allowed.at
+  const ended: Array<{ readonly id: string } & RunOfRule> = []
+  for (const run of runs) {
+    if (run.createdAt < since || !startedAloneBy(run, key)) continue
+    if (run.status === "succeeded" || run.status === "failed") ended.push(run)
+  }
+  const last = ended.toSorted((a, b) => a.createdAt - b.createdAt).slice(-FAILURES_BEFORE_FALL_BACK)
+  if (last.length < FAILURES_BEFORE_FALL_BACK) return null
+  return last.every((run) => run.status === "failed") ? (last.at(-1)?.id ?? null) : null
+}
 
 /**
  * The ids of `runs` that rules of `owner` launched and that wait in the queue, whose rule is not

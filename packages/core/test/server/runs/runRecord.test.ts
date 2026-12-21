@@ -271,6 +271,27 @@ describe("noticeOf", () => {
     assert.strictEqual(noticeOf(runOf("succeeded", mine))?.kind, "run.succeeded")
   })
 
+  it("tells of a run a scheduled rule launched alone only its failure and its wait for me", () => {
+    const by = { _tag: "Rule", rule: "core/daily", event: "e", depth: 1, scheduled: true } as const
+    const alone = {
+      launchedBy: by,
+      grant: { ...runOf("succeeded").grant, behind: "rule" as const },
+    }
+    assert.isNull(noticeOf(runOf("succeeded", alone)))
+    // Cut by a restart, it waits for me to resume it: told.
+    const cut = moved(runOf("running", alone), "interrupted", 10)
+    assert.strictEqual(noticeOf(cut)?.kind, "run.interrupted")
+    assert.strictEqual(noticeOf(runOf("failed", alone))?.kind, "run.failed")
+    const form = withWaits(runOf("running", alone), [kindWait("form", true)], 10)
+    assert.strictEqual(noticeOf(form)?.kind, "run.waiting")
+    // Released to me, or of a rule on events: as any run.
+    const released = { ...alone, launchedBy: { ...by, released: true } }
+    assert.strictEqual(noticeOf(runOf("succeeded", released))?.kind, "run.succeeded")
+    const { scheduled: _, ...onEvents } = by
+    const ofEvents = { ...alone, launchedBy: onEvents }
+    assert.strictEqual(noticeOf(runOf("succeeded", ofEvents))?.kind, "run.succeeded")
+  })
+
   it("says that a run gave its output, never what it is", () => {
     const outputForm = { form: { form: "text" as const }, specs: [], version: null }
     const notice = noticeOf(

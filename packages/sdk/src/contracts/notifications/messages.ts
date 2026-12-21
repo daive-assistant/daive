@@ -36,5 +36,8 @@ export const NotificationsMessages = defineMessages("core.notifications", {
     "notice.dryRuns.title": (p: { rule: string; count: number }) =>
       `“${p.rule}” has ${p.count} dry runs to look at`,
     "notice.dryRuns.body": "It skips what happens until I look at them.",
+    /** A scheduled automation I let start alone failed 3 times in a row: it asks first again. */
+    "notice.fellBack.title": (p: { rule: string }) => `“${p.rule}” asks first again`,
+    "notice.fellBack.body": "3 failures in a row while alone.",
   },
 })

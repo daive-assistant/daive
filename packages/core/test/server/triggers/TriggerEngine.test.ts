@@ -38,17 +38,20 @@ import { AloneStillHolder, FillAloneStill } from "../../../src/server/app/AloneS
 import { dueEventOf } from "../../../src/server/app/ScheduleAlarmsLive.ts"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { Launcher, Runs, ruleRunIdOf } from "../../../src/server/runs/index.ts"
+import { Launcher, Runs, ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
 import {
   ActionsNow,
   AUTOMATION_CHANGED_KIND,
   AUTOMATION_DRY_RUNS_KIND,
+  AUTOMATION_FELL_BACK_KIND,
   AutomationNotices,
   changedNoticeKey,
   dryRunsNoticeKey,
   FIRINGS_FILE_NAME,
+  fellBackNoticeKey,
   RULES_FILE_NAME,
+  RuleOwners,
   Rules,
   rulesFacetOf,
   TriggerEngine,
@@ -65,6 +68,8 @@ import {
   requestFor,
   runOf,
   runsApp,
+  type Seen,
+  seen as seenByRuns,
   waitStatus,
   withHome,
   workspaceAt,
@@ -214,12 +219,23 @@ const triggersApp = (
   kept = told(),
   launcher: (real: Launcher["Service"]) => Launcher["Service"] = (real) => real,
   alone = new AloneStillHolder(),
+  runsKept: Seen = seenByRuns(),
+  here: (owner: string) => boolean = () => true,
 ) =>
   TriggerHandlers.pipe(
     // What a rule launched alone is judged again as it leaves the queue, as the app wires it.
     Layer.provideMerge(FillAloneStill(alone)),
     Layer.provideMerge(TriggersLive),
-    Layer.provideMerge(Layer.merge(RecordedAutomationNotices(kept), ActionsNowLive)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        RecordedAutomationNotices(kept),
+        ActionsNowLive,
+        Layer.succeed(
+          RuleOwners,
+          RuleOwners.of({ here: (owner) => Effect.sync(() => here(owner)) }),
+        ),
+      ),
+    ),
     // The launcher the engine is given: the real one, or one the test changes.
     Layer.provideMerge(
       Layer.effect(
@@ -229,7 +245,7 @@ const triggersApp = (
         }),
       ),
     ),
-    Layer.provideMerge(runsApp(home, workspaces, "at once", undefined, alone)),
+    Layer.provideMerge(runsApp(home, workspaces, "at once", runsKept, alone)),
   )
 
 /** Where the rule `id` of `owner` stands, once `when` holds of it. */
@@ -1378,6 +1394,142 @@ describe("a rule that starts at a time", () => {
       }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)])), Effect.scoped),
     ),
   )
+  it.live("three failures alone take Alone back, told once; my yes clears it", () =>
+    withHome((home, folder) => {
+      const kept = told()
+      return Effect.gen(function* () {
+        let broken = true
+        yield* registerDaily(() =>
+          broken ? Effect.fail(new RunFailed({ message: literal("Broke.") })) : Effect.void,
+        )
+        const client = yield* RpcTest.makeClient(TriggerRpcs)
+        yield* saveAlone("core", daily())
+        const failedAt = (day: number) =>
+          Effect.gen(function* () {
+            const fired = yield* firingOf(yield* dueRing(NINE + day * DAY), "daily", "core")
+            assert.deepStrictEqual([fired.outcome, fired.mode], ["started", "alone"])
+            return yield* waitStatus(fired.run ?? "", "failed")
+          })
+        yield* failedAt(0)
+        yield* failedAt(1)
+        // Two failures: still alone.
+        yield* standingOf("core", "daily", (standing) => standing === "alone")
+        const third = yield* failedAt(2)
+        const asks = yield* standingOf("core", "daily", (standing) => standing === "ask")
+        assert.strictEqual(asks?.fellBack?.run, third.id)
+        assert.isNull(asks?.allowed)
+        const fellBack = (yield* eventually(
+          Effect.sync(() => kept.notices.filter((one) => one.kind === AUTOMATION_FELL_BACK_KIND)),
+          (all) => all.length > 0,
+        ))[0]
+        assert.deepStrictEqual(
+          [fellBack?.key, fellBack?.href, keyOf(fellBack?.title)],
+          [
+            fellBackNoticeKey("core/daily"),
+            "/automations?rule=core%2Fdaily",
+            "core.notifications.notice.fellBack.title",
+          ],
+        )
+        // Its next due time waits for my go-ahead, and nothing is told again.
+        const held = yield* firingOf(yield* dueRing(NINE + 3 * DAY), "daily", "core")
+        assert.deepStrictEqual([held.outcome, held.mode], ["held", "ask"])
+        yield* Effect.sleep("100 millis")
+        assert.lengthOf(
+          kept.notices.filter((one) => one.kind === AUTOMATION_FELL_BACK_KIND),
+          1,
+        )
+        // My yes again: it starts alone, it no longer says it fell back, and the notice is read.
+        broken = false
+        yield* client.AllowAlone({
+          owner: "core",
+          rule: "daily",
+          seen: yield* seenNow("core", "daily"),
+        })
+        const again = yield* standingOf("core", "daily", (standing) => standing === "alone")
+        assert.isUndefined(again?.fellBack)
+        yield* eventually(
+          Effect.sync(() => kept.ended),
+          (ended) => ended.includes(fellBackNoticeKey("core/daily")),
+        )
+        assert.include(kept.ended, fellBackNoticeKey("core/daily"))
+      }).pipe(Effect.provide(triggersApp(home, [workspaceAt("api", folder)], kept)), Effect.scoped)
+    }),
+  )
+
+  it.live("a success alone of an action that opens a session tells nothing; a failure tells", () =>
+    withHome((home, folder) => {
+      const runsKept = seenByRuns()
+      return Effect.gen(function* () {
+        let broken = false
+        const catalog = yield* Catalog
+        yield* catalog.registerActionKind("agenty", {
+          kind: "agenty",
+          label: literal("Agenty"),
+          definitions: Stream.concat(
+            Stream.make([{ ...triage, name: "daily", bindings: [{ kind: WORKSPACE_KIND }] }]),
+            Stream.never,
+          ),
+          alwaysOpensSession: true,
+          start: () =>
+            broken ? Effect.fail(new RunFailed({ message: literal("Broke.") })) : Effect.void,
+        })
+        yield* saveAlone("core", daily({ subject: { kind: "agenty", name: "daily" } }))
+        const ok = yield* firingOf(yield* dueRing(NINE), "daily", "core")
+        assert.strictEqual(ok.outcome, "started")
+        yield* succeeded(ok.run)
+        broken = true
+        const ko = yield* firingOf(yield* dueRing(NINE + DAY), "daily", "core")
+        yield* waitStatus(ko.run ?? "", "failed")
+        yield* eventually(
+          Effect.sync(() => runsKept.notices),
+          (all) => all.some((one) => one.key === runNoticeKey(ko.run ?? "")),
+        )
+        assert.isFalse(runsKept.notices.some((one) => one.key === runNoticeKey(ok.run ?? "")))
+        assert.deepStrictEqual(
+          runsKept.notices
+            .filter((one) => one.key === runNoticeKey(ko.run ?? ""))
+            .map((one) => one.kind),
+          ["run.failed"],
+        )
+      }).pipe(
+        Effect.provide(
+          triggersApp(home, [workspaceAt("api", folder)], told(), undefined, undefined, runsKept),
+        ),
+        Effect.scoped,
+      )
+    }),
+  )
+
+  it.live("a rule whose plugin is not here does not start, and stays as it was", () =>
+    withHome((home, folder) =>
+      Effect.gen(function* () {
+        yield* registerDaily(() => Effect.void)
+        const saved = yield* saveAlone("gone", daily())
+        const fired = yield* firingOf(yield* dueRing(NINE, {}, "gone/daily"), "daily", "gone")
+        assert.deepStrictEqual(
+          [fired.outcome, keyOf(fired.note)],
+          ["skipped", "core.triggers.note.ownerGone"],
+        )
+        // Still saved, still allowed, as it was.
+        const now = (yield* (yield* Rules).list).find((one) => one.owner === "gone")
+        assert.deepStrictEqual(now, saved)
+      }).pipe(
+        Effect.provide(
+          triggersApp(
+            home,
+            [workspaceAt("api", folder)],
+            told(),
+            undefined,
+            undefined,
+            undefined,
+            (owner) => owner !== "gone",
+          ),
+        ),
+        Effect.scoped,
+      ),
+    ),
+  )
+
   it.live("paused and resumed by its owner, it still starts alone: a pause is not what I saw", () =>
     withHome((home, folder) =>
       Effect.gen(function* () {

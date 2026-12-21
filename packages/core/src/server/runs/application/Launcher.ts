@@ -2376,6 +2376,7 @@ export class Launcher extends Context.Service<
             depth: firing.depth,
             ...(firing.released === true ? { released: true } : {}),
             name: rule.name,
+            ...(rule.schedule === undefined ? {} : { scheduled: true }),
           },
           // My go-ahead is mine; a rule that fired alone, whoever owns it, has the rule behind it.
           firing.released === true

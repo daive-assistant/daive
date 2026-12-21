@@ -96,6 +96,7 @@ describe("NotificationCenter", () => {
               `${CORE_SOURCE}/${QUOTA_REACHED_KIND}`,
               `${CORE_SOURCE}/automation.changed`,
               `${CORE_SOURCE}/automation.dryRuns`,
+              `${CORE_SOURCE}/automation.fellBack`,
               "forge/pipelineFailed",
               "forge/mentioned",
             ],

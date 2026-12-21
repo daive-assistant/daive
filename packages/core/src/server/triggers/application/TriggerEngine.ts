@@ -58,9 +58,15 @@ import {
 import { Preferences } from "../../settings/index.ts"
 import { backtestOf } from "../domain/backtest.ts"
 import {
+  AUTOMATION_FELL_BACK_KIND,
+  fellBackNoticeKey,
+  fellBackNoticeOf,
+} from "../domain/notices.ts"
+import {
   dryRunsDue,
   dryRunsOfRule,
   dueOf,
+  fellBackRunOf,
   heldBackOf,
   isQueuedOfOwner,
   launchedFor,
@@ -78,6 +84,8 @@ import {
   whyNotAlone,
 } from "../domain/rules.ts"
 import { ActionsNow } from "../ports/ActionsNow.ts"
+import { AutomationNotices } from "../ports/AutomationNotices.ts"
+import { RuleOwners } from "../ports/RuleOwners.ts"
 import { Rules } from "./Rules.ts"
 
 const DAY = 86_400_000
@@ -182,6 +190,8 @@ const make = Effect.gen(function* () {
   const store = yield* RunStore
   const redactor = yield* Redactor
   const actionsNow = yield* ActionsNow
+  const owners = yield* RuleOwners
+  const notices = yield* AutomationNotices
   const openedAt = yield* Clock.currentTimeMillis
 
   /** A cause as the log may keep it: scrubbed of the vault's secrets. */
@@ -404,7 +414,11 @@ const make = Effect.gen(function* () {
       yield* launchFiring(firing, rule, event, workspace, null, false, true, true)
     })
 
-  const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (given: Rule, event: DaiveEvent) {
+  const fire = Effect.fn("triggers.TriggerEngine.fire")(function* (
+    given: Rule,
+    event: DaiveEvent,
+    ownerHere = true,
+  ) {
     const id = firingIdOf(given, event.id)
     const held = yield* rules.firings
     // Fired already: read again after a restart.
@@ -446,6 +460,8 @@ const make = Effect.gen(function* () {
           }
     const skipped = (note: Text, run: string | null = null) =>
       rules.keep(settledFiring(fired, "skipped", now, { note, run }))
+    // Its plugin is not here: it stays saved, and starts nothing until its plugin is back.
+    if (!ownerHere) return yield* skipped(TriggersMessages.text("note.ownerGone"))
     // Too late for what it does with a time Daive could not keep: missed, nothing starts.
     if (due !== null && !due.run) {
       return yield* skipped(
@@ -506,9 +522,12 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const firing = (yield* rules.list).filter((rule) => ruleMatches(rule, event))
       for (const rule of firing) {
-        // At the start, its plugin may not be loaded yet: the event waits for it, not skipped.
-        yield* untilKnown(rule.subject)
-        yield* oneAlone(fire(rule, event))
+        // At the start, its owner and its action's plugin may not be loaded yet: the event waits
+        // for them, not skipped. Waited for outside the lock: a plugin's launch alone, made while
+        // it loads, is never held behind it.
+        const here = yield* owners.here(rule.owner)
+        if (here) yield* untilKnown(rule.subject)
+        yield* oneAlone(fire(rule, event, here))
       }
       yield* rules.advance(cursorOf(event), firing.length > 0)
     }).pipe(
@@ -612,6 +631,48 @@ const make = Effect.gen(function* () {
   )
 
   yield* events.follow(from).pipe(Stream.runForEach(read), Effect.forkScoped)
+
+  /**
+   * A rule that starts at a time, which I let start alone, whose runs started alone failed
+   * `FAILURES_BEFORE_FALL_BACK` times in a row since my yes, asks first again (`Rules.fallBack`):
+   * its next due time waits for my go-ahead. Told once (`automation.fellBack`); my yes again
+   * (`AllowAlone`) clears it, and what is told of it is read.
+   */
+  const fellBackTold = new Set<string>()
+  yield* Stream.zipLatest(rules.changes, SubscriptionRef.changes(store.runs)).pipe(
+    Stream.runForEach(([all, held]) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        // Cleared by my yes, or gone: what told it is read.
+        const keys = new Set(all.map(ruleKeyOf))
+        for (const key of [...fellBackTold]) {
+          if (keys.has(key)) continue
+          fellBackTold.delete(key)
+          yield* notices.ended(fellBackNoticeKey(key), AUTOMATION_FELL_BACK_KIND)
+        }
+        for (const rule of all) {
+          const key = ruleKeyOf(rule)
+          if ((rule.fellBack ?? null) !== null) fellBackTold.add(key)
+          else if (fellBackTold.delete(key)) {
+            yield* notices.ended(fellBackNoticeKey(key), AUTOMATION_FELL_BACK_KIND)
+          }
+          if (rule.allowed === null) continue
+          const run = fellBackRunOf(rule, held.values())
+          if (run === null) continue
+          if (yield* rules.fallBack(rule.owner, rule.id, rule.allowed.at, { at: now, run })) {
+            fellBackTold.add(key)
+            yield* notices.notify(fellBackNoticeOf(key, nameOf(rule)))
+          }
+        }
+      }),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.flatMap(loggable(cause), (scrubbed) =>
+        Effect.logError("A rule's failures could not be counted", scrubbed),
+      ),
+    ),
+    Effect.forkScoped,
+  )
 
   const launchFor = Effect.fn("triggers.TriggerEngine.launchFor")(function* (
     plugin: string,

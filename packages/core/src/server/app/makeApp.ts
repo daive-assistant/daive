@@ -22,8 +22,8 @@ import {
   type Home,
   type HomeFileTooNew,
   LocalOnly,
-  PluginGate,
   LoopbackGates,
+  PluginGate,
   Redactor,
   ServedProcesses,
   ShellCommands,
@@ -106,6 +106,7 @@ import { PluginRpcRoute } from "./PluginRpcRoute.ts"
 import type { CorePorts, PlatformServices } from "./ports.ts"
 import { QuotaNoticesLive } from "./QuotaNoticesLive.ts"
 import { QuotaSpendLive } from "./QuotaSpendLive.ts"
+import { FillRuleOwners, RuleOwnersHolder, RuleOwnersLive } from "./RuleOwnersLive.ts"
 import { RunClockLive } from "./RunClockLive.ts"
 import { RunNoticesLive } from "./RunNoticesLive.ts"
 import { RunStoreReadsLive } from "./RunStoreReadsLive.ts"
@@ -240,7 +241,8 @@ export interface MakeAppOptions<E1, E2> {
  * "of the store", the stores declared and the kinds of event of each target kind through
  * `CatalogSourcesLive`, so that it knows neither the store nor the events; the body of a run reads
  * the stores through `RunStoreReadsLive`, and waits for a time on the clock through `RunClockLive`;
- * a rule's run that leaves alone is judged again on the rules of now through `AloneStillLive`.
+ * a rule's run that leaves alone is judged again on the rules of now through `AloneStillLive`;
+ * whether a rule's plugin is here, through `RuleOwnersLive`.
  */
 export const makeApp = <E1, E2>(
   options: MakeAppOptions<E1, E2>,
@@ -252,6 +254,7 @@ export const makeApp = <E1, E2>(
   const busy = new BusyCheckoutsHolder()
   const writes = new WriteNotesHolder()
   const alone = new AloneStillHolder()
+  const owners = new RuleOwnersHolder()
   const subagents = new SessionSubagentsHolder()
   // The clock opens last, once every owner of an alarm has set it again.
   const Services = ClockStart.pipe(
@@ -265,6 +268,7 @@ export const makeApp = <E1, E2>(
         SessionWakesLive,
         SessionListensLive,
         ScheduleAlarmsLive,
+        FillRuleOwners(owners),
       ),
     ),
     Layer.provideMerge(PluginsLive(options.plugins)),
@@ -285,7 +289,9 @@ export const makeApp = <E1, E2>(
     Layer.provideMerge(
       FillAloneStill(alone).pipe(
         Layer.provideMerge(TriggersLive),
-        Layer.provideMerge(Layer.merge(AutomationNoticesLive, ActionsNowLive)),
+        Layer.provideMerge(
+          Layer.mergeAll(AutomationNoticesLive, ActionsNowLive, RuleOwnersLive(owners)),
+        ),
       ),
     ),
     Layer.provideMerge(
