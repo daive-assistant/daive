@@ -2,19 +2,29 @@ import { fileURLToPath } from "node:url"
 import { coreClient, SandboxTestApp, sandboxClient, until } from "@daive/sandbox/testing"
 import {
   Allow,
+  admit,
   keyedAfter,
   type Plugin,
+  type QueueView,
   type Session,
   SessionsMessages,
   sessionActivityOf,
   type WorkNode,
 } from "@daive/sdk/contracts"
+import { literal } from "@daive/sdk/i18n"
 import { askOf } from "@daive/sdk/web"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { THIRTY_MORE, WALL_SESSIONS } from "../src/sandbox/index.ts"
-import { doneOf, tilesOf, type WallTile, withSession } from "../src/web/model/roots.ts"
+import { HELD_FOR_MS, THIRTY_MORE, WALL_SESSIONS } from "../src/sandbox/index.ts"
+import {
+  doneOf,
+  heldRunsOf,
+  heldWhyOf,
+  tilesOf,
+  type WallTile,
+  withSession,
+} from "../src/web/model/roots.ts"
 import { KEPT } from "../src/web/model/seats.ts"
 
 // The real app, its sandbox and its seeds: slower than the default under load.
@@ -40,6 +50,16 @@ const wallTiles = Effect.gen(function* () {
     Stream.scan((): ReadonlyMap<string, WorkNode> => new Map(), keyedAfter),
     Stream.drop(1),
     Stream.map((nodes) => tilesOf([...nodes.values()], NO_IDLE)),
+  )
+})
+
+/** The nodes of the tree of work, each time it changes. */
+const workNodes = Effect.gen(function* () {
+  const core = yield* coreClient
+  return core.WatchWork({ root: { _tag: "Live", recentMs: KEPT } }).pipe(
+    Stream.scan((): ReadonlyMap<string, WorkNode> => new Map(), keyedAfter),
+    Stream.drop(1),
+    Stream.map((nodes) => [...nodes.values()]),
   )
 })
 
@@ -106,6 +126,26 @@ describe("the wall's sandbox", () => {
             ["agent", "agent", "agent", "agent"],
           )
           assert.strictEqual(tiles.filter(isFanout).length, 1)
+
+          // « Review and tell me » waits in Up next, never a tile, and says why: not before an hour.
+          const work = yield* until(yield* workNodes, (all) => heldRunsOf(all).length > 0)
+          const [held] = heldRunsOf(work)
+          assert.deepStrictEqual(held?.title, literal("Review and tell me"))
+          assert.isFalse(
+            tilesOf(work, NO_IDLE).some((tile) => tile.id === held?.id),
+            "a held run is no tile",
+          )
+          const runId = held?.id.slice("run:".length) ?? ""
+          const queue = yield* until(core.WatchQueue(), (view: QueueView) =>
+            view.state.runs.some((run) => run.id === runId),
+          )
+          const notBefore = queue.state.runs.find((run) => run.id === runId)?.hold?.notBefore ?? 0
+          assert.isAbove(notBefore, Date.now() + HELD_FOR_MS / 2)
+          const reasons = admit(queue.state, Date.now()).held.get(runId) ?? []
+          assert.deepStrictEqual(heldWhyOf(reasons, held as WorkNode), {
+            key: "multiplex.notBefore",
+            params: { at: notBefore },
+          })
 
           // A seventh session at work: the run that opens it lets its first message through
           // the places, so it works. Then a message of mine to a session that ended, while

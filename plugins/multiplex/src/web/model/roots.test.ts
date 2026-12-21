@@ -374,6 +374,10 @@ describe("what rests and what is held", () => {
       params: { count: 4 },
     })
     assert.deepStrictEqual(heldWhyOf([], held), { literal: "noted" })
+    assert.deepStrictEqual(heldWhyOf([{ _tag: "Later", at: 5_000, note: null }], held), {
+      key: "multiplex.notBefore",
+      params: { at: 5_000 },
+    })
     assert.isTrue(startable([slot]))
     assert.isFalse(startable([{ _tag: "Approval", note: null }]))
   })

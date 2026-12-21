@@ -1,4 +1,4 @@
-import { defineMessages } from "@daive/sdk/i18n"
+import { defineMessages, type Formatters } from "@daive/sdk/i18n"
 
 /**
  * The words of the wall, as its spec writes them: its header, its tiles, its keys' footer,
@@ -37,6 +37,8 @@ export const MultiplexMessages = defineMessages("multiplex", {
     /** Why a run waits in `Up next`, in the queue page's words (the spec's list has none). */
     placesTaken: (p: { count: number }) =>
       p.count === 1 ? "The one place is taken" : `All ${p.count} places are taken`,
+    /** A run held until a time of mine (`RunStart.NotBefore`), in the queue page's words. */
+    notBefore: (p: { at: number }, f: Formatters) => `Not before ${f.time(p.at)}`,
     wakeNow: "Wake now",
     startNow: "Start now",
     openPage: "Open its page",
