@@ -48,7 +48,10 @@ export interface GatedSession {
   readonly passes: Map<string, SubagentPass>
   /** What the letters of the turn under way offered, by key: the latest of each. */
   readonly offers: Map<string, OfferedInLetter>
-  /** The calls of `Agent` the gate let through or asked about, by their `tool_use` id: their key. */
+  /**
+   * The calls of `Agent` the gate let through, on a pass or on my yes to their card, by their
+   * `tool_use` id: their key. A call that only got a card is not there.
+   */
   readonly gated: Map<string, string>
   /** One call judged at a time: a pass serves one. */
   readonly gateLock: Semaphore.Semaphore
@@ -137,7 +140,7 @@ export const makeSubagentGate = <S extends GatedSession>(
             case "Deny":
               return verdict
             case "Ask":
-              one.gated.set(call.toolUse, key)
+              // Not yet through: only my yes to its card lets it (`allowed`), under its live id.
               return { _tag: "Ask" } as const
             case "Pass": {
               // Consumed before it is used: a second call of the same key asks.
@@ -185,11 +188,13 @@ export const makeSubagentGate = <S extends GatedSession>(
 
   /**
    * What Claude Code gets of my yes to the live card `request`: the call with the task as the card
-   * shows it (`prompt`, mine when I changed it), rendered now. Refused once it is gone.
+   * shows it (`prompt`, mine when I changed it), rendered now. Refused once it is gone. `toolUse`
+   * is the live call's own id (`canUseTool`'s `toolUseID`), never that of a card it revived.
    */
   const allowed = (
     one: S,
     request: PermissionRequest,
+    toolUse: string,
     prompt: string | undefined,
   ): Effect.Effect<AskOutcome, Refused> =>
     Effect.gen(function* () {
@@ -201,7 +206,7 @@ export const makeSubagentGate = <S extends GatedSession>(
         prompt ?? draft.asked,
         inputOf(request.input),
       )
-      one.gated.set(request.id, draft.key)
+      one.gated.set(toolUse, draft.key)
       return { _tag: "AllowWith", input } as const
     })
 
