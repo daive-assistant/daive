@@ -17,7 +17,6 @@ import {
   connectionLostAtom,
   failureTextOf,
   heldSessionsAtom,
-  hrefOf,
   loadableOf,
   navigate,
   usePageContext,
@@ -25,9 +24,8 @@ import {
 } from "@daive/sdk/web"
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUp, Bot } from "lucide-react"
+import { ArrowUp } from "lucide-react"
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { waitingBadgeAtom } from "../../automations/index.ts"
 import { answerSentWithin, answerSettling } from "../../sessions/index.ts"
 import { DeskRow, TIER_LOOKS } from "../components/DeskRow.tsx"
 import { DeskSnoozed, DeskZero } from "../components/DeskZero.tsx"
@@ -47,23 +45,6 @@ import { settle } from "../model/settle.ts"
 
 /** How long a line open that no longer waits stays, greyed, before it goes. */
 const GONE_MS = 4_000
-
-/**
- * The runs of automations that wait for my go-ahead: until the desk shows them itself, a link to
- * the queue, where they wait.
- */
-const AutomationsWaiting = () => {
-  const t = useT(DeskWebMessages)
-  const badge = useAtomValue(waitingBadgeAtom)
-  if (badge === null) return null
-  return (
-    <div>
-      <Button variant="secondary" icon={Bot} href={hrefOf("/runs")}>
-        {t("automationsWaiting", { count: badge.count })}
-      </Button>
-    </div>
-  )
-}
 
 /** Whether a key typed in `target` is text being written. */
 const isTyping = (target: EventTarget | null): boolean =>
@@ -593,7 +574,6 @@ const DeskPage = () => {
       }
     >
       <div className="flex flex-col gap-4">
-        <AutomationsWaiting />
         <AsyncContent
           state={loadableOf(view)}
           skeleton={<ListSkeleton rows={5} />}
