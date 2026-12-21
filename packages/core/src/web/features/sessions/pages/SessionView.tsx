@@ -1,4 +1,9 @@
-import { ReceiptsMessages, type Session, type SessionOptions } from "@daive/sdk/contracts"
+import {
+  isUnderWay,
+  ReceiptsMessages,
+  type Session,
+  type SessionOptions,
+} from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Banner, SplitPane } from "@daive/sdk/ui"
 import {
@@ -13,8 +18,8 @@ import { useAtom, useAtomSet } from "@effect/atom-react"
 import { Exit } from "effect"
 import { FlaskConical } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { SessionReview } from "../../reviews/index.ts"
 import { TargetSidePane, useSessionTargets, useTargetSides, WorksOn } from "../../runs/index.ts"
-import { CheckoutChanges } from "../../workspaces/index.ts"
 import { ConversationSession, useToggleLine } from "../components/conversation/folds.tsx"
 import { requestAnchor } from "../components/conversation/RequestCard.tsx"
 import { RerunContext, useRerun } from "../components/conversation/useRerun.tsx"
@@ -455,11 +460,10 @@ export const SessionView = ({
       {tab === "changes" && session.workspace !== null ? (
         // One frame, the tab's: the changes fill it, under a bar like the conversation's.
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <CheckoutChanges
-            key={lastEnd?.seq ?? 0}
-            workspace={session.workspace}
-            branch={session.worktree?.branch ?? null}
-            fill
+          <SessionReview
+            session={id}
+            working={isUnderWay(session.status)}
+            turnEnd={lastEnd?.seq ?? 0}
           />
         </div>
       ) : null}

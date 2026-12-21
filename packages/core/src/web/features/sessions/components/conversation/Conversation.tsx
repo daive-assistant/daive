@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { ReviewCard, ReviewsWebMessages } from "../../../reviews/index.ts"
 import {
   parkedRequestAtom,
   requestKey,
@@ -409,6 +410,7 @@ const ItemRow = ({
   readonly onToggle: () => void
 }) => {
   const facts = useSessionFacts()
+  const session = useContext(ConversationSession)
   switch (item.kind) {
     case "user": {
       // A wake-up message is Daive's, drawn as its card; mine that cancelled one says so.
@@ -427,6 +429,15 @@ const ItemRow = ({
           )}
           {item.command !== undefined ? (
             <RanCommandCard command={item.command} />
+          ) : item.review !== undefined ? (
+            <div className="flex flex-col gap-1">
+              {wake?.cancelled === true ? <CancelledWakeLine /> : null}
+              <ReviewCard
+                review={item.review}
+                text={wake?.cancelled === true ? wake.rest : item.text}
+                session={session}
+              />
+            </div>
           ) : wake === null ? (
             item.letters !== undefined && item.text === "" ? null : (
               <UserMessage text={item.text} />
@@ -903,6 +914,7 @@ export const TurnSummary = ({
   readonly current?: boolean
 }) => {
   const t = useT(SessionsWebMessages)
+  const r = useT(ReviewsWebMessages)
   const f = useFormatters()
   return (
     <button
@@ -921,9 +933,14 @@ export const TurnSummary = ({
           ? t("turnFirst")
           : turn.message?.kind === "prompt"
             ? t("turnFromAction")
-            : turn.firstLine === ""
-              ? t("turnNoText")
-              : turn.firstLine}
+            : turn.message?.review !== undefined
+              ? r("roundShort", {
+                  round: turn.message.review.round,
+                  notes: turn.message.review.notes,
+                })
+              : turn.firstLine === ""
+                ? t("turnNoText")
+                : turn.firstLine}
       </span>
       {turn.edits === 0 ? null : (
         <span className="shrink-0 text-tertiary tabular-nums">
