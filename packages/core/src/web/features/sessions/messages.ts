@@ -88,10 +88,7 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     stoppedHere: "Stopped here",
     finishedWriting: "Claude finished writing.",
     copy: "Copy",
-    tools: (p: { count: number }, f: Formatters) =>
-      f.plural(p.count, { one: `${p.count} tool`, other: `${p.count} tools` }),
     endFailed: "Failed",
-    endHint: "Cost estimated by Claude Code",
     verbShell: "Runs",
     verbEdit: "Edits",
     verbWrite: "Writes",
@@ -368,7 +365,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     blockExcerpt: "Excerpt",
     blockPattern: "Pattern",
     searchIn: (p: { path: string }) => `In ${p.path}`,
-    costUnknownHint: "Unknown cost: Claude Code did not give it.",
     permissionHeading: "Claude asks for my approval",
     questionsHeading: "Claude asks me questions",
     requestTool: (p: { tool: string }) => `Tool ${p.tool}`,
@@ -494,7 +490,6 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     nowPaused: (p: { time: string }) => `Claude's usage limit is reached. Resumes at ${p.time}.`,
     nowRetrying: (p: { attempt: number; of: number }) =>
       `Claude did not answer. Trying again, ${p.attempt} of ${p.of}`,
-    nowRetryingIn: (p: { duration: string }) => `in ${p.duration}`,
     nowCompacting: "Making room in the conversation",
     nowInterrupted: "Daive restarted in the middle of an answer.",
     nowWorkingOn: (p: { verb: string; subject: string }) =>

@@ -194,30 +194,21 @@ export const Thinking = ({
 }
 
 /**
- * The end of an answer: one quiet line "$0.08 · 42 s · 6 tools", its title saying what
- * it is; the error of a failed answer above it, in a red box.
+ * The end of an answer, when it says more than its receipt line (which carries its cost and
+ * duration): the error of a failed answer, in a red box; that I stopped it, in the warning tone.
+ * Nothing otherwise.
  */
-export const EndLine = ({
+export const AnswerEnd = ({
   error,
-  costUsd,
-  durationMs,
-  tools,
   stoppedAt = null,
 }: {
   readonly error: string | null
-  readonly costUsd: number | null
-  readonly durationMs: number | null
-  readonly tools: number
-  /** When I stopped it: the line says so first, in the warning tone. */
+  /** When I stopped it. */
   readonly stoppedAt?: number | null
 }) => {
   const t = useT(SessionsWebMessages)
   const f = useFormatters()
-  const parts = [
-    costUsd === null ? null : f.usd(costUsd),
-    durationMs === null ? null : f.duration(durationMs),
-    tools === 0 ? null : t("tools", { count: tools }),
-  ].filter((part) => part !== null)
+  if (error === null && stoppedAt === null) return null
   return (
     <div className="flex flex-col gap-2">
       {error === null ? null : (
@@ -230,14 +221,6 @@ export const EndLine = ({
         <p className="flex items-center gap-1.5 text-small text-warning">
           <CircleStop aria-hidden className="size-3.5 shrink-0" />
           {t("endStopped", { time: f.time(stoppedAt) })}
-        </p>
-      )}
-      {parts.length === 0 ? null : (
-        <p
-          className="truncate text-small text-tertiary tabular-nums"
-          title={costUsd === null ? `${t("endHint")}\n${t("costUnknownHint")}` : t("endHint")}
-        >
-          {parts.join(" · ")}
         </p>
       )}
     </div>

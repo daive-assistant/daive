@@ -77,7 +77,7 @@ import {
   useOpenLine,
 } from "./folds.tsx"
 import { ThreadKeys, ThreadPointer } from "./Gutter.tsx"
-import { ActionPrompt, EndLine, Notice, ResultCard, UserMessage } from "./Messages.tsx"
+import { ActionPrompt, AnswerEnd, Notice, ResultCard, UserMessage } from "./Messages.tsx"
 import { ReceiptLine } from "./ReceiptLine.tsx"
 import { RequestCard } from "./RequestCard.tsx"
 import { Row as GutterRow } from "./Row.tsx"
@@ -496,15 +496,7 @@ const ItemRow = ({
         </Marked>
       )
     case "end":
-      return (
-        <EndLine
-          error={item.error}
-          costUsd={item.costUsd}
-          durationMs={item.durationMs}
-          tools={item.tools}
-          stoppedAt={item.stoppedAt}
-        />
-      )
+      return <AnswerEnd error={item.error} stoppedAt={item.stoppedAt} />
   }
 }
 

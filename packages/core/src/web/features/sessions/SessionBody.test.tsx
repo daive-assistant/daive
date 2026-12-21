@@ -10,6 +10,7 @@ import {
   TurnFinished,
   UserMessage,
 } from "@daive/sdk/contracts"
+import { serverNow, setNowOffset } from "@daive/sdk/ui"
 import { useAtomValue } from "@effect/atom-react"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act, type ReactNode } from "react"
@@ -156,6 +157,45 @@ describe("a session's body", () => {
       assert.isNotNull(rows?.querySelector('button[aria-label="Stop"]'))
     })
   }
+
+  it("ends an answer on one line, its receipt, which tells its cost and duration", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1")])
+    await fake.addEntries("s1", answered)
+    const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    const log = mounted.container.querySelector('[role="log"]')
+    const lines = log?.querySelectorAll("[data-receipt]") ?? []
+    assert.strictEqual(lines.length, 1, "a turn that edited and ran nothing still has its line")
+    assert.include(lines[0]?.textContent ?? "", "$0.42")
+    assert.strictEqual(
+      (log?.textContent ?? "").split("$0.42").length - 1,
+      1,
+      "the cost is told once, on the receipt's line",
+    )
+  })
+
+  it("counts down to the next try on the server's clock", async () => {
+    const fake = makeFakeDaive()
+    await fake.setSessions([session("s1", { status: "running", live: true })])
+    await fake.addEntries("s1", numbered([new UserMessage({ text: "Sign the webhooks" })]))
+    const mounted = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+    try {
+      // A sandbox's clock moved an hour on: the server's tries come by its time.
+      await act(async () => setNowOffset(3_600_000))
+      await fake.setSessions([
+        session("s1", {
+          status: "running",
+          live: true,
+          delay: { _tag: "Retrying", attempt: 2, of: 10, at: serverNow() + 45_000, status: 529 },
+        }),
+      ])
+      const line = mounted.container.querySelector('[data-now="Retrying"]')
+      assert.isNotNull(line)
+      assert.include(line?.textContent ?? "", "in 45 s")
+    } finally {
+      await act(async () => setNowOffset(0))
+    }
+  })
 
   it("shows the messages kept for my word, which leave on Send all or one by one on Send now", async () => {
     const fake = makeFakeDaive()
