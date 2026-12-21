@@ -184,5 +184,20 @@ export class SessionRules extends Context.Service<
     readonly register: (
       rules: Effect.Effect<ReadonlyArray<string>>,
     ) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * Claude Code's own tools Daive does better: a call of one is refused, and Claude reads `say`.
+     * `given`: the tools of Daive the session has (`core_sleep_until`). `null`: nothing to say
+     * there, the call goes through. Read as each process opens, until the scope closes; the
+     * core's own sentence on a tool comes first, the plugins' after it.
+     */
+    readonly redirect: (rule: RedirectRule) => Effect.Effect<void, never, Scope.Scope>
   }
 >()("@daive/sdk/server/SessionRules") {}
+
+/** Claude Code's own tools a rule refuses, and what Claude reads instead (`SessionRules.redirect`). */
+export interface RedirectRule {
+  /** Claude Code's names of its tools (`CronCreate`). */
+  readonly tools: ReadonlyArray<string>
+  /** What Claude reads, in English, given the tools of Daive the session has; `null` lets it go. */
+  readonly say: (given: ReadonlySet<string>) => string | null
+}

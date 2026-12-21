@@ -98,6 +98,12 @@ const factsOf = (facts: Readonly<Record<string, string | number | boolean>>): st
 
 /** What Claude reads when it calls `sleep_until`, decided by `domain/sleep.ts` and the tool. */
 export const SLEEP_TEXTS = {
+  /**
+   * Why a call of Claude Code's own wake-ups (`ScheduleWakeup`, `CronCreate`) is refused in a
+   * session that has `sleep_until`: they live in the process, which Daive closes when idle.
+   */
+  redirected:
+    "This would die with the process. Use core_sleep_until to wait once, even across a restart.",
   /** It sleeps once its turn ends. `about`: what the event is about, as its plugin says it. */
   armed: (input: {
     readonly event: string | null

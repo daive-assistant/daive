@@ -1022,22 +1022,55 @@ const agentsOf = (request: ConversationRequest) => {
 }
 
 /**
- * The hooks of a conversation: what Daive did with a file Claude wrote (`afterWrite`), and the
- * gate on every call of `Agent` of one that has subagents, which blocks the call when it fails.
+ * The `PreToolUse` hook of a redirect: a call of one of `tools` is refused, and Claude reads
+ * `reason`; any other call is left to the rest.
+ */
+export const redirectHookOf =
+  (redirect: { readonly tools: ReadonlyArray<string>; readonly reason: string }) =>
+  async (input: HookInput): Promise<HookJSONOutput> =>
+    input.hook_event_name === "PreToolUse" && redirect.tools.includes(input.tool_name)
+      ? {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: redirect.reason,
+          },
+        }
+      : {}
+
+/**
+ * The matchers of the redirects of a conversation (`ConversationRequest.redirects`), one per
+ * redirect: its tools, by name. None without one.
+ */
+const redirectMatchersOf = (request: ConversationRequest): ReadonlyArray<HookCallbackMatcher> =>
+  (request.redirects ?? [])
+    .filter((redirect) => redirect.tools.length > 0)
+    .map((redirect) => ({
+      matcher: redirect.tools.join("|"),
+      hooks: [redirectHookOf(redirect)],
+    }))
+
+/**
+ * The hooks of a conversation: what Daive did with a file Claude wrote (`afterWrite`), the
+ * redirects of Claude Code's own tools, and the gate on every call of `Agent` of one that has
+ * subagents, which blocks the call when it fails. No hook of any of them: no `hooks`.
  */
 const hooksOf = (request: ConversationRequest, closing: AbortSignal) => {
   const written = hookOptions(request, closing)
   const gate = request.gate
   const gated = gate !== undefined && (request.subagents ?? []).length > 0
-  if (!gated) return written
-  const matcher: HookCallbackMatcher = {
-    matcher: AGENT_TOOL,
-    hooks: [hookOf(gate, closing)],
-    onFailure: "block",
-    timeout: GATE_TIMEOUT_SECONDS,
+  const before: Array<HookCallbackMatcher> = [...redirectMatchersOf(request)]
+  if (gated) {
+    before.push({
+      matcher: AGENT_TOOL,
+      hooks: [hookOf(gate, closing)],
+      onFailure: "block",
+      timeout: GATE_TIMEOUT_SECONDS,
+    })
   }
+  if (before.length === 0) return written
   return {
-    hooks: { ...("hooks" in written ? written.hooks : {}), PreToolUse: [matcher] },
+    hooks: { ...("hooks" in written ? written.hooks : {}), PreToolUse: before },
   } satisfies Options
 }
 

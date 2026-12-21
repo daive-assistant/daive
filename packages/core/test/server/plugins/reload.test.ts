@@ -13,6 +13,7 @@ import {
   defineServerPlugin,
   Events,
   PluginFiles,
+  SessionRules,
   SessionTools,
   Store,
 } from "@daive/sdk/server"
@@ -40,6 +41,7 @@ import type {
 import { Events as CoreEvents } from "../../../src/server/events/index.ts"
 import { PluginGate } from "../../../src/server/platform/index.ts"
 import { Launcher } from "../../../src/server/runs/index.ts"
+import { SLEEP_TEXTS } from "../../../src/server/sessions/index.ts"
 import { StoreReads } from "../../../src/server/store/index.ts"
 import {
   coreClient,
@@ -151,6 +153,8 @@ interface Version {
   readonly breaksAgain?: boolean
   /** Its layer waits for `gates.build` as it is built, when armed. */
   readonly buildWaits?: boolean
+  /** What it says of a call of `CronCreate` in a session that has its tool `greet`. */
+  readonly redirects?: string
 }
 
 /** The server side of the plugin at `version`, as `defineServerPlugin` exports it. */
@@ -229,6 +233,16 @@ const reloOf = (version: Version) => {
       })
     }),
   )
+  const Redirects = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const said = version.redirects
+      if (said === undefined) return
+      yield* (yield* SessionRules).redirect({
+        tools: ["CronCreate"],
+        say: (given) => (given.has(Relo.tools.greet.fullName) ? said : null),
+      })
+    }),
+  )
   const Source = Layer.effectDiscard(
     Effect.gen(function* () {
       const events = yield* Events
@@ -289,7 +303,7 @@ const reloOf = (version: Version) => {
   // Its store is this version's: the handle is declared again with it.
   return defineServerPlugin(
     definePlugin(ID, { rpcs: ReloRpcs, store, tools: TOOLS, events: EVENTS }),
-    { layer: Layer.mergeAll(Handlers, Tools, Source, Kind, Breaks) },
+    { layer: Layer.mergeAll(Handlers, Tools, Redirects, Source, Kind, Breaks) },
   )
 }
 
@@ -306,6 +320,14 @@ const HOLDS = conversation("holds", {
   turns: [[step.callDaive(Relo.tools.hold, {}), step.say("Released.")]],
 })
 
+/** Reaches for Claude Code's own wake-up, at each turn. */
+const WAKES = conversation("wakes", {
+  turns: [
+    [step.tool({ tool: "CronCreate", input: { cron: "*/5 * * * *" }, result: "Scheduled." })],
+    [step.tool({ tool: "CronCreate", input: { cron: "*/5 * * * *" }, result: "Scheduled." })],
+  ],
+})
+
 /** The app with the plugin at `first`, its code held in `modules`, and the channel given. */
 const appWith = (
   modules: Ref.Ref<ReadonlyMap<string, unknown>>,
@@ -314,7 +336,7 @@ const appWith = (
 ) =>
   TestApp({
     plugins: [SOURCE],
-    conversations: [GREETS, HOLDS],
+    conversations: [GREETS, HOLDS, WAKES],
     loader: MemoryPluginLoader.layer(modules),
     ...(dev === undefined ? {} : { dev }),
     ...(home === undefined ? {} : { home }),
@@ -410,6 +432,29 @@ describe("a plugin reloaded", () => {
           ],
         )
         assert.deepStrictEqual(yield* plugin.Count(), { version: "two", count: 2 })
+      }),
+    ),
+  )
+
+  it.live("adds its redirect after the core's, until its new version has none", () =>
+    withApp({ name: "one", redirects: "Relo says no." }, (set) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({
+          cwd: FIXTURE_PLUGINS,
+          grant: ME_GRANT,
+        })
+        yield* client.SendToSession({ id, text: "/conversation wakes" })
+        const before = yield* conversationOf(client.WatchSession({ id }))
+        assert.include(before, `ToolResult: ${SLEEP_TEXTS.redirected} Relo says no.`)
+
+        yield* set({ name: "two" })
+        const [swap] = yield* (yield* Plugins).reload([{ id: ID, files: ["src/server/index.ts"] }])
+        assert.strictEqual(swap?.outcome, "reloaded")
+        yield* client.SendToSession({ id, text: "again" })
+        const after = yield* conversationOf(client.WatchSession({ id }), 2)
+        assert.strictEqual(after.filter((line) => line.includes("Relo says no.")).length, 1)
+        assert.strictEqual(after.at(-2), `ToolResult: ${SLEEP_TEXTS.redirected}`)
       }),
     ),
   )

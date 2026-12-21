@@ -7,6 +7,7 @@ import {
   parseFilter,
   SessionsMessages,
   SLEEP_LIMITS,
+  SLEEP_TOOL_NAME,
   SleepUntilParameters,
   type Text,
 } from "@daive/sdk/contracts"
@@ -17,6 +18,12 @@ import { Catalog } from "../catalog/index.ts"
 import { EventKinds } from "../events/index.ts"
 import { HeldSessions, SLEEP_TEXTS, ToolRegistry } from "../sessions/index.ts"
 import { StoreReads } from "../store/index.ts"
+
+/**
+ * Claude Code's own wake-ups: they live in its process, which Daive closes once idle, so they die
+ * with it (`durable` included). `CronList`, `CronDelete` and `SetGoal` stay free.
+ */
+export const PROCESS_WAKEUPS: ReadonlyArray<string> = ["ScheduleWakeup", "CronCreate"]
 
 /** The kinds of event the model reads when it named none that exists: 20 at most. */
 const KNOWN_AT_MOST = 20
@@ -37,6 +44,7 @@ const fail = (message: string) => Effect.fail({ message })
  * what it is about (a target the catalog reads in the text, of the kind the event happens to) and
  * whether the store still follows it (`StoreReads.get`: a row is kept only while a source holds it),
  * the filter on its fields (`eventGrammar`). Then `HeldSessions.sleep` arms it, or says why not.
+ * Claude Code's own wake-ups are refused where it is given (`PROCESS_WAKEUPS`).
  */
 export const SessionSleepTool = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -60,6 +68,12 @@ export const SessionSleepTool = Layer.effectDiscard(
         if (!Number.isInteger(number)) return false
         return Option.isSome(yield* stores.get(ref.kind, number))
       }).pipe(Effect.orElseSucceed(() => true))
+
+    // A session that may sleep reads why its own wake-ups are refused, and what to call instead.
+    yield* registry.registerRedirect("core", {
+      tools: PROCESS_WAKEUPS,
+      say: (given) => (given.has(SLEEP_TOOL_NAME) ? SLEEP_TEXTS.redirected : null),
+    })
 
     yield* registry.register(
       "core",

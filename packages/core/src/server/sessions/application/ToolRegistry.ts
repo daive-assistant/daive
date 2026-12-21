@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import type { SessionTool } from "@daive/sdk/server"
+import type { RedirectRule, SessionTool } from "@daive/sdk/server"
 import { toolNameOf } from "@daive/sdk/server"
 import { Context, Effect, Layer, Schema, type Scope, type Stream, SubscriptionRef } from "effect"
 
@@ -24,6 +24,50 @@ export interface ClaudePluginFolder {
 }
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
+
+/** The owner of the core's own registrations: its rules come before the plugins'. */
+const CORE = "core"
+
+/** Claude Code's tools refused together, with what Claude reads of each call. */
+export interface Redirect {
+  readonly tools: ReadonlyArray<string>
+  readonly reason: string
+}
+
+/** What one rule of `owner` said of a process, `null` when it lets its tools through. */
+export interface RedirectSaid {
+  readonly owner: string
+  readonly tools: ReadonlyArray<string>
+  readonly reason: string | null
+}
+
+/**
+ * The redirects of a process, from what each rule said in the order of registration: for each
+ * tool, the reasons of the rules that name it, the core's first, joined by a space; then the
+ * tools that read the same reason, together, in the order they were first named. A rule that
+ * said `null` refuses nothing; a tool named by none of the others goes through.
+ */
+export const redirectsOf = (said: ReadonlyArray<RedirectSaid>): ReadonlyArray<Redirect> => {
+  const ordered = [
+    ...said.filter((one) => one.owner === CORE),
+    ...said.filter((one) => one.owner !== CORE),
+  ]
+  const reasons = new Map<string, Array<string>>()
+  for (const { tools, reason } of ordered) {
+    if (reason === null || reason.trim() === "") continue
+    for (const tool of new Set(tools)) {
+      const of = reasons.get(tool) ?? []
+      if (!of.includes(reason)) of.push(reason)
+      reasons.set(tool, of)
+    }
+  }
+  const byReason = new Map<string, Array<string>>()
+  for (const [tool, of] of reasons) {
+    const reason = of.join(" ")
+    byReason.set(reason, [...(byReason.get(reason) ?? []), tool])
+  }
+  return [...byReason].map(([reason, tools]) => ({ tools, reason }))
+}
 
 /**
  * What a process of a session reads of `registered`: its name, what the model reads of it (its
@@ -51,6 +95,7 @@ export const shapeDigestOf = (
   tools: ReadonlyArray<RegisteredTool>,
   rules: ReadonlyArray<string>,
   folders: ReadonlyArray<ClaudePluginFolder>,
+  redirects: ReadonlyArray<{ readonly owner: string; readonly tools: ReadonlyArray<string> }> = [],
 ): string => {
   const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
   const shape = [
@@ -59,6 +104,14 @@ export const shapeDigestOf = (
     folders
       .map((one) => [one.plugin, one.directory])
       .sort((left, right) => byText(`${left[0]}\0${left[1]}`, `${right[0]}\0${right[1]}`)),
+    // What a redirect says is read as a process opens: its owner and its tools are its shape.
+    ...(redirects.length === 0
+      ? []
+      : [
+          redirects
+            .map((one) => `${one.owner}\0${[...one.tools].sort(byText).join("\0")}`)
+            .sort(byText),
+        ]),
   ]
   return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 16)
 }
@@ -104,6 +157,21 @@ export class ToolRegistry extends Context.Service<
      * reaches the next process; one that dies adds nothing and is logged by its owner.
      */
     readonly rules: Effect.Effect<ReadonlyArray<string>>
+    /**
+     * Refuses a call of Claude Code's own tools `rule.tools` with what `rule.say` says, in every
+     * process of a session opened until the scope closes (`SessionRules.redirect`, a plugin's, or
+     * the core's own with the owner `core`).
+     */
+    readonly registerRedirect: (
+      owner: string,
+      rule: RedirectRule,
+    ) => Effect.Effect<void, never, Scope.Scope>
+    /**
+     * The redirects of a process opened now for a session that has the tools of Daive `given`
+     * (`core_sleep_until`): each rule asked again (`redirectsOf`); one that dies says nothing and
+     * is logged by its owner.
+     */
+    readonly redirects: (given: ReadonlySet<string>) => Effect.Effect<ReadonlyArray<Redirect>>
     /**
      * The tools of a session that asked for `named`: those and the ones every session gets; or,
      * given `only`, those of `only` and no other. A tool registered `"mine"` is in neither: it is
@@ -160,6 +228,11 @@ export class ToolRegistry extends Context.Service<
           ),
         ),
       ).pipe(Effect.map((all) => [...new Set(all.flat())]))
+      /** The redirects, each registration apart, in their order. */
+      const redirectRules = new Map<
+        symbol,
+        { readonly owner: string; readonly rule: RedirectRule }
+      >()
       return ToolRegistry.of({
         register: Effect.fn("sessions.ToolRegistry.register")(function* (owner, tool, to) {
           const name = toolNameOf(owner, tool.name)
@@ -224,6 +297,39 @@ export class ToolRegistry extends Context.Service<
           )
         }),
         rules: rules.pipe(Effect.withSpan("sessions.ToolRegistry.rules")),
+        registerRedirect: Effect.fn("sessions.ToolRegistry.registerRedirect")(
+          function* (owner, rule) {
+            const key = Symbol(owner)
+            const kept = { owner, rule: { tools: [...rule.tools], say: rule.say } }
+            yield* Effect.acquireRelease(
+              Effect.andThen(
+                Effect.sync(() => redirectRules.set(key, kept)),
+                changed,
+              ),
+              () =>
+                Effect.andThen(
+                  Effect.sync(() => redirectRules.delete(key)),
+                  changed,
+                ),
+            )
+          },
+        ),
+        redirects: Effect.fn("sessions.ToolRegistry.redirects")(function* (given) {
+          const said = yield* Effect.forEach([...redirectRules.values()], ({ owner, rule }) =>
+            Effect.sync(() => rule.say(given)).pipe(
+              Effect.catchDefect(() =>
+                Effect.as(
+                  Effect.logWarning("A plugin's redirect could not be read").pipe(
+                    Effect.annotateLogs({ plugin: owner }),
+                  ),
+                  null,
+                ),
+              ),
+              Effect.map((reason): RedirectSaid => ({ owner, tools: rule.tools, reason })),
+            ),
+          )
+          return redirectsOf(said)
+        }),
         toolsFor: Effect.fn("sessions.ToolRegistry.toolsFor")(function* (named, only, mine) {
           return [...tools.values()].filter((registered) =>
             registered.mine === true
@@ -242,7 +348,11 @@ export class ToolRegistry extends Context.Service<
         registered: Effect.sync(() => [...tools.values()]),
         revision: Effect.gen(function* () {
           const folders = yield* SubscriptionRef.get(claudePlugins)
-          return shapeDigestOf([...tools.values()], yield* rules, folders)
+          const redirects = [...redirectRules.values()].map(({ owner, rule }) => ({
+            owner,
+            tools: rule.tools,
+          }))
+          return shapeDigestOf([...tools.values()], yield* rules, folders, redirects)
         }),
       })
     }),

@@ -138,6 +138,11 @@ export interface EngineHost {
   readonly thread: (task: string, event: TranscriptEvent) => Effect.Effect<void>
   /** Keeps what a command printed. */
   readonly output: (task: string, text: string) => Effect.Effect<void>
+  /**
+   * Why a call of Claude Code's own tool `tool` is refused before it runs (its `PreToolUse` hook,
+   * `ConversationRequest.redirects`); `null` or absent: it runs.
+   */
+  readonly redirected?: (tool: string) => string | null
   /** A fresh id for a tool call. */
   readonly toolId: Effect.Effect<string>
   /** The id of the call asked at `cursor`: the same after a restart, so that it is asked again. */
@@ -161,6 +166,12 @@ export interface DynamicConversation {
 
 /** A conversation of fixed turns, or one that reads its message. */
 export type AnyConversation = ScriptedConversation | DynamicConversation
+
+/** Why `redirects` refuse a call of `tool`; `null` when none names it. */
+export const redirectReasonOf = (
+  redirects: ReadonlyArray<{ readonly tools: ReadonlyArray<string>; readonly reason: string }>,
+  tool: string,
+): string | null => redirects.find((one) => one.tools.includes(tool))?.reason ?? null
 
 /** The prefix under which the model sees Daive's tools. */
 export const DAIVE_TOOL_PREFIX = "mcp__daive__"
@@ -766,17 +777,21 @@ const playStep = (
         yield* stream(host, "thinking", text(step.text))
         yield* host.emit({ _tag: "Think", text: text(step.text) })
         return GO_ON
-      case "Tool":
+      case "Tool": {
+        // A redirected tool is refused before it runs: Claude reads why, never its result.
+        const reason = host.redirected?.(step.tool) ?? null
         yield* toolCall(
           host,
           step.tool,
           step.input,
-          Effect.succeed({
-            isError: step.isError ?? false,
-            text: resultText(step.result, vars.answers),
-          }),
+          Effect.succeed(
+            reason === null
+              ? { isError: step.isError ?? false, text: resultText(step.result, vars.answers) }
+              : { isError: true, text: reason },
+          ),
         )
         return GO_ON
+      }
       case "CallDaive": {
         const name = step.tool.startsWith(DAIVE_TOOL_PREFIX)
           ? step.tool.slice(DAIVE_TOOL_PREFIX.length)

@@ -1,7 +1,7 @@
 import { sessionTool } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema, Stream } from "effect"
-import { ToolRegistry } from "../../../src/server/sessions/index.ts"
+import { redirectsOf, ToolRegistry } from "../../../src/server/sessions/index.ts"
 
 const greet = (overrides: Partial<Parameters<typeof sessionTool>[0]> = {}) =>
   sessionTool({
@@ -149,5 +149,54 @@ describe("a tool of the sessions I opened myself", () => {
         }),
       ),
     ),
+  )
+})
+
+describe("the redirects of Claude Code's own tools", () => {
+  it("joins the reasons of one tool, the core's first, and groups the tools of one reason", () => {
+    assert.deepStrictEqual(
+      redirectsOf([
+        { owner: "repeats", tools: ["CronCreate", "ScheduleWakeup"], reason: "Launch it." },
+        { owner: "core", tools: ["ScheduleWakeup", "CronCreate"], reason: "Sleep instead." },
+        { owner: "web", tools: ["WebFetch"], reason: null },
+        { owner: "other", tools: ["Monitor"], reason: "Watch elsewhere." },
+      ]),
+      [
+        { tools: ["ScheduleWakeup", "CronCreate"], reason: "Sleep instead. Launch it." },
+        { tools: ["Monitor"], reason: "Watch elsewhere." },
+      ],
+    )
+    assert.deepStrictEqual(redirectsOf([{ owner: "core", tools: ["X"], reason: null }]), [])
+  })
+
+  it.effect(
+    "are read with the session's tools, until their scope closes, a defect saying nothing",
+    () =>
+      withRegistry((registry) =>
+        Effect.gen(function* () {
+          const empty = yield* registry.revision
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* registry.registerRedirect("core", {
+                tools: ["CronCreate"],
+                say: (given) => (given.has("core_sleep_until") ? "Sleep instead." : null),
+              })
+              yield* registry.registerRedirect("broken", {
+                tools: ["CronCreate"],
+                say: () => {
+                  throw new Error("no")
+                },
+              })
+              assert.notStrictEqual(yield* registry.revision, empty)
+              assert.deepStrictEqual(yield* registry.redirects(new Set(["core_sleep_until"])), [
+                { tools: ["CronCreate"], reason: "Sleep instead." },
+              ])
+              assert.deepStrictEqual(yield* registry.redirects(new Set()), [])
+            }),
+          )
+          assert.deepStrictEqual(yield* registry.redirects(new Set(["core_sleep_until"])), [])
+          assert.strictEqual(yield* registry.revision, empty)
+        }),
+      ),
   )
 })

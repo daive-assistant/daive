@@ -131,6 +131,13 @@ export interface ConversationRequest {
   readonly builtinTools?: ReadonlyArray<string> | undefined
   /** Claude Code's own tools it must not use (`SessionSpec.disallowedTools`). */
   readonly disallowedTools?: ReadonlyArray<string> | undefined
+  /**
+   * Claude Code's own tools Daive does better (`SessionRules.redirect`): a call of one is refused
+   * when Claude makes it, and Claude reads `reason`. Each tool is in one of them at most.
+   */
+  readonly redirects?:
+    | ReadonlyArray<{ readonly tools: ReadonlyArray<string>; readonly reason: string }>
+    | undefined
   /** Claude Code plugin folders: those the active plugins ship. */
   readonly plugins: ReadonlyArray<string>
   /**

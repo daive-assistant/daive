@@ -12,7 +12,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Redacted, Stream } from "effect"
 import { Home, isolatedUserHome } from "../../../src/server/platform/index.ts"
-import { DRAFT_EVERY_MS, PauseTiming } from "../../../src/server/sessions/index.ts"
+import { DRAFT_EVERY_MS, PauseTiming, SLEEP_TEXTS } from "../../../src/server/sessions/index.ts"
 import { Preferences, Secrets } from "../../../src/server/settings/index.ts"
 import {
   ClaudeCodeCalls,
@@ -764,6 +764,22 @@ const GREETS = conversation("greets", {
   turns: [[step.callDaive(Greeter.tools.greet, { name: "Ada" }), step.say("Done.")]],
 })
 
+/** Claude reaches for Claude Code's own wake-ups, then lists them. */
+const WAKES_NATIVELY = conversation("wakes-natively", {
+  turns: [
+    [
+      step.tool({
+        tool: "CronCreate",
+        input: { cron: "*/5 * * * *", prompt: "check the deploy", durable: true },
+        result: "Scheduled job-1.",
+      }),
+      step.tool({ tool: "ScheduleWakeup", input: { delaySeconds: 300 }, result: "Scheduled." }),
+      step.tool({ tool: "CronList", input: {}, result: "No jobs." }),
+      step.say("Done."),
+    ],
+  ],
+})
+
 /** A subagent calls Greeter's tool, then Claude calls it too. */
 const SUBAGENT_GREETS = conversation("subagent-greets", {
   turns: [
@@ -790,7 +806,7 @@ const defaultModeIs = (permissionMode: Session["permissionMode"]) =>
   )
 
 // Greeter, the core's test plugin, opens sessions of its own.
-layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }), {
+layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS, WAKES_NATIVELY] }), {
   excludeTestServices: true,
 })("a session and the plugins", (it) => {
   it.effect("gets a plugin's tool and its rules, and its call reaches the plugin", () =>
@@ -822,6 +838,39 @@ layer(TestApp({ plugins: [GREETER], conversations: [GREETS, SUBAGENT_GREETS] }),
           (rule) => rule.startsWith("Edit(/") && rule.endsWith("/Hello/**)"),
         ),
       )
+    }),
+  )
+
+  it.effect("refuses Claude Code's own wake-ups where the session may sleep, and says why", () =>
+    Effect.gen(function* () {
+      const client = yield* coreClient
+      const sessions = yield* HeldSessions
+      const results = (id: string) =>
+        Effect.gen(function* () {
+          yield* client.SendToSession({ id, text: "/conversation wakes-natively" })
+          const said = yield* conversationOf(client.WatchSession({ id }))
+          return said.filter((line) => line.startsWith("ToolResult"))
+        })
+      const sleeper = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER })
+      assert.deepStrictEqual(yield* results(sleeper.id), [
+        `ToolResult: ${SLEEP_TEXTS.redirected}`,
+        `ToolResult: ${SLEEP_TEXTS.redirected}`,
+        "ToolResult: No jobs.",
+      ])
+      const opened = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === sleeper.id)
+      assert.deepStrictEqual(opened?.redirects, [
+        { tools: ["ScheduleWakeup", "CronCreate"], reason: SLEEP_TEXTS.redirected },
+      ])
+
+      // A session that may not sleep has nothing better: its calls go through.
+      const awake = yield* sessions.create({ grant: ME_GRANT, cwd: FOLDER, canSleep: false })
+      assert.deepStrictEqual(yield* results(awake.id), [
+        "ToolResult: Scheduled job-1.",
+        "ToolResult: Scheduled.",
+        "ToolResult: No jobs.",
+      ])
+      const plain = (yield* ClaudeCodeCalls).opened.findLast((one) => one.sessionId === awake.id)
+      assert.isUndefined(plain?.redirects)
     }),
   )
 
