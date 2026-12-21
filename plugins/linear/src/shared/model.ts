@@ -1,0 +1,186 @@
+import { Schema } from "effect"
+
+/**
+ * What the plugin knows of Linear, as every side reads it: an issue as the copy keeps it, the
+ * teams it is copied from, and how the copy goes. Never a color of Linear's: the interface has the
+ * theme's tokens only.
+ */
+
+/** The plugin's id; the catalog says `linear.issue`. */
+export const PLUGIN_ID = "linear"
+
+/** The issue kind, by its whole name. */
+export const ISSUE_KIND = "linear.issue"
+
+/** Linear's state types, in the order of an issue's life. */
+export const STATE_TYPES = ["triage", "backlog", "unstarted", "started", "completed", "canceled"] as const
+export type StateType = (typeof STATE_TYPES)[number]
+
+/** The state types of a closed issue. */
+export const CLOSED_TYPES: ReadonlyArray<StateType> = ["completed", "canceled"]
+
+/** Where an issue stands in Linear (`stageOf`), for the recommendations; `blocked` is a block. */
+export const STAGE_IDS = ["triage", "backlog", "refine", "ready", "started", "blocked"] as const
+export type StageId = (typeof STAGE_IDS)[number]
+
+/** Linear's priorities: 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+export const PRIORITIES = [0, 1, 2, 3, 4] as const
+export type Priority = (typeof PRIORITIES)[number]
+
+export const IssueState = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  type: Schema.Literals(STATE_TYPES),
+})
+export type IssueState = typeof IssueState.Type
+
+/** A person of Linear: `handle` is their display name (`ada`), never an email. */
+export const Person = Schema.Struct({ id: Schema.String, name: Schema.String, handle: Schema.String })
+export type Person = typeof Person.Type
+
+export const Issue = Schema.Struct({
+  /** Linear's uuid: the key changes when the issue moves to another team. */
+  id: Schema.String,
+  key: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  description: Schema.String,
+  team: Schema.Struct({ id: Schema.String, key: Schema.String }),
+  state: IssueState,
+  priority: Schema.Literals(PRIORITIES),
+  assignee: Schema.NullOr(Person),
+  mine: Schema.Boolean,
+  labels: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  cycle: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, number: Schema.Number, current: Schema.Boolean }),
+  ),
+  project: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  parent: Schema.NullOr(Schema.Struct({ id: Schema.String, key: Schema.String })),
+  estimate: Schema.NullOr(Schema.Number),
+  dueDate: Schema.NullOr(Schema.String),
+  branchName: Schema.String,
+  attachments: Schema.Array(Schema.Struct({ url: Schema.String, title: Schema.String })),
+  blockers: Schema.Array(
+    Schema.Struct({ id: Schema.String, key: Schema.String, stateType: Schema.Literals(STATE_TYPES) }),
+  ),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  closedAt: Schema.NullOr(Schema.String),
+})
+export type Issue = typeof Issue.Type
+
+/** Whether an issue is open: its state is neither done nor canceled. */
+export const isOpen = (issue: Pick<Issue, "state">): boolean =>
+  !CLOSED_TYPES.includes(issue.state.type)
+
+/** The keys of the blockers of `issue` that are still open. */
+export const openBlockersOf = (issue: Pick<Issue, "blockers">): ReadonlyArray<string> =>
+  issue.blockers.filter((one) => !CLOSED_TYPES.includes(one.stateType)).map((one) => one.key)
+
+/** A team as the copy keeps it: its states, in Linear's order, and its current cycle. */
+export const Team = Schema.Struct({
+  id: Schema.String,
+  key: Schema.String,
+  name: Schema.String,
+  states: Schema.Array(IssueState),
+  activeCycle: Schema.NullOr(Schema.Struct({ id: Schema.String, number: Schema.Number })),
+  /** The state Linear moves an issue to when work starts on it (`gitAutomationStates`). */
+  startState: Schema.NullOr(Schema.String),
+  /** Its members' ids. */
+  members: Schema.Array(Schema.String),
+})
+export type Team = typeof Team.Type
+
+/** A view I made in Linear, that a view of mine may follow (`linear_view:<id>`). */
+export const LinearView = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  /** Its team's key, `null` for a view of the whole workspace. */
+  team: Schema.NullOr(Schema.String),
+})
+export type LinearView = typeof LinearView.Type
+
+/** Where the copy stands: kept in a row of the store, written in the same batch as the issues. */
+export const Cursor = Schema.Struct({
+  organization: Schema.String,
+  me: Schema.String,
+  phase: Schema.Literals(["copy", "live"]),
+  /** Linear's page cursor while copying. */
+  after: Schema.NullOr(Schema.String),
+  /** When the last complete pass began, ISO. */
+  through: Schema.String,
+  checkedAt: Schema.Number,
+  organizationAt: Schema.Number,
+  /** 5,000 issues reached. */
+  cut: Schema.Boolean,
+})
+export type Cursor = typeof Cursor.Type
+
+/** The cursor's row: the cursor, and what the first read learned of the workspace and of me. */
+export const CursorRow = Schema.Struct({
+  ...Cursor.fields,
+  organizationName: Schema.String,
+  organizationKey: Schema.String,
+  /** The keys of the teams the copy reads. */
+  teams: Schema.Array(Schema.String),
+  linearViews: Schema.Array(LinearView),
+})
+export type CursorRow = typeof CursorRow.Type
+
+/** How the copy goes: `mine` before the first read gave a cursor. */
+export const SyncPhase = Schema.Literals(["mine", "copy", "live"])
+export type SyncPhase = typeof SyncPhase.Type
+
+/** Linear as the page knows it, at once and on every change (`WatchLinear`). */
+export const LinearState = Schema.TaggedUnion({
+  /** No key in the vault: nothing is read. */
+  NotConfigured: {},
+  Ready: {
+    /** `null` until the first read answered. */
+    me: Schema.NullOr(Person),
+    organization: Schema.NullOr(
+      Schema.Struct({ id: Schema.String, name: Schema.String, urlKey: Schema.String }),
+    ),
+    teams: Schema.Array(Schema.Struct({ id: Schema.String, key: Schema.String, name: Schema.String })),
+    /** My views (12.p2): none yet. */
+    views: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, filter: Schema.String })),
+    linearViews: Schema.Array(LinearView),
+    writes: Schema.Struct({
+      allowed: Schema.Boolean,
+      readOnlyTeams: Schema.Array(Schema.String),
+    }),
+    sync: Schema.Struct({
+      phase: SyncPhase,
+      /** The issues the copy holds. */
+      copied: Schema.Number,
+      /** The keys of the teams it reads. */
+      teams: Schema.Array(Schema.String),
+      cut: Schema.Boolean,
+    }),
+    /** Until when Linear asked to slow down, epoch ms: regular reads wait for it. */
+    pausedUntil: Schema.NullOr(Schema.Number),
+    behind: Schema.Number,
+    drifted: Schema.Number,
+  },
+})
+export type LinearState = typeof LinearState.Type
+
+/** An issue as the list shows it. */
+export const IssueItem = Schema.Struct({
+  issue: Issue,
+  /** Its stage, `null` once closed. */
+  stage: Schema.NullOr(Schema.Literals(STAGE_IDS)),
+  /** The keys of its open blockers. */
+  blockedBy: Schema.Array(Schema.String),
+})
+export type IssueItem = typeof IssueItem.Type
+
+/** The list of a view: 500 items at most, and how many match. */
+export const IssuesPage = Schema.Struct({ items: Schema.Array(IssueItem), total: Schema.Number })
+export type IssuesPage = typeof IssuesPage.Type
+
+/** The most items `WatchIssues` sends. */
+export const ISSUES_AT_MOST = 500
+
+/** The views the list knows until the views of 12.p2: mine, and every issue copied. */
+export const LIST_VIEWS = ["mine", "all"] as const
