@@ -13,15 +13,25 @@ const fenceFor = (text: string): string => {
   return "`".repeat(Math.max(3, longest + 1))
 }
 
+/** `@agent-`, whatever its case: how Claude Code is told to call one of its subagents. */
+const AGENT_MENTION = /@(agent-)/gi
+
+/**
+ * `text` with every `@agent-` broken by a zero-width space (`@\u200bagent-`): it names no
+ * subagent any more, whoever reads it. Applied to every text that is not the person's own.
+ */
+export const inertMentions = (text: string): string => text.replace(AGENT_MENTION, "@\u200b$1")
+
 /**
  * `text` as a model may read it: as is when it is the person's own, else after the notice in a
- * fenced block that nothing inside can close. Used for prompts and for a derived operation tool's
- * non-`own` result.
+ * fenced block that nothing inside can close, its `@agent-` made inert (`inertMentions`). Used for
+ * prompts and for a derived operation tool's non-`own` result.
  */
 export const fenceUntrusted = (text: string, trust: Trust): string => {
   if (trust === "own") return text
-  const fence = fenceFor(text)
-  return `${UNTRUSTED_NOTICE}\n${fence}\n${text}\n${fence}`
+  const inert = inertMentions(text)
+  const fence = fenceFor(inert)
+  return `${UNTRUSTED_NOTICE}\n${fence}\n${inert}\n${fence}`
 }
 
 /** `{{ name }}`, spaces optional; a name as `InputName` spells it. */
