@@ -448,7 +448,11 @@ describe("the functions of the issue kind, called as the code I write calls them
             ["linear.field.labels", "+ api, − bug"],
           ],
         )
-        yield* ctx.core.AnswerWait({ run: asked, wait: card.id, allow: false })
+        yield* ctx.core.AnswerWait({
+          run: asked,
+          wait: card.id,
+          answer: { _tag: "Confirm", allow: false },
+        })
         assert.isTrue((yield* resultOf(ctx, asked)).cancelled)
         assert.deepStrictEqual(mutationsOf(ctx.fake), [])
       }),
