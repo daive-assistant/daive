@@ -32,9 +32,22 @@ An input is a value given at each launch: name, label, type and whether it is re
 
 The kinds of target the agent is launched on: each target of those kinds offers it in its **Actions** menu, and the launch prefills its inputs. For each kind, an input may take a field of the target, or the target itself. Text written by others (a description, threads, a job's log) is quoted as untrusted. With no target, the agent is launched on a workspace, picked at launch.
 
+Under the targets, a line says whether the agent is also **offered as a subagent** in the sessions that work on what it is bound to (see [Agents as subagents](subagents.md)), or why it is not: an input it requires has no source, so nobody would fill it there.
+
 ## Recommendation {#recommend}
 
 The stages of a target, the views or the filters where the agent is the next thing to do, such as “Pipeline failed”. There, a button offers it before the menu; it opens the same launch: nothing starts without me. The section shows only when one of its kinds has stages, views or filters.
+
+## When something happens {#subscriptions}
+
+While one of the agent's sessions is active, Claude can hear about events that happen to what the session works on: a merge request that now conflicts, a pipeline that finishes. **Add an event** adds one; eight at most, and the section needs a kind of target under **Targets**, since events happen to targets. For each:
+
+- **When**: the event, among those the plugins of the project tell about the agent's kinds of target. **Only if** filters on its fields, in the grammar of the automations' conditions; an event with no field to filter on says so.
+- **Tell Claude**: what Claude reads when it happens, with `{{ target }}`, `{{ at }}` and the event's own fields; **Insert** puts one at the cursor. Text written by others that comes with the event is fenced as data.
+- **Offer**: one of my other agents Claude may run as a subagent for it, and whether Claude **asks me** first (the default) or **runs it alone**. Alone is my yes, on this machine: it is kept in Daive's own folder, not in the agent's file, and it holds only for what I saw. If the text, the filter or the offered agent changes, the choice goes back to **asks me** and says so.
+- **In the last 30 days**: below each event, the editor replays the journal against the agent's runs and says how many times Claude would have been told, on how many runs, and how many events the filter left out. Unfolded, it shows the exact text Claude would have read. It follows what I type, before I save.
+
+An event that does not hold together (an input the event does not give, an event no plugin tells now, an offered agent that does not exist, that is the agent itself, or that works on another kind of target) is cut alone: its row says why, and the agent starts as it would without it. Changes reach its next runs; a session already open keeps what it started with. The [subagents page](subagents.md) tells what happens in the session.
 
 ## Placement {#placement}
 

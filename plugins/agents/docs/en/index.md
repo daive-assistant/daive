@@ -19,12 +19,16 @@ Five agents are ready to copy. The one I make from a template is mine: I change 
 | Template | On | What it does |
 |---|---|---|
 | Review a merge request | a merge request | Reads it, writes a review, and posts it only once I approve each comment. |
-| Fix the CI | a merge request | Finds why the pipeline failed, fixes it on the branch and pushes. Recommended at **Pipeline failed**. |
+| Fix the CI | a merge request | Finds why the pipeline failed, fixes it on the branch and pushes. Recommended at **Pipeline failed**. Hears when the merge request starts to conflict and offers the agent `rebase`. |
 | Address threads | a merge request | Handles the unresolved threads I pick: changes the code, or drafts a reply for me. Recommended at **Threads to address**. |
 | Implement from a description | a workspace | Implements what I describe in an isolated copy, with tests, and commits. |
 | Rebase a branch | a merge request, a worktree | Rebases the branch onto its target, resolves conflicts and pushes. Recommended at **In conflict**. |
 
-A template shows only when the project has every kind of target it applies to: the merge request ones need the GitLab plugin.
+A template shows only when the project has every kind of target it applies to: the merge request ones need the GitLab plugin. An agent made from **Fix the CI** listens for conflicts and offers an agent named `rebase`: if I have none (make it from **Rebase a branch**), that one event is not listened to, its row says so, and the agent starts as it would without it.
+
+## Subagents
+
+An agent bound to what a session works on is also offered to that session's Claude as a **subagent**, and I can name it with `@agent-` in the composer. See [Agents as subagents](subagents.md).
 
 ## Nothing is written outside without me
 
