@@ -272,6 +272,35 @@ describe("the step journal of a run", () => {
   )
 
   it.live(
+    "a run that reads a value another run read outside is marked as having read outside",
+    () =>
+      withHome(({ workspace, daive }) =>
+        Effect.gen(function* () {
+          const earlier: { id: string | null } = { id: null }
+          const readsOutside: Body = (scope) =>
+            Effect.gen(function* () {
+              yield* scope.steps.put(head("read"))
+              yield* scope.steps.values("read", "outputs", {
+                title: { value: "Written by someone else", trust: "outside" },
+              })
+              yield* scope.steps.put(head("read", { state: "done", endedAt: 2 }))
+            }).pipe(Effect.orDie)
+          const keeps: Body = (scope) =>
+            Effect.asVoid(scope.steps.valuesOf(earlier.id ?? "none", "read")).pipe(Effect.orDie)
+          yield* registerStepper([definition("reads-outside"), definition("keeps")], {
+            "reads-outside": readsOutside,
+            keeps,
+          })
+          earlier.id = yield* launch(workspace, "reads-outside")
+          assert.strictEqual((yield* runWhen(earlier.id, ended)).status, "succeeded")
+          const keeper = yield* runWhen(yield* launch(workspace, "keeps"), ended)
+          assert.strictEqual(keeper.status, "succeeded", JSON.stringify(keeper.error))
+          assert.isTrue(keeper.readOutside)
+        }).pipe(Effect.provide(daive), Effect.scoped),
+      ),
+  )
+
+  it.live(
     "a run whose definition is gone still checks its outputs; one whose journal it cannot read fails, with why",
     () =>
       withHome(({ home, workspace, daive }) =>
