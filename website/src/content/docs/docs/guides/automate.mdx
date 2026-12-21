@@ -17,8 +17,12 @@ on the Automations page, **Issue closed** is an event to watch for, under **Issu
 offered for it are those that launch on an issue: a session, or the script **Note on the issue**.
 The event's data (`assignee` of **Issue assigned**) can narrow it with conditions.
 
-Each launch of an automation is a run that waits for your go-ahead in the queue of **Runs**, unless
-you chose **Alone** for it; even then it keeps to the limits of **Settings › Automations** (a pause,
+A new automation starts as a **Dry run** when its action can run dry (an agent, a script): each
+launch starts on its own, and the writes it would make through Daive are held and shown under the
+automation's **Dry runs**, never sent; after 5 dry runs you have not looked at, it stops and tells
+you once. It goes live only on your **Go live**, where you choose how it starts from then on. Live,
+each launch is a run that waits for your go-ahead in the queue of **Runs**, unless you chose
+**Alone** for it; even then it keeps to the limits of **Settings › Automations** (a pause,
 a number of runs a day, places in the queue, and more), and a write still asks you each time, with
 its preview, unless it is one a script you approved names in its `writes`. A launch whose plan needs
 you (a workspace to pick, an input to fill) does not start: the Automations page says why, with
@@ -29,11 +33,17 @@ you (a workspace to pick, an input to fill) does not start: the Automations page
 With the sandbox of the last page, and its script:
 
 1. On **Automations**, **New automation**: name it, choose **Issue closed** under **When**, and
-   **Note on the issue** under **Launch**. Keep **Asks me first**, and create it.
+   **Note on the issue** under **Launch**. Under how it starts, choose **Asks me first** (a new
+   automation starts as a **Dry run** by default), and create it.
 2. Run `pnpm exec daive happen tracker/close-issue`.
 3. Its run waits in the queue of **Runs**, under what waits for your go-ahead: **Approve** starts it,
    **Remove** drops it. The Automations page says how many wait, with a link to the queue, and its
    history shows "On Issue closed · #1".
+
+Keep **Dry run** at step 1 instead, and step 3 changes: nothing waits in the queue, the run starts
+on its own, and the comment it would have left is held under the automation's **Dry runs**, never
+sent. The script's own code still runs for real: only what goes through Daive is held. **Go live**
+then takes it out of its dry run.
 
 ## When the plugin launches itself
 
@@ -41,10 +51,13 @@ Two services of `@daive/sdk/server` let a plugin launch actions without you writ
 only for what the person set up in the plugin itself.
 
 - `Rules` (not the `SessionRules` of a session) saves a rule for the plugin, as an automation of
-  its own: it asks first, and the plugin has no way to say otherwise. Only the person lets it start
-  **Alone**, through Daive (the `<AloneSwitch>` of `@daive/sdk/web` in the plugin's page, or the
-  Automations page), and that yes holds for what they saw: the action and its inputs, the events,
-  the conditions and the workspace. Save the rule again with one of them changed, or change the
+  its own: a new rule asks first, or starts as a dry run when the plugin passes `start: "shadow"`
+  (read only when the rule is created): it then starts on its own within its own caps, holds its
+  writes through Daive (a script's own code still acts for real) and stops after 5 unseen dry
+  runs. Only the person takes it live (Go live: asks first or **Alone**), never the plugin, through
+  Daive (the `<AloneSwitch>`, `GoLiveDialog` and `DryRunsTab` of `@daive/sdk/web` in the plugin's
+  page, or the Automations page). Only the person lets it start **Alone**, and that yes holds for
+  what they saw: the action and its inputs, the events, the conditions and the workspace. Save the rule again with one of them changed, or change the
   action it launches, and it asks again by itself; save it as it was, and the yes stays. Save one
   only for what the person saved in an editor of the plugin, never for what a model proposed.
   `Rules.withdraw` removes from the queue the runs its rules left there, before they start; deleting

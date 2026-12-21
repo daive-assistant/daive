@@ -46,23 +46,26 @@ Each run carries what it may do, written when it starts and never widened: who a
 an automation you let start alone, or nobody: a plugin alone), the widest permission mode its
 sessions may open in, and how far its tree may go (16 launches in a row, 1,000 runs in all). A step
 gets its parent's, narrowed. A run you launched, or one an automation launched, asks you before a
-write toward the outside. A run a plugin launched alone (`Triggers`) has nobody behind it: its
-sessions' writes are refused before any preview, and a write of its own code asks you, unless you
-approved it with the script.
+write toward the outside. A dry run asks nothing: its writes through Daive are held and shown on its
+page, never sent (a script's own code still acts for real). A run a plugin launched alone
+(`Triggers`) has nobody behind it: its sessions' writes are refused before any preview, and a write
+of its own code asks you, unless you approved it with the script.
 
 ## Automations
 
 An **automation** is a rule you write on the **Automations** page: when an
 [event](/daive/docs/concepts/events/) happens, it launches an action on what the event happened to.
-A new one makes a run that waits for your go-ahead in the queue before each launch, which a
-notification tells; you may let it launch **Alone**. Either way it keeps to the limits of
-**Settings › Automations**: during the pause, or with its places of the queue taken, its run waits
+A new one starts as a **Dry run** when its action can (an agent, a script): it starts on its own,
+holds and shows its writes, and stops after 5 dry runs you have not looked at, telling you once.
+**Go live** takes it out of its dry run: it then makes a run that waits for your go-ahead in the
+queue before each launch, which a notification tells, or you let it launch **Alone**. Either way it
+keeps to the limits of **Settings › Automations**: during the pause, or with its places of the queue taken, its run waits
 in the queue; past its runs of the day, it waits for your go-ahead; too deep a chain, the same
 action already on the same target, or a plan that needs you (with **Open launch**) skips it, saying
 why. Deleting an automation removes from the queue the runs it left there.
 
-A plugin may save rules of its own (`Rules`), for what you set up in the plugin; each launch of
-one asks you first.
+A plugin may save rules of its own (`Rules`), for what you set up in the plugin; one asks you first,
+or starts as a dry run when the plugin says so, and never starts alone unless you let it.
 
 ### At a time
 
