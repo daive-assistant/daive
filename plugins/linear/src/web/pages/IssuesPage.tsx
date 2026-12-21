@@ -12,12 +12,12 @@ import { TextView, useFormatters, useT } from "@daive/sdk/i18n/react"
 import {
   Banner,
   Button,
-  KeyCombo,
   EmptyState,
   ErrorState,
   FilterMenu,
   GroupLabel,
   IconButton,
+  KeyCombo,
   List,
   ListSkeleton,
   Page,
@@ -40,7 +40,7 @@ import {
 } from "@daive/sdk/web"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { ArrowUp, ArrowUpDown, Eye, Group, Pencil, Plus, Settings } from "lucide-react"
+import { ArrowUp, ArrowUpDown, Eye, Group, Pencil, Play, Plus, Settings } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { LinearMessages } from "../../messages.ts"
 import {
@@ -50,6 +50,7 @@ import {
   type Issue,
   type IssueItem,
   type IssueView,
+  isOpen,
   issueRoute,
   LIST_VIEWS,
   type LinearState,
@@ -62,8 +63,9 @@ import { useTellSession } from "../components/DriftNote.tsx"
 import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
 import { IssueRow } from "../components/IssueRow.tsx"
 import { STATE_LOOKS, STEP_LOOKS } from "../components/looks.tsx"
-import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
+import { useStartMany } from "../components/StartToast.tsx"
 import { UpdateLinearDialog } from "../components/UpdateLinearDialog.tsx"
+import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
 import { type PickerKind, ValuePicker } from "../components/ValuePicker.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
 import {
@@ -419,6 +421,7 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     return item === undefined ? null : item
   }
   const tell = useTellSession()
+  const startMany = useStartMany()
 
   // My writes: the issues a key acts on are the checked ones, else the focused one.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -438,6 +441,10 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
     const checked = items.flatMap((item) => (selected.has(item.issue.id) ? [item.issue] : []))
     return checked.length > 0 ? checked : [focused]
   }
+  // `Start` on the checked issues that are open, in the order the list shows them: one run each.
+  const startable = shown.rows.flatMap((item) =>
+    selected.has(item.issue.id) && isOpen(item.issue) ? [item.issue] : [],
+  )
   const said = (count: number) => LinearMessages.text("write.done", { count })
   const assignMe = (issues: ReadonlyArray<Issue>) => {
     const me = ready?.me ?? null
@@ -774,10 +781,26 @@ export const IssuesPage = ({ params }: PageProps): ReactNode => {
               />
             }
             extras={
-              error === null ? undefined : (
-                <p role="alert" className="text-small text-danger">
-                  <TextView text={error} />
-                </p>
+              error === null && startable.length === 0 ? undefined : (
+                <>
+                  {startable.length === 0 ? null : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Play}
+                      onClick={() => startMany(startable)}
+                    >
+                      {startable.length === 1
+                        ? t("start.label")
+                        : t("start.many", { count: startable.length })}
+                    </Button>
+                  )}
+                  {error === null ? null : (
+                    <p role="alert" className="text-small text-danger">
+                      <TextView text={error} />
+                    </p>
+                  )}
+                </>
               )
             }
             sort={

@@ -125,6 +125,8 @@ It names a repository (the host and path of the folder's `origin`), never a fold
 
 ### Linear behind
 
+With several issues checked in the list, `Start 6 issues` opens the same launch dialog in batch mode: one run per issue, all under one group, each planned for itself (its branch, its folder, its blocker's branch). A run the queue holds shows in `Up next` with its reason. A session I open myself starts at once, as the core does for any session: only the runs of an action that takes a place (an agent) wait for one.
+
 Right after a `Start`, once its run is there, an issue Linear still says is in triage, backlog or to do gets a toast: `ENG-41 is still Todo in Linear` · `Move to In Progress` (its team's start state, and me when nobody has it). The move is one of my changes, through the same door; nothing moves by itself.
 
 Daive sees two things Linear may not know, and proposes them, never sends them alone:

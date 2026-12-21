@@ -224,6 +224,7 @@ export const LinearMessages = defineMessages("linear", {
     "issue.startsFromDefault": (p: { key: string; state: string }) =>
       `Blocked by ${p.key}${p.state === "" ? "" : ` (${p.state})`}. Starts from the default branch: ${p.key} has no branch here.`,
     "start.label": "Start",
+    "start.many": (p: { count: number }, f: Formatters) => `Start ${f.number(p.count)} issues`,
     "start.stillBefore": (p: { key: string; state: string }) =>
       `${p.key} is still ${p.state} in Linear`,
     "start.move": (p: { state: string }) => `Move to ${p.state}`,
