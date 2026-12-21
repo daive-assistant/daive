@@ -7,6 +7,7 @@
  * whether a rule's yes still holds through a sixth (`AloneStill`), all filled by the app.
  */
 import { Layer } from "effect"
+import { CheckApprovals } from "./application/CheckApprovals.ts"
 import { CheckFiles } from "./application/CheckFiles.ts"
 import { Checks } from "./application/Checks.ts"
 import { ChildSessionsLive } from "./application/ChildSessions.ts"
@@ -23,6 +24,11 @@ import { SessionLaunches } from "./application/SessionLaunches.ts"
 import { SessionRunToolsLive } from "./application/SessionRunTools.ts"
 
 export { SilentRunNotices } from "./adapters/SilentRunNotices.ts"
+export {
+  CHECK_APPROVALS_FILE,
+  CHECK_APPROVALS_SPEC,
+  CheckApprovals,
+} from "./application/CheckApprovals.ts"
 export { CHECK_FILE_SPEC, CheckFiles, checkFileOf } from "./application/CheckFiles.ts"
 export { Checks } from "./application/Checks.ts"
 export { GATE_EVERY, Gate, READY_WITHIN_MS } from "./application/Gate.ts"
@@ -96,7 +102,13 @@ export const RunsLive = Layer.mergeAll(SessionRunToolsLive, RunReportsLive).pipe
       Layer.provideMerge(Launcher.layer),
       Layer.provideMerge(Checks.layer),
       Layer.provideMerge(
-        Layer.mergeAll(RunStore.layer, RunLog.layer, RunReceipts.layer, CheckFiles.layer),
+        Layer.mergeAll(
+          RunStore.layer,
+          RunLog.layer,
+          RunReceipts.layer,
+          CheckFiles.layer,
+          CheckApprovals.layer,
+        ),
       ),
     ),
   ),

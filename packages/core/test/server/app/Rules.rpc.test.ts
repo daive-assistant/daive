@@ -36,7 +36,7 @@ import { HttpServer } from "effect/http"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
-import { ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
+import { Launcher, ruleRunIdOf, runNoticeKey } from "../../../src/server/runs/index.ts"
 import {
   AUTOMATION_CHANGED_KIND,
   changedNoticeKey,
@@ -758,6 +758,101 @@ describe("automations over WebSocket", () => {
             assert.isNotNull(read.readAt)
             const again = yield* firingOf(yield* ping(thing("3")))
             assert.strictEqual(again.outcome, "started")
+          }),
+        ),
+      ),
+  )
+})
+
+describe("the checks of a rule's run", () => {
+  it.live(
+    "run as my yes to the rule saw them, ask after text of others, ask when they changed",
+    () =>
+      withApp((home) =>
+        onApp(home, (workspace) =>
+          Effect.gen(function* () {
+            const client = yield* coreClient
+            // The action `fix` of a kind whose file a teammate changes: its checks, its digest.
+            const fix = (run: string): ActionDef => ({
+              ...definition("fix"),
+              checks: { commands: [{ name: "test", run }] },
+            })
+            const definitions = yield* SubscriptionRef.make<ReadonlyArray<ActionDef>>([
+              fix("true"),
+            ])
+            yield* (yield* Catalog).registerActionKind("probe", {
+              kind: "checker",
+              label: literal("Checker"),
+              definitions: SubscriptionRef.changes(definitions),
+              start: () => Effect.void,
+            })
+            const ended = (run: Run) => run.status === "succeeded" || run.status === "failed"
+            const confirmOf = (run: Run) => run.waits.find((wait) => wait._tag === "Confirm")
+            const approvedHere = () =>
+              Object.keys(
+                JSON.parse(readFileSync(join(home, "check-approvals.json"), "utf8")).workspaces[
+                  workspace
+                ] ?? {},
+              ).toSorted()
+            yield* saveAlone({ ...rule("fix"), subject: { kind: "checker", name: "fix" } })
+
+            // My yes to the rule saw its checks: they run alone, approved for the workspace.
+            const fired = yield* firingOf(yield* ping())
+            assert.strictEqual(fired.outcome, "started")
+            const passed = yield* runWhen(fired.run ?? "", ended)
+            assert.deepStrictEqual(
+              [passed.status, passed.grant.behind, passed.checked?.state],
+              ["succeeded", "rule", "passed"],
+            )
+            assert.deepStrictEqual(approvedHere(), ["true"])
+
+            // After text written by others: a card, approved or not, its session no `auto`.
+            const outsideEvent = yield* Effect.flatMap(Events, (events) =>
+              events.dispatch({
+                name: "custom.ping",
+                data: {},
+                source: { owner: "probe" },
+                trust: "outside",
+                entity: thing("2"),
+              }),
+            )
+            const outside = yield* firingOf(outsideEvent.event.id)
+            assert.strictEqual(outside.outcome, "started")
+            const asking = yield* runWhen(outside.run ?? "", (run) => confirmOf(run) !== undefined)
+            const card = confirmOf(asking)
+            assert.deepStrictEqual(
+              [asking.readOutside, card?._tag === "Confirm" && keyOf(card.preview.label)],
+              [true, "core.checks.card.outside"],
+            )
+            yield* client.AnswerWait({ run: asking.id, wait: card?.id ?? "", allow: false })
+            const skipped = yield* runWhen(asking.id, ended)
+            assert.deepStrictEqual(
+              [skipped.status, skipped.checked?.state, keyOf(skipped.checked?.why ?? null)],
+              ["succeeded", "skipped", "core.checks.why.byMe"],
+            )
+
+            // A command changed in its file: the rule asks me again before anything runs.
+            yield* SubscriptionRef.set(definitions, [fix("test -d .")])
+            const held = yield* firingOf(yield* ping(thing("3")))
+            assert.deepStrictEqual([held.outcome, held.mode], ["held", "ask"])
+            assert.deepStrictEqual(approvedHere(), ["true"])
+
+            // A plugin alone with the changed command, never approved here: its card asks me.
+            const byTrigger = yield* (yield* Launcher).launchByTrigger("probe", {
+              trigger: "test",
+              subject: { kind: "checker", name: "fix" },
+              targets: [thing("4")],
+            })
+            const unapproved = yield* runWhen(byTrigger.id, (run) => confirmOf(run) !== undefined)
+            const asked = confirmOf(unapproved)
+            assert.strictEqual(
+              asked?._tag === "Confirm" && keyOf(asked.preview.label),
+              "core.checks.card.unapproved",
+            )
+            yield* client.AnswerWait({ run: byTrigger.id, wait: asked?.id ?? "", allow: true })
+            const checked = yield* runWhen(byTrigger.id, ended)
+            assert.deepStrictEqual([checked.status, checked.checked?.state], ["succeeded", "passed"])
+            assert.deepStrictEqual(approvedHere(), ["test -d .", "true"])
           }),
         ),
       ),

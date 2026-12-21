@@ -66,12 +66,12 @@ describe("where the checks stand", () => {
     expect(of("failed")?.tone).toBe("danger")
     expect(of("failed", { repairAsked: true })?.text).toEqual(t("state.failedAfterRepair"))
     const skipped = checkStateOf(
-      { status: "succeeded", checked: checked("skipped", { why: t("why.notMine") }) },
+      { status: "succeeded", checked: checked("skipped", { why: t("why.byMe") }) },
       null,
       0,
       seconds,
     )
-    expect(skipped?.text).toEqual(t("state.skipped", { why: t("why.notMine") }))
+    expect(skipped?.text).toEqual(t("state.skipped", { why: t("why.byMe") }))
     expect(checkStateOf({ status: "succeeded", checked: null }, null, 0, seconds)).toBeNull()
   })
 })

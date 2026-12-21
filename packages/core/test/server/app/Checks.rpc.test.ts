@@ -348,49 +348,109 @@ describe("the checks of a run", () => {
     ),
   )
 
+  it.live("are skipped when Claude declared a failure, for a dry run, and when I say no", () =>
+    withApp(({ workspace }) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        yield* registerProbes({
+          declared: {
+            checks: check("false"),
+            body: (scope) => scope.result({ verdict: "failed", summary: "Gave up.", url: null }),
+          },
+          outside: { checks: check("false"), body: (scope) => scope.markOutside },
+          alone: { checks: check("false") },
+        })
+        const declared = yield* runWhen(yield* launch(workspace, "declared"), ended)
+        assert.deepStrictEqual(
+          [declared.status, declared.checked?.state, keyOf(declared.checked?.why ?? null)],
+          ["succeeded", "skipped", "core.checks.why.declaredFailed"],
+        )
+        // A dry run holds its writes: nothing to check.
+        const dry = yield* runWhen(yield* launch(workspace, "alone", true), ended)
+        assert.deepStrictEqual(
+          [dry.status, dry.checked?.state, keyOf(dry.checked?.why ?? null)],
+          ["succeeded", "skipped", "core.checks.why.dryRun"],
+        )
+        // After text of others, even my launch asks; my no ends it as its body said.
+        const id = yield* launch(workspace, "outside")
+        const asking = yield* runWhen(id, (run) => run.waits.some((it) => it._tag === "Confirm"))
+        const card = asking.waits.find((it) => it._tag === "Confirm")
+        assert.deepStrictEqual(
+          [asking.status, asking.checked?.state, card?._tag === "Confirm" && keyOf(card.preview.label)],
+          ["waiting", "checking", "core.checks.card.outside"],
+        )
+        yield* client.AnswerWait({ run: id, wait: card?.id ?? "", allow: false })
+        const outside = yield* runWhen(id, ended)
+        assert.deepStrictEqual(
+          [outside.status, outside.checked?.state, keyOf(outside.checked?.why ?? null)],
+          ["succeeded", "skipped", "core.checks.why.byMe"],
+        )
+        // Nothing ran: nothing was kept.
+        assert.isNull(yield* keptOf(id))
+      }),
+    ),
+  )
+
   it.live(
-    "are skipped when Claude declared a failure, for a dry run, a run nobody launched, after text of others",
+    "ask me before a plugin's run starts commands I never approved here; my yes approves them",
     () =>
-      withApp(({ workspace }) =>
+      withApp(({ workspace, home }) =>
         Effect.gen(function* () {
-          yield* registerProbes({
-            declared: {
-              checks: check("false"),
-              body: (scope) => scope.result({ verdict: "failed", summary: "Gave up.", url: null }),
-            },
-            outside: { checks: check("false"), body: (scope) => scope.markOutside },
-            alone: { checks: check("false") },
-          })
-          const declared = yield* runWhen(yield* launch(workspace, "declared"), ended)
-          assert.deepStrictEqual(
-            [declared.status, declared.checked?.state, keyOf(declared.checked?.why ?? null)],
-            ["succeeded", "skipped", "core.checks.why.declaredFailed"],
+          const client = yield* coreClient
+          yield* registerProbes({ alone: { checks: check("false") } })
+          const byTrigger = () =>
+            Effect.flatMap(Launcher, (launcher) =>
+              launcher.launchByTrigger("probe", {
+                trigger: "test",
+                subject: { kind: "probe", name: "alone" },
+                targets: [{ kind: WORKSPACE_KIND, id: workspace }],
+              }),
+            )
+          const first = (yield* byTrigger()).id
+          const asking = yield* runWhen(first, (run) =>
+            run.waits.some((it) => it._tag === "Confirm"),
           )
-          // A dry run holds its writes: nothing to check.
-          const dry = yield* runWhen(yield* launch(workspace, "alone", true), ended)
+          const card = asking.waits.find((it) => it._tag === "Confirm")
           assert.deepStrictEqual(
-            [dry.status, dry.checked?.state, keyOf(dry.checked?.why ?? null)],
-            ["succeeded", "skipped", "core.checks.why.dryRun"],
+            card?._tag === "Confirm" && [keyOf(card.preview.label), card.preview.text],
+            ["core.checks.card.unapproved", "```sh\nfalse\n```"],
           )
-          const outside = yield* runWhen(yield* launch(workspace, "outside"), ended)
+          assert.isFalse(existsSync(`${home}/check-approvals.json`))
+          yield* client.AnswerWait({ run: first, wait: card?.id ?? "", allow: true })
+          const failed = yield* runWhen(first, ended)
+          assert.deepStrictEqual([failed.status, failed.checked?.state], ["failed", "failed"])
+          const approvals = JSON.parse(readFileSync(`${home}/check-approvals.json`, "utf8"))
+          assert.deepStrictEqual(Object.keys(approvals.workspaces[workspace]), ["false"])
+          // Approved for this workspace: the next run of the plugin runs them without asking.
+          const second = yield* runWhen((yield* byTrigger()).id, ended)
           assert.deepStrictEqual(
-            [outside.status, outside.checked?.state, keyOf(outside.checked?.why ?? null)],
-            ["succeeded", "skipped", "core.checks.why.readOutside"],
+            [second.status, second.checked?.state, second.waits],
+            ["failed", "failed", []],
           )
-          const byTrigger = yield* (yield* Launcher).launchByTrigger("probe", {
-            trigger: "test",
-            subject: { kind: "probe", name: "alone" },
-            targets: [{ kind: WORKSPACE_KIND, id: workspace }],
-          })
-          const alone = yield* runWhen(byTrigger.id, ended)
-          assert.deepStrictEqual(
-            [alone.status, alone.checked?.state, keyOf(alone.checked?.why ?? null)],
-            ["succeeded", "skipped", "core.checks.why.notMine"],
-          )
-          // Nothing ran: nothing was kept.
-          assert.isNull(yield* keptOf(alone.id))
         }),
       ),
+  )
+
+  it.live("run without a card after text of others when Claude ran in auto there", () =>
+    withApp(({ workspace, home }) =>
+      Effect.gen(function* () {
+        yield* registerProbes({
+          auto: {
+            checks: check("true"),
+            body: (scope) =>
+              Effect.andThen(
+                Effect.orDie(scope.openSession({ permissionMode: "auto" })),
+                scope.markOutside,
+              ),
+          },
+        })
+        const run = yield* runWhen(yield* launch(workspace, "auto"), ended)
+        assert.deepStrictEqual([run.status, run.checked?.state], ["succeeded", "passed"])
+        // My launch approved them for this workspace.
+        const approvals = JSON.parse(readFileSync(`${home}/check-approvals.json`, "utf8"))
+        assert.deepStrictEqual(Object.keys(approvals.workspaces[workspace]), ["true"])
+      }),
+    ),
   )
 
   it.live("give the work back once when a command fails, then the next round decides", () =>
@@ -583,6 +643,51 @@ describe("the checks of a run across a restart of Daive", () => {
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
   }
+
+  it.live("a card cut by a restart asks again, never the body nor its conversation", () =>
+    Effect.gen(function* () {
+      const home = yield* homeWithRepo
+      const daive = TestApp({ home })
+      const probes = { alone: { checks: check("true") } }
+      const confirmOf = (run: Run) => run.waits.find((wait) => wait._tag === "Confirm")
+      const { id, card, before, waiting } = yield* Effect.gen(function* () {
+        const { workspace } = yield* addApi
+        const started = yield* registerProbes(probes)
+        const launched = yield* (yield* Launcher).launchByTrigger("probe", {
+          trigger: "test",
+          subject: { kind: "probe", name: "alone" },
+          targets: [{ kind: WORKSPACE_KIND, id: workspace }],
+        })
+        const asking = yield* runWhen(launched.id, (run) => confirmOf(run) !== undefined)
+        return {
+          id: launched.id,
+          card: confirmOf(asking)?.id,
+          before: started.get("alone"),
+          // Its file as a crash would leave it: waiting for my answer.
+          waiting: readFileSync(`${home}/runs/${launched.id}.json`, "utf8"),
+        }
+      }).pipe(Effect.provide(daive), Effect.scoped)
+      assert.strictEqual(before, 1)
+      yield* Effect.sync(() => writeFileSync(`${home}/runs/${id}.json`, waiting))
+
+      yield* Effect.gen(function* () {
+        const client = yield* coreClient
+        const started = yield* registerProbes(probes)
+        const again = yield* runWhen(id, (run) => {
+          const wait = confirmOf(run)
+          return wait !== undefined && wait.id !== card
+        })
+        assert.deepStrictEqual(
+          [again.status, again.checked?.state, again.waits.length],
+          ["waiting", "checking", 1],
+        )
+        yield* client.AnswerWait({ run: id, wait: confirmOf(again)?.id ?? "", allow: true })
+        const passed = yield* runWhen(id, ended)
+        assert.deepStrictEqual([passed.status, passed.checked?.state], ["succeeded", "passed"])
+        assert.isUndefined(started.get("alone"))
+      }).pipe(Effect.provide(daive), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 
   it.live("a round cut by a restart is interrupted, then run anew on Resume, never the body", () =>
     Effect.gen(function* () {
