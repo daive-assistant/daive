@@ -13,6 +13,8 @@ export const ReviewsMessages = defineMessages("core.reviews", {
       `The review is too long (${f.number(p.length)} characters, ${f.number(48_000)} at most). Shorten it or split it.`,
     outsideFolder: "This path is outside the session's folder.",
     planGone: "This plan no longer waits for an answer.",
+    planTooLong: (p: { length: number }, f: Formatters) =>
+      `The review of this plan is too long (${f.number(p.length)} characters, ${f.number(20_000)} at most). Shorten it.`,
     notRepository: "This folder is not a git repository. Daive has nothing to compare.",
     /** A `Lines` anchor whose quote does not hold one line per line it names. */
     linesMismatch: "The quoted lines do not match the lines the note is on.",

@@ -186,16 +186,29 @@ const noteText = (note: MessageNote): string => {
   )
 }
 
+/** What Claude is asked, by what the review is about. */
+const ASKED: Readonly<Record<"changes" | "plan", ReadonlyArray<string>>> = {
+  changes: [
+    "I reviewed your changes. Address each note. End your answer with one line per note:",
+    "`#<n>: done`, `#<n>: not done — <why>` or `#<n>: question — <question>`.",
+  ],
+  plan: [
+    "I reviewed your plan and keep you planning. Address each note in the plan you propose next.",
+  ],
+}
+
 /**
  * The message of a review: its header, what Claude is asked to answer, each note (already
  * numbered, `numberNotes`) with the path, the line of today and the lines I saw, then my overall
- * note, then `</review>`. Pure.
+ * note, then `</review>`. A review of a plan (`kind: "plan"`, the reason of its `Deny`) quotes the
+ * blocks I wrote on, and asks for a plan again. Pure.
  */
 export const reviewMessageOf = (review: {
   readonly id: string
   readonly round: number
   readonly summary: string
   readonly notes: ReadonlyArray<MessageNote>
+  readonly kind?: "changes" | "plan"
 }): string => {
   const paths = new Set(
     review.notes.flatMap((note) =>
@@ -210,11 +223,7 @@ export const reviewMessageOf = (review: {
   })
   const summary = review.summary.trim()
   return [
-    [
-      header,
-      "I reviewed your changes. Address each note. End your answer with one line per note:",
-      "`#<n>: done`, `#<n>: not done — <why>` or `#<n>: question — <question>`.",
-    ].join("\n"),
+    [header, ...ASKED[review.kind ?? "changes"]].join("\n"),
     ...review.notes.map(noteText),
     ...(summary === "" ? [] : [`Overall: ${summary}`]),
   ]

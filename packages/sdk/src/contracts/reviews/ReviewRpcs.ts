@@ -2,7 +2,14 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
 import { Annotation, NoteId } from "./Annotation.ts"
-import { REVIEW_SUMMARY_LIMIT, ReviewBase, ReviewRound, SessionReview, TreeId } from "./Review.ts"
+import {
+  PlanReview,
+  REVIEW_SUMMARY_LIMIT,
+  ReviewBase,
+  ReviewRound,
+  SessionReview,
+  TreeId,
+} from "./Review.ts"
 
 const session = Schema.String
 
@@ -43,4 +50,23 @@ export class ReviewRpcs extends RpcGroup.make(
   }),
   /** Marks `tree`, what the page showed (`SessionReview.tree`), as my last look. */
   Rpc.make("MarkReviewSeen", { payload: { session, tree: TreeId }, error: Refused }),
+  /**
+   * My notes on the plan `request` waits on (a `Block` anchor, saved by `SaveReviewNote`), placed on
+   * its blocks, and my last round on an earlier plan of the session.
+   */
+  Rpc.make("ReadPlanReview", {
+    payload: { session, request: Schema.String },
+    success: PlanReview,
+    error: Refused,
+  }),
+  /** Answers the plan request with `Deny`, its reason the notes and `reply`. Never allows anything. */
+  Rpc.make("SendPlanReview", {
+    payload: {
+      session,
+      request: Schema.String,
+      reply: Schema.String.check(Schema.isMaxLength(2000)),
+    },
+    success: ReviewRound,
+    error: Refused,
+  }),
 ) {}

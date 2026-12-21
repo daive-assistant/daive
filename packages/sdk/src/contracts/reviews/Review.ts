@@ -118,3 +118,14 @@ export const SessionReview = Schema.Struct({
   ),
 })
 export type SessionReview = typeof SessionReview.Type
+
+/**
+ * My notes on the plan a session waits on (step 4): the draft placed on its blocks, and the last
+ * round I sent on an earlier plan of the session, with that plan's text (`round.plan`): the card
+ * shows what changed since my notes, and what became of each.
+ */
+export const PlanReview = Schema.Struct({
+  notes: Schema.Array(Schema.Struct({ note: Annotation, place: NotePlacement })),
+  previous: Schema.NullOr(Schema.Struct({ plan: Schema.String, round: ReviewRound })),
+})
+export type PlanReview = typeof PlanReview.Type

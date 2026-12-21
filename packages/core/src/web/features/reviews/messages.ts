@@ -86,5 +86,31 @@ export const ReviewsWebMessages = defineMessages("web.reviews", {
     putBack: "Put the notes back in the draft",
     openInChanges: "Open in Changes",
     sentText: "The message Claude got",
+    commentBlock: "Comment on this block",
+    noteBlock: "Note on this block",
+    blockNotes: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} note on this block`,
+        other: `${p.count} notes on this block`,
+      }),
+    blockGone: "This block is no longer in the plan. The note keeps the block you saw.",
+    keepPlanningWith: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Keep planning with ${p.count} note`,
+        other: `Keep planning with ${p.count} notes`,
+      }),
+    approveAndDrop: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `Approve and drop ${p.count} note?`,
+        other: `Approve and drop ${p.count} notes?`,
+      }),
+    planNotesFailed: "Couldn't read my notes on this plan",
+    planChanges: "Changes since my notes",
+    planSame: "The plan did not change since my notes.",
+    planRound: (p: { round: number }) => `Round ${p.round}`,
+    "planVerdict.untouched": "Untouched",
+    "planVerdict.changedAround": "Changed around",
+    "planVerdict.changed": "Changed",
+    "planVerdict.removed": "Removed",
   },
 })
