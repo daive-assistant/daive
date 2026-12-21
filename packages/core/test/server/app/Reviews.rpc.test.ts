@@ -46,6 +46,11 @@ const REVIEW_WAITS = conversation("reviewWaits", {
   ],
 })
 
+/** A first turn, in the sub-folder `src` the session works in, that writes one file there. */
+const IN_SUB_FOLDER = conversation("reviewInSubFolder", {
+  turns: [[step.writeFile("billing.ts", "export const vat = 0.2\n"), step.say("Done.")]],
+})
+
 /**
  * A repository `api` under `root`, committed with the invoice, then changed by Claude: the invoice
  * edited, a test file added. Its folder, resolved.
@@ -398,6 +403,58 @@ describe("my review of a session", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
       }),
     ),
+  )
+
+  it.live("forgets at start the snapshots of a session gone, never another context's", () =>
+    withRepo((_repo, home) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // A session that went while Daive was down, with its review; a store another context keeps.
+        const gone = "0b7e7d3e-5f0a-4c55-9b44-2f5d1c3a9e10"
+        yield* fs.makeDirectory(`${home}/reviews`, { recursive: true })
+        yield* fs.writeFileString(`${home}/reviews/${gone}.json`, "{}\n")
+        for (const key of [gone, "checks-turn-1"]) {
+          yield* fs.makeDirectory(`${home}/snapshots/${key}/objects`, { recursive: true })
+        }
+        yield* Effect.gen(function* () {
+          yield* eventually(fs.exists(`${home}/snapshots/${gone}`), (exists) => !exists)
+          assert.isFalse(yield* fs.exists(`${home}/snapshots/${gone}`))
+          assert.isTrue(yield* fs.exists(`${home}/snapshots/checks-turn-1/objects`))
+        }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+      }),
+    ),
+  )
+
+  it.live(
+    "takes the start from the top of the checkout when the session works in a sub-folder",
+    () =>
+      withRepo((repo, home) =>
+        Effect.gen(function* () {
+          const client = yield* coreClient
+          const fs = yield* FileSystem.FileSystem
+          const { id } = yield* (yield* HeldSessions).create({
+            grant: ME_GRANT,
+            cwd: `${repo}/src`,
+          })
+          yield* client.SendToSession({ id, text: "/conversation reviewInSubFolder" })
+          yield* eventually(
+            Effect.flatMap(HeldSessions, (sessions) => sessions.get(id)),
+            (session) => session.status === "idle",
+          )
+          // Written outside the session's sub-folder, after its start.
+          yield* fs.writeFileString(`${repo}/docs.md`, "# Invoices\n")
+          const all = yield* eventually(reviewOf(id), (review) => review.diff.files.length === 2)
+          assert.strictEqual(all.base.used, "start")
+          // From the top of the checkout; what was changed before the session is not its change.
+          assert.deepStrictEqual(
+            all.diff.files.map((file) => [file.path, file.status]).toSorted(),
+            [
+              ["docs.md", "A "],
+              ["src/billing.ts", "A "],
+            ],
+          )
+        }).pipe(Effect.provide(TestApp({ home, conversations: [IN_SUB_FOLDER] }))),
+      ),
   )
 
   it.live("reads all changes since the first message, and since my last look", () =>
