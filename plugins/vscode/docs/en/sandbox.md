@@ -7,6 +7,8 @@
 - `ready`: a repository `webhooks` whose `src/webhooks.ts` has 60 lines, a branch `feat/webhook-signature`, and the session « Sign the outgoing webhooks » in a worktree of its own. The scripted conversation `signs-webhooks` edits `src/webhooks.ts` twice (the first edit writes its lines 41 to 43) and the test once, waits for `go-on`, then writes twelve lines above the signed ones. The conversation `follows-claude` edits a file and another, then one edit after each of three cues: VS Code beside the conversation follows, stops at a key of mine, follows again, and leaves a file with unsaved text alone.
 - `empty`: the fake programs, and nothing else.
 
+The fake `code` is the editor of the machine for [my settings](settings.md): the sandbox's user home stands for my home, so a `settings.json` put under its `Library/Application Support/Code/User` (or `.config/Code/User`) is what the first start copies.
+
 ## The fake programs
 
 - `code` writes each call's arguments to `<user-home>/code-calls.jsonl`. Once the Daive extension is added (`--install-extension`), opening a folder also starts a fake extension host on it, which loads the extension as its package ships it.
