@@ -91,6 +91,8 @@ With the Linear plugin, the issues I launch something on, or that a session or a
 | `@daive/plugin-scripts` | The scripts I write, alone or with Claude: TypeScript programs that read targets and the plugins' stores, call the plugins' functions (a write asks, unless the script declares it and I approved it) and launch agents. See [its docs](plugins/scripts/docs/en/index.md). |
 | `@daive/plugin-linear` | The issues of my Linear teams, copied and kept current with a personal API key, sorted by what happens to them in Daive; my views, five operations for Claude and the functions my scripts call, each write off until I allow it and asking first. See [its docs](plugins/linear/docs/en/index.md). |
 | `@daive/plugin-vscode` | Every file Claude touches opens in my VS Code at the line it wrote, in its own window or beside the conversation (with code-server, which I install), with an extension that says why each line is there. Nothing leaves the machine. See [its docs](plugins/vscode/docs/en/index.md). |
+| `@daive/plugin-workflows` | A job I did once, step by step, on real data, kept as a workflow in git: a tree of steps that launches my actions and calls the plugins' functions (a write asks me every time), waits for a state, repeats, asks me, and picks up again after a restart. See [its docs](plugins/workflows/docs/en/index.md). |
+| `@daive/plugin-multiplex` | Every session and run at work on one wall of tiles that never moves by itself, each keeping its seat; a digit opens one, from any page with `⌥`. Nothing leaves the machine. See [its docs](plugins/multiplex/docs/en/index.md). |
 
 ## Checks
 
