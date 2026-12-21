@@ -436,3 +436,126 @@ describe("a launch card of the core's own tool", () => {
     }),
   )
 })
+
+describe("a write in a dry run", () => {
+  const DRY: Grant = { ...ME_GRANT, shadow: true }
+
+  /** Counts the calls of its handler: none may come in a dry run. */
+  const counted = (ran: { count: number }, previewFails = false) =>
+    sessionTool({
+      name: "post",
+      description: "Posts.",
+      parameters: Schema.Struct({ text: Schema.String }),
+      everywhere: true,
+      writes: true,
+      confirm: {
+        preview: ({ text }) =>
+          previewFails
+            ? Effect.fail(
+                new OperationFailed({ message: literal("No"), reason: "Writes are off." }),
+              )
+            : Effect.succeed({
+                operation: "test.post",
+                label: literal("Post"),
+                target: null,
+                text,
+                facts: [],
+              }),
+      },
+      handler: () =>
+        Effect.sync(() => {
+          ran.count += 1
+          return { posted: true }
+        }),
+    })
+
+  /** Calls `tool` once in a session of `grant`: what Claude reads, what was asked and held. */
+  const callIn = (
+    tool: Parameters<typeof guarded>[0]["tool"],
+    grant: Grant,
+    args: Record<string, unknown>,
+  ) =>
+    Effect.gen(function* () {
+      const asked: Array<PermissionRequest> = []
+      const held: Array<{ readonly preview: unknown; readonly input: unknown }> = []
+      const exit = yield* Effect.exit(
+        guarded({
+          tool,
+          name: `mcp__daive__test_${tool.name}`,
+          args,
+          call: { caller: "Session", session: { grant } as Session },
+          requestId: "request-1",
+          ask: (request) =>
+            Effect.sync(() => {
+              asked.push(request)
+              return new Allow()
+            }),
+          markOutside: Effect.void,
+          hold: (one) => Effect.sync(() => void held.push(one)),
+        }),
+      )
+      return { exit, asked, held }
+    })
+
+  it.effect("holds it with its preview: neither its handler nor a card", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { exit, asked, held } = yield* callIn(counted(ran), DRY, { text: "LGTM" })
+      assert.isTrue(Exit.isSuccess(exit))
+      assert.include(Exit.isSuccess(exit) ? String(exit.value) : "", "Not sent: this is a dry run")
+      assert.strictEqual(ran.count, 0)
+      assert.lengthOf(asked, 0)
+      assert.lengthOf(held, 1)
+      assert.strictEqual((held[0]?.preview as { text: string } | null)?.text, "LGTM")
+    }),
+  )
+
+  it.effect("holds it whoever is behind it, before the refusal of nobody", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { exit, held } = yield* callIn(
+        counted(ran),
+        { ...NOBODY, shadow: true },
+        {
+          text: "x",
+        },
+      )
+      assert.isTrue(Exit.isSuccess(exit))
+      assert.lengthOf(held, 1)
+      assert.strictEqual(ran.count, 0)
+    }),
+  )
+
+  it.effect("fails as a live run would when its preview fails, and holds nothing", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { exit, asked, held } = yield* callIn(counted(ran, true), DRY, { text: "x" })
+      assert.isTrue(Exit.isFailure(exit))
+      const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none()
+      assert.include(Option.isSome(error) ? error.value.message : "", "Writes are off.")
+      assert.lengthOf(held, 0)
+      assert.lengthOf(asked, 0)
+      assert.strictEqual(ran.count, 0)
+    }),
+  )
+
+  it.effect("keeps the card of a tool that asks a secret", () =>
+    Effect.gen(function* () {
+      const { exit, asked, held } = yield* callIn(askToken, DRY, { name: "token" })
+      assert.isTrue(Exit.isSuccess(exit))
+      assert.lengthOf(asked, 1)
+      assert.deepStrictEqual(asked[0]?.secret, { owner: "test", name: "token" })
+      assert.lengthOf(held, 0)
+    }),
+  )
+
+  it.effect("is made as always in a live run: its card, then its handler", () =>
+    Effect.gen(function* () {
+      const ran = { count: 0 }
+      const { asked, held } = yield* callIn(counted(ran), ME_GRANT, { text: "x" })
+      assert.lengthOf(asked, 1)
+      assert.lengthOf(held, 0)
+      assert.strictEqual(ran.count, 1)
+    }),
+  )
+})

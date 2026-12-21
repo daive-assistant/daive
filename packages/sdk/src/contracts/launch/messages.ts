@@ -24,6 +24,9 @@ export const LaunchMessages = defineMessages("core.launch", {
       "This plugin launches nothing from this run: the run is not calling any of its tools right now.",
     sessionGone: "The session it was asked from is no longer here.",
     nobodyBehind: "Nobody is behind this session: it launches nothing.",
+    dryRunRefused: "This action cannot be tried as a dry run: its kind does not say it can.",
+    dryRunStepRefused: (p: { action: string }) =>
+      `This dry run cannot launch ${p.action}: its kind does not say it can run as a dry run.`,
     tooManyTargets: (p: { max: number }) => `At most ${p.max} targets in one launch.`,
     /** `Need.Busy`, and the refusal of a launch for it. */
     busy: (p: { target: string }) => `Already running on ${p.target}`,

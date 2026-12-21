@@ -264,8 +264,14 @@ const RunSummaryFields = {
   updatedAt: Schema.Number,
 }
 
-/** A run in lists (`WatchRuns`, what ran here). */
-export const RunSummary = Schema.Struct(RunSummaryFields)
+/**
+ * A run in lists (`WatchRuns`, what ran here). `shadow`: it is a dry run (its `grant.shadow`), so
+ * that no list reads a dry run that succeeded as a real one.
+ */
+export const RunSummary = Schema.Struct({
+  ...RunSummaryFields,
+  shadow: Schema.optionalKey(Schema.Literal(true)),
+})
 export type RunSummary = typeof RunSummary.Type
 
 /** One record for every launch. Steps are runs too. */

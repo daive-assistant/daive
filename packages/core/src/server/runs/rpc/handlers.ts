@@ -34,6 +34,7 @@ export const RunHandlers = RunRpcs.toLayer(
         })),
       WatchRuns: (filter) => runs.changes(filter),
       WatchRun: ({ id }) => runs.watch(id),
+      WatchWouldDos: ({ run }) => runs.wouldDos(run),
       WatchRunLog: ({ id, from }) => Stream.unwrap(Effect.as(runs.get(id), log.watch(id, from))),
       StopRun: ({ id }) => launcher.stop(id),
       PauseRun: ({ id }) => launcher.pause(id),

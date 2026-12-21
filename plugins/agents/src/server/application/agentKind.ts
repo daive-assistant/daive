@@ -226,6 +226,8 @@ export const makeAgentKind = Effect.gen(function* () {
     plural: AgentMessages.text("kindPlural"),
     // Each run is one session of Claude Code: held while Claude's limit is reached.
     alwaysOpensSession: true,
+    // Its one session writes through Daive alone: in a dry run, its doors hold what it writes.
+    dryRuns: true,
     editorOf: (def) => agentRoute(def.name),
     definitions: store.entries.pipe(
       Stream.map((entries) => entries.flatMap((entry) => actionDefOf(entry) ?? [])),

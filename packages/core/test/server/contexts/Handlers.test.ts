@@ -19,6 +19,7 @@ import {
   SettingsHandlers,
   SettingsLive,
 } from "../../../src/server/settings/index.ts"
+import { WouldDos } from "../../../src/server/shadow/index.ts"
 import { WorkspaceHandlers, WorkspacesLive } from "../../../src/server/workspaces/index.ts"
 import { first, keyOf } from "../../helpers.ts"
 import { WorkspacePortsAt } from "../workspaces/ports.ts"
@@ -31,7 +32,7 @@ const contextsAt = (directory: string) => {
   const services = SessionsLive.pipe(
     Layer.provideMerge(Layer.mergeAll(SilentNotices.layer, SilentWriteNotes.layer, NoSpend.layer)),
     Layer.provideMerge(WorkspacesLive),
-    Layer.provideMerge(SecretsRedaction),
+    Layer.provideMerge(Layer.merge(SecretsRedaction, WouldDos.layer)),
     Layer.provideMerge(SettingsLive),
     Layer.provideMerge(Layer.merge(Redactor.layer, PluginGate.layer(new Map()))),
     Layer.provideMerge(

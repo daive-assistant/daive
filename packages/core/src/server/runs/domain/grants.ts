@@ -1,4 +1,5 @@
 import {
+  dryRunModeOf,
   type Grant,
   ME_GRANT,
   MODE_ORDER,
@@ -57,9 +58,20 @@ export const grantOf = (origin: LaunchOrigin): Grant => {
  * The mode a session of `grant` opens in, its kind asking for `asked`, my default mode being
  * `mine` now. Behind me: `asked`, within `maxMode` (left out when nothing narrows my own default).
  * Otherwise my mode now still counts: `asked` (else mine) within the narrower of `maxMode` and
- * mine, so that a mode I lowered since the launch is followed by the next session.
+ * mine, so that a mode I lowered since the launch is followed by the next session. A dry run's
+ * session asks before it acts: `default`, or `plan` (`dryRunModeOf`).
  */
 export const openingMode = (
+  grant: Grant,
+  asked: PermissionMode | undefined,
+  mine: PermissionMode,
+): PermissionMode | undefined => {
+  // Never wider than it would be live: `dryRunModeOf` only narrows.
+  if (grant.shadow) return dryRunModeOf(liveMode(grant, asked, mine) ?? mine)
+  return liveMode(grant, asked, mine)
+}
+
+const liveMode = (
   grant: Grant,
   asked: PermissionMode | undefined,
   mine: PermissionMode,

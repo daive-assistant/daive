@@ -98,6 +98,8 @@ export const EventScope = Schema.Struct({
    * news: no notice is sent about it.
    */
   byDaive: Schema.optionalKey(Schema.Literal(true)),
+  /** It happened in a dry run (`Grant.shadow`), or its body made it happen: no rule fires on it. */
+  shadow: Schema.optionalKey(Schema.Literal(true)),
 })
 export type EventScope = typeof EventScope.Type
 

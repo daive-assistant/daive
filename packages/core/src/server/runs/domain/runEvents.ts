@@ -34,10 +34,12 @@ export const rootOf = (all: ReadonlyMap<string, Run>, run: Run): string => {
 export const runScopeOf = (
   all: ReadonlyMap<string, Run>,
   run: Run,
-): Pick<EventScope, "run" | "root" | "cause" | "depth"> => {
+): Pick<EventScope, "run" | "root" | "cause" | "depth" | "shadow"> => {
   const root = rootOf(all, run)
   const top = root === run.id ? run : all.get(root)
-  return { run: run.id, root, ...chainOf(top?.launchedBy) }
+  // What a dry run, or a step of one, makes happen fires no rule.
+  const shadow = run.grant.shadow || top?.grant.shadow === true
+  return { run: run.id, root, ...chainOf(top?.launchedBy), ...(shadow ? { shadow: true } : {}) }
 }
 
 /** An event of a run the core records (`core.run.*`). */

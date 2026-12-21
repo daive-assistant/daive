@@ -258,6 +258,13 @@ export interface ActionKind {
    */
   readonly alwaysOpensSession?: boolean
   /**
+   * Its runs can be dry runs (`Grant.shadow`): its code honours `scope.run.grant.shadow`, so that
+   * nothing it writes leaves but through Daive's doors (`RunScope.call`, the sessions' tools and
+   * permissions), which hold it. A promise of its author, not a proof. Left out: a dry run of it
+   * is refused, and "Dry run" is not offered.
+   */
+  readonly dryRuns?: true
+  /**
    * The page of Daive where I edit the definition `def` (its editor), or `null`: the catalog gives
    * it as `Launchable.editor` when it is a page of Daive.
    */

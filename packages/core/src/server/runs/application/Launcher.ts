@@ -104,6 +104,7 @@ import {
   realPathOf,
 } from "../../platform/index.ts"
 import { Preferences } from "../../settings/index.ts"
+import { WouldDos } from "../../shadow/index.ts"
 import { Workspaces } from "../../workspaces/index.ts"
 import {
   ancestorRunsOf,
@@ -131,6 +132,7 @@ import {
   withHold,
   withWaits,
   writeFailedLineOf,
+  writeHeldLineOf,
   writeLineOf,
 } from "../domain/runRecord.ts"
 import { RUN_ATTRIBUTE, RUN_SPAN } from "../domain/spans.ts"
@@ -219,6 +221,8 @@ export interface SessionBounds {
 /** The run whose body runs now, and what a session opened for it gets. */
 export interface RunBodyContext {
   readonly run: string
+  /** It is a dry run (`grant.shadow`): what a plugin records from its body is marked so. */
+  readonly shadow: boolean
   readonly bounds: (asked: PermissionMode | undefined) => Effect.Effect<SessionBounds>
 }
 
@@ -393,6 +397,7 @@ export class Launcher extends Context.Service<
       const preferences = yield* Preferences
       const home = yield* Home
       const redactor = yield* Redactor
+      const wouldDos = yield* WouldDos
       const gate = yield* PluginGate
       const fs = yield* FileSystem.FileSystem
       const { halt, stop: stopNow } = stopRunWith(store, sessions)
@@ -403,6 +408,13 @@ export class Launcher extends Context.Service<
         Effect.map(
           Effect.option(catalog.kindOf(subject)),
           (kind) => Option.isSome(kind) && kind.value.alwaysOpensSession === true,
+        )
+
+      /** Whether the kind of `subject` says its runs can be dry runs (`ActionKind.dryRuns`). */
+      const dryRunsOf = (subject: Subject) =>
+        Effect.map(
+          Effect.option(catalog.kindOf(subject)),
+          (kind) => Option.isSome(kind) && kind.value.dryRuns === true,
         )
 
       const update = (id: string, f: (run: Run, now: number) => Run) =>
@@ -521,6 +533,26 @@ export class Launcher extends Context.Service<
           )
           const spec = prepared.operation
           let preview: OperationPreview | null = null
+          // A dry run holds every write, approved beforehand or not: nothing leaves through Daive.
+          if (isWrite(spec) && run.grant.shadow) {
+            // Made as for a live run: what fails there (writes not allowed) fails here.
+            const held = yield* previewOf(prepared)
+            yield* wouldDos.hold({
+              run: id,
+              session: null,
+              door: "function",
+              name: request.function,
+              preview: held,
+              at: yield* Clock.currentTimeMillis,
+            })
+            if (!(yield* runLog.note(id, writeHeldLineOf(spec.id, prepared.target)))) {
+              return yield* new OperationFailed({
+                message: TargetsMessages.text("writeNotLogged"),
+                reason: WRITE_NOT_LOGGED,
+              })
+            }
+            return { outputs: {}, preview: held, sent: false } satisfies Called
+          }
           if (isWrite(spec)) {
             const approved = request.approved === true
             if (!approved) {
@@ -574,6 +606,7 @@ export class Launcher extends Context.Service<
               ]),
             ),
             preview,
+            sent: true,
           } satisfies Called
         })
 
@@ -902,7 +935,11 @@ export class Launcher extends Context.Service<
           const behind = byPlugin ? "nobody" : run.grant.behind
           // A session a plugin opens from the body, outside `openSession`, gets the run's bounds.
           yield* Effect.scoped(enter(scopeOf(run, specs, behind))).pipe(
-            Effect.provideService(RunBody, { run: run.id, bounds: boundsOf(run) }),
+            Effect.provideService(RunBody, {
+              run: run.id,
+              shadow: run.grant.shadow,
+              bounds: boundsOf(run),
+            }),
           )
         })
 
@@ -1244,6 +1281,19 @@ export class Launcher extends Context.Service<
           const id = by._tag === "Rule" ? ruleRunIdOf(by.rule, by.event) : `run-${randomUUID()}`
           const again = held.get(id)
           if (again !== undefined) return { _tag: "Again", run: again } as const
+          // A dry run I asked for, or a step of one: only of a kind that says it can.
+          const grant: Grant =
+            request.shadow === true ? { ...made.grant, shadow: true } : made.grant
+          if (grant.shadow && !(yield* dryRunsOf(launchable.subject))) {
+            return yield* refusedLaunch(
+              [],
+              made.parent === undefined
+                ? LaunchMessages.text("dryRunRefused")
+                : LaunchMessages.text("dryRunStepRefused", {
+                    action: subjectKey(launchable.subject),
+                  }),
+            )
+          }
           const targets = {
             [made.role]: made.targets.map((target) => ({
               kind: target.ref.kind,
@@ -1317,7 +1367,7 @@ export class Launcher extends Context.Service<
             placement: made.placement,
             launchedBy: by,
             parent: by._tag === "Run" ? by.run : null,
-            grant: made.grant,
+            grant,
             paused: false,
             abandoning: false,
             sessions: [],

@@ -3,8 +3,9 @@ import { Text } from "../values/Text.ts"
 import { LabelledRef } from "../values/Value.ts"
 
 /**
- * What a confirmation shows: exactly what a yes does. No secret, never stored. A session tool with
- * `confirm` draws it on its card before the call goes on.
+ * What a confirmation shows: exactly what a yes does. No secret. It is kept with the run while its
+ * card waits (`Wait.Confirm`), and after it only for a dry run, as what it held (`WouldDo`),
+ * scrubbed. A session tool with `confirm` draws it on its card before the call goes on.
  */
 export const OperationPreview = Schema.Struct({
   operation: Schema.String,

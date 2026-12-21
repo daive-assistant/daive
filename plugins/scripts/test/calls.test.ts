@@ -810,6 +810,7 @@ describe("what answers a script's calls", () => {
           Object.entries(outputs).map(([name, value]) => [name, { value, trust: "own" as const }]),
         ),
         preview: null,
+        sent: true,
       })
 
     it.effect("goes to the run's scope and nowhere else, on the target its reference names", () =>
@@ -902,6 +903,7 @@ describe("what answers a script's calls", () => {
                     : {}),
                 },
                 preview: null,
+                sent: true,
               }),
           },
         },
@@ -1226,7 +1228,12 @@ describe("what answers a script's calls", () => {
     withCalls(
       {
         answers: {
-          call: () => Effect.succeed({ outputs: {}, preview: previewOf("probe.post_note", "x") }),
+          call: () =>
+            Effect.succeed({
+              outputs: {},
+              preview: previewOf("probe.post_note", "x"),
+              sent: true,
+            }),
           launch: () => Effect.succeed(runOf("other", { id: "c" })),
         },
       },
