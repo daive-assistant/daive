@@ -660,6 +660,10 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     wakeHide: "Hide",
     /** Above my message when it cancelled Claude's wait. */
     wakeCancelledByMe: "My message cancelled Claude's wake-up",
+    /** The line of a message a plugin sent with a label (`Round 7`), and what Claude read. */
+    pluginMessage: "A message Daive sent",
+    pluginMessageShow: "Show",
+    pluginMessageHide: "Hide",
     /** "Send when…" of the composer: a message that leaves when something happens. */
     sendWhen: "Send when…",
     sendWhenEmpty: "Write the message first",

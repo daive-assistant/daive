@@ -4,6 +4,7 @@ import {
   literal,
   ME_GRANT,
   PluginManifest,
+  parsePluginMessage,
   type Refused,
   WORKSPACE_KIND,
   type Workspace,
@@ -134,6 +135,61 @@ describe("the sessions a plugin is given", () => {
         // Mine is untouched.
         assert.strictEqual((yield* held.get(mine.id)).started, false)
       }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("a labelled message is the plugin's line, read back so after a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-plugin-label-" })
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "daive-folder-" })
+      /** A Daive on `home`: built again, a Daive that restarted. */
+      const daive = TestApp({ home })
+      /** The first message of the session `id`, with its label if it has one. */
+      const messagesOf = (id: string, rebuilt: boolean) =>
+        Effect.gen(function* () {
+          const held = yield* HeldSessions
+          const all = yield* held.watch(id).pipe(
+            Stream.filter((entry) => entry.event._tag === "UserMessage"),
+            Stream.take(1),
+            Stream.runCollect,
+          )
+          return all.flatMap((entry) => {
+            if (entry.event._tag !== "UserMessage") return []
+            assert.strictEqual(entry.rebuilt === true, rebuilt)
+            const own = parsePluginMessage(entry.event.text)
+            return [own === null ? { text: entry.event.text } : own]
+          })
+        })
+
+      const id = yield* Effect.gen(function* () {
+        const held = yield* HeldSessions
+        const probe = yield* facadeOf("probe")
+        const own = yield* probe.create({ cwd: folder, title: "Rounds" })
+        yield* own.send("Round 7 of 20. Goal:\nMake the unit tests pass", {
+          label: literal("Round 7"),
+        })
+        yield* first(held.changes, (all) =>
+          all.some((one) => one.id === own.id && one.status === "idle" && one.started),
+        )
+        assert.deepStrictEqual(yield* messagesOf(own.id, false), [
+          { label: literal("Round 7"), text: "Round 7 of 20. Goal:\nMake the unit tests pass" },
+        ])
+        // Without a label, it leaves as it was given.
+        const plain = yield* probe.create({ cwd: folder, title: "Plain" })
+        yield* plain.send("hello")
+        yield* first(held.changes, (all) =>
+          all.some((one) => one.id === plain.id && one.status === "idle" && one.started),
+        )
+        assert.deepStrictEqual(yield* messagesOf(plain.id, false), [{ text: "hello" }])
+        return own.id
+      }).pipe(Effect.provide(daive), Effect.scoped)
+
+      // Restarted: the conversation, rebuilt from Claude Code's transcript, is labelled again.
+      const again = yield* messagesOf(id, true).pipe(Effect.provide(daive), Effect.scoped)
+      assert.deepStrictEqual(again, [
+        { label: literal("Round 7"), text: "Round 7 of 20. Goal:\nMake the unit tests pass" },
+      ])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

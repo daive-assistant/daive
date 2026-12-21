@@ -1,6 +1,7 @@
 import {
   modeAtMost,
   type PermissionMode,
+  pluginMessageOf,
   Refused,
   type Run,
   type Session,
@@ -33,12 +34,17 @@ export const ownSessionOf = (
   id,
   summary: Effect.map(check, sessionSummaryOf),
   // The body of a live run sends without waiting for a place: the run already has its own. A
-  // plugin outside of any run waits behind my messages.
-  send: (text) =>
+  // plugin outside of any run waits behind my messages. A label puts it in its envelope, which the
+  // conversation draws as the plugin's line and reads again after a restart.
+  send: (text, options) =>
     Effect.andThen(
       check,
       Effect.flatMap(RunBody, (body) =>
-        held.send(id, text, body === null ? { by: "plugin" } : { by: "plugin", now: true }),
+        held.send(
+          id,
+          options?.label === undefined ? text : pluginMessageOf(text, options.label),
+          body === null ? { by: "plugin" } : { by: "plugin", now: true },
+        ),
       ),
     ),
   watch: Stream.unwrap(Effect.as(check, held.watch(id))),

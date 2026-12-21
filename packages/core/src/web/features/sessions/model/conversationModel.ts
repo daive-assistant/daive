@@ -5,6 +5,7 @@ import {
   lettersOf,
   type PermissionDecision,
   type PermissionRequest,
+  parsePluginMessage,
   parseWakeMessage,
   type RanCommand,
   type ReviewHeader,
@@ -66,6 +67,11 @@ export type Item =
       readonly letters?: ReadonlyArray<SentLetter> | undefined
       /** A review I sent from the Changes tab (`<review id=…>`): drawn as its card. */
       readonly review?: ReviewHeader | undefined
+      /**
+       * A plugin's message, sent with a label (`parsePluginMessage`): drawn as its line (`Round 7`),
+       * never as mine. `text` is then what the plugin sent, out of its envelope.
+       */
+      readonly label?: Text | undefined
     }
   /** The first message of a session an action opened: what the action sent, never mine. */
   | { readonly kind: "prompt"; readonly seq: number; readonly text: string }
@@ -131,6 +137,24 @@ const lastSleepAt = (items: ReadonlyArray<Item>): number | undefined => {
     if (item?.kind === "tool" && item.use.tool === SLEEP_CALL) return item.at
   }
   return undefined
+}
+
+/**
+ * The plugin's labelled message `text` holds, after the letters Daive put before it and the line
+ * that says it cancelled Claude's wait, if any; `null` for any other message.
+ */
+export const labelledOf = (
+  text: string,
+): {
+  readonly label: Text
+  readonly text: string
+  readonly letters: ReadonlyArray<SentLetter> | undefined
+} | null => {
+  const read = lettersOf(text)
+  const after = read?.rest ?? text
+  const wake = parseWakeMessage(after)
+  const own = parsePluginMessage(wake?.cancelled === true ? wake.rest : after)
+  return own === null ? null : { ...own, letters: read?.letters }
 }
 
 /**
@@ -243,6 +267,19 @@ const foldFrom = (before: Folded, entries: ReadonlyArray<SessionEntry>, from: nu
         const { text } = event
         // Claude Code's note before a `!` command it does not answer: for Claude only.
         if (isCommandCaveat(text)) break
+        // A plugin's labelled message: its line, never mine, even as a session's first message.
+        const labelled = labelledOf(text)
+        if (labelled !== null) {
+          items.push({
+            kind: "user",
+            seq,
+            text: labelled.text,
+            label: labelled.label,
+            ...(labelled.letters === undefined ? {} : { letters: labelled.letters }),
+          })
+          promptPending = false
+          break
+        }
         if (!promptPending) {
           const last = items.at(-1)
           const output = commandOutputOf(text)
