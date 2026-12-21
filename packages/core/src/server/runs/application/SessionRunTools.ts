@@ -13,6 +13,7 @@ import { englishReader, LAUNCH_TEXTS } from "../domain/launchTexts.ts"
 import {
   foundActions,
   nextOf,
+  RUNS_AT_MOST,
   runsForModel,
   runsToRead,
   WAIT,
@@ -126,9 +127,11 @@ export const SessionRunToolsLive = Layer.effectDiscard(
         if (read.some((run) => run.readOutside) && call.markOutside !== undefined) {
           yield* call.markOutside
         }
-        const given = runsForModel(read, english, yield* heldNow)
+        // Claude reads RUNS_AT_MOST of them: only their ends are told, the others stay owed.
+        const shown = read.slice(0, RUNS_AT_MOST)
+        const given = runsForModel(shown, english, yield* heldNow)
         // Claude read these ends: nothing more is owed for them.
-        for (const run of read) {
+        for (const run of shown) {
           if (isEnded(run.status) && run.tell !== null && run.tell !== "told") {
             yield* Effect.ignore(
               store.update(run.id, (current) =>
