@@ -605,7 +605,8 @@ export class Radar extends Context.Service<
             title: session?.title ?? folder.slice(folder.lastIndexOf("/") + 1),
             branch: record?.snapshot?.branch ?? null,
             // A side is a folder: any of its sessions may have written the lines.
-            readOutside: record?.sessions.some((one) => sessionNow(one)?.readOutside === true) ?? false,
+            readOutside:
+              record?.sessions.some((one) => sessionNow(one)?.readOutside === true) ?? false,
           }
         }
         const messages = tellMessages({

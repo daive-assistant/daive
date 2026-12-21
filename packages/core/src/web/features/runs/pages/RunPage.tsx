@@ -91,7 +91,6 @@ import { DryRunBanner, WouldDoList } from "../components/DryRun.tsx"
 import { HoldBanner } from "../components/HoldBanner.tsx"
 import { OutputCard } from "../components/OutputCard.tsx"
 import { DryRunBadge, LimitBadge, ReadOutsideBadge } from "../components/RunBadges.tsx"
-import { isDryRun } from "../model/answers.ts"
 import { PluginRunActions, RunWorkTree } from "../components/RunTile.tsx"
 import { SeenCard } from "../components/SeenCard.tsx"
 import { useKindWord } from "../components/useKindWord.ts"
@@ -107,6 +106,7 @@ import {
   stopRunAtom,
 } from "../data/runs.ts"
 import { RunsWebMessages } from "../messages.ts"
+import { isDryRun } from "../model/answers.ts"
 import {
   againOf,
   asksMe,

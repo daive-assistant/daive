@@ -267,7 +267,10 @@ describe("the lines of a run's log", () => {
 
 describe("the setup", () => {
   it("is suggested by the lockfile at the root, and by none other", () => {
-    assert.strictEqual(suggestedSetupOf("pnpm-lock.yaml"), "pnpm install --offline --frozen-lockfile")
+    assert.strictEqual(
+      suggestedSetupOf("pnpm-lock.yaml"),
+      "pnpm install --offline --frozen-lockfile",
+    )
     assert.strictEqual(suggestedSetupOf("package-lock.json"), "npm ci --offline")
     assert.strictEqual(suggestedSetupOf("yarn.lock"), "yarn install --frozen-lockfile --offline")
     assert.strictEqual(suggestedSetupOf("bun.lock"), "bun install --frozen-lockfile")

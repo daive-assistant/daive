@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { type CheckStart, checkAdmissionOf } from "../../../src/server/runs/domain/checkAdmission.ts"
+import {
+  type CheckStart,
+  checkAdmissionOf,
+} from "../../../src/server/runs/domain/checkAdmission.ts"
 
 const mine: CheckStart = {
   behind: "me",
@@ -27,10 +30,10 @@ describe("the admission of a run's checks", () => {
   it("asks after text written by others, even me, unless a session ran in auto", () => {
     for (const behind of ["me", "rule", "nobody"] as const) {
       for (const approved of [false, true]) {
-        assert.deepStrictEqual(
-          checkAdmissionOf({ ...mine, behind, approved, readOutside: true }),
-          { _tag: "ask", why: "outside" },
-        )
+        assert.deepStrictEqual(checkAdmissionOf({ ...mine, behind, approved, readOutside: true }), {
+          _tag: "ask",
+          why: "outside",
+        })
       }
     }
     assert.deepStrictEqual(checkAdmissionOf({ ...mine, readOutside: true, auto: true }), {
