@@ -639,6 +639,39 @@ export const ScriptedClaudeCode = {
                 const line = yield* request.afterWrite(target, id)
                 return line === null ? written : { ...written, text: `${written.text}\n\n${line}` }
               }),
+            editFile: (edit, id) =>
+              Effect.gen(function* () {
+                const target = resolve(request.cwd, edit.file)
+                const inside = relative(request.cwd, target)
+                if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+                  return failed(`${edit.file} is outside the working directory.`)
+                }
+                const edited = yield* fs.readFileString(target).pipe(
+                  Effect.flatMap((content) => {
+                    const at = content.indexOf(edit.old)
+                    if (edit.old === "" || at < 0) {
+                      return Effect.succeed(
+                        failed(`String to replace not found in file.\nString: ${edit.old}`),
+                      )
+                    }
+                    return fs
+                      .writeFileString(
+                        target,
+                        content.slice(0, at) + edit.new + content.slice(at + edit.old.length),
+                      )
+                      .pipe(
+                        Effect.as<Outcome>({
+                          isError: false,
+                          text: `The file ${edit.file} has been updated successfully.`,
+                        }),
+                      )
+                  }),
+                  Effect.catch((error) => Effect.succeed(failed(error.message))),
+                )
+                if (edited.isError || request.afterWrite === undefined) return edited
+                const line = yield* request.afterWrite(target, id)
+                return line === null ? edited : { ...edited, text: `${edited.text}\n\n${line}` }
+              }),
             git: (args) =>
               git.run(request.cwd, args, { okExitCodes: [0] }).pipe(
                 Effect.map((output): Outcome => ({ isError: false, text: output.stdout })),
