@@ -1,6 +1,6 @@
 {
   "name": "@daive/plugin-scripts",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
   "description": "The scripts I write for Daive: TypeScript programs launched on a target by me or by an automation.",
   "license": "MIT",
   "homepage": "https://daive-assistant.github.io/daive/",
