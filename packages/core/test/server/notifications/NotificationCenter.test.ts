@@ -95,6 +95,7 @@ describe("NotificationCenter", () => {
               ...Object.values(RUN_NOTICE_KIND).map((kind) => `${CORE_SOURCE}/${kind}`),
               `${CORE_SOURCE}/${QUOTA_REACHED_KIND}`,
               `${CORE_SOURCE}/automation.changed`,
+              `${CORE_SOURCE}/automation.dryRuns`,
               "forge/pipelineFailed",
               "forge/mentioned",
             ],
