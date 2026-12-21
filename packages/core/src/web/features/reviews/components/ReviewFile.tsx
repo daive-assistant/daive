@@ -38,6 +38,8 @@ export type Editing =
       readonly path: string
       readonly key: string | null
       readonly anchor: Anchor
+      /** It opens on a suggested change of the lines. */
+      readonly suggest?: boolean
     }
   | { readonly kind: "edit"; readonly id: string }
 
@@ -76,7 +78,11 @@ const NoteView = ({
   return (
     <article className="flex max-w-2xl flex-col gap-1.5 rounded-md border border-default bg-raised px-3 py-2">
       <header className="flex items-center gap-2">
-        <span className="flex-1 text-caption text-secondary">{titleOf(note.anchor)}</span>
+        <span className="flex-1 text-caption text-secondary">
+          {note.follows === undefined
+            ? titleOf(note.anchor)
+            : `${t("again", { round: note.follows.round, n: note.follows.n })} · ${titleOf(note.anchor)}`}
+        </span>
         <Button size="sm" variant="ghost" icon={PencilLine} onClick={onEdit}>
           {t("edit")}
         </Button>
@@ -96,6 +102,11 @@ const NoteView = ({
         </Button>
       </header>
       <p className="text-small whitespace-pre-wrap text-primary">{note.body}</p>
+      {note.suggestion === null ? null : (
+        <pre className="overflow-x-auto rounded-sm bg-sunken px-2 py-1 font-mono text-mono-sm text-primary">
+          {note.suggestion === "" ? t("suggestDelete") : note.suggestion}
+        </pre>
+      )}
       {place._tag === "Changed" ? (
         <p className="text-caption text-warning">{t("linesChanged")}</p>
       ) : place._tag === "Gone" ? (
@@ -137,13 +148,14 @@ export const ReviewFile = ({
     onEditing(null)
     onChanged()
   }
-  const box = (anchor: Anchor, note: Annotation | null) => (
+  const box = (anchor: Anchor, note: Annotation | null, suggesting = false) => (
     <NoteBox
       key={note?.id ?? "new"}
       session={session}
       anchor={anchor}
       note={note}
       title={titleOf(anchor)}
+      suggesting={suggesting}
       onClose={() => onEditing(null)}
       onSaved={saved}
     />
@@ -172,20 +184,24 @@ export const ReviewFile = ({
   }
   if (editing?.kind === "new" && editing.path === file.path) {
     if (editing.key !== null && drawn.has(editing.key)) {
-      under.set(editing.key, [...(under.get(editing.key) ?? []), box(editing.anchor, null)])
-    } else above.push(box(editing.anchor, null))
+      under.set(editing.key, [
+        ...(under.get(editing.key) ?? []),
+        box(editing.anchor, null, editing.suggest === true),
+      ])
+    } else above.push(box(editing.anchor, null, editing.suggest === true))
   }
   const below = new Map(
     [...under].map(([key, nodes]) => [key, <div className="flex flex-col gap-2">{nodes}</div>]),
   )
 
-  const onComment = (range: DiffRange) => {
+  const onComment = (range: DiffRange, intent?: "comment" | "suggest") => {
     const quoted = quotedOf(lines, range)
     if (quoted === null) return
     onEditing({
       kind: "new",
       path: file.path,
       key: `${range.side}:${range.end}`,
+      suggest: intent === "suggest" && range.side === "new",
       anchor: new LinesAnchor({
         path: file.path,
         side: range.side,

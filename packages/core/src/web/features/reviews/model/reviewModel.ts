@@ -4,6 +4,7 @@ import {
   type NotePlacement,
   QUOTE_LINES_LIMIT,
   quotedLineOf,
+  type ReviewNote,
   type Session,
 } from "@daive/sdk/contracts"
 
@@ -150,3 +151,83 @@ export const othersInCheckout = (
   const within = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
   return open.filter((one) => one.id !== session.id && within(checkoutOf(one), mine)).length
 }
+
+/** What became of a note's lines since Claude got it, as the round's panel tells it. */
+export type Verdict =
+  | "applied"
+  | "changed"
+  | "changedAround"
+  | "untouched"
+  | "removed"
+  | "restored"
+  | "unread"
+
+/** Two texts of lines are the same, but for spaces at the end of a line and `\r`. */
+const sameLines = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+  a.length === b.length && a.every((line, index) => line.trimEnd() === b[index]?.trimEnd())
+
+/**
+ * The verdict of a note of a round, from where its lines are now (`place`, followed from what
+ * Claude found when it got the note, `note.from`) and whether its file changed since then
+ * (`fileChanged`, `null` when Daive cannot tell). Pure.
+ *
+ * | Since Claude got the note                       | Verdict          |
+ * |-------------------------------------------------|------------------|
+ * | its lines are replaced by my suggestion         | `applied`        |
+ * | its lines changed                               | `changed`        |
+ * | its lines are there, their neighbours changed   | `changedAround`  |
+ * | its lines are there (the file changed or not)   | `untouched`      |
+ * | its lines are gone, or were already             | `removed`        |
+ * | removed lines it is on are back                 | `restored`       |
+ */
+export const verdictOf = (
+  note: Pick<ReviewNote, "note" | "from">,
+  place: NotePlacement,
+  fileChanged: boolean | null,
+): Verdict => {
+  const { from } = note
+  if (from === null) return "removed"
+  if (place._tag === "Unread") return "unread"
+  const { suggestion } = note.note
+  if (from._tag === "File" || from._tag === "Block") {
+    if (place._tag === "Gone") return "removed"
+    return from._tag === "File" && fileChanged === true ? "changed" : "untouched"
+  }
+  if (from.side === "old") return place._tag === "Back" ? "restored" : "untouched"
+  switch (place._tag) {
+    case "Changed":
+      return suggestion !== null &&
+        suggestion !== "" &&
+        sameLines(place.now, suggestion.split("\n").map(quotedLineOf))
+        ? "applied"
+        : "changed"
+    case "Gone":
+      return suggestion === "" ? "applied" : "removed"
+    case "Here":
+      return place.near ? "changedAround" : "untouched"
+    case "Back":
+      return "restored"
+  }
+}
+
+/**
+ * What the panel warns of when Claude says a note is done and its lines are untouched: the file
+ * did not change at all (`unchangedFile`, the contradiction), or it changed elsewhere
+ * (`linesUntouched`, maybe a fix away from the lines); `null` otherwise. Pure.
+ */
+export const warningOf = (
+  verdict: Verdict,
+  claim: ReviewNote["claim"],
+  fileChanged: boolean | null,
+): "unchangedFile" | "linesUntouched" | null => {
+  if (claim?.said !== "done" || verdict !== "untouched" || fileChanged === null) return null
+  return fileChanged ? "linesUntouched" : "unchangedFile"
+}
+
+/** The verdicts that say the code moved for a note: what "Resolve all changed" settles. */
+export const isChangedVerdict = (verdict: Verdict): boolean =>
+  verdict === "applied" ||
+  verdict === "changed" ||
+  verdict === "changedAround" ||
+  verdict === "removed" ||
+  verdict === "restored"

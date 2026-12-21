@@ -55,10 +55,11 @@ export interface DiffProps {
   readonly className?: string | undefined
   /**
    * Lines can be commented: a `+` in a gutter on hover and on the focused line, a click on it,
-   * `Shift` to select up to 40 lines of a side (a click, or `↑`/`↓`), `c` on the focused line.
-   * Without it, nothing of this is drawn.
+   * `Shift` to select up to 40 lines of a side (a click, or `↑`/`↓`), `c` on the focused line;
+   * `s` there asks to suggest a change of them (`intent` "suggest"). Without it, nothing of this is
+   * drawn.
    */
-  readonly onComment?: ((range: DiffRange) => void) | undefined
+  readonly onComment?: ((range: DiffRange, intent?: "comment" | "suggest") => void) | undefined
   /**
    * What is drawn under a line, the whole width, by `${side}:${line}` (`new:12`, `old:10`): a note,
    * its box. A fold of unchanged lines that holds one opens.
@@ -235,10 +236,18 @@ export const Diff = ({
       ;(next as HTMLElement).focus()
       return
     }
-    if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (
+      (event.key === "c" || event.key === "s") &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
       event.preventDefault()
       event.stopPropagation()
-      onComment(rangeOf(sameAt(focus, at) ? anchor : null, at))
+      onComment(
+        rangeOf(sameAt(focus, at) ? anchor : null, at),
+        event.key === "s" ? "suggest" : "comment",
+      )
     }
   }
 

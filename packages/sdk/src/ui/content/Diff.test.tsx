@@ -71,6 +71,20 @@ describe("Diff", () => {
     expect(row(container, "new:5")?.getAttribute("aria-selected")).toBe("false")
   })
 
+  it("asks to suggest a change of the focused lines with s", async () => {
+    const said: Array<readonly [DiffRange, string | undefined]> = []
+    const { container } = await render(
+      <Diff hunks={HUNKS} onComment={(range, intent) => said.push([range, intent])} />,
+    )
+    await key(row(container, "new:1"), "ArrowDown")
+    await key(row(container, "new:2"), "s")
+    await key(row(container, "new:2"), "c")
+    expect(said).toEqual([
+      [{ side: "new", start: 2, end: 2 }, "suggest"],
+      [{ side: "new", start: 2, end: 2 }, "comment"],
+    ])
+  })
+
   it("extends a selection with a Shift click, on one side", async () => {
     const said: Array<DiffRange> = []
     const { container } = await render(
