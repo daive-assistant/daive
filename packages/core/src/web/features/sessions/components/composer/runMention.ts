@@ -1,4 +1,11 @@
-import { type LabelledRef, type Subject, subjectKey, type Text } from "@daive/sdk/contracts"
+import {
+  type LabelledRef,
+  type Session,
+  type Subject,
+  subjectKey,
+  type Text,
+  worksAsSubagentOf,
+} from "@daive/sdk/contracts"
 import { rankOptions } from "@daive/sdk/ui"
 import {
   type ActionLook,
@@ -25,10 +32,30 @@ import {
   usesOf,
 } from "../../model/runMentionModel.ts"
 
+/** A row of a `@` shortcut of the core: one it shows without inserting it (`⊘`) is `disabled`. */
+export interface CoreMentionItem extends MentionItem {
+  readonly disabled?: boolean
+}
+
+/** Whether `item` is shown and not taken. */
+export const isDisabledItem = (item: MentionItem): boolean =>
+  "disabled" in item && (item as CoreMentionItem).disabled === true
+
 /** A `@` shortcut of the core: it may say something above its rows (`notice`). */
 export interface CoreMentionProvider extends MentionProvider {
   /** Said above the rows once they are read: why there are none, or what the rows are. */
   readonly notice?: (query: string, items: ReadonlyArray<MentionItem>) => Text | null
+  /** Its title above the rows, from the session and the labels of what it works on. */
+  readonly heading?: (context: {
+    readonly session: Session
+    readonly worksOn: ReadonlyArray<string>
+  }) => Text
+  /** Said under the rows, once there are some. */
+  readonly hint?: Text
+  /** Said when its rows could not be read. */
+  readonly failed?: Text
+  /** Its rows are read from the server: lines of a skeleton stand for them meanwhile. */
+  readonly skeleton?: boolean
 }
 
 /**
@@ -46,7 +73,8 @@ const NO_ITEMS: ReadonlyArray<MentionItem> = []
  * from the conversation (`runChoicesOf`: those on what the session works on first, then the most
  * used), each with its kind, its name and the target it would take, or its problems. Choosing one
  * leaves the message and opens my card on it (`onPick`). With no action of mine yet, a row per
- * kind that knows where a new one is written (`ActionLook.create`). Never an unlisted action.
+ * kind that knows where a new one is written (`ActionLook.create`). Never an unlisted action, nor
+ * one of a kind whose actions work as subagents (`ActionKindInfo.subagents`): those are `@agent-`.
  */
 export const runMentionOf = ({
   session,
@@ -91,7 +119,11 @@ export const runMentionOf = ({
                 : [],
               (id) => known.find((one) => one.id === id)?.name ?? id,
             )
-      const { launchables, actionKinds } = catalog.value
+      const { actionKinds } = catalog.value
+      // From a session, an agent works in its conversation (`@agent-`), never apart.
+      const launchables = catalog.value.launchables.filter(
+        (one) => !worksAsSubagentOf(actionKinds, one.subject.kind),
+      )
       const looked = looks()
       // What I typed ranks them again: by label, then by name and description.
       const choices = rankOptions(
@@ -128,9 +160,9 @@ export const runMentionOf = ({
       })
       if (!noActionYet(launchables)) return AsyncResult.success(items)
       // Nothing of mine yet: where each listed kind writes a new one.
-      const create = actionKinds.flatMap(({ kind }): ReadonlyArray<MentionItem> => {
+      const create = actionKinds.flatMap(({ kind, subagents }): ReadonlyArray<MentionItem> => {
         const made = looked.get(kind)?.value.create
-        return made === undefined
+        return made === undefined || subagents === true
           ? []
           : [
               {

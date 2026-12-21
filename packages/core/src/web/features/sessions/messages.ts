@@ -725,5 +725,13 @@ export const SessionsWebMessages = defineMessages("web.sessions", {
     "subagent.done": "Done",
     "subagent.failed": "Failed",
     "subagent.stopped": "Stopped by me",
+    "mention.label": "Run one of my agents here",
+    "mention.subagents": (p: { target: string }) => `Subagents · on ${p.target}`,
+    "mention.thisWorkspace": "this workspace",
+    "mention.thisWorktree": "this worktree",
+    "mention.none": "No agent works on what this session works on.",
+    "mention.hint": "Runs here, inside this conversation",
+    "mention.failed": "Daive could not list the subagents.",
+    "mention.shadowed": "Shadowed by a Claude Code agent of the same name",
   },
 })

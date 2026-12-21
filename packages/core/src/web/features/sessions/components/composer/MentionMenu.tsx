@@ -1,6 +1,6 @@
 import type { PathCompletion, Session, Text } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
-import { Kbd, Spinner } from "@daive/sdk/ui"
+import { Kbd, Skeleton, Spinner } from "@daive/sdk/ui"
 import {
   type Contributed,
   type IconComponent,
@@ -29,7 +29,7 @@ import {
   modeOf,
   pathMention,
 } from "../../model/mentionModel.ts"
-import type { CoreMentionProvider } from "./runMention.ts"
+import { type CoreMentionProvider, isDisabledItem } from "./runMention.ts"
 
 /** What the composer asks of the list while it shows. */
 export interface MentionMenuHandle {
@@ -47,6 +47,8 @@ interface Row {
   readonly kind?: string | undefined
   /** A path or a prefix, as typed: in the code font. */
   readonly mono?: boolean
+  /** Shown, never taken: Enter and a click do nothing (a subagent Claude Code shadows). */
+  readonly disabled?: boolean
   readonly choose: () => void
 }
 
@@ -86,7 +88,7 @@ export const MentionMenu = ({
 }: {
   readonly session: Session
   readonly token: MentionToken
-  /** The core's own first (`@run-`), then the plugins'. */
+  /** The core's own first (`@run-`, `@agent-`), then the plugins'. */
   readonly providers: ReadonlyArray<Contributed<CoreMentionProvider>>
   /** The id of the list, which the field names in `aria-controls`. */
   readonly listId: string
@@ -135,6 +137,10 @@ export const MentionMenu = ({
         : null,
   )
   const context = (): MentionContext => ({ session, host, targets })
+  // The labels of what the session works on, for the title of a shortcut of the core.
+  const worksOnLabels = AsyncResult.isSuccess(worksOn)
+    ? worksOn.value.filter((one) => one.certainty !== "guessed").map((one) => one.target.label)
+    : []
 
   const shortcutRows: ReadonlyArray<Row> =
     mode._tag === "Paths" && !mode.query.includes("/")
@@ -162,7 +168,9 @@ export const MentionMenu = ({
                   : typeof item.meta === "string"
                     ? item.meta
                     : text(item.meta),
+              disabled: isDisabledItem(item),
               choose: () => {
+                if (isDisabledItem(item)) return
                 onReplace(item.insert ?? "")
                 if (item.run === undefined) return
                 try {
@@ -218,7 +226,8 @@ export const MentionMenu = ({
         return true
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
-        rows[at]?.choose()
+        const row = rows[at]
+        if (row?.disabled !== true) row?.choose()
         return true
       }
       return false
@@ -226,21 +235,32 @@ export const MentionMenu = ({
   }))
 
   const heading =
-    mode._tag === "Shortcut" ? text(mode.provider.contributed.value.label) : t("mentionPaths")
+    mode._tag === "Shortcut"
+      ? text(
+          provider?.heading?.({ session, worksOn: worksOnLabels }) ??
+            mode.provider.contributed.value.label,
+        )
+      : t("mentionPaths")
+  // A shortcut read from the server stands its rows with a skeleton while it reads them.
+  const skeleton = provider?.skeleton === true && searching && rows.length === 0
   // What a shortcut of the core says of its rows once read ("No action yet.").
   const notice =
     provider?.notice !== undefined && settled && AsyncResult.isSuccess(items)
       ? provider.notice(query, items.value)
       : null
   const status = AsyncResult.isFailure(found)
-    ? t("mentionFailed")
-    : searching && rows.length === 0
-      ? t("mentionSearching")
-      : notice !== null
-        ? text(notice)
-        : rows.length === 0
-          ? t(mode._tag === "Shortcut" ? "mentionNoItem" : "mentionNoPath")
-          : null
+    ? provider?.failed === undefined
+      ? t("mentionFailed")
+      : text(provider.failed)
+    : skeleton
+      ? null
+      : searching && rows.length === 0
+        ? t("mentionSearching")
+        : notice !== null
+          ? text(notice)
+          : rows.length === 0
+            ? t(mode._tag === "Shortcut" ? "mentionNoItem" : "mentionNoPath")
+            : null
 
   return (
     <div className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col overflow-hidden rounded-xl border border-field-line bg-overlay text-primary shadow-md">
@@ -257,6 +277,13 @@ export const MentionMenu = ({
           {t("mentionClose")}
         </span>
       </div>
+      {skeleton ? (
+        <div aria-busy className="flex flex-col gap-2 px-3 py-2.5">
+          <Skeleton className="h-4 w-3/5" />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-2/5" />
+        </div>
+      ) : null}
       {status === null ? null : (
         <p role="status" className="px-3 py-2.5 text-small text-secondary">
           {status}
@@ -279,12 +306,17 @@ export const MentionMenu = ({
                 role="option"
                 tabIndex={-1}
                 aria-selected={index === at}
+                aria-disabled={row.disabled === true ? true : undefined}
                 data-highlighted={index === at ? "" : undefined}
                 // The field keeps the focus: a click on a row must not take it.
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseMove={() => index !== at && setActive(index)}
                 onClick={() => row.choose()}
-                className="flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-body select-none data-highlighted:bg-hover"
+                className={
+                  row.disabled === true
+                    ? "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-body text-tertiary select-none data-highlighted:bg-hover"
+                    : "flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-body select-none data-highlighted:bg-hover"
+                }
               >
                 <Icon aria-hidden className="size-4 shrink-0 text-secondary" />
                 {row.kind === undefined ? null : <span className="sr-only">{row.kind} </span>}
@@ -306,6 +338,11 @@ export const MentionMenu = ({
             )
           })}
         </div>
+      )}
+      {provider?.hint === undefined || rows.length === 0 ? null : (
+        <p className="border-t border-subtle px-3 py-1.5 text-small text-tertiary">
+          {text(provider.hint)}
+        </p>
       )}
     </div>
   )
