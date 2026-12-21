@@ -91,7 +91,8 @@ export const missingLinkOf = (
  * The gap of `issue`, at most one, `start` before `link`. `start`: a run on it, or a linked
  * worktree or merge request, while Linear says triage, backlog or unstarted: its team's start
  * state, and me when nobody has it. `link`: a linked address missing among its attachments since
- * `seenSince`, for 10 minutes at least (`null`: not seen missing yet). Pure.
+ * `seenSince`, for 10 minutes at least (`null`: not seen missing yet). A gap I ignored
+ * (`ignored`) is silent, and the other one may show: an ignored `start` never hides a `link`. Pure.
  */
 export const gapOf = (
   issue: Pick<Issue, "key" | "state" | "assignee" | "attachments">,
@@ -99,17 +100,25 @@ export const gapOf = (
   team: TeamFlow | null,
   seenSince: number | null,
   now: number,
+  ignored: (gap: Gap) => boolean = () => false,
 ): Gap | null => {
   if (NOT_STARTED_TYPES.includes(issue.state.type)) {
     const move = startMoveOf(issue, team)
     const evidence = startEvidenceOf(issue, work)
     if (move !== null && evidence !== null) {
-      return { kind: "start", to: move.to, assignMe: move.assignMe, attach: null, ...evidence }
+      const start: Gap = {
+        kind: "start",
+        to: move.to,
+        assignMe: move.assignMe,
+        attach: null,
+        ...evidence,
+      }
+      if (!ignored(start)) return start
     }
   }
   const link = missingLinkOf(issue, work)
   if (link === null || seenSince === null || now - seenSince < LINK_DELAY_MS) return null
-  return {
+  const gap: Gap = {
     kind: "link",
     to: null,
     assignMe: false,
@@ -117,6 +126,7 @@ export const gapOf = (
     evidence: link.evidence,
     certain: link.certain,
   }
+  return ignored(gap) ? null : gap
 }
 
 /** What a gap proposes, as `ignored.json` names it: a state's id, or an address. */

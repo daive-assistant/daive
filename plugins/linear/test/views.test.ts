@@ -149,4 +149,37 @@ describe("my views of the issues", () => {
         assert.strictEqual(yield* fs.readFileString(path.join(views, "broken.json")), "{ not json")
       }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.live("a folder rule that cannot be read is named on the page, and left as it is", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeLinear
+      const folder = yield* home
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const rules = path.join(folder, "authored", "linear", "folders")
+      yield* Effect.gen(function* () {
+        yield* connect(fake.url)
+        yield* copied
+        const plugin = yield* pluginClient(LinearPlugin)
+        // A rule that works, one a conflict broke, and one whose repository is no repository.
+        yield* plugin.SaveFolderRule({ filter: "team:ENG", repository: "git.example.com/acme/app" })
+        yield* fs.writeFileString(path.join(rules, "broken.json"), "<<<<<<< HEAD\n{")
+        const wrong = JSON.stringify({ version: 1, filter: "team:WEB", repository: "acme web" })
+        yield* fs.writeFileString(path.join(rules, "wrong.json"), wrong)
+        const named = yield* until(
+          plugin.WatchLinear(),
+          (state) => (readyOf(state)?.unreadableFolders.length ?? 0) === 2,
+        )
+        assert.deepStrictEqual(
+          readyOf(named)?.unreadableFolders.map((one) => one.file),
+          ["folders/broken.json", "folders/wrong.json"],
+        )
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(rules, "broken.json")),
+          "<<<<<<< HEAD\n{",
+        )
+        assert.strictEqual(yield* fs.readFileString(path.join(rules, "wrong.json")), wrong)
+      }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN], home: folder })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

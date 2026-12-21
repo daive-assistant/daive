@@ -229,12 +229,12 @@ const Behind = ({ count, onUpdate }: { readonly count: number; readonly onUpdate
   )
 }
 
-/** The files of `views/` that cannot be read: each named, the others working. */
+/** The files of `views/` and `folders/` that cannot be read: each named, the others working. */
 const UnreadableViews = ({ ready }: { readonly ready: Ready }) => {
   const t = useT(LinearMessages)
   return (
     <>
-      {ready.unreadableViews.map((one) => (
+      {[...ready.unreadableViews, ...ready.unreadableFolders].map((one) => (
         <Banner key={one.file} tone="waiting">
           {t("views.unreadable", { file: one.file })}
         </Banner>

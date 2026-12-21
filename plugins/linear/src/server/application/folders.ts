@@ -1,6 +1,18 @@
-import { type FilterNode, parseFilter, Refused, type Workspace } from "@daive/sdk/contracts"
-import { type AuthoredFilesEnv, makeAuthoredFiles, Runs, Workspaces } from "@daive/sdk/server"
-import { Clock, Effect, Schema, type Scope, Stream } from "effect"
+import {
+  type FilterNode,
+  literal,
+  parseFilter,
+  Refused,
+  type Workspace,
+} from "@daive/sdk/contracts"
+import {
+  type AuthoredFilesEnv,
+  type AuthoredFolder,
+  makeAuthoredFiles,
+  Runs,
+  Workspaces,
+} from "@daive/sdk/server"
+import { Clock, Effect, Schema, type Scope, Stream, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
   branchNames,
@@ -11,6 +23,7 @@ import {
   issueMatches,
   openBlockersOf,
   type StartsFrom,
+  type UnreadableFile,
 } from "../../shared/index.ts"
 import {
   type FolderChoice,
@@ -66,9 +79,35 @@ export interface Folders {
   readonly startsFrom: (issue: Issue) => Effect.Effect<StartsFrom | null>
 }
 
+/**
+ * The rules of the folder that cannot be read, each named as the repository has it
+ * (`folders/<id>.json`), with why: a file that is not one, a filter that does not read, a
+ * repository that is not a host and a path. Pure.
+ */
+export const unreadableRulesOf = (
+  folder: AuthoredFolder<FolderRuleFile>,
+): ReadonlyArray<UnreadableFile> => {
+  const named = (file: { readonly id: string; readonly file: string }) =>
+    `folders/${file.file.split(/[\\/]/).at(-1) ?? `${file.id}.json`}`
+  const unreadable = folder.unreadable.map((one) => ({
+    file: named(one),
+    reason: literal(one.reason),
+  }))
+  for (const file of folder.files) {
+    const parsed = parseFilter(ISSUE_FILTER, file.value.filter)
+    if (parsed._tag !== "Ok") unreadable.push({ file: named(file), reason: parsed.error.message })
+    else if (!isRepository(file.value.repository.trim())) {
+      unreadable.push({ file: named(file), reason: M.text("folder.refused.repository") })
+    }
+  }
+  return unreadable.toSorted((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+}
+
 export const makeFolders = (input: {
   readonly sync: Sync
   readonly following: Following
+  /** Where the rules that cannot be read are kept, for the page to name them. */
+  readonly unreadable: SubscriptionRef.SubscriptionRef<ReadonlyArray<UnreadableFile>>
 }): Effect.Effect<Folders, never, AuthoredFilesEnv | Runs | Workspaces | Scope.Scope> =>
   Effect.gen(function* () {
     const { sync, following } = input
@@ -77,6 +116,11 @@ export const makeFolders = (input: {
       schema: FolderRuleFile,
       version: 1,
     })
+    // A rule that cannot be read is named, never rewritten; the others work.
+    yield* files.changes.pipe(
+      Stream.runForEach((folder) => SubscriptionRef.set(input.unreadable, unreadableRulesOf(folder))),
+      Effect.forkScoped,
+    )
     const runs = yield* Runs
     const workspaces = yield* Workspaces
     const clock = yield* Clock.Clock

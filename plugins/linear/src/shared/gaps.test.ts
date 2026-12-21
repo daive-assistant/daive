@@ -180,4 +180,19 @@ describe("an ignored gap", () => {
     expect(isIgnored(ignored, "issue-eng-36", gap)).toBe(false)
     expect(isIgnored(ignored, "issue-eng-35", { ...gap, to: REVIEW })).toBe(false)
   })
+
+  it("start ignored: a link missing for 10 minutes is still proposed, until ignored too", () => {
+    const ignored = [{ id: "issue-eng-35", kind: "start" as const, to: "progress" }]
+    const off = (one: Parameters<typeof isIgnored>[2]) => isIgnored(ignored, "issue-eng-35", one)
+    const busy = work({ activity, ends: [mergeRequest()] })
+    const gap = gapOf(anIssue(), busy, TEAM, NOW - LINK_DELAY_MS, NOW, off)
+    expect(gap).toMatchObject({ kind: "link", attach: { url: MR_URL } })
+    expect(gapOf(anIssue(), busy, TEAM, NOW - 9 * 60_000, NOW, off)).toBeNull()
+    const both = [...ignored, { id: "issue-eng-35", kind: "link" as const, to: MR_URL }]
+    expect(
+      gapOf(anIssue(), busy, TEAM, NOW - LINK_DELAY_MS, NOW, (one) =>
+        isIgnored(both, "issue-eng-35", one),
+      ),
+    ).toBeNull()
+  })
 })
