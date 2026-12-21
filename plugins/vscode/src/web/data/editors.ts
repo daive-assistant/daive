@@ -41,6 +41,39 @@ export const frameUrlOf = (
 /** Adds the Daive extension to my editor: only my click calls it. */
 export const addCompanionAtom = VsCodeClient.mutation("AddCompanion")
 
+/** Copies my VS Code settings again into the profile beside the conversation. */
+export const copySettingsAtom = VsCodeClient.mutation("UseMySettings")
+
+/**
+ * Copies my VS Code settings again, from outside a component: through the app's registry, its
+ * outcome told by a toast.
+ */
+export const copyMySettings = (registry: AtomRegistry.AtomRegistry, host: Host | null): void => {
+  const release = registry.mount(copySettingsAtom)
+  registry.set(copySettingsAtom, { payload: undefined })
+  void Effect.runPromiseExit(
+    AtomRegistry.getResult(registry, copySettingsAtom, { suspendOnWaiting: true }),
+  ).then((exit) => {
+    release()
+    if (host === null) return
+    if (Exit.isSuccess(exit)) {
+      host.toast({
+        title: VsCodeMessages.text("settings.copiedNow", { count: exit.value.copied }),
+        tone: "success",
+      })
+      return
+    }
+    const refused = Exit.findErrorOption(exit)
+    host.toast({
+      title: VsCodeMessages.text("settings.copyFailed"),
+      ...(refused._tag === "Some" && refused.value._tag === "Refused"
+        ? { body: refused.value.message }
+        : {}),
+      tone: "danger",
+    })
+  })
+}
+
 /** Says that this page got the focus: the next ask of an editor is its. */
 export const focusedAtom = VsCodeClient.mutation("Focused")
 

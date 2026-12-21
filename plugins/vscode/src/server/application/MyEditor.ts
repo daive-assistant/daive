@@ -29,7 +29,7 @@ export const Mine = Schema.Struct({
 })
 export type Mine = typeof Mine.Type
 
-const MINE_FILE = {
+export const MINE_FILE = {
   schema: Mine,
   version: 1,
   empty: { version: 1, from: null, at: null, companion: null },

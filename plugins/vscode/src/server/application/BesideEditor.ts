@@ -25,7 +25,6 @@ import { VsCodeMessages } from "../../messages.ts"
 import { type Beside, MIN_CODE_SERVER } from "../../shared/index.ts"
 import { CompanionSocket } from "../adapters/CompanionSocket.ts"
 import {
-  BESIDE_DEFAULTS,
   type BesidePaths,
   besidePathsOf,
   CODE_SERVER_COOKIES,
@@ -33,7 +32,6 @@ import {
   framePathOf,
   installArgsOf,
   isOlder,
-  machineSettingsOf,
   serveArgsOf,
   serverVersionOf,
   versionArgsOf,
@@ -42,6 +40,7 @@ import { COMPANION_NAME, COMPANION_PUBLISHER } from "../domain/manifest.ts"
 import { Programs } from "../ports/Programs.ts"
 import { CompanionPackage } from "./CompanionPackage.ts"
 import { Companions } from "./Companions.ts"
+import { MySettings } from "./MySettings.ts"
 
 /** `gate.json`: the port of the last door, asked for again at each start, so that the origin stays. */
 const Gate = Schema.Struct({ version: Schema.Literal(1), port: Schema.NullOr(Schema.Int) })
@@ -118,6 +117,7 @@ export class BesideEditor extends Context.Service<
       const companions = yield* Companions
       const socket = yield* CompanionSocket
       const companion = yield* CompanionPackage
+      const mySettings = yield* MySettings
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const gateFile = yield* (yield* PluginFiles).file("gate.json", GATE_FILE).pipe(Effect.orDie)
@@ -182,13 +182,10 @@ export class BesideEditor extends Context.Service<
       /** The profile as Daive starts it: its folders, `Machine/settings.json`, the extension. */
       const prepare = (program: string) =>
         Effect.gen(function* () {
-          yield* fs.makeDirectory(path.join(paths.userData, "Machine"), { recursive: true })
           yield* fs.makeDirectory(paths.extensions, { recursive: true })
           yield* fs.writeFileString(paths.config, CODE_SERVER_YAML)
-          yield* fs.writeFileString(
-            path.join(paths.userData, "Machine", "settings.json"),
-            machineSettingsOf(BESIDE_DEFAULTS),
-          )
+          // My settings once, then Daive's defaults beside them (`Machine/settings.json`).
+          yield* mySettings.prepare
           const { hash } = yield* companion.package
           if (yield* installed(hash)) return true
           const added = yield* programs.output(program, installArgsOf(paths, yield* companion.vsix))

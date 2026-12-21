@@ -9,6 +9,7 @@ import {
   type EditorWindow,
   type OpenAt,
   PROGRAMS,
+  type Program,
   VsCode,
 } from "../../shared/index.ts"
 import { type FoundProgram, PROGRAM_NAMES, Programs } from "../ports/Programs.ts"
@@ -16,6 +17,7 @@ import { BesideEditor } from "./BesideEditor.ts"
 import { CompanionPackage } from "./CompanionPackage.ts"
 import { Companions } from "./Companions.ts"
 import { MyEditor } from "./MyEditor.ts"
+import { type Copied, MySettings } from "./MySettings.ts"
 
 /** What the setting `where` asks for. */
 type Where = "auto" | "beside" | "window"
@@ -60,6 +62,8 @@ export class Editors extends Context.Service<
     readonly stopBeside: Effect.Effect<void>
     /** Adds the Daive extension to my editor; only my click calls it. */
     readonly addCompanion: Effect.Effect<void, Refused>
+    /** Copies my VS Code settings again into the profile beside the conversation; how many files. */
+    readonly useMySettings: Effect.Effect<number, Refused>
     /** What the windows ask of the page `client`. */
     readonly asks: (client: string) => Stream.Stream<EditorAsk>
     /** The page `client` got the focus. */
@@ -87,6 +91,7 @@ export class Editors extends Context.Service<
       const context = yield* PluginContext
       const companions = yield* Companions
       const beside = yield* BesideEditor
+      const mySettings = yield* MySettings
       const { hash } = yield* (yield* CompanionPackage).package
       const scope = yield* Effect.scope
 
@@ -100,6 +105,7 @@ export class Editors extends Context.Service<
         windows: ReadonlyArray<EditorWindow>,
         added: string | null,
         besideNow: Beside,
+        copied: Copied | null,
       ): EditorsState => ({
         beside: besideNow,
         mine:
@@ -114,7 +120,10 @@ export class Editors extends Context.Service<
         looked: [...PROGRAMS],
         windows,
         where: whereOf(setting, besideNow),
-        copied: null,
+        copied:
+          copied === null
+            ? null
+            : { from: PROGRAM_NAMES[copied.from as Program] ?? copied.from, at: copied.at },
         rendezvous: context.mode === "production" ? null : companions.rendezvous,
       })
 
@@ -144,10 +153,11 @@ export class Editors extends Context.Service<
           companions.windows,
           mine.added,
           beside.state,
+          mySettings.copied,
         ).pipe(
           Stream.filter(([program]) => program !== undefined),
-          Stream.map(([program, setting, windows, added, besideNow]) =>
-            stateOf(program ?? null, setting, windows, added, besideNow),
+          Stream.map(([program, setting, windows, added, besideNow, copied]) =>
+            stateOf(program ?? null, setting, windows, added, besideNow, copied),
           ),
         ),
         addCompanion: Effect.fn("vscode.Editors.addCompanion")(function* () {
@@ -156,6 +166,9 @@ export class Editors extends Context.Service<
             return yield* new Refused({ message: VsCodeMessages.text("refused.noEditor") })
           }
           yield* mine.addCompanion(editor)
+        })(),
+        useMySettings: Effect.fn("vscode.Editors.useMySettings")(function* () {
+          return yield* mySettings.again
         })(),
         asks: companions.asks,
         focused: Effect.fn("vscode.Editors.focused")(function* (client) {
