@@ -129,12 +129,64 @@ const inputs = (more: Partial<AttentionInputsValue>): AttentionInputsValue => ({
   sessions: [],
   runs: [],
   notices: [],
+  reviews: [],
   ...more,
 })
 
 const ids = (facts: ReadonlyArray<Fact>) => facts.map((fact) => fact.id)
 
 describe("factsOf", () => {
+  it("tells a review Claude answered while notes of it are open, in place of the answer", () => {
+    const review = {
+      session: "s",
+      id: "rv_k3x9m2q7wd",
+      round: 1,
+      answeredAt: 40,
+      open: 3,
+      changed: 2,
+    }
+    const told = notice("n", "session.finished", "session:s")
+    const facts = factsOf(inputs({ sessions: [session("s")], notices: [told], reviews: [review] }))
+    assert.deepStrictEqual(ids(facts), ["review:s:rv_k3x9m2q7wd@40"])
+    const [line] = facts
+    assert.deepStrictEqual(line?.source, { _tag: "Review", session: "s", round: 1 })
+    assert.strictEqual(line?.group, "review")
+    assert.strictEqual(line?.done, "hide")
+    assert.strictEqual(line?.href, "/sessions/s/changes")
+    assert.strictEqual(line?.since, 40)
+    assert.deepStrictEqual(
+      line?.why,
+      AttentionMessages.text("why.reviewAnswered", { changed: 2, open: 3 }),
+    )
+    // Hidden, it is gone, and the answer does not come back in its place.
+    assert.deepStrictEqual(
+      ids(
+        factsOf(
+          inputs({ sessions: [session("s")], notices: [told], reviews: [review] }),
+          new Set(["review:s:rv_k3x9m2q7wd@40"]),
+        ),
+      ),
+      [],
+    )
+    // Every note settled, a session that works again, or one no longer held: nothing.
+    for (const sessions of [[session("s", { status: "running" })], []]) {
+      assert.deepStrictEqual(ids(factsOf(inputs({ sessions, reviews: [review] }))), [])
+    }
+    assert.deepStrictEqual(
+      ids(factsOf(inputs({ sessions: [session("s")], reviews: [{ ...review, open: 0 }] }))),
+      [],
+    )
+    // A request of the session is its line.
+    assert.deepStrictEqual(
+      ids(
+        factsOf(
+          inputs({ sessions: [session("s", { pending: [request("q")] })], reviews: [review] }),
+        ),
+      ),
+      ["request:s:q"],
+    )
+  })
+
   it("gives a live request its deadline, a parked one the time it parked at", () => {
     const facts = factsOf(
       inputs({

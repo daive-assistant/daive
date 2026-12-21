@@ -23,6 +23,9 @@ export const AttentionMessages = defineMessages("core.attention", {
     "why.sessionCut": "A restart cut its answer",
     "why.sessionFinished": "Its answer is ready",
     "why.runSucceeded": "Its result is ready",
+    /** Claude answered a review I sent: how many of its open notes have lines that moved. */
+    "why.reviewAnswered": (p: { changed: number; open: number }, f: Formatters) =>
+      `Claude answered my review: ${p.changed} of ${f.plural(p.open, { one: `${p.open} note`, other: `${p.open} notes` })} changed`,
     /** A result ready whose receipt flags it: what Daive saw, after what it says. */
     "why.sessionFinishedStale": "Its answer is ready · edited after the last check",
     "why.sessionFinishedFailed": "Its answer is ready · a check failed",

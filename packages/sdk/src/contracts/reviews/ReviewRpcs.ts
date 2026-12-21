@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Refused } from "../values/Refused.ts"
-import { Annotation, NoteId } from "./Annotation.ts"
+import { Annotation, NOTE_BODY_LIMIT, NoteId } from "./Annotation.ts"
 import {
   PlanReview,
   REVIEW_SUMMARY_LIMIT,
@@ -50,6 +50,21 @@ export class ReviewRpcs extends RpcGroup.make(
   }),
   /** Marks `tree`, what the page showed (`SessionReview.tree`), as my last look. */
   Rpc.make("MarkReviewSeen", { payload: { session, tree: TreeId }, error: Refused }),
+  /**
+   * Settles note `n` of the delivered round `round`: `resolved` keeps where its lines are now;
+   * `reopened` also writes a new note in the draft, on the lines of today, that follows it, with
+   * `reply` (its own words when there is none); `open` undoes either, and drops that new note.
+   */
+  Rpc.make("SettleReviewNote", {
+    payload: {
+      session,
+      round: Schema.String,
+      n: Schema.Int,
+      state: Schema.Literals(["resolved", "reopened", "open"]),
+      reply: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(NOTE_BODY_LIMIT))),
+    },
+    error: Refused,
+  }),
   /**
    * My notes on the plan `request` waits on (a `Block` anchor, saved by `SaveReviewNote`), placed on
    * its blocks, and my last round on an earlier plan of the session.

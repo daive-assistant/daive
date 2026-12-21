@@ -24,11 +24,29 @@ import {
  */
 export type Fact = Omit<AttentionItem, "tier" | "snoozedUntil"> & { readonly flagged: boolean }
 
-/** What the desk is computed from: the sessions held, the runs, the core's unread notices. */
+/**
+ * A review of mine that Claude answered, as the reviews read it in its file: its last round
+ * answered (`id`, its number `round`), how many of its notes I did not settle (`open`), and how
+ * many of those have lines that moved since Claude got them (`changed`).
+ */
+export interface AnsweredReviewInput {
+  readonly session: string
+  readonly id: string
+  readonly round: number
+  readonly answeredAt: number
+  readonly open: number
+  readonly changed: number
+}
+
+/**
+ * What the desk is computed from: the sessions held, the runs, the core's unread notices, and the
+ * reviews Claude answered.
+ */
 export interface AttentionInputsValue {
   readonly sessions: ReadonlyArray<Session>
   readonly runs: ReadonlyArray<Run>
   readonly notices: ReadonlyArray<Notification>
+  readonly reviews: ReadonlyArray<AnsweredReviewInput>
 }
 
 /** How long a title may be on a line. */
@@ -159,6 +177,8 @@ const afterPrefix = (key: string | null, prefix: string): string | null =>
  *    goes ahead of the others of its place.
  * 7. Rules 4 to 6 give a session nothing when its root run has a line or works still; a thing
  *    with a request has no line of rules 5 and 6.
+ * 8. A review Claude answered, with notes I did not settle, while its session does not work and
+ *    has no request (unless I hid it): it is the session's line, which then has none of rule 6.
  */
 export const factsOf = (
   inputs: AttentionInputsValue,
@@ -322,6 +342,31 @@ export const factsOf = (
     href: sessionHref(session.id),
   })
 
+  // 8. The reviews Claude answered.
+  const reviewed = new Set<string>()
+  for (const review of inputs.reviews) {
+    const session = sessions.get(review.session)
+    if (session === undefined || review.open === 0) continue
+    if (asking.has(thingOf(session)) || sessionActivityOf(session) !== "ready") continue
+    const id = `review:${session.id}:${review.id}@${review.answeredAt}`
+    reviewed.add(session.id)
+    if (hidden.has(id)) continue
+    facts.push({
+      ...sessionLine(session, {
+        id,
+        group: "review",
+        why: AttentionMessages.text("why.reviewAnswered", {
+          changed: review.changed,
+          open: review.open,
+        }),
+        since: review.answeredAt,
+        done: "hide",
+      }),
+      source: { _tag: "Review", session: session.id, round: review.round },
+      href: `${sessionHref(session.id)}/changes`,
+    })
+  }
+
   // 5 and 6. The sessions: failed, cut, done.
   for (const notice of notices) {
     if (notice.kind !== SESSION_FAILED && notice.kind !== SESSION_FINISHED) continue
@@ -339,7 +384,7 @@ export const factsOf = (
         }),
       )
     }
-    if (notice.kind === SESSION_FINISHED && activity === "ready") {
+    if (notice.kind === SESSION_FINISHED && activity === "ready" && !reviewed.has(session.id)) {
       facts.push(
         sessionLine(session, {
           id: `notice:${notice.id}`,
