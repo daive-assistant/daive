@@ -51,6 +51,8 @@ vi.setConfig({ testTimeout: 60_000 })
 interface Sent {
   function: number
   tool: number
+  /** How many times a write's `leaving` was run: a dry run never lets one leave. */
+  leaving: number
   /** What the body's calls answered, in order. */
   called: Array<Called>
 }
@@ -147,7 +149,12 @@ const probeKind = (sent: Sent): ActionKind => {
   const call = (scope: Parameters<ActionKind["start"]>[0], approved: boolean) =>
     Effect.flatMap(
       Effect.orDie(
-        scope.call({ function: "probe.post", inputs: {}, ...(approved ? { approved } : {}) }),
+        scope.call({
+          function: "probe.post",
+          inputs: {},
+          leaving: Effect.sync(() => void sent.leaving++),
+          ...(approved ? { approved } : {}),
+        }),
       ),
       (called) => Effect.sync(() => void sent.called.push(called)),
     )
@@ -230,7 +237,7 @@ const onApp = <A, E, R>(home: string, sent: Sent, test: Effect.Effect<A, E, R>) 
     return yield* test
   }).pipe(Effect.provide(TestApp({ home })), Effect.scoped)
 
-const fresh = (): Sent => ({ function: 0, tool: 0, called: [] })
+const fresh = (): Sent => ({ function: 0, tool: 0, leaving: 0, called: [] })
 
 /** The request the launch dialog would send for `subject` on the thing, as a dry run. */
 const dryRunOf = (subject: Subject) =>
@@ -288,6 +295,7 @@ describe("a dry run, launched from the launch dialog", () => {
           // Nothing left: neither the function, approved or not, nor the tool.
           assert.strictEqual(sent.function, 0)
           assert.strictEqual(sent.tool, 0)
+          assert.strictEqual(sent.leaving, 0)
           assert.deepStrictEqual(
             sent.called.map((one) => [one.sent, Object.keys(one.outputs).length]),
             [

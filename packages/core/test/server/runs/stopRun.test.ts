@@ -50,6 +50,9 @@ describe("stopRunWith", () => {
             // Ended already: as it is.
             storedRun(0, "run-3", "succeeded", 0, { parent: "run-1", launchedBy: step }),
             storedRun(0, "run-4", "running", 0),
+            // A step still in the queue, which its parent's restart kept: no body, nothing to
+            // interrupt, and it never starts once its parent is stopped.
+            storedRun(0, "run-5", "queued", 0, { parent: "run-1", launchedBy: step }),
           ].map((run) => [run.id, run]),
         ),
       )
@@ -76,8 +79,8 @@ describe("stopRunWith", () => {
       yield* stop("run-1")
       const after = yield* SubscriptionRef.get(runs)
       assert.deepStrictEqual(
-        ["run-1", "run-2", "run-3", "run-4"].map((id) => after.get(id)?.status),
-        ["cancelled", "cancelled", "succeeded", "running"],
+        ["run-1", "run-2", "run-3", "run-4", "run-5"].map((id) => after.get(id)?.status),
+        ["cancelled", "cancelled", "succeeded", "running", "cancelled"],
       )
       assert.deepStrictEqual(order, ["run-1", "run-2"])
       assert.deepStrictEqual(interrupted, ["s-2", "s-1"])

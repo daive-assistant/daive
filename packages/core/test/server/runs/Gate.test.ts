@@ -11,16 +11,16 @@ import {
   TargetUnreachable,
   type Workspace,
 } from "@daive/sdk/contracts"
-import type { ActionKind, TargetKind } from "@daive/sdk/server"
+import { type ActionKind, RunFailed, type RunScope, type TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Option, Stream } from "effect"
+import { Deferred, Effect, Option, Stream, SubscriptionRef } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { gateStateOf } from "../../../src/server/runs/domain/gate.ts"
 import { holdOf } from "../../../src/server/runs/domain/runRecord.ts"
 import { Gate, Launcher, REPLAN_AFTER_MS, RunStore } from "../../../src/server/runs/index.ts"
 import { Quota } from "../../../src/server/sessions/index.ts"
 import { Preferences } from "../../../src/server/settings/index.ts"
-import { keyOf } from "../../helpers.ts"
+import { eventually, keyOf } from "../../helpers.ts"
 import {
   launch,
   onDisk,
@@ -390,6 +390,161 @@ describe("the queue's gate", () => {
           yield* (yield* Launcher).stop(cut.id)
           yield* release(reads.id)
           yield* waitStatus(waits.id, "running")
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      })
+    }),
+  )
+
+  it.live("keeps a step queued when its parent waits and its kind can follow it again", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body, release } = releases()
+      /** A run of `flow` takes one step, `write` on the issue 2, once, and follows it. */
+      const follow = (scope: RunScope) =>
+        Effect.gen(function* () {
+          // The kind's own wait: the flow waits on the world while its step waits for a place.
+          yield* scope.wait({ id: "steps", reason: literal("Its step"), forMe: false })
+          const child = yield* scope.children
+            .launch({
+              subject: { kind: "acme", name: "write" },
+              targets: [issue("2")],
+              inputs: {},
+              place: "own",
+              step: "write#1",
+              once: true,
+            })
+            .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
+          yield* Stream.runDrain(scope.children.follow(child.id))
+          yield* scope.unwait("steps")
+        })
+      const registerFlow = (reattach: boolean) =>
+        Effect.gen(function* () {
+          const catalog = yield* Catalog
+          yield* catalog.registerTargetKind("acme", issueKind(world))
+          yield* catalog.registerActionKind("acme", {
+            kind: "acme",
+            label: literal("Acme"),
+            definitions: Stream.concat(
+              Stream.make([onIssue("flow"), onIssue("write", { effects: "local" })]),
+              Stream.never,
+            ),
+            start: (scope) => (scope.run.subject.name === "flow" ? follow(scope) : body(scope)),
+            ...(reattach ? { reattach: follow } : {}),
+          })
+        })
+      const stepsOf = (parent: string) =>
+        Effect.map(
+          Effect.flatMap(RunStore, (store) => SubscriptionRef.get(store.runs)),
+          (runs) => [...runs.values()].filter((run) => run.parent === parent),
+        )
+      return Effect.gen(function* () {
+        const [holder, flow, step] = yield* Effect.gen(function* () {
+          yield* registerFlow(true)
+          // Another family holds the folder `api`: the step of the flow waits for it.
+          const holder = (yield* mine(workspaces, "write", "1")).run as Run
+          yield* waitStatus(holder.id, "running")
+          const flow = (yield* mine(workspaces, "flow", "3")).run as Run
+          const [step] = yield* eventually(stepsOf(flow.id), (found) => found.length === 1)
+          if (step === undefined) throw new Error("no step")
+          yield* waitStatus(flow.id, "waiting")
+          yield* heldFor(step.id, (reasons) => tags(reasons).includes("Folder"))
+          yield* onDisk(home, holder.id, (it) => it.status === "running")
+          yield* onDisk(home, flow.id, (it) => it.status === "waiting")
+          yield* onDisk(home, step.id, (it) => it.status === "queued")
+          return [holder, flow, step] as const
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const store = yield* RunStore
+          const stored = (id: string) => store.get(id)
+          // Before its kind is back: the flow waits to be followed, its step waits in the queue.
+          assert.deepStrictEqual(
+            [(yield* stored(flow.id)).status, (yield* stored(step.id)).status],
+            ["waiting", "queued"],
+          )
+          yield* registerFlow(true)
+          // Followed again: it takes its step back, never a second, which still waits for `api`.
+          yield* heldFor(step.id, (reasons) => tags(reasons).includes("Folder"))
+          assert.deepStrictEqual(
+            [(yield* stored(flow.id)).status, (yield* stored(step.id)).status],
+            ["waiting", "queued"],
+          )
+          assert.deepStrictEqual(
+            (yield* stepsOf(flow.id)).map((run) => run.id),
+            [step.id],
+          )
+          // The folder given back, the step starts, and the flow ends with it.
+          yield* (yield* Launcher).stop(holder.id)
+          yield* waitStatus(step.id, "running")
+          yield* release(step.id)
+          assert.strictEqual((yield* waitStatus(flow.id, "succeeded")).status, "succeeded")
+          assert.lengthOf(yield* stepsOf(flow.id), 1)
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+      })
+    }),
+  )
+
+  it.live("cuts a step queued when its parent cannot be followed again, with it", () =>
+    withApp((home, workspaces) => {
+      const world = tracker()
+      const { body } = releases()
+      const stepsOf = (parent: string) =>
+        Effect.map(
+          Effect.flatMap(RunStore, (store) => SubscriptionRef.get(store.runs)),
+          (runs) => [...runs.values()].filter((run) => run.parent === parent),
+        )
+      const register = Effect.gen(function* () {
+        const catalog = yield* Catalog
+        yield* catalog.registerTargetKind("acme", issueKind(world))
+        yield* catalog.registerActionKind("acme", {
+          kind: "acme",
+          label: literal("Acme"),
+          definitions: Stream.concat(
+            Stream.make([onIssue("flow"), onIssue("write", { effects: "local" })]),
+            Stream.never,
+          ),
+          start: (scope) =>
+            scope.run.subject.name === "flow"
+              ? Effect.gen(function* () {
+                  yield* scope.wait({ id: "steps", reason: literal("Its step"), forMe: false })
+                  const child = yield* scope.children
+                    .launch({
+                      subject: { kind: "acme", name: "write" },
+                      targets: [issue("2")],
+                      inputs: {},
+                      place: "own",
+                      step: "write#1",
+                    })
+                    .pipe(Effect.mapError((refused) => new RunFailed({ message: refused.message })))
+                  yield* Stream.runDrain(scope.children.follow(child.id))
+                })
+              : body(scope),
+        })
+      })
+      return Effect.gen(function* () {
+        const [flow, step] = yield* Effect.gen(function* () {
+          yield* register
+          const holder = (yield* mine(workspaces, "write", "1")).run as Run
+          yield* waitStatus(holder.id, "running")
+          const flow = (yield* mine(workspaces, "flow", "3")).run as Run
+          const [step] = yield* eventually(stepsOf(flow.id), (found) => found.length === 1)
+          if (step === undefined) throw new Error("no step")
+          yield* waitStatus(flow.id, "waiting")
+          yield* onDisk(home, flow.id, (it) => it.status === "waiting")
+          yield* onDisk(home, step.id, (it) => it.status === "queued")
+          return [flow, step] as const
+        }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const store = yield* RunStore
+          // Back with no way to follow the flow again: it is cut, and its step with it.
+          yield* register
+          const cut = yield* waitStatus(flow.id, "interrupted")
+          const stepCut = yield* waitStatus(step.id, "interrupted")
+          assert.deepStrictEqual(
+            [keyOf(cut.error), keyOf(stepCut.error), (yield* store.get(step.id)).status],
+            ["core.run.interruptedByRestart", "core.run.interruptedByRestart", "interrupted"],
+          )
         }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
       })
     }),

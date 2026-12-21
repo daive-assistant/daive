@@ -150,6 +150,10 @@ export class StoreReads extends Context.Service<StoreReads, RunStores>()(
           }
           yield* sources.refreshOf(owner, name)
         }),
+        refreshRow: Effect.fn("store.StoreReads.refreshRow")(function* (kind, id) {
+          const named = yield* kindNamed(kind)
+          return yield* sources.refreshRowOf(named.owner, named.kind.name, id)
+        }),
       })
     }),
   )

@@ -25,6 +25,7 @@ import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, Fiber, FileSystem, Layer, Schedule, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Events } from "../../../src/server/events/index.ts"
+import { Runs } from "../../../src/server/runs/index.ts"
 import { PauseTiming } from "../../../src/server/sessions/index.ts"
 import {
   ClaudeCodeCalls,
@@ -1252,5 +1253,137 @@ describe("runs across a restart of Daive", () => {
         }).pipe(Effect.provide(daive), Effect.scoped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+})
+
+describe("a run's steps across a restart of Daive", () => {
+  /** The steps of the run `parent`, as the runs keep them. */
+  const stepsOf = (parent: string) =>
+    Effect.map(
+      Effect.flatMap(Runs, (runs) => first(runs.changes({ parent, limit: 50 }))),
+      (listed) => listed.map((one) => one.id),
+    )
+
+  /**
+   * A flow takes one step, `work#1`, once, and follows it; a run of `work` is the step. What the
+   * kind does when it is entered again (resumed or followed again) is the same for the flow: it
+   * takes its step back, resumes it when a restart cut it, and follows it to the end.
+   */
+  const flowOf = (
+    step: (scope: RunScope) => Effect.Effect<void>,
+    taken: Array<string> = [],
+  ): {
+    readonly start: Body
+    readonly again: (scope: RunScope) => Effect.Effect<void>
+  } => {
+    const again = (scope: RunScope) =>
+      Effect.gen(function* () {
+        if (scope.run.subject.name === "work") return yield* step(scope)
+        yield* scope.wait({ id: "steps", reason: literal("Its step"), forMe: false })
+        const child = yield* scope.children
+          .launch({
+            subject: { kind: "acme", name: "work" },
+            targets: [],
+            inputs: {},
+            place: "parent",
+            step: "work#1",
+            once: true,
+          })
+          .pipe(Effect.orDie)
+        taken.push(child.id)
+        if (child.status === "interrupted") yield* Effect.orDie(scope.children.resume(child.id))
+        yield* Stream.runDrain(scope.children.follow(child.id))
+        yield* scope.unwait("steps")
+      })
+    return { start: again, again }
+  }
+
+  it.live("a stop between a step's launch and its journal leaves one step, taken back", () =>
+    withHome(({ home, workspace, daive }) =>
+      Effect.gen(function* () {
+        const [flow, first] = yield* Effect.gen(function* () {
+          // The first body launches its step and is cut before it writes anything of it.
+          const { start } = flowOf(() => Effect.never)
+          yield* registerAcme({ flow: start, work: start })
+          const id = yield* launch(workspace, "flow")
+          const [step] = yield* eventually(stepsOf(id), (all) => all.length === 1)
+          yield* runWhen(step ?? "", (it) => it.status === "running")
+          yield* onDisk(home, step ?? "", (it) => it.status === "running")
+          yield* onDisk(home, id, (it) => it.status === "waiting")
+          return [id, step ?? ""] as const
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          const taken: Array<string> = []
+          const { start, again } = flowOf((scope) => scope.log("the step goes on"), taken)
+          yield* registerAcme({ flow: start, work: start }, { reattach: again, resume: again })
+          // Followed again, and the step it launched is taken back, never a second one.
+          const done = yield* runWhen(flow, (it) => it.status === "succeeded")
+          assert.deepStrictEqual(done.waits, [])
+          assert.deepStrictEqual(taken, [first])
+          assert.deepStrictEqual(yield* stepsOf(flow), [first])
+          // The step itself was cut by the restart and went on where it was: resumed once.
+          assert.strictEqual((yield* runWhen(first)).status, "succeeded")
+          const chunks = yield* client.WatchRunLog({ id: first, from: 0 }).pipe(
+            Stream.takeUntil((chunk) => chunk.text.includes("the step goes on")),
+            Stream.runCollect,
+            Effect.timeout("10 seconds"),
+          )
+          assert.strictEqual(chunks.map((chunk) => chunk.text).join(""), "the step goes on\n")
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
+  )
+
+  it.live("a step cut in its question goes on with its parent, and asks it once", () =>
+    withHome(({ home, workspace, daive }) =>
+      Effect.gen(function* () {
+        const [flow, first, asked] = yield* Effect.gen(function* () {
+          const { start } = flowOf((scope) => scope.confirm({ preview: PREVIEW }))
+          yield* registerAcme({ flow: start, work: start })
+          const id = yield* launch(workspace, "flow")
+          const [step] = yield* eventually(stepsOf(id), (all) => all.length === 1)
+          const asking = yield* onDisk(home, step ?? "", (it) =>
+            it.waits.some((wait) => wait._tag === "Confirm"),
+          )
+          yield* onDisk(home, id, (it) => it.waits.some((wait) => wait._tag === "Child"))
+          return [
+            id,
+            step ?? "",
+            asking.waits.find((wait) => wait._tag === "Confirm")?.id ?? "",
+          ] as const
+        }).pipe(Effect.provide(daive), Effect.scoped)
+
+        yield* Effect.gen(function* () {
+          const client = yield* coreClient
+          const taken: Array<string> = []
+          // The step asks its question again after a restart; the flow only follows it.
+          const { start, again } = flowOf((scope) => scope.confirm({ preview: PREVIEW }), taken)
+          yield* registerAcme({ flow: start, work: start }, { reattach: again, resume: again })
+          const question = yield* runWhen(first, (it) =>
+            it.waits.some((wait) => wait._tag === "Confirm" && wait.id !== asked),
+          )
+          const parent = yield* runWhen(flow, (it) =>
+            it.waits.some((wait) => wait._tag === "Child"),
+          )
+          // One card, the step's: its parent holds the one line that says so.
+          assert.deepStrictEqual(
+            question.waits.map((wait) => wait._tag),
+            ["Confirm"],
+          )
+          assert.deepStrictEqual(
+            parent.waits.map((wait) => wait._tag).filter((tag) => tag !== "Kind"),
+            ["Child"],
+          )
+          assert.deepStrictEqual(yield* stepsOf(flow), [first])
+          const confirm = question.waits.find((wait) => wait._tag === "Confirm")
+          yield* client.AnswerWait({ run: first, wait: confirm?.id ?? "", allow: true })
+          yield* runWhen(first, (it) => it.status === "succeeded")
+          const done = yield* runWhen(flow, (it) => it.status === "succeeded")
+          assert.deepStrictEqual([done.waits, yield* stepsOf(flow)], [[], [first]])
+        }).pipe(Effect.provide(daive), Effect.scoped)
+      }),
+    ),
   )
 })

@@ -606,6 +606,8 @@ export class Launcher extends Context.Service<
                 reason: WRITE_NOT_LOGGED,
               })
             }
+            // Its kind's last word before it leaves: after my yes and after the line above.
+            if (request.leaving !== undefined) yield* request.leaving
           }
           /** What a result does to the run: outside text marks it, a write's targets are its. */
           const follow = (outputs: Readonly<Record<string, Value>>) =>
@@ -651,7 +653,9 @@ export class Launcher extends Context.Service<
           get: (kind, row) => marking(storeReads.get(kind, row)),
           rows: (query) => marking(storeReads.rows(query)),
           count: (query) => marking(storeReads.count(query)),
+          // Neither marks the run: they read nothing, they only ask the plugins to read again.
           refresh: storeReads.refresh,
+          refreshRow: storeReads.refreshRow,
         }
       }
 
@@ -1534,7 +1538,9 @@ export class Launcher extends Context.Service<
         })
       /**
        * The queued steps of `parent`, which a restart cut: cut with it (`interrupted`), since its
-       * body that would follow them is gone. A step of a run that goes on stays in the queue.
+       * body that would follow them is gone. A step of a run that goes on stays in the queue: a
+       * root's own, and the step of a `waiting` parent whose kind says it can be followed again
+       * (`reattach`), which takes it back by its `step` (`ChildLaunch.once`) and follows it.
        */
       const cutStepsOf = (parent: string) =>
         Effect.gen(function* () {
@@ -2196,13 +2202,25 @@ export class Launcher extends Context.Service<
           return isWithin(yield* realPathOf(path), yield* realPathOf(dir))
         }).pipe(Effect.provideService(FileSystem.FileSystem, fs))
 
+      /** The child of `parent` that was launched as its step `step`, when it has one. */
+      const stepOf = (parent: string, step: string) =>
+        Effect.map(SubscriptionRef.get(store.runs), (runs) =>
+          [...runs.values()].find(
+            (run) =>
+              run.parent === parent &&
+              run.launchedBy._tag === "Run" &&
+              run.launchedBy.step === step,
+          ),
+        )
+
       /**
        * A child of `parentId`, planned without a dialog and launched with `LaunchedBy.Run`. The
        * workspace is the parent's; its inputs keep the trust their parent gave them; its grant is
        * its parent's narrowed, refused past what its tree may start (`refusedBelow`, counted with
        * the launch, under the same lock); it is marked as its parent; it never runs in a plugin's
        * data. Planned with its ancestors alone: refused on a target one of them holds, it waits in
-       * the queue for one another family holds.
+       * the queue for one another family holds. With `once`, the child of the same `step` it already has
+       * is given back instead, planned or not.
        */
       const launchChild = Effect.fn("runs.Launcher.launchChild")(function* (
         parentId: string,
@@ -2211,6 +2229,12 @@ export class Launcher extends Context.Service<
         const parent = yield* store
           .get(parentId)
           .pipe(Effect.mapError((refused) => refusedLaunch([], refused.message)))
+        // Given back before any plan: a body replayed after a restart finds its child as it is
+        // (ended, cut or waiting), whatever it would be planned as now.
+        if (child.once === true) {
+          const there = yield* stepOf(parentId, child.step)
+          if (there !== undefined) return there
+        }
         const workspace = parent.placement.workspace
         const request: LaunchRequest = {
           subject: child.subject,
@@ -2242,6 +2266,11 @@ export class Launcher extends Context.Service<
           Effect.gen(function* () {
             // Counted on the runs kept, under the lock: two steps at once never both take the
             // last place.
+            // Under the lock too: two launches of the same step at once make one child.
+            if (child.once === true) {
+              const there = yield* stepOf(parentId, child.step)
+              if (there !== undefined) return there
+            }
             const ancestors = ancestorsOf(yield* SubscriptionRef.get(store.runs), parent.id)
             const bound = refusedBelow(ancestors)
             if (bound === "depth") {

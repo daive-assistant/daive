@@ -241,7 +241,13 @@ const noStore = () => Effect.die(new Error("no store here"))
 /** No store for the bodies of the runs either: `app/RunStores.rpc.test.ts` reads real ones. */
 const NoStoreReads = Layer.succeed(
   RunStoreReads,
-  RunStoreReads.of({ get: noStore, rows: noStore, count: noStore, refresh: noStore }),
+  RunStoreReads.of({
+    get: noStore,
+    rows: noStore,
+    count: noStore,
+    refresh: noStore,
+    refreshRow: noStore,
+  }),
 )
 
 /** The clock of the bodies, without the core's: it waits on Effect's own. */
