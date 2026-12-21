@@ -4,6 +4,7 @@ import {
   Button,
   DataList,
   Diff,
+  type DiffRange,
   Disclosure,
   diffHunks,
   IconButton,
@@ -111,8 +112,30 @@ export const LayoutSection = () => {
 export const DiffSection = () => {
   const t = useT(MoreGalleryMessages)
   const [mode, setMode] = useState<"unified" | "split">("unified")
+  const [commented, setCommented] = useState<DiffRange | null>(null)
   return (
     <Section title={t("diffs")}>
+      <div className="flex flex-col gap-2">
+        <span className="text-caption text-tertiary">{t("diffCommented")}</span>
+        <Diff
+          hunks={HUNKS}
+          path="src/auth/redirect.ts"
+          onComment={setCommented}
+          maxLines={12}
+          below={
+            commented === null
+              ? undefined
+              : new Map([
+                  [
+                    `${commented.side}:${commented.end}`,
+                    <p key="note" className="text-small text-secondary">
+                      {t("diffNoteOn", { start: commented.start, end: commented.end })}
+                    </p>,
+                  ],
+                ])
+          }
+        />
+      </div>
       <div className="flex flex-col gap-2">
         <span className="text-caption text-tertiary">{t("diffUnified")}</span>
         <Diff

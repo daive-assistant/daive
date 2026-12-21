@@ -133,6 +133,9 @@ export const MoreGalleryMessages = defineMessages("components.gallery.more", {
     diffs: "Diff",
     diffUnified: "Unified, numbered, unchanged lines folded",
     diffSplit: "Side by side (from 960 px)",
+    diffCommented: "commented: a + on hover, c on the focused line, Shift to select",
+    diffNoteOn: (p: { start: number; end: number }) =>
+      p.start === p.end ? `A note on line ${p.start}` : `A note on lines ${p.start} to ${p.end}`,
     diffBare: "Without numbers (read from a transcript)",
     diffCut: "Diff cut: Daive shows at most 400 lines.",
     openOnForge: "See on Forge",

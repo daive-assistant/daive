@@ -69,12 +69,17 @@ export {
 export { hasImport, importEdit, importedNames, type TextEdit } from "./code/tsImports.ts"
 export { CodeBlock, type CodeBlockProps } from "./content/CodeBlock.tsx"
 export { type CodeLanguage, tokenize as tokenizeCode } from "./content/codeTokens.ts"
-export { Diff, type DiffProps } from "./content/Diff.tsx"
+export { DIFF_SELECT_AT_MOST, Diff, type DiffProps, type DiffRange } from "./content/Diff.tsx"
 export {
+  cutHunks,
   type DiffHunk,
   type DiffLine,
   type DiffSegment,
+  type DiffSide,
   diffHunks,
+  diffLineAt,
+  diffLineCount,
+  diffLineKey,
   diffStats,
   foldContext,
   parsePatch,
