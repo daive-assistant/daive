@@ -6,9 +6,11 @@ import {
   isChangedVerdict,
   isGenerated,
   noteIdOf,
+  notesInOrder,
   othersInCheckout,
   quotedOf,
   type ReviewDiffLine,
+  stepNote,
   verdictOf,
   warningOf,
 } from "./reviewModel.ts"
@@ -117,6 +119,59 @@ describe("belowKeyOf", () => {
         note(new FileAnchor({ path: "b.ts" })),
       ]),
     ).toBe(2)
+  })
+})
+
+describe("notesInOrder and stepNote", () => {
+  const on = (id: string, path: string, start: number | null) => ({
+    note: new Annotation({
+      id: `note-${id}`,
+      anchor:
+        start === null
+          ? new FileAnchor({ path })
+          : new LinesAnchor({
+              path,
+              side: "new",
+              start,
+              end: start,
+              quote: ["x"],
+              before: [],
+              after: [],
+            }),
+      body: "why",
+      suggestion: null,
+      createdAt: 0,
+      updatedAt: 0,
+    }),
+  })
+  const order = notesInOrder(
+    ["b.ts", "a.ts"],
+    [
+      on("a-12", "a.ts", 12),
+      on("gone", "z.ts", 1),
+      on("b-3", "b.ts", 3),
+      on("a-file", "a.ts", null),
+      on("a-2", "a.ts", 2),
+    ],
+  )
+
+  it("goes by the list of files, then the line, the whole file first, the files not listed last", () => {
+    expect(order.map((one) => one.note.id.slice(5))).toEqual([
+      "b-3",
+      "a-file",
+      "a-2",
+      "a-12",
+      "gone",
+    ])
+  })
+
+  it("steps to the next or the previous note, around the ends, from the first or the last", () => {
+    expect(stepNote(order, null, 1)?.note.id.slice(5)).toBe("b-3")
+    expect(stepNote(order, null, -1)?.note.id.slice(5)).toBe("gone")
+    expect(stepNote(order, "note-a-2", 1)?.note.id.slice(5)).toBe("a-12")
+    expect(stepNote(order, "note-a-2", -1)?.note.id.slice(5)).toBe("a-file")
+    expect(stepNote(order, "note-gone", 1)?.note.id.slice(5)).toBe("b-3")
+    expect(stepNote([], null, 1)).toBeNull()
   })
 })
 

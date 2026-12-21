@@ -23,7 +23,8 @@ import {
   type PlanVerdict,
   planVerdictOf,
 } from "../model/planModel.ts"
-import { NoteBox } from "./NoteBox.tsx"
+import { noteIdOf } from "../model/reviewModel.ts"
+import { makeOpenBox, NoteBox } from "./NoteBox.tsx"
 
 /**
  * My notes on a plan Claude proposes, on its card (`PlanCard`): a note on a block of it, kept on
@@ -94,9 +95,10 @@ const BlockNote = ({
   )
 }
 
-/** Which block a box is open on, and the note it edits (none for a new one). */
+/** Which block a box is open on, its note's id, and the note it edits (none for a new one). */
 interface Editing {
   readonly block: number
+  readonly id: string
   readonly note: Annotation | null
 }
 
@@ -123,20 +125,27 @@ export const PlanBlocks = ({
   const blocks = useMemo(() => planBlocksOf(body), [body])
   const { byBlock, gone } = useMemo(() => notesByBlock(review?.notes ?? []), [review])
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [open] = useState(makeOpenBox)
   const ready = review !== null && session !== ""
-  const box = (block: number, note: Annotation | null) => (
+  const box = (block: number, id: string, note: Annotation | null) => (
     <NoteBox
+      key={id}
       session={session}
+      id={id}
       anchor={note?.anchor ?? new BlockAnchor(blockAnchorFields(request, blocks, block))}
-      note={note}
+      note={open.kept(id) ?? note}
       title={t("noteBlock")}
-      onClose={() => setEditing(null)}
-      onSaved={() => {
+      box={open}
+      onClose={() => {
+        open.clear()
         setEditing(null)
         onChanged()
       }}
     />
   )
+  // A new note, saved as I type, shows in its box until I close it.
+  const isNewBox = (placed: PlacedPlanNote) =>
+    editing !== null && editing.note === null && editing.id === placed.note.id
   return (
     <div className="flex max-h-[480px] flex-col gap-1 overflow-auto">
       {blocks.map((block, index) => {
@@ -158,38 +167,40 @@ export const PlanBlocks = ({
                   size="sm"
                   label={t("commentBlock")}
                   className="opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100"
-                  onClick={() => setEditing({ block: index, note: null })}
+                  onClick={() =>
+                    setEditing({ block: index, id: noteIdOf(crypto.randomUUID()), note: null })
+                  }
                 />
               ) : null}
             </div>
             {notes.map((placed) =>
-              editing?.note?.id === placed.note.id ? (
-                <div key={placed.note.id}>{box(index, placed.note)}</div>
+              isNewBox(placed) ? null : editing?.note?.id === placed.note.id ? (
+                <div key={placed.note.id}>{box(index, placed.note.id, placed.note)}</div>
               ) : (
                 <BlockNote
                   key={placed.note.id}
                   session={session}
                   placed={placed}
-                  onEdit={() => setEditing({ block: index, note: placed.note })}
+                  onEdit={() => setEditing({ block: index, id: placed.note.id, note: placed.note })}
                   onChanged={onChanged}
                 />
               ),
             )}
             {editing !== null && editing.block === index && editing.note === null
-              ? box(index, null)
+              ? box(index, editing.id, null)
               : null}
           </div>
         )
       })}
       {gone.map((placed) =>
-        editing?.note?.id === placed.note.id ? (
-          <div key={placed.note.id}>{box(-1, placed.note)}</div>
+        isNewBox(placed) ? null : editing?.note?.id === placed.note.id ? (
+          <div key={placed.note.id}>{box(-1, placed.note.id, placed.note)}</div>
         ) : (
           <BlockNote
             key={placed.note.id}
             session={session}
             placed={placed}
-            onEdit={() => setEditing({ block: -1, note: placed.note })}
+            onEdit={() => setEditing({ block: -1, id: placed.note.id, note: placed.note })}
             onChanged={onChanged}
           />
         ),

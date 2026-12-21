@@ -1,4 +1,4 @@
-import type { SessionReview as Review, ReviewBase, Text } from "@daive/sdk/contracts"
+import type { Annotation, SessionReview as Review, ReviewBase, Text } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -29,7 +29,8 @@ import {
   sessionReviewAtom,
 } from "../data/reviews.ts"
 import { ReviewsWebMessages } from "../messages.ts"
-import { filesOf, notesByPath } from "../model/reviewModel.ts"
+import { filesOf, notePathOf, notesByPath, notesInOrder, stepNote } from "../model/reviewModel.ts"
+import { makeOpenBox } from "./NoteBox.tsx"
 import { type Editing, ReviewFile } from "./ReviewFile.tsx"
 import { RoundPanel } from "./RoundPanel.tsx"
 
@@ -103,13 +104,21 @@ const ReviewBar = ({
   session,
   review,
   working,
+  born,
+  flushOpen,
   onChanged,
+  onSent,
   joint,
 }: {
   readonly session: string
   readonly review: Review
   readonly working: boolean
+  /** Notes a box saved that the review read last does not hold yet. */
+  readonly born: ReadonlyArray<Annotation>
+  /** Writes the note of the open box; `true` once nothing is left unsaved. */
+  readonly flushOpen: () => Promise<boolean>
   readonly onChanged: () => void
+  readonly onSent: () => void
   readonly joint: JointReview | undefined
 }) => {
   const t = useT(ReviewsWebMessages)
@@ -129,7 +138,12 @@ const ReviewBar = ({
     }
   }, [saved])
 
-  const notes = review.draft.notes.length
+  const drafted = useMemo(() => {
+    const known = review.draft.notes.map((one) => one.note)
+    const ids = new Set(known.map((note) => note.id))
+    return [...known, ...born.filter((note) => !ids.has(note.id))]
+  }, [review, born])
+  const notes = drafted.length
   const blank = notes === 0 && summary.trim() === ""
 
   const keepSummary = async () => {
@@ -139,15 +153,20 @@ const ReviewBar = ({
     return failure
   }
 
-  /** Keeps the overall note and sends what shows; says the refusal here, and gives it back. */
+  /**
+   * Keeps the note being written and the overall note, then sends what shows; says the refusal
+   * here, and gives it back.
+   */
   const sendNow = async (): Promise<Text | null> => {
-    const failure =
-      (await keepSummary()) ??
-      failureTextOf(await send({ payload: { session, tree: review.tree } }))
+    const failure = !(await flushOpen())
+      ? ReviewsWebMessages.text("notSaved")
+      : ((await keepSummary()) ??
+        failureTextOf(await send({ payload: { session, tree: review.tree } })))
     setFailed(failure)
     if (failure === null) {
       last.current = ""
       setSummary("")
+      onSent()
     }
     onChanged()
     return failure
@@ -201,7 +220,7 @@ const ReviewBar = ({
       )}
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-small text-secondary">
-          {t("notesOnFiles", { notes, files: filesOf(review.draft.notes.map((one) => one.note)) })}
+          {t("notesOnFiles", { notes, files: filesOf(drafted) })}
           {working ? ` · ${t("queueHint")}` : ""}
         </span>
         <TwoStepButton
@@ -309,15 +328,35 @@ export const SessionReview = ({
   const refresh = useAtomRefresh(atom)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  // The open box: what it saved, and its flush, which Send waits for. A note it saved first counts
+  // at once, before the draft is read again.
+  const [born, setBorn] = useState<ReadonlyArray<Annotation>>([])
+  const [box] = useState(() => makeOpenBox((note) => setBorn((before) => [...before, note])))
 
+  // A turn that ends while a box is open reloads nothing: the page says the code moved.
   const readAt = useRef(turnEnd)
-  useEffect(() => {
-    if (turnEnd === readAt.current || editing !== null) return
+  const [moved, setMoved] = useState(false)
+  const reload = () => {
     readAt.current = turnEnd
+    setMoved(false)
+    refresh()
+  }
+  useEffect(() => {
+    if (turnEnd === readAt.current) return
+    if (editing !== null) {
+      setMoved(true)
+      return
+    }
+    readAt.current = turnEnd
+    setMoved(false)
     refresh()
   }, [turnEnd, editing, refresh])
 
   const value = AsyncResult.isSuccess(review) ? review.value : null
+  // Read again, the draft holds them.
+  useEffect(() => {
+    if (value !== null) setBorn([])
+  }, [value])
   const used = value?.base.used ?? null
   const byPath = useMemo(() => notesByPath(value?.draft.notes ?? []), [value])
   const files = value?.diff.files ?? []
@@ -356,6 +395,58 @@ export const SessionReview = ({
     [files, selected, joint],
   )
 
+  // `n` and `p`: the notes of the draft, in the order of the files, then of the lines.
+  const order = useMemo(
+    () =>
+      notesInOrder(
+        files.map((file) => file.path),
+        value?.draft.notes ?? [],
+      ),
+    [files, value],
+  )
+  const [jump, setJump] = useState<{ readonly id: string; readonly at: number } | null>(null)
+  const stepToNote = (by: 1 | -1) => {
+    const next = stepNote(order, jump?.id ?? null, by)
+    if (next === null) return
+    const path = notePathOf(next.note)
+    if (path !== null) setSelected(path)
+    setJump({ id: next.note.id, at: Date.now() })
+  }
+  useEffect(() => {
+    if (jump === null) return
+    // Once its file is drawn: the note, under its line or above the diff.
+    const frame = requestAnimationFrame(() => {
+      const found = document.querySelector<HTMLElement>(
+        `[data-review-note="${CSS.escape(jump.id)}"]`,
+      )
+      found?.scrollIntoView({ block: "center" })
+      found?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump])
+  useShortcut(
+    {
+      id: "reviews.nextNote",
+      keys: joint === undefined ? ["n"] : [],
+      scope: "list",
+      group,
+      label: ReviewsWebMessages.text("nextNote"),
+      run: () => stepToNote(1),
+    },
+    [order, jump, joint],
+  )
+  useShortcut(
+    {
+      id: "reviews.previousNote",
+      keys: joint === undefined ? ["p"] : [],
+      scope: "list",
+      group,
+      label: ReviewsWebMessages.text("previousNote"),
+      run: () => stepToNote(-1),
+    },
+    [order, jump, joint],
+  )
+
   const lost = value?.rounds.filter(
     (entry) => entry.delivery === "lost" && entry.round.restoredAt === null,
   )
@@ -388,7 +479,7 @@ export const SessionReview = ({
           {used === "head" ? t("againstHeadHint") : ""}
         </span>
         <MarkSeen session={session} tree={value?.tree ?? null} onChanged={refresh} />
-        <IconButton icon={RefreshCw} size="sm" label={t("refresh")} onClick={refresh} />
+        <IconButton icon={RefreshCw} size="sm" label={t("refresh")} onClick={reload} />
       </div>
       {used === "head" && turnEnd > 0 ? (
         <Banner tone="warning" variant="inline">
@@ -410,12 +501,24 @@ export const SessionReview = ({
           {t("skipped", { count: value.skipped })}
         </Banner>
       ) : null}
-      {working ? (
+      {moved ? (
         <Banner
           tone="info"
           variant="inline"
           actions={
-            <Button size="sm" icon={RefreshCw} onClick={refresh}>
+            <Button size="sm" icon={RefreshCw} onClick={reload}>
+              {t("refresh")}
+            </Button>
+          }
+        >
+          {t("moved")}
+        </Banner>
+      ) : working ? (
+        <Banner
+          tone="info"
+          variant="inline"
+          actions={
+            <Button size="sm" icon={RefreshCw} onClick={reload}>
               {t("refresh")}
             </Button>
           }
@@ -489,6 +592,7 @@ export const SessionReview = ({
                   file={file}
                   notes={byPath.get(file.path) ?? []}
                   editing={editing}
+                  box={box}
                   onEditing={setEditing}
                   onChanged={refresh}
                 />
@@ -502,7 +606,13 @@ export const SessionReview = ({
           session={session}
           review={value}
           working={working}
+          born={born}
+          flushOpen={box.flush}
           onChanged={refresh}
+          onSent={() => {
+            box.clear()
+            setEditing(null)
+          }}
           joint={joint}
         />
       )}

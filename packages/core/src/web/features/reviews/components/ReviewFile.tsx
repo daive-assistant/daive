@@ -20,8 +20,8 @@ import { FileText, MessageSquarePlus, PencilLine, Trash2 } from "lucide-react"
 import { type ReactNode, useMemo, useState } from "react"
 import { removeReviewNoteAtom } from "../data/reviews.ts"
 import { ReviewsWebMessages } from "../messages.ts"
-import { belowKeyOf, isGenerated, quotedOf } from "../model/reviewModel.ts"
-import { NoteBox } from "./NoteBox.tsx"
+import { belowKeyOf, isGenerated, noteIdOf, quotedOf } from "../model/reviewModel.ts"
+import { NoteBox, type OpenBox } from "./NoteBox.tsx"
 
 type File = CheckoutDiff["files"][number]
 
@@ -31,10 +31,14 @@ export interface PlacedNote {
   readonly place: NotePlacement
 }
 
-/** The box open on the page: a new note on lines or a file, or a note of the draft being edited. */
+/**
+ * The box open on the page: a new note on lines or a file (its id drawn when it opened: once
+ * saved, the draft holds it), or a note of the draft being edited.
+ */
 export type Editing =
   | {
       readonly kind: "new"
+      readonly id: string
       readonly path: string
       readonly key: string | null
       readonly anchor: Anchor
@@ -76,7 +80,11 @@ const NoteView = ({
   const [pending, setPending] = useState(false)
   const { note, place } = placed
   return (
-    <article className="flex max-w-2xl flex-col gap-1.5 rounded-md border border-default bg-raised px-3 py-2">
+    <article
+      data-review-note={note.id}
+      tabIndex={-1}
+      className="flex max-w-2xl flex-col gap-1.5 rounded-md border border-default bg-raised px-3 py-2 focus-visible:outline-2 focus-visible:outline-focus"
+    >
       <header className="flex items-center gap-2">
         <span className="flex-1 text-caption text-secondary">
           {note.follows === undefined
@@ -126,6 +134,7 @@ export const ReviewFile = ({
   file,
   notes,
   editing,
+  box: open,
   onEditing,
   onChanged,
 }: {
@@ -133,6 +142,8 @@ export const ReviewFile = ({
   readonly file: File
   readonly notes: ReadonlyArray<PlacedNote>
   readonly editing: Editing | null
+  /** What the page keeps of the open box: its saves, its flush. */
+  readonly box: OpenBox
   readonly onEditing: (editing: Editing | null) => void
   readonly onChanged: () => void
 }) => {
@@ -144,25 +155,28 @@ export const ReviewFile = ({
   const lines = useMemo(() => hunks.flatMap((hunk) => hunk.lines), [hunks])
   const drawn = useMemo(() => new Set(lines.flatMap((line) => diffLineKey(line) ?? [])), [lines])
 
-  const saved = () => {
+  const closed = () => {
+    open.clear()
     onEditing(null)
     onChanged()
   }
-  const box = (anchor: Anchor, note: Annotation | null, suggesting = false) => (
+  // The box opens on what it saved last, when I come back to its file.
+  const box = (id: string, anchor: Anchor, note: Annotation | null, suggesting = false) => (
     <NoteBox
-      key={note?.id ?? "new"}
+      key={id}
       session={session}
+      id={id}
       anchor={anchor}
-      note={note}
+      note={open.kept(id) ?? note}
       title={titleOf(anchor)}
       suggesting={suggesting}
-      onClose={() => onEditing(null)}
-      onSaved={saved}
+      box={open}
+      onClose={closed}
     />
   )
   const shown = (placed: PlacedNote) =>
     editing?.kind === "edit" && editing.id === placed.note.id ? (
-      box(placed.note.anchor, placed.note)
+      box(placed.note.id, placed.note.anchor, placed.note)
     ) : (
       <NoteView
         key={placed.note.id}
@@ -177,18 +191,19 @@ export const ReviewFile = ({
   const under = new Map<string, Array<ReactNode>>()
   const above: Array<ReactNode> = []
   for (const placed of notes) {
+    // A new note already saved shows in its box, still open.
+    if (editing?.kind === "new" && editing.id === placed.note.id) continue
     const key = belowKeyOf(placed.note, placed.place)
     if (key !== null && opened && drawn.has(key)) {
       under.set(key, [...(under.get(key) ?? []), shown(placed)])
     } else above.push(shown(placed))
   }
   if (editing?.kind === "new" && editing.path === file.path) {
+    const saved = notes.find((placed) => placed.note.id === editing.id)?.note ?? null
+    const newBox = box(editing.id, editing.anchor, saved, editing.suggest === true)
     if (editing.key !== null && drawn.has(editing.key)) {
-      under.set(editing.key, [
-        ...(under.get(editing.key) ?? []),
-        box(editing.anchor, null, editing.suggest === true),
-      ])
-    } else above.push(box(editing.anchor, null, editing.suggest === true))
+      under.set(editing.key, [...(under.get(editing.key) ?? []), newBox])
+    } else above.push(newBox)
   }
   const below = new Map(
     [...under].map(([key, nodes]) => [key, <div className="flex flex-col gap-2">{nodes}</div>]),
@@ -199,6 +214,7 @@ export const ReviewFile = ({
     if (quoted === null) return
     onEditing({
       kind: "new",
+      id: noteIdOf(crypto.randomUUID()),
       path: file.path,
       key: `${range.side}:${range.end}`,
       suggest: intent === "suggest" && range.side === "new",
@@ -216,6 +232,7 @@ export const ReviewFile = ({
   const commentFile = () =>
     onEditing({
       kind: "new",
+      id: noteIdOf(crypto.randomUUID()),
       path: file.path,
       key: null,
       anchor: new FileAnchor({ path: file.path }),
