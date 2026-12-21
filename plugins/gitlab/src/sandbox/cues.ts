@@ -1,5 +1,12 @@
 import { parseReference } from "../shared/reference.ts"
-import type { FakeDiscussion, FakeJob, FakeJobSpec, FakeMergeRequest, FakeWorld } from "./state.ts"
+import {
+  type FakeDiscussion,
+  type FakeJob,
+  type FakeJobSpec,
+  type FakeMergeRequest,
+  type FakeWorld,
+  headShaOf,
+} from "./state.ts"
 import { MR_57_BRANCH, madeMergeRequest } from "./world.ts"
 
 /**
@@ -94,7 +101,7 @@ export const pipelineFails = (
     const failingStage = stages.indexOf(jobs.find((one) => one.name === failing)?.stage ?? "test")
     return {
       ...mr,
-      pipeline: { id, status: "failed", sha: `f${id}` },
+      pipeline: { id, status: "failed", sha: headShaOf(mr) },
       jobs: jobs.map((spec, index) => {
         if (spec.name === failing) {
           return { ...jobAt(id, index, spec, "failed"), failureReason: "script_failure" }
@@ -113,7 +120,7 @@ export const pipelinePasses = (
 ): FakeWorld =>
   touch(world, now, args.reference ?? CUE_REFERENCE, (mr, id) => ({
     ...mr,
-    pipeline: { id, status: "success", sha: `p${id}` },
+    pipeline: { id, status: "success", sha: headShaOf(mr) },
     jobs: jobsOf(world, mr).map((spec, index) => jobAt(id, index, spec, "success")),
   }))
 
@@ -133,7 +140,7 @@ export const pipelineRuns = (
     const first = jobs.findIndex((one) => one.stage === running)
     return {
       ...mr,
-      pipeline: { id, status: "running", sha: `n${id}` },
+      pipeline: { id, status: "running", sha: headShaOf(mr) },
       jobs: jobs.map((spec, index) =>
         jobAt(
           id,
@@ -195,36 +202,37 @@ export const reviewRequested = (world: FakeWorld, now: number): FakeWorld => {
   if (world.mergeRequests.some((mr) => mr.projectId === projectId && mr.iid === iid)) return world
   const at = new Date(now).toISOString()
   const id = world.nextId
+  const mr: FakeMergeRequest = {
+    id: 1000 + iid,
+    iid,
+    projectId,
+    title: "Export the audit log",
+    description: "Adds a CSV export of the audit log to the admin page.",
+    state: "opened",
+    sourceBranch: MR_57_BRANCH,
+    targetBranch: "main",
+    author: "alice",
+    assignees: [],
+    reviewers: [world.me],
+    labels: ["RFR", "backend"],
+    draft: false,
+    hasConflicts: false,
+    pipeline: null,
+    jobs: [],
+    approvalsRequired: 1,
+    approvedBy: [],
+    discussions: [],
+    changes: 5,
+    lines: { additions: 120, deletions: 8 },
+    createdAt: at,
+    updatedAt: at,
+  }
   return {
     ...world,
     nextId: id + 10,
     mergeRequests: [
       ...world.mergeRequests,
-      {
-        id: 1000 + iid,
-        iid,
-        projectId,
-        title: "Export the audit log",
-        description: "Adds a CSV export of the audit log to the admin page.",
-        state: "opened",
-        sourceBranch: MR_57_BRANCH,
-        targetBranch: "main",
-        author: "alice",
-        assignees: [],
-        reviewers: [world.me],
-        labels: ["RFR", "backend"],
-        draft: false,
-        hasConflicts: false,
-        pipeline: { id, status: "success", sha: `e${id}` },
-        jobs: [],
-        approvalsRequired: 1,
-        approvedBy: [],
-        discussions: [],
-        changes: 5,
-        lines: { additions: 120, deletions: 8 },
-        createdAt: at,
-        updatedAt: at,
-      },
+      { ...mr, pipeline: { id, status: "success", sha: headShaOf(mr) } },
     ],
   }
 }
@@ -279,7 +287,7 @@ export const reviewRequestedWith = (
     labels: ["RFR"],
     draft: false,
     hasConflicts: false,
-    pipeline: { id, status: "success", sha: `r${id}` },
+    pipeline: null,
     jobs: (project.jobs ?? DEFAULT_JOBS).map((spec, index) => jobAt(id, index, spec, "success")),
     approvalsRequired: 1,
     approvedBy: [],
@@ -289,7 +297,8 @@ export const reviewRequestedWith = (
     createdAt: at,
     updatedAt: at,
   }
-  return { ...world, nextId: id + 10, mergeRequests: [...world.mergeRequests, mr] }
+  const green = { ...mr, pipeline: { id, status: "success", sha: headShaOf(mr) } }
+  return { ...world, nextId: id + 10, mergeRequests: [...world.mergeRequests, green] }
 }
 
 /** A thread `threads-added` opens: on a line of a file. */

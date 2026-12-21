@@ -15,7 +15,7 @@ import {
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Redacted, SubscriptionRef } from "effect"
-import { commitsPushed, pipelinePasses, pipelineRuns } from "../src/sandbox/cues.ts"
+import { commitsPushed, pipelineFails, pipelinePasses, pipelineRuns } from "../src/sandbox/cues.ts"
 import { FAKE_TOKEN } from "../src/sandbox/world.ts"
 import type { GitLabState } from "../src/shared/index.ts"
 import { GitLabPlugin } from "../src/shared/plugin.ts"
@@ -55,8 +55,11 @@ const connect = (url: string) =>
     )
   })
 
-/** The `pipeline_sha` the catalog gives `team/api!42` once it is `want` (`undefined`: now). */
-const shaOfTarget = (want?: string | null) =>
+/**
+ * The `pipeline_sha` the catalog gives `team/api!42` once it is `want` (`undefined`: now), and its
+ * pipeline's status is `status` (`undefined`: any).
+ */
+const shaOfTarget = (want?: string | null, status?: string) =>
   Effect.gen(function* () {
     const core = yield* coreClient
     const found = yield* until(
@@ -65,7 +68,8 @@ const shaOfTarget = (want?: string | null) =>
         all.every(
           (one) =>
             one._tag === "Found" &&
-            (want === undefined || one.snapshot.values.pipeline_sha === want),
+            (want === undefined || one.snapshot.values.pipeline_sha === want) &&
+            (status === undefined || one.snapshot.values.pipeline === status),
         ),
     )
     const [first] = found
@@ -77,6 +81,13 @@ const worldSha = (fake: Effect.Success<typeof fakeGitLab>) =>
   Effect.map(
     SubscriptionRef.get(fake.world),
     (world) => world.mergeRequests.find((one) => one.id === 1042)?.pipeline?.sha ?? null,
+  )
+
+/** The head commit of `team/api!42` in the fake: its newest. */
+const headOf = (fake: Effect.Success<typeof fakeGitLab>) =>
+  Effect.map(
+    SubscriptionRef.get(fake.world),
+    (world) => world.mergeRequests.find((one) => one.id === 1042)?.commits?.[0]?.sha ?? null,
   )
 
 describe("pipeline_sha, a field of the merge request kind", () => {
@@ -109,7 +120,7 @@ describe("pipeline_sha, a field of the merge request kind", () => {
     }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
   )
 
-  it.live("moves with a new pipeline, and stays with a push that starts none", () =>
+  it.live("is the head commit a new pipeline runs on, and stays while that pipeline ends", () =>
     Effect.gen(function* () {
       const fake = yield* fakeGitLab
       yield* connect(fake.url)
@@ -121,19 +132,25 @@ describe("pipeline_sha, a field of the merge request kind", () => {
       yield* core.RefreshDataSource({ id: SYNCED })
       assert.strictEqual(yield* shaOfTarget(), first)
       assert.strictEqual(yield* worldSha(fake), first)
+      const pushed = yield* headOf(fake)
+      assert.notStrictEqual(pushed, first)
 
-      // Its pipeline then runs, and passes: each is another commit's, another value.
+      // Its pipeline then runs on the pushed commit, and passes on that same commit.
       yield* fake.change((world, now) => pipelineRuns(world, now))
       yield* core.RefreshDataSource({ id: SYNCED })
-      const running = (yield* worldSha(fake)) as string
-      assert.notStrictEqual(running, first)
-      assert.strictEqual(yield* shaOfTarget(running), running)
+      assert.strictEqual(yield* worldSha(fake), pushed)
+      assert.strictEqual(yield* shaOfTarget(pushed, "running"), pushed)
 
       yield* fake.change((world, now) => pipelinePasses(world, now))
       yield* core.RefreshDataSource({ id: SYNCED })
-      const passed = (yield* worldSha(fake)) as string
-      assert.notStrictEqual(passed, running)
-      assert.strictEqual(yield* shaOfTarget(passed), passed)
+      assert.strictEqual(yield* worldSha(fake), pushed)
+      assert.strictEqual(yield* shaOfTarget(undefined, "success"), pushed)
+
+      // It fails again with no push in between: the same commit's pipeline, the same value.
+      yield* fake.change((world, now) => pipelineFails(world, now))
+      yield* core.RefreshDataSource({ id: SYNCED })
+      assert.strictEqual(yield* worldSha(fake), pushed)
+      assert.strictEqual(yield* shaOfTarget(undefined, "failed"), pushed)
     }).pipe(Effect.provide(TestApp({ plugins: [PLUGIN] })), Effect.scoped),
   )
 
@@ -189,9 +206,10 @@ describe("pipeline_sha, a field of the merge request kind", () => {
           })
 
         // GitLab moved; the sync has not read it yet. The run reads the row, then resolves it.
-        yield* fake.change((world, now) => pipelineRuns(world, now))
+        yield* fake.change((world, now) => pipelineRuns(commitsPushed(world, now), now))
         const now = (yield* worldSha(fake)) as string
         assert.notStrictEqual(now, first)
+        assert.strictEqual(now, yield* headOf(fake))
         const result = yield* refreshed(MR_42.id)
         assert.isTrue(result.held)
         assert.strictEqual(result.resolved?.pipeline_sha, now)

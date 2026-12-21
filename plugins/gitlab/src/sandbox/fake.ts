@@ -6,6 +6,7 @@ import type {
   FakeNote,
   FakeWorld,
 } from "./state.ts"
+import { headShaOf, shaOf } from "./state.ts"
 
 /**
  * The fake GitLab's answers (API v4), as pure functions of its world and a request: the routes the
@@ -83,24 +84,13 @@ const projectPath = (world: FakeWorld, id: number) =>
 const isResolved = (discussion: FakeDiscussion) =>
   discussion.notes.every((note) => !note.resolvable || note.resolved)
 
-/** A made-up SHA, 40 hex characters, the same for the same seed. */
-const shaOf = (seed: string): string => {
-  let hash = 2166136261
-  let out = ""
-  for (let round = 0; out.length < 40; round++) {
-    for (const char of `${seed}:${round}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
-    out += (hash >>> 0).toString(16).padStart(8, "0")
-  }
-  return out.slice(0, 40)
-}
-
 /** The SHAs of a merge request's diff (`diff_refs`): its head is its newest commit. */
 const diffRefsOf = (mr: FakeMergeRequest) => {
   const base = shaOf(`${mr.id}:base`)
   return {
     base_sha: base,
     start_sha: base,
-    head_sha: mr.commits?.[0]?.sha ?? shaOf(`${mr.id}:head`),
+    head_sha: headShaOf(mr),
   }
 }
 
