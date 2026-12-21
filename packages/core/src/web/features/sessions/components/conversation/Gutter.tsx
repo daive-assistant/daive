@@ -5,7 +5,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { memo, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { conversationAtom, sessionTasksAtom } from "../../data/sessions.ts"
-import { threadsAtom, ticksAtom } from "../../data/work.ts"
+import { agentLabelsAtom, taskNameOf, threadsAtom, ticksAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import {
   type GutterPiece,
@@ -197,7 +197,9 @@ const TaskThreadLabel = ({
   readonly session: string
   readonly pointed: Pointed
 }) => {
+  const text = useText()
   const held = useAtomValue(sessionTasksAtom(session))
+  const labels = useAtomValue(agentLabelsAtom(session))
   const conversation = useAtomValue(conversationAtom(session))
   const task = AsyncResult.isSuccess(held) ? held.value.tasks.get(pointed.id) : undefined
   const ended = AsyncResult.isSuccess(conversation)
@@ -205,7 +207,12 @@ const TaskThreadLabel = ({
         (item) => item.kind === "taskEnd" && item.event.task === pointed.id,
       )
     : undefined
-  const label = task?.label ?? (ended?.kind === "taskEnd" ? ended.event.label : null)
+  const label =
+    task === undefined
+      ? ended?.kind === "taskEnd"
+        ? ended.event.label
+        : null
+      : text(taskNameOf(task, labels))
   return label === null ? null : <NameTip label={label} pointed={pointed} />
 }
 

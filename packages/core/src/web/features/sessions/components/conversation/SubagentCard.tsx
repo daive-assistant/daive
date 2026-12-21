@@ -7,18 +7,38 @@ import {
 } from "@daive/sdk/contracts"
 import { useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Textarea } from "@daive/sdk/ui"
-import { eventKindsValueAtom, StateMark } from "@daive/sdk/web"
-import { useAtomValue } from "@effect/atom-react"
-import { Ban, Bot, Circle, Hourglass, Play, TriangleAlert, Undo2 } from "lucide-react"
+import { eventKindsValueAtom, failureTextOf, HostContext, StateMark } from "@daive/sdk/web"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import {
+  Ban,
+  Bot,
+  Circle,
+  Hourglass,
+  PanelRightOpen,
+  Play,
+  RotateCcw,
+  Square,
+  TriangleAlert,
+  Undo2,
+} from "lucide-react"
 import { useContext, useId, useState } from "react"
-import { sessionAtom } from "../../data/sessions.ts"
+import {
+  conversationAtom,
+  sessionAtom,
+  sessionRefusedAtom,
+  stopSessionTaskAtom,
+} from "../../data/sessions.ts"
 import { taskKey, taskOfCallAtom } from "../../data/work.ts"
 import { SessionsWebMessages } from "../../messages.ts"
 import type { RequestItem } from "../../model/conversationModel.ts"
 import type { RequestState } from "../../model/requests.ts"
 import { MODES } from "../../model/sessionsModel.ts"
+import { subagentInsertOf } from "../../model/subagentMentionModel.ts"
+import { subagentRowOf } from "../../model/subagentRow.ts"
 import { ConversationSession } from "./folds.tsx"
 import { Frame, Line, Meta, type OnAnswer, ReasonField, useAnswer } from "./RequestCard.tsx"
+import { OpenTaskContext } from "./SessionActions.tsx"
 
 /** The words of the session's mode, as its header says them. */
 const useModeWords = (): string => {
@@ -181,7 +201,8 @@ export const SubagentCard = ({
 
 /**
  * A subagent's card once answered: the line of its task, by the id of its call (where it stands,
- * then how it ended), or "Not run" with my reason.
+ * then how it ended; « Stop » while it works, « Thread » once its task is known), « Cut when
+ * Daive restarted » with « Run again » when its task is lost, or "Not run" with my reason.
  */
 export const SubagentResolved = ({
   item,
@@ -192,10 +213,23 @@ export const SubagentResolved = ({
 }) => {
   const t = useT(SessionsWebMessages)
   const text = useText()
-  const session = useContext(ConversationSession)
-  const task = useAtomValue(taskOfCallAtom(taskKey(session, item.request.id)))
+  const host = useContext(HostContext)
+  const openTask = useContext(OpenTaskContext)
+  const id = useContext(ConversationSession)
+  const session = useAtomValue(sessionAtom(id))
+  const conversation = useAtomValue(conversationAtom(id))
+  const task = useAtomValue(taskOfCallAtom(taskKey(id, item.request.id)))
+  const stop = useAtomSet(stopSessionTaskAtom, { mode: "promiseExit" })
+  const setRefused = useAtomSet(sessionRefusedAtom(id))
   const name = `${text(draft.label)} · ${draft.target.label}`
-  if (item.answer === null || !item.answer.allowed) {
+  const row = subagentRowOf({
+    allowed: item.answer?.allowed === true,
+    task,
+    call: item.request.id,
+    items: AsyncResult.isSuccess(conversation) ? conversation.value.items : [],
+    live: session?.live ?? true,
+  })
+  if (row._tag === "declined") {
     const decision = item.answer?.decision
     return (
       <Line icon={Circle} tone="neutral">
@@ -204,39 +238,81 @@ export const SubagentResolved = ({
       </Line>
     )
   }
-  const state = task?.state ?? null
+  const thread =
+    openTask === null || task === null ? null : (
+      <Button variant="ghost" size="sm" icon={PanelRightOpen} onClick={() => openTask(task.id)}>
+        {t("subagent.thread")}
+      </Button>
+    )
+  if (row._tag === "cut") {
+    return (
+      <p className="flex min-w-0 items-center gap-2 text-small text-secondary">
+        <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+        <span className="min-w-0 truncate text-primary">{name}</span>
+        <span className="min-w-0 truncate">{t("subagent.cut")}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={RotateCcw}
+            // Nothing is called: it writes the mention in my composer, and what follows is my gesture.
+            onClick={() =>
+              host?.composer.insert("daive", id, subagentInsertOf(draft.key), { focus: true })
+            }
+          >
+            {t("subagent.again")}
+          </Button>
+        </span>
+      </p>
+    )
+  }
   return (
     <p className="flex min-w-0 items-center gap-2 text-small text-secondary">
       <Bot aria-hidden className="size-3.5 shrink-0 text-working-dot" />
       <span className="min-w-0 truncate text-primary">{name}</span>
-      <span className="ml-auto shrink-0">
-        {state === null ? (
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {row._tag === "started" ? (
           <StateMark
             state="done"
             icon={Play}
             word={SessionsWebMessages.text("subagent.started")}
             size="sm"
           />
-        ) : state === "working" || state === "paused" ? (
-          <StateMark
-            state="working"
-            word={SessionsWebMessages.text("subagent.working")}
-            still
-            size="sm"
-          />
+        ) : row._tag === "working" ? (
+          <>
+            <StateMark
+              state="working"
+              word={SessionsWebMessages.text("subagent.working")}
+              still
+              size="sm"
+            />
+            {task === null ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Square}
+                onClick={async () =>
+                  setRefused(failureTextOf(await stop({ payload: { id, task: task.id } })))
+                }
+              >
+                {t("subagent.stop")}
+              </Button>
+            )}
+          </>
         ) : (
           <StateMark
-            state={state}
+            state={row.state}
             word={SessionsWebMessages.text(
-              state === "done"
+              row.state === "done"
                 ? "subagent.done"
-                : state === "failed"
+                : row.state === "failed"
                   ? "subagent.failed"
                   : "subagent.stopped",
             )}
             size="sm"
           />
         )}
+        {thread}
       </span>
     </p>
   )

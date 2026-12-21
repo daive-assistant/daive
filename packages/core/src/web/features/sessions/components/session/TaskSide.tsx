@@ -41,10 +41,12 @@ import {
   stopSessionTaskAtom,
 } from "../../data/sessions.ts"
 import {
+  agentLabelsAtom,
   lostSinceAtom,
   taskAtom,
   taskChildrenAtom,
   taskKey,
+  taskNameOf,
   taskOutputAtom,
   taskThreadAtom,
 } from "../../data/work.ts"
@@ -109,9 +111,11 @@ export const TaskSide = ({
   readonly onClose: () => void
 }) => {
   const t = useT(SessionsWebMessages)
+  const text = useText()
   const key = taskKey(session.id, id)
   const task = useAtomValue(taskAtom(key))
   const held = useAtomValue(sessionTasksAtom(session.id))
+  const labels = useAtomValue(agentLabelsAtom(session.id))
   const box = useRef<HTMLElement>(null)
   const ancestors = useMemo(() => {
     if (!AsyncResult.isSuccess(held) || task === null || task === "reading") return []
@@ -137,7 +141,8 @@ export const TaskSide = ({
     event.preventDefault()
     onClose()
   }
-  const label = task === null || task === "reading" ? null : plainLine(task.label, 200)
+  const label =
+    task === null || task === "reading" ? null : plainLine(text(taskNameOf(task, labels)), 200)
   return (
     <aside
       ref={box}
@@ -168,7 +173,7 @@ export const TaskSide = ({
                   onClick={() => onOpenTask(parent.id)}
                   className="min-w-0 truncate rounded-sm text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
                 >
-                  {plainLine(parent.label, 200)}
+                  {plainLine(text(taskNameOf(parent, labels)), 200)}
                 </button>
               </li>
             ))}

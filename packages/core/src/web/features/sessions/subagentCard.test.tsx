@@ -2,19 +2,22 @@
 import {
   literal,
   ME_GRANT,
+  PermissionAnswered,
   PermissionAsked,
   PermissionRequest,
   Session,
   SessionEntry,
   type SessionEvent,
+  SessionTask,
   type SubagentDraft,
   ToolUse,
   UserMessage,
 } from "@daive/sdk/contracts"
+import { type AppHost, HostContext } from "@daive/sdk/web"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { act } from "react"
 import SessionPage from "./pages/SessionPage.tsx"
-import { cleanup, makeFakeDaive, mountOn, settle } from "./redrawsHarness.tsx"
+import { cleanup, makeFakeDaive, mountOn, quietHost, settle } from "./redrawsHarness.tsx"
 
 const ASKED = "Rebase fix-login-redirect onto main. Keep my change to ci/build.yml."
 
@@ -46,7 +49,7 @@ const request = (subagent: SubagentDraft) =>
     subagent,
   })
 
-const session = (pending: ReadonlyArray<PermissionRequest>) =>
+const session = (pending: ReadonlyArray<PermissionRequest>, live = true) =>
   new Session({
     id: "s1",
     title: "Fix the pipeline",
@@ -65,7 +68,7 @@ const session = (pending: ReadonlyArray<PermissionRequest>) =>
     createdAt: 0,
     updatedAt: 0,
     started: true,
-    live: true,
+    live,
     pending,
     queued: [],
     costUsd: 0.42,
@@ -160,5 +163,105 @@ describe("the card of a subagent", () => {
       readonly decision: { readonly _tag: string }
     }>
     assert.strictEqual(sent?.decision._tag, "Deny")
+  })
+})
+
+const answered = (asked: PermissionRequest) =>
+  numbered([
+    new UserMessage({ text: "Fix the pipeline of !42." }),
+    new ToolUse({ id: "r1", tool: "Agent", input: asked.input }),
+    new PermissionAsked({ request: asked }),
+    new PermissionAnswered({ requestId: "r1", allowed: true }),
+  ])
+
+/** A host that notes what is inserted in a composer, and draws nothing. */
+const insertingHost = (inserted: Array<readonly [string, string, string]>): AppHost => ({
+  ...quietHost,
+  composer: {
+    insert: (plugin, session, text) => {
+      inserted.push([plugin, session, text])
+      return true
+    },
+    focus: () => false,
+    current: () => null,
+  },
+})
+
+const renamed = new SessionTask({
+  id: "a1",
+  parent: null,
+  toolUse: "r1",
+  kind: "agent",
+  label: "Rebase onto main, keep the CI fix",
+  detail: "rebase",
+  background: false,
+  state: "working",
+  cause: null,
+  startedAt: Date.now() - 3_000,
+  endedAt: null,
+  usage: null,
+  lastTool: null,
+  summary: null,
+  retry: null,
+})
+
+describe("the line of a subagent once answered", () => {
+  it("says it was cut when Daive restarted, and Run again writes the mention in the composer", async () => {
+    const fake = makeFakeDaive()
+    const asked = request(draft())
+    await fake.setSessions([session([], false)])
+    await fake.addEntries("s1", answered(asked))
+    await fake.changeTasks("s1", { reset: true, put: [], gone: [], holdup: null })
+    const inserted: Array<readonly [string, string, string]> = []
+    const { container } = await mountOn(
+      fake,
+      <HostContext value={insertingHost(inserted)}>
+        <SessionPage params={{ id: "s1" }} />
+      </HostContext>,
+    )
+
+    assert.include(container.textContent ?? "", "Cut when Daive restarted.")
+    assert.isUndefined(buttonOf(container, "Thread"))
+    await click(buttonOf(container, "Run again"))
+    assert.deepStrictEqual(inserted, [["daive", "s1", "@agent-rebase "]])
+    assert.deepStrictEqual(
+      fake.calls("AnswerPermission"),
+      [],
+      "it calls nothing: my gesture follows",
+    )
+  })
+
+  it("follows its task while it works: Stop and Thread, the thread named by the agent", async () => {
+    const fake = makeFakeDaive()
+    fake.answer("StopSessionTask", () => undefined)
+    fake.answer("ListSessionSubagents", () => [
+      {
+        key: "rebase",
+        subject: { kind: "agent", name: "rebase" },
+        label: literal("Rebase"),
+        description: literal("Rebases a branch."),
+        target: { kind: "gitlab.merge_request", id: "1042", label: "team/api!42" },
+        where: { folder: "/work/api", branch: "main", wants: null, apart: false },
+        shadowed: false,
+      },
+    ])
+    const asked = request(draft())
+    await fake.setSessions([session([])])
+    await fake.addEntries("s1", answered(asked))
+    await fake.changeTasks("s1", { reset: true, put: [renamed], gone: [], holdup: null })
+    await fake.changeTaskThread("s1", "a1", {
+      from: 0,
+      earlier: 0,
+      entries: numbered([new UserMessage({ text: "Rebase it." })]),
+    })
+    const { container } = await mountOn(fake, <SessionPage params={{ id: "s1" }} />)
+
+    assert.notInclude(container.textContent ?? "", "Cut when Daive restarted.")
+    await click(buttonOf(container, "Stop"))
+    assert.deepStrictEqual(fake.calls("StopSessionTask"), [{ id: "s1", task: "a1" }])
+    await click(buttonOf(container, "Thread"))
+    const nav = container.querySelector('[data-side="task:a1"] nav')?.textContent ?? ""
+    assert.include(nav, "Rebase")
+    assert.notInclude(nav, "keep the CI fix")
   })
 })
