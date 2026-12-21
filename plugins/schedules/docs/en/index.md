@@ -1,6 +1,6 @@
 # Schedules
 
-A schedule runs an action at a time I choose: an agent, a script, or a new session with its message, every few minutes, every day, every week. **Schedules** in the menu lists them, and each one opens in place of the list.
+A schedule runs an action at a time I choose: an agent, a script, or a new session with its message, every few minutes, every day, every week. **Schedules** in the menu is one page: a line to write a schedule as a sentence, the agenda of the day and the days ahead, and every schedule beside it, each one opening in place of the list (see [Write it as a sentence, read it as a day](sentence.md)).
 
 Daive runs a schedule only while it is running. A time it could not keep, because Daive was off or the machine asleep, runs once when Daive is back, if it is not too late (**If missed**, 12 hours by default), or not at all. Nothing is caught up twice.
 

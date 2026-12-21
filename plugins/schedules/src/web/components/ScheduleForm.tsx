@@ -14,7 +14,7 @@ import {
   type Workspace,
 } from "@daive/sdk/contracts"
 import { TextView, useT, useText } from "@daive/sdk/i18n/react"
-import { Banner, Button, Field, Input, Select } from "@daive/sdk/ui"
+import { Banner, Button, ConfirmDialog, Field, Input, Select } from "@daive/sdk/ui"
 import {
   ActionField,
   causeTextOf,
@@ -138,6 +138,9 @@ export const ScheduleForm = ({
   const text = useText()
   const workspaces = world.workspaces ?? []
   const [draft, setDraft] = useState<Draft>(() => draftOf(entry, workspaces))
+  const [opened, setOpened] = useState<Draft>(draft)
+  const [discarding, setDiscarding] = useState(false)
+  const dirty = JSON.stringify(draft) !== JSON.stringify(opened)
   const [base, setBase] = useState(entry?.digest ?? "")
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<Refused | null>(null)
@@ -186,6 +189,20 @@ export const ScheduleForm = ({
       run: () => void submit(base),
     },
     [document, base, pending],
+  )
+  useShortcut(
+    {
+      id: "schedules.close",
+      keys: ["escape"],
+      scope: "editor",
+      group: ScheduleMessages.text("shortcut.group"),
+      label: ScheduleMessages.text("shortcut.close"),
+      run: () => {
+        if (dirty) setDiscarding(true)
+        else onCancel()
+      },
+    },
+    [dirty, onCancel],
   )
 
   const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }))
@@ -270,7 +287,9 @@ export const ScheduleForm = ({
                 variant="secondary"
                 icon={RotateCcw}
                 onClick={() => {
-                  setDraft(draftOf(entry, workspaces))
+                  const theirs = draftOf(entry, workspaces)
+                  setDraft(theirs)
+                  setOpened(theirs)
                   setBase(entry?.digest ?? "")
                   setRefused(null)
                 }}
@@ -304,7 +323,7 @@ export const ScheduleForm = ({
         </Banner>
       )}
       <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="secondary" shortcut="escape" onClick={onCancel}>
           {t("form.discard")}
         </Button>
         <Button
@@ -318,6 +337,15 @@ export const ScheduleForm = ({
           {entry === null ? t("form.create") : t("form.save")}
         </Button>
       </div>
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title={t("discard.title")}
+        body={t("discard.body")}
+        confirmLabel={t("discard.confirm")}
+        tone="danger"
+        onConfirm={onCancel}
+      />
     </form>
   )
 }

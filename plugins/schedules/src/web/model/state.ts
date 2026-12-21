@@ -1,4 +1,5 @@
-import type { Launchable, RuleView, Workspace } from "@daive/sdk/contracts"
+import { type Launchable, type RuleView, subjectKey, type Workspace } from "@daive/sdk/contracts"
+import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 
 /**
@@ -52,3 +53,35 @@ export const stateOf = (entry: ScheduleEntry, context: StateContext): ScheduleSt
 
 /** Whether `entry` runs on this machine: listed under « All schedules ». */
 export const isOnHere = (entry: ScheduleEntry): boolean => entry.here?.on === true
+
+/** What the page reads of the core, each `null` while it is read. */
+export interface StateSources {
+  /** The rules of this plugin. */
+  readonly rules: ReadonlyArray<RuleView> | null
+  /** `CatalogSnapshot.launchables`. */
+  readonly launchables: ReadonlyArray<Launchable> | null
+  readonly workspaces: ReadonlyArray<Workspace> | null
+  readonly now: number
+}
+
+/** What `stateOf` reads for `entry`, from what the page reads of the core. Pure. */
+export const stateContextOf = (entry: ScheduleEntry, sources: StateSources): StateContext => {
+  const action = entry.document?.action
+  return {
+    rule:
+      sources.rules === null
+        ? undefined
+        : (sources.rules.find((rule) => rule.id === entry.name) ?? null),
+    launchable:
+      sources.launchables === null || action === undefined
+        ? undefined
+        : (sources.launchables.find((one) => subjectKey(one.subject) === action) ?? null),
+    workspace:
+      sources.workspaces === null ? undefined : workspaceOfEntry(entry, sources.workspaces),
+    now: sources.now,
+  }
+}
+
+/** Whether `state` waits for me: what the badge of the menu counts. */
+export const waitsForMe = (state: ScheduleState): boolean =>
+  state === "fellBack" || state === "needsApproval"

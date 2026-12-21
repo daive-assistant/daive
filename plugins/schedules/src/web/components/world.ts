@@ -1,18 +1,24 @@
 import {
   type ActionKindInfo,
   type Launchable,
+  parseSubjectKey,
   type RuleView,
   subjectKey,
   type Workspace,
 } from "@daive/sdk/contracts"
 import { useNow } from "@daive/sdk/ui"
-import { automationsAtom, browserZone, catalogValueAtom, workspacesAtom } from "@daive/sdk/web"
+import {
+  automationsAtom,
+  browserZone,
+  catalogValueAtom,
+  type LaunchInput,
+  workspacesAtom,
+} from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 import { PLUGIN_ID } from "../data/atoms.ts"
-import { type ScheduleState, type StateContext, stateOf } from "../model/state.ts"
+import { type ScheduleState, type StateContext, stateContextOf, stateOf } from "../model/state.ts"
 
 /** What the page reads besides the schedules: rules, catalog, workspaces, now and the zone. */
 export interface ScheduleWorld {
@@ -33,6 +39,11 @@ export interface ScheduleWorld {
   /** What `stateOf` reads for `entry`. */
   readonly contextOf: (entry: ScheduleEntry) => StateContext
   readonly stateOf: (entry: ScheduleEntry) => ScheduleState
+  /**
+   * What Run now opens the launch dialog with: its action, workspace and inputs. `null`: it cannot
+   * be launched now (its file does not read, its action is not in the catalog).
+   */
+  readonly launchInputOf: (entry: ScheduleEntry) => LaunchInput | null
 }
 
 /** What the schedules' page reads of the core, followed live, and the state of each schedule. */
@@ -58,12 +69,8 @@ export const useScheduleWorld = (): ScheduleWorld => {
     const kind = action.split(":")[0]
     return kinds?.find((one) => one.kind === kind) ?? null
   }
-  const contextOf = (entry: ScheduleEntry): StateContext => ({
-    rule: ruleOf(entry.name),
-    launchable: entry.document === null ? undefined : launchableOf(entry.document.action),
-    workspace: workspaces === null ? undefined : workspaceOfEntry(entry, workspaces),
-    now,
-  })
+  const contextOf = (entry: ScheduleEntry): StateContext =>
+    stateContextOf(entry, { rules, launchables, workspaces, now })
   return {
     now,
     zone,
@@ -75,5 +82,17 @@ export const useScheduleWorld = (): ScheduleWorld => {
     kindOf,
     contextOf,
     stateOf: (entry) => stateOf(entry, contextOf(entry)),
+    launchInputOf: (entry) => {
+      const document = entry.document
+      const subject = document === null ? null : parseSubjectKey(document.action)
+      if (document === null || subject === null) return null
+      const context = contextOf(entry)
+      if (context.launchable == null) return null
+      return {
+        targets: [],
+        subject,
+        prefill: { inputs: document.inputs, workspace: context.workspace?.id ?? null },
+      }
+    },
   }
 }
