@@ -466,10 +466,18 @@ export interface ScriptedConversation {
    * Chosen for runs of this action ref (`agent:fix-ci`), for a session whose first message starts
    * with `/<command>` (a skill: `write-a-skill`), or for a session a plugin opened with this
    * origin (`SessionSpec.origin`, its plugin and kind), which sends its first message itself.
+   *
+   * `firstMessage` is a prefix of the session's first message, as the plugin sent it (the text
+   * inside the envelope of a labelled message): it breaks the tie between conversations of one
+   * action, whose sessions all have the same action and the core's origin. A conversation with it
+   * is played only by a session of its action (or origin) whose first message starts with it; the
+   * conversation of the action without one is what every other session plays. A conversation a
+   * cue chose (`playConversation`) still wins.
    */
   readonly plays?: {
     readonly action?: string
     readonly command?: string
+    readonly firstMessage?: string
     readonly origin?: { readonly plugin: string; readonly kind: string }
   }
   readonly turns: ReadonlyArray<ReadonlyArray<Step>>

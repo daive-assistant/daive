@@ -8,6 +8,7 @@ import {
   AssistantText,
   AssistantThinking,
   type PermissionDecision,
+  parsePluginMessage,
   TOOL_RESULT_LIMIT,
   ToolResult,
   ToolUse,
@@ -204,30 +205,65 @@ export const commandConversationOf = (
   return null
 }
 
+/** What a session's opening says of who it is: its run's action, the plugin and kind of its origin. */
+interface OpenedBy {
+  readonly action?: string | undefined
+  readonly origin?: { readonly plugin: string; readonly kind: string } | undefined
+}
+
+const playsOf = (one: AnyConversation) => ("plays" in one ? one.plays : undefined)
+
+/** Whether a conversation is made for the action or the origin of a session. */
+const madeFor = (one: AnyConversation, { action, origin }: OpenedBy): boolean => {
+  const plays = playsOf(one)
+  if (plays === undefined) return false
+  return (
+    (action !== undefined && plays.action === action) ||
+    (origin !== undefined &&
+      plays.origin?.plugin === origin.plugin &&
+      plays.origin?.kind === origin.kind)
+  )
+}
+
 /**
  * The conversation made for a session by what opened it: the action of its run (`plays.action`),
- * else the plugin and kind of its origin (`plays.origin`).
+ * else the plugin and kind of its origin (`plays.origin`). One that waits for a first message
+ * (`plays.firstMessage`) is not it: `firstMessageConversationOf` picks it once the message is there.
  */
 export const openedConversationOf = (
   conversations: Iterable<AnyConversation>,
-  request: {
-    readonly action?: string | undefined
-    readonly origin?: { readonly plugin: string; readonly kind: string } | undefined
-  },
+  request: OpenedBy,
 ): string | undefined => {
-  const all = [...conversations]
-  const plays = (one: AnyConversation) => ("plays" in one ? one.plays : undefined)
+  const all = [...conversations].filter((one) => playsOf(one)?.firstMessage === undefined)
   const { action, origin } = request
   return (
-    (action === undefined ? undefined : all.find((one) => plays(one)?.action === action)?.id) ??
+    (action === undefined ? undefined : all.find((one) => playsOf(one)?.action === action)?.id) ??
     (origin === undefined
       ? undefined
       : all.find(
           (one) =>
-            plays(one)?.origin?.plugin === origin.plugin &&
-            plays(one)?.origin?.kind === origin.kind,
+            playsOf(one)?.origin?.plugin === origin.plugin &&
+            playsOf(one)?.origin?.kind === origin.kind,
         )?.id)
   )
+}
+
+/**
+ * The conversation a session's first message picks among those made for its action or origin
+ * (`plays.firstMessage`, a prefix of the text the plugin sent: inside the envelope of a labelled
+ * message); the first in the order of the list, `undefined` when none starts it.
+ */
+export const firstMessageConversationOf = (
+  conversations: Iterable<AnyConversation>,
+  request: OpenedBy,
+  message: string,
+): string | undefined => {
+  const sent = (parsePluginMessage(message)?.text ?? message).trimStart()
+  for (const one of conversations) {
+    const prefix = playsOf(one)?.firstMessage
+    if (prefix !== undefined && madeFor(one, request) && sent.startsWith(prefix)) return one.id
+  }
+  return undefined
 }
 
 /** The steps that answer message `turn` (from 0): beyond the last turn, the last turn again. */
