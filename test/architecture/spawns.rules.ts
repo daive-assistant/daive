@@ -14,7 +14,7 @@
  *
  * A plugin's runtime (`src/runtime/`) is the other one. It never runs in the server: it is what
  * runs in a process the plugin started, with the environment `ChildEnv` built for it (a person's
- * script). There it may read its environment and start processes of its own with Node, as any
+ * script), or in a program it hands to another (an editor's extension host). There it may read its environment and start processes of its own with Node, as any
  * program the person runs. It imports nothing of the server (imports.rules.ts); every other file
  * of a plugin stays under the rules above.
  *
@@ -35,7 +35,8 @@ export const CONFIG = `${PLATFORM}/Config.ts`
 const ENV_READERS = [CONFIG, CHILD_ENV]
 
 /**
- * A plugin's runtime: code that runs in a process the plugin started, never in the server. It may
+ * A plugin's runtime: code that never runs in the server (a process the plugin starts, or a
+ * program it hands to another). It may
  * import `node:child_process` and read `process.env`.
  */
 export const RUNTIME = `${PLUGIN_PLACES}/src/runtime/**`

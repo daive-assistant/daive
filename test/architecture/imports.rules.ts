@@ -489,9 +489,10 @@ export const RULES: ReadonlyArray<Rule> = [
     ownDependencies: true,
   },
   {
-    // Its runtime: code that runs in a process the plugin starts (a person's script), not in the
-    // server. Node alone and its own folder: no Effect, no SDK, nothing of the server. No other
-    // side imports it (their rules keep it out): the server names its file by its URL.
+    // Its runtime: code that never runs in the server: a process the plugin starts, or a program it
+    // hands to another (a person's script, an editor's extension host). Node alone and its own
+    // folder: no Effect, no SDK, nothing of the server. No other side imports it (their rules keep
+    // it out): the server names its file by its URL.
     name: "plugin, runtime",
     files: plugin("src/runtime/**"),
     allow: [NODE],

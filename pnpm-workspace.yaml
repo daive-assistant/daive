@@ -23,6 +23,7 @@ catalog:
   "@types/node": ^22.19.0
   "@types/react": ^19.3.3
   "@types/react-dom": ^19.3.0
+  "@types/vscode": 1.90.0
   effect: 4.2.0
   happy-dom: ^21.0.4
   lucide-react: ^1.87.0
