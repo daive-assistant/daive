@@ -52,6 +52,14 @@ describe("a loop's run", () => {
         assert.deepStrictEqual(done.outputs.rounds ?? null, 0)
         const loop = yield* loopUntil(id, () => true)
         assert.deepStrictEqual(valuesOf(loop), [0])
+        // The page gets neither the outputs nor my words; it reads a round's output on opening.
+        assert.isFalse("tails" in loop)
+        assert.isFalse("words" in loop)
+        const loops = yield* pluginClient(LoopsPlugin)
+        const output = yield* loops.ReadRoundOutput({ run: id, n: 0 })
+        assert.include(output ?? "", "0 failed")
+        assert.isNull(yield* loops.ReadRoundOutput({ run: id, n: 3 }))
+        assert.isNull(yield* loops.ReadRoundOutput({ run: "no-such-run", n: 0 }))
       }),
     ),
   )

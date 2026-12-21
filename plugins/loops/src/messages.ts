@@ -76,6 +76,109 @@ export const LoopsMessages = defineMessages("loops", {
     "ask.measure": "Daive cannot measure",
     "ask.stopped": (p: { n: number }) => `I stopped round ${p.n}`,
 
+    "mark.start": "Start",
+    "mark.better": "Better",
+    "mark.same": "Same",
+    "mark.worse": "Worse",
+    "mark.nothing": "Nothing new",
+    "mark.did": "Did something",
+    "mark.waits": "Claude waits",
+    "mark.failed": "Failed",
+    "mark.done": "Done",
+    "mark.working": "Working",
+    "mark.newTack": "New tack",
+
+    "panel.label": "The rounds of this loop",
+    "panel.error": "The rounds could not be read.",
+    "panel.gone": "The rounds of this loop are no longer kept.",
+
+    "pulse.label": "Rounds, one column each",
+    "pulse.aria": (p: { what: string; values: string }) =>
+      `${p.what}, round by round: ${p.values}.`,
+    "pulse.unknown": "unknown",
+    "pulse.best": (p: { best: string; goal: string }) => `best ${p.best} · done at ${p.goal}`,
+    "pulse.goal": (p: { goal: string }) => `done at ${p.goal}`,
+    "pulse.rounds": "rounds",
+    "pulse.earlier": "Show earlier rounds",
+    "pulse.column": (p: { round: string; mark: string; value: string }) =>
+      `${p.round}, ${p.mark}${p.value === "" ? "" : `, ${p.value}`}`,
+    "pulse.ended": (p: { round: string; mark: string }) => `${p.round} ended: ${p.mark}.`,
+
+    "rounds.range": (p: { from: number; to: number }) => `Rounds ${p.from}–${p.to}`,
+    "list.label": "Rounds of this loop, the latest first",
+    "list.earlier": (p: { n: number }, f: Formatters) =>
+      f.plural(p.n, { one: "Show 1 earlier round", other: `Show ${f.number(p.n)} earlier rounds` }),
+    "list.nothing": (p: { n: number; from: string; to: string }, f: Formatters) =>
+      `${f.number(p.n)} rounds, ${p.from} to ${p.to}`,
+    "list.learned": "What Claude learned",
+    "list.claudesWords": "Claude’s words",
+    "list.output": "What the check said",
+    "list.outputEmpty": "Nothing is kept of what the check said after this round.",
+    "list.outputError": "What the check said could not be read.",
+    "list.open": "Open the conversation",
+    "list.late": (p: { late: string }) => `Started ${p.late} late: this machine was off or asleep.`,
+    "list.sleep": (p: { at: string }) => `Until ${p.at} at the latest.`,
+
+    "live.waiting": "Waiting",
+    "live.working": "Working",
+    "live.next": "next round",
+    "live.retry": "retrying",
+    "live.hands": "2 minutes after my last message, next round",
+    "live.claude": (p: { at: string }) => `Claude waits, until ${p.at} at the latest`,
+    "live.beside": "the conversation it came from is working",
+    "live.onlyWhileRunning": "Only while Daive runs.",
+    "live.roundNow": "Round now",
+    "live.refused": "That order was refused.",
+
+    "progress.rounds": (p: { n: number; of: number }, f: Formatters) =>
+      `${f.number(p.n)} of ${f.number(p.of)} rounds`,
+    "progress.hours": (p: { worked: string; of: number }, f: Formatters) =>
+      `${p.worked} of ${f.number(p.of)} h`,
+    "progress.dollars": (p: { spent: number; of: number }, f: Formatters) =>
+      `${f.usd(p.spent)} of $${f.number(p.of)}`,
+
+    "end.alreadyGood": "Nothing to do: the check already passes.",
+    "end.done": (
+      p: { from: string; to: string; rounds: number; duration: string; usd: number },
+      f: Formatters,
+    ) =>
+      `Done: ${p.from} → ${p.to} in ${f.plural(p.rounds, { one: "1 round", other: `${f.number(p.rounds)} rounds` })}, ${p.duration}, ${f.usd(p.usd)}.`,
+    "end.doneNoValue": (p: { rounds: number; duration: string; usd: number }, f: Formatters) =>
+      `Done in ${f.plural(p.rounds, { one: "1 round", other: `${f.number(p.rounds)} rounds` })}, ${p.duration}, ${f.usd(p.usd)}.`,
+    "end.watched": (p: { duration: string; did: number; rounds: number }, f: Formatters) =>
+      `Watched for ${p.duration} of work: did something in ${f.number(p.did)} rounds out of ${f.number(p.rounds)}.`,
+    "end.stopped": (p: { value: string }) =>
+      `Stopped at ${p.value}. What it did stays in its folder.`,
+    "end.stoppedNoValue": "Stopped. What it did stays in its folder.",
+    "end.cut": (p: { n: number }) =>
+      `Round ${p.n} was cut. Resume measures first, then does it again.`,
+    "end.emptyCopy": "Nothing to read in its copy. Its setup may have failed: see the log.",
+
+    "ask.needsMe": "Needs me",
+    "ask.stalled.detail": (p: { best: string; n: number }) =>
+      `The best is ${p.best}, since round ${p.n}. A new tack changed nothing.`,
+    "ask.stalled.noBest": "No round did better. A new tack changed nothing.",
+    "ask.stalled.help": "Write to it to help, then let it try again.",
+    "ask.bound.rounds.detail": (p: { n: number }, f: Formatters) =>
+      `Go on gives it ${f.number(p.n)} more rounds.`,
+    "ask.bound.hours.detail": (p: { n: number }, f: Formatters) =>
+      `Go on gives it ${f.number(p.n)} more hours.`,
+    "ask.bound.dollars.detail": (p: { n: number }, f: Formatters) =>
+      `An estimate by Claude Code. Go on gives it $${f.number(p.n)} more.`,
+    "ask.stuck.failed": (p: { n: number; reason: string }, f: Formatters) =>
+      `${f.number(p.n)} rounds failed: ${p.reason}`,
+    "ask.stuck.blocked": "Claude said it is blocked. My answer lets it go on.",
+    "ask.measure.noNumber": (p: { words: string }) =>
+      `No number matched “${p.words}” in the last 2 rounds.`,
+    "ask.measure.timedOut": "The check took more than 10 minutes, twice.",
+    "ask.measure.notStarted": "The check did not run.",
+    "ask.measure.refused": "I said no to running the check.",
+    "ask.stopped.detail": "Write to it, or let it go on.",
+    "ask.goOn": "Go on",
+    "ask.unread": "What this loop waits for could not be read.",
+
+    "shortcut.group": "Loop",
+
     "order.notWaiting": "This loop is not waiting.",
     "order.notForMe": "This loop is not waiting for me.",
     "order.ended": "This loop has ended.",
