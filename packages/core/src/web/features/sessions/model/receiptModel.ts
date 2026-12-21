@@ -28,9 +28,11 @@ export interface SignalLook {
   readonly label: Text
 }
 
-/** Whether a receipt has anything to show under its answer: a file or a command. */
+/** Whether a receipt has anything to show under its answer: a file, a command, its cost or its duration. */
 export const hasReceiptLine = (receipt: Receipt): boolean =>
-  receipt.files.length + receipt.filesMore + receipt.commands.length + receipt.commandsMore > 0
+  receipt.files.length + receipt.filesMore + receipt.commands.length + receipt.commandsMore > 0 ||
+  receipt.costUsd !== null ||
+  receipt.durationMs !== null
 
 /** Whether a file's edit raises the flag: inside the folder, not a doc. */
 const counts = (file: ReceiptFile) => !file.outside && !file.inert
@@ -259,8 +261,8 @@ export const turnStartsOf = (turns: ReadonlyArray<Turn>): ReadonlyArray<number> 
   turns.map((turn) => turn.message?.seq ?? turn.answer[0]?.seq ?? 0)
 
 /**
- * Whether the turn at `index` of `count` shows its line: one with a file or a command, but the
- * last while the session works (an edit in the middle of a turn is no news).
+ * Whether the turn at `index` of `count` shows its line: one with a file, a command, a cost or a
+ * duration, but the last while the session works (an edit in the middle of a turn is no news).
  */
 export const showsReceipt = (
   receipt: Receipt | undefined,

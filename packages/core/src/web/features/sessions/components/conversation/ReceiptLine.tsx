@@ -1,5 +1,5 @@
 import { type Receipt, ReceiptsMessages } from "@daive/sdk/contracts"
-import { useT, useText } from "@daive/sdk/i18n/react"
+import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { ChevronRight } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { claimPartsOf, linePartsOf, signalLookOf } from "../../model/receiptModel.ts"
@@ -8,7 +8,8 @@ import { ReceiptPanel, SignalIcon, toneClass } from "./ReceiptPanel.tsx"
 
 /**
  * The line under an answer: the conversation's flag as it stood at the end of this turn, how many
- * files it edited and commands it ran, the check the flag speaks of; and, when Claude's last text
+ * files it edited and commands it ran, the check the flag speaks of, the turn's cost and duration
+ * (the one line a turn ends on); and, when Claude's last text
  * says tests pass that no passing check backs, that it says so. A click (or `r`, for the
  * last turn) unfolds what happened. Only the last turn's line is in color: an alert settled by the
  * next turn no longer alerts.
@@ -41,7 +42,12 @@ export const ReceiptLine = ({
     wasOpen.current = open
   })
   const look = signalLookOf(receipt, editedBefore)
-  const parts = [...claimPartsOf(receipt, lastText), ...linePartsOf(receipt)].map(text)
+  const f = useFormatters()
+  const parts = [
+    ...[...claimPartsOf(receipt, lastText), ...linePartsOf(receipt)].map(text),
+    ...(receipt.costUsd === null ? [] : [f.usd(receipt.costUsd)]),
+    ...(receipt.durationMs === null ? [] : [f.duration(receipt.durationMs)]),
+  ]
   return (
     <div className="flex flex-col gap-1.5" data-receipt={foldKey}>
       <button

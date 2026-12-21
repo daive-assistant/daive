@@ -167,6 +167,12 @@ describe("which turns show a line", () => {
     assert.isFalse(showsReceipt(undefined, 0, 1, false))
   })
 
+  it("and those whose cost or duration is known, which the line carries", () => {
+    assert.isTrue(hasReceiptLine(receipt({ costUsd: 0.42 })))
+    assert.isTrue(hasReceiptLine(receipt({ durationMs: 72_000 })))
+    assert.isFalse(showsReceipt(receipt({ costUsd: 0.42 }), 0, 1, true), "not while it works")
+  })
+
   it("knows whether an edit that counts came so far", () => {
     assert.deepStrictEqual(
       editedSoFar([

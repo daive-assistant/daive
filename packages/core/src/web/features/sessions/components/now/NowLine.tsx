@@ -1,9 +1,9 @@
 import { plainLine, ReceiptsMessages, type WorkState } from "@daive/sdk/contracts"
 import { TextView, useFormatters, useT, useText } from "@daive/sdk/i18n/react"
 import { Button, Elapsed, type LucideIcon, useNow } from "@daive/sdk/ui"
-import { SdkWebMessages, StateMark } from "@daive/sdk/web"
+import { Countdown, SdkWebMessages, StateMark } from "@daive/sdk/web"
 import { Hourglass, TimerReset, Unplug } from "lucide-react"
-import { type ReactNode, useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { SessionsWebMessages } from "../../messages.ts"
 import type { Now } from "../../model/nowModel.ts"
 import { linePartsOf, signalLookOf } from "../../model/receiptModel.ts"
@@ -49,19 +49,6 @@ const markOf = (now: Now): { readonly state: WorkState; readonly icon?: LucideIc
     case "Background":
       return { state: "working" }
   }
-}
-
-/** Seconds left until `at`, every second while it counts down. */
-const Countdown = ({ at }: { readonly at: number }) => {
-  const t = useT(SessionsWebMessages)
-  const f = useFormatters()
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const left = at - now
-  return left <= 0 ? null : <span> · {t("nowRetryingIn", { duration: f.duration(left) })}</span>
 }
 
 const DAY_MS = 24 * 3_600_000
@@ -175,6 +162,7 @@ const useWords = ({
         words: (
           <>
             {t("nowRetrying", { attempt: now.attempt, of: now.of })}
+            {" · "}
             <Countdown at={now.at} />
           </>
         ),
