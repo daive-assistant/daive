@@ -6,12 +6,19 @@ import { FolderBrowser } from "./application/FolderBrowser.ts"
 import { GitReads } from "./application/GitReads.ts"
 import { WorkspaceRecords } from "./application/WorkspaceRecords.ts"
 import { Workspaces } from "./application/Workspaces.ts"
+import { WorktreePreparation } from "./application/WorktreePreparation.ts"
 import { Worktrees } from "./application/Worktrees.ts"
 
+export { NodeCloner } from "./adapters/NodeCloner.ts"
 export { NodeGit } from "./adapters/NodeGit.ts"
 export { FolderBrowser } from "./application/FolderBrowser.ts"
 export { type DiffOptions, type FolderFacts, GitReads } from "./application/GitReads.ts"
 export { type PlacedCheckout, type WorkspacePatch, Workspaces } from "./application/Workspaces.ts"
+export {
+  BY_ME,
+  type PlaceContext,
+  WorktreePreparation,
+} from "./application/WorktreePreparation.ts"
 export {
   type IsolatedInput,
   type RemovalOptions,
@@ -20,15 +27,16 @@ export {
 } from "./application/Worktrees.ts"
 export { WORKSPACES_FILE } from "./domain/workspacesFile.ts"
 export { BusyCheckouts } from "./ports/BusyCheckouts.ts"
+export { CloneFailed, Cloner } from "./ports/Cloner.ts"
 export { GitFailed, type GitOptions, type GitOutput, GitRunner } from "./ports/GitRunner.ts"
 export { WorkspaceHandlers } from "./rpc/handlers.ts"
 
 /**
- * Every service of the context. Needs the `GitRunner` and `BusyCheckouts` ports, `Home`,
+ * Every service of the context. Needs the `GitRunner`, `Cloner` and `BusyCheckouts` ports, `Home`,
  * `ChildEnv` (the person's home folder), `Confinement` and the platform's file system.
  */
 export const WorkspacesLive = Layer.mergeAll(Workspaces.layer, FolderBrowser.layer).pipe(
-  Layer.provideMerge(Worktrees.layer),
+  Layer.provideMerge(Layer.merge(Worktrees.layer, WorktreePreparation.layer)),
   Layer.provideMerge(GitReads.layer),
   Layer.provideMerge(WorkspaceRecords.layer),
 )

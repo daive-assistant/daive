@@ -183,6 +183,22 @@ describe("the sandbox", () => {
           const isolated = sessions.find((one) => one.title === "Add a version endpoint")
           assert.isTrue(isolated?.worktree?.owned)
           assert.isTrue(yield* fs.exists(isolated?.cwd ?? "/nowhere"))
+          // Its worktree was prepared: what git ignores in the main checkout came along, a folder
+          // cloned or left out with its reason, never copied in full.
+          const cwd = isolated?.cwd ?? "/nowhere"
+          assert.strictEqual(
+            yield* fs.readFileString(join(cwd, ".env.local")),
+            "API_KEY=sandbox-not-a-secret\n",
+          )
+          const git = yield* (yield* Workspaces).git("api")
+          const prepared = git.worktrees.find((one) => one.path === cwd)?.prepared
+          assert.strictEqual(prepared?.state, "ready")
+          if (prepared?.cloned.includes("node_modules") === true) {
+            assert.isTrue(yield* fs.exists(join(cwd, "node_modules", "left-pad", "index.js")))
+          } else {
+            assert.isFalse(yield* fs.exists(join(cwd, "node_modules")))
+            assert.strictEqual(prepared?.skipped[0]?.path, "node_modules")
+          }
           // The plugin's seed, through the real services.
           assert.strictEqual(
             (yield* (yield* PluginSettingsStore).values("greeter")).greeting,

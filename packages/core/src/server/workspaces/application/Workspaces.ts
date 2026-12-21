@@ -30,6 +30,7 @@ import { policyIssues } from "../domain/worktreePolicy.ts"
 import { GIT_POLL, GitReads } from "./GitReads.ts"
 import { refused } from "./refusals.ts"
 import { WorkspaceRecords } from "./WorkspaceRecords.ts"
+import { type PlaceContext, WorktreePreparation } from "./WorktreePreparation.ts"
 import { Worktrees } from "./Worktrees.ts"
 
 /** What `UpdateWorkspace` may change. */
@@ -74,10 +75,15 @@ export class Workspaces extends Context.Service<
     readonly remove: (id: string) => Effect.Effect<void, Refused>
     /** By the path of their remote: "team/api". */
     readonly byRemote: (remotePath: string) => Effect.Effect<ReadonlyArray<Workspace>>
-    /** Makes a checkout real: the one way to create a worktree. */
+    /**
+     * Makes a checkout real: the one way to create a worktree. Then prepares a worktree Daive made
+     * when it needs it, as `context` allows (never the workspace's own folder). `context` is
+     * required: a caller that forgets it must not pass for me.
+     */
     readonly place: (
       workspace: string,
       checkout: Checkout,
+      context: PlaceContext,
     ) => Effect.Effect<PlacedCheckout, Refused>
     /** Its main checkout's status and its other worktrees, read now. */
     readonly git: (id: string) => Effect.Effect<WorkspaceGit, Refused>
@@ -93,6 +99,7 @@ export class Workspaces extends Context.Service<
       const records = yield* WorkspaceRecords
       const reads = yield* GitReads
       const worktrees = yield* Worktrees
+      const preparation = yield* WorktreePreparation
       const childEnv = yield* ChildEnv
       const confinement = yield* Confinement
       const fs = yield* FileSystem.FileSystem
@@ -450,8 +457,15 @@ export class Workspaces extends Context.Service<
             ),
           ),
         ),
-        place: Effect.fn("workspaces.Workspaces.place")((id, checkout) =>
-          Effect.tap(place(id, checkout), () => records.touch),
+        place: Effect.fn("workspaces.Workspaces.place")((id, checkout, context) =>
+          Effect.tap(place(id, checkout), (placed) =>
+            Effect.andThen(
+              placed.checkout._tag === "Main"
+                ? Effect.void
+                : preparation.prepare(id, placed.path, context),
+              records.touch,
+            ),
+          ),
         ),
         git: gitOf,
         watchGit: (id) =>

@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Text } from "../values/Text.ts"
+import { Prepared } from "./Recipe.ts"
 
 /** Immutable slug, e.g. `api`: chosen at add time from the folder name, never changed. */
 export const WorkspaceId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/))
@@ -58,6 +59,8 @@ export const Worktree = Schema.Struct({
   behind: Schema.NullOr(Schema.Number),
   /** Changed files; `null` when its status could not be read ("unreadable"). */
   dirty: Schema.NullOr(Schema.Number),
+  /** What Daive did to it when it made it; `null`: not Daive's, or made before Daive prepared any. */
+  prepared: Schema.NullOr(Prepared),
 })
 export type Worktree = typeof Worktree.Type
 

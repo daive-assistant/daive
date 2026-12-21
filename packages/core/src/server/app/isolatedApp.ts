@@ -12,7 +12,7 @@ import {
 import type { PluginLoader } from "../plugins/index.ts"
 import { ScriptedClaudeCode, ScriptedHub, type ScriptedOptions } from "../sessions/index.ts"
 import { FileVault, MemoryVault } from "../settings/index.ts"
-import { NodeGit } from "../workspaces/index.ts"
+import { NodeCloner, NodeGit } from "../workspaces/index.ts"
 import { devAdaptersOf } from "./DevReloads.ts"
 import { type CoreServices, makeApp } from "./makeApp.ts"
 import type { PlatformServices } from "./ports.ts"
@@ -82,7 +82,10 @@ export const isolatedApp = (
         project: { name: options.project.name, root: options.project.root },
         port: options.port ?? null,
       }),
-    ).pipe(Layer.provideMerge(NodeGit.layer), Layer.provideMerge(ChildEnvIsolated(options.home))),
+    ).pipe(
+      Layer.provideMerge(Layer.merge(NodeGit.layer, NodeCloner.layer)),
+      Layer.provideMerge(ChildEnvIsolated(options.home)),
+    ),
     plugins: options.project.plugins,
     access: options.access ?? makeAccessToken(),
     ...(options.extraRoutes === undefined ? {} : { extraRoutes: options.extraRoutes }),

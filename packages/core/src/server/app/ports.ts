@@ -6,7 +6,7 @@ import type { AppInfo, DevChannel } from "../platform/index.ts"
 import type { PluginLoader } from "../plugins/index.ts"
 import type { ClaudeCode } from "../sessions/index.ts"
 import type { Vault } from "../settings/index.ts"
-import type { GitRunner } from "../workspaces/index.ts"
+import type { Cloner, GitRunner } from "../workspaces/index.ts"
 
 /**
  * What the core needs from outside itself: the adapters a composition root chooses.
@@ -23,6 +23,7 @@ export type CorePorts =
   | ClaudeCode
   | Vault
   | GitRunner
+  | Cloner
   | HttpClient.HttpClient
 
 /** What the platform of Node gives every composition root. */

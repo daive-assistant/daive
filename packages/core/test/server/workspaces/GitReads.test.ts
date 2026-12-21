@@ -3,7 +3,13 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
 import { Effect, FileSystem, Layer, type Path } from "effect"
 import { Home } from "../../../src/server/platform/index.ts"
-import { type GitRunner, Workspaces, WorkspacesLive } from "../../../src/server/workspaces/index.ts"
+import {
+  BY_ME,
+  GitReads,
+  type GitRunner,
+  Workspaces,
+  WorkspacesLive,
+} from "../../../src/server/workspaces/index.ts"
 import { WorkspacePortsAt } from "./ports.ts"
 import { commit, makeRepo, write } from "./repos.ts"
 
@@ -14,7 +20,7 @@ vi.setConfig({ testTimeout: 60_000 })
 const withApi = <A, E>(
   test: (
     repo: string,
-  ) => Effect.Effect<A, E, Workspaces | GitRunner | FileSystem.FileSystem | Path.Path>,
+  ) => Effect.Effect<A, E, Workspaces | GitReads | GitRunner | FileSystem.FileSystem | Path.Path>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -77,12 +83,16 @@ describe("the changes of a checkout (ListCheckoutDiff)", () => {
     withApi(() =>
       Effect.gen(function* () {
         const workspaces = yield* Workspaces
-        const placed = yield* workspaces.place("api", {
-          _tag: "Isolated",
-          name: "abc-1",
-          branch: "abc-1",
-          base: null,
-        })
+        const placed = yield* workspaces.place(
+          "api",
+          {
+            _tag: "Isolated",
+            name: "abc-1",
+            branch: "abc-1",
+            base: null,
+          },
+          BY_ME,
+        )
         yield* commit(placed.path, { "a.ts": "1\n" }).pipe(Effect.ignore)
         yield* write(placed.path, { "a.ts": "2\n" })
         const diff = yield* workspaces.diff("api", "abc-1")
@@ -94,6 +104,75 @@ describe("the changes of a checkout (ListCheckoutDiff)", () => {
         assert.strictEqual(
           isTextKey(missing.message) ? missing.message.key : null,
           "core.workspaces.worktreeMissing",
+        )
+      }),
+    ),
+  )
+})
+
+describe("what git ignores in a checkout", () => {
+  it.live("lists an ignored folder that holds no tracked file as one entry", () =>
+    withApi((repo) =>
+      Effect.gen(function* () {
+        yield* commit(repo, { ".gitignore": "node_modules/\n.env.local\n" })
+        yield* write(repo, {
+          ".env.local": "A=1\n",
+          "node_modules/left-pad/index.js": "1\n",
+          "packages/a/node_modules/b/index.js": "1\n",
+          "packages/a/src/index.js": "1\n",
+        })
+        const reads = yield* GitReads
+        const listed = yield* reads.ignored(repo)
+        assert.sameDeepMembers(
+          [...listed.entries],
+          [
+            { path: ".env.local", folder: false },
+            { path: "node_modules", folder: true },
+            { path: "packages/a/node_modules", folder: true },
+          ],
+        )
+        assert.isFalse(listed.truncated)
+      }),
+    ),
+  )
+
+  it.live("tells that the child of a folder that is not there would be ignored", () =>
+    withApi((repo) =>
+      Effect.gen(function* () {
+        yield* commit(repo, { ".gitignore": "node_modules/\n.env.local\n" })
+        const reads = yield* GitReads
+        const ignored = yield* reads.ignoredOf(repo, [
+          "node_modules/.daive-probe",
+          "packages/a/node_modules/.daive-probe",
+          ".env.local",
+          "README.md",
+          "dist/.daive-probe",
+        ])
+        assert.sameMembers(
+          [...ignored],
+          ["node_modules/.daive-probe", "packages/a/node_modules/.daive-probe", ".env.local"],
+        )
+        assert.deepStrictEqual([...(yield* reads.ignoredOf(repo, ["README.md"]))], [])
+      }),
+    ),
+  )
+
+  it.live("lists the worktrees root as ignored once Daive made one, under .claude", () =>
+    withApi((repo) =>
+      Effect.gen(function* () {
+        yield* (yield* Workspaces).place(
+          "api",
+          { _tag: "Isolated", name: "x", branch: "x", base: null },
+          BY_ME,
+        )
+        const listed = yield* (yield* GitReads).ignored(repo)
+        // Git lists the root (`/.claude/worktrees/` in `.git/info/exclude`) or what holds it: both
+        // are never offered to a new worktree.
+        assert.isTrue(
+          listed.entries.some(
+            (entry) =>
+              entry.folder && (entry.path === ".claude" || entry.path === ".claude/worktrees"),
+          ),
         )
       }),
     ),

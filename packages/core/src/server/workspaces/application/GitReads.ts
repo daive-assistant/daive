@@ -13,6 +13,7 @@ import {
   parseStatus,
   parseWorktrees,
 } from "../domain/porcelain.ts"
+import { type IgnoredEntry, parseIgnored } from "../domain/recipe.ts"
 import { GitRunner } from "../ports/GitRunner.ts"
 
 /** Bounds of a diff read. */
@@ -84,6 +85,24 @@ export class GitReads extends Context.Service<
     readonly uniqueCommits: (path: string, branch: string | null) => Effect.Effect<number | null>
     /** Whether `ref` (`refs/heads/x`, `origin/x`, a commit) names a commit. */
     readonly exists: (path: string, ref: string) => Effect.Effect<boolean>
+    /**
+     * What git ignores in the checkout at `path` and does not track, a folder as one entry; at most
+     * 5,000 (`truncated` beyond).
+     */
+    readonly ignored: (path: string) => Effect.Effect<
+      {
+        readonly entries: ReadonlyArray<IgnoredEntry>
+        readonly truncated: boolean
+      },
+      Refused
+    >
+    /** Of `paths` (relative to the checkout at `path`), those its branch ignores. */
+    readonly ignoredOf: (
+      path: string,
+      paths: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlySet<string>, Refused>
+    /** The git folder of the checkout at `path` (`.git/worktrees/<name>` for a worktree). */
+    readonly gitDir: (path: string) => Effect.Effect<string | null>
   }
 >()("@daive/core/server/workspaces/GitReads") {
   static readonly layer = Layer.effect(
@@ -261,6 +280,50 @@ export class GitReads extends Context.Service<
             ),
         ),
         exists,
+        ignored: Effect.fn("workspaces.GitReads.ignored")((path) =>
+          git
+            .run(path, [
+              "ls-files",
+              "-z",
+              "--others",
+              "--ignored",
+              "--exclude-standard",
+              "--directory",
+            ])
+            .pipe(
+              Effect.map((output) => {
+                const parsed = parseIgnored(output.stdout)
+                return { entries: parsed.entries, truncated: parsed.truncated || output.truncated }
+              }),
+              Effect.mapError((error) => unreadable(error.message)),
+            ),
+        ),
+        ignoredOf: Effect.fn("workspaces.GitReads.ignoredOf")((path, paths) =>
+          paths.length === 0
+            ? Effect.succeed(new Set<string>())
+            : git
+                // 1: none of them is ignored. `-z` needs `--stdin`, and git's stdin is closed: a name
+                // git quotes (a newline, a quote) reads as not ignored, and is left out.
+                .run(path, ["check-ignore", "--", ...paths.map((it) => `./${it}`)], {
+                  okExitCodes: [0, 1],
+                  literalPathspecs: false,
+                })
+                .pipe(
+                  Effect.map(
+                    (output) =>
+                      new Set(
+                        output.stdout
+                          .split("\n")
+                          .filter((it) => it.startsWith("./"))
+                          .map((it) => it.slice(2)),
+                      ),
+                  ),
+                  Effect.mapError((error) => unreadable(error.message)),
+                ),
+        ),
+        gitDir: Effect.fn("workspaces.GitReads.gitDir")((path) =>
+          line(path, ["rev-parse", "--path-format=absolute", "--git-dir"]),
+        ),
       })
     }),
   )

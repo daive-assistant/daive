@@ -916,8 +916,15 @@ export class Launcher extends Context.Service<
             run = yield* update(id, (current, now) =>
               current.status === "preparing" ? current : moved(current, "preparing", now),
             )
+            // Its worktree prepared as the body will run: a plugin's Resume brings none of my
+            // secrets in.
             const placed = yield* Effect.exit(
-              workspaces.place(run.placement.workspace, run.placement.checkout),
+              workspaces.place(run.placement.workspace, run.placement.checkout, {
+                behind: byPlugin ? "nobody" : run.grant.behind,
+                run: id,
+                note: (line) => runLog.note(id, line),
+                print: (chunk) => runLog.append(id, chunk),
+              }),
             )
             if (Exit.isFailure(placed)) {
               const error = Option.getOrUndefined(Exit.findErrorOption(placed))

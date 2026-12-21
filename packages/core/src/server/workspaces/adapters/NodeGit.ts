@@ -9,7 +9,8 @@ import { GitFailed, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
  * The real `GitRunner`: git never through a shell, never
  * with the server's environment.
  *
- * - `git --no-pager --no-optional-locks --literal-pathspecs <args>`, stdin closed;
+ * - `git --no-pager --no-optional-locks --literal-pathspecs <args>`, stdin closed (but for
+ *   `literalPathspecs: false`: `check-ignore` refuses the flag and takes paths anyway);
  * - the environment of `ChildEnv.forGit` (`extendEnv: false`): no `GIT_*` of the server, `LC_ALL=C`,
  *   no prompt, and config forced through `GIT_CONFIG_COUNT` (read after every config file, key and
  *   value apart so that no name smuggles a value in): no hook, no fsmonitor, no pager, no colour,
@@ -30,7 +31,9 @@ import { GitFailed, type GitOptions, GitRunner } from "../ports/GitRunner.ts"
  * Real git everywhere: tests and the sandbox run this adapter too.
  */
 
-const BASE_ARGS = ["--no-pager", "--no-optional-locks", "--literal-pathspecs"]
+const BASE_ARGS = ["--no-pager", "--no-optional-locks"]
+/** Paths given to git are paths, never patterns; but for a command that refuses the flag. */
+const LITERAL = "--literal-pathspecs"
 
 /** Config forced on top of `ChildEnv.forGit`'s, whatever a repository says. */
 const SAFE_CONFIG: ReadonlyArray<readonly [string, string]> = [
@@ -199,10 +202,11 @@ const make = (options: { readonly personFilters: boolean }) =>
         args: ReadonlyArray<string>,
         config: ReadonlyArray<readonly [string, string]>,
         maxBytes: number,
+        literal = true,
       ) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make("git", [...BASE_ARGS, ...args], {
+            ChildProcess.make("git", [...BASE_ARGS, ...(literal ? [LITERAL] : []), ...args], {
               cwd,
               env: gitEnvWith(childEnv.forGit, [...SAFE_CONFIG, ...config]),
               extendEnv: false,
@@ -252,7 +256,13 @@ const make = (options: { readonly personFilters: boolean }) =>
         semaphoreOf(cwd).withPermits(1)(
           Effect.gen(function* () {
             const config = yield* filtersOf(cwd, args)
-            const output = yield* exec(cwd, args, config, options?.maxBytes ?? DEFAULT_MAX_BYTES)
+            const output = yield* exec(
+              cwd,
+              args,
+              config,
+              options?.maxBytes ?? DEFAULT_MAX_BYTES,
+              options?.literalPathspecs !== false,
+            )
             const ok = options?.okExitCodes ?? [0]
             if (!output.truncated && !ok.includes(output.exitCode)) {
               return yield* failed(gitReasonOf(output.stderr), output.exitCode)

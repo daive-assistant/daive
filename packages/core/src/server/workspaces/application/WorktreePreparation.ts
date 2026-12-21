@@ -1,0 +1,473 @@
+import {
+  type Behind,
+  DEFAULT_WORKTREE_RECIPE,
+  isSecretName,
+  type Prepared,
+  type Text,
+  takes,
+  WorkspacesMessages,
+} from "@daive/sdk/contracts"
+import { Cause, Clock, Context, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
+import { Home, isWithin } from "../../platform/index.ts"
+import {
+  bounded,
+  INSTALL_MARKS,
+  isMine,
+  LOCKFILES,
+  listOf,
+  nameOf,
+  offered,
+  type Preparation,
+  planRecipe,
+  preparationOf,
+  probeChildOf,
+  secondsOf,
+} from "../domain/recipe.ts"
+import type { OwnedWorktree } from "../domain/workspacesFile.ts"
+import { BusyCheckouts } from "../ports/BusyCheckouts.ts"
+import { Cloner } from "../ports/Cloner.ts"
+import { GitReads } from "./GitReads.ts"
+import { WorkspaceRecords } from "./WorkspaceRecords.ts"
+
+/** Who places a checkout, and where its preparation tells what it does. */
+export interface PlaceContext {
+  /** Who is behind the run whose body will work there (`Grant.behind`; `nobody` for a plugin's Resume). */
+  readonly behind: Behind
+  readonly run: string | null
+  /** A line of Daive's own in the run's log (`RunLog.note`): `false` when no room is left. */
+  readonly note: (line: string) => Effect.Effect<boolean>
+  /** What a command of the preparation prints, into the run's log (`RunLog.append`). */
+  readonly print: (chunk: string) => Effect.Effect<void>
+}
+
+/** A placement of mine outside any run, which tells nothing: the sandbox's seeds. */
+export const BY_ME: PlaceContext = {
+  behind: "me",
+  run: null,
+  note: () => Effect.succeed(false),
+  print: () => Effect.void,
+}
+
+/** Folders cloned at once, for the whole server. */
+const CLONES_AT_ONCE = 2
+
+type Skip = { readonly path: string; readonly why: Text }
+
+/**
+ * Prepares the worktrees Daive makes: what git ignores in the main checkout and a new worktree
+ * takes (`.env*`, `node_modules`) is copied (a file) or cloned (a folder, never copied in full), a
+ * secret only into a worktree that is mine (my launch, or a branch Daive made from the default one).
+ * It never fails: what went wrong is in the worktree's `Prepared`, and the session opens anyway.
+ */
+export class WorktreePreparation extends Context.Service<
+  WorktreePreparation,
+  {
+    /** Prepares the worktree at `path` of `workspace` when it needs it. Never fails. */
+    readonly prepare: (
+      workspace: string,
+      path: string,
+      context: PlaceContext,
+    ) => Effect.Effect<void>
+  }
+>()("@daive/core/server/workspaces/WorktreePreparation") {
+  static readonly layer = Layer.effect(
+    WorktreePreparation,
+    Effect.gen(function* () {
+      const records = yield* WorkspaceRecords
+      const reads = yield* GitReads
+      const cloner = yield* Cloner
+      const busy = yield* BusyCheckouts
+      const home = yield* Home
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const clones = yield* Semaphore.make(CLONES_AT_ONCE)
+      const locks = new Map<string, Semaphore.Semaphore>()
+      const lockOf = (folder: string) => {
+        const known = locks.get(folder)
+        if (known !== undefined) return known
+        const made = Semaphore.makeUnsafe(1)
+        locks.set(folder, made)
+        return made
+      }
+
+      /** Changes the `prepared` of the worktree `folder` of `id`, if Daive still owns it. */
+      const write = (id: string, folder: string, f: (prepared: Prepared) => Prepared) =>
+        records
+          .change((current) =>
+            Effect.succeed([
+              undefined,
+              current.map((record) =>
+                record.id !== id
+                  ? record
+                  : {
+                      ...record,
+                      owned: record.owned.map(
+                        (owned): OwnedWorktree =>
+                          owned.path === folder && owned.prepared !== undefined
+                            ? { ...owned, prepared: f(owned.prepared) }
+                            : owned,
+                      ),
+                    },
+              ),
+            ] as const),
+          )
+          .pipe(
+            Effect.andThen(records.touch),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A worktree's preparation was not kept", Cause.pretty(cause)),
+            ),
+          )
+
+      // A preparation the server stopped in the middle of: the next launch there finishes it.
+      if (
+        (yield* records.all).some((record) =>
+          record.owned.some((owned) => owned.prepared?.state === "preparing"),
+        )
+      ) {
+        yield* records
+          .change((current) =>
+            Effect.succeed([
+              undefined,
+              current.map((record) => ({
+                ...record,
+                owned: record.owned.map(
+                  (owned): OwnedWorktree =>
+                    owned.prepared?.state === "preparing"
+                      ? { ...owned, prepared: { ...owned.prepared, state: "interrupted" } }
+                      : owned,
+                ),
+              })),
+            ] as const),
+          )
+          .pipe(Effect.ignore)
+      }
+
+      const resolved = (target: string) =>
+        fs.realPath(target).pipe(Effect.orElseSucceed(() => target))
+
+      /** Whether something is at `target`, a dangling link included. */
+      const isThere = (target: string) =>
+        Effect.zipWith(
+          fs.exists(target).pipe(Effect.orElseSucceed(() => false)),
+          fs.readLink(target).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          ),
+          (exists, link) => exists || link,
+        )
+
+      /** `inner` relative to `outer` when it lies in it (`null` otherwise). */
+      const inside = (outer: string, inner: string) =>
+        isWithin(inner, outer) ? path.relative(outer, inner) : null
+
+      /** The file `file` of the main checkout `own` into the worktree `folder`, a link as a link. */
+      const copyOne = (own: string, folder: string, file: string) =>
+        Effect.gen(function* () {
+          const source = path.join(own, file)
+          const target = path.join(folder, file)
+          const link = yield* fs.readLink(source).pipe(Effect.option)
+          if (link._tag === "Some") {
+            const pointed = path.resolve(path.dirname(source), link.value)
+            // Kept as it is when it points into the checkout; else to where it points.
+            const kept = isWithin(pointed, own) ? link.value : pointed
+            return yield* fs
+              .symlink(kept, target)
+              .pipe(
+                Effect.mapError(() =>
+                  WorkspacesMessages.text("skip.failed", { reason: "symlink" }),
+                ),
+              )
+          }
+          return yield* cloner.copy(source, target).pipe(Effect.mapError((error) => error.message))
+        })
+
+      /** The installed marks of `folder` (`.modules.yaml`), by their date: changed, a clone is not kept. */
+      const marksOf = (folder: string) =>
+        Effect.forEach(INSTALL_MARKS, (mark) =>
+          fs.stat(path.join(folder, mark)).pipe(
+            Effect.map(
+              (info) =>
+                `${mark}:${info.mtime._tag === "Some" ? info.mtime.value.getTime() : 0}:${info.size}`,
+            ),
+            Effect.orElseSucceed(() => `${mark}:-`),
+          ),
+        ).pipe(Effect.map((marks) => marks.join("|")))
+
+      /** The folder `dir` of the main checkout cloned into the worktree, through `partial`. */
+      const cloneOne = (own: string, folder: string, dir: string, partial: string) =>
+        clones.withPermits(1)(
+          Effect.gen(function* () {
+            const source = path.join(own, dir)
+            const target = path.join(folder, dir)
+            yield* fs.remove(partial, { recursive: true, force: true }).pipe(Effect.ignore)
+            const before = yield* marksOf(source)
+            const done = yield* cloner.clone(source, partial).pipe(
+              Effect.map((): Text | null => null),
+              Effect.catch((error) =>
+                Effect.succeed(
+                  error.timedOut
+                    ? WorkspacesMessages.text("skip.slow")
+                    : WorkspacesMessages.text("skip.failed", {
+                        reason: "cp",
+                      }),
+                ),
+              ),
+            )
+            const why =
+              done ??
+              ((yield* marksOf(source)) !== before
+                ? WorkspacesMessages.text("skip.changed")
+                : yield* fs.rename(partial, target).pipe(
+                    Effect.as(null),
+                    Effect.orElseSucceed(() =>
+                      WorkspacesMessages.text("skip.failed", { reason: "rename" }),
+                    ),
+                  ))
+            if (why !== null) {
+              yield* fs.remove(partial, { recursive: true, force: true }).pipe(Effect.ignore)
+            }
+            return why
+          }),
+        )
+
+      /** The lockfile of the root that differs between the main checkout and the worktree. */
+      const staleLockfileOf = (own: string, folder: string) =>
+        Effect.gen(function* () {
+          for (const name of LOCKFILES) {
+            const read = (root: string) =>
+              fs.readFileString(path.join(root, name)).pipe(Effect.orElseSucceed(() => null))
+            const mine = yield* read(own)
+            if (mine === null) continue
+            return (yield* read(folder)) === mine ? null : name
+          }
+          return null
+        })
+
+      const run = (
+        id: string,
+        folder: string,
+        owned: OwnedWorktree & { readonly prepared: Prepared },
+        what: Exclude<Preparation, "none">,
+        context: PlaceContext,
+        startedAt: number,
+      ) =>
+        Effect.gen(function* () {
+          const record = yield* records.get(id)
+          const own = yield* resolved(record.path)
+          const mine = isMine(context.behind, owned.fromDefault)
+          const previous = owned.prepared
+          const skipped: Array<Skip> = []
+
+          // 1. What git ignores in the main checkout, never what holds a worktree, `.git`, `.daive`
+          // or Daive's home.
+          const listed = yield* reads
+            .ignored(own)
+            .pipe(Effect.catch(() => Effect.succeed({ entries: [], truncated: false })))
+          const root = yield* resolved(path.dirname(folder))
+          const blocked = [inside(own, root), inside(own, yield* resolved(home.directory))].filter(
+            (it): it is string => it !== null && it !== "",
+          )
+          // A home inside the checkout is blocked above; a checkout inside a home (the sandbox's
+          // repositories) only holds its own files.
+          const entries = offered(listed.entries, blocked)
+
+          // 2. The plan, a folder only where the disk clones.
+          const gitDir = yield* reads.gitDir(folder)
+          const wantsFolders =
+            what === "all" &&
+            entries.some(
+              (entry) => entry.folder && takes(DEFAULT_WORKTREE_RECIPE, nameOf(entry.path)),
+            )
+          const noClone = !wantsFolders
+            ? null
+            : gitDir === null
+              ? WorkspacesMessages.text("noClone.disk")
+              : yield* cloner.whyNot(gitDir, root)
+          const plan = planRecipe({ entries, recipe: DEFAULT_WORKTREE_RECIPE, mine, noClone })
+          const copy =
+            what === "secrets" ? plan.copy.filter((file) => isSecretName(nameOf(file))) : plan.copy
+          const clone = what === "secrets" ? [] : plan.clone
+          if (what === "all") skipped.push(...plan.skipped)
+
+          // 3. Only what this branch ignores too: anything else could be committed.
+          const ignored = yield* reads
+            .ignoredOf(folder, [...copy, ...clone.map(probeChildOf)])
+            .pipe(Effect.orElseSucceed(() => new Set<string>()))
+          const notIgnored = (file: string) => {
+            skipped.push({ path: file, why: WorkspacesMessages.text("skip.notIgnored") })
+          }
+
+          // 4. The files, never over one that is there.
+          const copied: Array<string> = []
+          for (const file of copy) {
+            if (!ignored.has(file)) {
+              notIgnored(file)
+              continue
+            }
+            const target = path.join(folder, file)
+            if (!(yield* isThere(path.dirname(target)))) {
+              skipped.push({ path: file, why: WorkspacesMessages.text("skip.folderMissing") })
+            } else if (yield* isThere(target)) {
+              skipped.push({ path: file, why: WorkspacesMessages.text("skip.alreadyThere") })
+            } else {
+              const failed = yield* copyOne(own, folder, file).pipe(
+                Effect.as(null),
+                Effect.catch((why) => Effect.succeed(why)),
+              )
+              if (failed === null) copied.push(file)
+              else skipped.push({ path: file, why: failed })
+            }
+          }
+          if (copied.length > 0) yield* context.note(`copied ${listOf(copied, "files")}`)
+
+          // 5. The folders, cloned beside the worktree's git folder, then moved in place: git never
+          // sees a half-cloned folder.
+          const cloned: Array<string> = []
+          const clonedAt = yield* Clock.currentTimeMillis
+          const partials = gitDir === null ? null : path.join(gitDir, "daive-partial")
+          if (partials !== null && clone.length > 0) {
+            yield* fs.makeDirectory(partials, { recursive: true }).pipe(Effect.ignore)
+          }
+          const outcomes = yield* Effect.forEach(
+            clone,
+            (dir, index) =>
+              Effect.gen(function* () {
+                if (!ignored.has(probeChildOf(dir))) {
+                  return WorkspacesMessages.text("skip.notIgnored")
+                }
+                const target = path.join(folder, dir)
+                if (!(yield* isThere(path.dirname(target)))) {
+                  return WorkspacesMessages.text("skip.folderMissing")
+                }
+                if (yield* isThere(target)) return WorkspacesMessages.text("skip.alreadyThere")
+                if (partials === null) return WorkspacesMessages.text("noClone.disk")
+                return yield* cloneOne(own, folder, dir, path.join(partials, String(index)))
+              }),
+            { concurrency: CLONES_AT_ONCE },
+          )
+          clone.forEach((dir, index) => {
+            const why = outcomes[index] ?? null
+            if (why === null) cloned.push(dir)
+            else skipped.push({ path: dir, why })
+          })
+          if (partials !== null && clone.length > 0) {
+            yield* fs.remove(partials, { recursive: true, force: true }).pipe(Effect.ignore)
+          }
+          if (cloned.length > 0) {
+            const took = (yield* Clock.currentTimeMillis) - clonedAt
+            yield* context.note(`cloned ${listOf(cloned, "folders")} in ${secondsOf(took)}`)
+          }
+
+          // 6. The dependencies cloned from a checkout whose lockfile differs: a head start only.
+          const staleLockfile =
+            what === "secrets"
+              ? previous.staleLockfile
+              : cloned.length > 0
+                ? yield* staleLockfileOf(own, folder)
+                : null
+
+          // 9. What each copy weighs as Daive leaves it, then ready.
+          const facts = yield* Effect.forEach(copied, (file) =>
+            fs.stat(path.join(folder, file)).pipe(
+              Effect.map((info) => ({
+                path: file,
+                size: Number(info.size),
+                mtimeMs: info.mtime._tag === "Some" ? info.mtime.value.getTime() : 0,
+              })),
+              Effect.option,
+            ),
+          )
+          const kept = facts.flatMap((fact) => (fact._tag === "Some" ? [fact.value] : []))
+          const keptPaths = new Set(kept.map((fact) => fact.path))
+          const allCopied = [
+            ...previous.copied.filter((copy) => !keptPaths.has(copy.path)),
+            ...kept,
+          ]
+          const allCloned =
+            what === "secrets" ? previous.cloned : [...new Set([...previous.cloned, ...cloned])]
+          const allSkipped =
+            what === "secrets"
+              ? [...previous.skipped.filter((skip) => !keptPaths.has(skip.path)), ...skipped]
+              : skipped
+          const listedCloned = bounded(allCloned)
+          const listedSkipped = bounded(allSkipped)
+          if (allSkipped.length > 0 && what === "all") {
+            yield* context.note(
+              `left out ${listOf(
+                allSkipped.map((skip) => skip.path),
+                "paths",
+              )}`,
+            )
+          }
+          const endedAt = yield* Clock.currentTimeMillis
+          yield* write(id, folder, (current) => ({
+            ...current,
+            state: "ready",
+            endedAt,
+            copied: allCopied,
+            cloned: listedCloned.kept,
+            skipped: listedSkipped.kept,
+            more:
+              (what === "secrets" ? previous.more : plan.more) +
+              listedCloned.dropped +
+              listedSkipped.dropped,
+            heldBack: what === "secrets" ? false : plan.heldBack,
+            staleLockfile,
+            run: context.run,
+          }))
+          yield* context.note(`worktree ready in ${secondsOf(endedAt - startedAt)}`)
+        })
+
+      const prepare = Effect.fn("workspaces.WorktreePreparation.prepare")(
+        (id: string, folder: string, context: PlaceContext) =>
+          Effect.gen(function* () {
+            const record = yield* records.get(id).pipe(Effect.option)
+            if (record._tag === "None") return
+            const owned = record.value.owned.find((it) => it.path === folder)
+            const prepared = owned?.prepared
+            if (owned === undefined || prepared === undefined) return
+            const me = context.behind === "me"
+            const working =
+              me && prepared.state === "ready" && prepared.heldBack
+                ? yield* busy.busy(folder)
+                : false
+            const what = preparationOf(prepared, { me, busy: working })
+            if (what === "none") return
+            const startedAt = yield* Clock.currentTimeMillis
+            yield* write(id, folder, (current) => ({
+              ...current,
+              state: "preparing",
+              startedAt,
+              endedAt: null,
+              run: context.run,
+            }))
+            yield* run(id, folder, { ...owned, prepared }, what, context, startedAt).pipe(
+              Effect.onInterrupt(() =>
+                Effect.flatMap(Clock.currentTimeMillis, (endedAt) =>
+                  write(id, folder, (current) => ({ ...current, state: "interrupted", endedAt })),
+                ),
+              ),
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.interrupt
+                  : Effect.gen(function* () {
+                      yield* Effect.logWarning(
+                        "A worktree's preparation failed",
+                        Cause.pretty(cause),
+                      )
+                      const endedAt = yield* Clock.currentTimeMillis
+                      yield* write(id, folder, (current) => ({
+                        ...current,
+                        state: "ready",
+                        endedAt,
+                      }))
+                    }),
+              ),
+            )
+          }).pipe(lockOf(folder).withPermits(1)),
+      )
+
+      return WorktreePreparation.of({ prepare })
+    }),
+  )
+}

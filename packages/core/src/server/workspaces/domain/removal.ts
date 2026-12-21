@@ -26,12 +26,17 @@ export interface RemovalFacts {
    * holds; `null`: git could not tell.
    */
   readonly unique: number | null
+  /**
+   * The files Daive copied into it (`.env.local`) that changed since: git, which ignores them,
+   * would delete them without a word.
+   */
+  readonly changedCopies: ReadonlyArray<string>
 }
 
 /**
  * Why the worktree must stay, most decisive first; none: it can go. Every reason keeps work: Daive
  * removes only a worktree it created, below its root, clean, whose commits live elsewhere, in
- * which no session works. `force` (the person asked for it, knowing what is lost) leaves only
+ * which no session works, whose copies Daive made are as it left them. `force` (the person asked for it, knowing what is lost) leaves only
  * what is never overridden: the workspace's own folder, a folder already gone, a session at work.
  */
 export const removalRefusals = (
@@ -56,6 +61,11 @@ export const removalRefusals = (
   }
   if (facts.changed !== null && facts.changed > 0) {
     reasons.push(WorkspacesMessages.text("removal.changed", { count: facts.changed }))
+  }
+  if (facts.changedCopies.length > 0) {
+    reasons.push(
+      WorkspacesMessages.text("removal.copiesChanged", { paths: facts.changedCopies.join(", ") }),
+    )
   }
   if (facts.unique !== null && facts.unique > 0) {
     reasons.push(WorkspacesMessages.text("removal.unpushed", { count: facts.unique }))

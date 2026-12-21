@@ -1,4 +1,5 @@
 import {
+  BY_ME,
   DataSources,
   HeldSessions,
   Home,
@@ -117,12 +118,11 @@ export const Seeds = (
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-|-$/g, "")
-          const placed = yield* workspaces.place(found.id, {
-            _tag: "Isolated",
-            name: branch,
-            branch,
-            base: null,
-          })
+          const placed = yield* workspaces.place(
+            found.id,
+            { _tag: "Isolated", name: branch, branch, base: null },
+            BY_ME,
+          )
           return yield* sessions.create(
             new SessionSpec({
               cwd: placed.path,

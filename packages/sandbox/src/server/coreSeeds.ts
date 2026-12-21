@@ -14,13 +14,24 @@ import type { RepoSpec } from "@daive/sdk/sandbox"
 
 /**
  * The core's repositories of every sandbox: `api`, which `ready` adds as a workspace, and `web`,
- * which stays a plain folder. Small, made-up projects; nothing of a real one.
+ * which stays a plain folder. Small, made-up projects; nothing of a real one. `api` holds what git
+ * ignores too (`.env.local`, `node_modules`), which its new worktrees get.
  */
 export const CORE_REPOS: ReadonlyArray<RepoSpec> = [
   {
     name: "api",
     files: {
       "README.md": "# api\n\nThe API of the sandbox's made-up product.\n",
+      // What git ignores, kept out of the commit: a new worktree Daive makes gets them.
+      ".gitignore": "node_modules/\n.env.local\n",
+      ".env.local": "API_KEY=sandbox-not-a-secret\n",
+      "node_modules/left-pad/package.json": `${JSON.stringify(
+        { name: "left-pad", version: "1.3.0", type: "module", main: "index.js" },
+        null,
+        2,
+      )}\n`,
+      "node_modules/left-pad/index.js":
+        'export default (text, length, char = " ") => String(text).padStart(length, char)\n',
       "package.json": `${JSON.stringify(
         {
           name: "api",
