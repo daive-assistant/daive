@@ -5,6 +5,7 @@ import {
   literal,
   type PermissionDecision,
   type PermissionRequest,
+  pluginMessageOf,
 } from "@daive/sdk/contracts"
 import { toolOf } from "@daive/sdk/plugin"
 import { conversation, type ScriptedConversation, type Step, step } from "@daive/sdk/sandbox"
@@ -19,6 +20,7 @@ import {
   commandConversationOf,
   conversationCommandOf,
   type EngineHost,
+  firstMessageConversationOf,
   openedConversationOf,
   type Played,
   playTurn,
@@ -180,6 +182,56 @@ describe("the scripted engine", () => {
     assert.isUndefined(openedConversationOf(all, { origin: { plugin: "notes", kind: "other" } }))
     assert.isUndefined(openedConversationOf(all, { origin: { plugin: "other", kind: "tidy" } }))
     assert.isUndefined(openedConversationOf(all, {}))
+  })
+
+  it("skips a conversation that waits for a first message when the session opens", () => {
+    const tack = conversation("tack", {
+      plays: { action: "loop:new", firstMessage: "New tack." },
+      turns: [[]],
+    })
+    const plain = conversation("plain", { plays: { action: "loop:new" }, turns: [[]] })
+    assert.strictEqual(openedConversationOf([tack, plain], { action: "loop:new" }), "plain")
+    assert.isUndefined(openedConversationOf([tack], { action: "loop:new" }))
+  })
+
+  it("picks, by its first message, among the conversations made for the session's action", () => {
+    const tack = conversation("tack", {
+      plays: { action: "loop:new", firstMessage: "New tack." },
+      turns: [[]],
+    })
+    const plain = conversation("plain", { plays: { action: "loop:new" }, turns: [[]] })
+    const other = conversation("other", {
+      plays: { action: "loop:other", firstMessage: "New tack." },
+      turns: [[]],
+    })
+    const all = [plain, other, tack]
+    const here = { action: "loop:new" }
+    assert.strictEqual(firstMessageConversationOf(all, here, "New tack. Try again."), "tack")
+    assert.strictEqual(firstMessageConversationOf(all, here, "  New tack."), "tack")
+    assert.isUndefined(firstMessageConversationOf(all, here, "Round 1."))
+    assert.isUndefined(firstMessageConversationOf(all, here, "Not New tack."))
+    assert.isUndefined(firstMessageConversationOf(all, {}, "New tack."))
+    assert.strictEqual(
+      firstMessageConversationOf(all, { action: "loop:other" }, "New tack."),
+      "other",
+    )
+  })
+
+  it("reads the prefix on the text a plugin sent, inside the envelope of a labelled message", () => {
+    const tack = conversation("tack", {
+      plays: { action: "loop:new", firstMessage: "New tack." },
+      turns: [[]],
+    })
+    const labelled = pluginMessageOf("New tack. Go.", literal("Round 2"))
+    assert.strictEqual(firstMessageConversationOf([tack], { action: "loop:new" }, labelled), "tack")
+    // The envelope itself is not the text.
+    assert.isUndefined(
+      firstMessageConversationOf(
+        [tack],
+        { action: "loop:new" },
+        pluginMessageOf("Round 2.", literal("New tack.")),
+      ),
+    )
   })
 
   it.effect("plays every kind of step", () =>
@@ -697,6 +749,50 @@ describe("ScriptedClaudeCode", () => {
           ],
         )
       }).pipe(Effect.provide(claudeAt(home, hub, [ASKS])), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("plays the conversation its first message picks, and a cue's choice still wins", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "daive-scripted-" })
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "daive-cwd-" })
+      const hub = new ScriptedHub()
+      const asks = yield* Queue.unbounded<PermissionRequest>()
+      const answers = yield* Queue.unbounded<PermissionDecision>()
+      const said = (text: string) => ["Started scripted", `Text: ${text}`, "TurnFinished"]
+      const conversations = [
+        conversation("loop-new-tack", {
+          plays: { action: "loop:new", firstMessage: "New tack." },
+          turns: [[step.say("tack")]],
+        }),
+        conversation("loop", { plays: { action: "loop:new" }, turns: [[step.say("default")]] }),
+        conversation("loop-stuck", { turns: [[step.say("stuck")]] }),
+      ]
+      const opened = (id: string) => ({
+        ...requestOf(cwd, { id, resume: false, asks, answers }),
+        action: "loop:new",
+      })
+
+      yield* Effect.gen(function* () {
+        const claude = yield* ClaudeCode
+        const start = yield* claude.open(opened("a"))
+        yield* start.send("Round 1. Make it pass.")
+        assert.deepStrictEqual(yield* nextTurn(start.events), said("default"))
+
+        const tack = yield* claude.open(opened("b"))
+        yield* tack.send(pluginMessageOf("New tack. Another way.", literal("Round 5")))
+        assert.deepStrictEqual(yield* nextTurn(tack.events), said("tack"))
+        // Its conversation stays: the next message does not choose again.
+        yield* tack.send("Round 6.")
+        assert.deepStrictEqual(yield* nextTurn(tack.events), ["Text: tack", "TurnFinished"])
+
+        // A cue chose for the next session of the action: it wins over the first message.
+        assert.isTrue(hub.playNext("loop-stuck", "loop:new"))
+        const chosen = yield* claude.open(opened("c"))
+        yield* chosen.send("New tack.")
+        assert.deepStrictEqual(yield* nextTurn(chosen.events), said("stuck"))
+      }).pipe(Effect.provide(claudeAt(home, hub, conversations)), Effect.scoped)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

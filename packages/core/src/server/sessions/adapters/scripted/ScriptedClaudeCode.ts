@@ -47,6 +47,7 @@ import {
   commandConversationOf,
   conversationCommandOf,
   type EngineHost,
+  firstMessageConversationOf,
   type Outcome,
   openedConversationOf,
   type Played,
@@ -752,7 +753,13 @@ export const ScriptedClaudeCode = {
                 const command =
                   conversationCommandOf(text) ??
                   (saved.turn === 0 ? commandConversationOf(conversations.values(), text) : null)
-                conversationId = command?.id ?? saved.conversation
+                // A conversation a cue chose wins; else, the first message breaks the tie of the
+                // conversations made for the session's action (`plays.firstMessage`).
+                const byFirstMessage =
+                  command === null && saved.turn === 0 && bound === null
+                    ? firstMessageConversationOf(conversations.values(), request, text)
+                    : undefined
+                conversationId = command?.id ?? byFirstMessage ?? saved.conversation
                 turn = command === null ? saved.turn : 0
                 message = command?.rest ?? text
                 yield* change((session) => ({
