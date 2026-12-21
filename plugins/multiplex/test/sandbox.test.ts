@@ -1,10 +1,18 @@
 import { fileURLToPath } from "node:url"
 import { coreClient, SandboxTestApp, sandboxClient, until } from "@daive/sandbox/testing"
-import { type Plugin, type Session, sessionActivityOf } from "@daive/sdk/contracts"
+import {
+  keyedAfter,
+  type Plugin,
+  type Session,
+  sessionActivityOf,
+  type WorkNode,
+} from "@daive/sdk/contracts"
 import { NodeServices } from "@effect/platform-node"
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { WALL_SESSIONS } from "../src/sandbox/index.ts"
+import { doneOf, tilesOf, type WallTile, withSession } from "../src/web/model/roots.ts"
+import { KEPT } from "../src/web/model/seats.ts"
 
 // The real app, its sandbox and its seeds: slower than the default under load.
 vi.setConfig({ testTimeout: 120_000 })
@@ -20,9 +28,29 @@ const onWall = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 
 const titled = (sessions: ReadonlyArray<Session>) => new Set(sessions.map((one) => one.title))
 
+const NO_IDLE: ReadonlyMap<string, number> = new Map()
+
+/** The wall's tiles as the page makes them, each time the tree of work changes. */
+const wallTiles = Effect.gen(function* () {
+  const core = yield* coreClient
+  return core.WatchWork({ root: { _tag: "Live", recentMs: KEPT } }).pipe(
+    Stream.scan((): ReadonlyMap<string, WorkNode> => new Map(), keyedAfter),
+    Stream.drop(1),
+    Stream.map((nodes) => tilesOf([...nodes.values()], NO_IDLE)),
+  )
+})
+
+/** The review of `team/api!42`: a run whose own session fans out to four subagents. */
+const isFanout = (tile: WallTile) =>
+  tile.id.startsWith("run:") && tile.session !== null && tile.children.length === 4
+
+/** « List the kinds of targets », ended: a run without a session. */
+const isListTargets = (tile: WallTile) =>
+  tile.id.startsWith("run:") && tile.session === null && tile.state === "done"
+
 describe("the wall's sandbox", () => {
   it.live(
-    "loads the plugin, its cues and the seed `wall`: seven sessions, six at work at most",
+    "loads the plugin, its cues and the seed `wall`: seven sessions, six at work at most, its roots, and one that waits for its place",
     () =>
       onWall(
         Effect.gen(function* () {
@@ -39,6 +67,7 @@ describe("the wall's sandbox", () => {
           const cues = (yield* sandbox.ListCues()).map((cue) => cue.id)
           for (const cue of [
             "wall-sessions",
+            "wall-roots",
             "wall-arrive",
             "wall-ask",
             "wall-seventh",
@@ -57,6 +86,55 @@ describe("the wall's sandbox", () => {
           assert.isAtMost(working.length, AT_WORK)
           const asks = sessions.find((one) => one.title === "pairing-notes")
           assert.strictEqual(asks === undefined ? null : sessionActivityOf(asks), "waiting")
+
+          // The roots: the review fans out to four subagents, one tile with four marks, two of
+          // them done fast; the script that lists the kinds of targets has its tile, ended.
+          const tiles = yield* until(
+            yield* wallTiles,
+            (all) =>
+              all.some((tile) => isFanout(tile) && doneOf(tile.children).done === 2) &&
+              all.some(isListTargets),
+            "90 seconds",
+          )
+          const fanout = tiles.find(isFanout)
+          assert.strictEqual(fanout?.state, "working")
+          assert.deepStrictEqual(
+            fanout?.children.map((child) => child.kind),
+            ["agent", "agent", "agent", "agent"],
+          )
+          assert.strictEqual(tiles.filter(isFanout).length, 1)
+
+          // A seventh session at work: the run that opens it lets its first message through
+          // the places, so it works. Then a message of mine to a session that ended, while
+          // seven work: it waits for its place, and its tile says so, with why.
+          yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            ["bump-node-24", "changelog"].every((title) => {
+              const one = all.find((session) => session.title === title)
+              return one !== undefined && sessionActivityOf(one) !== "working"
+            }),
+          )
+          yield* sandbox.Happen({ cue: "multiplex/wall-seventh" })
+          yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.title === "types-sweep" && sessionActivityOf(one) === "working"),
+          )
+          const ended = sessions.find((one) => one.title === "bump-node-24")
+          yield* core.SendToSession({ id: ended?.id ?? "", text: "Bump it to 26 as well." })
+          const late = yield* until(core.WatchSessions(), (all: ReadonlyArray<Session>) =>
+            all.some((one) => one.id === ended?.id && (one.awaitsPlace ?? null) !== null),
+          )
+          const waits = late.find((one) => one.id === ended?.id)
+          const root = (yield* until(yield* wallTiles, (all) =>
+            all.some((tile) => tile.session === waits?.id),
+          )).find((tile) => tile.session === waits?.id)
+          const told =
+            root === undefined || waits === undefined
+              ? null
+              : withSession(root, waits, NO_IDLE, Date.now())
+          assert.strictEqual(told?.state, "waiting")
+          assert.strictEqual(
+            told?.why !== null && told?.why !== undefined && "key" in told.why ? told.why.key : null,
+            "core.sessions.tooManyProcesses",
+          )
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   )

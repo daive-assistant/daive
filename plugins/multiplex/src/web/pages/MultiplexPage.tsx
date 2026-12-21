@@ -22,11 +22,12 @@ import { useHand } from "../components/useHand.tsx"
 import { useHold } from "../components/useHold.tsx"
 import { useQuiet } from "../components/useQuiet.tsx"
 import { WallGrid } from "../components/WallGrid.tsx"
-import { countsAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
+import { countsAtom, heldAtom, liveWorkAtom, tilesAtom, wallClockAtom } from "../data/tiles.ts"
 import { browserStorage, keepWall, openedAtom, settleWall, wallAtom } from "../data/wall.ts"
 import { calmAt, isStill } from "../model/calm.ts"
 import { geometryOf, placeOf } from "../model/cells.ts"
 import { byHand, glancing, type Opened } from "../model/opened.ts"
+import { restingOf } from "../model/roots.ts"
 import { looked, nextChangeAt, putBack, swapped, takenOff } from "../model/seats.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
 import { encodeWall, WALL_KEY, type Wall } from "../model/wall.ts"
@@ -41,6 +42,8 @@ const TIMER_MAX = 2 ** 31 - 1
 
 /** Ends the turn under way of a session; it stays, for the next message. */
 const interruptAtom = DaiveClient.mutation("InterruptSession")
+/** Stops a run as its Stop does. */
+const stopWorkAtom = DaiveClient.mutation("StopWork")
 
 /** The seat of `id`, from 1, or `null` when it has none. */
 const seatOf = (wall: Wall, id: string): number | null => {
@@ -113,9 +116,16 @@ export const MultiplexPage = () => {
   const lost = useAtomValue(connectionLostAtom)
   const [wall, setWall] = useAtom(wallAtom)
   const [opened, setOpened] = useAtom(openedAtom)
-  const setClock = useAtomSet(wallClockAtom)
-  const retry = useAtomRefresh(heldSessionsAtom)
+  const [clock, setClock] = useAtom(wallClockAtom)
+  const queued = useAtomValue(heldAtom)
+  const retrySessions = useAtomRefresh(heldSessionsAtom)
+  const retryWork = useAtomRefresh(liveWorkAtom)
+  const retry = useCallback(() => {
+    retrySessions()
+    retryWork()
+  }, [retrySessions, retryWork])
   const interrupt = useAtomSet(interruptAtom, { mode: "promiseExit" })
+  const stopWork = useAtomSet(stopWorkAtom, { mode: "promiseExit" })
   const [focused, setFocused] = useState<string | null>(null)
   const [closing, setClosing] = useState<string | null>(null)
   const [held, setHeld] = useState<string | null>(null)
@@ -277,10 +287,11 @@ export const MultiplexPage = () => {
       stop: (id) => {
         const session = sessionOfNode(id)
         if (session !== null) void interrupt({ payload: { id: session } })
+        else void stopWork({ payload: { id } })
       },
       closeSession: (id) => setClosing(sessionOfNode(id)),
     }
-  }, [change, setOpen, focusTile, toast, interrupt])
+  }, [change, setOpen, focusTile, toast, interrupt, stopWork])
 
   const newSession = useCallback(
     () => host.launch({ targets: [], subject: NEW_SESSION, after: "stay" }),
@@ -399,16 +410,20 @@ export const MultiplexPage = () => {
 
   const present = useMemo(() => new Set((list ?? []).map((tile) => tile.id)), [list])
   // Seated, a session is shown without being read: no toast while the window has the focus.
-  const seatedPaths = useMemo(
-    () =>
-      wall.seats.flatMap((id) => {
-        const session = id === null || !present.has(id) ? null : sessionOfNode(id)
-        return session === null ? [] : [`/sessions/${session}`]
-      }),
-    [wall.seats, present],
-  )
+  const seatedPaths = useMemo(() => {
+    const byId = new Map((list ?? []).map((tile) => [tile.id, tile] as const))
+    return wall.seats.flatMap((id) => {
+      const session = id === null ? null : (byId.get(id)?.session ?? null)
+      return session === null ? [] : [`/sessions/${session}`]
+    })
+  }, [wall.seats, list])
   useShowing(seatedPaths, { glance: true })
   const off = wall.off.filter((id) => present.has(id))
+  // What gave its seat back while it waits on something else than me; read at the wall's pace.
+  const resting = useMemo(
+    () => (list === null ? [] : restingOf(wall, list, Math.max(clock, Date.now()))),
+    [list, wall, clock],
+  )
   const seatedCount = wall.seats.filter((id) => id !== null && present.has(id)).length
   const late = useLate(list === null && !AsyncResult.isFailure(tiles))
 
@@ -460,7 +475,12 @@ export const MultiplexPage = () => {
         </Button>
       </header>
       {body}
-      <Shelf off={off} onPutBack={(id) => change((current) => putBack(current, id))} />
+      <Shelf
+        held={queued}
+        resting={resting}
+        off={off}
+        onPutBack={(id) => change((current) => putBack(current, id))}
+      />
       <div aria-live="polite" className="sr-only">
         {said}
       </div>

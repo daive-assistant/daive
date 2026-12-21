@@ -1,8 +1,8 @@
-import type { Session } from "@daive/sdk/contracts"
+import type { Session, WorkNode } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { SessionClash, SessionGlimpse } from "@daive/sdk/web"
+import { markWordOf, SessionClash, SessionGlimpse, StateMark } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
-import { useEffect, useRef } from "react"
+import { type ReactNode, useEffect, useRef } from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { quietOfAtom } from "../data/quiet.ts"
 import type { WallTile } from "../model/sessionTiles.ts"
@@ -67,16 +67,24 @@ const Glimpse = ({
  * from 88 px, what it did last (`Host.SessionGlimpse`, mounted only then: `glimpse`); from 120 px,
  * the last three, why it waits, and a clash with another worktree; from 200 px, up to eight. At
  * work and with nothing new for two minutes, it says `quiet 3m`. Text from outside goes through
- * `plainLine`.
+ * `plainLine`. A tile that holds others shows a mark per child and the child that speaks for it
+ * (its face): its state and its name.
  */
 export const TileFace = ({
   tile,
   session,
+  face,
+  marks,
   glimpse,
   quiet,
 }: {
   readonly tile: WallTile
+  /** The session it speaks with: its own, or its run's. */
   readonly session: Session | null
+  /** The child that speaks for it, `null` for none. */
+  readonly face: WorkNode | null
+  /** Its children's marks, `null` for none. */
+  readonly marks: ReactNode
   /** The tile is 88 px high or more: what its session did is read and shown. */
   readonly glimpse: boolean
   readonly quiet: QuietControl
@@ -91,6 +99,18 @@ export const TileFace = ({
       <p className="truncate text-small font-medium text-primary">{text(tile.title)}</p>
       {tile.detail === null ? null : (
         <p className="truncate text-caption text-tertiary">{text(tile.detail)}</p>
+      )}
+      {marks}
+      {face === null ? null : (
+        <p className="flex min-w-0 items-center gap-1.5 text-caption text-secondary">
+          <StateMark state={face.state} word={markWordOf({ state: face.state })} iconOnly still size="sm" />
+          <span className="truncate">{text(face.title)}</span>
+          {face.why === null ? null : (
+            <span className="hidden truncate text-tertiary [@container(min-height:120px)]:inline">
+              {text(face.why)}
+            </span>
+          )}
+        </p>
       )}
       {tile.why === null ? null : (
         <p className="hidden text-caption text-secondary [@container(min-height:120px)]:block">

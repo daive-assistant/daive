@@ -1,12 +1,15 @@
+import { WorkMessages, workKindKey } from "@daive/sdk/contracts"
 import { useFormatters, useT, useText } from "@daive/sdk/i18n/react"
-import { ComponentsMessages, Elapsed, IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
-import { hrefOf, markWordOf, StateMark, sessionAtom } from "@daive/sdk/web"
+import { Button, ComponentsMessages, Elapsed, IconButton, Menu, type MenuEntry } from "@daive/sdk/ui"
+import { hrefOf, markWordOf, RunTile, StateMark, sessionAtom } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { Ellipsis, X } from "lucide-react"
-import { memo, useRef } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { MultiplexMessages } from "../../messages.ts"
 import { tileAtom } from "../data/tiles.ts"
+import { faceOf } from "../model/roots.ts"
 import { sessionOfNode, type WallTile } from "../model/sessionTiles.ts"
+import { ChildMarks } from "./ChildMarks.tsx"
 import { TileFace } from "./TileFace.tsx"
 import { TileOpen } from "./TileOpen.tsx"
 import type { QuietControl } from "./useQuiet.tsx"
@@ -60,9 +63,22 @@ export interface TileFrameProps {
 const M = MultiplexMessages
 
 /**
- * One tile of the wall at its seat: its number, its state (icon, word, time), what it does, and
- * its menu; open, its session's conversation. It reads its own tile and session: one session that
- * changes redraws one tile.
+ * What an open tile shows: its own conversation (its session's, or its run's), a child session's
+ * (its mark pressed), or its run (`RunTile`).
+ */
+type View =
+  | { readonly _tag: "Own" }
+  | { readonly _tag: "Session"; readonly id: string }
+  | { readonly _tag: "Run" }
+
+const OWN: View = { _tag: "Own" }
+
+/**
+ * One tile of the wall at its seat: its number, its state (icon, word, time), what it does, a mark
+ * per child and the child that speaks for it, and its menu; open, the conversation of its session
+ * (a session's, a run's own), or its run (`RunTile`) when it has none. Open, the marks are ways
+ * in, and its face does not change. It reads its own tile and session: one session that changes
+ * redraws one tile.
  */
 export const TileFrame = memo(function TileFrame({
   id,
@@ -86,14 +102,28 @@ export const TileFrame = memo(function TileFrame({
   const text = useText()
   const f = useFormatters()
   const live = useAtomValue(tileAtom(id))
+  // A session's tile closes its session; a run's stops its run.
   const sessionId = sessionOfNode(id)
-  const session = useAtomValue(sessionAtom(sessionId ?? "")) ?? null
   // Gone while I look at it: it keeps its place, greyed, until the calm.
   const last = useRef<WallTile | null>(live)
   if (live !== null) last.current = live
   const tile = live ?? last.current
+  const session = useAtomValue(sessionAtom(tile?.session ?? "")) ?? null
+  const [view, setView] = useState<View>(OWN)
+  const shown = open || bySize
+  useEffect(() => {
+    if (!shown) setView(OWN)
+  }, [shown])
+  // Its face holds while it is open.
+  const kept = useRef<string | null>(null)
+  const faceId = tile === null ? null : open ? faceOf(tile, kept.current) : tile.face
+  kept.current = open ? faceId : null
   const number = seat + 1
   if (tile === null) return null
+  const face = tile.children.find((child) => child.id === faceId) ?? null
+  const runId = id.startsWith("run:") ? id.slice("run:".length) : null
+  const conversation =
+    view._tag === "Session" ? view.id : view._tag === "Run" ? null : tile.session
   const gone = live === null
   const word = gone ? M.text("ended") : markWordOf({ state: tile.state, word: tile.word })
   const name = t("seatName", { seat: number, title: text(tile.title), state: text(word) })
@@ -115,7 +145,7 @@ export const TileFrame = memo(function TileFrame({
       ...(needsMe ? { disabledReason: t("takeOffRefused") } : {}),
       onSelect: () => actions.takeOff(id),
     },
-    ...(sessionId !== null && tile.state === "working" && !gone
+    ...((tile.state === "working" || (runId !== null && tile.state === "waiting")) && !gone
       ? [{ key: "stop", label: t("stop"), onSelect: () => actions.stop(id) }]
       : []),
     ...(sessionId !== null && !gone
@@ -198,16 +228,52 @@ export const TileFrame = memo(function TileFrame({
         ) : null}
         {menuButton}
       </div>
-      {(open || bySize) && sessionId !== null ? (
+      {shown && tile.children.length > 0 ? (
+        <div className="flex shrink-0 items-center gap-2 px-3">
+          {runId !== null && tile.session !== null ? (
+            <Button
+              size="sm"
+              variant={view._tag === "Run" ? "secondary" : "ghost"}
+              onClick={() => setView(view._tag === "Run" ? OWN : { _tag: "Run" })}
+            >
+              {text(WorkMessages.text(workKindKey("run")))}
+            </Button>
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <ChildMarks
+              nodes={tile.children}
+              open
+              onSession={(child) => setView({ _tag: "Session", id: child })}
+            />
+          </div>
+        </div>
+      ) : null}
+      {shown && conversation !== null ? (
         <TileOpen
-          session={sessionId}
+          key={conversation}
+          session={conversation}
           actions={null}
           write={write}
           marksRead={marksRead}
           onEscape={() => actions.leaveField(id)}
         />
+      ) : shown && runId !== null ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-fade-in">
+          <RunTile run={runId} fills />
+        </div>
       ) : (
-        <TileFace tile={tile} session={session} glimpse={glimpse} quiet={quiet} />
+        <TileFace
+          tile={tile}
+          session={session}
+          face={face}
+          marks={
+            tile.children.length === 0 ? null : (
+              <ChildMarks nodes={tile.children} open={false} onSession={() => undefined} />
+            )
+          }
+          glimpse={glimpse}
+          quiet={quiet}
+        />
       )}
       {held ? (
         <p className="shrink-0 border-t border-subtle px-3 py-1.5 text-caption text-secondary">
