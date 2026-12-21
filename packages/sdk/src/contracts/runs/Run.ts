@@ -283,6 +283,11 @@ const RunSummaryFields = {
    * entered again, a Resume checks again.
    */
   checked: Schema.NullOr(Checked).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * The one line its kind says it is doing now (`RunScope.now`): `Round 7 · 3 failed`. Shown after
+   * the run's title. `null` for none, and from a file kept before it.
+   */
+  now: Schema.NullOr(Text).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),

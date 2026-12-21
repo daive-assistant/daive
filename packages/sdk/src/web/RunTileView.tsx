@@ -26,7 +26,7 @@ export interface RunTileViewProps {
 
 /**
  * A run in a tile, as `Host.RunTile` draws it beside `SessionTile`: an `article` named by its
- * title, its kind's icon, its title in plain text, its state, the mark of its checks and the
+ * title, its kind's icon, its title in plain text and what it does now (`RunSummary.now`), its state, the mark of its checks and the
  * surface's buttons; below, what it asks me when it needs me (said as a status), else the tree of
  * what it started. A size container: in a tile under 320 px high, the tree gives its place to how
  * far it went.
@@ -52,15 +52,25 @@ export const RunTileView = ({
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-subtle px-3 py-2">
         <Play aria-hidden className="size-4 shrink-0 text-tertiary" />
-        <h3 id={titleId} className="min-w-0 flex-1 truncate text-body font-medium text-primary">
-          {run === undefined ? (
-            <Skeleton className="h-3.5 w-2/5" />
-          ) : run === null ? (
-            text(SdkWebMessages.text("runTile.unknown"))
-          ) : (
-            text(run.label)
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h3 id={titleId} className="min-w-0 shrink truncate text-body font-medium text-primary">
+            {run === undefined ? (
+              <Skeleton className="h-3.5 w-2/5" />
+            ) : run === null ? (
+              text(SdkWebMessages.text("runTile.unknown"))
+            ) : (
+              text(run.label)
+            )}
+          </h3>
+          {run?.now == null ? null : (
+            <span className="min-w-0 flex-1 truncate text-small text-secondary">
+              <span aria-hidden className="mr-2 text-disabled">
+                ·
+              </span>
+              {text(run.now)}
+            </span>
           )}
-        </h3>
+        </div>
         {mark === null ? null : <StateMark {...mark} />}
         {run == null || run.checked === null ? null : <CheckMark checked={run.checked} />}
         {actions === undefined ? null : (

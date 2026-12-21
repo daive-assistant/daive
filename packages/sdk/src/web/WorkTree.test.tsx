@@ -348,6 +348,7 @@ const summary = (more: Partial<RunSummary> = {}): RunSummary => ({
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: 1,
   endedAt: null,

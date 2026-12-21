@@ -233,6 +233,7 @@ const kept = (id: string, status: Run["status"], patch: Partial<Run> = {}): Run 
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 2,
   startedAt: status === "queued" ? null : 2,
   endedAt: null,

@@ -195,7 +195,7 @@ export const workOf = (from: WorkSources): WorkTree => {
         parent: runParentOf(run),
         kind: "run",
         title: run.label,
-        detail: null,
+        detail: run.now,
         state,
         why: runWhyOf(run, state),
         startedAt: run.startedAt ?? run.createdAt,

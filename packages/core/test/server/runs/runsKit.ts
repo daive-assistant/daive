@@ -614,6 +614,7 @@ export const storedRun = (
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: now - (daysAgo + 1) * DAY,
   startedAt: now - (daysAgo + 1) * DAY,
   endedAt:

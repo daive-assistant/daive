@@ -454,6 +454,7 @@ const runSample = (more: Partial<RunSummary>): RunSummary => ({
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: WORK_NOW - 300_000,
   startedAt: WORK_NOW - 300_000,
   endedAt: null,

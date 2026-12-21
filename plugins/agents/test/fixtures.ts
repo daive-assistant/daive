@@ -35,6 +35,7 @@ export const runOf = (
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 0,
   startedAt: 0,
   endedAt: null,

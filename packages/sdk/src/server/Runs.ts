@@ -228,6 +228,12 @@ export interface RunScope {
    */
   readonly page: (path: string) => Effect.Effect<void>
   /**
+   * The one line of what this run is doing now (`Round 7 · 3 failed`): kept on the run
+   * (`RunSummary.now`), so that its lists and its page show it after its title. Each call replaces
+   * the last; `null` clears it.
+   */
+  readonly now: (text: Text | null) => Effect.Effect<void>
+  /**
    * Runs a function of any plugin for this run: its target resolved (the run's one target of its
    * kind when left out), its inputs and outputs checked, 30 s. A read runs, and so does a write the
    * kind says was approved beforehand (`CallRequest.approved`). Any other write asks me first: a

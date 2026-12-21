@@ -1,7 +1,7 @@
 import { type ActionDef, literal, ME_GRANT } from "@daive/sdk/contracts"
 import { type ActionKind, RunFailed, RunInterrupted, type TargetKind } from "@daive/sdk/server"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Stream } from "effect"
+import { Deferred, Effect, Stream } from "effect"
 import { Catalog } from "../../../src/server/catalog/index.ts"
 import { Launcher, RunLog, Runs, runsFacetOf } from "../../../src/server/runs/index.ts"
 import { first, keyOf } from "../../helpers.ts"
@@ -74,7 +74,52 @@ const acme = (resumed: Array<string>): ActionKind => ({
   resume: (scope) => Effect.sync(() => void resumed.push(scope.run.id)),
 })
 
+/** A kind whose body says what it does now, then waits for `release` before it clears the line. */
+const live = (release: Deferred.Deferred<void>): ActionKind => ({
+  kind: "acme",
+  label: literal("Acme"),
+  definitions: Stream.concat(Stream.make([definition("live")]), Stream.never),
+  start: (scope) =>
+    Effect.gen(function* () {
+      yield* scope.now(literal("Round 7 · 3 failed"))
+      yield* Deferred.await(release)
+      yield* scope.now(null)
+    }),
+  resume: () => Effect.void,
+})
+
 describe("the runs, over their RPCs and to a plugin", () => {
+  it.live("a run's live line is in its lists and its record, until its body clears it", () =>
+    withHome((home, folder) => {
+      const workspaces = [workspaceAt("api", folder)]
+      return Effect.gen(function* () {
+        const release = yield* Deferred.make<void>()
+        const catalog = yield* Catalog
+        yield* catalog.registerTargetKind("acme", issueKind)
+        yield* catalog.registerActionKind("acme", live(release))
+        const client = yield* runsClient
+        const request = yield* requestFor({ kind: "acme", name: "live" }, [ISSUE], workspaces)
+
+        const { run } = yield* client.Launch({ request })
+        assert.strictEqual(run.now, null)
+        const listed = yield* first(
+          client.WatchRuns({ target: ISSUE, limit: 10 }),
+          (runs) => runs[0]?.now !== null,
+        )
+        assert.deepStrictEqual(listed[0]?.now, literal("Round 7 · 3 failed"))
+        const read = yield* first(client.WatchRun({ id: run.id }), (it) => it.now !== null)
+        assert.deepStrictEqual(read.now, literal("Round 7 · 3 failed"))
+
+        yield* Deferred.succeed(release, undefined)
+        const cleared = yield* first(
+          client.WatchRuns({ target: ISSUE, limit: 10 }),
+          (runs) => runs[0]?.status === "succeeded",
+        )
+        assert.strictEqual(cleared[0]?.now, null)
+      }).pipe(Effect.provide(runsApp(home, workspaces)), Effect.scoped)
+    }),
+  )
+
   it.live("launch as me, follow a run, its log and what ran on a target", () =>
     withHome((home, folder) => {
       const workspaces = [workspaceAt("api", folder)]

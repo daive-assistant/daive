@@ -68,6 +68,7 @@ const runOf = (status: RunStatus, patch: Partial<Run> = {}): Run => ({
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 1,
   startedAt: status === "queued" || status === "preparing" ? null : 2,
   endedAt: null,
@@ -486,6 +487,12 @@ describe("summaryOf", () => {
     }
     assert.strictEqual(summary.id, "run-1")
     assert.notInclude(JSON.stringify({ ...summary, label: null, result: null }), SECRET_TEXT)
+  })
+
+  it("keeps the line of what the run does now", () => {
+    const now = { literal: "Round 7 · 3 failed" }
+    assert.deepStrictEqual(summaryOf(runOf("running", { now })).now, now)
+    assert.strictEqual(summaryOf(runOf("running")).now, null)
   })
 })
 

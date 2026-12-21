@@ -75,6 +75,7 @@ const summary: RunSummary = {
   group: null,
   tell: null,
   checked: null,
+  now: null,
   createdAt: 0,
   startedAt: null,
   endedAt: null,

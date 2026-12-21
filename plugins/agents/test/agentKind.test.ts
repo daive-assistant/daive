@@ -100,6 +100,7 @@ const recordingScope = (
         () => void calls.push({ _tag: "usage", costUsd: usage.costUsd, turns: usage.turns }),
       ),
     limitReached: () => Effect.sync(() => void calls.push({ _tag: "limit" })),
+    now: () => Effect.void,
     log: () => Effect.void,
     produced: (target) => Effect.sync(() => void calls.push({ _tag: "produced", id: target.id })),
     page: () => Effect.void,
