@@ -1,6 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { Step, WorkflowDocument } from "../../shared/document.ts"
-import { insertOnLine, keyOfStep, nearestCard, recapOf, slotOfPlaceholder } from "./bench.ts"
+import {
+  insertOnLine,
+  keyOfStep,
+  nearestCard,
+  recapOf,
+  slotOfPlaceholder,
+  watchesUnfollowed,
+} from "./bench.ts"
 import { locate } from "./edit.ts"
 import { graphOf, START } from "./graph.ts"
 
@@ -18,6 +25,16 @@ const DOCUMENT: WorkflowDocument = {
 }
 
 describe("the bench's canvas", () => {
+  it("says beforehand that a wait on a state cannot watch a target its kind does not read", () => {
+    const until: Step = { id: "ci", kind: "wait", until: "target.pipeline:success", upTo: "1 hour" }
+    const time: Step = { id: "later", kind: "wait", for: "10 minutes" }
+    expect(watchesUnfollowed(until, false)).toBe(true)
+    expect(watchesUnfollowed(until, true)).toBe(false)
+    expect(watchesUnfollowed(until, null)).toBe(false)
+    expect(watchesUnfollowed(time, false)).toBe(false)
+    expect(watchesUnfollowed(ask("a"), false)).toBe(false)
+  })
+
   it("knows the part an empty block's card stands for", () => {
     expect(slotOfPlaceholder("empty$empty")).toEqual({ block: "empty", part: 0 })
     expect(slotOfPlaceholder("which$empty1")).toEqual({ block: "which", part: 1 })

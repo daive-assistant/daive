@@ -75,7 +75,13 @@ import {
   openBenchAtom,
   writeBenchAtom,
 } from "../data/atoms.ts"
-import { type RunHeads, runHeadsAtom, stepValuesAtom, stopRunAtom } from "../data/runs.ts"
+import {
+  followedAtom,
+  type RunHeads,
+  runHeadsAtom,
+  stepValuesAtom,
+  stopRunAtom,
+} from "../data/runs.ts"
 import { changedSteps } from "../model/author.ts"
 import {
   type Direction,
@@ -84,6 +90,7 @@ import {
   nearestCard,
   recapOf,
   slotOfPlaceholder,
+  watchesUnfollowed,
 } from "../model/bench.ts"
 import {
   type History,
@@ -112,6 +119,7 @@ const notMade: Atom.Atom<AsyncResult.AsyncResult<BenchState, unknown>> = Atom.ma
   AsyncResult.initial<BenchState, unknown>(),
 )
 const noHeads: Atom.Atom<RunHeads | null> = Atom.make<RunHeads | null>(null)
+const unknownFollowed: Atom.Atom<boolean | null> = Atom.make<boolean | null>(null)
 const noRun: Atom.Atom<AsyncResult.AsyncResult<Run, unknown>> = Atom.make(
   AsyncResult.initial<Run, unknown>(),
 )
@@ -453,6 +461,16 @@ const Bench = ({ id, bench, initial, from, claude, catalog, onMade }: BenchProps
     trace?.request === null || trace === null
       ? undefined
       : Object.values(trace.request.targets).flat()[0]
+  // A wait on the target's state can only watch a target its kind reads: the bench says so first.
+  const followed = useAtomValue(target === undefined ? unknownFollowed : followedAtom(target))
+  const targetLabel =
+    target === undefined
+      ? ""
+      : ((AsyncResult.isSuccess(run)
+          ? Object.values(run.value.targets)
+              .flat()
+              .find((one) => one.kind === target.kind && one.id === target.id)?.label
+          : undefined) ?? target.id)
   const edit = useMemo(() => ({ issues: counts }), [counts])
   const flow = useCanvas(
     graph,
@@ -780,6 +798,9 @@ const Bench = ({ id, bench, initial, from, claude, catalog, onMade }: BenchProps
           >
             {t("bench.unknownAction", { action: step.action })}
           </Banner>
+        ) : null}
+        {watchesUnfollowed(step, followed) ? (
+          <Banner tone="warning">{t("bench.notFollowed", { target: targetLabel })}</Banner>
         ) : null}
         {head?.error == null ? null : (
           <Banner tone="danger">
