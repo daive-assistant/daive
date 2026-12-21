@@ -4,7 +4,7 @@
  * the browser's own zone a one-off moment is typed in.
  */
 import type { LatePolicy, TimeOfDay, Weekday, When } from "../../contracts/index.ts"
-import { WEEKDAYS } from "../../contracts/index.ts"
+import { WEEKDAYS, whenWordsOf } from "../../contracts/index.ts"
 
 /** The kinds of moment, in the order the field offers them. */
 export const WHEN_KINDS = ["Once", "Every", "Days", "Monthly", "Cron"] as const
@@ -121,6 +121,21 @@ export const lateChoiceOf = (policy: LatePolicy): LateChoice | null => {
         LATE_POLICIES[choice].run === "once" && LATE_POLICIES[choice].within === policy.within,
     ) ?? null
   )
+}
+
+/** What the sentence at the head of `WhenField` says: nothing yet, a moment, or none it can read. */
+export type SentenceRead =
+  | { readonly _tag: "Empty" }
+  | { readonly _tag: "Unread" }
+  | { readonly _tag: "Read"; readonly when: When; readonly assumedTime: boolean }
+
+/** The moment a typed sentence sets ("every weekday at 9"), read by `whenWordsOf` in `zone`. */
+export const sentenceRead = (text: string, now: number, zone: string): SentenceRead => {
+  if (text.trim() === "") return { _tag: "Empty" }
+  const words = whenWordsOf(text, now, zone)
+  return words === null
+    ? { _tag: "Unread" }
+    : { _tag: "Read", when: words.when, assumedTime: words.assumedTime }
 }
 
 /** The zone the browser is in: where the field's preview reads its wall times. */
