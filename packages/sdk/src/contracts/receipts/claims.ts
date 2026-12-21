@@ -1,4 +1,4 @@
-import type { ReceiptSignal } from "./Receipt.ts"
+import type { Receipt, ReceiptSignal } from "./Receipt.ts"
 
 /**
  * What Claude's last text says of the checks, beside what Daive saw: « The 9 billing tests pass. »
@@ -10,13 +10,13 @@ import type { ReceiptSignal } from "./Receipt.ts"
 /** What Claude claimed, as the receipt puts it beside the fact. */
 export type Claim = "testsPass"
 
-/** The signals under which a claim that tests pass has no passing check after the last edit. */
-const UNBACKED: ReadonlySet<ReceiptSignal> = new Set<ReceiptSignal>([
-  "stale",
-  "failed",
-  "unchecked",
-  "unclear",
-])
+/** The signals under which no check at all passed after the last edit. */
+const UNBACKED: ReadonlySet<ReceiptSignal> = new Set<ReceiptSignal>(["stale", "unchecked"])
+/**
+ * The signals under which a test may have passed after the last edit: a lint that failed after it,
+ * or a subagent that finished after it. They speak of a test only when their check is one.
+ */
+const DOUBTED: ReadonlySet<ReceiptSignal> = new Set<ReceiptSignal>(["failed", "unclear"])
 
 /** The end of a word, letters past ASCII included (`\b` stops at « é »). */
 const END = String.raw`(?![\p{L}\p{N}_])`
@@ -89,9 +89,25 @@ export const claimsTestsPass = (text: string): boolean =>
   )
 
 /**
+ * Whether the conversation, as it stood at the end of the turn, has no passing test after the last
+ * edit: no check after it (`stale`, `unchecked`), or a test after it that did not pass. A `failed`
+ * or `unclear` whose check is not a test (a lint, a subagent after a test that passed) says nothing
+ * of the tests: silence.
+ */
+const unbacked = ({ signal, check }: Pick<Receipt, "signal" | "check">): boolean =>
+  UNBACKED.has(signal) ||
+  (DOUBTED.has(signal) &&
+    check !== null &&
+    check.checks.includes("test") &&
+    check.outcome !== "passed")
+
+/**
  * What the line under a turn puts beside its flag: Claude's last text says tests pass, and the
- * conversation, as it stood at the end of the turn (`signal`), has no passing check after the last
+ * conversation, as it stood at the end of the turn (`receipt`), has no passing test after the last
  * edit. `null` when it says nothing of it, or when the fact agrees.
  */
-export const claimOf = (lastText: string | null, signal: ReceiptSignal): Claim | null =>
-  lastText !== null && UNBACKED.has(signal) && claimsTestsPass(lastText) ? "testsPass" : null
+export const claimOf = (
+  lastText: string | null,
+  receipt: Pick<Receipt, "signal" | "check">,
+): Claim | null =>
+  lastText !== null && unbacked(receipt) && claimsTestsPass(lastText) ? "testsPass" : null
