@@ -41,6 +41,7 @@ const play = (
       gateAgent: (call) => Effect.succeed({ _tag: "Run", input: call.input }),
       callDaive: () => Effect.succeed({ isError: false, text: "" }),
       writeFile: () => Effect.succeed({ isError: false, text: "" }),
+      editFile: () => Effect.succeed({ isError: false, text: "" }),
       git: () => Effect.succeed({ isError: false, text: "" }),
       waitCue: () => Effect.void,
       tasks: new LiveTasks({

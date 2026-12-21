@@ -337,6 +337,16 @@ export type Step =
     }
   /** Real, under the session's cwd. */
   | { readonly _tag: "WriteFile"; readonly path: string; readonly content: string }
+  /**
+   * Real, under the session's cwd: `old` (the first place it appears) is replaced by `new` in
+   * `file`, then an `Edit` card tells it. An `old` the file does not hold is an error result.
+   */
+  | {
+      readonly _tag: "EditFile"
+      readonly file: string
+      readonly old: string
+      readonly new: string
+    }
   /** Real, through the core's git runner. */
   | { readonly _tag: "Git"; readonly args: ReadonlyArray<string> }
   /** Structured output (an agent's verdict). */
@@ -543,6 +553,13 @@ export const step = {
     steps,
   }),
   writeFile: (path: string, content: string): Step => ({ _tag: "WriteFile", path, content }),
+  /** Replaces `old` by `new` in `file`, on the disk, as an `Edit` of Claude Code. */
+  edit: (edit: { readonly file: string; readonly old: string; readonly new: string }): Step => ({
+    _tag: "EditFile",
+    file: edit.file,
+    old: edit.old,
+    new: edit.new,
+  }),
   git: (args: ReadonlyArray<string>): Step => ({ _tag: "Git", args }),
   result: (value: unknown): Step => ({ _tag: "Result", value }),
   quota: (resetsInMs: number): Step => ({ _tag: "Quota", resetsInMs }),

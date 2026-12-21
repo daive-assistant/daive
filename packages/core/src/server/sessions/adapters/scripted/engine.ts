@@ -119,6 +119,14 @@ export interface EngineHost {
    * (`ConversationRequest.afterWrite`) ends its result, as the model reads it.
    */
   readonly writeFile: (path: string, content: string, id: string) => Effect.Effect<Outcome>
+  /**
+   * Replaces `old` by `new` in a file under the session's folder, for the `tool_use` `id`, as the
+   * `Edit` tool: the outcome is what its result says.
+   */
+  readonly editFile: (
+    edit: { readonly file: string; readonly old: string; readonly new: string },
+    id: string,
+  ) => Effect.Effect<Outcome>
   readonly git: (args: ReadonlyArray<string>) => Effect.Effect<Outcome>
   /** Holds until the cue happens (`Happen`). */
   readonly waitCue: (cue: string) => Effect.Effect<void>
@@ -875,6 +883,14 @@ const playStep = (
       case "WriteFile":
         yield* toolCall(host, "Write", { file_path: step.path, content: step.content }, (id) =>
           host.writeFile(step.path, step.content, id),
+        )
+        return GO_ON
+      case "EditFile":
+        yield* toolCall(
+          host,
+          "Edit",
+          { file_path: step.file, old_string: step.old, new_string: step.new },
+          (id) => host.editFile(step, id),
         )
         return GO_ON
       case "Git":

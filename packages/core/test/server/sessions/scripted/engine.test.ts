@@ -67,6 +67,11 @@ const recording = (options: { readonly decisions?: ReadonlyArray<PermissionDecis
         calls.push(`write ${path} ${content}`)
         return { isError: false, text: `wrote ${path}` }
       }),
+    editFile: (edit) =>
+      Effect.sync(() => {
+        calls.push(`edit ${edit.file} ${edit.old} ${edit.new}`)
+        return { isError: false, text: `edited ${edit.file}` }
+      }),
     git: (args) =>
       Effect.sync(() => {
         calls.push(`git ${args.join(" ")}`)
@@ -237,6 +242,25 @@ describe("the scripted engine", () => {
         "git status --short",
         "wait pipeline-fails",
       ])
+    }),
+  )
+
+  it.effect("plays an edit as an Edit call, in order with the text around it", () =>
+    Effect.gen(function* () {
+      const { host, played, calls } = recording()
+      const end = yield* playTurn(host, [
+        step.say("Fixing."),
+        step.edit({ file: "src/a.ts", old: "a", new: "b" }),
+        step.say("Fixed."),
+      ])
+      assert.deepStrictEqual(end, { error: null })
+      assert.deepStrictEqual(lines(played), [
+        "Say: Fixing.",
+        'ToolUse t1 Edit {"file_path":"src/a.ts","old_string":"a","new_string":"b"}',
+        "ToolResult t1: edited src/a.ts",
+        "Say: Fixed.",
+      ])
+      assert.deepStrictEqual(calls, ["edit src/a.ts a b"])
     }),
   )
 
@@ -450,6 +474,13 @@ const ASKS: ScriptedConversation = conversation("checks", {
     ],
     [step.writeFile("notes/today.md", "# Today\n"), step.writeFile("../escape.md", "no")],
     [step.git(["log", "-1"]), step.git(["fail"]), step.callDaive(HELLO_GREET, { name: "Ada" })],
+    [
+      step.say("Editing."),
+      step.edit({ file: "notes/today.md", old: "Today", new: "Tomorrow" }),
+      step.edit({ file: "notes/today.md", old: "Nope", new: "x" }),
+      step.edit({ file: "../escape.md", old: "a", new: "b" }),
+      step.say("Edited."),
+    ],
   ],
 })
 
@@ -508,6 +539,25 @@ describe("ScriptedClaudeCode", () => {
           'ToolResult: {"greeted":"Ada"}',
           "TurnFinished",
         ])
+
+        // An edit changes the file on the disk, and tells it as the Edit tool does.
+        yield* chat.send("edit")
+        const edited = yield* nextTurn(chat.events)
+        assert.match(edited[4] ?? "", /^ToolResult error: String to replace not found in file/)
+        assert.deepStrictEqual(
+          edited.filter((_, index) => index !== 4),
+          [
+            "Text: Editing.",
+            "ToolUse Edit",
+            "ToolResult: The file notes/today.md has been updated successfully.",
+            "ToolUse Edit",
+            "ToolUse Edit",
+            "ToolResult error: ../escape.md is outside the working directory.",
+            "Text: Edited.",
+            "TurnFinished",
+          ],
+        )
+        assert.strictEqual(yield* fs.readFileString(`${cwd}/notes/today.md`), "# Tomorrow\n")
 
         const transcript = yield* claude.transcript("s1", cwd)
         assert.deepStrictEqual(
