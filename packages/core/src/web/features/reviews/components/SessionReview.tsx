@@ -1,4 +1,4 @@
-import type { SessionReview as Review, Text } from "@daive/sdk/contracts"
+import type { SessionReview as Review, ReviewBase, Text } from "@daive/sdk/contracts"
 import { TextView, useT } from "@daive/sdk/i18n/react"
 import {
   AsyncContent,
@@ -8,6 +8,7 @@ import {
   CountBadge,
   EmptyState,
   IconButton,
+  SegmentedControl,
   SkeletonText,
   Textarea,
   TwoStepButton,
@@ -15,12 +16,14 @@ import {
 import { failureTextOf, loadableOf, useShortcut } from "@daive/sdk/web"
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { CircleCheck, RefreshCw, Send, Trash2 } from "lucide-react"
+import { CircleCheck, Eye, RefreshCw, Send, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ChangesPanes } from "../../workspaces/index.ts"
 import {
   discardReviewAtom,
+  markReviewSeenAtom,
   restoreReviewRoundAtom,
+  reviewKeyOf,
   saveReviewSummaryAtom,
   sendReviewAtom,
   sessionReviewAtom,
@@ -192,25 +195,73 @@ const ReviewBar = ({
   )
 }
 
+/** Mark as seen: what shows now becomes my last look. */
+const MarkSeen = ({
+  session,
+  tree,
+  onChanged,
+}: {
+  readonly session: string
+  readonly tree: string | null
+  readonly onChanged: () => void
+}) => {
+  const t = useT(ReviewsWebMessages)
+  const mark = useAtomSet(markReviewSeenAtom, { mode: "promiseExit" })
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState<Text | null>(null)
+  return (
+    <>
+      {failed === null ? null : (
+        <span role="alert" className="min-w-0 truncate text-caption text-danger">
+          <TextView text={failed} />
+        </span>
+      )}
+      <Button
+        size="sm"
+        icon={Eye}
+        pending={pending}
+        disabledReason={tree === null ? t("baseUnreadable") : undefined}
+        title={t("markSeenHint")}
+        onClick={async () => {
+          if (tree === null) return
+          setPending(true)
+          const failure = failureTextOf(await mark({ payload: { session, tree } }))
+          setPending(false)
+          setFailed(failure)
+          if (failure === null) onChanged()
+        }}
+      >
+        {t("markSeen")}
+      </Button>
+    </>
+  )
+}
+
 /**
- * The Changes tab of a session, where I review what Claude changed: the diff against HEAD
- * (what Claude committed does not show yet), my notes on its lines and files, kept as a draft on
- * the server, and the bar that sends them in one message. Read again when a turn ends, unless a
- * box is open.
+ * The Changes tab of a session, where I review what Claude changed: all the changes since its
+ * first message, or those since my last look (a review sent, or Mark as seen), committed or not;
+ * against HEAD when the start could not be read. My notes on its lines and files are kept as a
+ * draft on the server, and the bar sends them in one message. Read again when a turn ends, unless
+ * a box is open. It opens on my last look when I have one.
  */
 export const SessionReview = ({
   session,
   working,
   turnEnd,
+  others,
 }: {
   readonly session: string
   /** Claude is in a turn: the changes may still move, a review waits for its end. */
   readonly working: boolean
   /** The last end of a turn: when it changes, the changes are read again. */
   readonly turnEnd: number
+  /** How many other open sessions work in the same checkout: their changes show here too. */
+  readonly others: number
 }) => {
   const t = useT(ReviewsWebMessages)
-  const atom = sessionReviewAtom(session)
+  // "seen" falls back on the start while I never looked: the page opens on my last look if any.
+  const [base, setBase] = useState<ReviewBase>("seen")
+  const atom = sessionReviewAtom(reviewKeyOf(session, base))
   const review = useAtomValue(atom)
   const refresh = useAtomRefresh(atom)
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -224,6 +275,7 @@ export const SessionReview = ({
   }, [turnEnd, editing, refresh])
 
   const value = AsyncResult.isSuccess(review) ? review.value : null
+  const used = value?.base.used ?? null
   const byPath = useMemo(() => notesByPath(value?.draft.notes ?? []), [value])
   const files = value?.diff.files ?? []
 
@@ -268,15 +320,51 @@ export const SessionReview = ({
   return (
     <section aria-label={t("title")} className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-subtle px-3 text-small text-secondary">
-        <span className="min-w-0 truncate">{t("title")}</span>
-        <span title={t("againstHeadHint")}>
-          <Chip>{t("againstHead")}</Chip>
-        </span>
+        <SegmentedControl<ReviewBase>
+          size="sm"
+          aria-label={t("bases")}
+          value={used === "seen" ? "seen" : "all"}
+          onChange={setBase}
+          options={[
+            { value: "all", label: t("allChanges"), hint: t("sinceStartHint") },
+            { value: "seen", label: t("sinceLastLook"), hint: t("sinceSeenHint") },
+          ]}
+        />
+        {used === "head" ? (
+          <span title={t("againstHeadHint")}>
+            <Chip>{t("againstHead")}</Chip>
+          </span>
+        ) : value?.base.at != null ? (
+          <span className="shrink-0 text-caption text-tertiary">
+            {t("since", { at: value.base.at })}
+          </span>
+        ) : null}
         <span className="min-w-0 flex-1 truncate text-caption text-tertiary">
-          {t("againstHeadHint")}
+          {used === "head" ? t("againstHeadHint") : ""}
         </span>
+        <MarkSeen session={session} tree={value?.tree ?? null} onChanged={refresh} />
         <IconButton icon={RefreshCw} size="sm" label={t("refresh")} onClick={refresh} />
       </div>
+      {used === "head" && turnEnd > 0 ? (
+        <Banner tone="warning" variant="inline">
+          {t("baseUnreadable")}
+        </Banner>
+      ) : null}
+      {value?.base.rewritten === true ? (
+        <Banner tone="warning" variant="inline">
+          {t("rewritten")}
+        </Banner>
+      ) : null}
+      {others > 0 ? (
+        <Banner tone="info" variant="inline">
+          {t("otherSessions", { count: others })}
+        </Banner>
+      ) : null}
+      {value !== null && value.skipped > 0 ? (
+        <Banner tone="info" variant="inline">
+          {t("skipped", { count: value.skipped })}
+        </Banner>
+      ) : null}
       {working ? (
         <Banner
           tone="info"
@@ -313,7 +401,21 @@ export const SessionReview = ({
           isEmpty={(found) => found.diff.files.length === 0 && found.draft.notes.length === 0}
           empty={
             <div className="flex flex-1 items-center justify-center p-6">
-              <EmptyState icon={CircleCheck} size="section" framed={false} title={t("empty")} />
+              {used === "seen" && value?.base.at != null ? (
+                <EmptyState
+                  icon={CircleCheck}
+                  size="section"
+                  framed={false}
+                  title={t("nothingNew", { at: value.base.at })}
+                  primary={
+                    <Button size="sm" onClick={() => setBase("all")}>
+                      {t("showAll")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState icon={CircleCheck} size="section" framed={false} title={t("empty")} />
+              )}
             </div>
           }
         >

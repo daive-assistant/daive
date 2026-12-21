@@ -11,6 +11,30 @@ export const ReviewsWebMessages = defineMessages("web.reviews", {
     againstHead: "Against HEAD",
     againstHeadHint:
       "What changed since the last commit. What Claude committed does not show here yet.",
+    allChanges: "All changes",
+    sinceLastLook: "Since my last look",
+    bases: "Which changes",
+    since: (p: { at: number }, f: Formatters) => `since ${f.time(p.at)}`,
+    sinceStartHint:
+      "Everything that changed in this folder since the session's first message, what Claude committed included.",
+    sinceSeenHint: "What changed since you last sent a review or marked the changes as seen.",
+    markSeen: "Mark as seen",
+    markSeenHint: "What shows now becomes your last look.",
+    nothingNew: (p: { at: number }, f: Formatters) =>
+      `Nothing new since your last look (${f.time(p.at)})`,
+    showAll: "Show all changes",
+    baseUnreadable: "Couldn't read where this session started. Showing changes against HEAD.",
+    rewritten: "This branch was rewritten or switched since. Commits from elsewhere may show here.",
+    otherSessions: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} other session works in this folder. Its changes show here too.`,
+        other: `${p.count} other sessions work in this folder. Their changes show here too.`,
+      }),
+    skipped: (p: { count: number }, f: Formatters) =>
+      f.plural(p.count, {
+        one: `${p.count} file left out: too large or too many`,
+        other: `${p.count} files left out: too large or too many`,
+      }),
     refresh: "Refresh",
     failed: "Couldn't read the changes",
     empty: "No changes yet",

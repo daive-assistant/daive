@@ -5,6 +5,7 @@ import {
   filesOf,
   isGenerated,
   noteIdOf,
+  othersInCheckout,
   quotedOf,
   type ReviewDiffLine,
 } from "./reviewModel.ts"
@@ -119,5 +120,26 @@ describe("belowKeyOf", () => {
 describe("noteIdOf", () => {
   it("makes an id the server takes", () => {
     expect(noteIdOf("0f8fad5b-d9cb-469f-a165-70867728950e")).toMatch(/^[A-Za-z0-9_-]{8,40}$/)
+  })
+})
+
+describe("othersInCheckout", () => {
+  const at = (id: string, cwd: string, worktree: string | null = null) => ({
+    id,
+    cwd,
+    worktree: worktree === null ? null : ({ path: worktree } as never),
+  })
+  it("counts the other open sessions of the same checkout, a folder of it included", () => {
+    const mine = at("a", "/repo")
+    expect(
+      othersInCheckout(mine, [
+        mine,
+        at("b", "/repo"),
+        at("c", "/repo/src"),
+        at("d", "/repo-other"),
+        at("e", "/repo", "/trees/feat"),
+      ]),
+    ).toBe(2)
+    expect(othersInCheckout(at("e", "/repo", "/trees/feat"), [mine, at("b", "/repo")])).toBe(0)
   })
 })
