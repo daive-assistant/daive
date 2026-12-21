@@ -33,6 +33,7 @@ import type { Triggers } from "./Triggers.ts"
 import type { Workspaces } from "./Workspaces.ts"
 
 export * from "./Author.ts"
+export * from "./AuthoredFiles.ts"
 export * from "./Catalog.ts"
 export * from "./ChildEnv.ts"
 export * from "./Drafts.ts"
