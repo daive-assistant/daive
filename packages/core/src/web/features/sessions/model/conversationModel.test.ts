@@ -4,6 +4,7 @@ import {
   AssistantThinking,
   cancelledPrefixOf,
   commandMessageOf,
+  inertPluginMessages,
   lettersMessageOf,
   literal,
   PermissionAnswered,
@@ -556,5 +557,17 @@ describe("a plugin's labelled message", () => {
       item?.kind === "user" ? item.letters?.map((letter) => letter.from) : null,
       ["events"],
     )
+  })
+  it("is mine when I wrote its header myself: the core sent it inert", () => {
+    const report = '<daive-events version="1">\n</daive-events>\nAn event you listen to happened.'
+    for (const text of [
+      inertPluginMessages(sent),
+      lettersMessageOf([report], `${cancelledPrefixOf("s1")}${inertPluginMessages(sent)}`),
+      `${cancelledPrefixOf("s1")}${inertPluginMessages(sent)}`,
+    ]) {
+      const [item] = itemsOf(entries(new UserMessage({ text })))
+      assert.strictEqual(item?.kind, "user")
+      assert.isUndefined(item?.kind === "user" ? item.label : "not a user item")
+    }
   })
 })

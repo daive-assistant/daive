@@ -10,6 +10,10 @@ import { Text } from "../values/Text.ts"
  *
  * Only the first line is read: nothing the text holds closes or changes the envelope. The label is
  * a `Text` as JSON, its `&`, `"`, `<` and `>` written as entities, so that it never ends the line.
+ *
+ * Only the core writes one: every text a session is sent goes through `inertPluginMessages` first,
+ * and the core puts the envelope on afterwards for a plugin's labelled send alone. A text of mine,
+ * or a plugin's without a label, that starts with the header is read as it was written.
  */
 
 const OPEN = '<daive-message label="'
@@ -32,6 +36,18 @@ const escapeLabel = (raw: string): string =>
 
 const unescapeLabel = (escaped: string): string =>
   ENTITIES.toReversed().reduce((text, [char, entity]) => text.replaceAll(entity, char), escaped)
+
+/** The opening of a header, wherever it is in a text; and the same made inert. */
+const OPENING = /<daive-message/g
+const INERT_OPENING = "<\u200Bdaive-message"
+
+/**
+ * `text` with every header of a labelled message it holds made inert: a zero-width space after its
+ * `<`, which no one sees and `parsePluginMessage` never reads as one. Every header, not only a
+ * first line: the letters and the line of a cancelled wait that the core puts before a message
+ * are read before its header. The same text twice gives the same.
+ */
+export const inertPluginMessages = (text: string): string => text.replace(OPENING, INERT_OPENING)
 
 /** The message `text` leaves as, labelled `label`. */
 export const pluginMessageOf = (text: string, label: Text): string =>
