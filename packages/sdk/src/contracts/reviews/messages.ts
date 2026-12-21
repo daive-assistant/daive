@@ -24,6 +24,9 @@ export const ReviewsMessages = defineMessages("core.reviews", {
     roundUnknown: "This review is no longer kept.",
     roundDelivered: "Claude already got this review.",
     roundQueued: "This review still waits for its turn.",
+    /** A note settled before Claude got its review. */
+    roundNotDelivered: "Claude has not got this review yet.",
+    noteUnknown: "This note is not in that review.",
     /** `MarkReviewSeen` on a tree Daive no longer holds. */
     treeUnknown: "Daive no longer has what this page showed. Refresh it.",
     "unread.tooLarge": "This file is over 1 MiB: Daive does not read it.",

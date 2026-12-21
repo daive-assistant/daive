@@ -2,12 +2,14 @@ import { CORE_SOURCE } from "@daive/sdk/contracts"
 import { Effect, Layer, Stream, SubscriptionRef } from "effect"
 import { AttentionInputs } from "../attention/index.ts"
 import { NotificationCenter } from "../notifications/index.ts"
+import { Reviews } from "../reviews/index.ts"
 import { RunStore, Runs } from "../runs/index.ts"
 import { HeldSessions } from "../sessions/index.ts"
 
 /**
- * What the desk ranks, read where it is kept: the sessions held, the runs, and the core's unread
- * notices (what is done and unread is a notice nobody read yet). Emitted once each of the three
+ * What the desk ranks, read where it is kept: the sessions held, the runs, the core's unread
+ * notices (what is done and unread is a notice nobody read yet), and the reviews Claude answered,
+ * read in their files. Emitted once each of the three
  * was read, then on every change of one. "Done" dismisses a run through `Runs` (its refusal, a run
  * that no longer waits, is no error: it is done already) and reads through the notifications. The
  * app wires it: attention knows none of them.
@@ -19,18 +21,21 @@ export const AttentionInputsLive = Layer.effect(
     const runs = yield* RunStore
     const moves = yield* Runs
     const center = yield* NotificationCenter
+    const reviews = yield* Reviews
     return AttentionInputs.of({
       changes: Stream.zipLatestAll(
         sessions.changes,
         SubscriptionRef.changes(runs.runs),
         center.changes,
+        reviews.answered,
       ).pipe(
-        Stream.map(([held, all, notices]) => ({
+        Stream.map(([held, all, notices, answered]) => ({
           sessions: held,
           runs: [...all.values()],
           notices: notices.filter(
             (notice) => notice.source === CORE_SOURCE && notice.readAt === null,
           ),
+          reviews: answered,
         })),
       ),
       dismissRun: (id) => Effect.ignore(moves.dismiss(id)),

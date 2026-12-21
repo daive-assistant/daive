@@ -1,6 +1,6 @@
 import { sep } from "node:path"
 import {
-  type Annotation,
+  Annotation,
   type CheckoutDiff,
   Deny,
   linesOfText,
@@ -8,6 +8,7 @@ import {
   PLAN_REVIEW_LENGTH_LIMIT,
   type PlanReview,
   planTextOf,
+  QUOTE_LINES_LIMIT,
   REVIEW_LENGTH_LIMIT,
   REVIEW_NOTES_LIMIT,
   Refused,
@@ -23,10 +24,28 @@ import {
   type Snapshot,
   type Text,
 } from "@daive/sdk/contracts"
-import { Clock, Context, Effect, FileSystem, Layer, Semaphore, Stream } from "effect"
+import {
+  Clock,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
+import { Redactor } from "../../platform/index.ts"
 import { HeldSessions } from "../../sessions/index.ts"
 import { GitReads, GitSnapshots } from "../../workspaces/index.ts"
-import { type FileRead, fromOf, isPlainRelative, placeOf, refusalOfNote } from "../domain/notes.ts"
+import { claimsOf } from "../domain/claims.ts"
+import {
+  anchorAt,
+  type FileRead,
+  fromOf,
+  isPlainRelative,
+  placeOf,
+  refusalOfNote,
+} from "../domain/notes.ts"
 import {
   blockRankOf,
   blocksOfRequest,
@@ -46,6 +65,14 @@ import {
   withRound,
   withRoundChanged,
 } from "../domain/reviewFile.ts"
+import {
+  type AnsweredReview,
+  followsNote,
+  lastAnsweredOf,
+  linesMovedOf,
+  openNotesOf,
+  withClaims,
+} from "../domain/rounds.ts"
 import { ReviewStore } from "./ReviewStore.ts"
 
 /** A file of the checkout is read whole up to 1 MiB, and one read looks at 100 files at most. */
@@ -92,6 +119,22 @@ export class Reviews extends Context.Service<
     readonly restore: (session: string, round: string) => Effect.Effect<void, Refused>
     /** Marks `tree`, what the page showed, as my last look at `session`'s changes. */
     readonly markSeen: (session: string, tree: string) => Effect.Effect<void, Refused>
+    /**
+     * Settles note `n` of the delivered round `round`: resolved, reopened (a new note of the
+     * draft follows it, on the lines of today, with `reply` or its own words), or open again.
+     */
+    readonly settle: (
+      session: string,
+      round: string,
+      n: number,
+      state: "resolved" | "reopened" | "open",
+      reply: string | undefined,
+    ) => Effect.Effect<void, Refused>
+    /**
+     * The last round of each session held that Claude answered and that has notes I did not
+     * settle: what the desk tells. At once, then on every change.
+     */
+    readonly answered: Stream.Stream<ReadonlyArray<AnsweredReview>>
     /** My notes on the plan `request` waits on, placed on its blocks, and my last round on another. */
     readonly readPlan: (session: string, request: string) => Effect.Effect<PlanReview, Refused>
     /** Answers the plan `request` with `Deny`, its reason my notes and `reply`; never allows it. */
@@ -110,6 +153,9 @@ export class Reviews extends Context.Service<
       const snapshots = yield* GitSnapshots
       const store = yield* ReviewStore
       const fs = yield* FileSystem.FileSystem
+      const redactor = yield* Redactor
+      /** What the desk tells of each session's review, by session. */
+      const desk = yield* SubscriptionRef.make<ReadonlyMap<string, AnsweredReview>>(new Map())
 
       /** The rounds whose sending is under way: they are `queued` until it ends. */
       const sending = new Set<string>()
@@ -668,6 +714,82 @@ export class Reviews extends Context.Service<
               ),
             ),
           )
+          yield* refreshDesk(id)
+        })
+
+      /**
+       * What the desk tells of the review of `id`: its last round answered, when notes of it are
+       * open, with how many of those have lines that moved since Claude got them; `null` otherwise.
+       */
+      const deskOf = (id: string) =>
+        Effect.gen(function* () {
+          if (!(yield* store.has(id))) return null
+          const content = yield* (yield* store.fileOf(id)).read
+          const round = lastAnsweredOf(content)
+          if (round === null || round.answeredAt === null) return null
+          const open = openNotesOf(round)
+          if (open.length === 0) return null
+          const session = yield* Effect.option(held(id))
+          const root = session._tag === "None" ? null : yield* Effect.option(rootOf(session.value))
+          let changed = 0
+          if (root !== null && root._tag === "Some") {
+            const reader = yield* readerOf(root.value)
+            for (const one of open) {
+              const { from } = one
+              const read: FileRead =
+                from === null || from._tag === "Block"
+                  ? { _tag: "Missing" }
+                  : yield* reader(from.path)
+              const place = from === null ? ({ _tag: "Gone" } as const) : placeOf(from, read)
+              if (linesMovedOf(from, place) === true) changed++
+            }
+          }
+          return {
+            session: id,
+            id: round.id,
+            round: round.number,
+            answeredAt: round.answeredAt,
+            open: open.length,
+            changed,
+          } satisfies AnsweredReview
+        })
+
+      /** Reads again what the desk tells of the review of `id`. */
+      const refreshDesk = (id: string) =>
+        deskOf(id).pipe(
+          Effect.flatMap((line) =>
+            SubscriptionRef.update(desk, (before) => {
+              const next = new Map(before)
+              if (line === null) next.delete(id)
+              else next.set(id, line)
+              return next
+            }),
+          ),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("What the desk tells of a review was not read", cause),
+          ),
+        )
+
+      /**
+       * Claude said something in `id`: its claims on the notes of the last round it got (`#2:
+       * done`) are kept, the last word winning, its words scrubbed of every secret first.
+       */
+      const claimed = (id: string, text: string, at: number) =>
+        Effect.gen(function* () {
+          const found = claimsOf(text)
+          if (found.size === 0 || !(yield* store.has(id))) return
+          const scrub = yield* redactor.scrubber
+          const claims = new Map(
+            [...found].map(([n, claim]) => [n, { ...claim, words: scrub(claim.words) }] as const),
+          )
+          const file = yield* store.fileOf(id)
+          yield* lockOf(id).withPermits(1)(
+            Effect.gen(function* () {
+              const before = yield* file.read
+              if (withClaims(before, claims, at) === before) return
+              yield* file.update((content) => withClaims(content, claims, at))
+            }),
+          )
         })
 
       yield* Effect.forkScoped(
@@ -678,9 +800,11 @@ export class Reviews extends Context.Service<
           const handled =
             event._tag === "UserMessage"
               ? delivered(sessionId, event.text, entry.at)
-              : event._tag === "TurnFinished"
-                ? answered(sessionId, entry.at)
-                : Effect.void
+              : event._tag === "AssistantText"
+                ? claimed(sessionId, event.text, entry.at)
+                : event._tag === "TurnFinished"
+                  ? answered(sessionId, entry.at)
+                  : Effect.void
           return handled.pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("A review could not follow its session", cause),
@@ -689,13 +813,117 @@ export class Reviews extends Context.Service<
         }),
       )
 
-      // The files of sessions long gone go.
+      // The files of sessions long gone go; what the desk tells is read for those held.
       yield* Effect.forkScoped(
         Effect.gen(function* () {
           const all = yield* sessions.list
           yield* store.sweep(new Set(all.map((one) => one.id)))
+          yield* Effect.forEach(all, (one) => refreshDesk(one.id), { discard: true })
         }).pipe(Effect.ignore),
       )
+
+      const settle = Effect.fn("reviews.Reviews.settle")(function* (
+        id: string,
+        roundId: string,
+        n: number,
+        state: "resolved" | "reopened" | "open",
+        reply: string | undefined,
+      ) {
+        const session = yield* held(id)
+        const file = yield* store.fileOf(id)
+        yield* lockOf(id).withPermits(1)(
+          Effect.gen(function* () {
+            const content = yield* file.read
+            const round = content.rounds.find((one) => one.id === roundId)
+            if (round === undefined) return yield* refused(ReviewsMessages.text("roundUnknown"))
+            if (round.deliveredAt === null) {
+              return yield* refused(ReviewsMessages.text("roundNotDelivered"))
+            }
+            const note = round.notes.find((one) => one.n === n)
+            if (note === undefined) return yield* refused(ReviewsMessages.text("noteUnknown"))
+            const at = yield* Clock.currentTimeMillis
+            const dropFollower = (draft: ReviewFile["draft"]) => ({
+              ...draft,
+              notes: draft.notes.filter((one) => !followsNote(one, round.number, n)),
+            })
+            if (state === "open") {
+              yield* file.update((before) => ({
+                ...withRoundChanged(
+                  before,
+                  roundId,
+                  (one) =>
+                    new ReviewRound({
+                      ...one,
+                      notes: one.notes.map((it) => (it.n === n ? { ...it, settled: null } : it)),
+                    }),
+                ),
+                draft: dropFollower(before.draft),
+              }))
+              return
+            }
+            if (state === "reopened" && note.note.anchor._tag === "Block") {
+              return yield* refused(ReviewsMessages.text("planNote"))
+            }
+            // Where its lines are now: frozen in the round, and the anchor of a reopened note.
+            const { from } = note
+            let read: FileRead = { _tag: "Missing" }
+            if (from !== null && from._tag !== "Block") {
+              const root = yield* rootOf(session)
+              read = yield* (yield* readerOf(root))(from.path)
+            }
+            const placement = from === null ? ({ _tag: "Gone" } as const) : placeOf(from, read)
+            const settled = { state, at, placement }
+            let follower: Annotation | null = null
+            if (state === "reopened") {
+              const anchor =
+                from !== null &&
+                from._tag === "Lines" &&
+                from.side === "new" &&
+                read._tag === "Lines" &&
+                (placement._tag === "Here" || placement._tag === "Changed")
+                  ? anchorAt(
+                      from.path,
+                      read.lines,
+                      placement.start,
+                      Math.min(placement.end, placement.start + QUOTE_LINES_LIMIT - 1),
+                    )
+                  : note.note.anchor
+              const words = reply?.trim() ?? ""
+              follower = new Annotation({
+                id: crypto.randomUUID().replaceAll("-", "").slice(0, 20),
+                anchor,
+                body: words === "" ? note.note.body : words,
+                suggestion: null,
+                follows: { round: round.number, n },
+                createdAt: at,
+                updatedAt: at,
+              })
+              const kept = content.draft.notes.filter((one) => !followsNote(one, round.number, n))
+              if (kept.length >= REVIEW_NOTES_LIMIT) {
+                return yield* refused(
+                  ReviewsMessages.text("tooManyNotes", { count: kept.length + 1 }),
+                )
+              }
+            }
+            yield* file.update((before) => {
+              const draft = dropFollower(before.draft)
+              return {
+                ...withRoundChanged(
+                  before,
+                  roundId,
+                  (one) =>
+                    new ReviewRound({
+                      ...one,
+                      notes: one.notes.map((it) => (it.n === n ? { ...it, settled } : it)),
+                    }),
+                ),
+                draft: follower === null ? draft : { ...draft, notes: [...draft.notes, follower] },
+              }
+            })
+          }),
+        )
+        yield* refreshDesk(id)
+      })
 
       const markSeen = Effect.fn("reviews.Reviews.markSeen")(function* (id: string, tree: string) {
         const session = yield* held(id)
@@ -720,6 +948,12 @@ export class Reviews extends Context.Service<
               for (const id of before) {
                 if (!now.has(id)) {
                   shown.delete(id)
+                  yield* SubscriptionRef.update(desk, (lines) => {
+                    if (!lines.has(id)) return lines
+                    const next = new Map(lines)
+                    next.delete(id)
+                    return next
+                  })
                   yield* snapshots.forget(id)
                 }
               }
@@ -732,6 +966,8 @@ export class Reviews extends Context.Service<
       return Reviews.of({
         read,
         markSeen,
+        settle,
+        answered: SubscriptionRef.changes(desk).pipe(Stream.map((lines) => [...lines.values()])),
         saveNote,
         removeNote: Effect.fn("reviews.Reviews.removeNote")(function* (id: string, note: string) {
           yield* changeDraft(id, (content) => withoutPlanNote(withoutNote(content, note), note))

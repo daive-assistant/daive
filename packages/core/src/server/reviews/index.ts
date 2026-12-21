@@ -13,6 +13,7 @@ export { Baselines } from "./application/Baselines.ts"
 export { ReviewStore } from "./application/ReviewStore.ts"
 export { Reviews } from "./application/Reviews.ts"
 export { REVIEWS_FOLDER } from "./domain/reviewFile.ts"
+export type { AnsweredReview } from "./domain/rounds.ts"
 export { ReviewHandlers } from "./rpc/handlers.ts"
 
 /**

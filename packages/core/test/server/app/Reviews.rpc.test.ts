@@ -1,5 +1,6 @@
 import {
   Annotation,
+  AttentionMessages,
   FileAnchor,
   LinesAnchor,
   ME_GRANT,
@@ -480,6 +481,127 @@ describe("my review of a session", () => {
         assert.isTrue(yield* fs.exists(`${home}/snapshots/${id}/objects`))
         const mode = (yield* fs.stat(`${home}/snapshots/${id}`)).mode & 0o777
         assert.strictEqual(mode.toString(8), "700")
+      }).pipe(Effect.provide(TestApp({ home }))),
+    ),
+  )
+
+  it.live("tells what Claude did with each note, its words beside, and reopens one", () =>
+    withRepo((repo, home) =>
+      Effect.gen(function* () {
+        const client = yield* coreClient
+        const { id } = yield* (yield* HeldSessions).create({ grant: ME_GRANT, cwd: repo })
+        yield* client.SendToSession({ id, text: "/conversation review-loop" })
+        const all = yield* eventually(
+          client.ReadSessionReview({ session: id, base: "all" }),
+          (review) => review.diff.files.length === 3,
+        )
+        yield* eventually(
+          Effect.flatMap(HeldSessions, (sessions) => sessions.get(id)),
+          (session) => session.status === "idle",
+        )
+        // A note on the line the second turn rewrites, one on a test it leaves, one on the API:
+        // numbered in the order of the list of files, the API first.
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote(
+            "turn-0001",
+            "src/billing/invoice.ts",
+            11,
+            ["  const cents = Math.round(net * (1 + 0.2))"],
+            "Keep VAT per country, not 0.2 inline.",
+          ),
+        })
+        yield* client.SaveReviewNote({
+          session: id,
+          note: linesNote(
+            "turn-0002",
+            "src/billing/invoice.test.ts",
+            4,
+            ["test('rounds once, after VAT', () => {"],
+            "Negative lines must not make a refund.",
+          ),
+        })
+        yield* client.SaveReviewNote({
+          session: id,
+          note: fileNote("turn-0003", "src/api/invoices.ts", "Keep the public API."),
+        })
+        const sent = yield* client.SendReview({ session: id, tree: all.tree })
+        const numberOf = (note: string) =>
+          sent.notes.find((one) => one.note.id === note)?.n ?? Number.NaN
+        assert.deepStrictEqual(["turn-0003", "turn-0002", "turn-0001"].map(numberOf), [1, 2, 3])
+
+        const answered = yield* reviewWhen(
+          id,
+          (review) => review.rounds[0]?.round.answeredAt !== null,
+        )
+        const [entry] = answered.rounds
+        const claims = entry?.round.notes.map((one) => [one.n, one.claim?.said, one.claim?.words])
+        assert.deepStrictEqual(claims, [
+          [1, "notDone", "the API is public"],
+          [2, "done", ""],
+          [3, "done", ""],
+        ])
+        // #3: its line changed. #2: Claude says done, and its file did not move.
+        assert.strictEqual(entry?.now["3"]?.place._tag, "Changed")
+        assert.strictEqual(entry?.now["3"]?.fileChanged, true)
+        assert.deepStrictEqual(entry?.now["2"], {
+          place: { _tag: "Here", start: 4, end: 4, near: false },
+          fileChanged: false,
+        })
+        assert.strictEqual(entry?.now["1"]?.fileChanged, false)
+
+        // The desk tells it, from the review's file: one of three notes changed.
+        const view = yield* first(client.WatchAttention(), (found) =>
+          found.items.some((item) => item.source._tag === "Review"),
+        )
+        const line = view.items.find((item) => item.source._tag === "Review")
+        assert.deepStrictEqual(line?.source, { _tag: "Review", session: id, round: 1 })
+        assert.deepStrictEqual(
+          line?.why,
+          AttentionMessages.text("why.reviewAnswered", { changed: 1, open: 3 }),
+        )
+
+        // Resolved, a note keeps where its lines were; reopened, a new note follows it.
+        yield* client.SettleReviewNote({ session: id, round: sent.id, n: 3, state: "resolved" })
+        yield* client.SettleReviewNote({
+          session: id,
+          round: sent.id,
+          n: 2,
+          state: "reopened",
+          reply: "There is still no test of a negative line.",
+        })
+        const settled = yield* reviewOf(id)
+        const notes = settled.rounds[0]?.round.notes ?? []
+        assert.strictEqual(notes[2]?.settled?.state, "resolved")
+        assert.strictEqual(notes[2]?.settled?.placement._tag, "Changed")
+        assert.strictEqual(notes[1]?.settled?.state, "reopened")
+        assert.deepStrictEqual(Object.keys(settled.rounds[0]?.now ?? {}), ["1"])
+        const [again] = settled.draft.notes
+        assert.deepStrictEqual(again?.note.follows, { round: 1, n: 2 })
+        assert.strictEqual(again?.note.body, "There is still no test of a negative line.")
+        assert.deepStrictEqual(again?.place, { _tag: "Here", start: 4, end: 4, near: false })
+        // Undone, the note is open again and the one that followed it leaves the draft.
+        yield* client.SettleReviewNote({ session: id, round: sent.id, n: 2, state: "open" })
+        const undone = yield* reviewOf(id)
+        assert.isNull(undone.rounds[0]?.round.notes[1]?.settled)
+        assert.deepStrictEqual(undone.draft.notes, [])
+        const unknown = yield* Effect.flip(
+          client.SettleReviewNote({ session: id, round: sent.id, n: 9, state: "resolved" }),
+        )
+        assert.strictEqual(keyOf(unknown), "core.reviews.noteUnknown")
+
+        // Reopened with no words, it says its own; the next round says it follows.
+        yield* client.SettleReviewNote({ session: id, round: sent.id, n: 2, state: "reopened" })
+        const next = yield* client.SendReview({ session: id, tree: null })
+        assert.strictEqual(next.number, 2)
+        const said = yield* first(
+          client.WatchSession({ id }),
+          ({ event }) => event._tag === "UserMessage" && event.text.includes(next.id),
+        )
+        assert.include(
+          said.event._tag === "UserMessage" ? said.event.text : "",
+          "Again (round 1, #2): Negative lines must not make a refund.",
+        )
       }).pipe(Effect.provide(TestApp({ home }))),
     ),
   )

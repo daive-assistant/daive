@@ -16,6 +16,7 @@ export {
   withSnooze,
 } from "./domain/attentionFile.ts"
 export {
+  type AnsweredReviewInput,
   type AttentionInputsValue,
   type DoneOf,
   doneOf,

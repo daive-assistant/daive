@@ -38,9 +38,10 @@ const file = (lines: ReadonlyArray<string>) => `${lines.join("\n")}\n`
 
 /**
  * The loop of a review, in the session's folder: the first turn writes the invoice, its test and
- * the API that uses it; the second rewrites line 11 of the invoice alone, and answers each of
- * three notes (`#1: done`, `#2: done`, `#3: not done`): "Since my last look" then shows the second
- * turn only, and the verdicts show that Claude says done of a file it did not touch.
+ * the API that uses it; the second rewrites line 11 of the invoice alone, and answers a note on
+ * each file, numbered in the order of the list of files (the API, the test, the invoice):
+ * `#1: not done`, `#2: done`, `#3: done`. "Since my last look" then shows the second turn only;
+ * the verdicts show #3 changed, and Claude saying done of #2, whose file it did not touch.
  */
 export const reviewLoop = conversation("review-loop", {
   turns: [
@@ -61,7 +62,7 @@ export const reviewLoop = conversation("review-loop", {
         ),
       ),
       step.say(
-        "I take VAT per country now.\n\n#1: done\n#2: done\n#3: not done — the API is public",
+        "I take VAT per country now.\n\n#1: not done — the API is public\n#2: done\n#3: done",
       ),
     ],
   ],

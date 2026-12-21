@@ -29,7 +29,7 @@ export const AttentionSource = Schema.TaggedUnion({
   /** `wait`: which of its waits; `null` for a run held, broken, ended, or waiting with none. */
   Run: { id: Schema.String, wait: Schema.NullOr(Schema.String) },
   Session: { id: Schema.String },
-  /** Claude answered my review (emitted by the reviews, not yet). */
+  /** Claude answered my review: `round` is its number in the session. */
   Review: { session: Schema.String, round: Schema.Number },
   /** Two sessions are about to get in each other's way (emitted by the radar, not yet). */
   Collision: { id: Schema.String },
@@ -42,7 +42,8 @@ export type AttentionSource = typeof AttentionSource.Type
 export class AttentionItem extends Schema.Class<AttentionItem>("AttentionItem")({
   /**
    * One per occurrence: `request:<session>:<request>`, `run:<id>:<wait>`, `run:<id>:waiting`,
-   * `run:<id>:approval`, `run:<id>:<status>@<at>`, `notice:<id>`, `session-cut:<id>@<updatedAt>`.
+   * `run:<id>:approval`, `run:<id>:<status>@<at>`, `notice:<id>`, `session-cut:<id>@<updatedAt>`,
+   * `review:<session>:<round id>@<answeredAt>`.
    */
   id: Schema.String,
   group: AttentionGroup,
