@@ -72,7 +72,7 @@ If Claude answers OK without the required fields, or with a value that does not 
 Commands Daive runs in the run's folder once Claude says it is done, such as `pnpm test --filter billing` or `pnpm typecheck`: they decide whether the run succeeded, not Claude's verdict (see [checks](runs.md#checks)).
 
 - **Add a check** adds one, named `test`, then `types`, `lint`, `build`; five at most. A name is lower case letters, digits and dashes, each name once; the command is one line, run by my own shell; the seconds before it is stopped are ten minutes when empty, between 1 second and 30 minutes otherwise.
-- They run in the order of the list. To move one, I drag its grip; with the keyboard, I focus its grip and press <kbd>Alt ↑</kbd> or <kbd>Alt ↓</kbd>, or <kbd>Space</kbd> to lift it, the arrows to move it and <kbd>Space</kbd> to drop it; its row's menu moves it too. **Save** keeps the new order in the file.
+- They run in the order of the list. To move one, I drag its grip; with the keyboard, I focus its grip and press <kbd>Alt ↑</kbd> or <kbd>Alt ↓</kbd>, or <kbd>Space</kbd> to lift it, the arrows to move it and <kbd>Space</kbd> to drop it. **Save** keeps the new order in the file.
 - **Give the work back once when a check fails**, on by default: Claude gets what the failed commands printed and one turn to fix the cause, then the commands decide. Off, the file says `"repair": false`.
 - Removing the last check removes `checks` from the file.
 

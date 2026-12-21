@@ -1033,8 +1033,7 @@ const CheckRow = ({
 
 /**
  * « Checks »: the commands Daive runs once Claude says it is done, in an order I set (the grip,
- * `Alt+↑` and `Alt+↓`, or the row's menu), five at most; whether a failure gives the work back
- * once; and that they run with my rights. The key `checks` goes with the last one.
+ * `Alt+↑` and `Alt+↓`), five at most; whether a failure gives the work back once; and that they run with my rights. The key `checks` goes with the last one.
  */
 export const ChecksSection = (props: SectionProps) => {
   const t = useT(AgentMessages)
