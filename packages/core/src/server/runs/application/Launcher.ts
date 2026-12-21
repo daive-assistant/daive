@@ -1035,8 +1035,18 @@ export class Launcher extends Context.Service<
               .pipe(Effect.catchTag("Refused", (refused) => Effect.die(refused))),
           read: (key) => Effect.orDie(runSteps.valuesOf(run.id, key)),
           of: (other) => Effect.andThen(stepsMine(run.id, other), runSteps.all(other)),
+          // A value another run read outside keeps its trust, and marks this run as it marked that one.
           valuesOf: (other, key) =>
-            Effect.andThen(stepsMine(run.id, other), runSteps.valuesOf(other, key)),
+            Effect.andThen(stepsMine(run.id, other), runSteps.valuesOf(other, key)).pipe(
+              Effect.tap((values) =>
+                [
+                  ...Object.values(values.inputs ?? {}),
+                  ...Object.values(values.outputs ?? {}),
+                ].some((one) => one.trust === "outside")
+                  ? markOutside(run.id)
+                  : Effect.void,
+              ),
+            ),
         },
       })
 
