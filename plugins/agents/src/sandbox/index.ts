@@ -62,9 +62,9 @@ export const FIX_THE_PIPELINE: AgentDocument = {
 
 /**
  * « Fix the total »: an agent on the workspace `billing`, whose total is rounded line by line. Its
- * checks run the tests of the folder once it ended (`node --test`), and they decide: the fix its
- * Claude writes still rounds each line, so the run fails with what the tests printed until I fix
- * the file myself and check again.
+ * checks run the tests of the folder once it ended (`node --test`), and they decide: the first fix
+ * its Claude writes still rounds each line, so the tests fail and Claude gets what they printed,
+ * once; its repair rounds the sum once, and the run passes after one repair.
  */
 export const FIX_THE_TOTAL: AgentDocument = {
   version: DOCUMENT_VERSION,
@@ -407,8 +407,8 @@ const QUEUE_CUES = [
 /**
  * The agents in the sandbox: `ready` writes « Fix the pipeline », « Fix the total » and « Review a
  * merge request » in my agents (the sandbox's authored folder, never a project), adds the
- * workspace `billing` whose total « Fix the total » fixes, wrongly (its checks fail with what
- * `node --test` printed, until I fix the file and check again), and a scripted Claude Code plays
+ * workspace `billing` whose total « Fix the total » fixes, wrongly at first (its checks fail, and
+ * its one repair, given what `node --test` printed, makes them pass), and a scripted Claude Code plays
  * each one launched (`plays.action`): it reads its merge request from the fake GitLab, then posts a
  * review, which asks me first. The Author plays `agent-author` once its first message is
  * `/conversation agent-author`. `empty` writes nothing. The cues of the queue (`queue-six`,
@@ -455,6 +455,12 @@ export default defineSandboxPlugin(AgentsPlugin, {
           step.say("The total is rounded on each line. I round each line once, after VAT."),
           step.writeFile("total.mjs", TOTAL_ROUNDED_PER_LINE),
           verdict("ok", "The total is rounded after VAT."),
+        ],
+        // The one repair: the checks failed, Claude gets what `node --test` printed.
+        [
+          step.say("The test still sees 244: each line is still rounded. I round the sum once."),
+          step.writeFile("total.mjs", TOTAL_FIXED),
+          verdict("ok", "The total is rounded once, after VAT."),
         ],
       ],
     }),
