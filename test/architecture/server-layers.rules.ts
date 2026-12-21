@@ -38,6 +38,7 @@ export const CONTEXTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   triggers: ["platform", "settings", "events", "runs"],
   attention: ["platform", "clock"],
   work: ["platform", "sessions", "runs"],
+  reviews: ["platform", "workspaces", "sessions"],
 }
 
 /** The folder that wires every context together. */

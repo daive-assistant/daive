@@ -103,6 +103,11 @@ export class GitReads extends Context.Service<
     ) => Effect.Effect<ReadonlySet<string>, Refused>
     /** The git folder of the checkout at `path` (`.git/worktrees/<name>` for a worktree). */
     readonly gitDir: (path: string) => Effect.Effect<string | null>
+    /**
+     * The top of the checkout `path` is in (`rev-parse --show-toplevel`), where git's paths start
+     * from even when `path` is a sub-folder of it; `null` when `path` is in no git work tree.
+     */
+    readonly root: (path: string) => Effect.Effect<string | null>
   }
 >()("@daive/core/server/workspaces/GitReads") {
   static readonly layer = Layer.effect(
@@ -323,6 +328,9 @@ export class GitReads extends Context.Service<
         ),
         gitDir: Effect.fn("workspaces.GitReads.gitDir")((path) =>
           line(path, ["rev-parse", "--path-format=absolute", "--git-dir"]),
+        ),
+        root: Effect.fn("workspaces.GitReads.root")((path) =>
+          line(path, ["rev-parse", "--show-toplevel"]),
         ),
       })
     }),
