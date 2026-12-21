@@ -66,6 +66,7 @@ import type { Thread, Tick } from "../../model/threads.ts"
 import type { Turn } from "../../model/turnsModel.ts"
 import { AnswerBlock } from "./AnswerBlock.tsx"
 import { LiveCommand, RanCommandCard } from "./Commands.tsx"
+import { EventLetterLine } from "./EventLetterLine.tsx"
 import {
   ConversationSession,
   foldsAtom,
@@ -420,10 +421,11 @@ const ItemRow = ({
           {item.letters === undefined ? null : (
             <div className={item.text === "" ? "flex flex-col gap-2" : "mb-3 flex flex-col gap-2"}>
               {item.letters.map((letter, at) =>
-                // The events' letters are drawn by what sends them (26).
                 letter.from === "runs" ? (
                   <RunReportLine key={`${letter.from}-${at}`} text={letter.text} />
-                ) : null,
+                ) : (
+                  <EventLetterLine key={`${letter.from}-${at}`} text={letter.text} />
+                ),
               )}
             </div>
           )}
