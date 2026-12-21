@@ -282,6 +282,61 @@ export const shownNeeds = (needs: ReadonlyArray<Need>, picking: boolean): Readon
       !(picking && need._tag === "Target" && need.kind === WORKSPACE_KIND),
   )
 
+/**
+ * The fields the form shows at once, and those it folds under `More` (`InputSpec.more`), each in
+ * the order the plan gives.
+ */
+export const splitMore = <F extends { readonly name: string }>(
+  launchable: Launchable,
+  fields: ReadonlyArray<F>,
+): { readonly shown: ReadonlyArray<F>; readonly more: ReadonlyArray<F> } => {
+  const folded = new Set(
+    launchable.inputs.filter((one) => one.more === true).map((one) => one.name),
+  )
+  return {
+    shown: fields.filter((field) => !folded.has(field.name)),
+    more: fields.filter((field) => folded.has(field.name)),
+  }
+}
+
+/** One value `More` says while folded: a number the caller formats, or a text. */
+export type MoreValue = number | Text
+
+/**
+ * What `More` says folded, one per field under it that has a value, in its order: a choice by its
+ * label, a toggle as on or off (off when it has none), a number as itself, a list by its items.
+ */
+export const moreSummaryOf = (
+  launchable: Launchable,
+  more: ReadonlyArray<{ readonly name: string }>,
+  values: Readonly<Record<string, Value>>,
+): ReadonlyArray<MoreValue> =>
+  more.flatMap((field): ReadonlyArray<MoreValue> => {
+    const spec = launchable.inputs.find((one) => one.name === field.name)
+    // A toggle with no value shows off, and says so.
+    const value = spec?.type === "boolean" ? (values[field.name] ?? false) : values[field.name]
+    if (spec === undefined || value === undefined || value === null || value === "") return []
+    if (typeof value === "number") return [value]
+    if (typeof value === "boolean") {
+      return [text(value ? "more.on" : "more.off", { label: spec.label })]
+    }
+    if (typeof value === "string") return [spec.choiceLabels?.[value] ?? literal(value)]
+    if (Array.isArray(value)) {
+      const items = value.filter((item): item is string => typeof item === "string")
+      return items.length === 0 ? [] : [literal(items.join(", "))]
+    }
+    return []
+  })
+
+/**
+ * What a kind's `Preview` chose (`choose(inputs)`), merged into the draft being launched: each
+ * input it names takes that value, as if I had typed it; the plan is computed again from it.
+ */
+export const chooseInto = <D extends { readonly inputs: Readonly<Record<string, Value>> }>(
+  draft: D,
+  chosen: Readonly<Record<string, Value>>,
+): D => ({ ...draft, inputs: { ...draft.inputs, ...chosen } })
+
 /** The definition a kind's `Preview` reads ("What will run"), rebuilt from what the catalog says. */
 export const actionDefOf = (launchable: Launchable): ActionDef => ({
   name: launchable.subject.name,

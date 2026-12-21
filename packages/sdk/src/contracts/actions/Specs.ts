@@ -21,6 +21,11 @@ export const InputSpec = Schema.Struct({
   multiline: Schema.optionalKey(Schema.Boolean),
   /** For `{ choice }`: labels of its values. */
   choiceLabels: Schema.optionalKey(Schema.Record(Schema.String, Text)),
+  /**
+   * The field goes under `More` in the launch form: folded, `More` says its value. For an input
+   * the person rarely changes (a bound, a mode).
+   */
+  more: Schema.optionalKey(Schema.Literal(true)),
 })
 export type InputSpec = typeof InputSpec.Type
 

@@ -92,6 +92,7 @@ import {
   actionableNeeds,
   besidesFooter,
   choicesOf,
+  chooseInto,
   firstWorkspaceOf,
   kindLabelOf,
   needTexts,
@@ -758,6 +759,7 @@ const LaunchBody = ({
           onInput={(name, value) =>
             setChoices((now) => ({ ...now, inputs: { ...now.inputs, [name]: value } }))
           }
+          onChoose={(chosen) => setChoices((now) => chooseInto(now, chosen))}
           between={
             session && policy !== null ? (
               <>

@@ -32,8 +32,11 @@ import {
   actionDefOf,
   definitionIssuesOf,
   fieldIssuesOf,
+  type MoreValue,
+  moreSummaryOf,
   outsideInputsOf,
   readsToStart,
+  splitMore,
   workspaceOptions,
 } from "../model/launchModel.ts"
 import { fieldsOf } from "./launchFields.ts"
@@ -137,9 +140,12 @@ export const LaunchNote = ({
 export const WhatRuns = ({
   launchable,
   plan,
+  choose,
 }: {
   readonly launchable: Launchable
   readonly plan: LaunchPlan
+  /** What the preview chose: inputs of the launch being drafted. */
+  readonly choose: (inputs: Readonly<Record<string, Value>>) => void
 }) => {
   const t = useT(CatalogWebMessages)
   const look = useActionLooks().get(launchable.subject.kind)
@@ -149,7 +155,7 @@ export const WhatRuns = ({
     <Disclosure title={t("whatRuns")} defaultOpen>
       <div className="pt-2" data-testid="launch-preview">
         <PluginBoundary plugin={look.plugin}>
-          <Preview def={actionDefOf(launchable)} plan={plan} />
+          <Preview def={actionDefOf(launchable)} plan={plan} choose={choose} />
         </PluginBoundary>
       </div>
     </Disclosure>
@@ -184,8 +190,20 @@ export const WorkspaceNeedSelect = ({
   )
 }
 
+/** What `More` says folded: its values, a number formatted, joined by a dot. */
+const MoreMeta = ({ values }: { readonly values: ReadonlyArray<MoreValue> }) => {
+  const show = useText()
+  const f = useFormatters()
+  return (
+    <span data-testid="launch-more-summary">
+      {values.map((one) => (typeof one === "number" ? f.number(one) : show(one))).join(" · ")}
+    </span>
+  )
+}
+
 /**
- * The form of a launch, below where it runs: its fields, what the caller puts after them
+ * The form of a launch, below where it runs: its fields (those an input marks `more` folded under
+ * `More`, which says their values while folded), what the caller puts after them
  * (`between`), what reads outside text, "What will run" (`preview`), the problems of the
  * definition with a link to its editor, then the needs left (`needs`, said by the caller, which
  * knows what it says elsewhere).
@@ -196,6 +214,7 @@ export const LaunchForm = ({
   fields,
   values,
   onInput,
+  onChoose,
   between,
   preview,
   needs,
@@ -208,6 +227,8 @@ export const LaunchForm = ({
   readonly values: Readonly<Record<string, Value>>
   /** An input I typed or picked. */
   readonly onInput: (name: string, value: Value) => void
+  /** What the kind's preview chose (`ActionLook.Preview`'s `choose`): several inputs at once. */
+  readonly onChoose: (inputs: Readonly<Record<string, Value>>) => void
   readonly between?: ReactNode
   readonly preview: boolean
   readonly needs: ReadonlyArray<Text>
@@ -225,17 +246,24 @@ export const LaunchForm = ({
       <TextView key={name} text={issue} />,
     ]),
   )
+  const { shown, more } = splitMore(launchable, fields)
+  const onChange = (name: string, value: unknown) => {
+    if (isValue(value)) onInput(name, value)
+  }
   return (
     <>
-      {fields.length === 0 ? null : (
-        <SchemaFields
-          fields={fields}
-          values={values}
-          issues={fieldIssues}
-          onChange={(name, value) => {
-            if (isValue(value)) onInput(name, value)
-          }}
-        />
+      {shown.length === 0 ? null : (
+        <SchemaFields fields={shown} values={values} issues={fieldIssues} onChange={onChange} />
+      )}
+      {more.length === 0 ? null : (
+        <Disclosure
+          title={t("more")}
+          meta={<MoreMeta values={moreSummaryOf(launchable, more, values)} />}
+        >
+          <div data-testid="launch-more">
+            <SchemaFields fields={more} values={values} issues={fieldIssues} onChange={onChange} />
+          </div>
+        </Disclosure>
       )}
       {between}
       {planned.readsOutside ? (
@@ -247,7 +275,7 @@ export const LaunchForm = ({
           </span>
         </LaunchNote>
       ) : null}
-      {preview ? <WhatRuns launchable={launchable} plan={planned} /> : null}
+      {preview ? <WhatRuns launchable={launchable} plan={planned} choose={onChoose} /> : null}
       {issues.length === 0 ? null : (
         <div
           role="alert"

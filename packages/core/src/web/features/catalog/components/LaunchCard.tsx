@@ -76,6 +76,7 @@ import {
 import {
   actionableNeeds,
   checkoutText,
+  chooseInto,
   kindLabelOf,
   needTexts,
   readinessOf,
@@ -610,6 +611,7 @@ const DraftForm = ({
           fields={fields}
           values={valuesOf(first.plan)}
           onInput={(name, value) => set({ ...edits, inputs: { ...edits.inputs, [name]: value } })}
+          onChoose={(chosen) => set(chooseInto(edits, chosen))}
           preview
           needs={sentences}
         />

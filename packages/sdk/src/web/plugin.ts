@@ -15,6 +15,7 @@ import type {
   Text,
   ToolResult,
   ToolUse,
+  Value,
 } from "../contracts/index.ts"
 import type { AnyPluginHandle } from "../plugin/index.ts"
 import type { LucideIcon, Tint } from "../ui/index.ts"
@@ -628,6 +629,14 @@ export interface TargetCommand {
   readonly run?: (registry: AtomRegistry.AtomRegistry) => void
 }
 
+/** What an `ActionLook.Preview` receives. */
+export interface ActionPreviewProps {
+  readonly def: ActionDef
+  readonly plan: LaunchPlan
+  /** Sets inputs of the launch being drafted: each named input takes that value. */
+  readonly choose: (inputs: Readonly<Record<string, Value>>) => void
+}
+
 /** What `ActionLook.runPage` says of the run's page of a kind. */
 export interface RunPageLook {
   readonly panelFirst?: boolean
@@ -639,8 +648,12 @@ export interface ActionLook {
   readonly icon: IconComponent
   /** The tint of its tile and of its icon in the actions menu; violet when it says none. */
   readonly tint?: Tint
-  /** "What will run": what a launch runs, in the launch dialog. */
-  readonly Preview?: ComponentType<{ readonly def: ActionDef; readonly plan: LaunchPlan }>
+  /**
+   * "What will run": what a launch runs, in the launch dialog and in the card of a launch drafted
+   * in a session. `choose(inputs)` sets inputs of the launch being drafted, as if I had typed
+   * them (a number of the output clicked fills a field); the plan is computed again from them.
+   */
+  readonly Preview?: ComponentType<ActionPreviewProps>
   /** A section of the run's page. */
   readonly RunPanel?: ComponentType<{ readonly run: Run }>
   /**
