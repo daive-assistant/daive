@@ -18,9 +18,24 @@ A tile says its seat, its state (an icon and a word, never a color alone), how l
 
 ## Opening a tile
 
-A click, `Enter` on the focused tile, or its digit (`1` to `9`) opens it: the tile grows to the session's whole conversation, its field included, and the others shrink. One tile at a time is opened by hand. `Esc`, the close button or its digit again closes it.
+A click, or `Enter` on the focused tile, opens it: the tile grows to the session's whole conversation, its field included, and the others shrink. One tile at a time is opened by hand. `Esc`, the close button or a click on its number closes it.
 
 The arrows move between tiles as the grid shows them.
+
+## Holding a digit
+
+The digits `1` to `9` are read by their key, not by what they type: on a French keyboard, the top row works without `Shift`, and so does the keypad.
+
+- **Held** (a quarter of a second or more), a digit shows its tile at once, for a glance. Releasing it gives the wall back exactly as it was, the focus included. Switching to another window while it is held does the same.
+- **Typed**, the tile stays open and the cursor goes into its field once the key is up. Typing the digit again closes it.
+- `Enter` while the digit is held keeps the tile open, to write in it.
+- `Space` on the focused tile does what a digit does.
+
+While a digit is held, another digit does nothing, and no field gets the key repeating.
+
+In the field of an open tile, `Esc` leaves the field and does not stop the turn; `Esc` again closes the tile. The **Stop** of its menu stops the turn.
+
+`Shift` with a digit gives that seat to the focused tile: the two tiles swap seats.
 
 ## What leaves the wall
 
@@ -36,10 +51,13 @@ The seats are kept in this browser, shared by its windows. Two windows of the wa
 
 | Keys | What they do |
 | --- | --- |
-| `1` to `9` | Open or close the tile of that seat |
-| `Enter` | Open the focused tile |
+| `1` to `9`, held | Look at the tile of that seat until the key is up |
+| `1` to `9`, typed | Open the tile of that seat and write in it; again, close it |
+| `Enter` | Open the focused tile and write in it; while a digit is held, keep its tile |
+| `Space` | On the focused tile, as its digit |
+| `Shift` + `1` to `9` | Give that seat to the focused tile |
 | Arrows | Move between tiles |
-| `Esc` | Close the tile I opened |
+| `Esc` | Leave the field, then close the tile I opened |
 | `x` | Take the opened or focused tile off the wall |
 | `c` | Start a new session |
 

@@ -63,18 +63,27 @@ const px = (tracks: ReadonlyArray<number>) =>
 export const WallGrid = ({
   seats,
   opened,
+  held,
+  writeIn,
   focused,
   frozen,
   actions,
   onFocusTile,
+  onSpace,
 }: {
   readonly seats: ReadonlyArray<string | null>
   readonly opened: Opened
+  /** The tile a digit or Space is held on. */
+  readonly held: string | null
+  /** The open tile whose field takes the cursor. */
+  readonly writeIn: string | null
   readonly focused: string | null
   readonly frozen: boolean
   readonly actions: TileActions
   /** An arrow moved the focus to `id`. */
   readonly onFocusTile: (id: string) => void
+  /** Space went down on the tile `id` that has the focus: a press, held or typed. */
+  readonly onSpace: (id: string) => void
 }) => {
   const box = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState<Size>(UNMEASURED)
@@ -138,7 +147,13 @@ export const WallGrid = ({
     }
     if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
-      actions.open(id)
+      actions.open(id, true)
+      return
+    }
+    const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+    if (event.code === "Space" && plain) {
+      event.preventDefault()
+      if (!event.repeat) onSpace(id)
     }
   }
 
@@ -161,6 +176,8 @@ export const WallGrid = ({
           column={one.column}
           row={one.row}
           open={open.has(one.id)}
+          held={one.id === held}
+          write={one.id === writeIn}
           focused={one.id === tabStop}
           frozen={frozen}
           seats={Math.max(9, seats.length)}
