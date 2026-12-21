@@ -85,6 +85,15 @@ export class LinearRpcs extends RpcGroup.make(
     payload: { id: Schema.String, body: Schema.String },
     error: Refused,
   }),
+  /**
+   * A folder rule of mine: the issues `filter` keeps start in a folder of `repository` (a host and
+   * a path, `git.example.com/acme/web`). A file of the project's `linear/folders/`; a rule of the
+   * same filter is changed.
+   */
+  Rpc.make("SaveFolderRule", {
+    payload: { filter: Schema.String, repository: Schema.String },
+    error: Refused,
+  }),
   /** A new issue of mine: its key. */
   Rpc.make("CreateIssue", {
     payload: NewIssue.fields,

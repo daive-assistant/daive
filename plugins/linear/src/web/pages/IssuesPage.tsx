@@ -55,9 +55,9 @@ import {
   PLUGIN_ID,
   SYNCED_KEY,
 } from "../../shared/index.ts"
+import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
 import { IssueRow } from "../components/IssueRow.tsx"
 import { STATE_LOOKS } from "../components/looks.tsx"
-import { CommentDialog, NewIssueDialog } from "../components/IssueDialogs.tsx"
 import { tellRefused, useIssueWrites } from "../components/useIssueWrites.tsx"
 import { type PickerKind, ValuePicker } from "../components/ValuePicker.tsx"
 import { ViewEditor } from "../components/ViewEditor.tsx"
@@ -69,6 +69,7 @@ import {
   removeViewAtom,
   syncAtom,
 } from "../data/linear.ts"
+import { changeOf } from "../model/changes.ts"
 import {
   DEFAULT_GROUP,
   DEFAULT_SORT,
@@ -81,7 +82,6 @@ import {
   orderedItems,
   SORT_BYS,
 } from "../model/groups.ts"
-import { changeOf } from "../model/changes.ts"
 import { IssuePanel } from "./IssuePage.tsx"
 
 /** The list's own route in the app. */

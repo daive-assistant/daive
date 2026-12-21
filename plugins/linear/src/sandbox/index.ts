@@ -86,7 +86,8 @@ const ROUTES = ["/*"]
 
 /**
  * Linear in the sandbox: a fake workspace on 127.0.0.1, two teams and sixty issues. `ready` points
- * the plugin at it with a made-up key, writing on; `empty` leaves it to be connected.
+ * the plugin at it with a made-up key, writing on, and adds the folder `app` (remote `acme/app`),
+ * where `ENG-40` is worked on in a worktree of its branch; `empty` leaves it to be connected.
  */
 export default defineSandboxPlugin(LinearPlugin, {
   remote: { routes },
@@ -97,6 +98,22 @@ export default defineSandboxPlugin(LinearPlugin, {
       // Writing on, as GitLab's: my changes leave at once, Claude's still ask.
       yield* seed.settings.save({ url: `${seed.remoteUrl}/graphql`, allowWrites: true })
       yield* seed.settings.secret(LinearPlugin.settings.apiKey, FAKE_KEY)
+      // The folder `app`, where ENG's issues start, beside the core's: `ENG-40` is worked on there, in a
+      // worktree of its branch, so that `Start` on `ENG-41`, which it blocks, starts from it.
+      const app = yield* seed.repos.create({
+        name: "app",
+        group: "acme",
+        files: {
+          "README.md": "# app\n\nThe app the ENG issues are about.\n",
+          "src/import.ts": "export const importFiles = (files: ReadonlyArray<string>) => files\n",
+        },
+      })
+      const workspace = yield* seed.workspaces.add({ path: app, name: "app" })
+      yield* seed.sessions.create({
+        workspace: workspace.id,
+        title: "ENG-40 Reject empty files",
+        isolated: true,
+      })
     }),
   cues: [
     defineCue({

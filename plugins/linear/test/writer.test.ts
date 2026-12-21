@@ -112,13 +112,19 @@ describe("my writes to Linear", () => {
       yield* copied
       const plugin = yield* pluginClient(LinearPlugin)
       // Not taken, not answered: reading again does not show it.
-      yield* SubscriptionRef.update(fake.world, (world) => ({ ...world, unanswered: "lost" as const }))
+      yield* SubscriptionRef.update(fake.world, (world) => ({
+        ...world,
+        unanswered: "lost" as const,
+      }))
       const [lost] = yield* plugin.ApplyIssueChanges({ changes: [START_40] })
       assert.strictEqual(lost?.outcome, "unknown")
       assert.strictEqual(textKeyOf(lost?.message ?? { literal: "" }), "linear.write.unknown")
       assert.deepStrictEqual(mutationsOf(fake), [])
       // Taken, not answered: reading again shows it, so it is done.
-      yield* SubscriptionRef.update(fake.world, (world) => ({ ...world, unanswered: "kept" as const }))
+      yield* SubscriptionRef.update(fake.world, (world) => ({
+        ...world,
+        unanswered: "kept" as const,
+      }))
       const [kept] = yield* plugin.ApplyIssueChanges({ changes: [START_40] })
       assert.strictEqual(kept?.outcome, "done")
       assert.deepStrictEqual(mutationsOf(fake), ["issueUpdate"])
@@ -184,7 +190,10 @@ describe("my writes to Linear", () => {
         world.issues.find((one) => one.title === "Export as JSON")?.parent,
         "issue-eng-31",
       )
-      yield* until(plugin.WatchIssues({ view: "all", filter: "key:ENG-46" }), (page) => page.total === 1)
+      yield* until(
+        plugin.WatchIssues({ view: "all", filter: "key:ENG-46" }),
+        (page) => page.total === 1,
+      )
     }).pipe(Effect.scoped, Effect.provide(TestApp({ plugins: [PLUGIN] }))),
   )
 })

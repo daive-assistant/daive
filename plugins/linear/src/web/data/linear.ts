@@ -72,3 +72,15 @@ export const teamsValuesAtom = Atom.family((teams: string) =>
     ),
   ),
 )
+
+/** Writes a folder rule of mine: a file of the project's `linear/folders/`. */
+export const saveFolderRuleAtom = LinearClient.mutation("SaveFolderRule")
+
+/** A `Start` I made from the plugin's pages, until its run is seen: the issue's key, and when. */
+export interface PendingStart {
+  readonly key: string
+  readonly at: number
+}
+
+/** The `Start`s whose runs are not seen yet: the toast of each waits for its run. */
+export const pendingStartsAtom = Atom.make<ReadonlyArray<PendingStart>>([]).pipe(Atom.keepAlive)

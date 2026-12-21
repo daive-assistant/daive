@@ -1,9 +1,4 @@
-import {
-  TargetMissing,
-  TargetUnreachable,
-  type Workspace,
-  type WorkspaceChoice,
-} from "@daive/sdk/contracts"
+import { FieldReadFailed, TargetMissing, TargetUnreachable } from "@daive/sdk/contracts"
 import { Catalog, PluginSettings, type TargetKind, targetKind } from "@daive/sdk/server"
 import { Clock, Effect, Stream } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
@@ -20,6 +15,8 @@ import {
   stageOf,
 } from "../../shared/index.ts"
 import { issueOfRow } from "../domain/issue.ts"
+import type { Folders } from "./folders.ts"
+import type { Issues } from "./issues.ts"
 import { readSettings } from "./settings.ts"
 import type { Sync } from "./sync.ts"
 import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "./views.ts"
@@ -27,7 +24,9 @@ import { type Following, issueViewOf, MINE_VIEW, type Views, viewInfoOf } from "
 /**
  * The issue kind of the catalog: a kind of the plugin's store, whose targets are the open issues
  * of the copy (the core publishes them itself). Its stages are what Linear says (`stageOf`). Its
- * branch, its links, its folder rules and its `Start` come with the next steps.
+ * branch is the one Linear proposes; `Start` is the core's isolated session on it, from the
+ * branch of the open issue that blocks it, in the folder its rules name. Its links come with the
+ * next steps.
  */
 
 /** The kind's name in the plugin; the core says `linear.issue`. */
@@ -35,20 +34,9 @@ export const ISSUE = "issue"
 
 const PRIORITY_NAMES = ["none", "urgent", "high", "medium", "low"] as const
 
-/**
- * Where an issue runs, until the folder rules (12.p5): the only workspace there is, else the
- * person picks one.
- */
-export const workspaceFor = (
-  _issue: Issue,
-  workspaces: ReadonlyArray<Workspace>,
-): WorkspaceChoice => {
-  const available = workspaces.filter((one) => one.available)
-  const only = available.length === 1 ? available[0] : undefined
-  return only === undefined
-    ? { _tag: "Pick", options: available.map((one) => one.id), linked: [] }
-    : { _tag: "Found", workspace: only.id }
-}
+/** The branch an issue's work goes on: the one Linear proposes, else its key. */
+export const branchOf = (issue: Pick<Issue, "branchName" | "key">): string =>
+  issue.branchName === "" ? issue.key.toLowerCase() : issue.branchName
 
 /** The cheap values of an issue: what the list already holds. */
 export const valuesOf = (issue: Issue) => ({
@@ -70,6 +58,8 @@ export const valuesOf = (issue: Issue) => ({
 
 export const issueKind = (input: {
   readonly sync: Sync
+  readonly folders: Folders
+  readonly issues: Issues
   /** The keys of the teams whose people write from outside, now. */
   readonly outsideTeams: () => ReadonlyArray<string>
   /** The keys of the teams the copy knows, now. */
@@ -185,6 +175,30 @@ export const issueKind = (input: {
         // The copy keeps it: no read of Linear, and no weight on every snapshot.
         read: (issue) => Effect.succeed(issue.description),
       },
+      base_branch: {
+        type: "branch",
+        label: M.text("field.baseBranch"),
+        description:
+          "The branch its work starts from: the branch of the open issue that blocks it, else null (the default branch).",
+        trust: "own",
+        // Read when it starts, so always as things are: the blocker's last run, its worktrees.
+        read: (issue) =>
+          Effect.map(input.folders.startsFrom(issue), (from) => from?.branch ?? null),
+      },
+      comments: {
+        type: "markdown",
+        label: M.text("field.comments"),
+        description: "Its last comments, read from Linear when it starts.",
+        trust: "team",
+        read: (issue) =>
+          input.issues
+            .commentsText(issue)
+            .pipe(
+              Effect.catch((failed) =>
+                Effect.fail(new FieldReadFailed({ message: failed.message })),
+              ),
+            ),
+      },
     },
     stages: STAGES.map((stage) => ({ ...stage })),
     identify: (issue) => ({
@@ -197,6 +211,22 @@ export const issueKind = (input: {
       name: issue.key,
     }),
     values: valuesOf,
+    branchOf,
+    hints: () => ({ base_branch: M.text("hint.baseBranch") }),
+    bindings: [
+      {
+        action: { kind: "session", name: "isolated" },
+        binding: {
+          inputs: {
+            name: { from: "target", field: "name" },
+            base: { from: "target", field: "base_branch" },
+          },
+          recommendAt: ["ready"],
+          placement: { _tag: "Isolated", name: "name", base: "base", branch: "target" },
+          label: M.text("start.label"),
+        },
+      },
+    ],
     stagesOf: (issue) => {
       const stage = stageOf(issue)
       return stage === null ? [] : [stage]
@@ -221,7 +251,7 @@ export const issueKind = (input: {
         const issue = yield* sync.byKey(found.key)
         return issue === null ? null : { kind: ISSUE_KIND, id: issue.id }
       }),
-    workspaceFor,
+    workspaceFor: (issue, workspaces) => input.folders.choiceOf(issue, workspaces).choice,
     refresh: () => sync.source.refresh(),
     views: [MINE_VIEW],
     addedViews: input.views.changes.pipe(
@@ -245,6 +275,8 @@ export const issueKind = (input: {
 /** Registers the issue kind for as long as the plugin is loaded; what it reads is kept current. */
 export const registerKind = (input: {
   readonly sync: Sync
+  readonly folders: Folders
+  readonly issues: Issues
   readonly views: Views
   readonly following: Following
 }) =>
@@ -284,6 +316,8 @@ export const registerKind = (input: {
     yield* catalog.registerTargetKind(
       issueKind({
         sync: input.sync,
+        folders: input.folders,
+        issues: input.issues,
         outsideTeams: () => outside,
         knownTeams: () => known,
         views: input.views,

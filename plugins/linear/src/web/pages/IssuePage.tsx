@@ -3,6 +3,7 @@ import { TextView, useT, useText } from "@daive/sdk/i18n/react"
 import {
   Avatar,
   Banner,
+  Button,
   Chip,
   EmptyState,
   ErrorState,
@@ -12,14 +13,16 @@ import {
   TONE_DOT_TEXT,
 } from "@daive/sdk/ui"
 import { Markdown } from "@daive/sdk/ui/content"
-import { causeTextOf, hrefOf, type TargetDetailProps, workspacesAtom } from "@daive/sdk/web"
+import { causeTextOf, hrefOf, type TargetDetailProps } from "@daive/sdk/web"
 import { useAtomValue } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
-import { CircleHelp, ExternalLink, Folder, Link2, X } from "lucide-react"
+import { Ban, CircleHelp, ExternalLink, Link2, Play, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { LinearMessages } from "../../messages.ts"
-import { type IssueDetail, issueRoute, type SubIssue } from "../../shared/index.ts"
+import { type IssueDetail, isOpen, issueRoute, type SubIssue } from "../../shared/index.ts"
+import { FolderChange, FolderRow } from "../components/FolderRow.tsx"
 import { Labels, Priority, STATE_LOOKS, StateLabel } from "../components/looks.tsx"
+import { useStart } from "../components/StartToast.tsx"
 import { issueAtom } from "../data/linear.ts"
 import { doneOf, imagesAsLinks } from "../model/issue.ts"
 
@@ -92,7 +95,7 @@ const Comments = ({ detail }: { readonly detail: IssueDetail }) => {
       )}
       {said === null ? (
         detail.commentsFailed === null ? (
-          <div aria-label={t("issue.comments.reading")}>
+          <div role="status" aria-label={t("issue.comments.reading")}>
             <SkeletonText lines={2} />
           </div>
         ) : null
@@ -128,30 +131,15 @@ const Comments = ({ detail }: { readonly detail: IssueDetail }) => {
   )
 }
 
-/** Where a `Start` on it goes: the folder found, else chosen when it starts. */
-const FolderLine = ({ detail }: { readonly detail: IssueDetail }) => {
+/** `Start`: the core's isolated session on the issue, from the launch dialog; open issues only. */
+const StartButton = ({ issue }: { readonly issue: IssueDetail["item"]["issue"] }) => {
   const t = useT(LinearMessages)
-  const folder = detail.folder
-  const workspaces = useAtomValue(workspacesAtom)
-  const nameOf = (id: string) =>
-    (AsyncResult.isSuccess(workspaces)
-      ? workspaces.value.find((one) => one.id === id)?.name
-      : undefined) ?? id
+  const start = useStart()
+  if (!isOpen(issue)) return null
   return (
-    <Part title={t("issue.folder")}>
-      <p className="flex items-center gap-2 text-sm text-secondary">
-        <Folder className="size-3.5 shrink-0 text-tertiary" aria-hidden />
-        {folder._tag === "Found" ? (
-          t("issue.folder.found", { name: nameOf(folder.workspace) })
-        ) : folder._tag === "Pick" && folder.options.length > 0 ? (
-          t("issue.folder.pick")
-        ) : folder._tag === "Nowhere" ? (
-          <TextView text={folder.reason} />
-        ) : (
-          t("issue.folder.none")
-        )}
-      </p>
-    </Part>
+    <Button size="sm" icon={Play} className="ml-auto" onClick={() => start(issue)}>
+      {t("start.label")}
+    </Button>
   )
 }
 
@@ -182,9 +170,25 @@ export const IssueBody = ({ detail }: { readonly detail: IssueDetail }) => {
           <span className="text-secondary">{issue.project.name}</span>
         )}
         <Labels labels={issue.labels} />
+        <StartButton issue={issue} />
       </div>
-      {blockedBy.length === 0 ? null : (
-        <Banner tone="waiting">{t("issue.blockedBy", { keys: blockedBy.join(", ") })}</Banner>
+      {detail.startsFrom !== null ? (
+        <Banner tone="waiting" icon={Ban}>
+          {detail.startsFrom.branch === null
+            ? t("issue.startsFromDefault", {
+                key: detail.startsFrom.blocker,
+                state: detail.startsFrom.state ?? "",
+              })
+            : t("issue.startsFrom", {
+                key: detail.startsFrom.blocker,
+                state: detail.startsFrom.state ?? "",
+                branch: detail.startsFrom.branch,
+              })}
+        </Banner>
+      ) : blockedBy.length === 0 ? null : (
+        <Banner tone="waiting" icon={Ban}>
+          {t("issue.blockedBy", { keys: blockedBy.join(", ") })}
+        </Banner>
       )}
       {issue.parent === null ? null : (
         <p className="flex items-center gap-1.5 text-sm text-secondary">
@@ -220,7 +224,9 @@ export const IssueBody = ({ detail }: { readonly detail: IssueDetail }) => {
           </ul>
         </Part>
       )}
-      <FolderLine detail={detail} />
+      <Part title={t("issue.folder")} aside={<FolderChange detail={detail} />}>
+        <FolderRow detail={detail} />
+      </Part>
       <Comments detail={detail} />
     </div>
   )

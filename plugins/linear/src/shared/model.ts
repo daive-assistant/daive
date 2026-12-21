@@ -250,6 +250,39 @@ export const SubIssue = Schema.Struct({
 export type SubIssue = typeof SubIssue.Type
 
 /**
+ * What a `Start` on an issue starts from: its only open blocker, its state's name, and the branch
+ * it is worked on here (`null`: the default branch, the blocker has none here).
+ */
+export const StartsFrom = Schema.Struct({
+  blocker: Schema.String,
+  state: Schema.NullOr(Schema.String),
+  branch: Schema.NullOr(Schema.String),
+})
+export type StartsFrom = typeof StartsFrom.Type
+
+/** Where a start moves an issue in Linear: its team's start state, and me when nobody has it. */
+export const StartMove = Schema.Struct({ to: IssueState, assignMe: Schema.Boolean })
+export type StartMove = typeof StartMove.Type
+
+/** The types of state a start moves an issue out of. */
+export const NOT_STARTED_TYPES: ReadonlyArray<StateType> = ["triage", "backlog", "unstarted"]
+
+/**
+ * Where a start moves `issue`: its team's start state (`gitAutomationStates`, else its first
+ * `started` state), and me when nobody has it; `null` once Linear says it started, or ended.
+ */
+export const startMoveOf = (
+  issue: Pick<Issue, "state" | "assignee">,
+  team: Pick<Team, "states" | "startState"> | null,
+): StartMove | null => {
+  if (team === null || !NOT_STARTED_TYPES.includes(issue.state.type)) return null
+  const to =
+    team.states.find((state) => state.id === team.startState) ??
+    team.states.find((state) => state.type === "started")
+  return to === undefined ? null : { to, assignMe: issue.assignee === null }
+}
+
+/**
  * The page of an issue (`WatchIssue`): the issue from the copy (so that it opens offline), its
  * sub-issues, its comments as Linear last gave them (`null` before they were read), why they
  * could not be read now, and the folder a `Start` on it goes to.
@@ -263,8 +296,17 @@ export const IssueDetail = Schema.Struct({
   /** Why the last read of the comments failed (`Comments not read: Linear cannot be reached.`). */
   commentsFailed: Schema.NullOr(Text),
   folder: WorkspaceChoice,
-  /** The folder rule that chose it, by its file: none until the rules come. */
+  /** The filter of the folder rule that chose it (`team:ENG`), `null` when none did. */
   folderRule: Schema.NullOr(Schema.String),
+  /** What a `Start` on it starts from, when exactly one open issue blocks it. */
+  startsFrom: Schema.NullOr(StartsFrom),
+  /**
+   * Where a start moves it in Linear (its team's start state, and me when nobody has it), while
+   * Linear still says triage, backlog or unstarted; `null` otherwise.
+   */
+  start: Schema.NullOr(StartMove),
+  /** When the last run on it was made, epoch ms; `null` before any. */
+  lastRunAt: Schema.NullOr(Schema.Number),
 })
 export type IssueDetail = typeof IssueDetail.Type
 

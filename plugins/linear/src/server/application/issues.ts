@@ -1,7 +1,14 @@
-import { Refused, type Text, type Workspace } from "@daive/sdk/contracts"
+import {
+  FieldReadFailed,
+  Refused,
+  type RunSummary,
+  type Text,
+  type Workspace,
+} from "@daive/sdk/contracts"
 import {
   type Connection,
   type RemoteError,
+  Runs,
   SourceFailed,
   Store,
   Workspaces,
@@ -19,6 +26,7 @@ import {
 } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
 import {
+  ISSUE_KIND,
   type Issue,
   type IssueComment,
   type IssueDetail,
@@ -28,6 +36,7 @@ import {
   parseKey,
   type SubIssue,
   SYNCED_KEY,
+  startMoveOf,
   type TeamValues,
 } from "../../shared/index.ts"
 import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
@@ -39,7 +48,7 @@ import {
   IssuesByIdAnswer,
   issueByKeyQuery,
 } from "../domain/queries.ts"
-import { workspaceFor } from "./kind.ts"
+import type { Folders } from "./folders.ts"
 import { cyclesOf, itemOf, type Pace, type Sync, teamsOfRows } from "./sync.ts"
 
 /**
@@ -53,6 +62,9 @@ import { cyclesOf, itemOf, type Pace, type Sync, teamsOfRows } from "./sync.ts"
 
 /** How often the comments of an open page are read again. */
 const COMMENTS_EVERY = Duration.seconds(60)
+
+/** How many of its last comments the field `comments` gives. */
+const COMMENTS_IN_FIELD = 20
 
 /** How long an issue opened outside the copy stays read once its page is no longer watched. */
 const OPENED_FOR = Duration.days(1)
@@ -115,6 +127,8 @@ export interface Issues {
   readonly watch: (key: string) => Stream.Stream<IssueDetail, Refused>
   /** What a team (its key or its id) offers its issues, from the copy. */
   readonly teamValues: (team: string) => Effect.Effect<TeamValues, Refused>
+  /** Its last comments as Markdown, read from Linear now: the lazy field `comments`. */
+  readonly commentsText: (issue: Issue) => Effect.Effect<string, FieldReadFailed>
 }
 
 const decodePerson = Schema.decodeUnknownOption(Person)
@@ -124,11 +138,13 @@ export const makeIssues = (input: {
   readonly connection: Connection<LinearConnection>
   readonly pace: Pace
   readonly sync: Sync
-}): Effect.Effect<Issues, never, Store | Workspaces | Scope.Scope> =>
+  readonly folders: Folders
+}): Effect.Effect<Issues, never, Store | Workspaces | Runs | Scope.Scope> =>
   Effect.gen(function* () {
-    const { graphql, connection, pace, sync } = input
+    const { graphql, connection, pace, sync, folders } = input
     const store = yield* Store
     const workspaces = yield* Workspaces
+    const runs = yield* Runs
 
     /** Whether Linear asked to slow down, now. */
     const paused = Effect.gen(function* () {
@@ -284,14 +300,45 @@ export const makeIssues = (input: {
       workspaces.changes,
     )
 
+    /** When the last run on the issue `id` was made: at once, then as runs change. */
+    const lastRunOf = (id: string): Stream.Stream<number | null> => {
+      const on = (all: ReadonlyArray<RunSummary>) =>
+        all
+          .filter((run) =>
+            Object.values(run.targets).some((refs) =>
+              refs.some((ref) => ref.kind === ISSUE_KIND && ref.id === id),
+            ),
+          )
+          .reduce<number | null>(
+            (at, run) => (at === null || run.createdAt > at ? run.createdAt : at),
+            null,
+          )
+      return Stream.concat(
+        Stream.fromEffect(runs.list({ target: { kind: ISSUE_KIND, id }, limit: 1 })),
+        runs.changes,
+      ).pipe(
+        Stream.map(on),
+        Stream.scan(
+          (): number | null => null,
+          (was, now) => (now === null ? was : was === null || now > was ? now : was),
+        ),
+      )
+    }
+
     const watch = (key: string): Stream.Stream<IssueDetail, Refused> =>
       Stream.unwrap(
         Effect.gen(function* () {
           const found = yield* locate(key)
           yield* follow(found)
           const rows = store.watch({ kind: "issue", where: { parent: found.id } })
-          return Stream.zipLatestAll(rows, commentsOfPage(found.id), workspacesNow).pipe(
-            Stream.mapEffect(([children, comments, all]) =>
+          return Stream.zipLatestAll(
+            rows,
+            commentsOfPage(found.id),
+            workspacesNow,
+            folders.changes,
+            lastRunOf(found.id),
+          ).pipe(
+            Stream.mapEffect(([children, comments, all, , lastRunAt]) =>
               Effect.gen(function* () {
                 // From the copy (or the instance that reads it); as found until its first read.
                 const row = yield* store.get("issue", found.id)
@@ -300,14 +347,22 @@ export const makeIssues = (input: {
                   const child = issueOfRow(one)
                   return child === null ? [] : [child]
                 })
+                const folder = folders.choiceOf(issue, all)
+                const team =
+                  teamsOfRows(yield* store.rows({ kind: "team" })).find(
+                    (one) => one.id === issue.team.id,
+                  ) ?? null
                 return {
                   item: itemOf(issue),
                   subIssues: subIssuesOf(copied, comments.children),
                   comments: comments.comments,
                   commentsAt: comments.at,
                   commentsFailed: comments.failed,
-                  folder: workspaceFor(issue, all),
-                  folderRule: null,
+                  folder: folder.choice,
+                  folderRule: folder.rule?.text ?? null,
+                  startsFrom: yield* folders.startsFrom(issue),
+                  start: startMoveOf(issue, team),
+                  lastRunAt,
                 } satisfies IssueDetail
               }),
             ),
@@ -353,5 +408,21 @@ export const makeIssues = (input: {
       } satisfies TeamValues
     })
 
-    return { watch, teamValues }
+    /** The last comments of an issue, as Markdown: who wrote each, when, and what. */
+    const commentsText = (issue: Issue): Effect.Effect<string, FieldReadFailed> =>
+      Effect.flatMap(readComments(issue.id), (read) =>
+        isState(read)
+          ? Effect.succeed(
+              (read.comments ?? [])
+                .slice(-COMMENTS_IN_FIELD)
+                .map(
+                  (comment) =>
+                    `**${comment.author === "" ? "Someone" : comment.author}**, ${comment.createdAt}:\n\n${comment.body}`,
+                )
+                .join("\n\n---\n\n"),
+            )
+          : Effect.fail(new FieldReadFailed({ message: read })),
+      )
+
+    return { watch, teamValues, commentsText }
   })

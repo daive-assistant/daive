@@ -45,3 +45,55 @@ export const ISSUE_PATH = "/issue/:key"
 
 /** The page of an issue in Daive: a route of the app. */
 export const issueRoute = (key: string): string => `/p/linear/issue/${key}`
+
+/**
+ * The repository a remote points at, as a folder rule names it (never a workspace's id, which only
+ * exists on my machine): `git.example.com/acme/web` for `git@git.example.com:acme/web.git` or
+ * `https://git.example.com/acme/web`; for a remote on disk (`/srv/git/acme/web.git`, `file://…`,
+ * as a sandbox's), its last two segments, `acme/web`. `null` without a remote: such a folder
+ * cannot be a rule's.
+ */
+export const repositoryOf = (remote: string | null): string | null => {
+  if (remote === null) return null
+  const text = remote.trim()
+  const local = text
+    .replace(/^file:\/\//, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+  if (local.startsWith("/")) {
+    const segments = local.split("/").filter((one) => one !== "")
+    return segments.length < 2 ? null : segments.slice(-2).join("/")
+  }
+  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/.exec(text)
+  const url = /^(?:https?|ssh|git|git\+ssh):\/\/(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?\/(.+)$/.exec(text)
+  const match = url ?? (text.includes("://") ? null : scp)
+  if (match === null) return null
+  const host = (match[1] ?? "").toLowerCase()
+  const path = (match[2] ?? "")
+    .replace(/[?#].*$/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "")
+  return host === "" || path === "" ? null : `${host}/${path}`
+}
+
+/** Whether two repositories, as rules name them, are one: case aside. */
+export const sameRepository = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+/** A repository as a sentence says it: its path, without its host (`acme/web`). */
+export const shownRepository = (repository: string): string => {
+  const segments = repository.split("/")
+  return segments.length > 2 && (segments[0] ?? "").includes(".")
+    ? segments.slice(1).join("/")
+    : repository
+}
+
+/**
+ * Whether a branch names the issue `key`: Linear's own branch for it, or its key as a word of the
+ * branch, case aside (`eng-40-reject-empty-files`, `ada/eng-40-…`; never `eng-400`).
+ */
+export const branchNames = (branch: string, key: string, branchName: string | null): boolean => {
+  if (branchName !== null && branchName !== "" && branch === branchName) return true
+  const escaped = key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`(^|[^a-z0-9])${escaped}($|[^0-9])`).test(branch.toLowerCase())
+}

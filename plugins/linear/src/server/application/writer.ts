@@ -3,12 +3,7 @@ import type { Text } from "@daive/sdk/contracts"
 import { type Connection, PluginSettings, type RemoteError, Store } from "@daive/sdk/server"
 import { Data, Effect, Schema, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import { LinearMessages as M } from "../../messages.ts"
-import {
-  type ChangeResult,
-  type IssueChange,
-  type NewIssue,
-  parseKey,
-} from "../../shared/index.ts"
+import { type ChangeResult, type IssueChange, type NewIssue, parseKey } from "../../shared/index.ts"
 import type { GraphQLClient, LinearConnection } from "../adapters/graphql.ts"
 import { appliedOf, type LinearWrite, movedOf, requestOf, writesOf } from "../domain/writes.ts"
 import { readSettings } from "./settings.ts"
@@ -213,15 +208,17 @@ export const makeWriter = (input: {
       what: LinearWrite,
       schema: Schema.Codec<A, I>,
     ) =>
-      sync.source.writing("issue", id, graphql.mutate(c, requestOf(what), schema)).pipe(
-        Effect.tapError((error) =>
-          error.reason === "forbidden"
-            ? SubscriptionRef.update(readOnlyTeams, (teams) =>
-                teams.includes(team) ? teams : [...teams, team],
-              )
-            : Effect.void,
-        ),
-      )
+      sync.source
+        .writing("issue", id, graphql.mutate(c, requestOf(what), schema))
+        .pipe(
+          Effect.tapError((error) =>
+            error.reason === "forbidden"
+              ? SubscriptionRef.update(readOnlyTeams, (teams) =>
+                  teams.includes(team) ? teams : [...teams, team],
+                )
+              : Effect.void,
+          ),
+        )
 
     const applyLocked = (change: IssueChange) =>
       Effect.gen(function* () {
@@ -242,7 +239,9 @@ export const makeWriter = (input: {
           const again = yield* Effect.result(sync.read(change.id))
           const there =
             again._tag === "Success" && again.success !== null && appliedOf(change, again.success)
-          return there ? result(change.id, "done", null) : result(change.id, "unknown", M.text("write.unknown"))
+          return there
+            ? result(change.id, "done", null)
+            : result(change.id, "unknown", M.text("write.unknown"))
         }
         return result(change.id, "done", null)
       }).pipe(

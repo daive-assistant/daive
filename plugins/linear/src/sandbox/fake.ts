@@ -480,9 +480,12 @@ const mutationOf = (
       const team = world.teams.find((one) => one.id === input.teamId)
       if (team === undefined || typeof input.title !== "string") return "missing"
       const number =
-        Math.max(0, ...world.issues.filter((one) => one.team === team.id).map((one) => one.number)) +
-        1
-      const id = typeof input.id === "string" ? input.id : `issue-${team.key.toLowerCase()}-${number}`
+        Math.max(
+          0,
+          ...world.issues.filter((one) => one.team === team.id).map((one) => one.number),
+        ) + 1
+      const id =
+        typeof input.id === "string" ? input.id : `issue-${team.key.toLowerCase()}-${number}`
       const state = team.states.find((one) => one.type === "unstarted") ?? team.states[0]
       const issue: FakeIssue = {
         id,
