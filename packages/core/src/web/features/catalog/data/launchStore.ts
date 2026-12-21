@@ -1,7 +1,6 @@
 import { WORKSPACE_KIND } from "@daive/sdk/contracts"
-import type { LaunchInput } from "@daive/sdk/web"
+import { type LaunchInput, NEW_SESSION } from "@daive/sdk/web"
 import { useSyncExternalStore } from "react"
-import { NEW_SESSION } from "../model/launchModel.ts"
 
 /** The launch the dialog shows, or `null` when it is closed. One dialog for the app. */
 let current: LaunchInput | null = null
