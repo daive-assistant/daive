@@ -487,6 +487,69 @@ describe("the schedules plugin", () => {
   )
 
   it.live(
+    "says a file is in git when its folder is in a git working tree, and not otherwise",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const outside = yield* homeOf
+        yield* onApp(
+          outside,
+          Effect.gen(function* () {
+            yield* api
+            const { schedules } = yield* clients
+            yield* schedules.CreateSchedule({ document: sessionAt("Merged yesterday", "08:00") })
+            const entry = yield* scheduleWhen("merged-yesterday", () => true)
+            assert.isUndefined(entry.inGit)
+          }),
+        )
+        // A `.git` above the folder, as a project's: looked for once, git is never run.
+        const inside = yield* homeOf
+        yield* fs.makeDirectory(`${inside.home}/.git`, { recursive: true })
+        yield* onApp(
+          inside,
+          Effect.gen(function* () {
+            yield* api
+            const { schedules } = yield* clients
+            yield* schedules.CreateSchedule({ document: sessionAt("Merged yesterday", "08:00") })
+            const entry = yield* scheduleWhen("merged-yesterday", () => true)
+            assert.isTrue(entry.inGit)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    "takes what this machine knows when another hand writes its file, as a sandbox's seed does",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* homeOf
+        const fs = yield* FileSystem.FileSystem
+        yield* onApp(
+          home,
+          Effect.gen(function* () {
+            yield* api
+            const document = sessionAt("Merged yesterday", "08:00")
+            yield* fs.makeDirectory(home.folder, { recursive: true })
+            yield* fs.writeFileString(`${home.folder}/merged.json`, textOf(document))
+            yield* scheduleWhen("merged", (one) => one.here === null)
+            const now = yield* Clock.currentTimeMillis
+            const known: MachineFile = {
+              version: 1,
+              schedules: { merged: { on: true, from: now, when: momentOf(document.when) } },
+            }
+            yield* fs.writeFileString(home.machine, JSON.stringify(known, null, 2))
+            const entry = yield* scheduleWhen("merged", (one) => one.here?.on === true)
+            assert.strictEqual(entry.here?.from, now)
+            const rule = yield* ruleWhen("merged", (one) => one.enabled)
+            assert.strictEqual(rule.standing, "ask")
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     "keeps 200 schedules as 200 rules from the start",
     () =>
       Effect.gen(function* () {

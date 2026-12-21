@@ -8,7 +8,8 @@ import {
   type Value,
   type Workspace,
 } from "@daive/sdk/contracts"
-import { NAME_PATTERN, workspaceFor } from "../../shared/document.ts"
+import { NAME_PATTERN } from "../../shared/document.ts"
+import { workspaceOfEntry } from "../../shared/entry.ts"
 import type { ScheduleEntry } from "../../shared/rpcs.ts"
 
 /** What a schedule's rule is made of, besides the entry: the workspaces, and its action as the catalog has it now. */
@@ -25,23 +26,10 @@ export interface RulesContext {
   readonly dryRunsOf: (kind: string) => boolean
 }
 
+export { workspaceOfEntry }
+
 /** The page where a schedule is edited: its rule's `editor`. */
 export const editorOf = (name: string): string => `/p/schedules?name=${name}`
-
-/**
- * The workspace a schedule runs in on this machine: the one its hint finds, else the one picked
- * here (`Here.workspace`), when it is still one of `workspaces`. `null`: none.
- */
-export const workspaceOfEntry = (
-  entry: ScheduleEntry,
-  workspaces: ReadonlyArray<Workspace>,
-): Workspace | null => {
-  const hint = entry.document?.workspace
-  const found = hint === undefined ? null : workspaceFor(hint, workspaces)
-  if (found !== null) return found
-  const picked = entry.here?.workspace
-  return picked === undefined ? null : (workspaces.find((one) => one.id === picked) ?? null)
-}
 
 /** A rule's moment, its pause kept only when there is one, as the core keeps it. */
 const scheduleOf = (schedule: OnSchedule): OnSchedule => ({
