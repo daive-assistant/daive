@@ -78,6 +78,7 @@ import {
 } from "./folds.tsx"
 import { ThreadKeys, ThreadPointer } from "./Gutter.tsx"
 import { ActionPrompt, AnswerEnd, Notice, ResultCard, UserMessage } from "./Messages.tsx"
+import { PluginMessageLine } from "./PluginMessageLine.tsx"
 import { ReceiptLine } from "./ReceiptLine.tsx"
 import { RequestCard } from "./RequestCard.tsx"
 import { Row as GutterRow } from "./Row.tsx"
@@ -414,8 +415,10 @@ const ItemRow = ({
   const session = useContext(ConversationSession)
   switch (item.kind) {
     case "user": {
-      // A wake-up message is Daive's, drawn as its card; mine that cancelled one says so.
-      const wake = item.command === undefined ? parseWakeMessage(item.text) : null
+      // A wake-up message is Daive's, drawn as its card; mine that cancelled one says so. A
+      // plugin's labelled message is drawn as its line.
+      const wake =
+        item.command === undefined && item.label === undefined ? parseWakeMessage(item.text) : null
       return (
         <Marked seq={item.seq}>
           {item.letters === undefined ? null : (
@@ -429,7 +432,9 @@ const ItemRow = ({
               )}
             </div>
           )}
-          {item.command !== undefined ? (
+          {item.label !== undefined ? (
+            <PluginMessageLine label={item.label} text={item.text} />
+          ) : item.command !== undefined ? (
             <RanCommandCard command={item.command} />
           ) : item.review !== undefined ? (
             <div className="flex flex-col gap-1">

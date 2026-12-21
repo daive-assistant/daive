@@ -8,6 +8,7 @@ import {
   type SessionOptions,
   type SessionSpec,
   type SessionSummary,
+  type Text,
 } from "../contracts/index.ts"
 
 /**
@@ -18,6 +19,11 @@ export type PluginSessionSpec = Omit<
   SessionSpec,
   "run" | "action" | "silent" | "grant" | "workspace" | "worktree" | "listens" | "subagents"
 >
+
+/** How a plugin sends a message: with a label, its own, drawn as a line (`Round 7`). */
+export interface SendOptions {
+  readonly label?: Text
+}
 
 /**
  * A session this plugin holds: opened by it, or by a run of an action kind it declares. Each call
@@ -32,8 +38,12 @@ export interface OwnSession {
    * Sends `text`, which starts a turn or waits for the one under way. Outside the body of a run, it
    * also waits for a place while as many sessions work as I allow, behind my own messages: it
    * answers once queued. From a run's body it never waits for a place.
+   *
+   * With a `label`, the message is the plugin's own: it leaves in its envelope
+   * (`pluginMessageOf`), the conversation draws it as a line of its own (`Round 7`), never as a
+   * message of mine, and reads it again after a restart. `parsePluginMessage` tells it in `watch`.
    */
-  readonly send: (text: string) => Effect.Effect<void, Refused>
+  readonly send: (text: string, options?: SendOptions) => Effect.Effect<void, Refused>
   /** Its conversation: what it holds so far, then each event as it comes. */
   readonly watch: Stream.Stream<SessionEntry, Refused>
   /** The block Claude is writing, whole, at most 10 a second; `null` between blocks. */

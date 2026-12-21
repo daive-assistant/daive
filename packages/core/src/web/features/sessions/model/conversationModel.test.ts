@@ -2,10 +2,13 @@ import {
   Allow,
   AssistantText,
   AssistantThinking,
+  cancelledPrefixOf,
   commandMessageOf,
   lettersMessageOf,
+  literal,
   PermissionAnswered,
   PermissionAsked,
+  pluginMessageOf,
   ResultDeclared,
   runReportMessageOf,
   SessionEntry,
@@ -517,5 +520,41 @@ describe("the letters before a message", () => {
   it("leaves an ordinary message as it is", () => {
     const [item] = itemsOf(entries(new UserMessage({ text: "hi" })))
     assert.isUndefined(item?.kind === "user" ? item.letters : "not a user item")
+  })
+})
+
+describe("a plugin's labelled message", () => {
+  const sent = pluginMessageOf("Round 7 of 20. Goal:\nMake the unit tests pass", literal("Round 7"))
+
+  it("is drawn as its line, never as mine, even as the first message of an action's session", () => {
+    for (const promptFromAction of [false, true]) {
+      const items = itemsOf(
+        entries(new UserMessage({ text: sent }), new UserMessage({ text: "the flaky one" })),
+        { promptFromAction },
+      )
+      assert.deepStrictEqual(
+        items.map((item) =>
+          item.kind === "user" ? [item.kind, item.text, item.label ?? null] : [item.kind],
+        ),
+        [
+          ["user", "Round 7 of 20. Goal:\nMake the unit tests pass", literal("Round 7")],
+          ["user", "the flaky one", null],
+        ],
+      )
+    }
+  })
+
+  it("keeps the letters before it, and the line that says a wait was cancelled", () => {
+    const report = '<daive-events version="1">\n</daive-events>\nAn event you listen to happened.'
+    const [item] = itemsOf(
+      entries(
+        new UserMessage({ text: lettersMessageOf([report], `${cancelledPrefixOf("s1")}${sent}`) }),
+      ),
+    )
+    assert.deepStrictEqual(item?.kind === "user" ? item.label : null, literal("Round 7"))
+    assert.deepStrictEqual(
+      item?.kind === "user" ? item.letters?.map((letter) => letter.from) : null,
+      ["events"],
+    )
   })
 })
