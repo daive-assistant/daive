@@ -249,6 +249,19 @@ export const WorkflowsMessages = defineMessages("workflows", {
     "run.noCopy": "This run kept no copy of its workflow.",
     "refused.unknown": (p: { name: string }) => `No workflow is called ${p.name}.`,
     "refused.remove": (p: { reason: string }) => `The workflow could not be removed: ${p.reason}`,
+    "refused.save": (p: { reason: string }) => `The workflow could not be kept: ${p.reason}`,
+    "refused.name": (p: { name: string }) =>
+      `${p.name} cannot name a workflow: lower case, digits and dashes only, not starting with draft-.`,
+    "refused.taken": (p: { name: string }) =>
+      `A workflow is called ${p.name} already. Pick another name.`,
+    "refused.notWorkflow": "The draft is not a workflow yet: fix its file first.",
+    "refused.runNotEnded": "This run has not ended yet: a bench starts from a run that is over.",
+    "refused.noRun": (p: { run: string }) => `No run is called ${p.run}.`,
+    "refused.template": (p: { id: string }) => `No template is called ${p.id}.`,
+    "refused.unreadable": (p: { name: string }) =>
+      `The workflow ${p.name} cannot be read: fix its file first.`,
+    "refused.askUnknown": (p: { step: string; input: string }) =>
+      `${p.input} of ${p.step} is not an input of a step that can be asked.`,
 
     // What is wrong with a workflow's file
     "issue.empty": "No step yet.",

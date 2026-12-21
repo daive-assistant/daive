@@ -23,7 +23,7 @@ import type { WorkflowEntry } from "../../shared/rpcs.ts"
 export const WORKFLOW_KIND = "workflow"
 
 /** What an action's name may be: the name of a workflow's file. */
-const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+export const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 /** A file of the workflows' folder, read. */
 export interface WorkflowFile {

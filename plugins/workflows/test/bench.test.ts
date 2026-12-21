@@ -1,11 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { coreClient, until } from "@daive/sandbox/testing"
+import { coreClient, pluginClient, until } from "@daive/sandbox/testing"
 import type { CatalogSnapshot, Reuse, RunSummary } from "@daive/sdk/contracts"
-import { subjectKey } from "@daive/sdk/contracts"
+import { newDraftId, subjectKey } from "@daive/sdk/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { Step, WorkflowDocument } from "../src/shared/document.ts"
+import { WorkflowsPlugin } from "../src/shared/plugin.ts"
+import type { BenchState } from "../src/shared/rpcs.ts"
 import {
   ended,
   homeOf,
@@ -156,6 +158,57 @@ describe("the bench's tries", () => {
           yield* offered("each")
           const each = yield* launch("each", from(fourth, { run: null, items: 1 }))
           assert.deepStrictEqual(yield* childrenOf(each), ["note"])
+        }),
+      ),
+    TIMEOUT,
+  )
+
+  it.live(
+    "a draft tried from the bench: its trace says the try, and the next one keeps what did not change",
+    () =>
+      onReady(
+        Effect.gen(function* () {
+          const home = yield* homeOf
+          agent(home, "gather", "Gather what the merge request says about {{ focus }}.")
+          agent(home, "note", "Write a note about {{ focus }}.")
+          const workflows = yield* pluginClient(WorkflowsPlugin)
+          const id = newDraftId(Date.now(), Math.random())
+          yield* workflows.OpenBench({ id, from: { _tag: "Nothing" } })
+          const opened = yield* until(workflows.WatchBench({ id }), (it: BenchState) =>
+            it._tag === "Bench",
+          )
+          if (opened._tag !== "Bench") return assert.fail("no bench")
+          const written = yield* workflows.WriteBench({
+            id,
+            document: twoSteps("tests"),
+            base: opened.entry.digest,
+          })
+
+          // « Run all »: a try of the draft, an action only I launch.
+          const first = yield* launch(id, from("", { run: null, items: 1 }), true)
+          assert.deepStrictEqual(yield* childrenOf(first), ["gather", "note"])
+          const tried = yield* until(
+            workflows.WatchBench({ id }),
+            (it: BenchState) =>
+              it._tag === "Bench" && it.trace.run === first && it.fates.note?.fate === "kept",
+          )
+          if (tried._tag !== "Bench") return assert.fail("no bench")
+          assert.deepStrictEqual(tried.fates, {
+            gather: { fate: "kept", why: "same" },
+            note: { fate: "kept", why: "same" },
+          })
+
+          // One step changed: the bench says it runs, and the try from the last gives it alone.
+          yield* workflows.WriteBench({ id, document: twoSteps("coverage"), base: written.digest })
+          const changed = yield* until(
+            workflows.WatchBench({ id }),
+            (it: BenchState) => it._tag === "Bench" && it.fates.note?.fate === "runs",
+          )
+          if (changed._tag !== "Bench") return assert.fail("no bench")
+          assert.deepStrictEqual(changed.fates.gather, { fate: "kept", why: "same" })
+          assert.deepStrictEqual(changed.fates.note, { fate: "runs", why: "changed" })
+          const second = yield* launch(id, from(first, { items: 1 }), true)
+          assert.deepStrictEqual(yield* childrenOf(second), ["note"])
         }),
       ),
     TIMEOUT,

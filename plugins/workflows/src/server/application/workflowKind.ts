@@ -4,9 +4,12 @@ import { Effect, Option, Stream } from "effect"
 import { WorkflowsMessages } from "../../messages.ts"
 import type { Trusted } from "../../shared/refs.ts"
 import type { RunWorkflow } from "../../shared/rpcs.ts"
-import { WORKFLOW_KIND } from "../domain/defs.ts"
+import { defsChanges, WORKFLOW_KIND, type WorkflowDef } from "../domain/defs.ts"
+import { benchRoute } from "./Bench.ts"
 import { runEngine, type WorkflowTarget } from "./engine.ts"
 import { FrozenCopies } from "./FrozenCopies.ts"
+import { Traces } from "./Traces.ts"
+import { DRAFT_PREFIX, draftOfName, WorkflowDrafts } from "./WorkflowDrafts.ts"
 import { WorkflowFiles } from "./WorkflowFiles.ts"
 
 const missing = (name: string) =>
@@ -18,31 +21,79 @@ const missing = (name: string) =>
  * workflow written as it began. `start`, `resume` and `reattach` are that one function. Exclusive
  * on its target unless the workflow says `shared`; its effects are the strongest of its steps; a
  * dry run holds its writes (a write held back gives `{}`, and a step that needs it stops the try).
- * Not a subagent: a workflow stays a run.
+ * Not a subagent: a workflow stays a run. The bench's drafts are actions only I launch
+ * (`unlisted`, `workflow:draft-<id>`): a try of one keeps its trace, and its heads once it ends.
  */
 export const makeWorkflowKind = Effect.gen(function* () {
   const files = yield* WorkflowFiles
+  const drafts = yield* WorkflowDrafts
+  const traces = yield* Traces
   const frozen = yield* FrozenCopies
   const catalog = yield* Catalog
   const events = yield* Events
   const runs = yield* Runs
 
-  /** The copy the run runs: the one it froze, or the workflow of now, frozen as it begins. */
+  /**
+   * The drafts as actions, checked as the workflows are, with the workflows of the project beside
+   * them (a draft may call a workflow, never a draft).
+   */
+  const draftDefs: Stream.Stream<ReadonlyArray<WorkflowDef>> = defsChanges(
+    Stream.zipLatest(files.files, drafts.files).pipe(
+      Stream.map(([project, benches]) => [...project, ...benches]),
+    ),
+    catalog.changes,
+  ).pipe(Stream.map((all) => all.filter((one) => one.entry.name.startsWith(DRAFT_PREFIX))))
+
+  /** The definition of `name` now: a workflow of the project, or a draft. */
+  const defOf = (name: string) =>
+    draftOfName(name) === null
+      ? files.get(name)
+      : Effect.map(Stream.runHead(draftDefs), (found) =>
+          Option.getOrElse(found, () => []).find((one) => one.entry.name === name),
+        )
+
+  /**
+   * The copy the run runs: the one it froze, or the workflow of now, frozen as it begins. A try of
+   * a bench keeps its trace as it begins: the next try starts again from it.
+   */
   const copyOf = (scope: RunScope) =>
     Effect.gen(function* () {
       const kept = yield* frozen.read(scope.run.id)
       if (kept !== null) return kept
       const name = scope.run.subject.name
-      const found = yield* files.get(name)
+      const found = yield* defOf(name)
       if (found === undefined || found.entry.document === null) {
         return yield* missing(name)
       }
       if (found.entry.issues.length > 0) {
         return yield* new RunFailed({ message: WorkflowsMessages.text("run.invalid", { name }) })
       }
-      const copy: RunWorkflow = { name, document: found.entry.document, bench: null }
+      const bench = draftOfName(name)
+      const copy: RunWorkflow = {
+        name: bench === null ? name : null,
+        document: found.entry.document,
+        bench,
+      }
       yield* frozen.write(scope.run.id, copy)
+      if (bench !== null) {
+        const reuse = scope.run.request.reuse ?? null
+        yield* traces.write(bench, {
+          version: 1,
+          request: scope.run.request,
+          run: scope.run.id,
+          adopt: reuse?.adopt ?? {},
+          items: reuse?.items ?? null,
+        })
+      }
       return copy
+    })
+
+  /** The heads of a bench's try, kept beside its trace once it stops, while it is its last. */
+  const keepTried = (scope: RunScope, bench: string) =>
+    Effect.gen(function* () {
+      const trace = yield* traces.read(bench)
+      if (trace.run !== scope.run.id) return
+      yield* traces.writeTried(bench, scope.run.id, yield* scope.steps.all)
     })
 
   /**
@@ -94,7 +145,7 @@ export const makeWorkflowKind = Effect.gen(function* () {
         ),
       )
       const target = yield* targetOf(scope, snapshot)
-      yield* runEngine({
+      const engine = runEngine({
         scope,
         document: copy.document,
         catalog: snapshot,
@@ -103,6 +154,8 @@ export const makeWorkflowKind = Effect.gen(function* () {
         nextEvent,
         readRun: (id) => runs.get(id).pipe(Effect.orElseSucceed(() => null)),
       })
+      const bench = copy.bench
+      yield* bench === null ? engine : Effect.ensuring(engine, keepTried(scope, bench))
     })
 
   const kind: ActionKind = {
@@ -112,6 +165,12 @@ export const makeWorkflowKind = Effect.gen(function* () {
     // Its writes go through the core's doors, and its children are dry runs of their own.
     dryRuns: true,
     definitions: files.defs.pipe(Stream.map((all) => all.flatMap((one) => one.def ?? []))),
+    // The drafts of the bench: I alone launch them, by its buttons; never a step of another run.
+    unlisted: draftDefs.pipe(Stream.map((all) => all.flatMap((one) => one.def ?? []))),
+    editorOf: (def) => {
+      const bench = draftOfName(def.name)
+      return bench === null ? `/p/workflows/w/${encodeURIComponent(def.name)}` : benchRoute(bench)
+    },
     start: runWorkflow,
     resume: runWorkflow,
     reattach: runWorkflow,
